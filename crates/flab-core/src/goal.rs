@@ -316,8 +316,15 @@ impl Core {
 /// the conversation come from the key. Those that write take the id of the goal only as a check: a
 /// person can put the conversation on another goal after its agent has read, and it isn't told.
 impl TalkAgent<'_> {
-    /// The text of the goal and its notes. Also for a conversation on an item below it.
+    /// The text of the goal and its notes. Also for a conversation on an item below it. Without a goal,
+    /// it says so.
     pub async fn read_notes(&self, offset: u64) -> Result<Part> {
+        // Having no goal is an answer and not a failure: an engine may ask before it knows.
+        if works_on::read(&self.dir).is_none() {
+            let text = "This conversation works on no goal, so there are no notes. Go on without \
+                        them. A person can put it on a goal, on Flab's page.";
+            return self.recorded("read_notes", None, Ok(part_of(text, offset)));
+        }
         let may = self.may_read_goal().await;
         let result = may
             .and_then(|()| self.goal_and_notes())

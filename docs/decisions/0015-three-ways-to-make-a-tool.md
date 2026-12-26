@@ -137,7 +137,7 @@ Accepted on 26 December 2026. **You write "Show my runs as a factory floor" in a
 | `tool_guide` | Gives the guide that an agent in a run gets, and reads a file of the library, or of one of your tools, by its name. So the guide is in no conversation that doesn't need it. |
 | `show_tool` | Takes the files of a tool, or small changes in them. Flab checks them as `flab check` does. What is wrong goes back to the agent, and you see nothing yet. |
 
-**The files stay in the folder of the conversation until you keep them.** So it's the same in a product, in a private copy, in your own Flab folder and without any folder: the agent writes into none of them. The operations run without a question in the conversation, also where the agent asks before each change, because nothing that they write runs.
+**The files stay in the folder of the conversation until you keep them.** So it's the same in a product, in a private copy, in your own Flab folder and without any folder: the agent writes into none of them. The operations run without a question in the conversation, also where the agent asks before each change, because nothing that they write runs. An OpenCode that a person set to ask before everything still asks ([0031](0031-operations-for-agents.md#two-operations-for-a-tool)).
 
 **Below the conversation, a card says what the tool may do.** "Show the preview" opens it as for a run, and "Keep it…" is the same edit with the same plan and one commit. [What you see before](#you-see-what-an-agents-tool-may-do-and-what-changes-before-you-keep-it) holds without a change.
 

@@ -40,6 +40,7 @@ Accepted on 25 December 2026. **A conversation that works on a goal can change t
 - Only a conversation gets them, with `read_notes`, which gives the goal and its notes. An agent in a run gets both with its first prompt and in `read_run`, and writes nothing.
 - The yes is looked up at each call, while nobody else can change it, so taking it back counts at once.
 - They are listed also without a goal or a yes, and then say what is missing. A person can give both in the middle of a conversation, and an engine may not ask for the list again.
+- Without a goal, `read_notes` answers that there are no notes. It isn't a failure: agents call it before they know, and the person saw “Failed” in a conversation where nothing was wrong. The two that write refuse.
 - `operations.jsonl` has each call, also a refused one, and not the text. If that line can't be written after something was changed, the agent isn't told that it failed: the change has a line of its own with who made it.
 - **They are the only ones that write what a person reads elsewhere.** Starting, answering, cancelling and resuming stay refused, and so does changing or closing a work item, or making one anywhere else.
 
@@ -49,6 +50,7 @@ Accepted on 26 December 2026. **A conversation can show the person a tool that i
 
 - Both work only on the folder of the conversation, and read the person's tools. The person keeps the result on Flab's page, or doesn't. No operation can do that.
 - **They need no yes, and the engine doesn't ask for one.** Flab tells Claude Code that `show_tool` may run, as it does for the operations that only read, because nothing that it takes runs or leaves the conversation. The operations that write notes still ask.
+- OpenCode as it comes doesn't ask either. A person who set it to ask before everything is asked for these too. Flab leaves that setting alone.
 - An agent in a run has neither.
 
 ### The key
@@ -104,7 +106,7 @@ Evidence and reports can contain text that tries to steer the agent. It read the
 ## Consequences
 
 - If `flab mcp` can't start, OpenCode only writes a warning to its log and goes on. The run works, and the agent doesn't have the operations. Flab says so after 15 s.
-- In OpenCode 2.6.6 the model doesn't see the two operations as tools. It calls them from a script with its tool `execute`. Whether real models find them there still has to be tried.
+- In OpenCode 2.6.6 the model doesn't see the two operations as tools. It calls them from a script with its tool `execute`. A conversation can hand over a tool that way ([experiment 80](../experiments/0080-can-opencode-make-a-panel-from-a-conversation.md), with a scripted model). Whether real models find the operations there still has to be tried.
 - An engine that is set up to ask before each MCP call gets a "no" from the runner, as for everything else it asks. In OpenCode that ends the turn.
 - Actions of extensions can be added as more operations. `rmcp` lets the list depend on the key. A call that waits for a person needs a decision: MCP can ask for input and be called again, but a turn costs time while it waits.
 - **Open:** how a factory grants more, such as creating a work item. The core has one place that decides ([0027](0027-signing-in-a-page.md#who-asked)).

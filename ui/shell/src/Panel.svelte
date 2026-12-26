@@ -20,7 +20,8 @@ const { title, subject, buttons, children, ...rest }: Props = $props()
     <h2 class="panel-title">{title}</h2>
     {#if subject}
       <span class="subject" style:color={kindColor(subject.kind)}>
-        <span><span class="kind">{subject.word} </span>{subject.name}</span>
+        <!-- The space is outside: at the end of an element, Svelte drops it. -->
+        <span><span class="kind">{subject.word}</span> {subject.name}</span>
       </span>
     {/if}
     {@render buttons?.()}

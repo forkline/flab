@@ -64,6 +64,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 77 | [Is the real conversation tool smooth with a long conversation?](0077-the-real-conversation-tool-with-a-long-conversation.md) | On a normal computer yes, with up to 5,000 messages. With a slow CPU, late frames from the middle are 5 to 14% with 1,000 and about half with 5,000. |
 | 78 | [Can one static `flab` with musl serve every Linux?](0078-flab-linked-statically-with-musl.md) | Not yet. It builds, and four tests of the lock of an extension fail, because musl ends a process in a way that the lock refuses. |
 | 79 | [Does a real agent make a tool when somebody asks for one in a conversation?](0079-does-a-real-agent-make-a-tool-in-a-conversation.md) | Yes, 11 of 11 times with Claude Sonnet and without a correction, once two operations and a guide were there. Whether it looks like what was asked for depended on a few sentences of the guide. |
+| 80 | [Can OpenCode make a panel from a conversation, and does a follow-up change it?](0080-can-opencode-make-a-panel-from-a-conversation.md) | With a scripted model, all of it works. Its nine free models stopped at a usage limit, so no real model tried. With Claude, two follow-ups changed the panel. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
