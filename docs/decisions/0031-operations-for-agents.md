@@ -40,6 +40,7 @@ Accepted on 25 December 2026. **A conversation that works on a goal can change t
 - Only a conversation gets them, with `read_notes`, which gives the goal and its notes. An agent in a run gets both with its first prompt and in `read_run`, and writes nothing.
 - The yes is looked up at each call, while nobody else can change it, so taking it back counts at once.
 - They are listed also without a goal or a yes, and then say what is missing. A person can give both in the middle of a conversation, and an engine may not ask for the list again.
+- Without a goal, `read_notes` answers that there are no notes. It isn't a failure: agents call it before they know, and the person saw “Failed” in a conversation where nothing was wrong. The two that write refuse.
 - `operations.jsonl` has each call, also a refused one, and not the text. If that line can't be written after something was changed, the agent isn't told that it failed: the change has a line of its own with who made it.
 - **They are the only ones that write what a person reads elsewhere.** Starting, answering, cancelling and resuming stay refused, and so does changing or closing a work item, or making one anywhere else.
 

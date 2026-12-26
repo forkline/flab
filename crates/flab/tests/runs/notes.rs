@@ -392,8 +392,13 @@ fn a_conversation_on_the_goal_writes_after_a_yes_and_only_until_it_is_taken_back
     assert!(shown.contains(&format!("The id of this goal is `{goal}`")));
     refused(on_other.write(&other, "Two", 1), "hasn't allowed");
     refused(on_other.add(&other, "Two"), "hasn't allowed");
+    // Without a goal there is nothing to read, which isn't a failure. Writing is refused.
+    let none = on_none.ask("read_notes", json!({})).unwrap();
+    assert!(
+        none.contains("works on no goal, so there are no notes"),
+        "{none}"
+    );
     for (name, arguments) in [
-        ("read_notes", json!({})),
         (
             "write_notes",
             json!({"goal": goal, "text": "Two", "revision": 1}),
