@@ -237,3 +237,71 @@ fn opencode_reads_its_run_from_flab_also_in_a_loaded_session() {
         assert!(!requests.contains(secret(key)));
     }
 }
+
+#[test]
+fn opencode_hands_over_a_tool_from_a_conversation_without_a_question() {
+    let _turn = turn();
+    let bench = Bench::simple();
+    if !is_installed(&bench) {
+        return;
+    }
+    let tool = "kind: tool\ntitle: Cost by factory\nquery:\n  from: flab/run\n  group: factory\n  \
+                measure: { sum: cost }\nshow: bars\n";
+    let show = json!({"name": "cost", "files": {"extension.yaml": tool}});
+    let script = [
+        flab("read_notes({})"),
+        flab("tool_guide({})"),
+        flab(&format!("show_tool({show})")),
+        Reply::Text("It is below.".into()),
+    ];
+    let runtime = Runtime::new().unwrap();
+    let model = runtime.block_on(FakeModel::start(script)).unwrap();
+    bench.write(
+        "home/config/opencode/opencode.json",
+        &model.opencode_config().to_string(),
+    );
+    bench.commit("flab");
+    bench.settings(&json!({
+        "flab_repository": bench.path("flab"),
+        "repositories": {"example.com/shop": bench.path("shop")},
+    }));
+
+    let text = "Show what each factory costs";
+    let said = bench.flab_json(&["talk", text, "--product", "shop", "--model", "mock/m"]);
+    let shown = bench.flab_json(&["show", &crate::bench::id(&said)]);
+    assert_eq!(shown["state"], "ready", "{shown:#}");
+    assert_eq!(shown["tools"][0]["name"], "cost", "{shown:#}");
+    let entries = shown["entries"].as_array().unwrap();
+    assert!(
+        !entries.iter().any(|one| one["type"] == "permission"),
+        "{shown:#}"
+    );
+
+    // What the model got: that there are no notes is no failure, and OpenCode passes on a whole
+    // part of the guide, which it would cut in the middle if it was too long.
+    let requests = model.requests();
+    let results: Vec<String> = requests
+        .iter()
+        .skip(1)
+        .filter_map(|request| {
+            let content = &request["messages"].as_array()?.last()?["content"];
+            Some(content.as_str()?.to_owned())
+        })
+        .collect();
+    assert!(
+        results[0].starts_with("This conversation works on no goal"),
+        "{}",
+        results[0]
+    );
+    assert!(results[1].starts_with("# Making a tool from this conversation"));
+    assert!(
+        results[1].contains("To go on, use offset "),
+        "{}",
+        results[1]
+    );
+    assert!(
+        results[2].contains("The person can look at"),
+        "{}",
+        results[2]
+    );
+}
