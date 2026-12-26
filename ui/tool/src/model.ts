@@ -1023,6 +1023,19 @@ export interface ConversationDetails {
   commands?: string[]
   /** Working copies that the engine made beside Flab’s own, and a command that brings their commits. */
   elsewhere?: { folder: string; get?: string }[]
+  /** The tools that its agent made. Only the person keeps one, in Flab’s own part of the page. */
+  tools?: {
+    /** Of its folder. */
+    name: string
+    title: string
+    /** Goes up each time that the agent shows it. */
+    revision: number
+    /** The person had none of this name. */
+    new?: boolean
+    at: string
+    /** What the person decided about this revision. */
+    decided?: 'kept' | 'put_away'
+  }[]
   /** Since when the private copy is gone. */
   copy_removed?: { at: string; files: number | null }
   /** The changes that the copy had, as a patch. */

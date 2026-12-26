@@ -313,6 +313,8 @@ export interface Talks {
     id: string,
     change: { take_back: string } | { forget: string } | { works_on: string | null },
   ): Promise<Talked>
+  /** The person doesn’t want this tool, as its agent shows it now. */
+  putAway(id: string, tool: string, revision: number): Promise<Talked>
   /** Does what a person pressed a button for, through a connection. */
   press(connection: string, press: Press): Promise<Pressing>
 }
@@ -391,6 +393,7 @@ export function talksOf({ get, post, pathOf }: Core): Talks {
     answer: (id, request, answer) => change(of(id, 'answer'), { request, ...answer }),
     stop: (id, turn, send) => change(of(id, 'stop'), { turn, send }),
     change: (id, what) => change(of(id, 'change'), what),
+    putAway: (id, tool, revision) => change(of(id, 'put-tool-away'), { tool, revision }),
     async press(connection, press) {
       try {
         return (await post(pathOf('connections', connection, 'change'), press)) as Pressing
@@ -462,5 +465,6 @@ export const noTalks: Talks = {
   answer: refused,
   stop: refused,
   change: refused,
+  putAway: refused,
   press: async () => ({ result: 'refused', reason }),
 }

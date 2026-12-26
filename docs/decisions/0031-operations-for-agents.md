@@ -41,7 +41,15 @@ Accepted on 25 December 2026. **A conversation that works on a goal can change t
 - The yes is looked up at each call, while nobody else can change it, so taking it back counts at once.
 - They are listed also without a goal or a yes, and then say what is missing. A person can give both in the middle of a conversation, and an engine may not ask for the list again.
 - `operations.jsonl` has each call, also a refused one, and not the text. If that line can't be written after something was changed, the agent isn't told that it failed: the change has a line of its own with who made it.
-- **They are the only ones.** Starting, answering, cancelling and resuming stay refused, and so does changing or closing a work item, or making one anywhere else.
+- **They are the only ones that write what a person reads elsewhere.** Starting, answering, cancelling and resuming stay refused, and so does changing or closing a work item, or making one anywhere else.
+
+### Two operations for a tool
+
+Accepted on 26 December 2026. **A conversation can show the person a tool that it wrote,** with `tool_guide` to read how and `show_tool` to hand over the files ([0015](0015-three-ways-to-make-a-tool.md#the-agent-that-you-talk-to-can-make-one-too)).
+
+- Both work only on the folder of the conversation, and read the person's tools. The person keeps the result on Flab's page, or doesn't. No operation can do that.
+- **They need no yes, and the engine doesn't ask for one.** Flab tells Claude Code that `show_tool` may run, as it does for the operations that only read, because nothing that it takes runs or leaves the conversation. The operations that write notes still ask.
+- An agent in a run has neither.
 
 ### The key
 

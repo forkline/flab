@@ -25,6 +25,7 @@ use crate::folder::{Limit, end_of_part};
 use crate::map::{self, MapAgent};
 use crate::model::{About, Content, Ref};
 use crate::removal::{self, CopyRemoved, LeftOver};
+use crate::tools::{self, ShownTool};
 use crate::work::WorkFilter;
 use crate::{Core, Error, Result, along, new_id, runner, works_on};
 
@@ -162,6 +163,9 @@ pub struct Details {
     /// Working copies that the engine made beside Flab's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elsewhere: Vec<flab_runner::talk::Elsewhere>,
+    /// The tools that its agent made, for the person to look at.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ShownTool>,
     /// Since when the private copy is gone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub copy_removed: Option<CopyRemoved>,
@@ -1319,6 +1323,7 @@ pub(crate) fn read(
         unasked: report.unasked,
         commands: report.commands,
         elsewhere: flab_runner::talk::elsewhere(dir),
+        tools: tools::shown_in(dir),
         copy_removed: removal::copy_removed(dir),
         kept_diff: removal::kept_diff(dir, id),
     };

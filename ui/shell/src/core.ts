@@ -550,7 +550,7 @@ export function coreSource(access: Access): Source {
       choices: () => get('panels'),
       draft: (tool) => get(pathOf('tools', tool, 'draft')),
       preview: (tool, draft) => post(pathOf('tools', tool, 'preview'), { draft }, null),
-      previewOf: (tool, run) => post(pathOf('tools', tool, 'preview'), { run }, null),
+      previewOf: (tool, from) => post(pathOf('tools', tool, 'preview'), from, null),
       maker: () => get('tool-maker'),
       async ask(ask) {
         const done = await change('tool-requests', ask, null)

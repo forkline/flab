@@ -183,6 +183,7 @@ pub fn talk_stamp(dir: &Path) -> Stamp {
         "said.jsonl",
         crate::removal::COPY_REMOVED,
         crate::works_on::FILE,
+        crate::tools::SHOWN_FILE,
     ];
     stamp_with(dir, &others)
 }
@@ -653,6 +654,16 @@ pub fn record_talk_operation(dir: &Path, operation: Operation) -> Result<()> {
     let file = OpenOptions::new().create(true).append(true).open(&path);
     let written = file.and_then(|mut file| file.write_all(&line));
     written.map_err(at(&path))
+}
+
+/// How often the engine of a conversation called this operation since then, also in vain.
+pub fn talk_operations(dir: &Path, operation: &str, since: Timestamp) -> usize {
+    let text = fs::read(dir.join(OPERATIONS)).unwrap_or_default();
+    let lines = text.split(|byte| *byte == b'\n');
+    lines
+        .filter_map(|line| serde_json::from_slice::<Operation>(line).ok())
+        .filter(|one| one.operation == operation && one.at > since)
+        .count()
 }
 
 /// Skips lines it can't read.

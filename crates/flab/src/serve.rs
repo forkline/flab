@@ -17,6 +17,27 @@ use crate::{eod, tools};
 /// The page and the tools, in release builds. See `build.rs`.
 const BUILT_IN: &[BuiltIn] = include!(concat!(env!("OUT_DIR"), "/interface.rs"));
 
+/// The folder `ui` that this program was built beside. Only in a build that has nothing of it
+/// inside, for what isn't told with `--ui`.
+pub fn source() -> Option<PathBuf> {
+    #[cfg(debug_assertions)]
+    if BUILT_IN.is_empty() {
+        return Some(PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../ui"
+        )));
+    }
+    None
+}
+
+/// What this program has inside, or else the library of tools in `ui`.
+pub fn interface(ui: Option<&std::path::Path>) -> Interface {
+    match ui {
+        Some(ui) => Interface::only_library(ui),
+        None => Interface::built_in(BUILT_IN),
+    }
+}
+
 /// Offer Flab to your browser and to other programs on this machine
 ///
 /// Open it with `flab open`. Stopping it doesn't stop any run. If you press Ctrl+C on a day on which
@@ -53,7 +74,7 @@ pub async fn run(core: &Core, args: &Args) -> anyhow::Result<()> {
     flab_extension::keep_memory_private()?;
     let interface = match &args.ui {
         Some(folder) => Interface::folder(folder)?,
-        None => Interface::built_in(BUILT_IN),
+        None => interface(None),
     };
     let (token, token_file) = http::token(core)?;
     let library = args.ui.as_ref().map(|ui| ui.join("tool"));

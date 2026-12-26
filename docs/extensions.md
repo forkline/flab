@@ -373,7 +373,24 @@ The form for making tools can't declare a setting yet. It keeps the `settings` t
 
 See [0015](decisions/0015-three-ways-to-make-a-tool.md#the-form-changes-only-the-parts-that-you-changed).
 
+### Ask in a conversation
+
+Write it where you are, such as "Show my runs as a factory floor". It doesn't matter whether the conversation is about a product or in your own folder, and which engine you talk to.
+
+1. **The agent writes the tool and hands it to Flab.** It takes a minute or two. It writes no file in the folder that it works in, and Flab gives it back what is wrong until the check passes.
+2. **Below the conversation, Flab says what the tool may do.** "Show the preview" opens it, with your real data.
+3. **"Keep it…" shows the files, and makes one commit.** Then the tool is in the workspace that you came from. "Put it away" ends it, and so does doing nothing.
+
+- **Say what should change** next to the preview, or in the conversation. That is the same. The preview follows, and new rights are listed first. This also works after you kept it.
+- **A tool that you have can be changed this way too.** Name it.
+- **The agent can't see its tool.** If a label overlaps or something fails, tell it.
+- **If the agent draws something into its answer instead,** say that you want a tool.
+
+See [0015](decisions/0015-three-ways-to-make-a-tool.md#the-agent-that-you-talk-to-can-make-one-too).
+
 ### Ask an agent
+
+This is a run, and not a conversation. It doesn't end before the check passes, and leaves a record like any run.
 
 **Tools > Ask an agent** takes your request in your own words, such as "what each factory cost last week". For a tool that you have, use "Ask for a change" in the list of tools or under `⋯` in its panel.
 

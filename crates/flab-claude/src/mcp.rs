@@ -17,6 +17,9 @@ const FLAB: &str = "flab";
 #[derive(Clone, Copy)]
 pub struct Writing {
     pub operations: &'static [&'static str],
+    /// Those that only put something before the person, who decides about it afterwards. They run
+    /// without asking.
+    pub free: &'static [&'static str],
     /// Gets the variables of Flab's server. Otherwise it says why not, for the agent.
     pub may: fn(&Map<String, Value>) -> Result<(), String>,
 }
@@ -25,6 +28,7 @@ impl Default for Writing {
     fn default() -> Self {
         Self {
             operations: &[],
+            free: &[],
             may: |_| Err("Flab allows no operation that changes something".to_owned()),
         }
     }
@@ -136,7 +140,9 @@ impl Servers {
                     if self.writing.operations.contains(&name) {
                         self.writes.push(full);
                     // Only those that say that they change nothing.
-                    } else if tool["annotations"]["readOnly"] == true {
+                    } else if tool["annotations"]["readOnly"] == true
+                        || self.writing.free.contains(&name)
+                    {
                         self.allowed.push(full);
                     }
                 }

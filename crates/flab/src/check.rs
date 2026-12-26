@@ -7,11 +7,11 @@ pub use stale::{BUILT_FROM, hash_of, is_built_from};
 
 use std::{
     io::{self, Write},
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::ExitCode,
 };
 
-use flab_factory::{Report, Tool};
+use flab_factory::{Problem, Report, Tool};
 use serde_json::json;
 
 /// Check a factory, a tool or a connector, or everything in a Flab repository
@@ -37,7 +37,7 @@ pub async fn run(args: &Args) -> anyhow::Result<ExitCode> {
         return printed::run(kind, args.json);
     }
     let mut report = flab_factory::check(&args.path);
-    check_code(&mut report).await?;
+    check_code(&mut report, None).await?;
     let (cases, notes) = recorded::run(&mut report).await?;
     let valid = report.problems.is_empty();
     quietly(shown(args, &report, &cases, &notes))?;
@@ -109,9 +109,16 @@ fn shown(
     }
 }
 
+/// What is wrong with the tool in this folder, as [`run`] says it.
+pub async fn problems_of(folder: &Path, library: Option<&Path>) -> anyhow::Result<Vec<Problem>> {
+    let mut report = flab_factory::check(folder);
+    check_code(&mut report, library).await?;
+    Ok(report.problems)
+}
+
 /// Builds each tool and throws the result away, to find the mistakes in its code.
-async fn check_code(report: &mut Report) -> anyhow::Result<()> {
-    let builder = crate::tools::builder(None)?;
+async fn check_code(report: &mut Report, library: Option<&Path>) -> anyhow::Result<()> {
+    let builder = crate::tools::builder(library)?;
     for folder in &report.valid_tools {
         // A panel has no code.
         if Tool::load(folder).is_ok_and(|tool| tool.panel.is_some()) {

@@ -30,6 +30,7 @@ mod factories;
 mod process;
 mod product_notes;
 mod share;
+mod shown;
 mod there;
 mod workspaces;
 
@@ -79,7 +80,7 @@ pub use added::{
     AddedAnswer, AddedList, AddedListed, AddedOne, AddedPart, AddedPlan, AddedQuestion, AddedState,
     Broken, ChangeAdded, SomeoneElses, Starts,
 };
-pub use asks::{Maker, NewAsk, guide};
+pub use asks::{MadeIn, Maker, NewAsk, guide};
 pub use automations::Automations;
 pub use changes::{Answer as ChangeAnswer, NewChange, Presses};
 pub(crate) use commands::text_of;
@@ -94,6 +95,8 @@ pub use share::{
     Author, Companion, Licence, ShareAnswer, ShareList, ShareQuestion, ShareRequest, Shareable,
     SharedFile,
 };
+pub use shown::{Decided, InTalk, Replace, SHOW, ShownTool};
+pub(crate) use shown::{FILE as SHOWN_FILE, read as shown_in};
 pub use there::ThereEntries;
 pub use workspaces::{
     Arrangement, Change, FileEdit, ListedWorkspace, NewWorkspace, Order, OrderChange,

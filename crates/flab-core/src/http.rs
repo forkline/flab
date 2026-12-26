@@ -45,7 +45,7 @@
 //! | `GET /api/tools/{name}/draft` | The `extension.yaml` of a tool in its parts, for the form |
 //! | `GET /api/tool-maker` | The engine and the model that make a tool when somebody asks for one |
 //! | `POST /api/tool-requests` | Has an agent make a tool, or change one, with [`crate::tools::NewAsk`]. Returns its run. Only for Flab's page |
-//! | `POST /api/tools/{name}/preview` | Builds `{"draft": {}}`, or what an agent made in `{"run": "..."}`, without saving it. Only for Flab's page |
+//! | `POST /api/tools/{name}/preview` | Builds `{"draft": {}}`, or what an agent made in `{"run": "..."}` or `{"conversation": {"id": "...", "revision": 1}}`, without saving it. Only for Flab's page |
 //! | `POST /api/tools/{name}/edit` | Changes the Flab repository with [`crate::tools::Edit`]. First answers with a plan, and does it when `agree` names that plan. Only for Flab's page |
 //! | `GET /api/tools/{name}/changes` | The commits that changed a tool |
 //! | `GET /api/removed-tools` | The names of tools that were removed, and what keeps Flab from changing any |

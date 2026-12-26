@@ -1,0 +1,261 @@
+//! Tools that the agent of a conversation makes: what it may read and hand over, what reaches the
+//! person, and who keeps one. No model is involved.
+
+use std::fs;
+
+use serde_json::{Value, json};
+
+use crate::agents::{call, text_of};
+use crate::bench::{Bench, id, wait_until};
+use crate::edits::Flab;
+
+const COST: &str = "# Of all factories\nkind: tool\ntitle: Cost by factory\nquery:\n  from: flab/run\n  \
+                    group: factory\n  measure: { sum: cost }\nshow: bars\n";
+
+struct Talk {
+    flab: Flab,
+    server: Value,
+    id: String,
+}
+
+impl Talk {
+    /// Its engine waits, so that its key works until [`Bench::let_go`].
+    fn begin(files: &[(&str, &str)]) -> Self {
+        let bench = Bench::talking(&json!([]));
+        let kept = bench.path("server.json");
+        bench.change_settings(|settings| {
+            let script = json!([[{"keep_server": &kept}, Bench::wait_step()]]);
+            settings["engines"]["opencode"][2] = script.to_string().into();
+        });
+        for (name, text) in files {
+            bench.write(&format!("flab/{name}"), text);
+        }
+        bench.commit("flab");
+        let flab = Flab::of(bench);
+        let new = json!({"text": "What does each factory cost?", "key": "a"});
+        let id = id(&flab.server.post("/api/conversations", &new));
+        let read = || serde_json::from_slice::<Value>(&fs::read(&kept).ok()?).ok();
+        wait_until("the server", || read().is_some());
+        let server = read().unwrap();
+        Self { flab, server, id }
+    }
+
+    fn call(&self, operation: &str, arguments: Value) -> Result<String, String> {
+        let answer = call(&self.flab.bench, &self.server, operation, arguments);
+        let text = text_of(&answer).to_owned();
+        match answer["result"]["isError"].as_bool() {
+            Some(true) => Err(text),
+            _ => Ok(text),
+        }
+    }
+
+    fn show(&self, name: &str, text: &str) -> Result<String, String> {
+        let files = json!({"extension.yaml": text});
+        self.call("show_tool", json!({"name": name, "files": files}))
+    }
+
+    fn tools(&self) -> Value {
+        let path = format!("/api/conversations/{}", self.id);
+        self.flab.server.get(&path)["tools"].clone()
+    }
+
+    fn of(&self, revision: u64) -> Value {
+        json!({"id": self.id, "revision": revision})
+    }
+
+    fn take(&self, revision: u64) -> Value {
+        json!({"do": "take", "conversation": self.of(revision), "base": null})
+    }
+
+    fn kept(&self, name: &str) -> String {
+        self.flab.read(&format!("flab/tools/{name}/extension.yaml"))
+    }
+}
+
+#[test]
+fn the_agent_gets_the_guide_and_can_look_things_up() {
+    let mine = "kind: tool\ntitle: Mine\nreads: [flab/run]\n";
+    let talk = Talk::begin(&[
+        ("tools/mine/extension.yaml", mine),
+        ("tools/mine/main.ts", "// Only mine\n"),
+    ]);
+    let mut guide = String::new();
+    let mut offset = 0;
+    loop {
+        let part = talk.call("tool_guide", json!({"offset": offset})).unwrap();
+        let next = part.rsplit_once("To go on, use offset ");
+        guide += &part;
+        match next.and_then(|(_, rest)| rest.trim_end_matches(".]").parse().ok()) {
+            Some(next) => offset = next,
+            None => break,
+        }
+    }
+    for part in [
+        "`mine` (Mine)",
+        "src/model.ts",
+        "flab/run.answer",
+        "## Three complete tools",
+    ] {
+        assert!(guide.contains(part), "{part}");
+    }
+    assert!(!guide.contains("{tools}") && !guide.contains("{library}"));
+
+    let read = |file: &str| talk.call("tool_guide", json!({"read": file}));
+    assert!(
+        read("library/src/model.ts")
+            .unwrap()
+            .contains("export interface RunSummary")
+    );
+    assert_eq!(read("tools/mine/main.ts").unwrap(), "// Only mine\n");
+    for file in [
+        "library/../../secret",
+        "tools/../products/shop/product.yaml",
+        "tools/mine/../../flab.yaml",
+        "/etc/passwd",
+        "products/shop/product.yaml",
+        "tools/mine/other.ts",
+    ] {
+        assert!(read(file).unwrap_err().contains("there is no"), "{file}");
+    }
+}
+
+#[test]
+fn only_a_tool_without_mistakes_is_shown_and_only_the_person_keeps_it() {
+    let talk = Talk::begin(&[]);
+    assert_eq!(talk.tools(), Value::Null);
+    let wrong = COST.replace("group:", "grupo:");
+    let said = talk.show("cost", &wrong).unwrap_err();
+    assert!(said.contains("It isn't shown yet"), "{said}");
+    assert!(
+        said.contains("extension.yaml:6: ") && said.contains("grupo"),
+        "{said}"
+    );
+    assert!(!said.contains("conversations"), "{said}");
+    assert_eq!(talk.tools(), Value::Null);
+
+    // The rest of the file is kept, so a small change is enough.
+    let replace = json!([{"file": "extension.yaml", "old": "grupo:", "new": "group:"}]);
+    let said = talk.call("show_tool", json!({"name": "cost", "replace": replace}));
+    assert!(said.unwrap().contains("“Cost by factory”"));
+    let shown = talk.tools();
+    assert_eq!(shown[0]["name"], "cost");
+    assert_eq!(shown[0]["revision"], 1);
+    assert_eq!(shown[0]["new"], true);
+    assert!(!talk.flab.bench.path("flab/tools").exists());
+
+    // Nobody but a person on the page looks at it or keeps it.
+    let path = "/api/tools/cost/preview";
+    let look = json!({"conversation": talk.of(1)});
+    let by_program = talk.flab.server.request("POST", path, Some(&look));
+    assert_eq!(by_program.0, 403, "{by_program:?}");
+    let (status, preview) = talk.flab.page().post(path, None, &look);
+    assert_eq!(status, 200, "{preview}");
+    assert_eq!(preview["tool"]["title"], "Cost by factory");
+    let by_tool = talk.flab.page().post(path, Some("local/mine"), &look);
+    assert_eq!(by_tool.0, 403, "{by_tool:?}");
+
+    let plan = talk.flab.edit("cost", &talk.take(1));
+    assert_eq!(plan["files"][0]["path"], "tools/cost/extension.yaml");
+    let (message, files) = talk.flab.log().remove(0);
+    assert_eq!(message, "Add the tool cost: What does each factory cost?");
+    assert_eq!(files, ["tools/cost/extension.yaml"]);
+    assert_eq!(talk.tools()[0]["decided"], "kept");
+    let record = talk.flab.bench.talk_dir(&talk.id).join("shown.jsonl");
+    let record = fs::read_to_string(record).unwrap();
+    assert_eq!(record.lines().count(), 2, "{record}");
+}
+
+#[test]
+fn what_you_keep_is_what_you_looked_at_and_your_own_changes_stay() {
+    let talk = Talk::begin(&[]);
+    talk.show("cost", COST).unwrap();
+    let second = COST.replace("Cost by factory", "Costs");
+    talk.show("cost", &second).unwrap();
+    let (status, answer) = talk.flab.ask("cost", &talk.take(1), None);
+    assert_eq!(status, 409, "{answer}");
+    talk.flab.edit("cost", &talk.take(2));
+
+    // It goes on from what you have, and you both changed the one file.
+    let mine = talk.kept("cost").replace("title: Costs", "title: My costs");
+    talk.flab
+        .bench
+        .write("flab/tools/cost/extension.yaml", &mine);
+    let third = json!([{"file": "extension.yaml", "old": "bars", "new": "table"}]);
+    talk.call("show_tool", json!({"name": "cost", "replace": third}))
+        .unwrap();
+    let shown = talk.tools();
+    assert_eq!(
+        (
+            &shown[0]["revision"],
+            &shown[0]["new"],
+            &shown[0]["decided"]
+        ),
+        (&json!(3), &Value::Null, &Value::Null)
+    );
+    let (_, answer) = talk.flab.ask("cost", &talk.take(3), None);
+    assert_eq!(answer["result"], "changed", "{answer}");
+    assert_eq!(talk.kept("cost"), mine);
+
+    // Put away, it begins again with yours.
+    let path = format!("/api/conversations/{}/put-tool-away", talk.id);
+    let which = json!({"tool": "cost", "revision": 3});
+    assert_eq!(talk.flab.server.request("POST", &path, Some(&which)).0, 403);
+    let (status, after) = talk.flab.page().post(&path, None, &which);
+    assert_eq!(status, 200, "{after}");
+    assert_eq!(after["tools"][0]["decided"], "put_away");
+    talk.show("cost", &mine.replace("bars", "table")).unwrap();
+    talk.flab.edit("cost", &talk.take(4));
+    assert!(talk.kept("cost").contains("title: My costs"));
+}
+
+#[test]
+fn an_agent_cant_hand_over_what_isnt_a_tool() {
+    let talk = Talk::begin(&[]);
+    let show = |arguments: Value| talk.call("show_tool", arguments).unwrap_err();
+    for name in ["../cost", "", ".git"] {
+        let files = json!({"extension.yaml": COST});
+        show(json!({"name": name, "files": files}));
+    }
+    for file in ["../../x", ".git/hooks/pre-commit", "/etc/x", "a//b"] {
+        let said = show(json!({"name": "cost", "files": {file: "x", "extension.yaml": COST}}));
+        assert!(said.contains("isn't a path in a tool"), "{said}");
+    }
+    let said = show(json!({"name": "cost", "files": {"main.ts": "x"}}));
+    assert!(said.contains("needs an extension.yaml"), "{said}");
+    let large = "x".repeat(1_000_001);
+    let said = show(json!({"name": "cost", "files": {"extension.yaml": COST, "x.ts": large}}));
+    assert!(said.contains("at most"), "{said}");
+    let old = json!([{"file": "extension.yaml", "old": "o", "new": "x"}]);
+    let said = show(json!({"name": "cost", "files": {"extension.yaml": COST}, "replace": old}));
+    assert!(said.contains("nothing was changed"), "{said}");
+    assert_eq!(talk.tools(), Value::Null);
+    let operations = talk.flab.bench.talk_dir(&talk.id).join("operations.jsonl");
+    let operations = fs::read_to_string(operations).unwrap();
+    assert_eq!(operations.lines().count(), 10, "{operations}");
+    assert!(operations.lines().all(|line| line.contains("refused")));
+
+    // With the end of the engine, its key does nothing more.
+    talk.flab.bench.let_go();
+    wait_until("the end of the engine", || {
+        talk.flab.bench.flab_json(&["show", &talk.id])["runner"] == false
+    });
+    assert!(talk.show("cost", COST).unwrap_err().contains("this key"));
+}
+
+/// Also for calls that fail, as an agent could go on with one mistake for ever.
+#[test]
+fn an_agent_that_cant_repair_its_tool_comes_to_an_end() {
+    let talk = Talk::begin(&[]);
+    talk.show("cost", COST).unwrap();
+    assert!(talk.show("cost", "kind: tool\n").is_err());
+    let file = talk.flab.bench.talk_dir(&talk.id).join("operations.jsonl");
+    let done = fs::read_to_string(&file).unwrap();
+    let failed = done.lines().last().unwrap();
+    assert!(failed.contains("refused"), "{failed}");
+    fs::write(&file, format!("{done}{}", format!("{failed}\n").repeat(57))).unwrap();
+    talk.show("cost", COST).unwrap();
+    let said = talk.show("cost", COST).unwrap_err();
+    assert!(said.contains("60 times in an hour"), "{said}");
+    // What the person has to look at stays.
+    assert_eq!(talk.tools()[0]["revision"], 2);
+}

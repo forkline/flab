@@ -26,6 +26,7 @@ use serde_json::Value;
 use tempfile::TempDir;
 
 use super::edit::{check_name, may_edit};
+use super::shown::{self, InTalk};
 use super::{Found, NEW, Preview, State, Tools, keep, panel_page};
 use crate::error::at;
 use crate::folder::{Origin, WorkThen};
@@ -84,6 +85,27 @@ pub struct Maker {
     pub engine: String,
     /// Missing if the engine uses the one that it always does.
     pub model: Option<String>,
+}
+
+/// Where an agent made a tool.
+#[derive(Clone, Debug)]
+pub enum MadeIn {
+    /// The id of a run of [`Tools::ask`].
+    Run(String),
+    Conversation(InTalk),
+}
+
+impl MadeIn {
+    pub fn of(run: Option<String>, conversation: Option<InTalk>) -> Result<Self> {
+        match (run, conversation) {
+            (Some(run), None) => Ok(Self::Run(run)),
+            (None, Some(of)) => Ok(Self::Conversation(of)),
+            _ => {
+                let message = "give either `run` or `conversation`";
+                Err(Error::Invalid(message.to_owned()))
+            }
+        }
+    }
 }
 
 /// What an agent made of a tool.
@@ -243,10 +265,13 @@ impl Tools {
         begin(place)
     }
 
-    /// What the agent of a run made for this tool. Fails if that isn't there yet, or isn't a tool at
-    /// all.
-    pub(super) async fn made(&self, tool: &str, run: &str) -> Result<Made> {
+    /// What an agent made for this tool. Fails if that isn't there yet, or isn't a tool at all.
+    pub(super) async fn made(&self, tool: &str, from: &MadeIn) -> Result<Made> {
         let core = self.shared.core.clone();
+        let run = match from {
+            MadeIn::Run(run) => run,
+            MadeIn::Conversation(of) => return shown::made(&core, tool, of),
+        };
         let folder = core.folder(run)?;
         let origin = Origin::load(&folder)?;
         let asked = origin.tool.ok_or_else(|| {
@@ -282,10 +307,10 @@ impl Tools {
     }
 
     /// Builds what an agent made, in a place of its own, like a draft of the form.
-    pub async fn preview_of_run(&self, tool: &str, run: &str, by: &Asker) -> Result<Preview> {
+    pub async fn preview_made(&self, tool: &str, from: &MadeIn, by: &Asker) -> Result<Preview> {
         may_edit(by)?;
         check_name(tool)?;
-        let made = self.made(tool, run).await?;
+        let made = self.made(tool, from).await?;
         let failed = |error: std::io::Error| Error::Failed(error.to_string());
         let place = tempfile::tempdir().map_err(failed)?;
         // The folder is called like the tool, because a message can name it.
@@ -475,7 +500,7 @@ fn lists() -> String {
         + "`\n"
 }
 
-fn write_files(folder: &Path, files: &Files) -> Result<()> {
+pub(super) fn write_files(folder: &Path, files: &Files) -> Result<()> {
     fs::create_dir_all(folder).map_err(at(folder))?;
     for (name, file) in files {
         let mode = if file.runs { 0o755 } else { 0o644 };

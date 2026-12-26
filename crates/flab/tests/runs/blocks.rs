@@ -10,12 +10,14 @@ use crate::bench::{Bench, Server, id, wait_until};
 const WHOLE: &str = include_str!("../../../flab-core/src/blocks/whole.md").trim_ascii_end();
 const FEW: &str = include_str!("../../../flab-core/src/blocks/few.md").trim_ascii_end();
 /// The operations without the one for blocks.
-const OPERATIONS: [&str; 5] = [
+const OPERATIONS: [&str; 7] = [
     "read_along",
     "read_notes",
     "write_notes",
     "add_below",
     "read_note",
+    "tool_guide",
+    "show_tool",
 ];
 
 fn read_along() -> Value {
@@ -153,14 +155,17 @@ fn an_engine_is_told_only_with_the_setting_and_from_its_next_start() {
         &json!({"text": "And now?", "key": "b"}),
     );
     let on = kept(&bench, "second.json");
-    assert_eq!(instructions(&bench, &on), format!("{without}\n\n{FEW}"));
+    let with = instructions(&bench, &on);
+    assert_eq!(with, format!("{without}\n\n{FEW}"));
+    // Claude Code cuts what is longer.
+    assert!(with.chars().count() < 2_048, "{}", with.len());
     let listed = ask(&bench, &on, "tools/list");
     let tools = listed["tools"].as_array().unwrap();
     assert_eq!(tools[0], read_along());
-    assert_eq!(names(&listed)[..5], OPERATIONS);
-    assert_eq!(tools[5]["name"], "blocks_in_answers");
-    assert_eq!(tools[5]["annotations"]["readOnlyHint"], true);
-    assert_eq!(tools.len(), 6);
+    assert_eq!(names(&listed)[..7], OPERATIONS);
+    assert_eq!(tools[7]["name"], "blocks_in_answers");
+    assert_eq!(tools[7]["annotations"]["readOnlyHint"], true);
+    assert_eq!(tools.len(), 8);
     assert_eq!(starts(&bench, &own)[1]["blocks"], true);
 
     let answer = call(&bench, &on, "blocks_in_answers", json!({}));

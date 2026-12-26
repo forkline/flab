@@ -21,6 +21,7 @@
 //! | `POST /api/conversations/{id}/answer` | Answers an open request with [`Reply`] |
 //! | `POST /api/conversations/{id}/stop` | Ends the turn that [`Stop`] names |
 //! | `POST /api/conversations/{id}/change` | Another title or model, taking something back, or the work item that it works on, with [`ChangeConversation`]. Says what was taken back |
+//! | `POST /api/conversations/{id}/put-tool-away` | Says that the person doesn't want a tool that its agent shows, with its `tool` and `revision` |
 //! | `POST /api/conversations/{id}/branch` | Makes a branch out of the private copy, with [`NewBranch`] |
 //! | `GET /api/conversations/{id}/next` | What "Next step" begins with: [`crate::NextLook`] |
 //! | `POST /api/conversations/{id}/next` | Makes a work item, a run or a branch, from [`NewNext`] |
@@ -38,7 +39,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{Json, Query, Reply as Answer, reading, reply};
-use crate::tools::Tools;
+use crate::tools::{InTalk, Tools};
 use crate::{
     ChangeConversation, ConversationFilter, Core, EntryFilter, Error, NewAlong, NewBranch,
     NewConversation, NewMessage, NewNext, NewSummary, Reply, Result, SearchFilter, Stop, Sure,
@@ -73,6 +74,7 @@ pub fn routes() -> Router<Core> {
         .route("/api/conversations/{id}/answer", post(answer))
         .route("/api/conversations/{id}/stop", post(stop))
         .route("/api/conversations/{id}/change", post(change))
+        .route("/api/conversations/{id}/put-tool-away", post(put_tool_away))
         .route("/api/conversations/{id}/branch", post(branch))
         .route("/api/conversations/{id}/next", get(next_look).post(next))
         .route("/api/conversations/{id}/summary", post(ask_for_summary))
@@ -257,6 +259,22 @@ async fn branch(
     Json(new): Json<NewBranch>,
 ) -> Answer {
     reply(core.branch(&id, new, &by).await?)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PutAway {
+    tool: String,
+    revision: u64,
+}
+
+async fn put_tool_away(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(PutAway { tool, revision }): Json<PutAway>,
+) -> Answer {
+    reply(core.put_tool_away(&tool, &InTalk { id, revision }, &by)?)
 }
 
 async fn next_look(State(core): State<Core>, Path(id): Path<String>) -> Answer {

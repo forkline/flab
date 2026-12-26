@@ -18,7 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::asks::Made;
+use super::asks::{Made, MadeIn};
+use super::shown::{self as made_there, InTalk};
 use super::{Tools, hex, lock, panel_page, shown};
 use crate::error::at;
 use crate::interface::{Interface, read_inside};
@@ -37,10 +38,14 @@ const LONGEST_TITLE: usize = 60;
 pub enum Edit {
     /// Make a panel, or change one. `base` stands for the file that the form started from.
     Save { draft: Value, base: Option<String> },
-    /// Take what an agent made in a run. If somebody changed the same files meanwhile, this answers
-    /// with [`Edited::Changed`]. `base` says that the person has seen those files, and wants the ones
+    /// Take what an agent made in a `run`, or else in a `conversation`. If somebody changed the same
+    /// files meanwhile, this answers with [`Edited::Changed`]. `base` says that the person has seen those files, and wants the ones
     /// of the agent.
-    Take { run: String, base: Option<String> },
+    Take {
+        run: Option<String>,
+        conversation: Option<InTalk>,
+        base: Option<String>,
+    },
     /// Write code that shows the same as the panel.
     ToCode { base: Option<String> },
     /// Bring back the files of the tool as they were after a commit.
@@ -203,7 +208,12 @@ impl Tools {
         check_name(tool)?;
         let by = by.clone();
         let made = match &edit {
-            Edit::Take { run, .. } => Some(self.made(tool, run).await?),
+            Edit::Take {
+                run, conversation, ..
+            } => {
+                let from = MadeIn::of(run.clone(), conversation.clone())?;
+                Some(self.made(tool, &from).await?)
+            }
             _ => None,
         };
         let step = self
@@ -433,6 +443,14 @@ impl Tools {
                 ..known
             }),
             Edit::Save { .. } | Edit::Take { .. } | Edit::ToCode { .. } => {
+                if let Edit::Take {
+                    conversation: Some(of),
+                    ..
+                } = edit
+                {
+                    let kept = self.repository()?.now(tool)?.files;
+                    made_there::keep(&self.shared.core, tool, of, &kept, by)?;
+                }
                 if is_new {
                     let _ = fs::remove_file(self.copied_file(tool));
                 }

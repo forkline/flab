@@ -1,4 +1,4 @@
-//! The two operations of Flab's that change something: they run only while a person's yes is there.
+//! The operations of Flab's that do more than read. Those for notes run only while a person's yes is there.
 
 use std::fs;
 
@@ -162,4 +162,20 @@ fn words_in_the_notes_are_no_command_and_name_no_file() {
     let after = text.rsplit_once("\n</from-flab-").unwrap().1;
     assert!(after.contains(ELSEWHERE), "{text}");
     assert_eq!(text.matches(ELSEWHERE).count(), 1, "{text}");
+}
+
+/// Nothing of it runs before the person has looked, so a question here would only be in the way.
+#[test]
+fn a_tool_is_shown_to_the_person_without_a_question_first() {
+    let show = json!({"flab": {"name": "show_tool", "arguments": {
+        "name": "cost", "files": {"extension.yaml": "kind: tool\ntitle: Cost\n"}}}});
+    let chat = Chat::new(&json!({"turns": [[show]]}));
+    chat.say("What does it cost?");
+    chat.work();
+    assert_eq!(chat.look().state, State::Ready, "{}", chat.log());
+    // It arrived: this one has no Flab repository that could keep the tool.
+    let words = chat.words();
+    assert!(words.contains("Flab repository"), "{words}");
+    assert!(!words.contains("Refused: "), "{words}");
+    assert!(chat.events_of("permission.waiting").is_empty());
 }

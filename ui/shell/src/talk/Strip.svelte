@@ -20,6 +20,7 @@ import lookPrompt from './look.md?raw'
 import Made from './Made.svelte'
 import NewTalk from './NewTalk.svelte'
 import NextStep from './NextStep.svelte'
+import ShownTools from './ShownTools.svelte'
 import StartsLine from './StartsLine.svelte'
 import type { TalkServices } from './services.ts'
 import type { Answer, Card, How, TakenBack, Talked } from './source.ts'
@@ -329,6 +330,7 @@ const askSign = $derived(
     open.map(({ id }) => id),
     waiting.map(({ id }) => id),
     allowed.map(({ answer }) => answer),
+    talk?.tools?.map(({ name, revision }) => [name, revision]),
     showsAbout,
   ]),
 )
@@ -1031,6 +1033,7 @@ const givesWay = $derived(
         <!-- A question comes before everything, also before this. -->
         {#if talk && open.length === 0}
           {#key talk.ref.id}
+            <ShownTools {api} {services} {talk} steady={asks} />
             <Made {api} {talk} onOpen={(thing) => services.show(thing)} />
           {/key}
         {/if}
