@@ -1102,7 +1102,9 @@ In a panel without code, an input also says its `kind`, beside what it shows: `{
 
 ### How high a panel is
 
-In a workspace that flows, such as Today, a tool says how high it is. The library does that by itself if the first message has `flows: true`, and says it again whenever it changes. A page that doesn't use the library sends `{ type: 'height', height }`. A panel gets at most 560 pixels, and longer ones scroll inside.
+In a workspace that flows, such as Today, a tool says how high it is. The library does that by itself if the first message has `flows: true`, and says it again whenever it changes. The first time, it waits until what the tool asked Flab is answered, for up to 5 seconds. A page that doesn't use the library sends `{ type: 'height', height }`. A panel gets at most 560 pixels, and longer ones scroll inside.
+
+So that nothing moves while such a page loads, a panel is seen once it and those before it have said their height, and after 6 seconds in any case.
 
 ## How tools work together
 

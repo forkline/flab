@@ -19,7 +19,7 @@ use std::process::ExitStatus;
 use std::time::Duration;
 
 use serde_json::Value;
-use tokio::io::{AsyncWrite, AsyncWriteExt, BufReader};
+use tokio::io::{AsyncBufRead, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::{Child, ChildStdout};
 use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::Instant;
@@ -140,22 +140,13 @@ pub async fn run(program: OsString, writing: Writing) -> anyhow::Result<bool> {
                 None => None,
             })),
             Event::Exited(status) => {
-                // What it said before it ended still counts.
-                if let Some(claude) = &mut claude {
-                    let lines = &mut claude.lines;
-                    // One limit for all of it, because something may go on writing.
-                    let rest = async {
-                        while let Ok(Some(line)) = lines.next().await {
-                            adapter.claude_line(line);
-                        }
-                    };
-                    let _ = tokio::time::timeout(DRAIN, rest).await;
-                }
+                let lines = claude.as_mut().map(|claude| &mut claude.lines);
+                let why = ended(&mut adapter, lines, status).await;
                 claude = None;
                 if status.is_none_or(|status| !status.success()) {
                     eprintln!("flab claude-acp: Claude Code ended by itself. {LEFT}");
                 }
-                Some(said(status))
+                Some(why)
             }
             Event::Wake => {
                 adapter.woke();
@@ -270,6 +261,28 @@ async fn next(lines: Option<&mut Lines<BufReader<ChildStdout>>>) -> Option<Line>
     }
 }
 
+/// Why a `claude` that ended can't be used. Its end can be noticed before its last lines are read,
+/// and the first reason that those give counts more than how it ended.
+async fn ended(
+    adapter: &mut Adapter,
+    lines: Option<&mut Lines<impl AsyncBufRead + Unpin>>,
+    status: Option<ExitStatus>,
+) -> String {
+    let mut why = None;
+    if let Some(lines) = lines {
+        // One limit for all of it, because something may go on writing.
+        let rest = async {
+            while why.is_none()
+                && let Ok(Some(line)) = lines.next().await
+            {
+                why = adapter.claude_line(line).broken;
+            }
+        };
+        let _ = tokio::time::timeout(DRAIN, rest).await;
+    }
+    why.unwrap_or_else(|| said(status))
+}
+
 async fn exit(child: Option<&mut Child>) -> Option<ExitStatus> {
     match child {
         Some(child) => child.wait().await.ok(),
@@ -285,6 +298,7 @@ fn said(status: Option<ExitStatus>) -> String {
 #[cfg(test)]
 mod tests {
     use std::io::{Error, ErrorKind};
+    use std::os::unix::process::ExitStatusExt;
     use std::pin::Pin;
     use std::task::{Context, Poll};
 
@@ -319,6 +333,33 @@ mod tests {
 
         fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<std::io::Result<()>> {
             Poll::Ready(Ok(()))
+        }
+    }
+
+    #[tokio::test]
+    async fn what_claude_said_last_is_the_reason_also_when_its_end_was_noticed_first() {
+        let status = Some(ExitStatus::from_raw(1 << 8));
+        let fails = |why: &str| {
+            json!({"type": "result", "subtype": "error_during_execution", "is_error": true,
+                "errors": [why]})
+        };
+        let other = json!({"type": "keep_alive"});
+        for (unread, why) in [
+            (
+                format!("{other}\n{}\n{}\n", fails("It's gone"), fails("Later")),
+                "Claude Code didn't start: It's gone",
+            ),
+            (
+                format!("{other}\nnot JSON\nhalf"),
+                "Claude Code ended (exit status: 1)",
+            ),
+        ] {
+            let mut adapter = Adapter::default();
+            let new = json!({"id": 1, "method": "session/new", "params": {"cwd": "/"}});
+            adapter.client_line(&Line::Whole(new.to_string().into_bytes()));
+            // Nothing of it was read yet, as when the end is the first that is noticed.
+            let mut lines = Lines::new(unread.as_bytes(), LINE);
+            assert_eq!(ended(&mut adapter, Some(&mut lines), status).await, why);
         }
     }
 

@@ -27,7 +27,7 @@ fn valid_repository() {
         stdout(&output),
         "Note: connections/requests.yaml: `filter` isn't said here, so each person has to set it.\n  \
          Flab asks them for it. Or add it here, if it's the same for everybody.\n\
-         Checked 3 factories, 1 product, 5 tools, 2 workspaces and 1 connection. Everything is valid.\n"
+         Checked 3 factories, 1 product, 6 tools, 2 workspaces and 1 connection. Everything is valid.\n"
     );
 
     let output = flab_check(&examples, &["factories/feature", "--json"]);

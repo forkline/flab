@@ -64,15 +64,18 @@ const form = (page: Page) => page.getByRole('dialog', { name: 'Your end of the d
 const field = (page: Page) => form(page).getByRole('textbox', { name: 'Message' })
 
 /**
- * Opens the form of your own one, with the keyboard. Right after the page loaded, the panels above
- * get their height one after another, and the button moves with each. A press of the mouse that is
- * under way then ends next to it, and nothing opens. A person isn't that early.
+ * Waits until a person sees the panel. A click waits for that, and `press` doesn't: until then the
+ * panel is inert, and a key goes nowhere.
  */
-const useOwn = (page: Page) => button(page, 'Use my own').press('Enter')
+const seen = (page: Page) =>
+  expect
+    .poll(() => panel(page).evaluate((element) => element.closest('[inert]') === null))
+    .toBe(true)
 
 /** Sets it with the keyboard alone. */
 async function setOwn(page: Page, message: string) {
-  await useOwn(page)
+  await seen(page)
+  await button(page, 'Use my own').press('Enter')
   await expect(field(page)).toBeFocused()
   await page.keyboard.type(message)
   await form(page).getByRole('button', { name: 'Save' }).press('Enter')
@@ -161,13 +164,13 @@ test('the form says how much the engine asked the last time, and what stays behi
   bench.write('claude/script.json', JSON.stringify(script))
   bench.changeSettings({ conversation: { engine: 'claude' } })
   await serve(bench, page)
-  await useOwn(page)
+  await button(page, 'Use my own').click()
   await expect(form(page)).toContainText('What it asks is shown once it starts.')
   await expect(form(page)).toContainText('What isn’t committed stays in your folder.')
   await form(page).getByRole('button', { name: 'Cancel' }).click()
   const id = await bench.talk('Hello')
   await expect.poll(async () => (await bench.flab('show', id)).state).toBe('ready')
-  await useOwn(page)
+  await button(page, 'Use my own').click()
   await expect(form(page).locator('.attention')).toHaveText('Last time: Never asks.')
   await field(page).fill('/eod')
   await form(page).getByRole('button', { name: 'Save' }).click()
@@ -241,7 +244,7 @@ test('what it asks is said where you pressed, at 390 px and with the keyboard', 
 test('a form that has closed doesn’t keep Commands shut', async ({ page, create }) => {
   const bench = await create()
   await serve(bench, page)
-  await expect(button(page, 'Use my own')).toBeVisible()
+  await seen(page)
   // A dialog says that it has closed a moment after it has. Here that moment doesn't end.
   await page.evaluate(() =>
     window.addEventListener('close', (event) => event.stopImmediatePropagation(), true),
@@ -403,7 +406,7 @@ function midday() {
 test('a time is one line to set, with the keyboard, and one to read', async ({ page, create }) => {
   const bench = await create({ talk: [[{ say: 'Done.' }]] })
   await serve(bench, page)
-  await useOwn(page)
+  await button(page, 'Use my own').click()
   await field(page).fill('/eod')
   const extra = form(page).getByText('Also start it by itself at a time')
   await expect(form(page).getByLabel('At', { exact: true })).toBeHidden()
@@ -491,7 +494,7 @@ for (const [width, height] of [
       const picture = async (name: string) => {
         if (shots) await page.screenshot({ path: `${shots}/${name}-${width}-${scheme}.png` })
       }
-      await useOwn(page)
+      await button(page, 'Use my own').click()
       await field(page).fill('/eod and say what is left for tomorrow')
       await expectReadable(page)
       await picture('form')

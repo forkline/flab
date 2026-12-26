@@ -187,7 +187,9 @@ async function setUp(page: Page, bench: Bench) {
   await form.getByRole('textbox').fill(filter)
   await form.getByRole('textbox').press('Enter')
   await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  // The dialog closes before Flab has the yes, and the line that says so can then come on whichever
+  // page is open by that time. Leaving the page takes it away, so it isn't in the way later.
+  await expect(page.getByText('Tools can show the tickets of “Requests” now.')).toBeVisible()
   await page.goto(workspace)
   return tool(page, people)
 }
@@ -273,7 +275,6 @@ test('the example, copied, set up and filled', async ({ page, create }) => {
   await expect(titlesIn(board, 'An agent asks')).toHaveText(['Orders are sent twice'])
   await board.getByRole('button', { name: /^Orders are sent twice/ }).click()
   // The whole question, and what answers it, without scrolling.
-  await page.getByRole('button', { name: 'Hide' }).click()
   for (const [width, height] of [
     [1920, 1080],
     [1360, 820],

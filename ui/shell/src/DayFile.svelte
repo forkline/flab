@@ -5,12 +5,22 @@ import { visibly } from './visibly.ts'
 import { watched } from './watched.svelte.ts'
 
 /** Below a tool that shows the daily file: which file that is, which only the person sees. */
-const { api, whole = false }: { api: FlabApi; whole?: boolean } = $props()
+interface Props {
+  api: FlabApi
+  whole?: boolean
+  /** It is there, or it can't be read. */
+  onRead?: () => void
+}
+
+const { api, whole = false, onRead }: Props = $props()
 
 const about = untrack(() => watched(api, (reader) => reader.dayFile()))
 $effect(() => () => about.close())
 
 const file = $derived(about.value)
+$effect(() => {
+  if (file || about.problem !== undefined) untrack(() => onRead?.())
+})
 const sentence = (text: string) => `${text.charAt(0).toUpperCase()}${text.slice(1)}.`
 const example = '"daily_file": "~/notes/{year}/{month}/{day}.md"'
 </script>

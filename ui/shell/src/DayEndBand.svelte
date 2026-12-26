@@ -13,9 +13,11 @@ import { visibly } from './visibly.ts'
 
 interface Props {
   api: FlabApi
+  /** Whether there is a line is known, or can't be. */
+  onRead?: () => void
 }
 
-const { api }: Props = $props()
+const { api, onRead }: Props = $props()
 const day = untrack(() => api.endOfDay)
 
 let shown = $state.raw<EndOfDay>()
@@ -29,6 +31,7 @@ async function look() {
   } catch {
     // The page says itself that Flab doesn't answer.
   }
+  onRead?.()
 }
 
 $effect(() => {

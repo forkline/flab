@@ -311,6 +311,10 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
   const hearingSettings: ((settings: Settings) => void)[] = []
   const waiting = new Map<number, Waiting>()
   let lastId = 0
+  /** Says how high the page is, once something was answered. */
+  let answered = () => {}
+  /** A question that the tool waits for, unlike what goes on for as long as it takes. */
+  const isReading = () => [...waiting.values()].some((one) => !one.onParts && !one.onText)
 
   const send = (message: FromTool) => port.postMessage(message)
 
@@ -424,10 +428,12 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
         return point(data.on, (part) => send({ type: 'pointed', part }))
       case 'reply':
         waiting.get(data.id)?.resolve(data.value)
-        return waiting.delete(data.id)
+        waiting.delete(data.id)
+        return answered()
       case 'error':
         waiting.get(data.id)?.reject(data.message)
-        return waiting.delete(data.id)
+        waiting.delete(data.id)
+        return answered()
     }
   }
 
@@ -460,7 +466,7 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
 
   applyTheme(start.theme)
   send({ type: 'alive' })
-  if (start.flows) sayHeight((height) => send({ type: 'height', height }))
+  if (start.flows) answered = sayHeight((height) => send({ type: 'height', height }), isReading)
 
   return {
     settings,
@@ -544,17 +550,42 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
   }
 }
 
-/** The page gets as high as what is in it, and says so whenever that changes. */
-function sayHeight(say: (height: number) => void) {
+/** How long the first height waits for answers, for a tool that always has a question open. */
+const longest = 5_000
+
+/**
+ * The page gets as high as what is in it, and says so whenever that changes. It says nothing before
+ * the first answers are drawn, so that the panel doesn't move while the tool loads. Call what this
+ * gives back after each answer.
+ */
+function sayHeight(say: (height: number) => void, isReading: () => boolean) {
   const sheet = new CSSStyleSheet()
-  sheet.replaceSync('html, body { height: auto !important; min-height: 0 !important; }')
+  // A row that isn't drawn yet takes a guessed height, and so would the page.
+  sheet.replaceSync(`
+html, body { height: auto !important; min-height: 0 !important; }
+:root :is(.flab-list, .flab-timeline, .flab-diff) li { content-visibility: visible; }
+`)
   document.adoptedStyleSheets.push(sheet)
   let last: number | undefined
-  new ResizeObserver(() => {
+  let isFirst = true
+  const measure = () => {
+    // A frame that isn't laid out has no height, such as in a workspace that isn't shown.
+    if (!innerWidth || (isFirst && isReading())) return
+    isFirst = false
     const height = Math.ceil(document.documentElement.getBoundingClientRect().height)
     if (height !== last) say(height)
     last = height
-  }).observe(document.body)
+  }
+  new ResizeObserver(measure).observe(document.body)
+  setTimeout(() => {
+    isFirst = false
+    measure()
+  }, longest)
+  // Later, so that the tool has drawn the answer and asked what comes after it. A frame that is out
+  // of sight gets no sizes observed, so this measures by itself.
+  return () => {
+    if (isFirst) setTimeout(measure)
+  }
 }
 
 /** As many events as are kept until the tool calls `on`. */

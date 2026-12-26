@@ -666,6 +666,20 @@ const needsSetup = $derived(
     (products.problem instanceof Refusal || products.value?.length === 0),
 )
 
+let stepsRead = $state(false)
+let bandRead = $state(false)
+const isKnown = (one: { value: unknown; problem: unknown } | undefined) =>
+  !one || one.value !== undefined || one.problem !== undefined
+/** All that the heading of Today and what is above its panels wait for. */
+const todayIsRead = $derived(
+  (stepsRead || !api.ready) &&
+    (bandRead || !api.endOfDay) &&
+    (!adding || adding.list !== undefined || adding.problem !== undefined) &&
+    isKnown(products) &&
+    isKnown(runs) &&
+    isKnown(repositories),
+)
+
 const runsNote = $derived.by(() => {
   const shown = (runs.value ?? []).filter((run) => !product || run.product === product.name)
   if (shown.length === 0) return
@@ -2206,9 +2220,10 @@ $effect(() => {
       stamp={`${current} ${products.value?.length} ${runs.value?.filter(({ state }) => state === 'finished').length}`}
       onLook={() => lookAt(product?.name)}
       onGetReady={() => goTo('ready')}
+      onRead={() => (stepsRead = true)}
     />
   {/if}
-  {#if api.endOfDay}<DayEndBand {api} />{/if}
+  {#if api.endOfDay}<DayEndBand {api} onRead={() => (bandRead = true)} />{/if}
   <AddedWaiting />
 {/snippet}
 
@@ -2328,6 +2343,7 @@ $effect(() => {
                   : 'Choose a repository at the top.'
                 : { today: todaysNote, runs: runsNote }[workspace.id]}
             above={{ today: todayAbove, factories: factoriesAbove }[workspace.id]}
+            isRead={workspace.id !== 'today' || todayIsRead}
             below={isPage && shownRepository ? aboutRepository : undefined}
             controls={workspace.file && !isFlabs(workspace.id)
               ? board.follows('product') || board.follows('repository')
@@ -2631,6 +2647,12 @@ $effect(() => {
     min-height: 0;
     overflow: auto;
     outline: none;
+  }
+
+  /* A page that grows as it loads keeps the room for the scrollbar, so nothing moves to the side
+     when that comes. */
+  main:has(> .workspace:not([hidden]) > :global(.slots.flows)) {
+    scrollbar-gutter: stable;
   }
 
   .workspace {
