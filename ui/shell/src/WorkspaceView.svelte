@@ -15,7 +15,7 @@ import { type Cell, type Column, place, type Spot, stack } from './layout.ts'
 import Overlay from './Overlay.svelte'
 import ProblemList from './ProblemList.svelte'
 import { openRecovery } from './recovery.ts'
-import Slot, { type Services } from './Slot.svelte'
+import Slot, { heightKeyOf, type Services } from './Slot.svelte'
 import type { Adds } from './shared.ts'
 import { settingsOf, valuesOf } from './tool-settings.ts'
 import { isFlabs, type Workspace } from './workspaces.ts'
@@ -134,21 +134,31 @@ const flows = $derived(workspace.layout?.flows ?? workspace.flows ?? false)
 /*
  * On a page that flows, a panel gets its height with its first answers. So what is above the panels
  * is seen once it is known, and each panel once it and those before it have theirs: nothing that one
- * sees moves while the rest loads. After a while all of it is seen, whatever is still missing.
+ * sees moves while the rest loads. An answer can take long, such as one about a connection that
+ * doesn't reply. So after a moment, a panel whose height is remembered is seen as high as it was,
+ * and holds up nobody. After a while all of it is seen, whatever is still missing.
  */
+const soon = 1_000
 const longest = 6_000
+let isDue = $state(false)
 let isLate = $state(false)
 $effect(() => {
-  const timer = setTimeout(() => (isLate = true), longest)
-  return () => clearTimeout(timer)
+  const timers = [
+    setTimeout(() => (isDue = true), soon),
+    setTimeout(() => (isLate = true), longest),
+  ]
+  return () => timers.forEach(clearTimeout)
 })
+/** What was remembered before anything here said its height. */
+const remembered = new Set(Object.keys(localStorage))
 /** The panels whose first answers are there. */
 const answered = new SvelteSet<number>()
 const seen = new SvelteSet<number>()
 $effect(() => {
   if (!isRead) return
   for (const slot of panels) {
-    if (!answered.has(slot.id) && !slot.missing && !waits(slot, board.wiring)) break
+    const isKept = isDue && remembered.has(heightKeyOf(slot.tool.name))
+    if (!isKept && !answered.has(slot.id) && !slot.missing && !waits(slot, board.wiring)) break
     seen.add(slot.id)
   }
 })

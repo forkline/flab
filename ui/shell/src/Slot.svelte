@@ -2,6 +2,9 @@
 /** How often each tool failed since the page was loaded. */
 const failures = new Map<string, number>()
 
+/** Under which name the browser remembers how high a panel with this tool was. */
+export const heightKeyOf = (tool: string) => `height ${tool}`
+
 /** What the shell does for any tool. */
 export interface Services {
   api: FlabApi
@@ -223,7 +226,7 @@ function answerCommand(answer: 'yes' | 'no' | 'later') {
 /** Higher ones scroll. */
 const highest = 560
 /** As the tool said it the last time, so that the page doesn't jump when it opens. */
-const heightKey = untrack(() => `height ${tool.name}`)
+const heightKey = untrack(() => heightKeyOf(tool.name))
 let height = $state(Number(localStorage.getItem(heightKey)) || 120)
 
 /** Whether the tool said how high it is, which it does with its first answers drawn. */
