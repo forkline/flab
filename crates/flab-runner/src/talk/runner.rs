@@ -643,7 +643,7 @@ impl<'a> Runner<'a> {
                 return Err(closed());
             }
             if let Err(error) = set {
-                let reason = engine::describe(&error);
+                let reason = engine::report(&self.recorder, &error);
                 self.hold(&reason, lines).map_err(internal)?;
             }
         }
@@ -923,7 +923,7 @@ impl<'a> Runner<'a> {
                 return Err(closed());
             }
             if let Err(error) = set {
-                let reason = engine::describe(&error);
+                let reason = engine::report(&self.recorder, &error);
                 self.hold(&reason, lines).map_err(internal)?;
                 return Ok(Next::Nothing);
             }
@@ -976,7 +976,11 @@ impl<'a> Runner<'a> {
             Err(error) if session.is_closed() || acp::is_incoming_transport_closed(&error) => {
                 return Err(error);
             }
-            Err(error) => ("error".to_owned(), Some(engine::describe(&error)), None),
+            Err(error) => (
+                "error".to_owned(),
+                Some(engine::report(&self.recorder, &error)),
+                None,
+            ),
         };
         self.record(Event::TurnEnded {
             stop_reason,

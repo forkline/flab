@@ -276,6 +276,11 @@ pub enum Event {
     #[serde(rename = "session.kept")]
     SessionKept { session: String, reason: String },
 
+    /// The engine answered with an error that has more than the words that a person gets. It is
+    /// here for whoever looks into it.
+    #[serde(rename = "engine.error")]
+    EngineError { message: String, data: Value },
+
     #[serde(rename = "diff.saving")]
     DiffSaving,
     #[serde(rename = "diff.saved")]

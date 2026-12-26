@@ -182,7 +182,7 @@ impl Engine<'_> {
                     if acp::is_incoming_transport_closed(&error) {
                         live.closed();
                     }
-                    End::Failed(describe(&error))
+                    End::Failed(report(self.recorder, &error))
                 }
             },
             () = exited(&mut process) => End::Failed("the engine exited".into()),
@@ -340,7 +340,7 @@ impl<'a> Connected<'a> {
                 if engine.is_incoming_closed() || acp::is_incoming_transport_closed(&error) {
                     NoSession::Failed(error)
                 } else {
-                    NoSession::Lost(describe(&error))
+                    NoSession::Lost(report(self.recorder, &error))
                 }
             })?;
             self.replaying.store(false, Ordering::SeqCst);
@@ -418,7 +418,7 @@ async fn delete_sessions(
             recorder.record(asking).map_err(internal)?;
             let delete = DeleteSessionRequest::new(session.clone());
             let done = engine.send_request(delete).block_task().await;
-            done.map(drop).map_err(|error| describe(&error))
+            done.map(drop).map_err(|error| report(recorder, &error))
         } else {
             Err("this engine doesn't offer to delete a session".to_owned())
         };
@@ -965,13 +965,74 @@ pub fn internal(error: impl ToString) -> acp::Error {
     acp::Error::new(acp::ErrorCode::INTERNAL_ERROR, error.to_string())
 }
 
-pub fn describe(error: &acp::Error) -> String {
+/// Writes down what the words of an engine's error leave out, and returns those words.
+pub fn report(recorder: &Recorder, error: &acp::Error) -> String {
+    if let Some(event) = unsaid(error) {
+        // A record that can't be written ends the engine anyway, with the reason.
+        let _ = recorder.record(event);
+    }
+    describe(error)
+}
+
+/// The data of an error says more than a person should have to read, unless it is a plain sentence.
+fn unsaid(error: &acp::Error) -> Option<Event> {
+    match &error.data {
+        None | Some(Value::Null | Value::String(_)) => None,
+        Some(data) => Some(Event::EngineError {
+            message: error.message.clone(),
+            data: data.clone(),
+        }),
+    }
+}
+
+/// An engine's error as a person can read it: its sentence, what of the data is a sentence too,
+/// and how long to wait.
+fn describe(error: &acp::Error) -> String {
     if acp::is_incoming_transport_closed(error) {
         return "the engine closed the connection".into();
     }
-    match &error.data {
-        Some(data) => format!("{}: {data}", error.message),
-        None => error.message.clone(),
+    let message = error.message.trim();
+    let message = message
+        .strip_prefix("Internal error:")
+        .map_or(message, str::trim_start);
+    let data = error.data.as_ref();
+    let more = data
+        .and_then(|data| {
+            data.as_str()
+                .or_else(|| data.get("details")?.as_str())
+                .or_else(|| data.get("message")?.as_str())
+        })
+        .map(str::trim)
+        .filter(|more| !more.is_empty() && !message.contains(more));
+    let mut words = match more {
+        Some(more) if message.is_empty() || message == "Internal error" => more.to_owned(),
+        Some(more) if message.ends_with(['.', '!', '?']) => format!("{message} {more}"),
+        Some(more) => format!("{message}: {more}"),
+        None if message.is_empty() => "the engine answered with an error".to_owned(),
+        None => message.to_owned(),
+    };
+    let wait = data.and_then(|data| data.get("retryAfterMs")?.as_u64());
+    if let Some(wait) = wait.filter(|wait| *wait > 0) {
+        if !words.ends_with(['.', '!', '?']) {
+            words.push('.');
+        }
+        words.push_str(" Try again in ");
+        words.push_str(&about(wait));
+        words.push('.');
+    }
+    words
+}
+
+/// Roughly how long this is, as one says it.
+fn about(milliseconds: u64) -> String {
+    let minutes = milliseconds.div_ceil(60_000);
+    let hours = (minutes + 30) / 60;
+    match minutes {
+        ..=1 => "a minute".into(),
+        2..50 => format!("about {minutes} minutes"),
+        50..90 => "about an hour".into(),
+        90..2160 => format!("about {hours} hours"),
+        _ => format!("about {} days", (hours + 12) / 24),
     }
 }
 
@@ -1050,5 +1111,84 @@ mod tests {
         assert!(!allowed(
             &json!({"toolCallId": "1", "kind": "execute", "title": CHECK})
         ));
+    }
+
+    fn error(message: &str, data: impl Into<Option<Value>>) -> acp::Error {
+        let mut error = acp::Error::new(-32603, message);
+        error.data = data.into();
+        error
+    }
+
+    #[test]
+    fn a_reached_limit_is_said_in_words_and_the_rest_is_kept() {
+        let data = json!({"service": "session", "errorName": "provider.free-limit",
+            "status": 429, "retryAfterMs": 3_705_000});
+        let error = error(
+            "Internal error: Free usage limit reached. Connect a provider or subscribe to \
+             OpenCode Go to keep going, or switch models.",
+            data.clone(),
+        );
+
+        assert_eq!(
+            describe(&error),
+            "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep \
+             going, or switch models. Try again in about an hour."
+        );
+        let kept = Event::EngineError {
+            message: error.message.clone(),
+            data,
+        };
+        assert_eq!(unsaid(&error), Some(kept));
+    }
+
+    #[test]
+    fn data_that_is_a_sentence_stays() {
+        let sentence = "there is no such folder";
+        for (message, words) in [
+            ("Internal error", sentence.to_owned()),
+            ("Invalid params", format!("Invalid params: {sentence}")),
+            ("It can't start.", format!("It can't start. {sentence}")),
+        ] {
+            let error = error(message, json!(sentence));
+            assert_eq!(describe(&error), words);
+            assert_eq!(unsaid(&error), None);
+        }
+        let details = error("Internal error", json!({"details": sentence}));
+        assert_eq!(describe(&details), sentence);
+    }
+
+    #[test]
+    fn data_that_nobody_knows_is_kept_but_not_shown() {
+        let data = json!({"code": 7, "stack": ["a", "b"]});
+        let error = error("Internal error: the model is gone", data);
+
+        assert_eq!(describe(&error), "the model is gone");
+        assert!(unsaid(&error).is_some());
+    }
+
+    #[test]
+    fn an_error_without_data_is_its_message() {
+        for (message, words) in [
+            ("Authentication required", "Authentication required"),
+            ("Internal error: the model is gone", "the model is gone"),
+            ("Internal error", "Internal error"),
+        ] {
+            let error = error(message, None);
+            assert_eq!(describe(&error), words);
+            assert_eq!(unsaid(&error), None);
+        }
+    }
+
+    #[test]
+    fn a_wait_is_said_roughly() {
+        for (seconds, words) in [
+            (1, "a minute"),
+            (600, "about 10 minutes"),
+            (3705, "about an hour"),
+            (5 * 3600, "about 5 hours"),
+            (3 * 86400, "about 3 days"),
+        ] {
+            assert_eq!(about(seconds * 1000), words);
+        }
     }
 }
