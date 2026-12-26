@@ -321,6 +321,8 @@ test('Keep leaves a tool with commands waiting, and arranging keeps what you had
 
   await openIt.click()
   await expect(page.locator('iframe[title="Pods"]')).toHaveCount(1)
+  // What the panel shows: the kind and the name are two words.
+  await expect(slot(page, 'Pods').locator('header')).toContainText('Product shop')
   await count(page, ['Pods'])
   await start(page)
   await handle(page, 'Pods').focus()
