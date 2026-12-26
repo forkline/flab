@@ -1073,7 +1073,7 @@ checksum = "5905ec755cc8386d7928353e4d356d2be3e89e81e5ca01fe630a1ca4d08dc175"
 
 [[package]]
 name = "flab"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "anyhow",
  "clap",
@@ -1099,7 +1099,7 @@ dependencies = [
 
 [[package]]
 name = "flab-build"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "anyhow",
  "arcstr",
@@ -1118,7 +1118,7 @@ dependencies = [
 
 [[package]]
 name = "flab-claude"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "anyhow",
  "getrandom 0.4.4",
@@ -1141,7 +1141,7 @@ dependencies = [
 
 [[package]]
 name = "flab-core"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "axum",
  "base64",
@@ -1167,7 +1167,7 @@ dependencies = [
 
 [[package]]
 name = "flab-extension"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "base64",
  "bytes",
@@ -1199,7 +1199,7 @@ dependencies = [
 
 [[package]]
 name = "flab-factory"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "croner",
  "jiff-tzdb 1.0.0",
@@ -1212,7 +1212,7 @@ dependencies = [
 
 [[package]]
 name = "flab-fake-model"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "axum",
  "serde_json",
@@ -1221,7 +1221,7 @@ dependencies = [
 
 [[package]]
 name = "flab-runner"
-version = "0.0.0"
+version = "0.1.0-rc.1"
 dependencies = [
  "agent-client-protocol",
  "anyhow",
