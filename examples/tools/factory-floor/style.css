@@ -1,0 +1,67 @@
+body {
+  overflow: hidden;
+  user-select: none;
+}
+
+canvas {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+
+.tag,
+.count {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 240px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: var(--flab-type-size-small);
+  font-weight: 550;
+  line-height: 1;
+}
+
+.tag {
+  min-height: 0;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--flab-panel) 82%, transparent);
+  box-shadow: 0 0 0 1px var(--flab-line);
+  color: var(--flab-text);
+  transition:
+    opacity 0.3s,
+    background 0.3s;
+}
+
+.tag i {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--color);
+}
+
+.tag[aria-pressed="true"] {
+  box-shadow: 0 0 0 2px var(--color);
+}
+
+.tag.asks {
+  height: 30px;
+  background: var(--flab-attention-text);
+  color: var(--flab-panel);
+  font-weight: 650;
+}
+
+.tag.asks i {
+  display: none;
+}
+
+.count {
+  color: var(--flab-good-text);
+}

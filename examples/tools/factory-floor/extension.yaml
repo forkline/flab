@@ -1,0 +1,7 @@
+# Your runs as parcels in a small factory. Each stage of the factory is a machine.
+kind: tool
+title: Factory floor
+wide: true
+reads: [flab/run]
+selects: { run: flab/run }
+requests: [flab/run.answer]

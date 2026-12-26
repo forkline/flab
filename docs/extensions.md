@@ -549,6 +549,10 @@ See [0016](decisions/0016-named-commands.md#a-command-that-follows).
 
 [`examples/tools`](../examples/tools) has Pods, Logs and an incident timeline. Copy the folders that you want into `tools/` in your Flab repository. Select a pod, and Logs follows it. What you notice there appears in the timeline, and an entry can become a work item. Flab shows you its text first. Each of them also works without the others.
 
+### Your runs as a factory floor
+
+[`examples/tools/factory-floor`](../examples/tools/factory-floor) draws the factory of your newest run, with a machine for each stage and a parcel for each run. A run that is sent back takes the other belt. Press a parcel to select its run, or a question to answer it, and Flab asks you first. It is one page of code without a framework, and it’s the panel in the README.
+
 ### Tickets on a board
 
 [`examples/tools/tickets`](../examples/tools/tickets) shows the tickets of all your [connections](#connect-your-tracker) in columns, and changes nothing there. Copy the folder into `tools/` in your Flab repository, and open "Tickets". If there is no connection yet, Flab offers to set one up.

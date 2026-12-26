@@ -16,6 +16,19 @@ The workflow stops if the tag and `Cargo.toml` differ. It builds on x86-64 and a
 
 **To try it without publishing,** run the workflow by hand: Actions, Release, Run workflow. The packed packages are its artifact `npm-packages`.
 
+## Build it yourself
+
+You need [Rust](https://rustup.rs) 1.98 or later, [Node](https://nodejs.org), [pnpm](https://pnpm.io) and [just](https://just.systems).
+
+```sh
+git clone https://github.com/forkline/flab
+cd flab
+just build
+./target/release/flab serve
+```
+
+`target/release/flab` is all there is to install: put it wherever you like.
+
 ## Try the packages on your computer
 
 It needs Node, pnpm, Docker, and `pip install cargo-zigbuild==0.24.0 ziglang==0.17.1` in a virtual environment.

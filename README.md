@@ -1,25 +1,86 @@
 # Flab
 
-The factory lab for your agents.
+**Everyone hands you a software factory. Flab is the lab where you build your own.**
 
-## Vision
+The factory lab for your agents. Local-first, open source, works with OpenCode and Claude Code.
 
-Flab is an open-source, extensible, local-first engineering environment for exploring, understanding, designing and improving software products and the factories that build them.
+![Flab with a panel that shows runs as parcels in a small factory, with a robot arm at each stage. Then the same workspace without it, with a plain list of runs. Somebody writes “Show my runs as a factory floor” to an agent, the agent writes its files, and the panel lands in the workspace and builds itself. A press on “Ship it?” opens the gate, and a parcel leaves.](docs/media/flab.gif)
 
-A workbench for research and experimentation, and a control plane for autonomous software production.
+Flab doesn’t come with that panel. An agent wrote it, and now it’s [yours](examples/tools/factory-floor).
 
-## Install
+<sub>Recorded in the real Flab, with made-up runs and the waiting cut out. A script plays the agent and puts the finished files in place. The camera, the cursor and the captions were added afterwards.</sub>
 
-Flab runs on Linux for now, with x86-64 or arm64 and glibc, such as Debian, Ubuntu or Fedora. It needs Node 22.15 or newer, Git and `ca-certificates`.
+Yes, we know what flab means. It’s the only flab in your stack: one file of 86 MB, no account and no telemetry. It starts in under 40 milliseconds and waits for you in 22 MB of memory.
+
+<sub>Measured on a release build for Linux, on a Ryzen 9 5950X: from `flab serve` to a delivered page, ten times, and the memory after an idle minute without an open page. In that minute it made no connection to anywhere. Started through npm, it takes about 30 milliseconds more.</sub>
+
+## What you can do with it
+
+- **Make the tool that’s missing.** [A panel](docs/extensions.md#a-panel) is one short YAML file, [anything else](docs/extensions.md#your-first-tool) is a bit of TypeScript, and for both you can [ask an agent](docs/extensions.md#ask-an-agent) and look at a preview before you keep it.
+- **Write your factory down.** [Which stages, who works, what is checked, and where a person decides](docs/factories.md), in one small file. Every run works in a private copy and leaves its result as a branch, so your checkout stays as it is.
+- **See what needs you today.** [Today](docs/extensions.md#the-default-view) has the questions, reviews and stopped runs that wait for you, and what came out since you looked.
+- **See who is working.** A map shows the agent that you talk to and the agents that it started. [Those on Forkline](docs/decisions/0084-forkline-on-the-map.md) can be on it too, if you use that.
+- **Keep all of it in Git.** Tools, factories and [workspaces](docs/extensions.md#workspaces) are files in a repository of yours. You can read them, review them, take a change back and [give them away](docs/extensions.md#sharing).
+
+This is a whole factory. A failed check sends the work back, and nothing ships before you say so:
+
+```yaml
+name: feature
+limits: { cost: 10 USD, time: 2h, visits: 3 }
+start: build
+stages:
+  build: { worker: builder, checks: [test, lint], next: { passed: review, failed: build } }
+  review: { worker: reviewer, next: { approved: ship, changes: build } }
+  ship: { ask: Ship it?, next: { ship: done, back: build } }
+```
+
+The two workers are Markdown files with a prompt. `flab check` reads all three and says what is wrong and where, and [here is one to copy](examples/factories/feature).
+
+## Try it
 
 ```sh
 npm install -g @forkline/flab
 flab serve
 ```
 
-Then run `flab open` in a second terminal. pnpm and Bun work too, and `npx @forkline/flab serve` runs it without installing. A program that manages Flab, such as systemd, should start `flab` itself: `npx` doesn't pass a signal on to it.
+Then, in another terminal:
 
-Alpine, macOS and Windows don't work yet. On Windows you can use it in WSL. [Upgrading and removing](docs/uninstall.md) says where everything is kept.
+```sh
+flab open
+```
+
+Your browser opens, and “Get ready” takes you from there to a first run. For that you need Git, and OpenCode or Claude Code with your own sign-in. pnpm and Bun work too, and `npx @forkline/flab serve` runs it without installing.
+
+It runs on Linux for now, with x86-64 or arm64 and glibc, such as Debian, Ubuntu or Fedora, and installing needs Node 22.15 or newer. Alpine and macOS don’t work yet. On Windows you can try it in WSL. A program that manages Flab, such as systemd, should start `flab` itself: `npx` doesn’t pass a signal on to it.
+
+Rather [build it yourself](docs/releasing.md#build-it-yourself)? [Removing it](docs/uninstall.md) is short.
+
+## Where it stands
+
+Early: good enough to look at, too young to depend on.
+
+- **What may break:** the format of factories and tools, and the library that tools use. What you write today may need a change tomorrow.
+- **Where it’s tested:** Linux and Chromium. In Firefox tools are less isolated, and Flab says so. Nobody has tried macOS, and only a part of the Forkline connection has met the real Forkline.
+- **What isn’t there yet:** comparing two factories on the same work, factories that work on a server while you sleep, safe access from your phone, and recovering a run by itself after a crash.
+
+[The plan](docs/plan.md#where-we-are) says what is built, what is next and what hasn’t been tested.
+
+## Questions
+
+**Did you know that flab means…?**
+Yes.
+
+**Do I need Forkline for this?**
+No. Forkline makes Flab, and you can connect the two, but Flab runs factories itself and asks for no account.
+
+**What happens to my data?**
+It stays in files on your computer. Flab listens only there and sends nothing home. Your engine talks to its model as it always did, and a connection that you add, such as GitHub, talks to that service.
+
+**So I run code that an agent wrote?**
+Yes, in a box. A tool gets a frame of its own, without your files and, in a recent Chromium, without the network. It says what it reads, and Flab asks you before it does something to a run. If it wants to run a command, you see that first, and a command that you allow can do what you can. The agents themselves are not in a box: they can do what OpenCode or Claude Code can do on your computer.
+
+**Why not stay in the terminal?**
+Do. `flab run`, `flab talk` and `flab answer` work there. The page is for the day when six agents work and one of them has been waiting for you since lunch.
 
 ## Principles
 
@@ -44,3 +105,5 @@ Alpine, macOS and Windows don't work yet. On Windows you can use it in WSL. [Upg
 | **What we learned from others** | [Research](docs/research/README.md) |
 
 Working on Flab? Start with [AGENTS.md](AGENTS.md).
+
+[MIT licence](LICENSE)
