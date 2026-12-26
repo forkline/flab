@@ -8,6 +8,7 @@ import { type CoreEvent, eventParser } from '../shell/src/events.ts'
 import { parseMessage } from '../shell/src/messages.ts'
 import { createDelivery, inOrder, rowOf, titleOfKind } from '../shell/src/shared.ts'
 import { parseDiff } from '../tool/src/blocks/parse-diff.ts'
+import { factsIn, isIn } from '../tool/src/repository.ts'
 import { test } from './pressing.ts'
 
 test('a binary file shows its size and not its content', () => {
@@ -387,4 +388,16 @@ test('a height is a number that a page can have', () => {
   for (const height of [-1, '120', Number.NaN, undefined]) {
     expect(parseMessage({ type: 'height', height })).toBeUndefined()
   }
+})
+
+test('without a repository everything is in it, however a tool says that', () => {
+  const thing = { repository: ['github.com/Acme/Shop'] }
+  for (const all of [null, undefined]) {
+    expect(isIn(thing, all)).toBe(true)
+    expect(isIn({}, all)).toBe(true)
+    expect(factsIn({ works: [] }, all)).toEqual({ works: [] })
+  }
+  expect(isIn(thing, 'github.com/acme/shop')).toBe(true)
+  expect(isIn(thing, 'github.com/acme/site')).toBe(false)
+  expect(isIn({}, 'github.com/acme/shop')).toBe(false)
 })

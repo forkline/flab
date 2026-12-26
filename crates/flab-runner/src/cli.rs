@@ -151,6 +151,7 @@ impl Start {
             engines,
             turn_timeout_seconds: self.turn_timeout,
             command_timeout_seconds: self.command_timeout,
+            allowed_commands: Vec::new(),
             continue_counts_all_stages: true,
             is_fetched: false,
         })

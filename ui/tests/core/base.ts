@@ -1,3 +1,4 @@
+import { writeFileSync } from 'node:fs'
 import { expect, type Page } from '@playwright/test'
 import { tool } from '../flab.ts'
 import { test as base } from '../pressing.ts'
@@ -5,14 +6,25 @@ import { Bench } from './bench.ts'
 
 /** Each test has a core and a home folder of its own, and leaves nothing behind. */
 export const test = base.extend<{ create: typeof Bench.create }>({
-  // biome-ignore lint/correctness/noEmptyPattern: Playwright reads the names from the pattern
-  create: async ({}, use) => {
+  create: async ({ page }, use, testInfo) => {
     const benches: Bench[] = []
+    const errors: string[] = []
+    page.on('pageerror', (error) => errors.push(`The page threw: ${error.message}`))
     await use(async (options) => {
       const bench = await Bench.create(options)
       benches.push(bench)
       return bench
     })
+    // Before the benches close. That ends `flab serve`, and what Playwright keeps of the page by
+    // itself is taken only after it, so it says that Flab isn't answering, whatever went wrong.
+    if (testInfo.status !== testInfo.expectedStatus) {
+      const shown = await page.ariaSnapshot({ mode: 'ai', timeout: 5_000 }).catch(String)
+      const file = testInfo.outputPath('flab.txt')
+      const served = benches.map((bench) => bench.report())
+      const parts = [...served, ...errors, 'The page while Flab still ran:', shown]
+      writeFileSync(file, parts.join('\n\n'))
+      await testInfo.attach('flab', { path: file, contentType: 'text/plain' })
+    }
     await Promise.all(benches.map((bench) => bench.close()))
   },
 })
