@@ -1,6 +1,6 @@
 mod compare;
+mod only_in_page;
 mod printed;
-mod reads;
 mod recorded;
 mod stale;
 
@@ -117,8 +117,8 @@ pub async fn problems_of(folder: &Path, library: Option<&Path>) -> anyhow::Resul
     Ok(report.problems)
 }
 
-/// Builds each tool and throws the result away, to find the mistakes in its code. Also reads what it
-/// asks for, which the page would refuse.
+/// Builds each tool and throws the result away, to find the mistakes in its code. Also looks for what
+/// only the page would refuse.
 async fn check_code(report: &mut Report, library: Option<&Path>) -> anyhow::Result<()> {
     let builder = crate::tools::builder(library)?;
     for folder in &report.valid_tools {
@@ -128,9 +128,11 @@ async fn check_code(report: &mut Report, library: Option<&Path>) -> anyhow::Resu
             continue;
         }
         if let Ok(tool) = &tool {
-            report
-                .problems
-                .extend(reads::missing(folder, tool).into_iter().map(shortened));
+            report.problems.extend(
+                only_in_page::problems(folder, tool)
+                    .into_iter()
+                    .map(shortened),
+            );
         }
         let problems = builder.build(folder, "", None).await.err();
         for mut problem in problems.unwrap_or_default() {
