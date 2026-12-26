@@ -70,6 +70,13 @@ npm can only trust a workflow for a package that [exists already](https://docs.n
    | Allowed actions | `npm publish`, beside `npm stage publish`, which is always allowed |
 
 5. **Within 2 days, publish a next version with a tag**, such as `0.1.0-rc.2`. A new trusted publisher expires without a successful publish, and can't be changed: then delete it and add it again.
-6. After that worked, under Settings, Publishing access of each package, choose "Require two-factor authentication and disallow tokens".
+6. Then give that version the tag `latest` too, after `npm login`:
+
+   ```sh
+   npm dist-tag add @forkline/flab@0.1.0-rc.2 latest
+   ```
+
+   npm gave `latest` to `0.1.0-rc.1`, as the first version, and a release candidate only goes to `next`. So a plain `npm install -g @forkline/flab` would keep giving `rc.1`, but until `0.1.0` is there, everyone should get the newest candidate. Do the same for each later one. The two packages with the program need no such step, because `@forkline/flab` names their exact version.
+7. After that worked, under Settings, Publishing access of each package, choose "Require two-factor authentication and disallow tokens".
 
 No secret is needed in GitHub.
