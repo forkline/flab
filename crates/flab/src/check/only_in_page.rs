@@ -1,6 +1,6 @@
 //! Mistakes that code builds with, and that only show when it runs in the page, so that whoever wrote
 //! it would hear of them from the person: a kind that is asked for by name and that the tool may not
-//! read, and reading through the connection, which only a view does.
+//! read, reading through the connection, which only a view does, and `connect` that wasn't imported.
 
 use std::fs;
 use std::path::Path;
@@ -32,6 +32,14 @@ pub fn problems(folder: &Path, tool: &Tool) -> Vec<Problem> {
             let Some(code) = is_code.then(|| fs::read_to_string(&path).ok()).flatten() else {
                 continue;
             };
+            if let Some(line) = not_imported(&code) {
+                problems.push(Problem {
+                    file: path.clone(),
+                    line: Some(line),
+                    message: "`connect` is used and not imported.".to_owned(),
+                    fix: "Add `import { connect } from '@forkline/flab-tool'`.".to_owned(),
+                });
+            }
             for (line, name, method) in through_connection(&code) {
                 problems.push(Problem {
                     file: path.clone(),
@@ -67,6 +75,24 @@ fn lines(code: &str) -> impl Iterator<Item = (usize, &str)> {
         let start = line.trim_start();
         !["//", "/*", "*"].iter().any(|mark| start.starts_with(mark))
     })
+}
+
+/// Where `connect` is first called, if the file neither imports nor makes it. A build takes it for
+/// something that the page has, and the page has none.
+fn not_imported(code: &str) -> Option<usize> {
+    let has_word = |text: &str| {
+        let mut words = text.split(|c: char| !(c.is_alphanumeric() || c == '_'));
+        words.any(|word| word == "connect")
+    };
+    let call = lines(code)
+        .find(|(_, line)| line.contains("await connect(") || line.contains("await connect<"))?;
+    // What an import names, up to the module that it is from. It can take several lines.
+    let imported = code.split("import ").skip(1).any(|one| {
+        let names = one.split(['\'', '"']).next().unwrap_or_default();
+        has_word(names)
+    });
+    let made = ["function connect", "const connect", "let connect"];
+    (!imported && !made.iter().any(|one| code.contains(one))).then_some(call.0)
 }
 
 /// Each call of something of a view on what `connect` gave, in the file that connects.
@@ -128,6 +154,24 @@ fn kind_in_quotes(text: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn connect_without_its_import_is_found() {
+        let call = "const flab = await connect()\n";
+        assert_eq!(
+            not_imported(&format!("import './a.css'\n\n{call}")),
+            Some(3)
+        );
+        let other = "import { table } from '@forkline/flab-tool'\n";
+        assert_eq!(not_imported(&format!("{other}{call}")), Some(2));
+        for import in [
+            "import { connect, table } from '@forkline/flab-tool'\n",
+            "import {\n  table,\n  connect,\n} from \"@forkline/flab-tool\"\n",
+            "import { connect } from './own.ts'\n",
+        ] {
+            assert_eq!(not_imported(&format!("{import}{call}")), None, "{import}");
+        }
+    }
 
     #[test]
     fn reading_through_the_connection_is_found() {
