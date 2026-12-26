@@ -137,12 +137,22 @@ test('while it arrives one line says what is coming, and it is drawn once', asyn
   bench.changeSettings({ engines: { opencode: bench.engine('talk', [script]) } })
   await ask(page, bench)
   const main = talk(page).getByRole('main')
+  const scrolled = () => main.evaluate((element) => element.scrollTop)
+  // The browser scrolls after the wheel has returned, and `To the end` can be there before it has.
+  const wheelUp = async (by: number) => {
+    const from = await scrolled()
+    await page.mouse.wheel(0, -by)
+    await expect.poll(scrolled).toBe(from - by)
+  }
   await expect(answers(page).getByText(/^Drawing Build time, \d+ lines$/)).toBeVisible()
   await expect(drawn(page, 'Build time')).toHaveCount(0)
   await expect(answers(page).locator('pre')).toHaveCount(0)
+  // What is below the conversation is lower once the engine runs than while it starts, and can say
+  // that after the first words of the answer are there. The conversation gets its height from it.
+  await expect(status(page)).toHaveText('It works.')
   // Somebody reads further up, and nothing moves for them.
   await main.hover()
-  await page.mouse.wheel(0, -400)
+  await wheelUp(400)
   await expect(talk(page).getByRole('button', { name: 'To the end' })).toBeVisible()
   const read = answers(page).getByText('Paragraph 20.')
   const at = () => read.evaluate((element) => element.getBoundingClientRect().top)
@@ -163,9 +173,8 @@ test('while it arrives one line says what is coming, and it is drawn once', asyn
   await expect(written).toBeVisible()
   // Away from the end again, where the page would follow what is new.
   await main.hover()
-  await page.mouse.wheel(0, -200)
+  await wheelUp(200)
   await expect(talk(page).getByRole('button', { name: 'To the end' })).toBeVisible()
-  await page.waitForTimeout(200)
   await drawn(page, 'Build time').evaluate((element) => {
     ;(element as { kept?: boolean }).kept = true
   })
