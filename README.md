@@ -8,7 +8,7 @@ The factory lab for your agents. Local-first, open source, works with OpenCode a
 
 Flab doesn’t come with that panel. An agent wrote it, and now it’s [yours](examples/tools/factory-floor).
 
-<sub>Recorded in the real Flab, with made-up runs and the waiting cut out. A script plays the agent and puts the finished files in place. The camera, the cursor and the captions were added afterwards.</sub>
+<sub>**One sentence isn’t enough yet.** The panel and the page are real, but a script plays the agent and puts the finished files in place. When we asked Claude Code the same in a conversation, it made no panel. With “Ask an agent” under Tools it made a plainer one, after one correction. We’re working on it. The runs are made up, the waiting is cut out, and the camera, the cursor and the captions were added afterwards.</sub>
 
 Yes, we know what flab means. It’s the only flab in your stack: one file of 86 MB, no account and no telemetry. It starts in under 40 milliseconds and waits for you in 22 MB of memory.
 
