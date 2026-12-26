@@ -24,6 +24,8 @@
 | `big-pickle` (the default), `deepseek-v4.1-flash-free`, `flint-v1.1-free`, `hy4-flash-free`, `iceman-free`, `mimo-v2.6-flash-free`, `muse-ember-1.1-free`, `nemotron-3.5-super-vl-free` | "Free usage limit reached" before the first word, with a time to try again in 62 to 75 minutes |
 | `nemotron-3.5-lightning-free` | One step: it wrote Python to look for Flab's operations, where `execute` takes JavaScript. Then the same limit. |
 
+About an hour and a half later, after the time that had been named, the sentence went once more to `big-pickle`. The answer was the same limit, again with about an hour to wait, and no other model was tried then.
+
 So **we don't know whether a free model can do it.** The page showed the limit as "Internal error: Free usage limit reached", with OpenCode's own words.
 
 ### With a scripted model, everything else works
@@ -60,7 +62,7 @@ No correction and no question for permission. "Ship it?" answered the run. The t
 
 ## Not tested
 
-Any real model in OpenCode, including a paid one, and so also a follow-up with OpenCode. Whether a model reads the second part of the guide. Why the limit was reached at the first message. A second try after the time that it named. A person.
+Any real model in OpenCode, including a paid one, and so also a follow-up with OpenCode. Whether a model reads the second part of the guide. Why the limit was reached at the first message, also the second time, and what it counts. A person.
 
 ## Repeat it
 
