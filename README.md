@@ -4,11 +4,11 @@
 
 The factory lab for your agents. Local-first, open source, works with OpenCode and Claude Code.
 
-![Flab with a panel that shows runs as parcels in a small factory, with a robot arm at each stage. Then the same workspace without it, with a plain list of runs. Somebody writes “Show my runs as a factory floor” to an agent, the agent writes its files, and the panel lands in the workspace and builds itself. A press on “Ship it?” opens the gate, and a parcel leaves.](docs/media/flab.gif)
+![Flab with a panel that shows runs as crates in a small factory, with a machine for each stage, a worker and a truck. Then the same workspace without it, with a plain list of runs. Somebody writes “Show my runs as a factory floor”, and Claude Code writes the panel: “1 min 32 s later”. A card says what it may do, a preview shows it with the runs, and after “Keep it” it’s in the workspace. An answer to “Ship it?” there puts the crate on the truck.](docs/media/flab.gif)
 
-Flab doesn’t come with that panel. An agent wrote it, and now it’s [yours](examples/tools/factory-floor).
+Flab doesn’t come with that panel. Claude Code wrote it from that one sentence, and now it’s [yours](examples/tools/factory-floor-one-sentence).
 
-<sub>**One sentence isn’t enough yet.** The panel and the page are real, but a script plays the agent and puts the finished files in place. When we asked Claude Code the same in a conversation, it made no panel. With “Ask an agent” under Tools it made a plainer one, after one correction. We’re working on it. The runs are made up, the waiting is cut out, and the camera, the cursor and the captions were added afterwards.</sub>
+<sub>**This really happened, and yours will look different.** We sent that sentence to Claude Code, with Sonnet, 11 times. It made a working panel each time, in one to two minutes and without corrections. The early ones were plainer, because our guide for agents was too. This is the best looking of the last three. You see what a tool may do, and a preview, before you keep it. We haven’t tried this with OpenCode yet. In the film the runs are made up, the waiting is cut to a second, and the typing is a little faster than it was. The camera, the cursor and the captions were added afterwards.</sub>
 
 Yes, we know what flab means. It’s the only flab in your stack: one file of 86 MB, no account and no telemetry. It starts in under 40 milliseconds and waits for you in 22 MB of memory.
 
