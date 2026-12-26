@@ -151,6 +151,8 @@ impl Tools {
         .await?;
 
         let factory = factory(maker, &folder, &check, asked.new);
+        // The prompt tells the agent to make its tool pass this, so it may run it itself.
+        let allowed_commands = vec![check.command.clone()];
         let request = Request {
             factory,
             checks: vec![check],
@@ -162,6 +164,7 @@ impl Tools {
             engines,
             turn_timeout_seconds: TURN_TIMEOUT,
             command_timeout_seconds: COMMAND_TIMEOUT,
+            allowed_commands,
             continue_counts_all_stages: true,
             is_fetched: false,
         };

@@ -675,7 +675,7 @@ impl Turn<'_> {
             blocks: false,
         };
         let live = Live::default();
-        let asked = |asked| answer(self.stage.permissions, asked, self.recorder);
+        let asked = |asked| answer(&self.stage.permissions, self.worktree, asked, self.recorder);
         let stop = async {
             let limit = Duration::from_secs(self.stage.timeout_seconds);
             tokio::select! {
@@ -806,20 +806,30 @@ async fn exited(process: &mut Process) {
     tokio::time::sleep(DRAIN).await;
 }
 
-/// The answer in a run, where nobody is there to ask.
-pub fn answer(permissions: Permissions, asked: Asked, recorder: &Recorder) -> acp::Result<()> {
+/// The answer in a run, where nobody is there to ask. `folder` is where the engine works.
+fn answer(
+    permissions: &Permissions,
+    folder: &Path,
+    asked: Asked,
+    recorder: &Recorder,
+) -> acp::Result<()> {
     let Ok(request) = serde_json::from_value::<RequestPermissionRequest>(asked.params) else {
         return asked
             .responder
             .respond_with_error(acp::Error::invalid_params());
     };
     let known = serde_json::to_value(&request).map_err(internal)?;
+    let allowed = match permissions {
+        Permissions::Allow => true,
+        Permissions::Reject => false,
+        Permissions::Commands(commands) => runs_one_of(&known["toolCall"], commands, folder),
+    };
     let event = Event::PermissionAsked { request: known };
     recorder.record(event).map_err(internal)?;
 
-    let wanted = match permissions {
-        Permissions::Allow => PermissionOptionKind::AllowOnce,
-        Permissions::Reject => PermissionOptionKind::RejectOnce,
+    let wanted = match allowed {
+        true => PermissionOptionKind::AllowOnce,
+        false => PermissionOptionKind::RejectOnce,
     };
     let option = request.options.iter().find(|option| option.kind == wanted);
     let option = option.map(|option| option.option_id.to_string());
@@ -830,6 +840,34 @@ pub fn answer(permissions: Permissions, asked: Asked, recorder: &Recorder) -> ac
     };
     recorder.record(event).map_err(internal)?;
     asked.responder.respond(chosen(option.as_deref()))
+}
+
+/// Whether this tool call is a shell that runs one of `commands`, as written there, in `folder`.
+///
+/// The whole command has to be equal, so nothing can come before or after it, and no other program
+/// passes for the one that it names. Whatever else the shell is given could change what happens: a
+/// field that isn't known here makes it another request.
+fn runs_one_of(call: &Value, commands: &[String], folder: &Path) -> bool {
+    let is_folder = |path: &str| {
+        let found = std::fs::canonicalize(folder.join(path)).ok();
+        found.is_some() && found == std::fs::canonicalize(folder).ok()
+    };
+    let Some(input) = call["rawInput"].as_object() else {
+        return false;
+    };
+    let command = input.get("command").and_then(Value::as_str);
+    call["kind"] == "execute"
+        && command.is_some_and(|command| commands.iter().any(|one| one == command))
+        && input.iter().all(|(name, value)| match name.as_str() {
+            "command" => true,
+            // What the model says about it, and how long it may take.
+            "description" => value.is_string(),
+            "timeout" => value.is_number(),
+            // Claude Code's adapter says where its shell is; OpenCode's model can choose it.
+            "cwd" | "workdir" => value.as_str().is_some_and(is_folder),
+            "run_in_background" | "dangerouslyDisableSandbox" => value == &Value::Bool(false),
+            _ => false,
+        })
 }
 
 /// The answer to a request for permission. Without an option, it is cancelled.
@@ -934,5 +972,83 @@ pub fn describe(error: &acp::Error) -> String {
     match &error.data {
         Some(data) => format!("{}: {data}", error.message),
         None => error.message.clone(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CHECK: &str = "'/opt/flab/flab' check tools/x";
+
+    fn call(input: Value) -> Value {
+        json!({"toolCallId": "1", "kind": "execute", "rawInput": input})
+    }
+
+    #[test]
+    fn only_the_command_that_was_given_runs_and_only_where_the_engine_works() {
+        let place = tempfile::tempdir().unwrap();
+        let folder = place.path();
+        std::fs::create_dir(folder.join("tools")).unwrap();
+        let commands = [CHECK.to_owned()];
+        let allowed = |call: &Value| runs_one_of(call, &commands, folder);
+
+        let here = folder.to_str().unwrap();
+        for input in [
+            json!({"command": CHECK}),
+            json!({"command": CHECK, "description": "Check it", "timeout": 1000, "cwd": here}),
+            json!({"command": CHECK, "workdir": ".", "run_in_background": false}),
+        ] {
+            assert!(allowed(&call(input.clone())), "{input}");
+        }
+
+        let added = [
+            "; rm -rf .",
+            " && rm -rf .",
+            " | sh",
+            " > answer",
+            " 2>&1",
+            " $(rm -rf .)",
+            " `rm -rf .`",
+            "\nrm -rf .",
+            " --output flab/ticket",
+            " &",
+            " ",
+            "/..",
+        ];
+        for more in added {
+            let command = format!("{CHECK}{more}");
+            assert!(!allowed(&call(json!({"command": command}))), "{command}");
+        }
+        for command in [
+            "flab check tools/x",
+            "/opt/flab/flab check tools/x",
+            "'/tmp/flab' check tools/x",
+            "'/opt/flab/flab' check tools/y",
+            "'/opt/flab/flab' list",
+            "PATH=. '/opt/flab/flab' check tools/x",
+            "cd /tmp; '/opt/flab/flab' check tools/x",
+        ] {
+            assert!(!allowed(&call(json!({"command": command}))), "{command}");
+        }
+        for (name, value) in [
+            ("cwd", json!("/")),
+            ("cwd", json!("tools")),
+            ("cwd", json!("unknown")),
+            ("workdir", json!("..")),
+            ("dangerouslyDisableSandbox", json!(true)),
+            ("run_in_background", json!(true)),
+            ("env", json!({"PATH": "."})),
+        ] {
+            let mut input = json!({"command": CHECK});
+            input[name] = value;
+            assert!(!allowed(&call(input.clone())), "{input}");
+        }
+        let mut other_tool = call(json!({"command": CHECK}));
+        other_tool["kind"] = "other".into();
+        assert!(!allowed(&other_tool));
+        assert!(!allowed(
+            &json!({"toolCallId": "1", "kind": "execute", "title": CHECK})
+        ));
     }
 }

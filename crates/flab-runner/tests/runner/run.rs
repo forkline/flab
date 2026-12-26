@@ -1062,6 +1062,7 @@ fn request(factory: &Path, line: &Line) -> Request {
         engines: engines.collect(),
         turn_timeout_seconds: 20,
         command_timeout_seconds: 20,
+        allowed_commands: Vec::new(),
         continue_counts_all_stages: true,
         is_fetched: false,
     }

@@ -48,13 +48,16 @@ pub struct Check {
 ///
 /// What an engine asks about, and what it may do without asking, is up to its own configuration.
 /// OpenCode's shell can write anywhere without asking.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Permissions {
     #[default]
     Reject,
     /// Allow each request by itself. Flab never picks an "always" option.
     Allow,
+    /// Allow a request to run one of these commands in a shell, written exactly so, and reject every
+    /// other one. Nothing of a shell is read: a command with anything added is another command.
+    Commands(Vec<String>),
 }
 
 impl Stage {

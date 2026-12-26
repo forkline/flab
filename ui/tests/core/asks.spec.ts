@@ -1,5 +1,6 @@
 /** Tools that an agent makes. The agent follows a script, so no model is involved. */
 import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { command, slot, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
@@ -152,6 +153,34 @@ flab.watch('repository', (repository) => {
   await expect(tool(page, 'Where').getByText('All: shop is in it')).toBeVisible()
   await choice.selectOption({ label: 'example.com/shop' })
   await expect(tool(page, 'Where').getByText('example.com/shop: shop is in it')).toBeVisible()
+})
+
+test('the agent may run the check that it is told to run, and no other command', async ({
+  page,
+  create,
+}) => {
+  const target = process.env.FLAB_TARGET ?? join(import.meta.dirname, '../../../target')
+  const check = `'${join(target, 'debug/flab')}' check tools/new-tool`
+  const run = (command: string) => ({
+    request: { toolCallId: 'c', name: 'Bash', kind: 'execute', rawInput: { command } },
+  })
+  const bench = await create({
+    maker: [
+      [
+        ...makes('new-tool', { 'extension.yaml': cost }),
+        run(check),
+        'answered',
+        run(`${check}; rm -rf tools`),
+        'answered',
+      ],
+    ],
+  })
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await askFor(page, 'Costs')
+  await status(page, 'It’s your turn.')
+  await expect(page.getByText('q1 allow_once')).toBeVisible()
+  await expect(page.getByText('q2 reject_once')).toBeVisible()
 })
 
 test('you throw it away, and nothing of it is in your repository', async ({ page, create }) => {
