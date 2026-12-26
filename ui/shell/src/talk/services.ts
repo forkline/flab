@@ -1,5 +1,6 @@
 import type { ConversationSummary, Product, Ref, Work } from '@forkline/flab-tool'
-import type { Connection } from '../api.ts'
+import type { Connection, LocalTool } from '../api.ts'
+import type { Adds } from '../shared.ts'
 import type { Drafts } from './drafts.svelte.ts'
 import type { Talks } from './source.ts'
 
@@ -33,6 +34,11 @@ export interface TalkServices {
   readonly productsRead: boolean
   /** Why they couldn't be read, until they are. */
   readonly productsProblem: string | undefined
+  /** What the tools call their kinds and actions, and the person’s own tools. */
+  readonly adds: Adds
+  readonly tools: LocalTool[]
+  /** Takes the person to the preview of a tool that the agent of a conversation made. */
+  lookAtMade(talk: string, tool: string): void
   /** Takes the person to a thing, because they pressed it in Flab's own part. */
   show(thing: Ref): void
 }

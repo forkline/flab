@@ -8,6 +8,7 @@ import Conflict from './Conflict.svelte'
 import type { Editor } from './editor.svelte.ts'
 import Preview from './Preview.svelte'
 import { folderFor } from './panel-form.svelte.ts'
+import Rights from './Rights.svelte'
 import { newRights, rightsNow } from './rights.ts'
 import type { Services } from './Slot.svelte'
 import { type Adds, when } from './shared.ts'
@@ -76,10 +77,10 @@ async function look(name: string) {
   const mine = ++turn
   try {
     let wanted = name
-    let next = await edits.previewOf(wanted || 'new-tool', id)
+    let next = await edits.previewOf(wanted || 'new-tool', { run: id })
     if (!wanted && next.tool) {
       wanted = freeName(folderFor(next.tool.title) || 'new-tool')
-      next = await edits.previewOf(wanted, id)
+      next = await edits.previewOf(wanted, { run: id })
     }
     if (mine !== turn) return
     problem = undefined
@@ -299,20 +300,12 @@ const status = $derived.by(() => {
         </div>
       {/if}
       {#if tool && fresh.length > 0}
-        <section class="rights" aria-labelledby="rights-title">
-          <h3 id="rights-title">Before you see “{visibly(tool.title)}”</h3>
-          <p>
-            An agent wrote this tool, and Flab trusts it no more than one from a stranger. It can’t reach
-            the network or your files by itself.
-            {saved || seen.length > 0 ? 'This is new, and it may:' : 'It may:'}
-          </p>
-          <ul>
-            {#each fresh as { key, words, exactly } (key)}
-              <li>{words}{#if exactly}<pre>{exactly}</pre>{/if}</li>
-            {/each}
-          </ul>
-          <button class="yes" onclick={showIt}>Show the preview</button>
-        </section>
+        <Rights
+          title={visibly(tool.title)}
+          rights={fresh}
+          isMore={saved !== undefined || seen.length > 0}
+          onSeen={showIt}
+        />
       {:else if tool}
         <Preview
           {api}
@@ -355,8 +348,7 @@ const status = $derived.by(() => {
   }
 
   .talk,
-  .look,
-  .rights {
+  .look {
     display: grid;
     gap: 14px;
     min-width: 0;
@@ -421,12 +413,6 @@ const status = $derived.by(() => {
     border-radius: var(--flab-shape-item);
     background: var(--flab-attention-fill);
     color: var(--flab-attention-text);
-  }
-
-  h3 {
-    margin: 0;
-    font-size: 1em;
-    font-weight: 600;
   }
 
   .look ul {

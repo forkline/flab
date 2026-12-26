@@ -332,12 +332,15 @@ export interface Preview {
   tool: LocalTool | null
 }
 
+/** Where an agent made a tool: in a run for it, or in a conversation, which can show others later. */
+export type MadeIn = { run: string } | { conversation: { id: string; revision: number } }
+
 /** What a person can do with a tool in their Flab repository. */
 export type Edit =
   | { do: 'save'; draft: Parts; base: string | null }
   | { do: 'to_code'; base: string | null }
-  /** What an agent made in this run. With the `base` of an answer `changed`, also over that. */
-  | { do: 'take'; run: string; base: string | null }
+  /** What an agent made. With the `base` of an answer `changed`, also over that. */
+  | ({ do: 'take'; base: string | null } & MadeIn)
   | { do: 'go_back'; commit: string }
   | { do: 'copy' }
   | { do: 'remove' }
@@ -445,8 +448,8 @@ export interface Edits {
   choices(): Promise<Choices>
   draft(tool: string): Promise<Draft>
   preview(tool: string, draft: Parts): Promise<Preview>
-  /** What an agent made in this run. Refused with 409 if there is nothing yet. */
-  previewOf(tool: string, run: string): Promise<Preview>
+  /** What an agent made. Refused with 409 if there is nothing yet, or by now something else. */
+  previewOf(tool: string, from: MadeIn): Promise<Preview>
   maker(): Promise<Maker>
   /** Has an agent make a tool, or change one. That is a run. */
   ask(ask: NewAsk): Promise<Started>
@@ -591,6 +594,10 @@ export interface MadePanel {
   /** Each input with its kind. */
   inputs: Record<string, string>
   selects: Record<string, string>
+  /** It needs room, as its `extension.yaml` says. */
+  wide?: boolean
+  /** On top of the widest column, instead of where the person pressed or at the right edge. */
+  first?: boolean
 }
 
 /** The order of the workspaces and which are hidden, which are the person's. */

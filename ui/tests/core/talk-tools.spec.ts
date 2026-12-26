@@ -1,0 +1,242 @@
+/** Tools that the agent of a conversation makes. It follows a script, so no model is involved. */
+import { existsSync, readFileSync } from 'node:fs'
+import type { Page } from '@playwright/test'
+import { slot, tool } from '../flab.ts'
+import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
+import { type Bench, expect, test } from './base.ts'
+import { approve, Bench as Benches, type Step } from './bench.ts'
+import { dialog, form, goTo, log } from './forms.ts'
+import { cost } from './panels.ts'
+import { click, ended, field, press, strip, write } from './talking.ts'
+
+const workspace = `title: My workspace
+layout:
+  columns:
+    - width: 9
+      panels:
+        - { id: runs, tool: flab/run-list, title: Runs }
+    - width: 5
+      panels:
+        - { id: talk, tool: flab/conversation }
+`
+
+const shows = (name: string, files: Record<string, string>): Step => ({
+  flab: ['show_tool', { name, files }],
+})
+
+/** Lists the open runs, and answers one that waits. */
+const answers = {
+  'extension.yaml': `kind: tool
+title: Waiting runs
+wide: true
+reads: [flab/run]
+requests: [flab/run.answer]
+`,
+  'main.ts': `import '@forkline/flab-tool/base.css'
+import { connect } from '@forkline/flab-tool'
+
+const flab = await connect()
+flab.watch(async (_, view) => {
+  const runs = (await view.list('flab/run')).filter((run) => !run.tool && run.question)
+  const buttons = runs.flatMap((run) =>
+    (run.question?.options ?? []).map((answer) => {
+      const button = document.createElement('button')
+      button.textContent = \`\${run.question?.text} \${answer}\`
+      button.onclick = () =>
+        flab.request('flab/run.answer', run.ref, { question: run.question?.id ?? 0, answer })
+      return button
+    }),
+  )
+  document.body.replaceChildren(...buttons, runs.length ? '' : 'Nothing waits.')
+})
+`,
+}
+
+async function begin(page: Page, bench: Bench, text = 'Show what waits for me', isPhone = false) {
+  bench.write('flab/workspaces/mine.yaml', workspace)
+  bench.commit('flab')
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await goTo(page, 'mine')
+  const tab = page
+    .getByRole('group', { name: 'Panels' })
+    .getByRole('button', { name: 'Conversation' })
+  if (isPhone) await tab.click()
+  await expect(field(page)).toBeVisible()
+  await write(page, text)
+}
+
+const card = (page: Page, title: string) =>
+  strip(page).getByRole('region', { name: `“${title}” is ready to look at` })
+const keepIt = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Keep it…' })
+
+test('you ask in a conversation, look at what the agent made, and it is in your workspace', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    reviewer: approve(1),
+    talk: [
+      [
+        // The first try has a mistake, which only the agent sees.
+        shows('waiting-runs', {
+          ...answers,
+          'extension.yaml': answers['extension.yaml'].replace('title', 'titel'),
+        }),
+        {
+          flab: [
+            'show_tool',
+            { name: 'waiting-runs', files: { 'extension.yaml': answers['extension.yaml'] } },
+          ],
+        },
+        { say: 'It shows what waits for you.' },
+      ],
+      [
+        {
+          flab: [
+            'show_tool',
+            {
+              name: 'waiting-runs',
+              replace: [{ file: 'main.ts', old: "'Nothing waits.'", new: "'All is quiet.'" }],
+            },
+          ],
+        },
+        { say: 'It has other words now.' },
+      ],
+    ],
+  })
+  const run = await bench.start('Greet')
+  await bench.waitFor(run, 'waiting')
+  await begin(page, bench)
+
+  // What it may do comes first, and nothing of it runs yet.
+  await expect(card(page, 'Waiting runs').getByRole('listitem')).toHaveText([
+    'Read: Run',
+    'Ask for this: answer a run',
+  ])
+  await expect(page.locator('iframe[title="Waiting runs"]')).toHaveCount(0)
+  expect(existsSync(bench.path('flab/tools'))).toBe(false)
+  await ended(bench, 1)
+  await page.screenshot({ path: 'test-results/talk-tools-card.png' })
+  expect(await sticksOut(page)).toEqual(fits)
+
+  await click(page, 'Show the preview')
+  await expect(tool(page, 'Waiting runs').getByRole('button').first()).toBeVisible()
+  await expect(page.getByRole('link', { name: 'Back to “My workspace”' })).toBeVisible()
+  await page.screenshot({ path: 'test-results/talk-tools-preview.png' })
+  await expectReadable(page.getByRole('main'))
+
+  // Words from here go to the agent, and the preview follows.
+  await form(page).getByLabel('What else should change?').fill('Say it in another way')
+  await page.keyboard.press('Control+Enter')
+  await ended(bench, 2)
+  await expect(page.locator('strong', { hasText: 'It’s your turn.' })).toBeVisible()
+  const said = (await bench.flab('conversations')).conversations[0].ref.id
+  const shown = await bench.flab('show', said)
+  expect(shown.tools).toMatchObject([{ name: 'waiting-runs', revision: 2, new: true }])
+
+  await keepIt(page).click()
+  await dialog(page).getByRole('button', { name: 'Keep it' }).click()
+  // Beside the conversation, on top of the runs, and with more room than those.
+  await expect(tool(page, 'Waiting runs').getByRole('button').first()).toBeVisible()
+  await expect(page).toHaveURL(/#mine$/)
+  await expect(card(page, 'Waiting runs')).toHaveCount(0)
+  const [made, runs, talk] = await Promise.all(
+    ['Waiting runs', 'Runs', 'Conversation'].map((title) => slot(page, title).boundingBox()),
+  )
+  expect(made?.x).toBe(runs?.x)
+  expect(made?.y).toBeLessThan(runs?.y ?? 0)
+  expect(made?.height).toBeGreaterThan((runs?.height ?? 0) * 1.5)
+  expect(talk?.width).toBeGreaterThan(300)
+  await page.screenshot({ path: 'test-results/talk-tools-kept.png' })
+  expect(log(bench)[0]).toBe('Add the tool waiting-runs: Show what waits for me')
+  const main = readFileSync(bench.path('flab/tools/waiting-runs/main.ts'), 'utf8')
+  expect(main).toBe(answers['main.ts'].replace('Nothing waits.', 'All is quiet.'))
+
+  // It answers the run, after Flab asked.
+  await tool(page, 'Waiting runs').getByRole('button').first().click()
+  await dialog(page).getByRole('button', { name: 'Send this answer' }).click()
+  await expect(tool(page, 'Waiting runs').getByText('All is quiet.')).toBeVisible()
+})
+
+test('a later change is one of your tool, and new rights are shown again', async ({
+  page,
+  create,
+}) => {
+  const less = {
+    'extension.yaml': answers['extension.yaml'].replace('requests: [flab/run.answer]\n', ''),
+    'main.ts':
+      "import '@forkline/flab-tool/base.css'\ndocument.body.textContent = 'All is quiet.'\n",
+  }
+  const bench = await create({
+    talk: [
+      [shows('waiting-runs', less), { say: 'Here it is.' }],
+      [shows('waiting-runs', answers), { say: 'It can answer now.' }],
+      [shows('waiting-runs', answers), { say: 'Once more.' }],
+    ],
+  })
+  await begin(page, bench, 'Show what waits for me')
+  await ended(bench, 1)
+  await click(page, 'Show the preview')
+  await expect(tool(page, 'Waiting runs').locator('body')).toBeVisible()
+  await keepIt(page).click()
+  await dialog(page).getByRole('button', { name: 'Keep it' }).click()
+  await expect(page).toHaveURL(/#mine$/)
+
+  await write(page, 'Let me answer there')
+  await expect(card(page, 'Waiting runs')).toContainText('New is that it may')
+  await expect(card(page, 'Waiting runs').getByRole('listitem')).toHaveText([
+    'Ask for this: answer a run',
+  ])
+  await ended(bench, 2)
+  await click(page, 'Put it away')
+  await expect(card(page, 'Waiting runs')).toHaveCount(0)
+  expect(log(bench)).toEqual(['Add the tool waiting-runs: Show what waits for me', 'Work', 'Work'])
+
+  await write(page, 'I want it after all')
+  await ended(bench, 3)
+  await click(page, 'Show the preview')
+  await keepIt(page).click()
+  await expect(dialog(page)).toContainText('Change “Waiting runs”?')
+  await dialog(page).getByRole('button', { name: 'Keep it' }).click()
+  await expect(page).toHaveURL(/#mine$/)
+  // It is there already, so it doesn't come twice.
+  await expect(slot(page, 'Waiting runs')).toHaveCount(1)
+})
+
+test('with the keyboard alone, on a phone, and with a long name', async ({ page, create }) => {
+  await page.setViewportSize({ width: 320, height: 640 })
+  const title = 'Costs of each factory, with a name of sixty letters in all'
+  const bench = await create({
+    talk: [
+      [
+        shows('cost', { 'extension.yaml': cost.replace('Cost by factory', title) }),
+        Benches.until('ready'),
+        { say: 'Here it is.' },
+      ],
+    ],
+  })
+  await begin(page, bench, 'What does each factory cost?', true)
+  const show = press(page, 'Show the preview')
+  // Also while the agent goes on talking.
+  await expect(show).toBeVisible()
+  await expect(show).not.toHaveAttribute('aria-disabled', 'true')
+  await page.screenshot({ path: 'test-results/talk-tools-phone.png' })
+  expect(await sticksOut(page)).toEqual(fits)
+  expect(await lowControls(page)).toEqual([])
+  await show.focus()
+  await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { name: 'What the agent made' })).toBeFocused()
+  await expect(tool(page, title).locator('body')).toBeVisible()
+  expect(await sticksOut(page)).toEqual(fits)
+  await page.screenshot({ path: 'test-results/talk-tools-phone-preview.png', fullPage: true })
+  bench.let('ready')
+  await keepIt(page).focus()
+  await page.keyboard.press('Enter')
+  await expect(dialog(page)).toBeVisible()
+  await dialog(page).getByRole('button', { name: 'Keep it' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(page).toHaveURL(/#mine$/)
+  // It's in front, and the conversation is one press away.
+  await expect(tool(page, title).locator('body')).toBeVisible()
+})

@@ -12,6 +12,7 @@ import ConnectionsPage from './ConnectionsPage.svelte'
 import EditPlan from './EditPlan.svelte'
 import { Editor, type Wish } from './editor.svelte.ts'
 import Journal from './Journal.svelte'
+import MadeTool from './MadeTool.svelte'
 import PanelPage from './PanelPage.svelte'
 import ProblemList from './ProblemList.svelte'
 import { takeSeed } from './panel-seed.ts'
@@ -99,6 +100,7 @@ const thing = $derived<Ref | undefined>(
 const title = $derived.by(() => {
   if (page === 'new') return 'Make a panel'
   if (page === 'ask') return name ? 'What you asked for' : 'Ask an agent for a tool'
+  if (page === 'made') return 'What the agent made'
   if (page === 'change') return `Ask for a change in tools/${visibly(name)}`
   if (page === 'edit') return `Change tools/${visibly(name)}`
   if (page === 'history') return `History of tools/${visibly(name)}`
@@ -256,6 +258,30 @@ function change(tool: Tool, edit: 'copy' | 'remove') {
           onSaid(words)
           api.lookAgain()
           location.hash = 'tools'
+        }}
+      />
+    {/key}
+  {:else if page === 'made' && editor}
+    {#key path.join('/')}
+      <MadeTool
+        {api}
+        {edits}
+        {editor}
+        {services}
+        {theme}
+        {adds}
+        {product}
+        id={name}
+        name={path[2] ?? ''}
+        tools={local.value?.tools ?? []}
+        {into}
+        onKept={(words, isShown) => {
+          onSaid(words)
+          api.lookAgain()
+          if (!isShown) location.hash = 'tools'
+        }}
+        onBack={() => {
+          location.hash = into?.id ?? 'tools'
         }}
       />
     {/key}

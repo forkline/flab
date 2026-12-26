@@ -35,6 +35,7 @@ import {
   type ActionAsks,
   type AddedAction,
   type Arranging,
+  type FilePanel,
   type FileWorkspace,
   type FlabApi,
   type LocalWorkspaces,
@@ -59,8 +60,9 @@ import GetReady from './GetReady.svelte'
 import type { Consent } from './host.ts'
 import LinksForm, { type LinkWords } from './LinksForm.svelte'
 import { latePanels } from './late-automations.svelte.ts'
-import { add, panelsIn, type Spot } from './layout.ts'
+import { add, addInSight, panelsIn, type Spot } from './layout.ts'
 import { isOnTheWay } from './leaving.ts'
+import { placeOfMade } from './made-in-talk.ts'
 import Navigation from './Navigation.svelte'
 import NewWork from './NewWork.svelte'
 import NewWorkspace from './NewWorkspace.svelte'
@@ -353,10 +355,11 @@ function setOrder(ids: string[], hidden: string[]) {
   return next
 }
 
-/** The workspace that the form in Tools makes a panel for, if the address says one. */
+/** The workspace that a panel is made for in Tools, if the address says one. */
 const intoWorkspace = $derived.by(() => {
-  const [page, id] = toolsPath
-  const room = page === 'new' && id ? rooms.find(({ workspace }) => workspace.id === id) : undefined
+  const [page, first, , last] = toolsPath
+  const id = page === 'new' ? first : page === 'made' ? last : undefined
+  const room = id ? rooms.find(({ workspace }) => workspace.id === id) : undefined
   if (!room) return
   const { workspace } = room
   return {
@@ -1099,6 +1102,19 @@ $effect(() => {
 })
 
 /** Arranges this workspace as soon as Flab says what was just sent. */
+/** The panel of a tool that the person just kept, by its workspace. */
+let bringToFront = $state.raw<{ id: string; tool: string; turn: number }>()
+$effect(() => {
+  const wanted = bringToFront
+  if (!wanted || current !== wanted.id) return
+  const room = rooms.find(({ workspace }) => workspace.id === wanted.id)
+  const view = views.get(wanted.id)
+  const slot = room?.board.slots.find(({ tool }) => tool.name === wanted.tool)
+  if (!view || !slot || (room?.workspace.yours?.turn ?? 0) < wanted.turn) return
+  bringToFront = undefined
+  view.show(slot.id)
+})
+
 let arrangeNext = $state.raw<{ id: string; turn: number }>()
 $effect(() => {
   const wanted = arrangeNext
@@ -1185,6 +1201,13 @@ async function putPanel(id: string, made: MadePanel) {
   if (!room?.workspace.layout) throw new Error('This workspace isn’t there any more.')
   const { workspace, board } = room
   const { columns, phone, opened } = board.arrangement()
+  // A change of one that is there needs no second panel.
+  if (made.first && panelsIn(columns).some(({ tool }) => tool === `local/${made.name}`)) {
+    bringToFront = { id, tool: `local/${made.name}`, turn: 0 }
+    toolsPath = []
+    location.hash = id
+    return
+  }
   const taken = new Set(
     [...panelsIn(columns), ...panelsIn(workspace.base?.columns ?? [])].map((panel) => panel.id),
   )
@@ -1200,7 +1223,10 @@ async function putPanel(id: string, made: MadePanel) {
     // As without one.
   }
   const how = { flat: workspace.layout?.flows === true }
-  let next = add(columns, added, spot, how)
+  const talks = ({ tool }: FilePanel) => tools.some(({ name, talks }) => name === tool && talks)
+  let next = made.first
+    ? addInSight(columns, added, made.wide === true, talks, how)
+    : add(columns, added, spot, how)
   if (next === columns) next = add(columns, added, { edge: 'right' }, how)
   const turn = workspace.yours?.turn ?? 0
   await api.arrange?.(id, {
@@ -1208,13 +1234,18 @@ async function putPanel(id: string, made: MadePanel) {
     to: {
       base: workspace.yours?.base ?? workspace.base?.revision ?? 'new',
       columns: forCore(next),
-      phone: [...phone, panel],
+      phone: made.first ? [panel, ...phone] : [...phone, panel],
     },
     opened: [...opened, panel],
     ...(made.entry && { own: { [panel]: { id: panel, ...made.entry } } }),
   })
   localStorage.removeItem(`make panel ${id}`)
-  arrangeNext = { id, turn: turn + 1 }
+  // Who asked for it in a conversation goes on there. Its place can be changed as that of any other.
+  if (made.first) {
+    bringToFront = { id, tool, turn: turn + 1 }
+    // The preview has done its work.
+    toolsPath = []
+  } else arrangeNext = { id, turn: turn + 1 }
   location.hash = id
 }
 
@@ -1980,6 +2011,15 @@ const talk: Services['talk'] = {
   closed: new Map(),
   forms: new Set(),
   addProduct: () => void lookAt(),
+  get adds() {
+    return adds
+  },
+  get tools() {
+    return local.value?.tools ?? []
+  },
+  lookAtMade: (talk, tool) => {
+    location.hash = placeOfMade(talk, tool, hasTools(current) ? current : '')
+  },
   show: (thing) => void openThing(thing),
 }
 const goalCards = untrack(() => createGoalCards(api, talk.drafts, (why) => (said = why)))

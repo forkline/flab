@@ -355,6 +355,39 @@ export function add(columns: FileColumn[], panel: FilePanel, spot: Spot, how: Ho
   return tidy(next)
 }
 
+/**
+ * A new panel where the person sees it at once: on top of the widest column that isn't a
+ * conversation, which is where they are likely still writing. One that needs room gets twice the
+ * share of what was on top there.
+ */
+export function addInSight(
+  columns: FileColumn[],
+  panel: FilePanel,
+  needsRoom: boolean,
+  talks: (panel: FilePanel) => boolean,
+  how: How = {},
+): FileColumn[] {
+  const free = columns.filter((column) => !panelsIn([column]).some(talks))
+  const width = ({ width }: FileColumn) => width ?? 1
+  const widest = free.reduce<FileColumn | undefined>(
+    (most, one) => (most && width(most) >= width(one) ? most : one),
+    undefined,
+  )
+  const top = widest && panelsIn([widest])[0]
+  if (!top) return add(columns, panel, { edge: 'left' }, how)
+  const next = clone(columns)
+  if (find(next, panel.id) || !put(next, clone(panel), { panel: top.id, side: 'above' }, how))
+    return columns
+  const found = needsRoom ? find(next, panel.id) : undefined
+  if (found) {
+    const heights = fit(
+      found.column.panels.map(({ height }, p) => (p === found.p ? 2 : 1) * height),
+    )
+    for (const [p, place] of found.column.panels.entries()) place.height = heights[p] as number
+  }
+  return tidy(next)
+}
+
 /** The panels with an input that follows this one, and the names of those inputs. */
 export function followersOf(columns: readonly FileColumn[], id: string) {
   return panelsIn(columns).flatMap((panel) =>
