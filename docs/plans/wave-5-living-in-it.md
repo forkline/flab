@@ -28,12 +28,12 @@ How it guides without a tour, and which parts can come earlier, is in [0102](../
 4. Add an engine. Flab finds installed ones, tests that they answer, and says what they may do on your computer. See [0007](../decisions/0007-acp-for-engines.md#isolation-belongs-to-the-engine-not-to-flab).
 5. Start a small task with a factory that comes with Flab.
 
-- Upgrading replaces one file. Flab copies its database before changing it, and refuses to open one from a newer version.
+- Upgrading replaces one program. Flab copies its database before changing it, and refuses to open one from a newer version.
 - An uninstall note says where everything is stored.
 
 **Built: parts 2 to 5, and the two lines after them.** Empty places say what belongs there, "Look at this repository with me" begins a guided first conversation ([experiment 66](../experiments/0066-the-first-conversation.md)), and "Get ready" and "First steps" on Today are as [0102](../decisions/0102-first-start-without-a-tour.md#settled-while-building) says. Flab copies its database before an upgrade, and [the note on upgrading and removing](../uninstall.md) says where everything is.
 
-**Part 1, installing one file, waits for the final name.** It needs: the name, as it is in the program, the data folder and the Git branches; where releases are published and how they are signed; a release build for each system and processor, with the page and the tools inside (`just build` makes one for the computer that builds); a way to say that a newer one is out, or a decision that there is none; and, for packages, a maintainer's choice of which ones.
+**Part 1, installing, is built for Linux with glibc, and not released yet.** `flab` comes through npm ([0107](../decisions/0107-distribution-name-and-licence.md)), and a tag publishes it as [Releasing](../releasing.md) says. Missing are Alpine, macOS and Windows, and packages of distributions.
 
 **Open:** Git was only taken away by its settings, and no engine by an empty `PATH`, in temporary home folders, and the full disk by a limit on the size of a file for Flab's own process. None of this ran in a clean container. The prompt of the first conversation was measured, the starter factory with a real model wasn't.
 

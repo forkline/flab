@@ -8,6 +8,19 @@ Flab is an open-source, extensible, local-first engineering environment for expl
 
 A workbench for research and experimentation, and a control plane for autonomous software production.
 
+## Install
+
+Flab runs on Linux for now, with x86-64 or arm64 and glibc, such as Debian, Ubuntu or Fedora. It needs Node 22.15 or newer, Git and `ca-certificates`.
+
+```sh
+npm install -g @forkline/flab
+flab serve
+```
+
+Then run `flab open` in a second terminal. pnpm and Bun work too, and `npx @forkline/flab serve` runs it without installing. A program that manages Flab, such as systemd, should start `flab` itself: `npx` doesn't pass a signal on to it.
+
+Alpine, macOS and Windows don't work yet. On Windows you can use it in WSL. [Upgrading and removing](docs/uninstall.md) says where everything is kept.
+
 ## Principles
 
 1. **Flab is a tool for making your own tools.** Anyone can create what they need for their daily software work, combine it with tools from others and arrange it into their own workspace.
@@ -23,7 +36,7 @@ A workbench for research and experimentation, and a control plane for autonomous
 
 | | |
 | --- | --- |
-| **How Flab works** | [Architecture](docs/architecture.md) · [Shared model](docs/model.md) · [Factories](docs/factories.md) · [Notes of a product](docs/factories.md#notes-of-a-product) · [Extending Flab](docs/extensions.md) · [Make a connector](docs/connectors.md) · [Upgrading and removing](docs/uninstall.md) · [Blocks](docs/blocks.md) · [Tech stack](docs/stack.md) |
+| **How Flab works** | [Architecture](docs/architecture.md) · [Shared model](docs/model.md) · [Factories](docs/factories.md) · [Notes of a product](docs/factories.md#notes-of-a-product) · [Extending Flab](docs/extensions.md) · [Make a connector](docs/connectors.md) · [Upgrading and removing](docs/uninstall.md) · [Releasing](docs/releasing.md) · [Blocks](docs/blocks.md) · [Tech stack](docs/stack.md) |
 | **How it looks** | [Design](docs/design/README.md): prototypes, themes and rules |
 | **What we're building** | [Plan](docs/plan.md) and the [detailed plans](docs/plans/README.md) for V1 |
 | **Why it is this way** | [Decisions](docs/decisions/README.md) |

@@ -2,7 +2,8 @@
 //! tools of its users with.
 //!
 //! Other builds don't need Node, and choose the folder with `flab serve --ui` instead. If something
-//! isn't built, this only warns, and `flab` says the same when someone asks for the page.
+//! isn't built, this only warns, and `flab` says the same when someone asks for the page. A build
+//! that is meant for others sets `FLAB_REQUIRE_PAGE=1`, and then it fails.
 
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
@@ -10,6 +11,10 @@ use std::{env, fs, io};
 
 fn main() -> io::Result<()> {
     println!("cargo::rerun-if-changed=build.rs");
+    println!("cargo::rerun-if-env-changed={REQUIRE}");
+    if required() && variable("PROFILE") != "release" {
+        println!("cargo::error={REQUIRE} needs a release build, only that one has the page");
+    }
     let mut files = Vec::new();
     if variable("PROFILE") == "release" {
         let ui = Path::new(&variable("CARGO_MANIFEST_DIR")).join("../../ui");
@@ -46,6 +51,18 @@ fn main() -> io::Result<()> {
     }
 }
 
+const REQUIRE: &str = "FLAB_REQUIRE_PAGE";
+
+fn required() -> bool {
+    env::var_os(REQUIRE).is_some_and(|value| value == "1")
+}
+
+/// Something that a `flab` for others can't be without.
+fn missing(what: &str) {
+    let kind = if required() { "error" } else { "warning" };
+    println!("cargo::{kind}={what}");
+}
+
 /// The source of `@forkline/flab-tool`, and its one package.
 fn library_files(library: &Path) -> io::Result<Vec<PathBuf>> {
     let source = library.join("src");
@@ -57,11 +74,11 @@ fn library_files(library: &Path) -> io::Result<Vec<PathBuf>> {
     for file in &files {
         println!("cargo::rerun-if-changed={}", file.display());
         if !file.is_file() {
-            println!(
-                "cargo::warning={} is missing, so this `flab` can't build tools. Run `pnpm install` \
-                 in `ui` first, or use `just build`",
+            missing(&format!(
+                "{} is missing, so this `flab` can't build tools. Run `pnpm install` in `ui` \
+                 first, or use `just build`",
                 file.display()
-            );
+            ));
             return Ok(Vec::new());
         }
     }
@@ -84,11 +101,11 @@ fn write_table(table_name: &str, files: &[PathBuf], ui: &Path) -> io::Result<()>
 /// Adds everything in a `dist` folder, if it was built.
 fn built(dist: &Path, files: &mut Vec<PathBuf>) -> io::Result<bool> {
     if !dist.join("index.html").is_file() {
-        println!(
-            "cargo::warning={} isn't built, so this `flab` won't have it. Run `pnpm install` and \
-             `pnpm build` in `ui` first, or use `just build`",
+        missing(&format!(
+            "{} isn't built, so this `flab` won't have it. Run `pnpm install` and `pnpm build` in \
+             `ui` first, or use `just build`",
             dist.display()
-        );
+        ));
         return Ok(false);
     }
     add_all(dist, files)?;

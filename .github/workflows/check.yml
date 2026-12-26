@@ -1,0 +1,87 @@
+name: Check
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  RUST_VERSION: 1.100.0
+
+jobs:
+  lint:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Install Rust, just and pnpm
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component rustfmt,clippy
+          rustup default "$RUST_VERSION"
+          pipx install rust-just==1.60.0
+          npm install --global "$(node -p 'require("./ui/package.json").packageManager')"
+      - run: just lint
+      - name: Lint and type check the page
+        run: |
+          pnpm --dir ui install --frozen-lockfile
+          pnpm --dir ui lint
+          pnpm --dir ui typecheck
+
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Install Rust, just and pnpm
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+          pipx install rust-just==1.60.0
+          npm install --global "$(node -p 'require("./ui/package.json").packageManager')"
+      # Some tests build tools with the packages of the page.
+      - run: pnpm --dir ui install --frozen-lockfile
+      - run: just test
+
+  ui:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Install Rust and pnpm
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+          npm install --global "$(node -p 'require("./ui/package.json").packageManager')"
+      - run: pnpm --dir ui install --frozen-lockfile
+      - run: pnpm --dir ui exec playwright install --with-deps chromium
+      - run: pnpm --dir ui test
