@@ -29,7 +29,7 @@ kept := 's~(experiments|research|prototypes)/[A-Za-z0-9._#-]*~~g; s~[Ff]actory l
 build:
     pnpm --dir ui install --frozen-lockfile
     pnpm --dir ui build
-    cargo build --release --package flab
+    FLAB_REQUIRE_PAGE=1 cargo build --release --package flab
 
 # Serve Flab with the page and the tools from the `ui` folder, which has to be built first
 serve *args:
