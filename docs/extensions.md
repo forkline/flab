@@ -568,7 +568,9 @@ See [0016](decisions/0016-named-commands.md#a-command-that-follows).
 
 ### Your runs as a factory floor
 
-[`examples/tools/factory-floor`](../examples/tools/factory-floor) draws the factory of your newest run, with a machine for each stage and a parcel for each run. A run that is sent back takes the other belt. Press a parcel to select its run, or a question to answer it, and Flab asks you first. It is one page of code without a framework, and it’s the panel in the README.
+[`examples/tools/factory-floor`](../examples/tools/factory-floor) draws the factory of your newest run, with a machine for each stage and a parcel for each run. A run that is sent back takes the other belt. Press a parcel to select its run, or a question to answer it, and Flab asks you first. It is one page of code without a framework.
+
+[`examples/tools/factory-floor-one-sentence`](../examples/tools/factory-floor-one-sentence) is the panel in the README. Claude Code wrote it after “Show my runs as a factory floor”, and nobody changed a line of it.
 
 ### Tickets on a board
 

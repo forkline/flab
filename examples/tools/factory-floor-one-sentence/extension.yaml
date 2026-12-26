@@ -1,0 +1,7 @@
+# Each factory is a production line, and each run a crate on it.
+kind: tool
+title: Factory floor
+wide: true
+selects: { run: flab/run }
+reads: [flab/run]
+requests: [flab/run.answer]

@@ -46,6 +46,18 @@ The account's default was Sonnet too.
 - **Most tries showed a second version before they ended,** because the agent went through its code again. Three calls in one try were refused, because a text to replace wasn't in the file.
 - **The mistake in try 5** was in Flab: the preview of a tool that follows a repository failed. The same tool worked after that was repaired.
 
+## Three more, for the film in the README
+
+On the same day, with the guide as in E: the same sentence, typed into the page, to `sonnet` in "Product". There were seven runs, of which four were open, each at another stage. A script pressed what a person presses, up to the answer of the run that waits, and recorded the page in the dark theme.
+
+| Try | Seconds | List price | Result |
+| --- | --- | --- | --- |
+| 13 | 116 | $0.53 | A factory at a glance. Its box about a run stayed open over the floor after the answer. |
+| 14 | 86 | $0.41 | A factory at a glance |
+| 15 | 92 | $0.43 | A factory with a truck, on which the crate lands. It's the one in the film, and [its files](../../examples/tools/factory-floor-one-sentence) are as the agent wrote them. |
+
+All three worked without a correction and without a question for permission, and in all three "Ship it?" answered the run. So that's 11 of 11 for this sentence.
+
 ## What follows
 
 - **The two operations stay,** and the guide as in E.
@@ -55,7 +67,7 @@ The account's default was Sonnet too.
 
 ## Not tested
 
-Another engine than Claude Code, such as OpenCode. A larger or a smaller model. More than one factory at the same time, or more than ten runs. A second message that asks for a change, with a real model. A person: nobody but us looked at the results. With 12 tries, nothing here is a rate.
+Another engine than Claude Code, such as OpenCode. A larger or a smaller model. More than one factory at the same time, or more than ten runs. A second message that asks for a change, with a real model. A person: nobody but us looked at the results. With 15 tries, nothing here is a rate.
 
 ## Repeat it
 
