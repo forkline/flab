@@ -1,0 +1,6 @@
+kind: tool
+title: Conversation
+inputs: { conversation: flab/conversation, product: flab/product }
+talks: conversation
+reads: [flab/connection, flab/conversation, flab/evidence, flab/product, flab/run, flab/work]
+requests: [flab/conversation.draft, flab/note.edit, flab/panel.make]

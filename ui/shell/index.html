@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, interactive-widget=resizes-content" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Flab</title>
+    <link rel="icon" href="data:," />
+    <script src="/here.js" vite-ignore></script>
+    <script src="/recovery-link.js" vite-ignore></script>
+    <script type="module" src="/src/main.ts"></script>
+    <style>
+      /* It shows only if the page hasn't started by then. */
+      #stuck {
+        visibility: hidden;
+        padding: 0 16px;
+        font: 16px/1.5 system-ui, sans-serif;
+        animation: stuck 0s 6s forwards;
+      }
+      #stuck a {
+        display: inline-block;
+        padding: 10px 0;
+      }
+      @keyframes stuck {
+        to {
+          visibility: visible;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <p id="stuck">
+      Flab’s page is taking long, or it can’t start. <a href="/recovery">Open the recovery screen</a>
+    </p>
+  </body>
+</html>

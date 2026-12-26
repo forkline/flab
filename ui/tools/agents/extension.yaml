@@ -1,0 +1,9 @@
+kind: tool
+title: Agents
+inputs:
+  conversation: flab/conversation
+  run: flab/run
+  connection: flab/connection
+  thing: flab/ticket
+  work: flab/work
+reads: [flab/connection, flab/conversation, flab/run, flab/ticket, flab/work]

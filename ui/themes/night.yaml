@@ -1,0 +1,62 @@
+# The default when the system is dark: the same design as Paper.
+name: Night
+scheme: dark
+
+colors:
+  background: "#0b1220"
+  dots: "#ffffff0d"
+  panel: "#0e1829"
+  code: "#0b1220"
+  quiet: "#172236"
+  line: "#ffffff1a"
+  text: "#e2ecf7"
+  text-quiet: "#94afd0"
+  accent: { fill: "#2563eb", text: "#ffffff" }
+  selected: { fill: "#172554", text: "#93c5fd" }
+  good: { fill: "#22c55e21", text: "#86efac" }
+  attention: { fill: "#f59e0b26", text: "#fde68a" }
+  bad: { fill: "#ef444429", text: "#fecaca" }
+  added: { fill: "#22c55e21", text: "#86efac" }
+  removed: { fill: "#ef444429", text: "#fecaca" }
+  measure: "#3b82f6"
+  groups:
+    a: "#366cee"
+    b: "#d4398d"
+    c: "#897727"
+    d: "#b69bf9"
+    e: "#21c9ab"
+    f: "#fd8d29"
+  navigation: { fill: "#0b1220", text: "#94afd0" }
+  navigation-selected: { fill: "#172554", text: "#93c5fd" }
+  kinds:
+    product: "#6ee7b7"
+    work: "#fdba74"
+    run: "#93c5fd"
+    factory: "#d8b4fe"
+    experiment: "#67e8f9"
+    tool: "#cbd5e1"
+
+type:
+  text: Inter, system-ui, sans-serif
+  title: Inter, system-ui, sans-serif
+  answer: Inter, system-ui, sans-serif
+  code: JetBrains Mono, ui-monospace, monospace
+  size: 14
+  size-small: 13.5
+  size-code: 12.5
+  page-title: { size: 24, weight: 600, spacing: -0.015 }
+  panel-title: { size: 14, weight: 600, spacing: 0 }
+
+shape:
+  panel: 12
+  button: 8
+  item: 10
+  label: 999
+  border: 1
+  title-line: 1
+  shadow: "inset 0 1px 0 #ffffff12"
+
+space:
+  page: 16
+  gap: 12
+  panel: 14

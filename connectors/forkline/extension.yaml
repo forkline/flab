@@ -1,0 +1,42 @@
+# The foreman runs, workers, tasks, runners and routines of Forkline. It only reads, but for `writes`.
+kind: connector
+title: Forkline
+provides:
+  flab/agent: { main: main.ts, seconds: 30 }
+  # The routines, with GET only.
+  flab/automation: main.ts
+# One server, so that no connection can send a token anywhere else.
+talks-to: ["https://api.forkline.dev"]
+# The only requests that change something. Flab makes each of them itself, for one press of a button of
+# its own, out of what is written here and what the person saw and wrote. The code only says when.
+writes:
+  answer:
+    send: "POST /v1/foreman-runs/{id}/answer"
+    with: { question_id: "{question}", text: "{text}" }
+  reply:
+    send: "POST /v1/foreman-runs/{id}/reply"
+    with: { text: "{text}", idempotency_key: "{key}" }
+  wake:
+    send: "POST /v1/foreman-runs/{id}/wake"
+  # The workers that the person saw. If others are open now, Forkline cancels nothing.
+  cancel:
+    send: "POST /v1/foreman-runs/{id}/cancel"
+    with: { expected_open_workers: "{open}" }
+settings:
+  # Flab reads the file and adds the token to requests for the server. The code never sees it.
+  token:
+    title: "Token: runners:read, routines:read, runners:write to send"
+    hint: ~/.config/flab/forkline-token
+    secret: { server: "https://api.forkline.dev" }
+  read_token:
+    title: "File with a read-only token, used for looking"
+    hint: ~/.config/flab/forkline-read-token
+    optional: true
+    secret: { server: "https://api.forkline.dev", for: looking }
+  # Flab finds in a conversation what its agents started here: the calls of the start tool of the
+  # MCP server that your harness has under this name. Without it, the name is `forkline`. With
+  # OpenCode, which task a call started is only known if that server has `codemode: false`.
+  mcp_server:
+    title: "Name of Forkline's MCP server in your harness"
+    hint: forkline
+    optional: true

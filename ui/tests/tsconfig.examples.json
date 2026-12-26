@@ -1,0 +1,11 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["vite/client"],
+    "paths": {
+      "@forkline/flab-tool": ["../tool/src/index.ts"],
+      "@forkline/flab-tool/base.css": ["../tool/base.css"]
+    }
+  },
+  "include": ["../../examples/tools"]
+}

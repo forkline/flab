@@ -1,0 +1,4 @@
+kind: tool
+title: Errors in the web pods
+commands:
+  lines: { run: stern web, follows: true }

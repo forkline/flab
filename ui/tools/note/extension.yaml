@@ -1,0 +1,5 @@
+kind: tool
+title: Product note
+inputs: { note: flab/note }
+reads: [flab/note]
+requests: [flab/note.edit, flab/note.confirm]

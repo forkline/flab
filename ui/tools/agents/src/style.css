@@ -1,0 +1,210 @@
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  overflow: hidden;
+}
+
+#note {
+  flex: none;
+  padding: 4px var(--flab-space-frame);
+  color: var(--flab-text-quiet);
+  font-size: var(--flab-type-size-small);
+}
+
+#note:empty {
+  display: none;
+}
+
+#which {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 6px var(--flab-space-frame) 0;
+}
+
+#which[hidden] {
+  display: none;
+}
+
+#which button {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: var(--flab-type-size-small);
+  unicode-bidi: isolate;
+}
+
+#which button[aria-pressed="true"] {
+  background: var(--flab-selected-fill);
+  color: var(--flab-selected-text);
+  font-weight: 600;
+}
+
+@media (pointer: coarse) {
+  #which button {
+    min-height: 44px;
+  }
+}
+
+#as-of {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  padding: 4px var(--flab-space-frame) 0;
+  overflow-wrap: anywhere;
+  color: var(--flab-text-quiet);
+  font-size: var(--flab-type-size-small);
+}
+
+#as-of:empty {
+  display: none;
+}
+
+#as-of[data-problem="true"] > :first-child {
+  color: var(--flab-attention-text);
+  font-weight: 600;
+}
+
+#as-of button {
+  align-self: start;
+  min-height: 32px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  #as-of button {
+    min-height: 44px;
+  }
+}
+
+#as-of .technical[hidden] {
+  display: none;
+}
+
+/* Under the line that says as of when, and not left of it. */
+#map .flab-message {
+  padding-inline: calc(var(--flab-space-frame) - 2px);
+}
+
+#map {
+  display: flex;
+  flex: 1 1 0;
+  flex-direction: column;
+  /* The counts, the choice of the look and a whole line that asks. */
+  min-height: 13rem;
+  padding: 4px 2px;
+}
+
+#reading {
+  display: flex;
+  /* As much as it needs, up to half of the panel, and then it scrolls. */
+  flex: 0 1 auto;
+  max-height: 50%;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 var(--flab-space-frame) 8px;
+  border-top: 1px solid var(--flab-line);
+  overflow-wrap: anywhere;
+}
+
+#reading[hidden] {
+  display: none;
+}
+
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+h2 {
+  font: inherit;
+  font-weight: 650;
+  unicode-bidi: isolate;
+}
+
+#about {
+  flex: none;
+  color: var(--flab-text-quiet);
+  font-size: var(--flab-type-size-small);
+}
+
+.asks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin: 4px 0;
+  padding: 6px 12px;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-attention-fill);
+  color: var(--flab-attention-text);
+}
+
+#what {
+  flex: 0 1 auto;
+  min-height: 0;
+  padding-top: 6px;
+  overflow-y: auto;
+}
+
+li {
+  margin-bottom: 10px;
+}
+
+.who,
+.result {
+  color: var(--flab-text-quiet);
+  font-size: var(--flab-type-size-small);
+}
+
+.result[data-state="failed"] {
+  color: var(--flab-bad-text);
+}
+
+.words {
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+
+.thought .words {
+  color: var(--flab-text-quiet);
+}
+
+code,
+pre {
+  font-family: var(--flab-type-code);
+  font-size: var(--flab-type-size-code);
+}
+
+pre {
+  max-height: 12rem;
+  margin: 4px 0 0;
+  padding: 8px 10px;
+  overflow: auto;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-code);
+  white-space: pre-wrap;
+}
+
+summary {
+  min-height: 32px;
+  color: var(--flab-text-quiet);
+  font-size: var(--flab-type-size-small);
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  summary {
+    min-height: 44px;
+  }
+}

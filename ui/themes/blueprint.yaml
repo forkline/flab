@@ -1,0 +1,62 @@
+# Optional. White cards on a drawing board.
+name: Blueprint
+scheme: light
+
+colors:
+  background: "#dfe4ea"
+  dots: "#b6bfca"
+  panel: "#ffffff"
+  code: "#f6f8fa"
+  quiet: "#eef1f4"
+  line: "#e4e8ed"
+  text: "#1c2430"
+  text-quiet: "#515c6a"
+  accent: { fill: "#2563eb", text: "#ffffff" }
+  selected: { fill: "#e6eefd", text: "#1d4fd0" }
+  good: { fill: "#e3f4ea", text: "#14613f" }
+  attention: { fill: "#fdeee6", text: "#a5360a" }
+  bad: { fill: "#fdeeec", text: "#a32a1d" }
+  added: { fill: "#e9f7ef", text: "#14613f" }
+  removed: { fill: "#fdeeec", text: "#a32a1d" }
+  measure: "#2563eb"
+  groups:
+    a: "#4c85b9"
+    b: "#d9367b"
+    c: "#6e8201"
+    d: "#8138c2"
+    e: "#00428b"
+    f: "#702a3b"
+  navigation: { fill: "#1c2430", text: "#e4e9f0" }
+  navigation-selected: { fill: "#ffffff", text: "#1c2430" }
+  kinds:
+    product: "#0c6b44"
+    work: "#a93a09"
+    run: "#1f55d0"
+    factory: "#7a3fb0"
+    experiment: "#0a6577"
+    tool: "#4a5563"
+
+type:
+  text: Red Hat Text, system-ui, sans-serif
+  title: Red Hat Display, system-ui, sans-serif
+  answer: Red Hat Text, system-ui, sans-serif
+  code: JetBrains Mono, ui-monospace, monospace
+  size: 14
+  size-small: 13.5
+  size-code: 12.5
+  page-title: { size: 29, weight: 800, spacing: -0.02 }
+  panel-title: { size: 14.5, weight: 700, spacing: 0 }
+
+shape:
+  panel: 12
+  button: 9
+  item: 10
+  label: 999
+  border: 0
+  title-line: 1
+  shadow: "0 1px 2px #1c243029, 0 8px 22px #1c243017"
+
+space:
+  page: 26
+  gap: 16
+  panel: 16

@@ -1,0 +1,19 @@
+{
+  "name": "@forkline/flab-try",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite build --watch --logLevel warn",
+    "build": "vite build --logLevel warn",
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "@forkline/flab-tool": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

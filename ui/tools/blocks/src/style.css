@@ -1,0 +1,77 @@
+body {
+  padding: 10px var(--flab-space-frame) var(--flab-space-frame);
+  overflow-y: auto;
+}
+
+main > p {
+  margin-top: 5px;
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 14px;
+}
+
+nav button {
+  padding: 0 14px;
+}
+
+section {
+  margin-top: 34px;
+  padding-top: 20px;
+  border-top: 1px solid var(--flab-line);
+}
+
+h2 {
+  font: 600 1.4em / 1.3 var(--flab-type-title);
+}
+
+h3 {
+  margin: 0;
+  padding-bottom: 8px;
+  font-weight: 400;
+}
+
+section > pre {
+  margin: 12px 0 0;
+  padding: 12px 14px;
+  overflow-x: auto;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-code);
+  line-height: 1.6;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr));
+  gap: var(--flab-space-gap);
+  margin-top: 14px;
+}
+
+.card {
+  min-width: 0;
+  padding: 12px 14px 14px;
+  border: 1px solid var(--flab-line);
+  border-radius: max(var(--flab-shape-item), 4px);
+}
+
+/* A place with a height of its own, as a panel has. The block fills it and scrolls inside. */
+.place {
+  display: flex;
+  flex-direction: column;
+}
+
+.place:has(.flab-table, .flab-board, .flab-log, .flab-diff) {
+  max-height: 340px;
+}
+
+.status .cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
+}
+
+.board .card:first-child,
+.card.wide {
+  grid-column: 1 / -1;
+}

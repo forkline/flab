@@ -1,0 +1,55 @@
+# OpenCode
+
+Read and tried on 23 December 2026 with version 2.6.6 · One of the two engines in V1, next to [Claude Code](acp.md#claude-code)
+
+## What it means for Lab
+
+- OpenCode already has a background service, a web page, worktrees, diffs per session and permission replies. A Lab that only did "chat, worktree, diff" would repeat it. Lab's value is the layer above: products, factories, evidence and tools.
+- We drive it over [ACP](acp.md), not over its HTTP API, so that other engines work the same way.
+- Its plugins show one way to handle permissions for extensions: approval is tied to the exact content of the files.
+
+## Server
+
+- `opencode serve` runs it in the foreground, and `opencode service` manages one in the background. The terminal, desktop and web clients all use the same server.
+- It listens on localhost with a password. `opencode pair` makes a single-use link for a browser.
+- The API reference lists over 200 operations and calls itself experimental. There is no stated compatibility policy.
+- A resumable session log exists, marked experimental: it takes the last sequence number seen, and can follow new entries.
+- `GET /api/credential` returns secrets. Never pass that API through to a tool.
+
+## Behaviour we rely on
+
+| Behaviour | Where we saw it |
+| --- | --- |
+| The ACP agent exits when its stdin closes, and its running command is lost | [Experiment 1](../experiments/0001-interrupting-an-engine.md) |
+| Sessions are saved and can be loaded by a new process | [Experiment 1](../experiments/0001-interrupting-an-engine.md) |
+| After loading, an old command can still be listed as running | [Experiment 1](../experiments/0001-interrupting-an-engine.md) |
+| The shell writes outside the project without asking, even when file tools ask | [Experiment 4](../experiments/0004-writes-outside-the-copy.md) |
+| Its server, terminal service and commands run in separate process groups | [Experiment 7](../experiments/0007-stopping-the-runner.md) |
+| After a normal end, its terminal service ends by itself, 28 to 72 ms after OpenCode in 12 tries. Waiting is enough. | Runner tests |
+| `opencode acp` starts a server of its own, with the variables that it got itself. It doesn't use the one in the background. | [Experiment 23](../experiments/0023-asking-an-agent-for-a-tool.md) |
+| It starts all MCP servers of your settings for each session, before the first message | [Experiment 23](../experiments/0023-asking-an-agent-for-a-tool.md) |
+| `OPENCODE_CONFIG_CONTENT` can switch an MCP server off only with a complete entry: `type`, `command` or `url`, and `disabled: true`. Without the others it's ignored in silence. | [Experiment 23](../experiments/0023-asking-an-agent-for-a-tool.md) |
+| `mode` and `model` are ACP config options | Runner tests |
+| Subagents work in the background, also after the turn has ended. It tells about them only when asked with an option of its own. | [Experiment 26](../experiments/0026-what-opencode-says-about-subagents.md) |
+| `_session/steering` with an empty image changes nothing, and its answer says whether a session works | [Experiment 26](../experiments/0026-what-opencode-says-about-subagents.md) |
+| `session/cancel` doesn't stop subagents | [Experiment 26](../experiments/0026-what-opencode-says-about-subagents.md) |
+| If a prompt comes while the main agent goes on by itself, the client doesn't get the rest of its words | [Experiment 28](../experiments/0028-writing-while-agents-work.md) |
+| `session/delete` also deletes the sessions of the subagents | [Experiment 28](../experiments/0028-writing-while-agents-work.md) |
+| "Always allow" also counts in later sessions, and "Reject" ends the turn | [ACP research](acp.md#permissions) |
+| The tokens of a turn come in a field that ACP has dropped | [ACP research](acp.md#token-counts) |
+| An MCP server from `session/new` is forgotten. `session/load` has to list it again. | [Experiment 14](../experiments/0014-lab-as-an-mcp-server.md) |
+| The model calls MCP tools from a script, with the tool `execute`. ACP shows only that name as the title. | [Experiment 14](../experiments/0014-lab-as-an-mcp-server.md) |
+| Results of MCP tools over 2,000 lines or about 50 kB lose their middle | [Experiment 14](../experiments/0014-lab-as-an-mcp-server.md) |
+| With `HOME` and the `XDG_*` folders set elsewhere, it doesn't touch the user's own data | Runner tests |
+
+## Plugins
+
+A package can extend the server, the terminal, the desktop app or offer its own calls.
+
+- Server plugins register tools, commands, agents, MCP servers and providers. No sandbox is described for them.
+- Desktop plugins declare capabilities such as process, network and secrets. The user approves them, and the approval is tied to a SHA-256 of the files. We want the same for [named commands](../decisions/0016-named-commands.md).
+- The web version doesn't load third-party plugins.
+
+## Sources
+
+[Docs](https://opencode.ai/docs/) · [server](https://opencode.ai/docs/server) · [web](https://opencode.ai/docs/cli/web) · [plugins](https://opencode.ai/docs/build/plugins), for the [server](https://opencode.ai/docs/build/plugins/server) and the [desktop app](https://opencode.ai/docs/build/plugins/gui) · [client](https://opencode.ai/docs/build/client) · [repository](https://github.com/anomalyco/opencode), MIT licence

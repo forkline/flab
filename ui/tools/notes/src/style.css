@@ -1,0 +1,17 @@
+body {
+  padding: 8px var(--flab-space-frame) var(--flab-space-frame);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+input {
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 8px;
+  padding: 9px 12px;
+  border: 1px solid var(--flab-text-quiet);
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-panel);
+  color: inherit;
+  font: inherit;
+}

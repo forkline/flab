@@ -1,0 +1,466 @@
+/**
+ * What a person does in a conversation. Only Flab's own part of the page calls this, and a tool has no
+ * way to it. See `docs/decisions/0057-the-field-is-flabs.md`.
+ */
+import type {
+  Card,
+  Conversation,
+  ConversationSummary,
+  Ref,
+  There,
+  ThereChange,
+} from '@forkline/flab-tool'
+import { type NewNotes, Refusal } from '../api.ts'
+
+export type { Card }
+
+/** A card for each thing that there is one for. */
+export type Carded =
+  | { result: 'done'; cards: Card[]; left_out: { ref: Ref; reason: string }[] }
+  | { result: 'refused' | 'unknown'; reason?: string | undefined }
+
+/** Where a conversation about a product could work. See `Where` in the core. */
+export interface Where {
+  /** The names of all repositories of the product. */
+  repositories: string[]
+  /** The one that the rest is about. */
+  repository: string
+  folder: string
+  commit?: string
+  changed: ChangedFile[]
+  /** The ignored files that go along. */
+  included: { path: string; size?: number }[]
+  /** Why there can't be a private copy. */
+  no_copy?: string
+  /** The conversations that work in the folder itself. */
+  in_folder: ConversationSummary[]
+  /** What Claude Code would start or use from this repository without asking. */
+  claude_starts?: ClaudeStarts[]
+}
+
+export interface ClaudeStarts {
+  file: string
+  /** `unknown` is a file of which Flab can’t say all that is in it. */
+  kind: 'hook' | 'server' | 'helper' | 'variable' | 'plugin' | 'unknown'
+  name?: string
+  /** The command or the address. */
+  runs?: string
+}
+
+export interface ChangedFile {
+  path: string
+  change: string
+  /** In bytes. Missing if it's gone. */
+  size?: number
+  /** Why it can't go along. */
+  stays?: string
+}
+
+export type NewPlace =
+  | {
+      type: 'copy'
+      repository: string
+      commit: string | undefined
+      taken: string[]
+      included: string[]
+    }
+  | { type: 'folder'; repository: string }
+  | { type: 'empty' }
+
+export interface NewTalk {
+  text: string
+  along?: Card[] | undefined
+  product?: string | undefined
+  place: NewPlace
+  engine?: string | undefined
+  /** By default the first words of the message. */
+  title?: string | undefined
+  /** The same one for the same wish, so that asking again can't start a second one. */
+  key: string
+  /** The id of the work item that it works on, which the person sees before they send. */
+  works_on?: string | undefined
+}
+
+/** What a private copy holds, for a branch or a run. */
+export interface CopyLook {
+  repository: string
+  /** The commit that it was made from. */
+  start: string
+  /** Says what all its files hold now. */
+  tree: string
+  files: { path: string; change: 'added' | 'changed' | 'removed'; yours: boolean }[]
+  /** How many more there are. */
+  more_files: number
+  /** All of those that the person took along, also the ones that `files` doesn’t name. */
+  taken: string[]
+  diff: string
+  cut: boolean
+  /** What no branch gets. */
+  ignored: string[]
+  more_ignored: number
+  /** Why no branch can be made as the copy is. */
+  uncommitted?: string
+}
+
+/** What “Next step” begins with. */
+export interface NextLook {
+  title: string
+  /** Your first message and the engine’s last answer. */
+  text: string
+  /** The engine’s last answer alone. */
+  answer: string
+  copy: CopyLook | null
+  /** Working copies that the engine made beside it, which the branch doesn’t have. */
+  elsewhere?: { folder: string; get?: string }[]
+  /** Why nothing can be made out of the copy right now. */
+  busy?: string
+  /** Why Flab can’t take anything out of the copy, such as a repository inside it. */
+  copy_problem?: string
+}
+
+export type Wrote = 'flab' | 'engine' | 'person'
+
+export interface NewNext {
+  make: 'work' | 'run' | 'branch'
+  title: string
+  text: string
+  wrote: Wrote
+  product?: string | undefined
+  factory?: string | undefined
+  from?: { type: 'commit'; commit: string } | { type: 'copy'; tree: string } | undefined
+  /** For a run. */
+  notes?: NewNotes
+  /** The same one for the same wish. */
+  key: string
+}
+
+export interface Made {
+  work?: Ref
+  run?: Ref
+  branch?: { name: string; commit: string }
+}
+
+export type Summary =
+  | { state: 'waiting' | 'working' }
+  | { state: 'done'; text: string }
+  | { state: 'failed'; reason: string }
+
+/** As `Talked`, for what isn’t a conversation. */
+export type Outcome<T> =
+  | { result: 'done'; value: T }
+  | { result: 'refused'; reason: string }
+  | { result: 'unknown'; reason?: string | undefined }
+
+export type Answer =
+  | { answer: 'once' | 'conversation' }
+  | { answer: 'no'; message?: string }
+  /** Of a form. `null` skips it. */
+  | { values: Record<string, unknown> | null }
+
+export interface TakenBack {
+  id: string
+  text: string
+  along?: Card[]
+}
+
+/**
+ * - `refused`: nothing happened, and `reason` says why.
+ * - `unknown`: nobody can tell. Asking again with the same `key` is safe.
+ */
+export type Talked =
+  | { result: 'done'; conversation: Conversation; taken_back?: TakenBack[] }
+  | { result: 'refused'; reason: string }
+  | { result: 'unknown'; reason?: string | undefined }
+
+/** A conversation with the places where the words are. Every `text` in it is data. */
+export interface FoundIn extends ConversationSummary {
+  hits: {
+    kind: 'title' | 'message' | 'answer'
+    /** The entry to show. Missing for the title. */
+    entry?: number
+    /** An agent below the main one wrote it. */
+    below?: boolean
+    /** The title that the map of agents has for it. */
+    by?: string
+    text: { text: string; found?: boolean }[]
+  }[]
+  more_hits: boolean
+}
+
+export interface Found {
+  conversations: FoundIn[]
+  more: boolean
+}
+
+/** What would be lost for good. See `Loses` in the core. */
+export interface Loses {
+  title: string
+  size: number
+  messages: number
+  answers: number
+  /** In the folder that the conversation has of its own. */
+  own_files?: string[]
+  more_own_files?: number
+  own_unsure?: string
+  /** What Flab didn't put into the conversation's folder. */
+  others?: string[]
+  more_others?: number
+  copy?: {
+    files: { path: string; change: 'added' | 'changed' | 'removed' }[]
+    more_files: number
+    ignored: string[]
+    more_ignored: number
+    problem?: string
+    /** What no patch of the files has. */
+    repositories: string[]
+    more_repositories: number
+    stashes: string[]
+    more_stashes: number
+    commits: string[]
+    more_commits: number
+    staged: string[]
+    more_staged: number
+    /** Not committed in other working copies of the private repository. */
+    worktrees: string[]
+    more_worktrees: number
+    tags: string[]
+    more_tags: number
+    unsure: string | null
+  }
+  work: number
+  runs: number
+  branches: string[]
+}
+
+export interface Removal {
+  done: boolean
+  /** Send this back to do it. */
+  sure?: string
+  loses?: Loses
+  changed?: boolean
+  engine_kept?: string
+  engine_unknown?: boolean
+  left?: Left[]
+  going_on?: boolean
+}
+
+/** Something that couldn't be removed. */
+export interface Left {
+  path: string
+  why: string
+}
+
+export interface LeftOver {
+  /** Of the conversation. */
+  id: string
+  folder: string
+  left: Left[]
+}
+
+export type How = 'delete' | 'remove-copy'
+
+export interface Engines {
+  engines: string[]
+  default: string
+  about?: Record<string, EngineAbout>
+}
+
+export interface EngineAbout {
+  /** Missing if Flab doesn't know what the command starts. */
+  kind?: 'claude' | 'opencode'
+  /** The mode that it had when it last opened a session on this computer. */
+  last_mode?: Conversation['mode']
+  /** The program that it needs, if that isn't on the computer of Flab. */
+  missing?: string
+}
+
+/** An installed Claude Code, as it answers for itself. */
+export interface EngineCheck {
+  version: string | null
+  tried: string[]
+  signed_in: boolean | null
+}
+
+export interface Talks {
+  /** All of them, the newest first, with what each takes on the disk. */
+  all(): Promise<{ conversations: ConversationSummary[]; more: boolean; left?: LeftOver[] }>
+  /** Whether there is surely no conversation with this id. */
+  isGone(id: string): Promise<boolean>
+  search(text: string): Promise<Found>
+  /** Without `sure`, it only says what would be lost. */
+  remove(id: string, how: How, sure?: string): Promise<Outcome<Removal>>
+  engines(): Promise<Engines>
+  /** Nothing for an engine that isn't Claude Code. */
+  engine(name: string): Promise<EngineCheck | null>
+  where(product: string, repository?: string): Promise<Where>
+  begin(talk: NewTalk): Promise<Talked>
+  /** The exact text of each thing, as it is now. Changes nothing. */
+  along(things: Ref[]): Promise<Carded>
+  write(id: string, text: string, key: string, along?: Card[]): Promise<Talked>
+  answer(id: string, request: string, answer: Answer): Promise<Talked>
+  /** `turn` is the one that the person saw. With `send`, the messages that wait go out after it. */
+  stop(id: string, turn: number, send: boolean): Promise<Talked>
+  /** What “Next step” begins with. Changes nothing. */
+  next(id: string): Promise<NextLook>
+  /** Makes what the person pressed the button for. */
+  make(id: string, next: NewNext): Promise<Outcome<Made>>
+  /** Sends the message that asks the engine to write the text. */
+  /** With `note`, the text is for a note of a product. */
+  summarize(id: string, key: string, note?: boolean): Promise<Outcome<{ message: string }>>
+  summary(id: string, message: string): Promise<Summary>
+  /** Takes back a message that waits, or something that was allowed. */
+  change(
+    id: string,
+    change: { take_back: string } | { forget: string } | { works_on: string | null },
+  ): Promise<Talked>
+  /** Does what a person pressed a button for, through a connection. */
+  press(connection: string, press: Press): Promise<Pressing>
+}
+
+interface Core {
+  get(path: string): Promise<unknown>
+  post(path: string, body: unknown): Promise<unknown>
+  pathOf(...parts: string[]): string
+}
+
+export function talksOf({ get, post, pathOf }: Core): Talks {
+  async function change(path: string, body: unknown): Promise<Talked> {
+    try {
+      const { taken_back, ...conversation } = (await post(path, body)) as Conversation & {
+        taken_back?: TakenBack[]
+      }
+      return { result: 'done', conversation, ...(taken_back && { taken_back }) }
+    } catch (error) {
+      // Flab says no before it does anything. When it fails, it may have done a part.
+      if (error instanceof Refusal && error.status < 500)
+        return { result: 'refused', reason: error.message }
+      return { result: 'unknown', reason: error instanceof Refusal ? error.message : undefined }
+    }
+  }
+  const of = (id: string, what: string) => pathOf('conversations', id, what)
+  async function outcome<T>(path: string, body: unknown): Promise<Outcome<T>> {
+    try {
+      return { result: 'done', value: (await post(path, body)) as T }
+    } catch (error) {
+      if (error instanceof Refusal && error.status < 500)
+        return { result: 'refused', reason: error.message }
+      return { result: 'unknown', reason: error instanceof Refusal ? error.message : undefined }
+    }
+  }
+
+  return {
+    engines: () => get('engines') as ReturnType<Talks['engines']>,
+    engine: (name) => get(pathOf('engines', name)) as ReturnType<Talks['engine']>,
+    where(product, repository) {
+      const query = repository ? `?${new URLSearchParams({ repository })}` : ''
+      return get(pathOf('products', product, 'place') + query) as Promise<Where>
+    },
+    async along(things) {
+      try {
+        const made = (await post('along', { things })) as Omit<
+          Carded & { result: 'done' },
+          'result'
+        >
+        return { result: 'done', ...made }
+      } catch (error) {
+        if (error instanceof Refusal && error.status < 500)
+          return { result: 'refused', reason: error.message }
+        return { result: 'unknown' }
+      }
+    },
+    all: () => get('conversations?sizes=true&limit=500') as ReturnType<Talks['all']>,
+    async isGone(id) {
+      try {
+        await get(pathOf('conversations', id))
+        return false
+      } catch (error) {
+        return error instanceof Refusal && error.status === 404
+      }
+    },
+    search: (text) =>
+      get(`conversations/search?${new URLSearchParams({ text })}`) as Promise<Found>,
+    remove: (id, how, sure) => outcome(of(id, how), { sure }),
+    // What is undefined isn't sent.
+    begin: (talk) => change('conversations', talk),
+    next: (id) => get(of(id, 'next')) as Promise<NextLook>,
+    make: (id, next) => outcome(of(id, 'next'), next),
+    summarize: (id, key, note) => outcome(of(id, 'summary'), { key, note }),
+    summary: (id, message) =>
+      get(pathOf('conversations', id, 'summary', message)) as Promise<Summary>,
+    write: (id, text, key, along) => change(of(id, 'messages'), { text, key, along }),
+    answer: (id, request, answer) => change(of(id, 'answer'), { request, ...answer }),
+    stop: (id, turn, send) => change(of(id, 'stop'), { turn, send }),
+    change: (id, what) => change(of(id, 'change'), what),
+    async press(connection, press) {
+      try {
+        return (await post(pathOf('connections', connection, 'change'), press)) as Pressing
+      } catch (error) {
+        // Flab says no before it sends anything. When it fails, it may have sent it.
+        if (error instanceof Refusal && error.status < 500)
+          return { result: 'refused', reason: error.message }
+        return {
+          result: 'unknown',
+          reason: error instanceof Refusal ? error.message : 'Flab didn’t answer.',
+        }
+      }
+    },
+  }
+}
+
+const reason = 'The sample data has no engine to talk to.'
+const refused = async (): Promise<Talked> => ({ result: 'refused', reason })
+
+/** One press of a button of Flab's for a conversation elsewhere. See `http/connections.rs`. */
+export interface Press {
+  /** New for each press, and the same if it's sent again after it wasn't clear how it ended. */
+  key: string
+  change: ThereChange
+  id: string
+  text?: string
+  question?: string
+  question_text?: string
+  open?: string[]
+  again?: boolean
+}
+
+export type Pressing =
+  | {
+      result: 'done' | 'refused' | 'failed' | 'unknown'
+      reason?: string
+      when?: 'now' | 'next'
+      wait?: number
+      /** What is true now, if that is why. */
+      now?: Partial<Pick<There, 'state' | 'word' | 'question' | 'open' | 'also'>>
+    }
+  /** Nothing happened. A person has to allow the connection first. */
+  | { result: 'asks' }
+
+/** For the sample data. */
+export const noTalks: Talks = {
+  engines: async () => ({ engines: ['opencode'], default: 'opencode' }),
+  engine: async () => null,
+  where: async (_, repository = 'example.com/receipts') => ({
+    repositories: [repository],
+    repository,
+    folder: '/home/someone/receipts',
+    commit: '4f1c2ab9d0e3f5a6b7c8d9e0f1a2b3c4d5e6f7a8',
+    changed: [],
+    included: [],
+    in_folder: [],
+  }),
+  begin: refused,
+  all: async () => ({ conversations: [], more: false }),
+  search: async () => ({ conversations: [], more: false }),
+  isGone: async () => false,
+  remove: async () => ({ result: 'refused', reason }),
+  next: async () => ({ title: '', text: '', answer: '', copy: null }),
+  make: async () => ({ result: 'refused', reason }),
+  summarize: async () => ({ result: 'refused', reason }),
+  summary: async () => ({ state: 'failed', reason }),
+  along: async () => ({ result: 'refused', reason }),
+  write: refused,
+  answer: refused,
+  stop: refused,
+  change: refused,
+  press: async () => ({ result: 'refused', reason }),
+}

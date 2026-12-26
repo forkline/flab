@@ -1,0 +1,4 @@
+kind: tool
+title: Needs you
+inputs: { repository: flab/repository }
+reads: [flab/conversation, flab/run, flab/ticket, flab/work, flab/connection]

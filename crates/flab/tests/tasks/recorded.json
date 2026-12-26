@@ -1,0 +1,273 @@
+[
+  {
+    "name": "two pages",
+    "settings": {
+      "server": "https://tasks.example",
+      "project": "shop"
+    },
+    "answers": [
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=1",
+        "json": {
+          "issues": [
+            {
+              "key": "SHOP-1",
+              "title": "Issue 1: “quotes”, \\ and ä",
+              "link": "https://tasks.example/SHOP-1",
+              "done": false,
+              "who": "ana"
+            },
+            {
+              "key": "SHOP-2",
+              "title": "Issue 2: “quotes”, \\ and ä",
+              "link": "https://tasks.example/SHOP-2",
+              "done": true,
+              "who": null
+            }
+          ],
+          "total": 3,
+          "more": true
+        }
+      },
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=2",
+        "json": {
+          "issues": [
+            {
+              "key": "SHOP-3",
+              "title": "Issue 3: “quotes”, \\ and ä",
+              "link": "https://tasks.example/SHOP-3",
+              "done": false,
+              "who": null
+            }
+          ],
+          "total": 3,
+          "more": false
+        }
+      }
+    ]
+  },
+  {
+    "name": "with a token",
+    "settings": {
+      "server": "https://tasks.example",
+      "project": "shop",
+      "token": "/nowhere/token"
+    },
+    "answers": [
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=1",
+        "json": {
+          "issues": [],
+          "total": 0,
+          "more": false
+        }
+      }
+    ]
+  },
+  {
+    "name": "no sign-in",
+    "settings": {
+      "server": "https://tasks.example",
+      "project": "shop"
+    },
+    "answers": [
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=1",
+        "status": 401
+      }
+    ],
+    "problem": "wants a sign-in"
+  },
+  {
+    "name": "gone",
+    "settings": {
+      "server": "https://tasks.example",
+      "project": "shop"
+    },
+    "answers": [
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=1",
+        "status": 404
+      }
+    ],
+    "problem": "didn’t give the tickets"
+  },
+  {
+    "name": "more than ten pages",
+    "settings": {
+      "server": "https://tasks.example",
+      "project": "shop"
+    },
+    "answers": [
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=1",
+        "json": {
+          "issues": [
+            {
+              "key": "SHOP-1",
+              "title": "Issue 1: “quotes”, \\ and ä",
+              "link": "https://tasks.example/SHOP-1",
+              "done": false,
+              "who": null
+            }
+          ],
+          "total": 99,
+          "more": true
+        }
+      },
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=2",
+        "json": {
+          "issues": [
+            {
+              "key": "SHOP-2",
+              "title": "Issue 2: “quotes”, \\ and ä",
+              "link": "https://tasks.example/SHOP-2",
+              "done": false,
+              "who": null
+            }
+          ],
+          "total": 99,
+          "more": true
+        }
+      },
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=3",
+        "json": {
+          "issues": [
+            {
+              "key": "SHOP-3",
+              "title": "Issue 3: “quotes”, \\ and ä",
+              "link": "https://tasks.example/SHOP-3",
+              "done": false,
+              "who": null
+            }
+          ],
+          "total": 99,
+          "more": true
+        }
+      },
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=4",
+        "json": {
+          "issues": [
+            {
+              "key": "SHOP-4",
+              "title": "Issue 4: “quotes”, \\ and ä",
+              "link": "https://tasks.example/SHOP-4",
+              "done": false,
+              "who": null
+            }
+          ],
+          "total": 99,
+          "more": true
+        }
+      },
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=5",
+        "json": {
+          "issues": [
+            {
+              "key": "SHOP-5",
+              "title": "Issue 5: “quotes”, \\ and ä",
+              "link": "https://tasks.example/SHOP-5",
+              "done": false,
+              "who": null
+            }
+          ],
+          "total": 99,
+          "more": true
+        }
+      },
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=6",
+        "json": {
+          "issues": [
+            {
+              "key": "SHOP-6",
+              "title": "Issue 6: “quotes”, \\ and ä",
+              "link": "https://tasks.example/SHOP-6",
+              "done": false,
+              "who": null
+            }
+          ],
+          "total": 99,
+          "more": true
+        }
+      },
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=7",
+        "json": {
+          "issues": [
+            {
+              "key": "SHOP-7",
+              "title": "Issue 7: “quotes”, \\ and ä",
+              "link": "https://tasks.example/SHOP-7",
+              "done": false,
+              "who": null
+            }
+          ],
+          "total": 99,
+          "more": true
+        }
+      },
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=8",
+        "json": {
+          "issues": [
+            {
+              "key": "SHOP-8",
+              "title": "Issue 8: “quotes”, \\ and ä",
+              "link": "https://tasks.example/SHOP-8",
+              "done": false,
+              "who": null
+            }
+          ],
+          "total": 99,
+          "more": true
+        }
+      },
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=9",
+        "json": {
+          "issues": [
+            {
+              "key": "SHOP-9",
+              "title": "Issue 9: “quotes”, \\ and ä",
+              "link": "https://tasks.example/SHOP-9",
+              "done": false,
+              "who": null
+            }
+          ],
+          "total": 99,
+          "more": true
+        }
+      },
+      {
+        "fetch": "https://tasks.example/api/issues?project=shop&page=10",
+        "json": {
+          "issues": [
+            {
+              "key": "SHOP-10",
+              "title": "Issue 10: “quotes”, \\ and ä",
+              "link": "https://tasks.example/SHOP-10",
+              "done": false,
+              "who": null
+            }
+          ],
+          "total": 99,
+          "more": true
+        }
+      }
+    ]
+  },
+  {
+    "name": "a name that is none",
+    "settings": {
+      "server": "https://tasks.example",
+      "project": "a&b"
+    },
+    "problem": "can’t be used"
+  }
+]

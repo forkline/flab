@@ -1,0 +1,15 @@
+# The issues or pull requests that a filter of GitHub finds. It changes nothing there. It starts `gh`, which is signed
+# in already.
+kind: connector
+title: GitHub
+provides:
+  flab/ticket: { main: main.ts, seconds: 120 }
+runs:
+  gh: Install it from https://cli.github.com, and sign in with “gh auth login”.
+settings:
+  give: { title: What it gives, choices: [issues, pull requests, both] }
+  filter: { title: "Filter, in the words of GitHub", hint: "is:open assignee:@me, or is:open user:NAME -author:@me" }
+  # Needs one more right: `gh auth refresh --scopes read:project`.
+  projects: { title: Also the status in a GitHub Project, choices: ["no", "yes"] }
+  # Besides those that GitHub calls owner, member or collaborator.
+  team: { title: Others of your team, hint: "kim, noor", optional: true }

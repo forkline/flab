@@ -1,0 +1,13 @@
+kind: tool
+title: Pods of the product
+inputs: { product: flab/product }
+commands:
+  pods: kubectl get pods --namespace={product} -o json
+query: { from: pods, sort: metadata.name }
+show:
+  table:
+    id: metadata.name
+    columns:
+      - { field: metadata.name, title: Pod }
+      - { field: status.phase, title: Phase, state: true }
+      - { field: spec.nodeName, title: Node }

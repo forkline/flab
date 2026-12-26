@@ -1,0 +1,61 @@
+# The default when the system is light. The format is described in docs/design/README.md.
+name: Paper
+scheme: light
+
+colors:
+  background: "#ffffff"
+  panel: "#ffffff"
+  code: "#fafafa"
+  quiet: "#f1f3f5"
+  line: "#e5e7eb"
+  text: "#111827"
+  text-quiet: "#4b5563"
+  accent: { fill: "#2563eb", text: "#ffffff" }
+  selected: { fill: "#e8effd", text: "#1d4ed8" }
+  good: { fill: "#e9f8ef", text: "#166534" }
+  attention: { fill: "#fef3e2", text: "#92400e" }
+  bad: { fill: "#fef2f2", text: "#b91c1c" }
+  added: { fill: "#ecfdf3", text: "#166534" }
+  removed: { fill: "#fef2f2", text: "#b91c1c" }
+  measure: "#2563eb"
+  groups:
+    a: "#4c85b9"
+    b: "#d9367b"
+    c: "#6e8201"
+    d: "#8138c2"
+    e: "#00428b"
+    f: "#702a3b"
+  navigation: { fill: "#f6f7f9", text: "#374151" }
+  navigation-selected: { fill: "#e8effd", text: "#1d4ed8" }
+  kinds:
+    product: "#0f7b4f"
+    work: "#b8400b"
+    run: "#235fe0"
+    factory: "#7a3fb0"
+    experiment: "#0b7285"
+    tool: "#4a5563"
+
+type:
+  text: Inter, system-ui, sans-serif
+  title: Inter, system-ui, sans-serif
+  answer: Source Serif 4, Georgia, serif
+  code: JetBrains Mono, ui-monospace, monospace
+  size: 14.5
+  size-small: 13.5
+  size-code: 12.5
+  page-title: { size: 34, weight: 600, spacing: -0.025 }
+  panel-title: { size: 15.5, weight: 600, spacing: 0 }
+
+shape:
+  panel: 18
+  button: 999
+  item: 10
+  label: 999
+  border: 1
+  title-line: 0
+  shadow: none
+
+space:
+  page: 28
+  gap: 18
+  panel: 18

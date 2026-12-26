@@ -1,0 +1,61 @@
+# Optional. Black, white and one colour, with lines instead of boxes.
+name: Ink
+scheme: light
+
+colors:
+  background: "#ffffff"
+  panel: "#ffffff"
+  code: "#f6f7f8"
+  quiet: "#eceef0"
+  line: "#dfe2e6"
+  text: "#16181d"
+  text-quiet: "#565b66"
+  accent: { fill: "#0f766e", text: "#ffffff" }
+  selected: { fill: "#e3f1ef", text: "#0b5e55" }
+  good: { fill: "#e3f1ef", text: "#0b5e55" }
+  attention: { fill: "#fbeadf", text: "#9a3f0a" }
+  bad: { fill: "#fdeeec", text: "#a32a1d" }
+  added: { fill: "#e6f4f1", text: "#0b5e55" }
+  removed: { fill: "#fdeeec", text: "#a32a1d" }
+  measure: "#0f766e"
+  groups:
+    a: "#4c85b9"
+    b: "#d9367b"
+    c: "#6e8201"
+    d: "#8138c2"
+    e: "#00428b"
+    f: "#702a3b"
+  navigation: { fill: "#16181d", text: "#ffffff" }
+  navigation-selected: { fill: "#0f766e", text: "#ffffff" }
+  kinds:
+    product: "#2f6b2f"
+    work: "#9a3f0a"
+    run: "#1f4f9e"
+    factory: "#6b3a8f"
+    experiment: "#8a2c5a"
+    tool: "#565b66"
+
+type:
+  text: Geist, system-ui, sans-serif
+  title: Geist, system-ui, sans-serif
+  answer: Geist, system-ui, sans-serif
+  code: JetBrains Mono, ui-monospace, monospace
+  size: 15
+  size-small: 13.5
+  size-code: 12.5
+  page-title: { size: 44, weight: 600, spacing: -0.04 }
+  panel-title: { size: 16, weight: 600, spacing: -0.01 }
+
+shape:
+  panel: 0
+  button: 8
+  item: 0
+  label: 5
+  border: 0
+  title-line: 0
+  shadow: "0 -1.5px 0 #16181d"
+
+space:
+  page: 36
+  gap: 30
+  panel: 0

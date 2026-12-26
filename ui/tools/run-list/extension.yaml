@@ -1,0 +1,5 @@
+kind: tool
+title: Runs
+inputs: { product: flab/product }
+selects: { run: flab/run }
+reads: [flab/product, flab/run]

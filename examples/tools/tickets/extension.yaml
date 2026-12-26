@@ -1,0 +1,9 @@
+# The tickets of every connection on a board: GitHub, a Forgejo server, or what you connect yourself.
+# It changes nothing there. A ticket can become a work item, and then its card says how the runs of
+# that are doing.
+kind: tool
+title: Tickets
+wide: true
+selects: { ticket: flab/ticket }
+reads: [flab/ticket, flab/run, flab/work]
+requests: [flab/work.create]

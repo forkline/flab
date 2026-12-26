@@ -1,0 +1,242 @@
+/**
+ * What a person wrote and didn't send, and what was to go along with it, one for each conversation. It
+ * stays in this browser.
+ */
+
+import type { Ref } from '@forkline/flab-tool'
+import type { Card } from './source.ts'
+import { elsewhere } from './there.ts'
+
+/** As many as one message can have. */
+export const mostCards = 10
+
+export interface Draft {
+  text: string
+  /** Stands for exactly this text, so that sending it again can't make two messages. */
+  key: string
+  /** The words for the tool that wrote it, or a part of it, until it is sent or emptied. */
+  from?: string
+  /** The cards that go with it. */
+  along?: Card[]
+}
+
+const isCard = (card: unknown): card is Card =>
+  typeof (card as Card | null)?.title === 'string' && typeof (card as Card).text === 'string'
+
+const isSame = (a: Ref | undefined, b: Ref | undefined) =>
+  a !== undefined && b?.connection === a.connection && b.kind === a.kind && b.id === a.id
+
+/** For a conversation that doesn't exist yet. */
+export const newOne = 'new'
+
+const placeOf = (id: string) => `draft ${id}`
+
+function read(kept: string | null): Draft | undefined {
+  try {
+    const { text, key, from, along } = JSON.parse(kept ?? '{}')
+    if (typeof text !== 'string' || typeof key !== 'string') return
+    const cards = Array.isArray(along) ? along.filter(isCard) : []
+    return {
+      text,
+      key,
+      ...(typeof from === 'string' && { from }),
+      ...(cards.length > 0 && { along: cards }),
+    }
+  } catch {
+    // Something else wrote there.
+  }
+}
+
+const load = (id: string) => read(localStorage.getItem(placeOf(id)))
+
+export class Drafts {
+  #all = $state.raw<Record<string, Draft | undefined>>({})
+  /** The browser doesn't keep them, for example because its storage is full. */
+  lost = $state(false)
+  /** How often another tab has changed what is in each field, so that the button there can wait. */
+  taken = $state.raw<Record<string, number>>({})
+
+  /**
+   * Another tab has the same drafts. What is sent or written there goes from here too, so that nobody
+   * sends it a second time. One that was changed here since stays.
+   */
+  constructor() {
+    addEventListener('storage', ({ key, oldValue, newValue }) => {
+      const id = key?.startsWith(placeOf('')) ? key.slice(placeOf('').length) : undefined
+      if (id === undefined) return
+      const before = read(oldValue)
+      const here = id in this.#all ? this.#all[id] : before
+      if (here?.key !== before?.key) return
+      // Not under somebody's fingers: from here on this one stays as it is.
+      const at = document.activeElement
+      if (document.hasFocus() && at?.getAttribute('data-draft') === id) {
+        this.#all = { ...this.#all, [id]: here }
+        return
+      }
+      const next = read(newValue)
+      this.#all = { ...this.#all, [id]: next }
+      if (next?.text !== here?.text) this.taken = { ...this.taken, [id]: (this.taken[id] ?? 0) + 1 }
+    })
+  }
+
+  of(id: string): Draft | undefined {
+    return id in this.#all ? this.#all[id] : load(id)
+  }
+
+  #set(id: string, draft: Draft | undefined) {
+    this.#all = { ...this.#all, [id]: draft }
+    try {
+      if (draft) localStorage.setItem(placeOf(id), JSON.stringify(draft))
+      else localStorage.removeItem(placeOf(id))
+      this.lost = false
+    } catch {
+      this.lost = true
+    }
+  }
+
+  /** Keeps what has something to keep, with a new key, because it is another message now. */
+  #make(id: string, text: string, from: string | undefined, along: Card[]) {
+    const has = text !== '' || along.length > 0
+    const kept = {
+      ...(from && text !== '' && { from }),
+      ...(along.length > 0 && { along }),
+    }
+    this.#set(id, has ? { text, key: crypto.randomUUID(), ...kept } : undefined)
+  }
+
+  /** The person changed it. What a tool wrote stays in it, so it goes on saying so. */
+  write(id: string, text: string) {
+    const draft = this.of(id)
+    if (draft?.text === text) return
+    this.#make(id, text, draft?.from, draft?.along ?? [])
+  }
+
+  /**
+   * Adds these cards. One about the same thing takes the place of the earlier one. Says which ones
+   * didn't fit.
+   */
+  attach(id: string, cards: readonly Card[]): Card[] {
+    const draft = this.of(id)
+    const along = [...(draft?.along ?? [])]
+    const left: Card[] = []
+    for (const card of cards) {
+      const at = along.findIndex((one) => isSame(one.about, card.about))
+      if (at >= 0) along[at] = card
+      else if (along.length < mostCards) along.push(card)
+      else left.push(card)
+    }
+    this.#make(id, draft?.text ?? '', draft?.from, along)
+    return left
+  }
+
+  detach(id: string, at: number) {
+    const draft = this.of(id)
+    const along = draft?.along?.filter((_, one) => one !== at) ?? []
+    this.#make(id, draft?.text ?? '', draft?.from, along)
+  }
+
+  /**
+   * A tool wants to say this. Only if there is nothing yet, or if the field still has exactly what
+   * the same tool put there before (`instead`). It has no part in what goes along.
+   */
+  suggest(id: string, text: string, from: string, instead?: string) {
+    const draft = this.of(id)
+    if (draft?.text && !(draft.from === from && draft.text === instead)) return false
+    const along = draft?.along ? { along: draft.along } : {}
+    this.#set(id, { text, key: crypto.randomUUID(), from, ...along })
+    return true
+  }
+
+  /**
+   * Puts these in front of what is there, and their cards with it. A card that is there about the
+   * same thing is newer, so it stays. Gives back the titles of the cards that didn't come back: those
+   * that a newer one replaces, and those that there is no room for.
+   */
+  putBack(id: string, texts: readonly string[], along: readonly Card[] = []) {
+    const now = this.of(id)?.text
+    this.write(id, [...texts, ...(now?.trim() ? [now] : [])].join('\n\n'))
+    const newer = this.of(id)?.along ?? []
+    const replaced: string[] = []
+    let older: Card[] = []
+    for (const card of along) {
+      if (newer.some((one) => isSame(one.about, card.about))) replaced.push(card.title)
+      // Of two from two messages, the later one is the newer one.
+      else older = [...older.filter((one) => !isSame(one.about, card.about)), card]
+    }
+    const room = Math.max(0, mostCards - newer.length)
+    const over = older.splice(0, Math.max(0, older.length - room)).map(({ title }) => title)
+    if (older.length > 0) {
+      const draft = this.of(id)
+      this.#make(id, draft?.text ?? '', draft?.from, [...older, ...newer])
+    }
+    return { replaced, over }
+  }
+
+  /** Everything that this browser kept of a conversation that isn't there any more. */
+  forget(id: string) {
+    for (const [name] of Object.entries(this.#all))
+      if (name === id || name.startsWith(`${id} `)) this.#set(name, undefined)
+    try {
+      for (let at = localStorage.length - 1; at >= 0; at--) {
+        const name = localStorage.key(at)
+        if (name === placeOf(id) || name?.startsWith(placeOf(`${id} `)) || name === `next ${id}`)
+          localStorage.removeItem(name)
+      }
+      if (sessionStorage.getItem('conversation') === id) sessionStorage.removeItem('conversation')
+    } catch {
+      this.lost = true
+    }
+  }
+
+  /** The conversations that this browser keeps something of. */
+  kept(): string[] {
+    const ids = new Set<string>()
+    for (let at = 0; at < localStorage.length; at++) {
+      const [what, id] = localStorage.key(at)?.split(' ') ?? []
+      // Not one to elsewhere: it isn't a conversation of Flab, so Flab can't say that it is gone.
+      const isHere = id !== newOne && id !== elsewhere
+      if ((what === 'draft' || what === 'next') && id && isHere) ids.add(id)
+    }
+    return [...ids]
+  }
+
+  /** The same text for something else, such as another place, so it needs another key. */
+  renew(id: string) {
+    const draft = this.of(id)
+    if (draft) this.#set(id, { ...draft, key: crypto.randomUUID() })
+  }
+
+  /** What was written for the questions of a conversation. They are kept as `<conversation> <question>`. */
+  below(id: string) {
+    const start = placeOf(`${id} `)
+    const names = new Set<string>()
+    for (let at = 0; at < localStorage.length; at++) {
+      const name = localStorage.key(at)
+      if (name?.startsWith(start)) names.add(name.slice(start.length))
+    }
+    for (const name of Object.keys(this.#all))
+      if (name.startsWith(`${id} `)) names.add(name.slice(id.length + 1))
+    return [...names].flatMap((name) => {
+      const text = this.of(`${id} ${name}`)?.text
+      return text ? { id: name, text } : []
+    })
+  }
+
+  /**
+   * This arrived. The field is only emptied if it holds exactly these words. A text that a person
+   * typed since is left as it is, also if it begins with them.
+   */
+  sent(id: string, text: string, along: readonly Card[] = []) {
+    const draft = this.of(id)
+    if (!draft) return
+    const gone = new Set(along.map((card) => JSON.stringify(card)))
+    const cards = (draft.along ?? []).filter((card) => !gone.has(JSON.stringify(card)))
+    // Another tab may have kept another text meanwhile. That one isn't sent, so it stays.
+    const kept = load(id)?.text
+    if (draft.text === text && kept !== undefined && kept !== text)
+      this.#all = { ...this.#all, [id]: undefined }
+    else if (draft.text === text) this.#make(id, '', undefined, cards)
+    else if (cards.length < (draft.along?.length ?? 0))
+      this.#make(id, draft.text, draft.from, cards)
+  }
+}

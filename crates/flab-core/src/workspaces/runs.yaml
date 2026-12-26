@@ -1,0 +1,10 @@
+# Flab's own Runs. The page reads this file when it is built.
+title: Runs
+phone: [list, run, automations]
+layout:
+  columns:
+    - panels:
+        - { id: list, tool: flab/run-list, height: 3 }
+        - { id: automations, tool: flab/automations, height: 2, when_empty: hidden }
+    - panels:
+        - { id: run, tool: flab/run-viewer }

@@ -1,0 +1,47 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+exclude = ["vendor"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.98"
+publish = false
+license = "MIT"
+
+[workspace.dependencies]
+flab-build = { path = "crates/flab-build" }
+flab-claude = { path = "crates/flab-claude" }
+flab-core = { path = "crates/flab-core" }
+flab-extension = { path = "crates/flab-extension" }
+flab-factory = { path = "crates/flab-factory" }
+flab-runner = { path = "crates/flab-runner" }
+anyhow = "1"
+axum = "0.8"
+clap = { version = "4", features = ["derive"] }
+croner = { version = "5.1", default-features = false }
+jiff = { version = "0.2", features = ["serde"] }
+jiff-tzdb = "1"
+saphyr-parser = "0.4"
+serde = { version = "1", features = ["derive"] }
+# What a tool saves has to come back the same: its fields in their order, and every digit of a number.
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+strsim = "0.11"
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["full"] }
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+
+# One line is different. See `vendor/README.md`.
+[patch.crates-io]
+rolldown_common = { path = "vendor/rolldown_common" }
+
+# Names of functions, which nobody who runs Flab needs. They are a quarter of the program.
+[profile.release]
+strip = true

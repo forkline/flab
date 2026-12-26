@@ -1,0 +1,20 @@
+query ($filter: String!, $after: String) {
+  search(type: ISSUE, query: $filter, first: 50, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ... on Issue {
+        url
+        projectItems(first: 5) {
+          nodes {
+            fieldValueByName(name: "Status") {
+              ... on ProjectV2ItemFieldSingleSelectValue {
+                name
+                field { ... on ProjectV2SingleSelectField { options { name } } }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

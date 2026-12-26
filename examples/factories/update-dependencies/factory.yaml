@@ -1,0 +1,9 @@
+# A routine: one agent and its checks.
+name: update-dependencies
+limits: { cost: 2 USD, time: 30m, visits: 3 }
+start: update
+stages:
+  update:
+    worker: updater
+    checks: [test, lint]
+    next: { passed: done, failed: update }

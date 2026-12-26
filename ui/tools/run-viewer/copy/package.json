@@ -1,0 +1,16 @@
+{
+  "name": "run-viewer",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite build --watch --logLevel warn",
+    "build": "vite build --logLevel warn"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^7.4.0",
+    "marked": "^18.4.4",
+    "svelte": "^5.63.0",
+    "vite": "^8.4.5"
+  }
+}

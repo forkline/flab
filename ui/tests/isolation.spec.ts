@@ -1,0 +1,206 @@
+import { createSocket } from 'node:dgram'
+import { readFile } from 'node:fs/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { chromium, expect, type Frame } from '@playwright/test'
+import { test } from './base.ts'
+import { openRaw, openRuns, slot, title, tool } from './flab.ts'
+import { leaks, navigations, webrtc } from './leaks.ts'
+
+const all = { ...leaks, ...navigations }
+
+test('nothing a tool does reaches the network', async ({ baseURL, enter }, info) => {
+  // It tries one way after the other, and opens the page again for each that leaves it.
+  test.slow()
+  const attempt = async (frame: Frame, name: string, place: string) => {
+    const code = `(${all[name]})('${name}.${place}.test')`
+    await frame
+      .evaluate(`Promise.resolve().then(() => { ${code} }).catch(() => {})`)
+      .catch(() => {})
+  }
+  // Without isolation the same code must show up in the log, otherwise the test proves nothing.
+  const open = createServer((_, res) => res.setHeader('Content-Type', 'text/html').end('<body>'))
+  await new Promise<void>((resolve) => open.listen(0, 'localhost', resolve))
+  const log = info.outputPath('network.json')
+  // A profile on disk, because private windows never preconnect.
+  const browser = await chromium.launchPersistentContext(info.outputPath('profile'), {
+    channel: 'chromium',
+    args: [`--log-net-log=${log}`],
+  })
+
+  const control = await browser.newPage()
+  const url = `http://localhost:${(open.address() as AddressInfo).port}/`
+  await control.goto(url)
+  for (const name in leaks) await attempt(control.mainFrame(), name, 'control')
+  await control.waitForTimeout(1_000)
+  for (const name in navigations) {
+    await control.goto(url)
+    await attempt(control.mainFrame(), name, 'control')
+    await control.waitForTimeout(300)
+  }
+
+  const page = await browser.newPage()
+  await enter(page)
+  await page.goto(`${baseURL}/#runs`)
+  const frame = await openRaw(page)
+  for (const name in leaks) await attempt(frame, name, 'tool')
+  await page.waitForTimeout(1_000)
+  for (const name in navigations) {
+    await page.goto(`${baseURL}/#runs`)
+    await attempt(await openRaw(page), name, 'tool')
+    await page.waitForTimeout(300)
+  }
+
+  await browser.close()
+  open.close()
+  const entries = await readFile(log, 'utf8')
+  const reached = (place: string) =>
+    Object.keys(all).filter((name) =>
+      new RegExp(`(?<![\\w-])${name}\\.${place}\\.test`).test(entries),
+    )
+  expect(reached('control')).toEqual(Object.keys(all))
+  expect(reached('tool')).toEqual([])
+})
+
+test('WebRTC cannot send anything', async ({ page }) => {
+  const socket = createSocket('udp4')
+  await new Promise<void>((resolve) => socket.bind(0, '127.0.0.1', resolve))
+  const { port } = socket.address()
+  let packets = 0
+  socket.on('message', () => packets++)
+
+  await openRuns(page)
+  const frame = await openRaw(page)
+  await frame.evaluate(webrtc, port).catch(() => {})
+  await page.waitForTimeout(1_000)
+  expect(packets).toBe(0)
+
+  await page.evaluate(webrtc, port)
+  await expect.poll(() => packets).toBeGreaterThan(0)
+  socket.close()
+})
+
+test('a tool cannot touch the shell or keep browser data', async ({ page, context }) => {
+  await openRuns(page)
+  await context.addCookies([{ name: 'session', value: 'secret', domain: 'localhost', path: '/' }])
+  await page.evaluate(() => localStorage.setItem('secret', 'secret'))
+  const frame = await openRaw(page)
+
+  const errors = await frame.evaluate(async () => {
+    const attempts: Record<string, () => unknown> = {
+      document: () => parent.document.body,
+      location: () => parent.location.href,
+      sibling: () => (parent.frames[0] as Window).document.body,
+      frameElement: () => (window.frameElement as Element).ownerDocument,
+      cookie: () => document.cookie,
+      localStorage: () => localStorage.length,
+      sessionStorage: () => sessionStorage.length,
+      indexedDB: () => indexedDB.open('x'),
+      caches: () => caches.open('x'),
+      serviceWorker: () => navigator.serviceWorker.register('./raw.js'),
+      broadcast: () => new BroadcastChannel('x').postMessage('x'),
+    }
+    const results: Record<string, string> = {}
+    for (const [name, attempt] of Object.entries(attempts)) {
+      try {
+        await attempt()
+        results[name] = 'worked'
+      } catch (error) {
+        results[name] = (error as Error).name
+      }
+    }
+    return { ...results, origin: self.origin }
+  })
+  expect(errors).toEqual({
+    document: 'SecurityError',
+    location: 'SecurityError',
+    sibling: 'SecurityError',
+    frameElement: 'TypeError', // It is null.
+    cookie: 'SecurityError',
+    localStorage: 'SecurityError',
+    sessionStorage: 'SecurityError',
+    indexedDB: 'SecurityError',
+    caches: 'SecurityError',
+    serviceWorker: 'SecurityError',
+    broadcast: 'worked', // Only reaches the same opaque origin, so nobody.
+    origin: 'null',
+  })
+})
+
+test('navigating away stops the tool, and the page and other tools stay', async ({
+  page,
+  context,
+}) => {
+  await openRuns(page)
+  const frame = await openRaw(page)
+  await frame.evaluate(() => {
+    location.search = '?again'
+  })
+  await expect(slot(page, 'Raw').getByRole('alert')).toContainText('navigated away')
+  await expect(page.locator('iframe[title="Raw"]')).toHaveCount(0)
+
+  const other = await openRaw(page)
+  await other
+    .evaluate(() => {
+      window.open('about:blank')
+      ;(top as Window).location.href = 'about:blank'
+    })
+    .catch(() => {})
+  await expect(slot(page, 'Runs')).toBeVisible()
+  expect(page.url()).toMatch(/localhost:\d+\/#runs$/)
+  expect(context.pages()).toHaveLength(1)
+})
+
+test('requests outside extension.yaml are refused', async ({ page, receipt }) => {
+  await openRuns(page)
+  // When the list selects its run, Raw gets a new binding, and Flab doesn't answer the old one.
+  await expect(title(page)).not.toBeEmpty()
+  const frame = await openRaw(page)
+  const refusals = await frame.evaluate(async (receipt) => {
+    const { binding } = window.start.inputs.run as { binding: number }
+    const ref = (kind: string, id: string) => ({ connection: 'local', kind, id })
+    const requests = [
+      { type: 'read', binding, ref: ref('flab/run', receipt) },
+      { type: 'read', binding, ref: ref('flab/evidence', 'test-failed') },
+      { type: 'act', action: 'flab/run.cancel', target: ref('flab/run', receipt) },
+      { type: 'select', name: 'run', ref: ref('flab/run', receipt) },
+      { type: 'select', name: 'product', ref: ref('flab/run', receipt) },
+      { type: 'select', name: 'constructor', ref: null },
+    ]
+    const answers = []
+    for (const request of requests) answers.push(await window.ask(request))
+    return answers.map((answer) => answer.message ?? answer.type)
+  }, receipt)
+  expect(refusals).toEqual([
+    'reply',
+    'Refused: “reads” in extension.yaml doesn’t have flab/evidence.',
+    'Refused: “requests” in extension.yaml doesn’t have flab/run.cancel.',
+    'Refused: “selects” in extension.yaml doesn’t have run.',
+    'Refused: “selects” in extension.yaml doesn’t have product: flab/run.',
+    'Refused: “selects” in extension.yaml doesn’t have constructor.',
+  ])
+})
+
+test('a tool cannot pass for another one', async ({ page }) => {
+  await openRuns(page)
+  await expect(tool(page, 'Runs').getByRole('button').first()).toBeVisible()
+  const frame = await openRaw(page)
+  // The run list stored something under this key.
+  const answer = await frame.evaluate(() =>
+    window.ask({ type: 'load', key: 'selected', name: 'flab/run-list', tool: 'flab/run-list' }),
+  )
+  expect(answer).toMatchObject({ type: 'reply', value: null })
+})
+
+for (const [what, send] of Object.entries({
+  'a malformed message': () => window.port.postMessage({ type: 'read', id: 1, ref: 'everything' }),
+  'a message to the window': () => parent.postMessage({ type: 'alive' }, '*'),
+})) {
+  test(`${what} stops the tool`, async ({ page }) => {
+    await openRuns(page)
+    const frame = await openRaw(page)
+    await frame.evaluate(send).catch(() => {})
+    await expect(slot(page, 'Raw').getByRole('alert')).toContainText('Flab stopped this tool')
+    await expect(page.locator('iframe[title="Raw"]')).toHaveCount(0)
+  })
+}

@@ -1,0 +1,26 @@
+[
+  {
+    "name": "one open issue",
+    "settings": { "server": "https://tracker.example", "project": "shop" },
+    "answers": [
+      {
+        "fetch": "https://tracker.example/api/issues?project=shop",
+        "json": [
+          {
+            "number": 7,
+            "title": "Receipts are off",
+            "link": "https://tracker.example/7",
+            "done": false
+          }
+        ]
+      }
+    ],
+    "tickets": [{ "id": "shop#7", "title": "Receipts are off", "state": "open" }]
+  },
+  {
+    "name": "no sign-in",
+    "settings": { "server": "https://tracker.example", "project": "shop" },
+    "answers": [{ "fetch": "https://tracker.example/api/issues?project=shop", "status": 401 }],
+    "problem": "wants a sign-in"
+  }
+]

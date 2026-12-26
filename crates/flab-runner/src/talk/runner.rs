@@ -1,0 +1,1071 @@
+//! The runner of a conversation. It holds the engine, sends what waits, and writes down what happens.
+//!
+//! What to do next always comes from the files. In memory there is only what can't be in a file: the
+//! engine, and what is on its way.
+
+use std::path::{Path, PathBuf};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::Duration;
+
+use agent_client_protocol as acp;
+use agent_client_protocol::v1::schema::RequestPermissionRequest;
+use serde_json::{Value, json};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
+use tokio::time::{Instant, sleep, timeout};
+use tokio_util::sync::CancellationToken;
+
+use super::choices::Choices;
+use super::form;
+use super::said::{self, Pen, Place, Prompt, What, prompt};
+use super::same;
+use super::state::{Answer, Closing, Talk};
+use crate::access::{self, Access, Server};
+use crate::engine::{
+    self, Asked, Connected, Deletion, End, Engine, NoSession, Session, TurnEnd, Wanted, internal,
+};
+use crate::git::checkout::{self, Copied};
+use crate::record::{self, Event, Recorder, Settled, Stopped};
+use crate::rest::Live;
+use crate::run::{Branch, Content, Leave, leave_branch, short_name};
+use crate::{Error, Result, at, git};
+
+/// How often the runner looks at what people said.
+const POLL: Duration = Duration::from_millis(50);
+/// How often it asks whether the main agent still works, before it sends the next message.
+const ASK: Duration = Duration::from_millis(200);
+/// How long the engine may take to say it. An engine that hangs must not keep "Stop" from working.
+const PATIENCE: Duration = Duration::from_secs(5);
+/// How long the engine may take to end a turn after "Stop".
+const STOP: Duration = Duration::from_secs(5);
+/// For how long reading what was said may fail, again and again, before the runner gives up.
+const UNREADABLE: Duration = Duration::from_secs(10);
+/// How long the engine may take to delete its sessions, with its start.
+const FORGET: Duration = Duration::from_secs(30);
+
+/// A runner whose folder was removed, or replaced by another one, ends after this at the latest.
+pub const LOOK: Duration = Duration::from_secs(10);
+
+/// What a runner needs besides the folder.
+pub struct Context {
+    /// Stops the runner. Whatever works then is interrupted.
+    pub shutdown: CancellationToken,
+    /// How long an engine stays that nobody uses. Without it, it stays until something else ends it.
+    pub idle: Option<Duration>,
+    /// How the engine gets Flab's operations. Without it, it has none.
+    pub server: Option<Server>,
+    /// How often it looks whether its folder is still there, such as [`LOOK`].
+    pub look: Duration,
+}
+
+/// Works on a conversation until nobody has used it for a while. Does nothing if another runner
+/// already works on it.
+pub async fn work(dir: &Path, context: &Context) -> Result<()> {
+    let dir = std::fs::canonicalize(dir).map_err(at(dir))?;
+    loop {
+        let recorder = match Recorder::open(&dir) {
+            Ok(recorder) => recorder,
+            // It reads everything that was said before it gives the lock back, or right after.
+            Err(Error::AlreadyRunning(_)) => return Ok(()),
+            Err(error) => return Err(error),
+        };
+        let mut runner = Runner::new(recorder, context)?;
+        let shutdown = runner.shutdown.clone();
+        let (recorder, stop) = (runner.recorder.clone(), shutdown.clone());
+        // Without its folder, nobody sees what it does and nobody can tell it to end.
+        let watch = async move {
+            gone_twice(context.look, || recorder.is_gone()).await;
+            stop.cancel();
+            std::future::pending::<()>().await;
+        };
+        tokio::select! {
+            worked = runner.work() => worked?,
+            () = watch => {}
+        }
+        let more = runner.end()?;
+        if !more || shutdown.is_cancelled() {
+            return Ok(());
+        }
+    }
+}
+
+struct Runner<'a> {
+    dir: PathBuf,
+    /// The engine writes with it too.
+    recorder: Arc<Recorder>,
+    talk: Talk,
+    context: &'a Context,
+    /// Ends the engine, and then the runner.
+    shutdown: CancellationToken,
+}
+
+/// Whether the person chose that agents are told about `flab` blocks. A file that can't be read says
+/// no, so that an engine gets what it got before.
+fn tells_blocks(dir: &Path) -> bool {
+    // The conversation's folder is `conversations/<id>` in the data folder.
+    let choices = dir.ancestors().nth(2).map(Choices::load);
+    choices.is_some_and(|choices| match choices {
+        Ok(choices) => choices.tell_agents_about_blocks,
+        Err(error) => {
+            eprintln!("{error}");
+            false
+        }
+    })
+}
+
+/// Returns when two looks in a row say that it is gone, so that one bad moment doesn't count.
+async fn gone_twice(look: Duration, mut is_gone: impl FnMut() -> bool) {
+    let mut was_gone = false;
+    loop {
+        sleep(look).await;
+        let gone = is_gone();
+        if was_gone && gone {
+            return;
+        }
+        was_gone = gone;
+    }
+}
+
+/// Something that the engine waits for.
+struct Request {
+    /// In `events.jsonl`.
+    id: String,
+    what: Wanted,
+    responder: acp::v1::Responder<Value>,
+}
+
+/// Why the runner lets go of an engine that could go on.
+enum Why {
+    /// Nobody used it.
+    Idle,
+    /// Somebody removes it, or its copy.
+    Closed,
+    /// "Stop" can't be done in another way.
+    Stop,
+    /// Nothing was sent, because of this.
+    Held(String),
+}
+
+/// The parts of the work with an engine that take a while. None of them needs the runner itself, so
+/// it can go on listening.
+type Pending<'a, T> = Option<Pin<Box<dyn Future<Output = T> + 'a>>>;
+
+/// Makes a folder inside the conversation's own, and never that one again.
+fn make_dir(path: &Path) -> std::io::Result<()> {
+    match std::fs::create_dir(path) {
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => Ok(()),
+        made => made,
+    }
+}
+
+async fn done<T>(pending: &mut Pending<'_, T>) -> T {
+    match pending {
+        Some(future) => {
+            let value = future.await;
+            *pending = None;
+            value
+        }
+        None => std::future::pending().await,
+    }
+}
+
+impl<'a> Runner<'a> {
+    fn new(recorder: Recorder, context: &'a Context) -> Result<Self> {
+        let dir = recorder.run_dir().to_owned();
+        let talk = Talk::load(&dir)?;
+        let was_busy = talk.is_busy();
+        // The engine of a runner that died may still be there, and its key would work again.
+        access::revoke(&dir)?;
+        let mut runner = Self {
+            dir,
+            recorder: Arc::new(recorder),
+            talk,
+            context,
+            shutdown: context.shutdown.child_token(),
+        };
+        runner.record(Event::RunnerStarted {
+            runner_pid: std::process::id(),
+            by: None,
+        })?;
+        if was_busy {
+            runner.interrupted("the runner went away")?;
+        }
+        // Whoever wanted to stop something has what they wanted.
+        runner.finish_stops()?;
+        Ok(runner)
+    }
+
+    /// Lets the next runner begin, and says whether there is something to do again.
+    ///
+    /// Whoever writes a message looks for a runner after that. If they still saw this one, their
+    /// message is here now. If not, they start another one.
+    fn end(mut self) -> Result<bool> {
+        self.recorder.release();
+        self.read()?;
+        let talk = &self.talk;
+        Ok(talk.next_message().is_some() || talk.next_branch().is_some() || talk.has_to_forget())
+    }
+
+    /// Everything goes through the file, so that memory never says something else.
+    ///
+    /// Fails if it can't be read back, as when the folder was removed or moved. The runner would not
+    /// see what it did, and do it again without an end.
+    fn record(&mut self, event: Event) -> Result<()> {
+        let before = self.talk.recorded();
+        self.recorder.record(event)?;
+        self.read()?;
+        if self.talk.recorded() == before {
+            let gone = "what was written can't be read back, so the runner ends";
+            return Err(at(&self.dir.join(record::EVENTS))(std::io::Error::other(
+                gone,
+            )));
+        }
+        Ok(())
+    }
+
+    /// Goes on only with everything read. One read that fails must not end a healthy engine, and
+    /// nothing may be done from what is half known, so it waits here.
+    fn read(&mut self) -> Result<()> {
+        let started = Instant::now();
+        let lines = loop {
+            match self.talk.read() {
+                Ok(lines) => break lines,
+                Err(error) if started.elapsed() > UNREADABLE => return Err(error),
+                Err(_) => std::thread::sleep(POLL),
+            }
+        };
+        for line in lines {
+            eprintln!("this version of Flab doesn't understand, and ignores: {line}");
+        }
+        Ok(())
+    }
+
+    fn interrupted(&mut self, reason: &str) -> Result<()> {
+        self.record(Event::TurnInterrupted {
+            turn: self.talk.turn(),
+            reason: reason.to_owned(),
+            unsent: false,
+        })
+    }
+
+    /// The same for an engine that ended by itself while it still kept the message, in the words
+    /// of one that could still answer.
+    fn interrupted_unsent(&mut self, reason: &str) -> Result<()> {
+        self.record(Event::TurnInterrupted {
+            turn: self.talk.turn(),
+            reason: format!("Your message wasn't sent: {reason}"),
+            unsent: true,
+        })
+    }
+
+    fn finish_stops(&mut self) -> Result<()> {
+        let stops: Vec<_> = self.talk.open_stops().map(str::to_owned).collect();
+        for stop in stops {
+            self.record(Event::Stopped { stop })?;
+        }
+        Ok(())
+    }
+
+    /// Nothing goes out until something new is said after so many lines.
+    fn hold(&mut self, reason: &str, lines: usize) -> Result<()> {
+        if self.talk.next_message().is_none() {
+            return Ok(());
+        }
+        let reason = reason.to_owned();
+        self.record(Event::MessagesHeld { reason, lines })
+    }
+
+    /// Goes on as long as something can be sent.
+    async fn work(&mut self) -> Result<()> {
+        loop {
+            // Whatever a step did, a signal and the look at the folder get their turn.
+            tokio::task::yield_now().await;
+            self.read()?;
+            if self.shutdown.is_cancelled() {
+                return Ok(());
+            }
+            if self.talk.closing().is_some() {
+                if self.talk.has_to_forget() {
+                    self.forget().await?;
+                }
+                return Ok(());
+            }
+            if self.talk.next_branch().is_some() {
+                self.make_branch().await?;
+                continue;
+            }
+            if self.talk.next_message().is_none() {
+                return Ok(());
+            }
+            let lines = self.talk.lines();
+            if !self.talk.has_place
+                && let Some(reason) = self.make_place().await?
+            {
+                self.hold(&reason, lines)?;
+                self.finish_stops()?;
+                continue;
+            }
+            let folder = self.folder();
+            // A copy is Flab's own folder, so a link in its place isn't it.
+            let there = match self.talk.about.place {
+                Place::Copy { .. } => std::fs::symlink_metadata(&folder),
+                _ => std::fs::metadata(&folder),
+            };
+            if !there.is_ok_and(|about| about.is_dir()) {
+                // Another one in its place would look as if nothing had happened.
+                self.hold(&format!("the folder {} is gone", folder.display()), lines)?;
+                self.finish_stops()?;
+                continue;
+            }
+            self.with_engine(lines).await?;
+        }
+    }
+
+    /// Starts the engine for no other reason than to have it delete its sessions.
+    async fn forget(&mut self) -> Result<()> {
+        let logs = self.dir.join("engine");
+        make_dir(&logs).map_err(at(&logs))?;
+        let recorder = self.recorder.clone();
+        let command = self.talk.about.engine.command.clone();
+        let sessions = self.deletions();
+        // The copy may be gone, and then the engine starts beside it.
+        let mut folder = self.folder();
+        if !folder.is_dir() {
+            folder = self.dir.clone();
+        }
+        let engine = Engine {
+            recorder: &recorder,
+            command: &command,
+            folder: &folder,
+            log: PathBuf::from(format!("engine/{}.log", self.talk.engines + 1)),
+            forms: false,
+            blocks: false,
+        };
+        let shutdown = self.shutdown.clone();
+        let stop = async {
+            tokio::select! {
+                () = shutdown.cancelled() => Stopped::Cancelled,
+                () = sleep(FORGET) => Stopped::Timeout,
+            }
+        };
+        let live = Live::default();
+        let take = |_: Asked| Err(internal("nobody is asked anything while it is deleted"));
+        let work = async |engine: Connected<'_>| engine.delete_sessions(&sessions).await;
+        let end = engine.hold(&live, &take, stop, work).await?;
+        self.read()?;
+        let failed = match end {
+            End::Done(()) | End::Stopped(Stopped::Cancelled) => return Ok(()),
+            End::Stopped(_) => "the engine didn't answer in time".to_owned(),
+            End::Failed(reason) | End::NotStarted(reason) => reason,
+        };
+        self.keep(&failed)
+    }
+
+    fn deletions(&self) -> Vec<Deletion> {
+        let all = self.talk.sessions_left();
+        all.map(|session| Deletion {
+            session: session.to_owned(),
+            asked_before: self.talk.was_asked_to_delete(session),
+        })
+        .collect()
+    }
+
+    /// Says that the engine still has what it didn't delete.
+    fn keep(&mut self, reason: &str) -> Result<()> {
+        let left: Vec<_> = self.talk.sessions_left().map(str::to_owned).collect();
+        for session in left {
+            let reason = reason.to_owned();
+            // One that was asked already may have deleted it.
+            self.record(if self.talk.was_asked_to_delete(&session) {
+                Event::SessionUnknown { session }
+            } else {
+                Event::SessionKept { session, reason }
+            })?;
+        }
+        Ok(())
+    }
+
+    /// The folder in which the engine works.
+    fn folder(&self) -> PathBuf {
+        match &self.talk.about.place {
+            Place::Copy { .. } => self.dir.join("worktree"),
+            Place::Folder { path, .. } => path.clone(),
+            Place::Empty => self.dir.join("files"),
+        }
+    }
+
+    /// Makes the private copy or the empty folder. Says why if it can't.
+    async fn make_place(&mut self) -> Result<Option<String>> {
+        let folder = self.folder();
+        let (repository, commit, taken, included) = match self.talk.about.place.clone() {
+            Place::Copy {
+                repository,
+                commit,
+                taken,
+                included,
+            } => (repository, commit, taken, included),
+            Place::Folder { .. } => return Ok(None),
+            Place::Empty => {
+                return match make_dir(&folder) {
+                    Ok(()) => Ok(None),
+                    Err(error) => Ok(Some(at(&folder)(error).to_string())),
+                };
+            }
+        };
+        self.record(Event::WorktreeCreating {
+            repository: repository.clone(),
+            commit: commit.clone(),
+        })?;
+        let dir = self.dir.clone();
+        let shutdown = self.shutdown.clone();
+        let copy = checkout::create_copy(&repository, &commit, &taken, &included, &dir, &folder);
+        let made = tokio::select! {
+            made = copy => made,
+            stopped = self.stop_before_sending() => return stopped.map(Some),
+            () = shutdown.cancelled() => return Ok(Some("the runner was told to stop".into())),
+        };
+        match made {
+            Ok(Copied {
+                tree,
+                base,
+                included,
+            }) => {
+                self.record(Event::WorktreeCreated {
+                    tree,
+                    base,
+                    included,
+                })?;
+                Ok(None)
+            }
+            Err(error) => Ok(Some(error.to_string())),
+        }
+    }
+
+    /// Leaves the private copy as a branch in the person's repository.
+    async fn make_branch(&mut self) -> Result<()> {
+        let event = match self.create_branch().await {
+            Ok(branch) => Event::BranchCreated(branch),
+            Err(error @ (Error::Git(_) | Error::Invalid(_) | Error::File { .. })) => {
+                let reason = error.to_string();
+                Event::BranchFailed { reason }
+            }
+            Err(error) => return Err(error),
+        };
+        self.record(event)
+    }
+
+    async fn create_branch(&self) -> Result<Branch> {
+        let Place::Copy {
+            repository, commit, ..
+        } = &self.talk.about.place
+        else {
+            return Err(Error::Invalid("there is no private copy".into()));
+        };
+        let (title, asked, planned) = self.talk.next_branch().expect("somebody asked for one");
+        let mut name = short_name(title);
+        if name.is_empty() {
+            name.push_str("conversation");
+        }
+        let leave = Leave {
+            repository,
+            start: commit,
+            is_fetched: false,
+            title,
+            name: &name,
+        };
+        if let Some(planned) = planned {
+            return leave_branch(&self.recorder, &leave, Content::Planned(planned)).await;
+        }
+        // One commit, however it was asked for: without the engine's, nothing gets out that it
+        // committed and removed again.
+        let tree = match asked {
+            Some(tree) => tree.to_owned(),
+            None => {
+                let diff = self.dir.join("branch.diff");
+                let tree = git::save_diff(&self.dir, &self.folder(), commit, &diff).await?;
+                std::fs::remove_file(&diff).map_err(at(&diff))?;
+                tree
+            }
+        };
+        let files = git::differing(&self.dir, commit, &tree).await?;
+        git::nothing_left(&self.dir, &self.folder(), commit, &files).await?;
+        leave_branch(&self.recorder, &leave, Content::Only(&tree)).await
+    }
+
+    /// Waits for a "Stop" while a message is about to go out. Returns why it didn't.
+    async fn stop_before_sending(&mut self) -> Result<String> {
+        loop {
+            self.read()?;
+            if self.talk.open_stops().next().is_some() {
+                return Ok("you stopped before it was sent".into());
+            }
+            sleep(POLL).await;
+        }
+    }
+
+    /// Starts the engine and works with it until it ends, for whatever reason.
+    ///
+    /// `lines` is how much was said when this try began.
+    async fn with_engine(&mut self, lines: usize) -> Result<()> {
+        let logs = self.dir.join("engine");
+        make_dir(&logs).map_err(at(&logs))?;
+        let recorder = self.recorder.clone();
+        let command = self.talk.about.engine.command.clone();
+        let folder = self.folder();
+        // Read at each start of an engine, and without `flab mcp` there is nothing to tell it with.
+        let blocks = self.context.server.is_some() && tells_blocks(&self.dir);
+        let engine = Engine {
+            recorder: &recorder,
+            command: &command,
+            folder: &folder,
+            log: PathBuf::from(format!("engine/{}.log", self.talk.engines + 1)),
+            forms: true,
+            blocks,
+        };
+        let live = Live::default();
+        let turn = self.talk.turn();
+        let shutdown = self.shutdown.clone();
+        let stop = async {
+            shutdown.cancelled().await;
+            Stopped::Cancelled
+        };
+        let (ask, mut asked) = unbounded_channel();
+        let take = |request: Asked| {
+            live.asks(&request.params);
+            ask.send(request).map_err(internal)
+        };
+        // The key is there as long as this engine is, over all its turns.
+        let access = self.context.server.clone();
+        let access = access
+            .map(|server| Access::grant_talk(&self.dir, server, &self.talk.about.id, blocks))
+            .transpose()?;
+        let work = async |engine: Connected<'_>| {
+            self.use_engine(engine, access.as_ref(), &live, &mut asked)
+                .await
+        };
+        let end = engine.hold(&live, &take, stop, work).await;
+        drop(access);
+        let end = end?;
+
+        // As it was before the engine ended, because the end isn't read yet.
+        let (open, busy) = (self.talk.has_open_turn(), self.talk.is_busy());
+        let said = self.talk.lines();
+        self.read()?;
+        match end {
+            End::Done(Why::Idle | Why::Closed) => {}
+            End::Done(Why::Stop) => {
+                if open {
+                    self.interrupted("the engine didn't end the turn when you stopped it")?;
+                }
+                self.finish_stops()?;
+            }
+            End::Done(Why::Held(reason)) => {
+                self.hold(&reason, lines)?;
+                self.finish_stops()?;
+            }
+            End::Stopped(_) if busy => self.interrupted("the runner was told to stop")?,
+            End::Stopped(_) => {}
+            End::Failed(reason) | End::NotStarted(reason) => {
+                if busy {
+                    // Only its last word counts. If it may have said more, the message may have
+                    // arrived.
+                    if open && live.heard_all() && self.talk.is_kept() {
+                        self.interrupted_unsent(&reason)?;
+                    } else {
+                        self.interrupted(&reason)?;
+                    }
+                    // What waits was written for the end of that turn, and not for half of it.
+                    self.hold(&reason, said)?;
+                } else if self.talk.turn() == turn {
+                    // Otherwise this would go on for ever.
+                    self.hold(&reason, lines)?;
+                }
+                // An engine that worked and ended between two turns is just started again.
+            }
+        }
+        Ok(())
+    }
+
+    async fn use_engine(
+        &mut self,
+        engine: Connected<'_>,
+        access: Option<&Access>,
+        live: &Live,
+        asked: &mut UnboundedReceiver<Asked>,
+    ) -> acp::Result<Why> {
+        let session = self.talk.session().map(str::to_owned);
+        let opened = {
+            let mut opening = std::pin::pin!(engine.open(session.as_deref(), access));
+            loop {
+                tokio::select! {
+                    opened = &mut opening => break opened,
+                    stopped = self.stop_before_sending() => {
+                        return Ok(Why::Held(stopped.map_err(internal)?));
+                    }
+                    Some(request) = asked.recv() => {
+                        // Nobody asked for anything yet, and the engine may wait for this.
+                        let mut open = Vec::new();
+                        self.take(request, &mut open)?;
+                        self.cancel_all(&mut open)?;
+                    }
+                }
+            }
+        };
+        let mut session = match opened {
+            Ok(session) => session,
+            Err(NoSession::Failed(error)) => return Err(error),
+            Err(NoSession::Lost(reason)) => {
+                let session = session.unwrap_or_default();
+                let why = format!("the engine can't load this conversation: {reason}");
+                let lost = Event::SessionLost { session, reason };
+                self.record(lost).map_err(internal)?;
+                return Ok(Why::Held(why));
+            }
+        };
+        session.learn_to_ask().await;
+        self.restore_mode(&session).await?;
+        let model = session.model();
+        self.record(Event::ModelSet { model }).map_err(internal)?;
+        self.converse(&session, live, asked).await
+    }
+
+    /// A resumed session can start in the mode of the engine's settings, so the conversation's
+    /// is set again. One that never asks isn't: whoever took it out of the settings meant that.
+    async fn restore_mode(&mut self, session: &Session<'_>) -> acp::Result<()> {
+        let had = self.talk.mode().cloned();
+        let had = had.filter(|had| had.asks.as_deref() != Some("never"));
+        if let Some(had) = had
+            && session.mode().is_some_and(|now| now.mode != had.mode)
+        {
+            let lines = self.talk.lines();
+            let set = session.set_mode(&had.mode).await;
+            if session.is_closed() {
+                return Err(closed());
+            }
+            if let Err(error) = set {
+                let reason = engine::describe(&error);
+                self.hold(&reason, lines).map_err(internal)?;
+            }
+        }
+        if let Some(mode) = session.mode() {
+            let mode = Some(mode);
+            self.record(Event::ModeSet { mode }).map_err(internal)?;
+        }
+        Ok(())
+    }
+
+    /// Sends messages one after the other, and listens all the time.
+    async fn converse(
+        &mut self,
+        session: &Session<'_>,
+        live: &Live,
+        asked: &mut UnboundedReceiver<Asked>,
+    ) -> acp::Result<Why> {
+        let mut open: Vec<Request> = Vec::new();
+        let mut turn: Pending<'_, acp::Result<TurnEnd>> = None;
+        // After a turn, while something may still work.
+        let mut rest: Pending<'_, Settled> = None;
+        // When the engine has to have ended the turn that somebody stopped.
+        let mut stopping: Option<Instant> = None;
+        // What the engine did up to here is already in the state.
+        let mut seen = live.sign();
+        let mut ask_at = Instant::now();
+        let mut used = Instant::now();
+        loop {
+            self.read().map_err(internal)?;
+            // Only when nothing works, so there is nothing to end but the engine.
+            if let Some(closing) = self.talk.closing() {
+                if closing == Closing::Delete {
+                    let sessions = self.deletions();
+                    if timeout(FORGET, session.delete_sessions(&sessions))
+                        .await
+                        .is_err()
+                    {
+                        self.read().map_err(internal)?;
+                        let reason = "the engine didn't answer in time";
+                        self.keep(reason).map_err(internal)?;
+                    }
+                }
+                return Ok(Why::Closed);
+            }
+            while let Ok(request) = asked.try_recv() {
+                self.take(request, &mut open)?;
+            }
+            if self.answer(&mut open)? {
+                live.expect();
+                // The silence until now says nothing about what works.
+                rest = rest
+                    .map(|_| -> Pin<Box<dyn Future<Output = _>>> { Box::pin(session.settle()) });
+            }
+            if stopping.is_some() {
+                self.cancel_all(&mut open)?;
+            }
+            if stopping.is_none() && self.talk.open_stops().next().is_some() {
+                let asks = !open.is_empty();
+                if turn.is_some() {
+                    session.cancel()?;
+                    self.cancel_all(&mut open)?;
+                    stopping = Some(Instant::now() + STOP);
+                } else if rest.is_some() || asks || self.talk.runs_on() {
+                    self.cancel_all(&mut open)?;
+                    // No engine has a way to stop what works outside a turn.
+                    return Ok(Why::Stop);
+                } else {
+                    self.finish_stops().map_err(internal)?;
+                }
+            }
+            let is_free = turn.is_none() && rest.is_none() && open.is_empty();
+            if is_free && self.talk.next_branch().is_some() {
+                self.make_branch().await.map_err(internal)?;
+                used = Instant::now();
+            }
+            let can_send = turn.is_none() && !self.talk.goes_on();
+            if can_send && self.talk.next_message().is_some() && ask_at <= Instant::now() {
+                used = Instant::now();
+                match self.send_next(session, live).await? {
+                    Next::Sent(Prompt { text, typed }) => {
+                        turn = Some(Box::pin(async move { session.prompt(&text, typed).await }));
+                        rest = None;
+                    }
+                    Next::Nothing => {}
+                    Next::MainWorks => {
+                        ask_at = Instant::now() + ASK;
+                        if rest.is_none() {
+                            let unasked = !session.can_ask();
+                            self.record(Event::AgentsWaiting { unasked })
+                                .map_err(internal)?;
+                            rest = Some(Box::pin(session.settle()));
+                        }
+                    }
+                }
+            }
+            tokio::select! {
+                end = done(&mut turn) => {
+                    // They came before the end, so the record says it like that.
+                    while let Ok(request) = asked.try_recv() {
+                        self.take(request, &mut open)?;
+                    }
+                    seen = live.sign();
+                    used = Instant::now();
+                    let settled = end.as_ref().is_ok_and(|end| end.settled);
+                    self.end_turn(end, session, live)?;
+                    if stopping.take().is_some() {
+                        // What the engine said before its answer.
+                        self.read().map_err(internal)?;
+                        if self.talk.runs_on() || !is_quiet(session, live).await {
+                            return Ok(Why::Stop);
+                        }
+                        self.finish_stops().map_err(internal)?;
+                    } else if live.helped() {
+                        let unasked = !session.can_ask();
+                            self.record(Event::AgentsWaiting { unasked }).map_err(internal)?;
+                        rest = Some(if settled {
+                            Box::pin(std::future::ready(Settled::Engine))
+                        } else {
+                            Box::pin(session.settle())
+                        });
+                    }
+                }
+                // Nobody is done who waits for an answer.
+                by = done(&mut rest), if open.is_empty() => {
+                    seen = live.sign();
+                    used = Instant::now();
+                    self.record(Event::AgentsSettled { by }).map_err(internal)?;
+                }
+                () = live.wakes(seen), if turn.is_none() && rest.is_none() => {
+                    let unasked = !session.can_ask();
+                            self.record(Event::AgentsWaiting { unasked }).map_err(internal)?;
+                    rest = Some(Box::pin(session.settle()));
+                }
+                Some(request) = asked.recv() => self.take(request, &mut open)?,
+                () = sleep(POLL) => {}
+            }
+            if stopping.is_some_and(|until| until <= Instant::now()) {
+                return Ok(Why::Stop);
+            }
+            let used = live.heard().map_or(used, |heard| heard.max(used));
+            if let Some(idle) = self.context.idle
+                && turn.is_none()
+                && rest.is_none()
+                && open.is_empty()
+                && !self.talk.runs_on()
+                && self.talk.next_message().is_none()
+                && session.can_come_back()
+                && used.elapsed() >= idle
+            {
+                self.record(Event::EngineIdle).map_err(internal)?;
+                return Ok(Why::Idle);
+            }
+        }
+    }
+
+    /// Writes down what the engine wants to know.
+    fn take(&mut self, asked: Asked, open: &mut Vec<Request>) -> acp::Result<()> {
+        let Asked {
+            what,
+            params,
+            responder,
+        } = asked;
+        let is_valid = match what {
+            Wanted::Permission => {
+                serde_json::from_value::<RequestPermissionRequest>(params.clone()).is_ok()
+            }
+            Wanted::Form => form::fields(&params).is_some(),
+        };
+        if !is_valid {
+            return responder.respond_with_error(acp::Error::invalid_params());
+        }
+        let id = self.talk.next_request();
+        open.push(Request {
+            id: id.clone(),
+            what,
+            responder,
+        });
+        self.record(match what {
+            Wanted::Permission => Event::PermissionWaiting {
+                id,
+                leads_away: same::leads_away(&params, &self.folder()),
+                request: params,
+            },
+            Wanted::Form => Event::FormWaiting {
+                id,
+                request: params,
+            },
+        })
+        .map_err(internal)
+    }
+
+    /// Passes on what people said to these, now or earlier. Returns whether there was something.
+    fn answer(&mut self, open: &mut Vec<Request>) -> acp::Result<bool> {
+        let mut answered = false;
+        for request in std::mem::take(open) {
+            if request.responder.cancellation().is_cancelled() {
+                // The engine doesn't want to know it any more.
+                self.finish(request, None)?;
+            } else if self.talk.answer(&request.id).is_none() {
+                open.push(request);
+            } else {
+                // Until this is written down, somebody could take back what they allowed.
+                let _pen = Pen::take(&self.dir).map_err(internal)?;
+                self.read().map_err(internal)?;
+                let answer = self.talk.answer(&request.id);
+                match answer.map(|(by, answer)| (by.to_owned(), answer)) {
+                    None => open.push(request),
+                    answer => {
+                        self.finish(request, answer)?;
+                        answered = true;
+                    }
+                }
+            }
+        }
+        Ok(answered)
+    }
+
+    /// After "Stop", as ACP asks.
+    fn cancel_all(&mut self, open: &mut Vec<Request>) -> acp::Result<()> {
+        for request in open.drain(..) {
+            self.finish(request, None)?;
+        }
+        Ok(())
+    }
+
+    /// Without an answer, it is cancelled.
+    fn finish(&mut self, request: Request, answer: Option<(String, Answer)>) -> acp::Result<()> {
+        let Request {
+            id,
+            what,
+            responder,
+        } = request;
+        let (answer, given) = answer.unzip();
+        let (event, response) = match what {
+            Wanted::Permission => {
+                let option = match given {
+                    Some(Answer::Permission(option)) => option,
+                    _ => None,
+                };
+                let response = engine::chosen(option.as_deref());
+                let request = Some(id);
+                let event = Event::PermissionAnswering {
+                    option,
+                    request,
+                    answer,
+                };
+                (event, response)
+            }
+            Wanted::Form => {
+                let (action, response) = match given {
+                    Some(Answer::Form(Some(values))) => {
+                        ("accept", json!({"action": "accept", "content": values}))
+                    }
+                    Some(_) => ("decline", json!({"action": "decline"})),
+                    None => ("cancel", json!({"action": "cancel"})),
+                };
+                let event = Event::FormAnswering {
+                    request: id,
+                    action: action.to_owned(),
+                    answer,
+                };
+                (event, response)
+            }
+        };
+        self.record(event).map_err(internal)?;
+        responder.respond(response)
+    }
+
+    /// Writes down that the next message goes out, and returns what the engine gets.
+    async fn send_next(&mut self, session: &Session<'_>, live: &Live) -> acp::Result<Next> {
+        if let Some(wanted) = self.talk.wanted_model().map(str::to_owned)
+            && session.model().as_ref() != Some(&wanted)
+        {
+            let lines = self.talk.lines();
+            let set = session.set_model(&wanted).await;
+            if session.is_closed() {
+                return Err(closed());
+            }
+            if let Err(error) = set {
+                let reason = engine::describe(&error);
+                self.hold(&reason, lines).map_err(internal)?;
+                return Ok(Next::Nothing);
+            }
+            let model = session.model();
+            self.record(Event::ModelSet { model }).map_err(internal)?;
+        }
+        // OpenCode doesn't pass on the main agent's words if a message comes while it goes on by
+        // itself. See `docs/experiments/0028-writing-while-agents-work.md`.
+        match timeout(PATIENCE, session.works()).await {
+            Ok(Some(true)) => {
+                live.reacts();
+                return Ok(Next::MainWorks);
+            }
+            // It doesn't work yet, but it will in a moment.
+            Ok(Some(false)) if live.is_told() => return Ok(Next::MainWorks),
+            // No answer is no "no". The wait for the main agent asks again, and "Stop" ends it.
+            Err(_) => return Ok(Next::MainWorks),
+            _ => {}
+        }
+        if session.is_closed() {
+            // It certainly doesn't arrive, so it must not look as if it had been sent.
+            return Err(closed());
+        }
+
+        let _pen = Pen::take(&self.dir).map_err(internal)?;
+        // Nobody can take it back from here on. What was said until now still counts.
+        self.read().map_err(internal)?;
+        let next = self.talk.next_message();
+        let next = next.filter(|_| self.talk.open_stops().next().is_none() && !self.talk.goes_on());
+        let Some(What::Message { text, along }) = next.map(|said| said.what.clone()) else {
+            return Ok(Next::Nothing);
+        };
+        let message = next.map(|said| said.id.clone()).unwrap_or_default();
+        let turn = self.talk.turn() + 1;
+        let mark = said::mark().map_err(internal)?;
+        let prompt = prompt(&message, &text, &along, &mark);
+        self.record(Event::MessageSending { message, turn })
+            .map_err(internal)?;
+        Ok(Next::Sent(prompt))
+    }
+
+    fn end_turn(
+        &mut self,
+        end: acp::Result<TurnEnd>,
+        session: &Session<'_>,
+        live: &Live,
+    ) -> acp::Result<()> {
+        let (stop_reason, error, tokens) = match end {
+            Ok(end) => (end.reason(), None, end.tokens),
+            Err(error) if session.is_closed() || acp::is_incoming_transport_closed(&error) => {
+                return Err(error);
+            }
+            Err(error) => ("error".to_owned(), Some(engine::describe(&error)), None),
+        };
+        self.record(Event::TurnEnded {
+            stop_reason,
+            error,
+            turn: Some(self.talk.turn()),
+        })
+        .map_err(internal)?;
+        live.end(tokens);
+        let usage = engine::usage(live);
+        self.record(Event::Usage(usage)).map_err(internal)
+    }
+}
+
+/// What came of the look for something to send.
+enum Next {
+    /// This text has to go out now.
+    Sent(Prompt),
+    Nothing,
+    /// It has to wait for the main agent.
+    MainWorks,
+}
+
+/// Whether surely nothing works any more after a turn that was stopped.
+async fn is_quiet(session: &Session<'_>, live: &Live) -> bool {
+    if !live.helped() {
+        return true;
+    }
+    !live.may_work() && timeout(PATIENCE, session.works()).await == Ok(Some(false))
+}
+
+fn closed() -> acp::Error {
+    internal("the engine closed the connection")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{Conversation, create, has_runner, said, say};
+    use super::*;
+
+    #[tokio::test]
+    async fn one_look_that_finds_nothing_is_not_enough() {
+        let mut looks = [true, false, true, false, true, true].into_iter();
+        gone_twice(Duration::ZERO, || {
+            looks.next().expect("it ends at the sixth look")
+        })
+        .await;
+        assert_eq!(looks.next(), None);
+    }
+    use crate::asker::Asker;
+
+    #[test]
+    fn a_message_in_the_last_moment_of_a_runner_is_seen() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path().join("c");
+        let about = Conversation {
+            id: "c".into(),
+            at: jiff::Timestamp::now(),
+            by: None,
+            product: None,
+            place: Place::Empty,
+            automation: None,
+            engine: said::Engine {
+                name: "x".into(),
+                command: vec!["x".into()],
+                model: None,
+            },
+        };
+        create(&dir, &about).unwrap();
+        assert!(!has_runner(&dir).unwrap());
+        let context = Context {
+            shutdown: CancellationToken::new(),
+            idle: None,
+            server: None,
+            look: LOOK,
+        };
+        let runner = || Runner::new(Recorder::open(&dir).unwrap(), &context).unwrap();
+        let first = runner();
+        assert!(!first.end().unwrap());
+        assert!(!has_runner(&dir).unwrap());
+
+        let second = runner();
+        assert!(second.talk.next_message().is_none());
+        let message = What::Message {
+            text: "Just in time".into(),
+            along: Vec::new(),
+        };
+        say(&dir, &Asker::command(), None, vec![message]).unwrap();
+        // So nobody else starts a runner.
+        assert!(has_runner(&dir).unwrap());
+        assert!(second.end().unwrap());
+    }
+}

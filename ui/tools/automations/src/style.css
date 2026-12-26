@@ -1,0 +1,37 @@
+body {
+  padding: 8px var(--flab-space-frame) var(--flab-space-frame);
+  overflow-wrap: anywhere;
+}
+
+#gaps {
+  margin-top: 8px;
+}
+
+.automation {
+  padding: 12px 0;
+  border-bottom: var(--flab-shape-border) solid var(--flab-line);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+.starts {
+  margin-top: 4px;
+}
+
+.starts li {
+  padding: 4px 0;
+}
+
+.start {
+  width: 100%;
+  padding: 8px 12px;
+  border-radius: var(--flab-shape-item);
+  font-weight: 400;
+  text-align: start;
+}

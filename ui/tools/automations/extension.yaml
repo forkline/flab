@@ -1,0 +1,4 @@
+kind: tool
+title: Automations
+inputs: { repository: flab/repository }
+reads: [flab/automation, flab/ticket]

@@ -1,0 +1,10 @@
+//! Runs the real `flab-runner` program against a scripted engine and against OpenCode.
+
+mod agents;
+mod bench;
+mod opencode;
+mod permissions;
+mod place;
+mod run;
+mod stage;
+mod talk;

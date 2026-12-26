@@ -1,0 +1,32 @@
+{
+  "name": "@forkline/flab-tool",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./answer": "./src/answer/draw.ts",
+    "./made": "./src/made.ts",
+    "./panel": "./src/panel.ts",
+    "./query": "./src/query.ts",
+    "./when": "./src/when.ts",
+    "./visibly": "./src/visibly.ts",
+    "./protocol": "./src/protocol.ts",
+    "./theme": "./src/theme.ts",
+    "./diff": "./src/blocks/diff.ts",
+    "./base.css": "./base.css"
+  },
+  "sideEffects": [
+    "*.css"
+  ],
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "dependencies": {
+    "marked": "catalog:"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  }
+}

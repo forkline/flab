@@ -1,0 +1,4 @@
+kind: tool
+title: Open
+inputs: { repository: flab/repository }
+reads: [flab/ticket, flab/work]

@@ -1,0 +1,77 @@
+# 0007. Engines connect over ACP, isolation is theirs, and Flab asks them when a turn has ended
+
+**Accepted** on 23 December 2026. When a turn has ended was added on 24 December 2026.
+
+## Context
+
+Flab needs to drive several coding agents: open a session, send a prompt, follow tool calls, answer permission requests, cancel and read usage. Each has its own API. The Agent Client Protocol (ACP) standardises this, as LSP did for language servers. OpenCode supports it directly, and Claude Code and Codex through adapters ([ACP research](../research/acp.md)).
+
+An engine runs with your user account. In our test, OpenCode's shell wrote outside the working copy without asking, even with its strictest setting for file tools ([experiment 4](../experiments/0004-writes-outside-the-copy.md)). We started a sandbox based on bubblewrap. It worked, but every engine, provider and toolchain needed its own exceptions, and the network had to stay open for the model ([experiment 6](../experiments/0006-bubblewrap-sandbox.md)).
+
+An engine can end a turn while agents that it started still work. When they are done, the main agent goes on by itself, often with the message that has the outcome. Flab ran the checks and ended the engine at the end of the turn, so it could check half of the work. Neither OpenCode nor ACP tells a client when that later work is over. A model that thinks sends nothing, for any length of time ([experiment 26](../experiments/0026-what-opencode-says-about-subagents.md)).
+
+## Decision
+
+### Engines connect over ACP
+
+- Flab speaks ACP, protocol version 1, over stdin and stdout.
+- An engine is a few lines of YAML with the command that starts it.
+- OpenCode and Claude Code are the engines in V1. Claude Code joins through an adapter ([0100](0100-claude-code-through-an-adapter-of-flabs-own.md)).
+- Flab keeps its own record of what the runner saw. It doesn't trust the engine's list of running commands ([0012](0012-record-before-acting.md)).
+
+### Isolation belongs to the engine, not to Flab
+
+- Flab doesn't add a sandbox. What an engine may do is up to the engine and its configuration.
+- A worker's `mode` names one of the engine's own modes, such as a read-only one.
+- An engine starts with a command you choose, so you can wrap it in a container or a sandbox.
+- Flab says all this when you add an engine.
+- This is about engines. Tools do run isolated, in the browser. See [0014](0014-isolated-tools.md).
+
+### A turn has ended when nobody works any more
+
+After a turn with other agents, the runner waits: while an agent works, as the engine told it, then while the main agent works, and then for a short time in which nobody may work. The times are in [Tech stack](../stack.md#when-a-turn-has-ended).
+
+- **Flab asks the engine whether the main agent works,** with a request that can't change anything. No answer is no "no": a message waits then too.
+- **There is no limit of Flab's own for the wait.** The time limits of the stage and of the run count while it waits, and "cancel" works.
+- **An engine that can't be asked has to be silent,** and longer if something is still to be expected. While a tool call of the main agent is open, the runner waits.
+- **If the engine ends first, the agents that still worked are `unknown`,** and never `done`.
+- A turn without other agents ends as before, without waiting.
+- The record says that the runner waited, and whether the engine or silence ended it.
+- **An engine can say it with the end of the turn.** Then nothing of it works any more, and the runner doesn't wait. Claude Code does ([0100](0100-claude-code-through-an-adapter-of-flabs-own.md)).
+- **The question is only for OpenCode.** It has to give its name, offer `_session/steering`, and say before the prompt that nothing works. Otherwise the runner waits for silence.
+
+## Alternatives
+
+| Option | Why not |
+| --- | --- |
+| **The protocol** | |
+| OpenCode's own HTTP API | Richer, and work survives when the client leaves. But it's one engine, and its docs call the API experimental. |
+| One integration per engine | Several times the work, and different behaviour in each. |
+| ACP version 2 | Still a preview, and not frozen, in December 2026. |
+| **Isolation** | |
+| A sandbox built into the runner | It repeats what the engine or a container already does, and needs constant exceptions. |
+| An `access` field without enforcement | It would promise a protection that doesn't exist. The field was removed, because Flab couldn't enforce it. |
+| **The end of a turn** | |
+| Only silence | Too short, and a thinking model is cut off. Long enough, and every such turn costs a minute. |
+| Send another prompt: "are you done?" | It costs tokens and changes the conversation. |
+| Tell the agent not to use subagents | It isn't Flab's choice, and a model can forget it. |
+| OpenCode's HTTP API, to ask | Flab would need a second connection to one engine, and that API is marked experimental ([OpenCode](../research/opencode.md#server)). |
+| A limit of its own for the wait | An agent may work for hours. Limits are yours to set. |
+
+## Consequences
+
+- When the ACP connection closes, the agent exits and its running command is lost ([experiment 1](../experiments/0001-interrupting-an-engine.md)). That led to [0008](0008-one-runner-per-run.md).
+- Features differ between engines. Cost, modes and questions to the user need a fallback.
+- ACP moves fast. All of its code is in `crates/flab-runner/src/engine.rs`, so an update touches one place.
+- Flab can't guarantee that a run stays inside its copy, and says so.
+- Unattended work in V3 depends on people choosing a suitable engine configuration. The docs need a tested example.
+- What we learned while building the sandbox is recorded, for anyone who wraps an engine ([experiment 6](../experiments/0006-bubblewrap-sandbox.md)).
+- A turn with subagents takes about one second longer.
+- **It depends on how OpenCode answers a request that it can't fulfil.** If a new version answers differently, the runner falls back to silence. The tests with the real OpenCode expect `engine`, so they would notice.
+- A message can still get into the main agent's turn if that agent begins more than five seconds after another one ended, or if it goes on talking after that end and then needs more than a second to begin. Flab does so with the scripted engine. **Not measured:** whether OpenCode takes that long.
+- With other engines, a model that thinks for more than a minute after an agent's end can be cut off. ACP would need a state for the main agent.
+- If you set no time limit, an agent that never ends keeps its run going until you cancel it, like a turn that never ends.
+
+## See also
+
+[Tech stack](../stack.md) · [Trust](../architecture.md#trust) · [Workers](../factories.md#workers) · [Agents in a run](../model.md#rules) · [0081](0081-every-way-of-working.md) · [ACP research](../research/acp.md)

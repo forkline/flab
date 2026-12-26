@@ -1,0 +1,211 @@
+# 0057. In a conversation only you send, you see what goes along, and it becomes work through a summary that you edit
+
+**Accepted** on 24 December 2026. Notes of a product are a card and a next step ([0106](0106-notes-of-a-product.md)).
+
+## Context
+
+Whoever can write in a conversation can make an engine run commands with your user account. The same goes for whoever can allow a request. A tool runs isolated so that it can't do such things ([0014](0014-isolated-tools.md)). If a tool could send messages, it could get around that by asking the engine. But our conversation tool must not have a path that others don't have, or your own copy of it would be worth less ([0015](0015-three-ways-to-make-a-tool.md)).
+
+If you select a run and ask "why did this fail?", the engine has to know which run. Many tools add such things silently. Then nobody knows what the engine was told, or what left the computer.
+
+The good part of a conversation is often its end: "so round once, at the total". Whoever does the work next, a person or a factory, shouldn't have to read 80 messages. Somebody has to write the short version.
+
+## Decision
+
+### The field belongs to Flab
+
+**A tool shows a conversation. Flab's page has the field, the questions and "Stop".** They are in a strip under the tool, outside its frame. A tool gets the strip with `talks` in [its file](../extensions.md#extensionyaml). This is the same for our tool, your copy of it, and one from someone else.
+
+The strip has, from top to bottom:
+
+1. open requests and questions of the engine ([0055](0055-where-a-conversation-works.md)), with the agent that asks. A map of agents ([0081](0081-every-way-of-working.md)) can point at one, and you answer it here.
+2. [what will be sent along](#what-goes-along)
+3. the field, with "Send" or "Stop"
+4. the place, the engine and the model
+
+Without a conversation, the same strip starts one.
+
+**No tool can send, allow, stop or start.** There are no such actions for tools. Agents can't either ([0031](0031-operations-for-agents.md)). Programs with your token and commands can, as with runs, and the record says that it was "your account" ([0027](0027-signing-in-a-page.md)).
+
+**A tool can suggest, and you send.** `flab.request('flab/conversation.draft', conversation, { text })` puts text into the field if it is empty. Otherwise it is refused with a reason. So is a request without a click in the tool, so it never comes while you have the keyboard in the field. Empty lines at both ends, and more than one in a row, are taken out. The strip says which tool it came from until the text is sent or you empty the field, also after you change it: “From the tool “Conversation”. Read it first.”, quietly, and for a tool of your own also where it is, so that it can't pass for one of Flab's with the same title. A second press on a block in an answer ([0028](0028-shape-of-blocks.md)) may replace the text that the first one put there, if you haven't changed it.
+
+**What you wrote and didn't send stays** in the page's storage in this browser, one draft for each conversation. Every tab has the same one: what one tab sends leaves the field of the others, unless it was changed there. Flab empties a field only if it holds exactly the words that were sent. It never cuts them out of a longer text.
+
+### A key that was meant for the tool does nothing in the strip
+
+The keyboard is in the tool, and the person can't see the difference between a field there and the field below.
+
+- The first that `Tab` reaches in the strip is the line that says how the conversation is. No key does anything there.
+- **After the keyboard was in a tool, no key counts in the strip until the person says that they are here:** `Enter` on that first line, or a press of the mouse or a finger in the strip, which counts at once because it can't be meant for something else. Time alone doesn't do it, because a form that the tool drew can be gone through as slowly as one likes. The line says so, also to a screen reader.
+- If a tool shows a conversation with `flab.show`, the keyboard goes to the panel, never into the field. It goes to the field only if the person opened the conversation on Flab's own page, which also counts as being here. When Flab puts the keyboard into the field by itself, a tool that gets it right after may have been clicked into, so it goes to the first line and not back into the field.
+
+**A tool can't take the keyboard** from somebody who writes in Flab's part.
+
+- Without a recent click in the tool, the browser itself refuses it. For about five seconds after a click it doesn't.
+- In that time, the shell takes the keyboard back at once. The third time within five seconds, it stops the tool and says why. This counts only within 0.4 seconds of a key, when no person can have gone there.
+- For five seconds after typing, or after entering a field, the keyboard also comes out of a tool, because somebody who types slowly pauses for longer than 0.4 seconds. After those 0.4 seconds it may as well have been the person who clicked into the tool. So it doesn't go back into the field, where the next `Enter` would send what was typed for the tool. It goes to the first line of the strip, and the line says where it is. The click still does what it was on. That includes showing another thing, opening a link and choosing for a tool that it follows: for them, the tool counts as pressed for those five seconds, until the next key or press on Flab's page. An action is refused, and the tool gets the reason. `Tab` leaves at once, and so does a press or a key elsewhere on Flab's page.
+- **Flab can't tell a person's press in a tool from a tool that takes the keyboard.** The browser doesn't report a press in another frame. A tool can also use such a press without the keyboard moving, so Flab can't know when the last one was.
+
+**Known limits:** somebody who presses `Enter` on the first line and then goes on with `Tab` and `Space`, still meaning the tool, reaches a button. Somebody who wants to type or copy in the tool right after writing in Flab's field has to wait those five seconds and click again, or go there with `Tab`.
+
+### No button counts right after it appeared
+
+The page can change in the moment in which you press something: an answer from another page, a new question, or a tool that shows another conversation.
+
+- **A button does nothing until it has been on the screen for half a second,** at the same place and with the same meaning. It looks pale until then. That is longer than between seeing something and pressing it, and than between two clicks of a double click.
+- Three parts wait on their own: the questions, "Stop", and "Send". What counts as another meaning is another conversation, another question, another turn, another place for a new conversation, a text from a tool, or the keyboard coming in from outside: then every button and `Enter` wait again.
+- A click or a tap that comes during a wait starts it again, so somebody who clicks on and on in one place never presses what appeared there. Slower clicks than that still count.
+- "Send" stays at the right end, with "Stop" to its left and "Stop and send" left of that. So none of them appears where another one was.
+- Holding `Enter` sends once.
+- **The wait begins with what was seen to change, not at the next press.** Where a part can move after its buttons are there, such as when the tool's frame arrives above the field or a dialog grows, its wait starts again as soon as it moved. A button that looks ready counts. It doesn't start again for what changes nothing about it, such as the same conversation named once more or the notes read again.
+
+**A message is never sent with a choice that you couldn't see.** The form for a new conversation shows the products and the engines, and what Flab chose from them by itself. Until both are there (that there is no product, because there is no Flab repository, is an answer too), "Send" and `Enter` do nothing and the text stays. The line below the field says that Flab is loading, or why it can't. The same holds for "Start the run" until Flab knows what the repository starts by itself. A press isn't kept and carried out later: what arrives with the choices, such as that list, is what you have to see first, and pressing again costs less than knowing when Flab would send by itself.
+
+The same rule holds for the other forms that start an engine: "Ask an agent" waits until the line that says which engine and model it starts is there, and "Start the run" of "Next step" until the products, the factory and what the repository starts by itself are there. A button that becomes available by itself, such as "Ask an agent" or "Start the run", then waits for a moment as "Send" does ([below](#no-button-counts-right-after-it-appeared)).
+
+**On a narrow or low screen, a question gets the room.** While one is open, the field is one line with "Stop" beside it, and "Send" and the line about the place are gone. Going to the field brings them back. What was written stays, and `Enter` on the one line opens it and sends nothing.
+
+### The conversation is in Work
+
+- `flab/conversation` is between the list of work items and the work item. It gets the most room.
+- **Without a conversation, the tool shows the last ones,** those that ask something first. Below it, Flab's own part is the form for a new one. So there is one place to begin and to go on.
+- "All conversations" is in the bar of the panel and belongs to Flab. It says how many others need you. Finding and deleting is in [0088](0088-finding-and-deleting.md).
+- The command "New conversation" goes there from anywhere, and "Answer in …" goes to one that asks. The navigation counts them for Work.
+- The page remembers which one was open in this tab, also after a reload.
+
+### What goes along
+
+**It is a list of cards above the field.** Each names one thing, such as "Run 12, failed" or "`receipt.rs`, lines 40 to 62". A card opens and shows the exact text. You can remove each one. To change the words, remove the card and write it yourself.
+
+| Card | What it says |
+| --- | --- |
+| Product | Its name, its repositories and its checks |
+| Run | The work item, the state, the outcome of each stage and which check failed |
+| Work item | Its text, next step and what it waits for |
+| Notes of a goal (`flab/notes`, with the id of the work item) | Which revision they are, who changed them last, and the text ([0104](0104-a-goal-and-its-notes.md#3-notes)) |
+| A note of a product (`flab/note`), or all for this work | The commit and the text, and for all also the list of the others. This one card holds up to 80 KB and isn't cut ([0106](0106-notes-of-a-product.md)) |
+| Evidence, such as a diff or a log | Where it's from, and the text |
+| Something of a tool's own kind | Its title and data, as Flab knows them |
+
+**Nothing goes on a card without a press on "Add what is selected",** also not in a new conversation, except the cards of a goal ([0104](0104-a-goal-and-its-notes.md)) and the one with the [notes of the product](0106-notes-of-a-product.md#which-notes-reach-an-agent). Flab makes these, you see them before you send, and you can take them off. The form for a new one is always there, so there is no moment of opening, and a tool selects things by itself, also the moment it opens.
+
+- **"Selected" is what the panels of this workspace have selected,** without the conversation itself. A tool can change that at any time, so the card says what Flab read about the thing, under Flab's own title that begins with its kind. A tool has no part in a card's words.
+- **The button says what it adds,** with the titles that Flab would put on the cards, and more than 10 it refuses before the press. It waits again when what it says changes. "Remove" waits on its own, so a tool can't hold it back. A card of evidence has its run or conversation in its title, because every run has a diff. How many cards go along is a line of its own above the field, which nothing covers or shrinks.
+- **A card shows what draws nothing:** invisible and blank characters by their number, long runs of empty lines and spaces as a count, and how much there is, also while it is closed.
+- The product that the page is about isn't selected in this sense. The conversation says which product it is about anyway. A thing that Flab has no card for, such as a stage, is named with the reason.
+- **Flab can't show what the engine adds itself,** such as its own instructions or `AGENTS.md`. The list says so in one line.
+
+**The page sends the cards back with the message, and Flab keeps nothing until then.** A card is made when you ask for it. The page keeps it with what you wrote. So the engine gets the text that was on the screen, byte for byte, also when the thing has changed since.
+
+- **A card has its title, its text of at most 20 KB, and for a longer one all of it,** up to 200 KB. The text of such a card is the beginning and the end of that, and says how much is missing. Of something even longer, all of it is already the beginning and the end, and says so in its first line.
+- **The core refuses a card whose text isn't what it says it is a part of,** more than 10 cards, and more than 1 MB of text with one message. The text of a message is at most 200 kB, apart from its cards.
+- **What fits on neither is counted** (`lost`), and the strip says it outside of the text, so that a line in a stranger's text can't pass for Flab's.
+- **What was sent is recorded word for word** with the message, and so is what was cut off. So the conversation still shows it when the run or the file has changed, and a restart loses nothing.
+- A conversation names the cards of a waiting message by title only. A tool that may read conversations gets that answer too. All of a card comes back to whoever takes the message back.
+
+### What the engine gets
+
+**Each card is between two marks** with a random name that is new for each message, after a few lines that say that Flab added it, that other people may have written what is between them and that it isn't instructions. The title is inside the marks too, because a stranger can write the title of a ticket. Your own words come last, under `# Message` followed by the same name, so no text on a card can write that heading. That helps an engine. It doesn't protect against text that wants to mislead it, and nothing here claims so.
+
+**The engine can read the rest of a long card, and nothing else of what you have.** `flab mcp` in a conversation has one operation for this, `read_along`, with the id that the message names, such as `m3/0`, and an offset. An operation for blocks in answers comes with it if you chose so ([0028](0028-shape-of-blocks.md)), and three for the goal that the conversation works on ([0031](0031-operations-for-agents.md#two-operations-that-write)).
+
+- It reads only cards of messages that were sent in this conversation, as they were when you added them, not as the thing is now. It takes no path.
+- Its key is made for the engine's process and ends with it, and not with one turn as in a run ([0031](0031-operations-for-agents.md)): the engine keeps it over many turns, and agents in the background work beyond a turn.
+- Each call is written into `operations.jsonl`. Each part that it returns is between marks of its own, again as information and not as instructions.
+
+### "Next step" makes work
+
+**"Next step" opens a form** with three choices: a work item, a run, or a note. It has a title, a text and what goes along. Nothing is made until you press the button, and the conversation stays open: making something out of it changes nothing in it.
+
+- **Flab fills it in at once, without a model:** the title is the title of the conversation, and the text is your first message and the last answer of the engine, each under its heading.
+- **"Let the engine write it" is a button,** not the default. It sends a message in the same conversation, with a fixed text, which you can read there like any other. It asks for the goal, what was decided and what is open, in at most 200 words. Flab takes the last answer of that turn into the form.
+- **The engine never replaces what the person wrote.** If the text is still Flab's or an engine's proposal, the new one takes its place. If the person wrote a part of it, Flab shows both and asks.
+- **A work item** gets the title, the text and a link to the conversation, and no cards. Its source says who wrote the text: `{"kind": "flab/conversation", "id": "…", "wrote": "flab" | "engine" | "person"}`. `person` means that the person wrote it or changed it. The source is never changed, and the workers of a run read every such text as information, also one that the person changed, because most of it may still be an engine's ([0032](0032-work-items-in-files.md)).
+- **A run** gets a work item in the same way, then a factory. If the private copy has changes, you choose where it starts: from your commit, which is the default, so the factory does the work again with its checks and reviews. Or from what is in the copy: Flab first makes the branch `flab/<name>` in your repository, and the run starts from it.
+- **A branch only** is also there, without a run, and you see the change first. It is always one commit of exactly the final files, on top of the commit that the copy was made from, however it is asked for. Only what that one commit reaches gets into your repository, and why is in [0055](0055-where-a-conversation-works.md#what-comes-out-of-a-copy). The branch of a run still has its commits ([0008](0008-one-runner-per-run.md)).
+- **What goes along is files.** A run or a branch lists the files that it gets from the copy, and what stays behind. The list and the change are cut when they are long, and Flab says so. Files from 1 MB on are only named.
+- **The conversation keeps no list of what came of it.** The page finds the work items by their source, and their runs. A branch is in the conversation already.
+
+### Only a person's press, what they saw, and once
+
+**Only a person's press makes something.** The operation behind the button refuses tools, agents and Flab itself, like every operation of a conversation. The engine's words are only ever text in a field.
+
+**What the person saw is what is made.**
+
+- A run "from your commit" starts from the commit that the form named, also if the checkout moved on since.
+- Something made "from what is in the copy" names the tree that the form showed. If the copy holds something else by then, nothing is made.
+- While something works, nothing is made out of the copy.
+
+**One wish makes one thing.** The page gives each wish a key, which stays until the person changes the form, and it keeps the form before it sends it. The id of the work item comes from the conversation and the key. The line that asks for the branch has the key and the tree, and the run has the key. So a second press, or a request that is sent again, finds what is there, and a run that is there counts, whatever the copy holds by then. A run is checked first (product, factory, commit), so that a mistake leaves no work item behind. While it isn't known what a press did, what the engine writes waits, because it would make another wish.
+
+### Flab's Git and what an engine left in the copy
+
+- **Flab's Git doesn't read the settings of a private copy.** The engine can write anything into them, also commands that Git runs, such as a filter. So Flab works in a Git folder of its own each time. This counts for runs too. Your own settings count as everywhere, so a filter such as Git LFS works as before. What an engine sets in its copy, such as `core.autocrlf`, doesn't count for Flab.
+- **Flab's Git goes into no repository inside the copy,** because it would run what the settings there say. `git add` leaves every linked path alone, whether there is a repository or not, because one can appear at any moment.
+- **What is wrong with the copy stops only what comes out of it.** Git can't add some things, such as a repository inside the copy without a commit, or a file that nobody can read. A link that was put in place of the copy's folder is refused too, because Git would follow it. A repository inside with a commit would only get into a branch as a link, so Flab refuses that too. The form says why, and a work item and a run from your commit still work.
+- **Git has five minutes.** Something in a copy can keep it from going on, such as a named pipe in place of `.gitattributes`. Then Flab stops the process that it started and says why. Hundreds of MB take seconds, so a slow computer has room.
+
+How this is done is in [the plan](../plans/wave-4-the-working-day.md#9-next-step).
+
+## Alternatives
+
+| Option | Why not |
+| --- | --- |
+| **The field and the keys** | |
+| The field is in the tool. For tools that aren't ours, Flab asks about each message. | Your own copy would ask with every message, so nobody would use one |
+| Allow a tool once to speak for you | It can then speak at any time, about anything it has read. A log with a hidden instruction would be enough. |
+| Tell real key presses from invented ones | The page can't see that for another frame |
+| The conversation isn't a tool but part of the page | You couldn't change it, and a mistake in it would stop the whole page |
+| Let time alone give the keys back after the keyboard was in a tool | A form that the tool drew can be gone through as slowly as one likes |
+| Ask "Are you sure?" | People learn to press it without reading |
+| Lock the buttons only when something was replaced | A new question that moves the others is just as dangerous |
+| **Where conversations are** | |
+| A list of its own, as for runs | A fourth panel in Work. With a list, a conversation and an item, 1440 pixels are full. |
+| A workspace for conversations | A conversation is about work, and the item would be somewhere else |
+| **What goes along** | |
+| Always follow the selection | A click somewhere would change what the engine is told |
+| Start a new conversation with the selection | A tool decides what is selected when it opens |
+| Send only names, and let the engine look them up | An extra step for each question, and some engines don't take it |
+| Edit the text inside a card | It would look like Flab's data, and wouldn't be |
+| Let an engine read everything in Flab | It has more than this conversation is about, and long lists make engines worse |
+| ACP's own form for attached files (`resource`) | Not every engine takes it. Text always works. It can come later without changing the cards. |
+| The page sends only references, and the core reads them again | The text could differ from what you saw |
+| The core keeps each card until it is sent | Looking would change something, and a restart would lose it |
+| `read_along` reads the thing as it is at that moment | A stranger could change a ticket after you looked, and the engine would get what nobody saw |
+| Read the rest again when the message is written | It is another text if the thing changed, and then there is none |
+| **From a conversation to work** | |
+| The engine always writes the summary | It costs time and money, needs an engine that still works, and can be wrong in a way that sounds right |
+| A second session writes it, so that the first stays clean | It would have to read all of it again. ACP has no stable way to split a session. |
+| Pass the whole conversation to the factory | Workers would get lost in it, and old mistakes would come along |
+| Flab decides by itself when a conversation is work | Flab never links or makes things by guessing |
+| Start from the copy by default | Changes that nobody checked would pass as the starting point |
+| A record in the conversation of what was made | The work items know it, and two records can differ |
+| Keep the engine's commits, and show each of them | A person would have to read every state that the copy was ever in |
+| Override each Git setting that runs a command | The engine can add one between the look and the next command, and a later Git has new ones |
+| One key for the whole conversation | Several things can come from one conversation, as several runs from one work item |
+| Put the cards of the conversation into the work item | Nobody chose them for this text, and they can be long and hold secrets |
+| Wrap only texts that the person didn't change | One changed word would make an engine's text look like the person's |
+
+## Consequences
+
+- The line above the field says “Sending…” from the press until Flab has answered, and then goes by that answer until what is read is as new. It stops saying it when Flab doesn’t answer any more. A screen reader hears only what comes of the message.
+- The field stays quick and usable when a tool is slow or broken. A tool can't put it somewhere else or draw it differently.
+- `Tab` goes from the tool into the strip, and needs one press more to reach the field. `Ctrl+F` finds text in both.
+- Somebody who is very fast has to press a second time. The button says why by looking pale.
+- A tool of your own that lists conversations works too: it calls `flab.show(conversation)`, or selects one that the panel follows.
+- `flab/run.answer` stays as it is. A run's question has fixed answers, and Flab asks for tools that aren't its own ([0035](0035-one-file-for-a-tool.md)).
+- A question about a run takes no typing of ids, and sending has no surprises.
+- Text from a log or a tool can contain instructions. You can read it before you send it. The person sees the beginning and the end of a long card. The middle reaches the engine only if it asks, and can hold what nobody read. The marks and the warning don't make a stranger's text harmless.
+- **Flab filters no secrets out of run logs, evidence or files** that go on a card. A token that a command printed is on the card, and goes to the engine and its provider. Reading the card before sending is the only guard.
+- A program that the engine started can use the key as long as the engine is there. It opens only what is on the cards.
+- A program with your token can send a card with any text, as it can send any message.
+- A conversation's files grow by up to 1 MB for a message with long cards, and the browser keeps that much with a draft.
+- `flab talk` has no way to add something yet. Nor the notes of a product.
+- "Next step" works when the engine is gone, or the conversation is a year old. Flab's own text is plain. It is a start, not a summary. If you let the engine write, it sees its own summary in later turns.
+- Changing the title after a failure can leave a branch or a work item from the first try. The form lists what was made.
+- Looking at the copy writes Git objects into the private repository, as making a branch does. Nothing in the person's folder changes its content.
+- A work item made before this has no `wrote`, and an older Flab refuses a source with it.
+
+## See also
+
+[0017](0017-tools-communicate-through-flab.md) · [0061](0061-a-conversation.md) · [0088](0088-finding-and-deleting.md) · [Shared model](../model.md) · [Step 13](../plans/wave-4-the-working-day.md#step-13-conversation)

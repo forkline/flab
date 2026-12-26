@@ -1,0 +1,12 @@
+# The same connector as in `../rust`, in TypeScript.
+kind: connector
+title: Tasks
+provides: { flab/ticket: main.ts }
+talks-to: ["{server}"]
+settings:
+  server: { title: Server, hint: "https://tasks.example" }
+  project: { title: Project, hint: shop }
+  token:
+    title: File with a read-only token, outside of this repository
+    optional: true
+    secret: { server: "{server}" }

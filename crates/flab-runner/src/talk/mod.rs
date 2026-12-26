@@ -1,0 +1,98 @@
+//! A conversation with an engine: messages from a person, one after the other, over hours or months.
+//! See `docs/decisions/0061-a-conversation.md`.
+//!
+//! A conversation is a folder:
+//!
+//! ```text
+//! conversation.json   what doesn't change: when, who, product, place, commit, engine
+//! said.jsonl          what people did, one line each. See [`say`].
+//! events.jsonl        what happened. Only the runner writes it.
+//! lock                held while a runner is alive
+//! engine/<n>.log      what the engine wrote to stderr after its nth start
+//! repo.git/, worktree/  the private copy, or files/ if it works in an empty folder
+//! ```
+//!
+//! Both `.jsonl` files only grow. Whoever has something to say calls [`say`], and starts a runner
+//! with [`work`] if [`has_runner`] says that there is none. In that order, no message can fall in
+//! between.
+
+mod choices;
+mod compare;
+mod copy;
+mod entries;
+mod form;
+mod runner;
+mod said;
+mod same;
+mod started;
+mod state;
+
+pub use crate::git::Unkept;
+pub use choices::Choices;
+pub use copy::{
+    CopyFile, CopyLook, Elsewhere, KEPT_DIFF, elsewhere, keep as keep_copy_diff, look as copy_look,
+    look_in as copy_look_in, unkept,
+};
+pub use entries::{Entries, Long, Step, Steps, Text, change, evidence};
+pub use runner::{Context, LOOK, work};
+pub use said::{
+    Automation, Card, Choice, Conversation, ELSEWHERE, Engine, NOTES, Place, Prompt, READ_NOTES,
+    Said, What, create, load as said, mark, prompt, say, say_unchanged,
+};
+pub use same::Covers;
+pub use started::Started;
+pub use state::{
+    Allowed, Asks, Became, Closing, Kind, Look, MAIN, Open, Report, RunsOn, State, Usage, Watch,
+    has_runner,
+};
+
+use std::path::Path;
+
+use crate::Result;
+pub use crate::git::checkout::{Change, Changed, Checkout, Included, Stays, look as checkout};
+use state::Talk;
+
+/// A card that went along with a message of this conversation, by the number of the card. Only what
+/// was sent to the engine: not what still waits, and not what was taken back.
+pub fn card(dir: &Path, message: &str, number: usize) -> Result<Option<Card>> {
+    let (talk, _) = Talk::look(dir)?;
+    Ok(talk.sent_card(message, number).cloned())
+}
+
+/// What became of a message of this conversation.
+pub fn became(dir: &Path, message: &str) -> Result<Became> {
+    let (talk, _) = Talk::look(dir)?;
+    Ok(talk.became(message))
+}
+
+/// What is known about the engine's own sessions of a conversation that is being deleted.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Forgetting {
+    /// The engine still has to be asked about one.
+    pub pending: bool,
+    /// Why it has one still.
+    pub kept: Option<String>,
+    /// Nobody knows whether it kept one.
+    pub unknown: bool,
+}
+
+pub fn forgetting(dir: &Path) -> Result<Forgetting> {
+    let (talk, _) = Talk::look(dir)?;
+    Ok(Forgetting {
+        pending: talk.has_to_forget(),
+        kept: talk.kept().map(str::to_owned),
+        unknown: talk.deletion_unknown(),
+    })
+}
+
+/// Keeps any runner from working on a conversation for as long as the file is held. Nothing while
+/// one does.
+pub fn hold(dir: &Path) -> Result<Option<std::fs::File>> {
+    crate::record::hold(dir)
+}
+
+/// Reads what is known about a conversation, whether or not its runner is alive. Changes nothing.
+pub fn inspect(dir: &Path) -> Result<Report> {
+    let (talk, alive) = Talk::look(dir)?;
+    Ok(talk.report(alive))
+}

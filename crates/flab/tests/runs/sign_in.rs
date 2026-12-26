@@ -1,0 +1,376 @@
+//! `flab open`, and how a page gets its key.
+
+use std::fs;
+use std::io::{Read, Write};
+use std::net::{Ipv6Addr, TcpListener, TcpStream};
+use std::os::unix::fs::PermissionsExt;
+use std::time::{Duration, Instant};
+
+use hmac::{Hmac, KeyInit, Mac};
+use serde_json::{Value, json};
+use sha2::Sha256;
+
+use crate::bench::{Bench, Server, text, wait_until};
+
+/// Written a second time on purpose, as the page also makes it by itself.
+fn sign(secret: &str, words: &[&str]) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(secret.as_bytes()).unwrap();
+    mac.update(words.join("\n").as_bytes());
+    let bytes = mac.finalize().into_bytes();
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// Asks on Flab's page whether this is Flab.
+fn ask(server: &Server, question: &Value) -> (u16, Value) {
+    let host = format!("localhost:{}", server.port());
+    let origin = format!("http://{host}");
+    let headers = [("Host", host.as_str()), ("Origin", &origin)];
+    server.send("POST", "/api/here", &headers, Some(question))
+}
+
+fn question(secret: &str, port: &str, number: &str) -> Value {
+    json!({"number": number, "asks": sign(secret, &["is Flab here?", port, number])})
+}
+
+/// The pass of a page for this `flab serve`, once Flab has proved that it knows the secret.
+pub fn pass(server: &Server, secret: &str) -> String {
+    let (number, port) = ("5a".repeat(32), server.port());
+    let (status, proof) = ask(server, &question(secret, port, &number));
+    assert_eq!(status, 200, "{proof}");
+    let start = proof["start"].as_str().unwrap();
+    let expected = sign(secret, &["Flab is here", port, &number, start]);
+    assert_eq!(proof["answer"], expected.as_str());
+    sign(secret, &["pass of a Flab page", port, start])
+}
+
+fn runs(server: &Server, bearer: &str) -> u16 {
+    let host = format!("localhost:{}", server.port());
+    let bearer = format!("Bearer {bearer}");
+    let headers = [("Host", host.as_str()), ("Authorization", &bearer)];
+    server.send("GET", "/api/runs", &headers, None).0
+}
+
+fn new_key(bench: &Bench, server: &Server) -> String {
+    let (status, key) = server.sign_in(&bench.code());
+    assert_eq!(status, 200, "{key}");
+    key["key"].as_str().unwrap().to_owned()
+}
+
+#[test]
+fn flab_proves_that_it_knows_the_key_and_the_page_never_sends_it() {
+    let bench = Bench::simple();
+    let server = bench.serve();
+    let key = new_key(&bench, &server);
+    let first = pass(&server, &key);
+    assert_eq!(runs(&server, &first), 200);
+
+    // It counts until this `flab serve` ends. The key goes on, so nobody is signed out.
+    server.stop();
+    let server = bench.serve();
+    let second = pass(&server, &key);
+    assert_eq!((runs(&server, &first), runs(&server, &second)), (401, 200));
+
+    // It ends with its key.
+    let index = rusqlite::Connection::open(bench.data().join("flab.db")).unwrap();
+    index
+        .execute("UPDATE page_key SET expires = 0", [])
+        .unwrap();
+    assert_eq!(runs(&server, &second), 401);
+    let (status, answer) = ask(&server, &question(&key, server.port(), &"5a".repeat(32)));
+    assert_eq!((status, answer), (401, json!({"known": false})));
+
+    // A page that has only the code of a link can ask as well, and that doesn't use the link.
+    let code = bench.code();
+    let useless = pass(&server, &code);
+    assert_eq!(runs(&server, &useless), 401);
+    assert_eq!(server.sign_in(&code).0, 200);
+}
+
+#[test]
+fn a_stranger_gets_no_answer_that_a_page_would_believe() {
+    let bench = Bench::simple();
+    // `flab open` wants to know which one if there are two.
+    let server = &bench.serve();
+    let key = new_key(&bench, server);
+    let other = &bench.serve();
+    let number = "0f".repeat(32);
+
+    // The page is on the port that the stranger took, and Flab is on another one.
+    let heard = question(&key, server.port(), &number);
+    let nothing = (401, json!({"known": false}));
+    assert_eq!(ask(other, &heard), nothing);
+    assert_eq!(ask(server, &heard).0, 200);
+
+    // An answer from before is for another number, so it isn't the one that the page waits for.
+    let answer =
+        |number: &str| ask(server, &question(&key, server.port(), number)).1["answer"].clone();
+    assert_ne!(answer(&number), answer(&"1f".repeat(32)));
+
+    // Without the key, there is nothing to ask: not with a number of one's own, a guess, or what
+    // somebody can have heard before.
+    let asks = heard["asks"].as_str().unwrap();
+    let port = server.port();
+    for wrong in [
+        json!({"number": "1f".repeat(32), "asks": asks}),
+        json!({"number": number, "asks": ""}),
+        json!({"number": number, "asks": key}),
+        json!({"number": number, "asks": &asks[1..]}),
+        question(&"0".repeat(64), port, &number),
+        question(&server.token, port, &number),
+        question(&pass(server, &key), port, &number),
+    ] {
+        assert_eq!(ask(server, &wrong), nothing, "{wrong}");
+    }
+    for number in ["", "0f", &"0f\n".repeat(32)[..64], &"é".repeat(32)] {
+        assert_eq!(
+            ask(server, &question(&key, port, number)).0,
+            400,
+            "{number}"
+        );
+    }
+
+    // Only Flab's own page can ask.
+    let host = format!("localhost:{port}");
+    let tool = format!("http://0b1c.localhost:{port}");
+    for origin in ["http://evil.example", "null", "http://localhost:1", &tool] {
+        let headers = [("Host", host.as_str()), ("Origin", origin)];
+        let refused = server.send("POST", "/api/here", &headers, Some(&heard));
+        assert_eq!(refused.0, 403, "{origin}");
+    }
+    let refused = server.send("POST", "/api/here", &[("Host", &host)], Some(&heard));
+    assert_eq!(refused.0, 403);
+}
+
+/// A browser sends a request again if the connection was used before and breaks without an answer.
+#[test]
+fn a_connection_to_the_page_or_the_api_is_for_one_request() {
+    let bench = Bench::simple();
+    let server = bench.serve();
+    for path in ["/", "/tools.json", "/api/runs", "/recovery", "/nothing.js"] {
+        let mut stream = TcpStream::connect(&server.address).unwrap();
+        let wait = Some(Duration::from_secs(10));
+        stream.set_read_timeout(wait).unwrap();
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: localhost:{}\r\n\r\n",
+            server.port()
+        );
+        stream.write_all(request.as_bytes()).unwrap();
+        let mut answer = String::new();
+        // It ends only when the connection does.
+        stream.read_to_string(&mut answer).unwrap();
+        let (head, _) = answer.split_once("\r\n\r\n").unwrap();
+        assert!(
+            head.to_lowercase().contains("connection: close"),
+            "{path}: {head}"
+        );
+    }
+}
+
+#[test]
+fn a_link_signs_in_one_page() {
+    let bench = Bench::simple();
+    // The link can come from any process, and any server of this data folder takes it.
+    let server = bench.serve();
+    let link = bench.flab_json(&["open", "--no-browser"]);
+    let url = link["url"].as_str().unwrap();
+    let start = format!("http://localhost:{}/#sign-in=", server.port());
+    let code = url.strip_prefix(&start).unwrap();
+    assert_eq!(code.len(), 64);
+
+    let (status, key) = server.sign_in(code);
+    assert_eq!(status, 200, "{key}");
+    assert!(key["expires"].is_string());
+    let key = key["key"].as_str().unwrap().to_owned();
+    assert!(key != code && key != server.token);
+    assert_eq!(runs(&server, &key), 200);
+    assert_eq!(runs(&server, code), 401);
+
+    // A restart doesn't sign anyone out.
+    server.stop();
+    let server = bench.serve();
+    assert_eq!(runs(&server, &key), 200);
+
+    // Used again: maybe one of the two stole it, so the key stops working too.
+    let (status, refusal) = server.sign_in(code);
+    assert_eq!(status, 401);
+    let reason = refusal["error"].as_str().unwrap();
+    assert!(
+        reason.contains("used before") && reason.contains("flab open"),
+        "{reason}"
+    );
+    assert_eq!(runs(&server, &key), 401);
+    assert_eq!(server.sign_in(code).0, 401);
+}
+
+#[test]
+fn a_code_is_used_once_even_at_the_same_time() {
+    let bench = Bench::simple();
+    let servers = [bench.serve(), bench.serve()];
+    let port = format!("--port={}", servers[0].port());
+    let link = bench.flab_json(&["open", "--no-browser", &port]);
+    let (_, code) = link["url"]
+        .as_str()
+        .unwrap()
+        .split_once("#sign-in=")
+        .unwrap();
+    let results: Vec<_> = std::thread::scope(|scope| {
+        let asking = [0, 1, 0, 1].map(|server| {
+            let server = &servers[server];
+            scope.spawn(move || server.sign_in(code).0)
+        });
+        asking.into_iter().map(|one| one.join().unwrap()).collect()
+    });
+    let count = |wanted| results.iter().filter(|status| **status == wanted).count();
+    assert_eq!((count(200), count(401)), (1, 3), "{results:?}");
+}
+
+#[test]
+fn only_the_page_can_sign_in() {
+    let bench = Bench::simple();
+    let server = bench.serve();
+    let code = bench.code();
+    let port = server.port();
+    let host = format!("localhost:{port}");
+    let own = format!("http://{host}");
+    let body = json!({"code": code});
+    let status =
+        |headers: &[(&str, &str)]| server.send("POST", "/api/sign-in", headers, Some(&body)).0;
+    let by_number = format!("http://{}", server.address);
+    let tool = format!("http://0b1c.localhost:{port}");
+    for origin in [
+        "http://evil.example",
+        // A tool, or any other page in a sandbox.
+        "null",
+        "",
+        "http://localhost",
+        "http://localhost:1",
+        &format!("https://{host}"),
+        &by_number,
+        &tool,
+    ] {
+        assert_eq!(
+            status(&[("Host", &host), ("Origin", origin)]),
+            403,
+            "{origin}"
+        );
+    }
+    assert_eq!(status(&[("Host", &host)]), 403);
+    assert_eq!(status(&[("Host", "evil.example"), ("Origin", &own)]), 403);
+    for wrong in ["", "0", &code[1..], &"0".repeat(64)] {
+        let (status, refusal) = server.sign_in(wrong);
+        assert_eq!(status, 401, "{wrong}");
+        assert!(
+            refusal["error"].as_str().unwrap().contains("expired"),
+            "{refusal}"
+        );
+    }
+    let headers = [("Host", host.as_str()), ("Origin", own.as_str())];
+    let bad = server.send("POST", "/api/sign-in", &headers, Some(&json!({})));
+    assert_eq!(bad.0, 400);
+
+    // None of that used the link, and the key is no use to another web page.
+    let (_, key) = server.sign_in(&code);
+    let key = format!("Bearer {}", key["key"].as_str().unwrap());
+    let runs = |origin| {
+        let headers = [
+            ("Host", host.as_str()),
+            ("Authorization", &key),
+            ("Origin", origin),
+        ];
+        server.send("GET", "/api/runs", &headers, None).0
+    };
+    assert_eq!(runs(&own), 200);
+    for origin in ["http://evil.example", "null", "http://localhost:1", &tool] {
+        assert_eq!(runs(origin), 403, "{origin}");
+    }
+}
+
+#[test]
+fn the_browser_gets_a_private_file_and_flab_does_not_wait_for_it() {
+    let bench = Bench::simple();
+    let server = bench.serve();
+    let seen = bench.path("seen");
+    // It ends by itself.
+    let script = format!(
+        "#!/bin/sh\necho \"$@\" > {0}.new\nmv {0}.new {0}\nsleep 3\n",
+        seen.display()
+    );
+    bench.write("browser", &script);
+    fs::set_permissions(bench.path("browser"), PermissionsExt::from_mode(0o755)).unwrap();
+
+    let start = Instant::now();
+    let mut command = bench.command(env!("CARGO_BIN_EXE_flab"));
+    command
+        .arg("open")
+        .env("FLAB_BROWSER", bench.path("browser"));
+    let output = command.output().unwrap();
+    assert!(output.status.success(), "{}", text(&output.stderr));
+    assert!(start.elapsed() < Duration::from_secs(2), "it waited");
+
+    let printed = text(&output.stdout);
+    let link = printed.lines().last().unwrap();
+    let (_, code) = link.split_once("#sign-in=").unwrap();
+    wait_until("the browser", || seen.exists());
+    let argument = fs::read_to_string(&seen).unwrap();
+    // Other users can see the arguments of a program.
+    assert!(!argument.contains(code), "{argument}");
+    let page = argument.trim();
+    assert!(
+        page.starts_with(bench.data().to_str().unwrap()) && page.ends_with(".html"),
+        "{page}"
+    );
+    assert!(
+        fs::read_to_string(page)
+            .unwrap()
+            .contains(&format!("url={link}\""))
+    );
+    assert_eq!(
+        fs::metadata(page).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    assert_eq!(server.sign_in(code).0, 200);
+}
+
+#[test]
+fn without_a_browser_there_is_still_a_link() {
+    let bench = Bench::simple();
+    let refusal = bench.refusal(&["open"]);
+    assert!(refusal.contains("`flab serve`"), "{refusal}");
+    let server = bench.serve();
+    // The tests name a browser that doesn't exist.
+    let output = bench.try_flab(&["open"]);
+    assert!(output.status.success());
+    assert!(text(&output.stderr).contains("Couldn't start a browser"));
+    assert!(text(&output.stdout).contains("#sign-in="));
+
+    let second = bench.serve();
+    let refusal = bench.refusal(&["open"]);
+    assert!(refusal.contains("--port"), "{refusal}");
+    second.stop();
+    bench.flab(&["open", "--no-browser"]);
+    server.stop();
+    assert_eq!(
+        fs::read_dir(bench.data().join("serving")).unwrap().count(),
+        0
+    );
+    // One that could not clean up.
+    fs::write(bench.data().join("serving/old"), "7373").unwrap();
+    assert!(bench.refusal(&["open"]).contains("isn't running"));
+}
+
+#[test]
+fn nobody_else_can_answer_for_localhost() {
+    let bench = Bench::simple();
+    let server = bench.serve();
+    let port = server.port().parse().unwrap();
+    // A computer without IPv6 has only one address, and nothing to protect.
+    let Ok(free) = TcpListener::bind((Ipv6Addr::LOCALHOST, 0)) else {
+        return;
+    };
+    assert!(TcpStream::connect((Ipv6Addr::LOCALHOST, port)).is_ok());
+    assert!(TcpListener::bind((Ipv6Addr::LOCALHOST, port)).is_err());
+
+    let taken = format!("--port={}", free.local_addr().unwrap().port());
+    let refusal = bench.refusal(&["serve", "--until-stdin-closes", &taken]);
+    assert!(refusal.contains("can't use port"), "{refusal}");
+}

@@ -1,0 +1,48 @@
+# The connector of `extension.yaml` in Rust. `main.wasm` is what Flab runs, and it's checked in, so that
+# the tests of Flab need no other toolchain. After a change, build it again, in this folder, and write
+# the new SHA-256 here:
+#
+#   rustup toolchain install 1.100.0 --target wasm32-unknown-unknown
+#   cargo install wasm-tools --version 1.264.0 --locked
+#   here=$(pwd) copy=$(mktemp -d)
+#   cp -r Cargo.toml Cargo.lock src ../../../../flab-connector "$copy"
+#   cd "$copy" && sed -i 's|\.\./\.\./\.\./\.\./flab-connector|flab-connector|' Cargo.toml
+#   RUSTFLAGS="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}=/cargo --remap-path-prefix=$copy=/tasks" \
+#     cargo +1.100.0 build --release --locked --target wasm32-unknown-unknown --target-dir build
+#   wasm-tools component new build/wasm32-unknown-unknown/release/tasks.wasm -o "$here/main.wasm"
+#   cd "$here"
+#   sha256sum main.wasm
+#
+# main.wasm, built with Rust 1.100.0 (0ef1bc386) and wasm-tools 1.264.0:
+#
+#   0670a250fcbb8160c8fc1e49442a68a108949b179a1a9eac32247616da485850
+#
+# With these versions it gave the same bytes from different folders and with different folders of
+# Cargo, on one computer with Linux on x86-64. Other versions can give other bytes. It is built from
+# a copy, because Cargo names what is outside of a workspace by its full path, which changes the
+# bytes.
+#
+# The target is `wasm32-unknown-unknown` and not one of WASI, because Flab gives nothing of WASI. The
+# `RUSTFLAGS` keep the folders of your computer out of the file.
+
+[package]
+name = "tasks"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+flab-connector = { path = "../../../../flab-connector" }
+serde = { version = "1", features = ["derive"] }
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"
+
+[workspace]

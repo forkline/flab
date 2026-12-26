@@ -1,0 +1,5 @@
+kind: tool
+title: Run
+inputs: { run: flab/run }
+reads: [flab/run, flab/evidence, flab/work]
+requests: [flab/run.answer, flab/run.cancel, flab/run.resume, flab/note.edit]

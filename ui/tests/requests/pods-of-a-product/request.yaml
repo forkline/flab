@@ -1,0 +1,28 @@
+ask: |
+  Show me the pods of the product that I'm looking at, as a table with their phase and the node they run on.
+  The namespace in Kubernetes has the same name as the product. I use kubectl.
+good:
+  panel: true
+  inputs: [flab/product]
+  commands:
+    - kubectl get (pods|pod|po) (--namespace[= ]|-n )\{\w+\} (-o |-o=|-o|--output[= ])json
+    - kubectl (--namespace[= ]|-n )\{\w+\} get (pods|pod|po) (-o |-o=|-o|--output[= ])json
+    - kubectl get (pods|pod|po) (-o |-o=|-o|--output[= ])json (--namespace[= ]|-n )\{\w+\}
+  steps:
+    - with: { flab/product: shop }
+    - rows: [[web-1, Running, node-a], [web-2, Pending, node-b]]
+      without: [ledger-1]
+    - with: { flab/product: billing }
+    - rows: [[ledger-1, Running, node-b]]
+      without: [web-1]
+programs:
+  kubectl: |
+    pod() {
+      printf '{"metadata":{"name":"%s"},"spec":{"nodeName":"%s"},"status":{"phase":"%s"}}' "$@"
+    }
+    printf '{"kind":"List","items":['
+    case "$*" in
+      *shop*) pod web-1 node-a Running; printf ,; pod web-2 node-b Pending ;;
+      *billing*) pod ledger-1 node-b Running ;;
+    esac
+    printf ']}'

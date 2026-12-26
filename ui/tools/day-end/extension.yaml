@@ -1,0 +1,3 @@
+kind: tool
+title: End of the day
+reads: [flab/conversation, flab/run, flab/work]

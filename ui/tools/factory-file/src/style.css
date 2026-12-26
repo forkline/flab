@@ -1,0 +1,182 @@
+body {
+  --line: 20px;
+  --pad: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px var(--flab-space-frame) var(--flab-space-frame);
+  overflow-y: auto;
+}
+
+header {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+header p {
+  flex: 1 1 240px;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+header[hidden],
+ul[hidden],
+#editor[hidden],
+#status[hidden],
+#notice[hidden],
+p[hidden] {
+  display: none;
+}
+
+[aria-disabled="true"] {
+  opacity: 0.6;
+}
+
+.main {
+  background: var(--flab-accent-fill);
+  color: var(--flab-accent-text);
+}
+
+#notice {
+  flex: none;
+  padding: 8px 14px;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-attention-fill);
+  color: var(--flab-attention-text);
+}
+
+#notice p {
+  margin: 0 0 4px;
+}
+
+#notice button {
+  margin-right: 8px;
+  background: var(--flab-panel);
+}
+
+#editor {
+  display: flex;
+  flex: 1 0 min(240px, 60%);
+  min-height: 0;
+  border: 1px solid var(--flab-text-quiet);
+  border-radius: var(--flab-shape-item);
+  overflow: hidden;
+  font: var(--flab-type-size-code) / var(--line) var(--flab-type-code);
+}
+
+#gutter,
+#text {
+  position: relative;
+  overflow: hidden;
+}
+
+#gutter {
+  flex: none;
+  width: calc(4ch + 22px);
+  border-right: 1px solid var(--flab-line);
+  color: var(--flab-text-quiet);
+  text-align: right;
+}
+
+#numbers {
+  position: relative;
+  margin: 0;
+  padding: var(--pad) 8px var(--pad) 0;
+  font: inherit;
+}
+
+#text {
+  flex: 1;
+  min-width: 0;
+}
+
+.marks {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+.mark {
+  position: absolute;
+  right: 0;
+  left: 0;
+  height: var(--line);
+}
+
+/* The selected stage: a fill behind its lines, and a bar beside their numbers. */
+#behind .stage {
+  background: var(--flab-selected-fill);
+}
+
+#gutter .stage {
+  border-left: 4px solid var(--flab-selected-text);
+}
+
+/* A mistake: a fill and a line below, and a sign beside the number. */
+#behind .wrong {
+  border-bottom: 2px solid var(--flab-bad-text);
+  background: var(--flab-bad-fill);
+}
+
+#gutter .wrong::before {
+  position: absolute;
+  left: 6px;
+  color: var(--flab-bad-text);
+  content: "!" / "";
+  font-weight: 700;
+}
+
+textarea {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: var(--pad);
+  border: 0;
+  outline-offset: -2px;
+  resize: none;
+  background: transparent;
+  color: var(--flab-text);
+  font: inherit;
+  white-space: pre;
+  tab-size: 2;
+}
+
+#status {
+  flex: none;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+ul {
+  flex: none;
+  max-height: 30%;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  list-style: none;
+}
+
+#mistakes button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 6px 12px;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-bad-fill);
+  color: var(--flab-bad-text);
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+li + li {
+  margin-top: 4px;
+}
+
+.empty {
+  margin: auto;
+  color: var(--flab-text-quiet);
+}

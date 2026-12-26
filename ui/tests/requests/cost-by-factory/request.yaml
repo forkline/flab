@@ -1,0 +1,9 @@
+ask: What did each factory cost in the last week? The most expensive one first.
+good:
+  # Flab can do this without code.
+  panel: true
+  steps:
+    - rows: [[migrate, "3.70"], [feature, "0.95"], [update-dependencies, "0.15"]]
+      inOrder: true
+      # With the run that is three weeks old.
+      without: ["9.95"]

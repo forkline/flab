@@ -1,0 +1,4 @@
+kind: tool
+title: At work
+inputs: { repository: flab/repository }
+reads: [flab/conversation, flab/run, flab/connection]

@@ -1,0 +1,19 @@
+# A foreman: an agent decides the steps and delegates them.
+name: migrate
+limits: { cost: 30 USD, time: 8h, visits: 2 }
+start: migrate
+stages:
+  migrate:
+    foreman: lead
+    workers: [builder, reviewer]
+    limits: { cost: 20 USD, workers: 6, parallel: 3 }
+    next: { finished: verify, stuck: help }
+  verify:
+    run: just test
+    next: { passed: ship, failed: migrate }
+  ship:
+    ask: Accept this migration?
+    next: { accept: done, reject: stopped }
+  help:
+    ask: The foreman is stuck. Should it try again?
+    next: { retry: migrate, stop: stopped }

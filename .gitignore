@@ -1,0 +1,8 @@
+target/
+node_modules/
+dist/
+dist-sample/
+.claude/
+
+# The memory of a program that crashed. It can hold secrets.
+core.[0-9]*

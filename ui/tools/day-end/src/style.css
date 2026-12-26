@@ -1,0 +1,38 @@
+body {
+  padding: 8px var(--flab-space-frame) var(--flab-space-frame);
+  overflow-wrap: anywhere;
+}
+
+textarea {
+  display: block;
+  width: 100%;
+  min-height: 120px;
+  max-height: 380px;
+  margin: 8px 0 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--flab-text-quiet);
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-panel);
+  color: inherit;
+  font: inherit;
+  resize: vertical;
+  field-sizing: content;
+}
+
+#buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 8px;
+}
+
+.main {
+  background: var(--flab-accent-fill);
+  color: var(--flab-accent-text);
+}
+
+textarea[hidden],
+button[hidden] {
+  display: none;
+}

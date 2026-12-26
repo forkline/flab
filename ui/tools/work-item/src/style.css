@@ -1,0 +1,173 @@
+body {
+  padding: 4px var(--flab-space-frame) var(--flab-space-frame);
+  overflow-y: auto;
+}
+
+#item {
+  display: grid;
+  gap: 16px;
+}
+
+/* Stronger than what gives these a place. */
+#item [hidden],
+#item[hidden] {
+  display: none;
+}
+
+#item > *,
+#facts > * {
+  min-width: 0;
+}
+
+header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 4px 12px;
+}
+
+/* Anything can be in here, also words without a space. */
+h2,
+p,
+dd,
+li {
+  overflow-wrap: anywhere;
+}
+
+h2,
+bdi {
+  unicode-bidi: isolate;
+}
+
+header p {
+  grid-column: 1 / -1;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 14px;
+  padding: 10px 14px;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-attention-fill);
+  color: var(--flab-attention-text);
+}
+
+.notice p {
+  flex: 1 1 200px;
+}
+
+.notice.good {
+  background: var(--flab-good-fill);
+  color: var(--flab-good-text);
+}
+
+.notice button {
+  background: var(--flab-panel);
+  color: var(--flab-text);
+}
+
+dl {
+  display: grid;
+  grid-template-columns: minmax(90px, auto) minmax(0, 1fr);
+  gap: 8px 16px;
+}
+
+dt {
+  color: var(--flab-text-quiet);
+}
+
+h3 {
+  margin: 0 0 4px;
+  font-size: inherit;
+}
+
+summary {
+  min-height: 44px;
+  align-content: center;
+  font-weight: 600;
+}
+
+#history li {
+  padding: 8px 0;
+  border-top: 1px solid var(--flab-line);
+}
+
+#news,
+#notes {
+  display: grid;
+  gap: 8px;
+}
+
+#news {
+  padding: 12px 14px;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-quiet);
+}
+
+#news h3,
+#notes h3 {
+  margin: 0;
+}
+
+#news ul {
+  margin: 0;
+  padding-left: 20px;
+}
+
+#news .difference {
+  max-height: 40vh;
+  overflow-y: auto;
+}
+
+#notes .text {
+  max-height: 360px;
+  padding: 10px 14px;
+  overflow: auto;
+  border: 1px solid var(--flab-line);
+  border-radius: var(--flab-shape-item);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  unicode-bidi: plaintext;
+}
+
+#around {
+  display: grid;
+  gap: 16px;
+}
+
+#around section {
+  display: grid;
+  gap: 8px;
+}
+
+#around section > h3 {
+  margin: 0;
+}
+
+#around .buttons:empty {
+  display: none;
+}
+
+bdi {
+  overflow-wrap: anywhere;
+}
+
+button.link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  background: none;
+  color: inherit;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+  text-align: start;
+}

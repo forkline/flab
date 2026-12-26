@@ -1,0 +1,5 @@
+kind: tool
+title: Drawing
+inputs: { factory: flab/factory }
+selects: { stage: flab/stage }
+reads: [flab/factory, flab/run]

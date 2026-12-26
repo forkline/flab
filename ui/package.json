@@ -1,0 +1,31 @@
+{
+  "name": "flab-ui",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "dev": "pnpm --filter './tools/*' build && pnpm --parallel --filter './tools/*' --filter @forkline/flab-shell dev",
+    "build": "pnpm --filter './tools/*' --filter './tests/tools/*' --filter @forkline/flab-shell build",
+    "lint": "biome check .",
+    "format": "biome check --write .",
+    "typecheck": "pnpm -r typecheck && tsc -p tsconfig.connectors.json",
+    "test": "pnpm build:tests && playwright test",
+    "bench": "pnpm build && pnpm --filter @forkline/flab-bench bench",
+    "bench:blocks": "pnpm build:sample && pnpm --filter @forkline/flab-bench blocks",
+    "bench:conversation": "pnpm build && pnpm --filter @forkline/flab-bench conversation",
+    "ask-a-model": "pnpm build:tests && node tests/core/ask-a-model.ts",
+    "measure-blocks": "pnpm build:core && node tests/core/measure-blocks.ts",
+    "screenshots": "pnpm build:sample && node tests/screenshots.ts",
+    "build:sample": "pnpm --filter './tools/*' --filter './tests/tools/*' build && pnpm --filter @forkline/flab-shell build:sample",
+    "build:core": "cargo build --manifest-path ../Cargo.toml --target-dir ../target --package flab --package flab-fake-model --bins --examples",
+    "build:tests": "pnpm build && pnpm --filter @forkline/flab-shell build:sample && pnpm build:core",
+    "dev:sample": "pnpm --filter './tools/*' build && pnpm --parallel --filter './tools/*' --filter @forkline/flab-shell dev:sample"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "catalog:",
+    "@playwright/test": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:"
+  }
+}

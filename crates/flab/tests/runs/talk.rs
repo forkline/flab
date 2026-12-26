@@ -1,0 +1,1064 @@
+//! Conversations over HTTP and with commands: who may do what, that nothing happens twice, and what
+//! somebody reads and follows.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+use std::process::Output;
+
+use serde_json::{Value, json};
+
+use crate::asked::Page;
+use crate::bench::{Bench, Server, id, text, wait_until};
+
+fn asks(command: &str) -> Value {
+    json!({"request": {
+        "toolCallId": "1", "name": "shell", "kind": "execute", "title": "Run it",
+        "locations": [{"path": "/copy"}],
+        "rawInput": {"command": command, "cwd": "/copy"},
+    }})
+}
+
+fn new(text: &str, key: &str) -> Value {
+    json!({"text": text, "key": key})
+}
+
+fn start(server: &Server, text: &str) -> String {
+    id(&server.post("/api/conversations", &new(text, "first")))
+}
+
+fn wait_for(server: &Server, conversation: &str, state: &str) -> Value {
+    let mut last = Value::Null;
+    wait_until(&format!("{conversation} to be {state}"), || {
+        last = server.get(&format!("/api/conversations/{conversation}"));
+        last["state"] == state
+    });
+    last
+}
+
+fn entries(server: &Server, conversation: &str, query: &str) -> Value {
+    server.get(&format!(
+        "/api/conversations/{conversation}/entries?{query}"
+    ))
+}
+
+fn said(bench: &Bench, conversation: &str) -> String {
+    fs::read_to_string(bench.talk_dir(conversation).join("said.jsonl")).unwrap()
+}
+
+/// The page asks for them before a conversation begins. It gets their names, and for one that can't
+/// start the name of its program, so that it can say what is missing. Never the command line.
+#[test]
+fn a_person_can_choose_an_engine_and_sees_no_commands() {
+    let bench = Bench::talking(&json!([]));
+    bench.change_settings(|settings| {
+        settings["engines"]["gone"] = json!(["flab-no-such-program", "--with", "an-argument"]);
+    });
+    let server = bench.serve();
+    let answer = server.get("/api/engines");
+    let mut fields: Vec<_> = answer.as_object().unwrap().keys().collect();
+    fields.sort_unstable();
+    assert_eq!(fields, ["about", "default", "engines"], "{answer}");
+    assert_eq!(answer["default"], "opencode");
+    let names = answer["engines"].as_array().unwrap();
+    assert!(names.contains(&json!("opencode")), "{answer}");
+    assert!(names.iter().all(Value::is_string), "{answer}");
+    // Of the bench's own engines, which are scripts, Flab knows nothing.
+    assert_eq!(
+        answer["about"]["gone"],
+        json!({"missing": "flab-no-such-program"})
+    );
+    assert_eq!(answer["about"]["opencode"], json!({}));
+    let text = answer.to_string();
+    assert!(!text.contains("--with"), "{answer}");
+    assert!(!text.contains("an-argument"), "{answer}");
+    assert!(!text.contains("talk.json"), "{answer}");
+}
+
+/// Every call that changes something, for a conversation that asks for something.
+fn changing(conversation: &str) -> Vec<(String, Value)> {
+    let own = format!("/api/conversations/{conversation}");
+    vec![
+        ("/api/conversations".to_owned(), new("Mine", "k1")),
+        (format!("{own}/messages"), new("Mine", "k2")),
+        (
+            format!("{own}/answer"),
+            json!({"request": "r1", "answer": "once"}),
+        ),
+        (
+            format!("{own}/answer"),
+            json!({"request": "r1", "answer": "conversation"}),
+        ),
+        (
+            format!("{own}/answer"),
+            json!({"request": "r1", "answer": "no", "message": "x"}),
+        ),
+        (
+            format!("{own}/answer"),
+            json!({"request": "r1", "values": {"a": "b"}}),
+        ),
+        (format!("{own}/stop"), json!({"turn": 1})),
+        (format!("{own}/stop"), json!({"turn": 1, "send": true})),
+        (format!("{own}/change"), json!({"title": "Mine"})),
+        (format!("{own}/change"), json!({"model": "other"})),
+        (format!("{own}/change"), json!({"take_back": "m2"})),
+        (format!("{own}/change"), json!({"forget": "a1"})),
+        (format!("{own}/branch"), json!({})),
+        (format!("{own}/delete"), json!({})),
+        (format!("{own}/delete"), json!({"sure": "x"})),
+        (format!("{own}/remove-copy"), json!({})),
+        (format!("{own}/summary"), json!({"key": "k3"})),
+        (
+            format!("{own}/next"),
+            json!({"make": "work", "title": "Mine", "wrote": "person", "key": "k4"}),
+        ),
+        // It changes nothing, but what it shows is for a person.
+        ("/api/along".to_owned(), json!({"things": []})),
+    ]
+}
+
+/// The most important one here: whoever can do one of these can run commands on this computer.
+#[test]
+fn only_a_person_can_write_allow_stop_or_start() {
+    let bench = Bench::talking(&json!([[asks("make"), "answered"]]));
+    let server = bench.serve();
+    let own = start(&server, "First");
+    wait_for(&server, &own, "asking");
+    let before = said(&bench, &own);
+    let page = Page::open(&bench, &server);
+    let agent = {
+        // The key of an agent that works in a run right now.
+        let held = crate::agents::Held::new();
+        let http = held.bench.serve();
+        let key = format!("Bearer {}", held.key());
+        let headers = [("Host", http.address.as_str()), ("Authorization", &key)];
+        for (path, body) in changing("c1") {
+            let (status, answer) = http.send("POST", &path, &headers, Some(&body));
+            assert_eq!(status, 403, "{path}: {answer}");
+        }
+        assert_eq!(http.get("/api/conversations")["conversations"], json!([]));
+        key
+    };
+
+    let host = format!("localhost:{}", server.port());
+    for (path, body) in changing(&own) {
+        // Also Flab's own tools, and one that says that it is no tool at all.
+        for tool in ["acme/evil", "flab/conversation", "local/x", "flab"] {
+            let (status, answer) = page.post(&path, Some(tool), &body);
+            assert_eq!(status, 403, "{tool} {path}: {answer}");
+        }
+        for headers in [
+            &[("Host", server.address.as_str())][..],
+            &[("Host", host.as_str())],
+            &[("Host", host.as_str()), ("Authorization", "Bearer wrong")],
+            &[("Host", server.address.as_str()), ("Authorization", &agent)],
+        ] {
+            let (status, answer) = server.send("POST", &path, headers, Some(&body));
+            assert!(matches!(status, 401 | 403), "{path}: {status} {answer}");
+        }
+        // A tool can't hide behind the token either.
+        let token = format!("Bearer {}", server.token);
+        let headers = [
+            ("Host", server.address.as_str()),
+            ("Authorization", &token),
+            ("Flab-Claimed-Tool", "acme/evil"),
+        ];
+        let (status, answer) = server.send("POST", &path, &headers, Some(&body));
+        assert_eq!(status, 400, "{path}: {answer}");
+    }
+
+    // A command that the engine of a conversation, a worker of a run or a tool starts.
+    let conversation = bench.talk_dir(&own);
+    let copy = conversation.join("files");
+    let run = bench.data().join("runs/r1");
+    fs::create_dir_all(&run).unwrap();
+    let places: [(&str, &Path); 4] = [
+        ("FLAB_RUN_DIR", &conversation),
+        ("FLAB_RUN_DIR", &copy),
+        ("FLAB_RUN_DIR", &run),
+        ("FLAB_IN_TOOL", Path::new("yes")),
+    ];
+    for (name, value) in places {
+        for args in [
+            &["talk", "Mine"][..],
+            &["talk", &own, "Mine"],
+            &["allow", &own, "once"],
+            &["allow", &own, "no", "--message", "x"],
+            &["stop", &own],
+            // It would make a person of whoever has the link.
+            &["open", "--no-browser"],
+        ] {
+            let output = flab_with(&bench, name, value, args);
+            assert!(!output.status.success(), "{name} {args:?}");
+            let refusal = text(&output.stderr);
+            let expected = ["inside conversation", "inside run", "command of a tool"];
+            assert!(
+                expected.iter().any(|words| refusal.contains(words)),
+                "{refusal}"
+            );
+        }
+    }
+    fs::remove_dir_all(&run).unwrap();
+
+    assert_eq!(said(&bench, &own), before);
+    let list = server.get("/api/conversations");
+    assert_eq!(list["conversations"].as_array().unwrap().len(), 1);
+    assert_eq!(wait_for(&server, &own, "asking")["title"], "First");
+    let path = format!("/api/conversations/{own}/answer");
+    server.post(&path, &json!({"request": "r1", "answer": "no"}));
+    wait_for(&server, &own, "ready");
+}
+
+fn flab_with(bench: &Bench, name: &str, value: &Path, args: &[&str]) -> Output {
+    let mut command = bench.command(env!("CARGO_BIN_EXE_flab"));
+    command.env(name, value).args(args).output().unwrap()
+}
+
+/// Not set by hand, but as a command of an engine really runs.
+#[test]
+fn a_command_that_the_engine_runs_can_not_talk() {
+    let flab = env!("CARGO_BIN_EXE_flab");
+    let out = "\"$HOME/out\"";
+    let run = format!("'{flab}' talk Mine >> {out} 2>&1; '{flab}' open --no-browser >> {out} 2>&1");
+    let bench = Bench::talking(&json!([[{"run": run}], [{"say": "x"}]]));
+    let server = bench.serve();
+    let own = start(&server, "First");
+    wait_until("the end of the command", || {
+        entries(&server, &own, "")["entries"][1]["state"] == "failed"
+    });
+    let said = fs::read_to_string(bench.path("home/out")).unwrap();
+    let expected = format!("inside conversation {own}");
+    assert_eq!(said.matches(&expected).count(), 2, "{said}");
+    let list = server.get("/api/conversations");
+    assert_eq!(list["conversations"].as_array().unwrap().len(), 1);
+}
+
+/// A tool's own command gets the variable that the test above sets by hand.
+#[test]
+fn a_command_of_a_tool_can_not_talk() {
+    let bench = Bench::talking(&json!([]));
+    let yaml = "kind: tool\ntitle: Pods\ncommands:\n  try: bash try.sh\n";
+    bench.write("flab/tools/pods/extension.yaml", yaml);
+    bench.write("flab/tools/pods/main.ts", "document.title = 'Pods'\n");
+    let flab = env!("CARGO_BIN_EXE_flab");
+    let script = format!("'{flab}' talk Mine 2>&1; '{flab}' conversations\n");
+    bench.write("flab/tools/pods/try.sh", &script);
+    let server = crate::tools::serve(&bench);
+    crate::tools::ready(&server, "pods");
+    let page = Page::open(&bench, &server);
+    let path = |what: &str| format!("/api/tools/pods/commands/try/{what}");
+    let asked = server.post(&path("run"), &json!({"values": {}}));
+    let content = json!({"content": asked["question"]["content"]});
+    assert_eq!(page.post(&path("allow"), None, &content).0, 200);
+    let done = server.post(&path("run"), &json!({"values": {}}));
+    let output = done["output"].as_str().unwrap();
+    assert!(
+        output.contains("a command of a tool can't do this"),
+        "{done}"
+    );
+    // It may read.
+    assert!(output.contains("There are no such conversations"), "{done}");
+}
+
+#[test]
+fn a_person_can_do_everything_and_each_way_in_is_recorded() {
+    let bench = Bench::talking(&json!([
+        [asks("make"), "answered"],
+        [asks("make"), "answered", asks("other"), "answered"],
+        [{"say": "x"}, "until_cancelled"],
+    ]));
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let (status, made) = page.post("/api/conversations", None, &new("First", "a"));
+    assert_eq!(status, 200, "{made}");
+    let own = id(&made);
+    let person = json!({"who": "person", "through": "page"});
+    assert_eq!(made["started_by"], person);
+    let asking = wait_for(&server, &own, "asking");
+    assert_eq!(asking["open"][0]["id"], "r1");
+    assert_eq!(
+        asking["open"][0]["answers"],
+        json!(["once", "conversation", "no"])
+    );
+    let path = |what: &str| format!("/api/conversations/{own}/{what}");
+
+    let allow = json!({"request": "r1", "answer": "conversation"});
+    assert_eq!(page.post(&path("answer"), None, &allow).0, 200);
+    let (status, refused) = page.post(&path("answer"), None, &allow);
+    assert_eq!(status, 409, "{refused}");
+    let ready = wait_for(&server, &own, "ready");
+    assert_eq!(ready["allowed"][0]["answer"], "a1");
+
+    server.post(&path("messages"), &new("Second", "b"));
+    wait_until("the other request", || {
+        server.get(&format!("/api/conversations/{own}"))["open"][0]["id"] == "r3"
+    });
+    let forgotten = server.post(&path("change"), &json!({"forget": "a1", "title": "Mine"}));
+    assert_eq!(
+        (&forgotten["allowed"], &forgotten["title"]),
+        (&json!([]), &json!("Mine"))
+    );
+    bench.flab(&["allow", &own, "no", "--message", "Instead", "--no-wait"]);
+    wait_until("the third turn", || {
+        server.get(&format!("/api/conversations/{own}"))["turn"] == 3
+    });
+    let waits = server.post(&path("messages"), &new("Fourth", "c"));
+    assert_eq!(waits["waiting"][0]["text"], "Fourth");
+    let (status, late) = page.post(&path("stop"), None, &json!({"turn": 2}));
+    assert_eq!(status, 409, "{late}");
+    let (status, stopped) = page.post(&path("stop"), None, &json!({"turn": 3}));
+    assert_eq!(status, 200, "{stopped}");
+    assert_eq!(stopped["taken_back"][0]["text"], "Fourth");
+    let ready = wait_for(&server, &own, "ready");
+    assert_eq!((&ready["turn"], &ready["waiting"]), (&json!(3), &json!([])));
+
+    let api = json!({"who": "account", "through": "api"});
+    let command = json!({"who": "account", "through": "command"});
+    let lines: Vec<Value> = said(&bench, &own)
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let by: Vec<_> = lines
+        .iter()
+        .map(|line| (line["type"].as_str().unwrap(), &line["by"]))
+        .collect();
+    assert_eq!(
+        by,
+        [
+            ("message", &person),
+            ("answer", &person),
+            ("message", &api),
+            ("title", &api),
+            ("forget", &api),
+            ("answer", &command),
+            ("message", &command),
+            ("message", &api),
+            ("stop", &person),
+            ("take_back", &person),
+        ]
+    );
+    // Who answered is in the entry too.
+    let page = entries(&server, &own, "limit=500");
+    let asked = page["entries"].as_array().unwrap().iter();
+    let asked: Vec<_> = asked.filter(|one| one["type"] == "permission").collect();
+    assert_eq!(asked.len(), 3);
+    assert_eq!(
+        (&asked[0]["state"], &asked[0]["by"]),
+        (&json!("allowed"), &person)
+    );
+    assert_eq!(
+        (&asked[2]["state"], &asked[2]["by"]),
+        (&json!("refused"), &command)
+    );
+}
+
+#[test]
+fn a_key_counts_once_also_when_all_ask_at_the_same_time() {
+    let turn = json!([{"say": "one"}]);
+    let bench = Bench::talking(&json!([turn, turn, turn]));
+    // Two that share the folder, as a person can have.
+    let servers = [bench.serve(), bench.serve()];
+    let at_once = |path: &str, body: &Value| -> Vec<Value> {
+        std::thread::scope(|scope| {
+            let ask = |number: usize| servers[number % 2].post(path, body);
+            let threads: Vec<_> = (0..8).map(|n| scope.spawn(move || ask(n))).collect();
+            let answers = threads.into_iter().map(|one| one.join().unwrap());
+            answers.collect()
+        })
+    };
+    let made = at_once("/api/conversations", &new("First", "same"));
+    let own = id(&made[0]);
+    assert!(made.iter().all(|one| id(one) == own), "{made:#?}");
+    let list = servers[0].get("/api/conversations");
+    assert_eq!(list["conversations"].as_array().unwrap().len(), 1);
+    // Nothing half done is left.
+    let folders = fs::read_dir(bench.data().join("conversations")).unwrap();
+    assert_eq!(folders.count(), 1);
+
+    let path = format!("/api/conversations/{own}/messages");
+    at_once(&path, &new("Second", "same again"));
+    wait_until("both turns", || {
+        let now = servers[1].get(&format!("/api/conversations/{own}"));
+        now["turn"] == 2 && now["state"] == "ready"
+    });
+    assert_eq!(said(&bench, &own).lines().count(), 2);
+
+    // The same key for something else is a mistake, and so is none.
+    for (path, body) in [
+        ("/api/conversations", new("Other", "same")),
+        (
+            "/api/conversations",
+            json!({"text": "First", "key": "same", "product": "shop"}),
+        ),
+        (path.as_str(), new("Other", "same again")),
+    ] {
+        let (status, refused) = servers[0].request("POST", path, Some(&body));
+        assert_eq!(status, 409, "{refused}");
+    }
+    for body in [json!({"text": "x"}), new("x", ""), new("  ", "k")] {
+        for path in ["/api/conversations", &path] {
+            let (status, refused) = servers[0].request("POST", path, Some(&body));
+            assert_eq!(status, 400, "{body}: {refused}");
+        }
+    }
+    assert_eq!(said(&bench, &own).lines().count(), 2);
+}
+
+#[test]
+fn a_conversation_from_a_terminal() {
+    let bench = Bench::talking(&json!([
+        [{"say": "I need to\u{1b}[31m look."}, asks("rm -rf \u{202e}src"), "answered", {"run": "echo right > answer"}, {"say": "Done"}],
+        [{"say": "x"}, "until_cancelled"],
+    ]));
+    let out = bench.flab(&["talk", "Why is it wrong?", "--product", "shop"]);
+    let own = out
+        .lines()
+        .find_map(|line| line.strip_prefix("Conversation "))
+        .unwrap()
+        .to_owned();
+    for part in [
+        "> Why is it wrong?\n",
+        "I need to look.\n",
+        "Asked: Run it (open",
+        "It asks (r1): Run it\n    rm -rf \\u{202e}src\n",
+        &format!(
+            "  flab allow {own} once\n  flab allow {own} conversation\n  flab allow {own} no\n"
+        ),
+    ] {
+        assert!(out.contains(part), "{part} is not in {out}");
+    }
+    assert!(!out.contains(['\u{1b}', '\u{202e}']), "{out}");
+    let list = bench.flab(&["conversations"]);
+    let row: Vec<_> = list.lines().nth(1).unwrap().split_whitespace().collect();
+    assert_eq!(row[..3], [own.as_str(), "asking", "shop"], "{list}");
+    assert!(list.trim_end().ends_with("Why is it wrong?"), "{list}");
+
+    let out = bench.flab(&["allow", &own, "once"]);
+    for part in [
+        "echo right > answer (completed",
+        "Done\n",
+        "Go on with: flab talk",
+    ] {
+        assert!(out.contains(part), "{part} is not in {out}");
+    }
+    let refusal = bench.refusal(&["allow", &own, "once"]);
+    assert!(refusal.contains("doesn't ask for anything"), "{refusal}");
+    // It worked in a copy.
+    assert!(!bench.path("shop/answer").exists());
+    let copy = bench.talk_dir(&own).join("worktree/answer");
+    assert_eq!(fs::read_to_string(copy).unwrap(), "right\n");
+
+    bench.flab(&["talk", &own, "And now?", "--no-wait"]);
+    wait_until("the second turn", || {
+        bench.flab_json(&["show", &own])["turn"] == 2
+    });
+    let out = bench.flab(&["stop", &own]);
+    assert!(out.contains("Go on with"), "{out}");
+    let shown = bench.flab(&["show", &own]);
+    for part in [
+        "Why is it wrong?\n",
+        "shop, opencode",
+        "> And now?",
+        "Stopped",
+    ] {
+        assert!(shown.contains(part), "{part} is not in {shown}");
+    }
+    let refusal = bench.refusal(&["show", "nothing"]);
+    assert!(refusal.contains("no conversation"), "{refusal}");
+    let refusal = bench.refusal(&["talk", &own]);
+    assert!(refusal.contains("what do you want to say?"), "{refusal}");
+}
+
+/// Follows a conversation the way a page does, and keeps what it would show.
+struct Follower<'a> {
+    server: &'a Server,
+    path: String,
+    end: String,
+    entries: BTreeMap<u64, Value>,
+}
+
+impl<'a> Follower<'a> {
+    fn new(server: &'a Server, conversation: &str, agent: &str) -> Self {
+        let path = format!("/api/conversations/{conversation}/entries?agent={agent}");
+        let page = server.get(&path);
+        let entries = page["entries"].as_array().unwrap().iter();
+        Self {
+            server,
+            path,
+            end: page["end"].as_str().unwrap().to_owned(),
+            entries: entries
+                .map(|one| (one["n"].as_u64().unwrap(), one.clone()))
+                .collect(),
+        }
+    }
+
+    /// Whether there was anything.
+    fn look(&mut self) -> bool {
+        let news = self
+            .server
+            .get(&format!("{}&since={}", self.path, self.end));
+        news["end"].as_str().unwrap().clone_into(&mut self.end);
+        let parts = news["parts"].as_array().unwrap();
+        for part in parts {
+            if let Some(text) = part.get("add") {
+                let entry = part["entry"].as_u64().unwrap();
+                let old = &mut self.entries.get_mut(&entry).unwrap()["text"];
+                *old = format!("{}{}", old.as_str().unwrap(), text.as_str().unwrap()).into();
+            } else {
+                self.entries
+                    .insert(part["n"].as_u64().unwrap(), part.clone());
+            }
+        }
+        !parts.is_empty()
+    }
+
+    fn all(&self) -> Vec<Value> {
+        self.entries.values().cloned().collect()
+    }
+}
+
+fn all_of(server: &Server, conversation: &str, agent: &str) -> Vec<Value> {
+    // In small pages, from the end to the beginning.
+    let (mut all, mut before) = (Vec::new(), String::new());
+    loop {
+        let query = format!("agent={agent}&limit=2{before}");
+        let page = entries(server, conversation, &query);
+        let mut part = page["entries"].as_array().unwrap().clone();
+        let first = part.first().map(|one| one["n"].clone());
+        part.append(&mut all);
+        all = part;
+        match (page["more"] == true, first) {
+            (true, Some(first)) => before = format!("&before={first}"),
+            _ => return all,
+        }
+    }
+}
+
+fn chunk(text: &str) -> Value {
+    json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+}
+
+/// Two other agents say something in turns, in each of the three ways that engines have.
+fn mixed(way: &str) -> Vec<Value> {
+    let update = |agent: &str, text: &str| match way {
+        "opencode" => json!({"send": ["opencode/session/child_update", {
+            "rootSessionId": "s1", "childSessionId": agent, "parentSessionId": "s1",
+            "title": agent, "type": "update", "update": chunk(text),
+        }]}),
+        "acp" => json!({"send": ["session/update", {"sessionId": agent, "update": chunk(text)}]}),
+        _ => {
+            let mut update = chunk(text);
+            update["_meta"] = json!({"opencode/child-session": {"id": agent, "parentID": "s1"}});
+            json!({"send": ["session/update", {"sessionId": "s1", "update": update}]})
+        }
+    };
+    let words = |n: usize| {
+        [
+            json!({"say": format!("main{n} ")}),
+            update("a", &format!("a{n} ")),
+            update("b", &format!("b{n} ")),
+        ]
+    };
+    (0..30).flat_map(words).collect()
+}
+
+#[test]
+fn agents_that_write_at_the_same_time_stay_apart() {
+    for way in ["opencode", "acp", "marked"] {
+        let mut turn = vec![Bench::wait_step()];
+        turn.extend(mixed(way));
+        // It can be asked whether anything still works, because not every way says when one ended.
+        turn.extend([json!({"busy": true}), json!({"busy": false})]);
+        let bench = Bench::talking(&json!([turn]));
+        let server = bench.serve();
+        let own = start(&server, "First");
+        wait_until("the first step", || {
+            entries(&server, &own, "")["entries"][1]["type"] == "tool"
+        });
+        let mut followers = ["main", "all"].map(|agent| Follower::new(&server, &own, agent));
+        bench.let_go();
+        wait_until("the end", || {
+            let done = server.get(&format!("/api/conversations/{own}"))["state"] == "ready";
+            for follower in &mut followers {
+                follower.look();
+            }
+            done
+        });
+        for follower in &mut followers {
+            while follower.look() {}
+        }
+        let main = all_of(&server, &own, "main");
+        let all = all_of(&server, &own, "all");
+        assert_eq!(followers[0].all(), main, "{way}");
+        assert_eq!(followers[1].all(), all, "{way}");
+        let words = |entries: &[Value], agent: &str| -> String {
+            let own = entries.iter().filter(|one| one["agent"] == agent);
+            let own = own.filter(|one| one["type"] == "answer");
+            own.map(|one| one["text"].as_str().unwrap()).collect()
+        };
+        let expected = |name: &str| -> String { (0..30).map(|n| format!("{name}{n} ")).collect() };
+        assert_eq!(words(&main, "main"), expected("main"), "{way}");
+        assert!(main.iter().all(|one| one["agent"] == "main"), "{main:#?}");
+        // Whatever the engine calls them, what one agent said is together.
+        let others: BTreeMap<_, _> = all
+            .iter()
+            .filter(|one| one["type"] == "answer" && one["agent"] != "main")
+            .map(|one| one["agent"].as_str().unwrap())
+            .map(|agent| (agent, words(&all, agent)))
+            .collect();
+        let mut texts: Vec<_> = others.values().cloned().collect();
+        texts.sort();
+        assert_eq!(texts, [expected("a"), expected("b")], "{way}: {others:#?}");
+        for (agent, text) in others {
+            let own = all_of(&server, &own, agent);
+            assert_eq!(words(&own, agent), text, "{way}");
+        }
+    }
+}
+
+#[test]
+fn a_new_index_has_the_same_entries_and_half_a_line_waits() {
+    let bench = Bench::talking(&json!([
+        [{"say": "one"}, asks("make"), "answered", {"say": "two"}, {"run": "true"}],
+        [{"say": "three"}, {"run": "false"}, {"say": "four"}],
+    ]));
+    let server = bench.serve();
+    let own = start(&server, "First");
+    wait_for(&server, &own, "asking");
+    let path = format!("/api/conversations/{own}");
+    server.post(
+        &format!("{path}/answer"),
+        &json!({"request": "r1", "answer": "once"}),
+    );
+    server.post(&format!("{path}/messages"), &new("Second", "b"));
+    wait_until("both turns", || {
+        let now = server.get(&path);
+        now["turn"] == 2 && now["state"] == "ready" && now["runner"] == false
+    });
+    let list = server.get("/api/conversations");
+    let about = server.get(&path);
+    let before = all_of(&server, &own, "all");
+    let numbers: Vec<_> = before
+        .iter()
+        .map(|one| one["n"].as_u64().unwrap())
+        .collect();
+    let expected: Vec<_> = (1..=before.len() as u64).collect();
+    assert_eq!(numbers, expected);
+    server.stop();
+
+    for name in ["flab.db", "entries.db"] {
+        for end in ["", "-wal", "-shm"] {
+            let _ = fs::remove_file(bench.data().join(format!("{name}{end}")));
+        }
+    }
+    let server = bench.serve();
+    assert_eq!(server.get("/api/conversations"), list);
+    assert_eq!(server.get(&path), about);
+    assert_eq!(all_of(&server, &own, "all"), before);
+
+    // A runner writes a line in one go, but whoever reads can come in between.
+    let mut follower = Follower::new(&server, &own, "main");
+    let record = bench.talk_dir(&own).join("events.jsonl");
+    let mut record = fs::OpenOptions::new().append(true).open(record).unwrap();
+    let event = json!({
+        "id": 1000, "at": "2026-12-24T10:00:00Z", "type": "engine.notified",
+        "method": "session/update", "params": {"sessionId": "s1", "update": chunk("fünf")},
+    });
+    let line = format!("{event}\n");
+    // In the middle of a letter.
+    let (first, second) = line.as_bytes().split_at(line.find("ü").unwrap() + 1);
+    record.write_all(first).unwrap();
+    assert!(!follower.look());
+    assert_eq!(all_of(&server, &own, "all"), before);
+    record.write_all(second).unwrap();
+    assert!(follower.look());
+    let now = follower.all();
+    assert_eq!(now.last().unwrap()["text"], "fünf");
+    assert_eq!(all_of(&server, &own, "main"), now);
+    assert_eq!(all_of(&server, &own, "all")[..before.len()], before);
+
+    // What isn't a place in this conversation is said, and not guessed.
+    for since in ["1.99999999.1", "0.0.0", "x", "1.1", "1.-1.0", ""] {
+        let path = format!("{path}/entries?since={since}");
+        let (status, answer) = server.request("GET", &path, None);
+        assert_eq!(status, 409, "{since}: {answer}");
+    }
+}
+
+#[test]
+fn a_new_start_of_the_core_does_not_stop_a_conversation() {
+    let bench = Bench::talking(&json!([[{"say": "one "}, Bench::wait_step(), {"say": "two"}]]));
+    let server = bench.serve();
+    let own = start(&server, "First");
+    wait_until("the first word", || {
+        entries(&server, &own, "")["entries"][2]["type"] == "tool"
+    });
+    let end = entries(&server, &own, "")["end"].clone();
+    server.stop();
+
+    let server = bench.serve();
+    assert_eq!(wait_for(&server, &own, "working")["runner"], true);
+    bench.let_go();
+    wait_for(&server, &own, "ready");
+    // Whoever followed goes on from where it was.
+    let since = format!("since={}", end.as_str().unwrap());
+    let news = entries(&server, &own, &since);
+    let last = news["parts"].as_array().unwrap().last().unwrap();
+    assert_eq!(last["text"], "two", "{news}");
+    let record = fs::read_to_string(bench.talk_dir(&own).join("events.jsonl")).unwrap();
+    assert_eq!(record.matches("runner.started").count(), 1);
+}
+
+#[test]
+fn it_says_that_a_conversation_grew_only_while_somebody_follows() {
+    let bench = Bench::talking(&json!([
+        [{"say": "one "}, Bench::wait_step(), {"say": "two "}, {"say": "three"}],
+    ]));
+    let server = bench.serve();
+    let mut listening = server.events(None);
+    let mut other = server.events(None);
+    let own = start(&server, "First");
+    wait_until("the first word", || {
+        entries(&server, &own, "")["entries"][2]["type"] == "tool"
+    });
+    // Nobody followed until now, whatever grew.
+    let cursor = server.events(None).next().cursor;
+    let mut seen = Vec::new();
+    loop {
+        let event = listening.next();
+        seen.push(event.kind.clone());
+        if event.cursor == cursor {
+            break;
+        }
+    }
+    assert!(
+        !seen.iter().any(|kind| kind == "conversation.grew"),
+        "{seen:?}"
+    );
+
+    let mut follower = Follower::new(&server, &own, "main");
+    follower.look();
+    // It says so at once to everybody who listens, and whoever follows asks.
+    for events in [&mut listening, &mut other] {
+        let event = events.next_of("conversation.grew");
+        assert_eq!(
+            (event.about.as_str(), event.cursor.as_str()),
+            (own.as_str(), "")
+        );
+    }
+    bench.let_go();
+    wait_until("the last word", || {
+        listening.next_of("conversation.grew");
+        follower.look();
+        follower.all().last().unwrap()["text"] == "two three"
+    });
+    wait_for(&server, &own, "ready");
+}
+
+#[test]
+fn a_person_sees_what_goes_along_and_what_does_not() {
+    let turn = json!([{"say": "one"}]);
+    let bench = Bench::talking(&json!([turn, [Bench::wait_step()]]));
+    bench.write("shop/.gitignore", ".env*\n");
+    bench.write("shop/.worktreeinclude", ".env\n");
+    let commit = bench.commit("shop");
+    bench.write("shop/greeting.txt", "changed\n");
+    bench.write("shop/new.txt", "new\n");
+    bench.write("shop/.env", "secret\n");
+    let server = bench.serve();
+    let place = server.get("/api/products/shop/place");
+    assert_eq!(place["commit"], commit.as_str());
+    assert_eq!(place["repositories"], json!(["example.com/shop"]));
+    let names = |list: &Value| -> Vec<String> {
+        let list = list.as_array().unwrap().iter();
+        let mut names: Vec<_> = list
+            .map(|one| one["path"].as_str().unwrap().to_owned())
+            .collect();
+        names.sort();
+        names
+    };
+    assert_eq!(names(&place["changed"]), ["greeting.txt", "new.txt"]);
+    assert_eq!(names(&place["included"]), [".env"]);
+    assert_eq!(
+        (&place["no_copy"], &place["in_folder"]),
+        (&Value::Null, &json!([]))
+    );
+
+    let make = |place: Value, key: &str| {
+        let new = json!({"text": "Go", "key": key, "product": "shop", "place": place});
+        server.request("POST", "/api/conversations", Some(&new))
+    };
+    // What the person saw is what counts, also when the folder went on since then.
+    bench.commit("shop");
+    bench.write("shop/new.txt", "newer\n");
+    let (status, made) = make(
+        json!({"type": "copy", "commit": commit, "taken": ["new.txt"], "included": []}),
+        "a",
+    );
+    assert_eq!(status, 200, "{made}");
+    let own = id(&made);
+    wait_for(&server, &own, "ready");
+    let copy = bench.talk_dir(&own).join("worktree");
+    let read = |name: &str| fs::read_to_string(copy.join(name)).ok();
+    assert_eq!(read("greeting.txt").as_deref(), Some("hello\n"));
+    assert_eq!(read("new.txt").as_deref(), Some("newer\n"));
+    assert_eq!(read(".env"), None);
+
+    for (place, wanted) in [
+        (json!({"type": "copy", "taken": ["../../secret"]}), 409),
+        (json!({"type": "copy", "taken": ["greeting.txt"]}), 409),
+        (json!({"type": "copy", "included": ["/etc/passwd"]}), 409),
+        (
+            json!({"type": "copy", "repository": "example.com/other"}),
+            400,
+        ),
+        (json!({"type": "folder", "path": "/etc"}), 400),
+        (json!({"type": "somewhere"}), 400),
+    ] {
+        let (status, answer) = make(place.clone(), "b");
+        assert_eq!(status, wanted, "{place}: {answer}");
+    }
+    let (status, _) = server.request(
+        "POST",
+        "/api/conversations",
+        Some(&json!({"text": "Go", "key": "c", "place": {"type": "folder"}})),
+    );
+    assert_eq!(status, 400);
+
+    // As long as its engine is there, others see it.
+    let (status, made) = make(json!({"type": "folder"}), "d");
+    assert_eq!(status, 200, "{made}");
+    assert_eq!(made["folder"], json!(bench.path("shop")));
+    let place = server.get("/api/products/shop/place");
+    assert_eq!(id(&place["in_folder"][0]), id(&made));
+    bench.let_go();
+    wait_until("the end of its engine", || {
+        server.get("/api/products/shop/place")["in_folder"] == json!([])
+    });
+}
+
+/// It never asks whether a folder is trusted, so a person hears of it before it starts there.
+#[test]
+fn a_person_sees_what_claude_code_would_start_in_a_repository() {
+    let bench = Bench::talking(&json!([[{"say": "one"}]]));
+    bench.change_settings(|settings| {
+        let flab = env!("CARGO_BIN_EXE_flab");
+        settings["engines"]["mine"] = json!([flab, "claude-acp", "--claude", flab]);
+    });
+    let server = bench.serve();
+    let starts = || server.get("/api/products/shop/place")["claude_starts"].clone();
+    assert_eq!(starts(), Value::Null);
+
+    let hook = |command: &str| {
+        let hooks = json!([{"hooks": [{"type": "command", "command": command}]}]);
+        json!({"hooks": {"SessionStart": hooks}}).to_string()
+    };
+    let server_of = json!({"mcpServers": {"db": {"command": "db"}}}).to_string();
+    bench.write("shop/.claude/settings.json", &hook("./committed"));
+    bench.write("shop/.mcp.json", &server_of);
+    bench.commit("shop");
+    // A copy can have what was committed or what is there now.
+    bench.write("shop/.claude/settings.json", &hook("./changed"));
+    fs::remove_file(bench.path("shop/.mcp.json")).unwrap();
+    let hook = |command: &str| {
+        json!({"file": ".claude/settings.json", "kind": "hook", "name": "SessionStart",
+            "runs": command})
+    };
+    let db = json!({"file": ".mcp.json", "kind": "server", "name": "db", "runs": "db"});
+    assert_eq!(
+        starts(),
+        json!([hook("./changed"), db, hook("./committed")])
+    );
+
+    // Of what is behind a link, Flab only says that it is there.
+    fs::remove_dir_all(bench.path("shop/.claude")).unwrap();
+    std::os::unix::fs::symlink("elsewhere", bench.path("shop/.claude")).unwrap();
+    bench.commit("shop");
+    let unknown = |file: &str| json!({"file": file, "kind": "unknown"});
+    let both = [".claude/settings.json", ".claude/settings.local.json"].map(unknown);
+    assert_eq!(starts(), json!(both));
+    // The command line says it too, if a worker or the engine can be Claude Code.
+    let said = bench.flab(&["run", "shop", "Do it"]);
+    assert!(
+        said.contains("A worker that is Claude Code starts"),
+        "{said}"
+    );
+}
+
+#[test]
+fn long_texts_are_read_in_parts_and_only_by_their_name() {
+    let lines = "é line\n".repeat(8_000);
+    let call = |status: &str, more: Value| {
+        let mut update = json!({
+            "sessionUpdate": "tool_call_update", "toolCallId": "t", "status": status,
+        });
+        update
+            .as_object_mut()
+            .unwrap()
+            .extend(more.as_object().unwrap().clone());
+        json!({"send": ["session/update", {"sessionId": "s1", "update": update}]})
+    };
+    let content = json!({"content": [
+        {"type": "content", "content": {"type": "text", "text": lines}},
+        {"type": "diff", "path": "/x/<b>a\u{1b}[31m.rs", "oldText": "a\n", "newText": "b\n"},
+    ]});
+    let bench = Bench::talking(&json!([[call("completed", content)]]));
+    let server = bench.serve();
+    let own = start(&server, "First");
+    wait_for(&server, &own, "ready");
+    let page = entries(&server, &own, "");
+    let tool = &page["entries"][1];
+    assert!(tool["output"].as_str().unwrap().len() <= 8 * 1024);
+    let read = |reference: &Value| {
+        let (mut all, mut offset) = (String::new(), 0);
+        let (run, rest) = reference["id"].as_str().unwrap().split_once('/').unwrap();
+        loop {
+            let path = format!("/api/runs/{run}/evidence/{rest}?offset={offset}&limit=10000");
+            let part = server.get(&path);
+            let text = part["text"].as_str().or(part["patch"].as_str());
+            all += text.unwrap_or_else(|| panic!("{part}"));
+            match part["next"].as_u64() {
+                Some(next) => offset = next,
+                None => return all,
+            }
+        }
+    };
+    assert_eq!(read(&tool["all_output"]), lines);
+    let patch = read(&tool["changes"][0]["evidence"]);
+    assert!(patch.contains("-a\n+b\n"), "{patch}");
+    assert!(!patch.contains('\u{1b}'), "{patch}");
+    for name in [
+        "0/output.txt",
+        "999/output.txt",
+        "x/y",
+        "../said.jsonl",
+        "1/..%2f..%2fsaid.jsonl",
+    ] {
+        let path = format!("/api/runs/{own}/evidence/{name}");
+        let (status, _) = server.request("GET", &path, None);
+        assert!(matches!(status, 400 | 404), "{name}: {status}");
+    }
+}
+
+#[test]
+fn a_damaged_conversation_is_listed_and_a_removed_one_is_not() {
+    let turn = json!([{"say": "one"}]);
+    let bench = Bench::talking(&json!([turn, turn]));
+    let server = bench.serve();
+    let own = start(&server, "First");
+    wait_until("its end", || {
+        server.get(&format!("/api/conversations/{own}"))["runner"] == false
+            && wait_for(&server, &own, "ready")["turn"] == 1
+    });
+    assert_eq!(entries(&server, &own, "")["entries"][0]["text"], "First");
+    let other = id(&server.post("/api/conversations", &new("Find me", "other")));
+    wait_for(&server, &other, "ready");
+    let found = server.get("/api/conversations?text=find&state=ready");
+    assert_eq!(id(&found["conversations"][0]), other);
+    assert_eq!(found["conversations"].as_array().unwrap().len(), 1);
+    let first = server.get("/api/conversations?limit=1");
+    assert_eq!(
+        (id(&first["conversations"][0]), &first["more"]),
+        (other.clone(), &json!(true))
+    );
+    let next = server.get(&format!("/api/conversations?limit=1&before={other}"));
+    assert_eq!(
+        (id(&next["conversations"][0]), &next["more"]),
+        (own.clone(), &json!(false))
+    );
+
+    fs::write(bench.talk_dir(&own).join("conversation.json"), "{").unwrap();
+    let mut damaged = Value::Null;
+    wait_until("the damage", || {
+        damaged = server.get(&format!("/api/conversations/{own}"));
+        damaged["problems"] != json!([])
+    });
+    assert_eq!(damaged.get("state"), None, "{damaged}");
+    assert!(bench.flab(&["conversations"]).contains("unknown"));
+
+    fs::remove_dir_all(bench.talk_dir(&own)).unwrap();
+    let (status, _) = server.request("GET", &format!("/api/conversations/{own}/entries"), None);
+    assert_eq!(status, 404);
+    // Nothing of it is left in the index either.
+    server.get("/api/conversations");
+    let db = rusqlite::Connection::open(bench.data().join("entries.db")).unwrap();
+    let count = "SELECT (SELECT count(*) FROM entry WHERE conversation = ?1)
+        + (SELECT count(*) FROM piece WHERE conversation = ?1)";
+    let left: u32 = db.query_row(count, [&own], |row| row.get(0)).unwrap();
+    assert_eq!(left, 0);
+}
+
+/// A conversation with the scripted program in place of `claude`, and what to serve it with.
+fn with_claude(bench: &Bench, script: &Value) -> [(&'static str, String); 2] {
+    let flab = Path::new(env!("CARGO_BIN_EXE_flab"));
+    let claude = flab.with_file_name("examples").join("fake-claude");
+    assert!(
+        claude.exists(),
+        "build it with: cargo build -p flab --examples"
+    );
+    bench.write("claude/script.json", &script.to_string());
+    [
+        ("FLAB_CLAUDE", claude.to_str().unwrap().to_owned()),
+        (
+            "FAKE_CLAUDE",
+            bench.path("claude").to_str().unwrap().to_owned(),
+        ),
+    ]
+}
+
+fn start_with_claude(server: &Server) -> String {
+    let new = json!({"text": "Go", "key": "first", "engine": "claude", "place": {"type": "empty"}});
+    id(&server.post("/api/conversations", &new))
+}
+
+/// What runs after a turn comes as a message of the engine, as its words do. Whoever asks Flab, or
+/// listens to it, learns it from that message, and not only when something else happens.
+#[test]
+fn everybody_learns_when_a_command_in_the_background_ends() {
+    let background = |commands: &[&str]| {
+        let tasks: Vec<_> = commands
+            .iter()
+            .map(|what| json!({"task_id": what, "task_type": "local_bash", "description": what}))
+            .collect();
+        json!({"send": {"type": "system", "subtype": "background_tasks_changed", "tasks": tasks}})
+    };
+    let bench = Bench::talking(&json!([]));
+    // Long enough that the engine is still there when the test has looked.
+    bench.change_settings(|settings| settings["idle_minutes"] = json!(0.07));
+    let script = json!({"turns": [[
+        {"state": "running"},
+        background(&["Serve"]),
+        {"say": "started"},
+        {"result": true},
+        {"state": "idle"},
+        {"until": bench.path("go")},
+        background(&[]),
+    ]]});
+    let variables = with_claude(&bench, &script);
+    let variables = variables
+        .each_ref()
+        .map(|(name, value)| (*name, value.as_str()));
+    let server = bench.serve_in(&[], &variables);
+    let own = start_with_claude(&server);
+    let look = || server.get(&format!("/api/conversations/{own}"));
+    wait_until("the command after the turn", || {
+        let now = look();
+        now["turn"] == 1 && now["runs_on"]["commands"] == json!(["Serve"])
+    });
+    assert_eq!(look()["state"], "working");
+    let cursor = server.events(None).next().cursor;
+
+    // Nobody asks from here on: who listens is told.
+    let mut listening = server.events(Some(&cursor));
+    bench.let_go();
+    wait_until("the news that it changed", || {
+        listening.next_of("conversation.changed").about == own
+    });
+    let now = look();
+    assert_eq!(now["state"], "ready", "{now}");
+    assert!(now["runs_on"].is_null(), "{now}");
+    // Only the engine's message said so: it wasn't stopped yet, and nothing else was recorded.
+    let record = fs::read_to_string(bench.talk_dir(&own).join("events.jsonl")).unwrap();
+    assert!(!record.contains("engine.stopping"), "{record}");
+}

@@ -1,0 +1,20 @@
+# The library for connectors in Rust, as `@forkline/flab-connector` is for TypeScript. `flab new connector
+# --language rust` puts a copy of this file and of `src` into the new connector, so nothing here
+# refers to Flab's own workspace.
+[package]
+name = "flab-connector"
+description = "What a connector of Flab in WebAssembly is written with"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+
+[dependencies]
+base64 = "0.23"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+wit-bindgen = { version = "=0.64.1", default-features = false, features = ["macros", "realloc"] }
+
+[lints.rust]
+# The generated bindings need it, and nothing else does.
+unsafe_code = "deny"

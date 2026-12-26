@@ -1,0 +1,29 @@
+body {
+  padding: 8px var(--flab-space-frame) var(--flab-space-frame);
+  overflow-wrap: anywhere;
+}
+
+#since {
+  margin-bottom: 4px;
+}
+
+#left,
+#gaps,
+#claude {
+  margin-top: 8px;
+}
+
+#claude button {
+  font-size: var(--flab-type-size-small);
+}
+
+#left + div {
+  margin-top: 8px;
+}
+
+#claude:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}

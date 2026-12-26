@@ -1,0 +1,33 @@
+[package]
+name = "flab-core"
+description = "Work items, runs and their history, and the API to work with them"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+axum = { workspace = true, features = ["form", "macros"] }
+base64 = "0.23"
+futures-util = { version = "0.3", default-features = false }
+getrandom = "0.4"
+hmac = "0.13"
+jiff.workspace = true
+flab-claude.workspace = true
+flab-build.workspace = true
+flab-extension.workspace = true
+flab-factory.workspace = true
+flab-runner.workspace = true
+percent-encoding = "2.3"
+regex = { version = "1.13", default-features = false, features = ["std", "unicode-bool", "unicode-gencat"] }
+rusqlite = { version = "0.44", features = ["bundled", "fallible_uint"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11.3"
+tempfile.workspace = true
+thiserror.workspace = true
+tokio.workspace = true

@@ -1,0 +1,6 @@
+# For the meeting on Monday
+kind: tool
+title: Cost of the product in 30 days
+inputs: { product: flab/product }
+query: { from: flab/run, where: { product: "{product}" }, since: 30d, measure: { sum: cost } }
+show: number

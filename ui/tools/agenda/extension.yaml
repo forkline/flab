@@ -1,0 +1,4 @@
+kind: tool
+title: Agenda
+reads: [flab/day, flab/work]
+requests: [flab/work.create]

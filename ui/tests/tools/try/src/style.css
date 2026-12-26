@@ -1,0 +1,5 @@
+@import "@forkline/flab-tool/base.css";
+
+body {
+  padding: var(--flab-space-frame);
+}

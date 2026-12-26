@@ -1,0 +1,191 @@
+/** What Flab says about a question of an engine, before anybody can allow it. */
+import { expect, test } from '@playwright/test'
+import { askedOf, exactly, patchOf } from '../shell/src/talk/asks.ts'
+import { formOf, valuesOf } from '../shell/src/talk/form.ts'
+import { plain } from '../tool/src/blocks/log.ts'
+import { parseDiff } from '../tool/src/blocks/parse-diff.ts'
+
+test('every character that counts can be seen', () => {
+  expect(exactly('rm\u00a0-rf\u200b x\u202e')).toBe('rm⟨00A0⟩-rf⟨200B⟩ x⟨202E⟩')
+  expect(exactly('one\n\ttwo ä 你好')).toBe('one\n\ttwo ä 你好')
+  // They are none of those, and draw nothing all the same, or whatever a font likes.
+  for (const code of [0x2800, 0x13441, 0x13442, 0x16fe4, 0x1d159, 0xe000, 0xf0000, 0xfffe])
+    expect(exactly(`a${String.fromCodePoint(code)}b`)).toBe(
+      `a⟨${code.toString(16).toUpperCase().padStart(4, '0')}⟩b`,
+    )
+})
+
+test('a command is shown with its folder, and with all else that the engine sends', () => {
+  const ask = (rawInput: object, more = {}) =>
+    askedOf(
+      { toolCall: { kind: 'execute', title: 'Tests', rawInput, ...more } },
+      'command',
+      '/copy',
+    )
+  const { does, parts, says, always } = ask({ command: 'make', timeout: 5, description: 'Tests' })
+  expect(does).toBe('wants to run this command')
+  expect(parts).toEqual([
+    { label: 'Command', text: 'make' },
+    { label: 'In the folder', text: '/copy' },
+    { label: 'With', text: '{\n  "timeout": 5\n}' },
+  ])
+  expect(says).toEqual(['Tests'])
+  expect(always?.button).toBe('Allow here')
+  expect(always?.means).toContain('exactly this command in this conversation')
+  const other = ask({ command: 'make', cwd: '/', workdir: '/etc' }, { locations: [{ path: '/x' }] })
+  expect(other.parts.map(({ text }) => text)).toEqual([
+    'make',
+    '/',
+    '/x',
+    '{\n  "workdir": "/etc"\n}',
+  ])
+})
+
+test('a change shows its texts once, and never leaves out one that is different', () => {
+  const ask = (rawInput: object) =>
+    askedOf(
+      {
+        toolCall: {
+          kind: 'edit',
+          locations: [{ path: 'a.ts' }],
+          content: [{ type: 'diff', path: 'a.ts', oldText: 'one\ntwo\n', newText: 'one\n2\n' }],
+          rawInput,
+        },
+      },
+      'change',
+    )
+  const same = ask({ filePath: 'a.ts', oldString: 'two', newString: '2' })
+  expect(same.does).toBe('wants to change this file')
+  expect(same.parts).toEqual([{ label: 'File', text: 'a.ts' }])
+  expect(same.changes[0]?.patch).toContain('-two\n+2')
+  const different = ask({ filePath: 'b.ts', newString: 'rm -rf' })
+  expect(different.parts[1]?.text).toContain('b.ts')
+  expect(different.parts[1]?.text).toContain('rm -rf')
+})
+
+test('what an engine doesn’t say is said too', () => {
+  for (const request of [null, {}, { toolCall: 3 }, { toolCall: { title: 'Trust me' } }]) {
+    const { does, parts } = askedOf(request, undefined)
+    expect(does).toBe('wants to do this')
+    expect(parts[0]?.label).toContain('The engine doesn’t say what')
+  }
+})
+
+test('two texts become the lines that differ', () => {
+  const lines = (...all: string[]) => `${all.join('\n')}\n`
+  const before = lines('1', '2', '3', '4', '5', '6', '7', '8', '9')
+  const patch = patchOf('/a/b', before, lines('1', '2', '3', '4', 'five', '6', '7', '8', '9'))
+  expect(patch.split('\n')).toEqual([
+    'diff --git a/a/b b/a/b',
+    '@@ -2,7 +2,7 @@',
+    ' 2',
+    ' 3',
+    ' 4',
+    '-5',
+    '+five',
+    ' 6',
+    ' 7',
+    ' 8',
+  ])
+  expect(patchOf('x', null, 'new')).toContain('@@ -0,0 +1,1 @@\n+new\n\\ No line break at the end')
+  // A line that looks like the start of another file stays a line.
+  const { files } = parseDiff(patchOf('x', '', 'diff --git a/y b/y\n'))
+  expect(files.map(({ path }) => path)).toEqual(['x'])
+})
+
+test('a form knows its fields, and says what is missing or wrong', () => {
+  const { message, fields } = formOf({
+    message: 'Which?',
+    requestedSchema: {
+      required: ['name', 'many'],
+      properties: {
+        name: { type: 'string', minLength: 3 },
+        count: { type: 'integer', maximum: 4, default: 2 },
+        yes: { type: 'boolean' },
+        many: { type: 'array', items: { anyOf: [{ const: 'a', title: 'First' }] } },
+        odd: 'nothing',
+      },
+    },
+  })
+  expect(message).toBe('Which?')
+  expect(fields.map(({ type }) => type)).toEqual(['text', 'integer', 'yes-no', 'several', 'text'])
+  expect(fields.map(({ limits }) => limits)).toEqual([
+    'At least 3 characters',
+    'At most 4',
+    undefined,
+    undefined,
+    undefined,
+  ])
+  expect(valuesOf(fields, {})).toEqual({ missing: 'name', name: 'name' })
+  expect(valuesOf(fields, { name: 'abc', count: '2.5' })).toEqual({ wrong: 'count', name: 'count' })
+  expect(valuesOf(fields, { name: 'abc', many: ['a'] })).toEqual({
+    values: { name: 'abc', count: 2, yes: false, many: ['a'] },
+  })
+  expect(formOf('nothing')).toEqual({ message: '', fields: [] })
+})
+
+test('the output of a program has no colours, and hides nothing', () => {
+  expect(plain('\u001b[31mred\u001b[0m a\u202eb')).toBe('red a⟨202E⟩b')
+})
+
+const cardOf = (more: object) =>
+  askedOf({ toolCall: { kind: 'edit', title: 'Edit', ...more } }, 'change')
+
+test('input that is no object is shown too', () => {
+  for (const [rawInput, text] of [
+    ['rm -r /', 'rm -r /'],
+    [['rm', '-r'], '[\n  "rm",\n  "-r"\n]'],
+    [7, '7'],
+    [false, 'false'],
+  ])
+    expect(cardOf({ rawInput }).parts).toContainEqual({ label: 'With', text })
+})
+
+test('only what is drawn counts as shown, and all else is shown as it is', () => {
+  const locations = [{ path: '/a' }]
+  const nameless = cardOf({
+    locations,
+    rawInput: { content: 'new' },
+    content: [{ type: 'diff', newText: 'new' }],
+  })
+  expect(nameless.changes).toEqual([])
+  expect(nameless.parts).toContainEqual({ label: 'With', text: '{\n  "content": "new"\n}' })
+  expect(nameless.parts.map(({ label }) => label)).toContain('The engine also sends')
+
+  // A line that doesn’t change and is far from what does is not on the card.
+  const lines = Array.from({ length: 30 }, (_, at) => `line ${at}`)
+  const after = lines.with(20, 'other').join('\n')
+  const far = cardOf({
+    rawInput: { oldString: 'line 1\nline 2', newString: 'other' },
+    content: [{ type: 'diff', path: '/a', oldText: lines.join('\n'), newText: after }],
+  })
+  expect(far.parts.find(({ label }) => label === 'With')?.text).toContain('oldString')
+  expect(far.parts.find(({ label }) => label === 'With')?.text).not.toContain('newString')
+  const same = cardOf({
+    rawInput: { content: after },
+    content: [{ type: 'diff', path: '/a', oldText: after, newText: after }],
+  })
+  expect(same.parts.find(({ label }) => label === 'With')?.text).toContain('line 29')
+
+  const words = cardOf({
+    content: [
+      { type: 'content', content: { type: 'text', text: 'And then\u202e all of it' } },
+      { type: 'content', content: { type: 'resource_link', uri: 'file:///b', name: 'b' } },
+      { type: 'content', content: { type: 'resource', resource: { uri: 'c', text: 'C' } } },
+      'loose',
+    ],
+  })
+  const all = words.parts.map(({ text }) => text).join('\n')
+  for (const one of ['And then⟨202E⟩ all of it', 'file:///b', '"C"', 'loose'])
+    expect(all).toContain(one)
+  expect(words.hidden).toBeUndefined()
+})
+
+test('what can’t be shown is said to be hidden', () => {
+  for (const content of [
+    { type: 'image', mimeType: 'image/png', data: 'AAAA' },
+    { type: 'audio', mimeType: 'audio/wav', data: 'AAAA' },
+    { type: 'resource', resource: { uri: 'c', blob: 'AAAA' } },
+  ])
+    expect(cardOf({ content: [{ type: 'content', content }] }).hidden).toBe(true)
+})

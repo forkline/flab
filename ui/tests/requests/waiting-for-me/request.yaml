@@ -1,0 +1,7 @@
+ask: Which runs are waiting for me? The one that was started first should be at the top, because I forget those.
+good:
+  panel: true
+  steps:
+    - rows: [[Move to the new API], [Round the total once]]
+      inOrder: true
+      without: [Say hello in French, Update the icons, Drop the old login]

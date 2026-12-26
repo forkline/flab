@@ -1,0 +1,10 @@
+# Flab's own Factories. The page reads this file when it is built.
+title: Factories
+layout:
+  columns:
+    - panels:
+        - { id: list, tool: flab/factory-list }
+    - panels:
+        - { id: drawing, tool: flab/factory-drawing }
+    - panels:
+        - { id: file, tool: flab/factory-file }

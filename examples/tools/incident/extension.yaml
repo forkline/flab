@@ -1,0 +1,8 @@
+# What happened, in one place. An entry can become a work item.
+kind: tool
+title: Incident timeline
+writes: [ops/entry]
+requests: [flab/work.create]
+listens: [k8s/pod.restarted, k8s/pod.noticed]
+kinds:
+  ops/entry: { title: Entry, row: [text, at] }

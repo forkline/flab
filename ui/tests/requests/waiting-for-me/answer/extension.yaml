@@ -1,0 +1,5 @@
+kind: tool
+title: Waiting for me
+selects: { run: flab/run }
+query: { from: flab/run, where: { state: waiting }, sort: started }
+show: { list: { title: title, note: started, format: time, empty: Nothing waits for you. } }

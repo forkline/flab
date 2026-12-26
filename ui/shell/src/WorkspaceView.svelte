@@ -1,0 +1,822 @@
+<script lang="ts">
+import type { Theme } from '@forkline/flab-tool/protocol'
+import type { Snippet } from 'svelte'
+import { tick } from 'svelte'
+import Arrange from './Arrange.svelte'
+import type { FileColumn, FilePlace, Problem } from './api.ts'
+import { type Arranger, idOf } from './arranging.svelte.ts'
+import { type Board, type Opened, type Tool, titleOf, waits } from './board.svelte.ts'
+import Cover from './Cover.svelte'
+import ForNow from './ForNow.svelte'
+import Held from './Held.svelte'
+import Icon from './Icon.svelte'
+import { type Cell, type Column, place, type Spot, stack } from './layout.ts'
+import Overlay from './Overlay.svelte'
+import ProblemList from './ProblemList.svelte'
+import { openRecovery } from './recovery.ts'
+import Slot, { type Services } from './Slot.svelte'
+import type { Adds } from './shared.ts'
+import { settingsOf, valuesOf } from './tool-settings.ts'
+import { isFlabs, type Workspace } from './workspaces.ts'
+import YoursLine from './YoursLine.svelte'
+
+interface Props {
+  workspace: Workspace
+  board: Board
+  services: Services
+  theme: Theme
+  phone: boolean
+  /** Below the title, if there is more to say than the workspace's own note. */
+  note?: string
+  /** On the right of the title. */
+  controls?: Snippet
+  /** Where this workspace is given away, if it is one of yours. */
+  shareAt?: string | undefined
+  /** Instead of the tools, while they would have nothing to show. */
+  instead?: Snippet
+  /** Between the title and the panels. */
+  above?: Snippet
+  /** Below the panels. */
+  below?: Snippet
+  /** What is wrong with the file of this workspace, or with one that would be here. */
+  problems?: Problem[]
+  /** The person pressed “Open it” for the panel with this key. */
+  onOpenIt(key: string): Promise<void>
+  /** Whether the file with the name of one of Flab's takes its place. */
+  onUse(use: boolean): void
+  /** What the line about your arrangement can do. */
+  isPutAway: boolean | 'saved'
+  onSave: (() => void) | undefined
+  onBack(): void
+  onUndo(): void
+  onDifference(): void
+  /** Keeps what was changed for now, where that can be done. */
+  onKeep?: (() => void) | undefined
+  onPutBack(): void
+  onNewWork(): void
+  onCommands(): void
+  /** To the form for a new panel. Missing if Flab can't make one. */
+  onMake?: ((spot: Spot | undefined) => void) | undefined
+  /** A panel was being made for this workspace, and isn't saved. */
+  isMaking?: boolean
+  /** The person wants to choose or do something else with this panel. */
+  onMenu(slot: Opened): void
+  /** Missing where nothing can be kept, such as with sample data. */
+  arranger?: Arranger | undefined
+  /** What can be added while arranging. */
+  tools: readonly Tool[]
+  adds: Adds
+}
+
+const {
+  workspace,
+  board,
+  services,
+  theme,
+  phone,
+  note,
+  controls,
+  shareAt,
+  instead,
+  above,
+  below,
+  problems = [],
+  onOpenIt,
+  onUse,
+  isPutAway,
+  onSave,
+  onBack,
+  onUndo,
+  onDifference,
+  onKeep,
+  onPutBack,
+  onNewWork,
+  onCommands,
+  onMake,
+  isMaking = false,
+  onMenu,
+  arranger,
+  tools,
+  adds,
+}: Props = $props()
+
+const isArranging = $derived(arranger?.on === workspace.id)
+const here = $derived({ board, workspace })
+let heading = $state<HTMLElement>()
+/** The workspace in the page, which App makes around these parts. */
+const view = $derived(heading?.parentElement ?? undefined)
+let arranging = $state<Arrange>()
+let overlay = $state<Overlay>()
+let arrangeButton = $state<HTMLButtonElement>()
+/** One that is made of panels, which are there to be seen. */
+const canArrange = $derived(arranger && workspace.layout && !workspace.gone && !instead)
+
+export function arrange() {
+  if (canArrange && !isArranging) void arranging?.start()
+}
+
+/** The one button of a workspace with nothing in it. */
+async function addFirst() {
+  if (!isArranging) await arranging?.start()
+  arranging?.place(undefined)
+}
+
+/** The one panel that a phone shows. */
+let front = $state<number>()
+const panels = $derived(board.ordered())
+const shown = $derived(panels.find(({ id }) => id === front) ?? panels[0])
+
+const flows = $derived(workspace.layout?.flows ?? workspace.flows ?? false)
+/** A phone shows one of several panels, and a row to choose it. */
+const hasTabs = $derived(phone && !flows && panels.length > 1)
+
+/** How far below its cell a panel begins, where tabs are above it. */
+const bar = 50
+/** The panels that were brought to the front, the latest last. */
+let raised = $state.raw<number[]>([])
+const frontOf = (ids: number[]) => raised.findLast((id) => ids.includes(id)) ?? ids[0]
+/** How high each panel is, on a page that flows. */
+const heights = $state<Record<number, number>>({})
+let gap = $state(16)
+
+/** The columns of the layout with the panels that are open, and those that the person opened. */
+function columnsOf(layout: readonly FileColumn[]) {
+  const flabs = isFlabs(workspace.id)
+  const slotOf = (id: string) => board.slots.find((slot) => slot.panel?.id === id)
+  const column = (width: number | undefined, cells: Cell[]): Column => {
+    const slots = cells.flatMap(inside)
+    // In one of Flab's own, the panel on top says how wide its column is.
+    const needs = needOf(flabs ? slots.slice(0, 1) : slots)
+    const own = needs === 'narrow' ? 'list' : needs === 'wide' ? 'board' : needs
+    return { width, cells, needs: flabs ? own : needs }
+  }
+  const inside = (cell: Cell): Opened[] =>
+    'ids' in cell
+      ? cell.ids.flatMap((id) => board.slots.find((slot) => slot.id === id) ?? [])
+      : cell.columns.flatMap((one) => one.cells.flatMap(inside))
+  const cellsOf = (at: FilePlace): Cell[] => {
+    if ('columns' in at) {
+      const columns = at.columns.flatMap(columnOf)
+      return columns.length > 0 ? [{ height: at.height, columns }] : []
+    }
+    const panels = 'tabs' in at ? at.tabs : [at]
+    const ids = panels.flatMap(({ id }) => slotOf(id)?.id ?? [])
+    return ids.length > 0 ? [{ height: at.height, ids }] : []
+  }
+  const columnOf = ({ width, panels }: FileColumn): Column[] => {
+    const cells = panels.flatMap(cellsOf)
+    return cells.length > 0 ? [column(width, cells)] : []
+  }
+  return { columns: layout.flatMap(columnOf), column, inside }
+}
+
+/** The cells with panels, also those in columns within a column. */
+const leaves = (cell: Cell): Extract<Cell, { ids: number[] }>[] =>
+  'ids' in cell ? [cell] : cell.columns.flatMap((one) => one.cells.flatMap(leaves))
+
+const grid = $derived.by(() => {
+  const { layout, file } = workspace
+  if (!layout || phone) return
+  // One of Flab's own with its panels side by side needs no grid.
+  const isRow = layout.columns.every(
+    ({ panels }) => panels.length < 2 && panels.every((one) => 'id' in one),
+  )
+  // Nor if their order in the page isn't the one that one sees, or one has another in its place.
+  const isAsWritten = board.ordered().every((slot, at) => slot === board.slots[at])
+  const isOver = board.slots.some(({ over }) => over !== undefined)
+  const isAsBefore = !file && !workspace.yours?.columns
+  if (isAsBefore && isRow && !flows && isAsWritten && !isOver) return
+  const { columns, column, inside } = columnsOf(layout.columns)
+  const placed = new Set(columns.flatMap(({ cells }) => cells.flatMap(inside)).map(({ id }) => id))
+  for (const slot of board.slots.filter(({ id }) => !placed.has(id))) {
+    const host = columns.flatMap(({ cells }) => cells.flatMap(leaves)).find(
+      ({ ids }) => ids.includes(slot.over ?? 0),
+    )
+    if (host) {
+      host.ids.push(slot.id)
+      continue
+    }
+    const cell: Cell = { height: 1, ids: [slot.id] }
+    if (flows) {
+      // One after the other, into the column with the fewest.
+      const few = Math.min(...columns.map(({ cells }) => cells.length))
+      const into = columns.find(({ cells }) => cells.length === few)
+      if (into) into.cells.push(cell)
+      else columns.push(column(undefined, [cell]))
+      continue
+    }
+    // After the one that asked for it, if it did.
+    const from = columns.findIndex((one) =>
+      one.cells.flatMap(inside).some(({ id }) => id === slot.from),
+    )
+    columns.splice(from < 0 ? columns.length : from + 1, 0, column(undefined, [cell]))
+  }
+  const height = (ids: number[]) =>
+    (heights[frontOf(ids) as number] ?? 0) + (ids.length > 1 ? bar : 0)
+  return flows ? stack(columns, height, gap) : place(columns)
+})
+const cells = $derived(new Map(grid?.cells.flatMap((cell) => cell.ids.map((id) => [id, cell]))))
+const tabbed = $derived(grid?.cells.filter(({ ids }) => ids.length > 1) ?? [])
+/**
+ * When `Tab` comes to a panel: in what you arranged, when you see it. Otherwise in the order of
+ * a phone, which on a page that flows is the order of the page.
+ */
+const turnOf = (slot: Opened) => {
+  const at = workspace.yours?.columns && !flows ? grid?.cells.findIndex(({ ids }) => ids.includes(slot.id)) : -1
+  return at === undefined || at < 0 ? panels.indexOf(slot) : at
+}
+const slotsOf = (ids: number[]) => ids.flatMap((id) => board.slots.find((one) => one.id === id) ?? [])
+
+/** What a tab says about a panel that isn't seen. */
+const markOf = (slot: Opened) => {
+  if (!slot.missing && waits(slot, board.wiring)) return 'asks'
+  const isWrong = slot.missing || slot.gone || slot.mistakes?.length || slot.tool.problems?.length
+  return isWrong ? 'has a mistake' : undefined
+}
+
+const needOf = (slots: Opened[]): Column['needs'] => {
+  const needs = slots.map((slot) => (slot.tool.talks ? 'talks' : widthOf(slot) || 'normal'))
+  return (
+    (['talks', 'wide', 'normal'] as const).find((need) => needs.includes(need)) ?? 'narrow'
+  )
+}
+
+/** While arranging: goes to this panel and says so, or else does nothing. */
+export async function showArranged(id: number, wasOpen: boolean) {
+  if (!isArranging) return false
+  // One that is new gets its id when it is taken into the layout.
+  await tick()
+  const slot = board.slots.find((one) => one.id === id)
+  if (!slot) return false
+  if (wasOpen && arranger) arranger.said = `${titleOf(slot)} is open already.`
+  await arranging?.focus(idOf(slot))
+  return true
+}
+
+export function show(id: number) {
+  front = id
+  raised = [...raised.filter((one) => one !== id), id]
+}
+
+/** The button where nothing is open. */
+let nothing = $state<HTMLButtonElement>()
+
+/**
+ * A panel that was opened from another one gives the person back to that one. Otherwise the
+ * keyboard goes to the one that takes its place, and never gets lost.
+ */
+async function close({ id, from }: Opened) {
+  const back = board.slots.find((slot) => slot.id === from)
+  const at = board.slots.findIndex((slot) => slot.id === id)
+  board.close(id)
+  const next = back ?? board.slots[Math.min(at, board.slots.length - 1)]
+  if (back) show(back.id)
+  await tick()
+  if (!next) return nothing?.focus()
+  const panel = document.getElementById(`slot-${next.id}`)
+  panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  const tool = back ? panel?.querySelector('iframe') : panel
+  tool?.focus({ preventScroll: true })
+}
+
+/**
+ * One that selects something and follows no other tool is like a list, unless it says that it needs
+ * room. A drawing that follows a list and selects a part of what it shows isn't one.
+ */
+const widthOf = ({ tool: { wide, selects }, inputs }: Opened) => {
+  if (wide) return 'wide'
+  const follows = Object.values(inputs).some(
+    (source) => 'follow' in source || ('before' in source && 'follow' in (source.before ?? {})),
+  )
+  return Object.keys(selects).length > 0 && !follows && 'narrow'
+}
+
+/** On a phone, selecting something opens the panel that shows it. */
+function showFollower(slot: Opened, name: string) {
+  const follower = board.followerOf(slot, name)
+  if (follower) show(follower.id)
+}
+</script>
+
+<header bind:this={heading}>
+  <div>
+    <h1 class="page-title">{workspace.title}</h1>
+    <p class="quiet">{note ?? workspace.note}</p>
+  </div>
+  {#if phone}
+    <button aria-label="New work item" onclick={onNewWork}>
+      <Icon path="M12 5v14M5 12h14" />
+    </button>
+    <button aria-label="Commands" onclick={onCommands}>
+      <Icon path="M11 5a6 6 0 100 12 6 6 0 000-12M15.500 15.500L20 20" />
+    </button>
+  {/if}
+  {#if board.changed}
+    <ForNow {onKeep} {onPutBack} />
+  {/if}
+  {@render controls?.()}
+  {#if shareAt && !isArranging}
+    <a class="share" href={shareAt} aria-label="Share {workspace.title}">Share</a>
+  {/if}
+  {#if canArrange && !isArranging && !hasTabs}
+    <button class="arrange" bind:this={arrangeButton} onclick={arrange}>Arrange</button>
+  {/if}
+</header>
+
+{#if workspace.gone || problems.length > 0}
+  <div class="mistakes" role="status">
+    {#if workspace.gone}
+      <p><code>workspaces/{workspace.id}.yaml</code> is gone. You see it as it was.</p>
+    {:else}
+      {#if workspace.file && board.slots.some(({ panel }) => panel)}
+        <p>You see what worked the last time, apart from this.</p>
+      {/if}
+      <ProblemList {problems} />
+    {/if}
+  </div>
+{/if}
+
+{#if isMaking && onMake}
+  <div class="said" role="status">
+    <p>You were making a panel for here, and it isn’t saved yet.</p>
+    <button onclick={() => onMake(undefined)}>Go on with it</button>
+  </div>
+{/if}
+
+{#if !isArranging}
+  <YoursLine
+    {workspace}
+    {isPutAway}
+    {onSave}
+    {onBack}
+    {onUndo}
+    {onDifference}
+    onPutBack={arranger?.canPutBack(workspace) ? () => arranger.putBack(here) : undefined}
+  />
+{/if}
+
+{#if arranger}
+  <Arrange
+    bind:this={arranging}
+    {arranger}
+    {here}
+    {tools}
+    {adds}
+    {phone}
+    root={view}
+    {show}
+    {onMake}
+    onDone={async () => {
+      await tick()
+      arrangeButton?.focus()
+    }}
+  />
+{/if}
+
+{#if workspace.offered && !workspace.offered.off}
+  <div class="said" role="status">
+    <p>
+      Your Flab repository has <code>workspaces/{workspace.id}.yaml</code>. You see Flab’s own.
+    </p>
+    <button onclick={() => onUse(true)}>Use the file</button>
+  </div>
+{:else if workspace.file && isFlabs(workspace.id)}
+  <div class="said" role="status">
+    <p>This is <code>workspaces/{workspace.id}.yaml</code> of your Flab repository.</p>
+    <button onclick={() => onUse(false)}>Show Flab’s own</button>
+  </div>
+{/if}
+
+{#if workspace.file?.off || workspace.offered?.off}
+  <div class="mistakes" role="status">
+    <p>This workspace is off on this computer.</p>
+    <button onclick={() => openRecovery({ do: 'extension', kind: 'workspace', name: workspace.id })}>
+      Turn it on
+    </button>
+  </div>
+{/if}
+
+{@render above?.()}
+
+{#if instead}
+  {@render instead()}
+{:else}
+  {#if hasTabs && !isArranging}
+    <fieldset aria-label="Panels">
+      {#each panels as slot (slot.id)}
+        <button
+          aria-pressed={slot.id === shown?.id}
+          onclick={() => show(slot.id)}
+          {@attach (tab) => {
+            if (slot.id === shown?.id) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+          }}
+        >
+          {titleOf(slot)}
+        </button>
+      {/each}
+      <!-- At the end of this row, where it takes no height from the panel. -->
+      {#if canArrange}
+        <button class="arrange" bind:this={arrangeButton} onclick={arrange}>Arrange</button>
+      {/if}
+    </fieldset>
+  {/if}
+  <div
+    class={['slots', flows && 'flows', grid && (flows ? 'stacked' : 'placed')]}
+    style:display={isArranging && phone && panels.length > 0 ? 'none' : undefined}
+    style:grid-template-columns={grid?.columns}
+    style:grid-template-rows={grid?.rows}
+    {@attach (slots) => {
+      gap = Number.parseFloat(getComputedStyle(slots).columnGap) || 0
+    }}
+  >
+    {#each board.slots as slot (slot.id)}
+      <!-- It keeps its place in the page, and CSS says where one sees it and when `Tab` comes. -->
+      {const cell = $derived(cells.get(slot.id))}
+      <div
+        class={[
+          'slot',
+          !flows && (slot.tool.talks ? 'talks' : widthOf(slot)),
+          (cell?.ids.length ?? 0) > 1 && 'tabbed',
+          isArranging && 'arranged',
+        ]}
+        data-panel={isArranging ? idOf(slot) : undefined}
+        style:grid-area={cell?.area}
+        style:reading-order={grid ? 2 * turnOf(slot) + 1 : undefined}
+        style:order={phone && flows ? panels.indexOf(slot) : undefined}
+        hidden={(phone && !flows && slot !== shown) || (cell && frontOf(cell.ids) !== slot.id)}
+        {@attach (element) => {
+          const { id } = slot
+          const measure = () => {
+            if (element.offsetHeight > 0) heights[id] = element.offsetHeight
+          }
+          const observer = new ResizeObserver(measure)
+          observer.observe(element)
+          measure()
+          return () => observer.disconnect()
+        }}
+      >
+        <!-- Always there, so that a tool stays where it is in the page. -->
+        <div class="inside" inert={isArranging}>
+        {#if slot.missing || waits(slot, board.wiring)}
+          <Held
+            {slot}
+            inputs={board.givenTo(slot)}
+            onOpen={async () => {
+              if (slot.panel) await onOpenIt(slot.panel.key)
+              else slot.yes = board.wiring
+            }}
+            onClose={() => close(slot)}
+          />
+        {:else}
+        {#key slot.load}
+          <Slot
+            id={slot.id}
+            tool={slot.panel?.title ? { ...slot.tool, title: titleOf(slot) } : slot.tool}
+            mistakes={slot.mistakes}
+            gone={slot.gone}
+            {services}
+            {theme}
+            {flows}
+            selections={board.selected(slot)}
+            settings={valuesOf(
+              settingsOf(
+                slot.tool.settings,
+                slot.panel?.settings,
+                workspace.settings?.[slot.panel?.id ?? ''],
+              ).rows,
+            )}
+            inputs={Object.entries(slot.inputs).map(([name, source]) => ({
+              name,
+              isQuiet: board.isQuiet(slot, name),
+              ref: board.resolve(source),
+              isPinned: 'pin' in source,
+              canFollow:
+                'follow' in source ||
+                ('pin' in source &&
+                  board.findSelection(slot.tool.inputs[name], slot) !== undefined),
+            }))}
+            onSelect={(name, ref) => board.select(slot, name, ref)}
+            onChoose={(input, ref) => board.chooseFor(slot, input, ref)}
+            onSelectByUser={(name) => showFollower(slot, name)}
+            onTogglePin={(name) => board.togglePin(slot, name)}
+            onTalk={(ref) => board.setTalk(slot, ref)}
+            picked={slot.tool.talks ? board.picked() : []}
+            onMenu={() => onMenu(slot)}
+            onReload={() => slot.load++}
+            onClose={() => close(slot)}
+          />
+        {/key}
+        {/if}
+        </div>
+        {#if isArranging && !phone && arranger}
+          <Cover
+            {board}
+            {slot}
+            settling={arranger.settling}
+            onKey={(event) => void arranging?.key(event, slot)}
+            onPlace={() => arranging?.place(slot)}
+            onRemove={() => arranging?.remove(idOf(slot) ?? '')}
+            onDrag={(event) => overlay?.drag(event, idOf(slot) ?? '')}
+          />
+        {/if}
+      </div>
+    {:else}
+      <div class="none">
+        {#if canArrange && workspace.file && workspace.layout?.columns.length === 0}
+          <p class="quiet">Nothing is here yet. Add a panel: one of your tools, or a new one.</p>
+          <button type="button" bind:this={nothing} onclick={addFirst}>Add a panel</button>
+        {:else}
+          <p class="quiet">Nothing is open. The tools that you open are here.</p>
+          <button type="button" bind:this={nothing} onclick={onCommands}>Open a tool</button>
+        {/if}
+      </div>
+    {/each}
+    <!-- Not before the panels in the page, so that none of them moves when tabs come. -->
+    {#each tabbed as cell (cell.ids[0])}
+      <fieldset
+        class="tabs"
+        aria-label="Panels here"
+        style:grid-area={cell.area}
+        style:reading-order={flows
+          ? undefined
+          : 2 * Math.min(...slotsOf(cell.ids).map(turnOf))}
+      >
+        {#each slotsOf(cell.ids) as slot (slot.id)}
+          {const mark = $derived(markOf(slot))}
+          <button aria-pressed={frontOf(cell.ids) === slot.id} onclick={() => show(slot.id)}>
+            {titleOf(slot)}{#if mark}<span class="mark" title={mark}>!<span class="words"
+                > {mark}</span
+              ></span>{/if}
+          </button>
+        {/each}
+      </fieldset>
+    {/each}
+    {#if isArranging && !phone && arranger}
+      <Overlay
+        bind:this={overlay}
+        {arranger}
+        {here}
+        sizesAt={(edge, columns) => arranging?.sizesAt(edge, columns) ?? []}
+      />
+    {/if}
+  </div>
+{/if}
+
+{@render below?.()}
+
+<style>
+  .none {
+    display: grid;
+    gap: 8px;
+    justify-items: center;
+  }
+
+  header {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px min(12px, var(--flab-space-gap));
+  }
+
+  header > div {
+    flex: 1 1 160px;
+  }
+
+  header p {
+    margin-top: 5px;
+  }
+
+  header > button {
+    display: grid;
+    flex: none;
+    place-items: center;
+    align-self: start;
+    width: 44px;
+    padding: 0;
+  }
+
+  fieldset {
+    display: flex;
+    flex: none;
+    gap: 6px;
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    overflow-x: auto;
+    border: 0;
+  }
+
+  fieldset button {
+    flex: 1 0 auto;
+    max-width: 200px;
+    /* Less than a button has, so that the three of Work are all in sight at 390 px. */
+    padding: 0 12px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .slots > .tabs {
+    align-self: start;
+  }
+
+  /* Below the tabs of its place. */
+  .slot.tabbed {
+    margin-top: 50px;
+  }
+
+  .mark {
+    margin-left: 6px;
+    color: var(--flab-attention-text);
+    background: var(--flab-attention-fill);
+    border-radius: 999px;
+    padding: 0 6px;
+  }
+
+  .words {
+    position: absolute;
+    overflow: hidden;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    white-space: nowrap;
+  }
+
+  fieldset button[aria-pressed='true'] {
+    background: var(--flab-selected-fill);
+    color: var(--flab-selected-text);
+  }
+
+  .slots {
+    /* What is hidden from the eye in a panel is placed here, and so is cut off with the panel that
+       holds it. Placed on the page, it makes the page wider than the window. */
+    position: relative;
+    display: flex;
+    flex: 1;
+    gap: var(--flab-space-gap);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* Panels that don't fit scroll by themselves, and the heading stays where it is. */
+  .slots:not(.flows) {
+    overflow-x: auto;
+    /* Room for the outline of the panel that has the keyboard. */
+    margin: -4px;
+    padding: 4px;
+  }
+
+  .slots > .none {
+    margin: auto;
+  }
+
+  .slot {
+    display: grid;
+    flex: 1 0 min(420px, 100%);
+    /* Never higher than the page: what is in it scrolls. */
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .slot.narrow {
+    flex: 0 0 300px;
+  }
+
+  /* Three columns of a board, and more if there is room. */
+  .slot.wide {
+    flex: 2 0 min(700px, 100%);
+  }
+
+  /* A conversation gets most of the room, and what is next to it needs less. */
+  .slot.talks {
+    flex: 3 0 min(380px, 100%);
+  }
+
+  .slots:has(> .talks) > .slot:not(.narrow, .wide, .talks) {
+    flex-basis: 340px;
+  }
+
+  /* The three of Factories next to each other on a small laptop: they give way before they scroll. */
+  .slots:not(.flows, .placed, :has(> .talks)) > .slot:not(.narrow, .wide) {
+    flex-shrink: 1;
+    min-width: min(320px, 100%);
+  }
+
+  /* The three of Work next to each other on a small laptop. */
+  @media (760px <= width < 1400px) {
+    .slots:has(> .talks) > .slot.narrow {
+      flex-basis: 240px;
+    }
+
+    .slots:has(> .talks) > .slot:not(.narrow, .wide, .talks) {
+      flex-basis: 320px;
+    }
+  }
+
+  .slots.flows {
+    display: grid;
+    flex: none;
+    grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr);
+    padding-bottom: var(--flab-space-gap);
+  }
+
+  .slots.placed {
+    display: grid;
+    overflow: auto;
+    reading-flow: source-order;
+  }
+
+  /* Each column fills up on its own: a row is one pixel, and a panel spans as many as it is high. */
+  .slots.flows.stacked {
+    grid-auto-rows: 1px;
+    align-items: start;
+    row-gap: 0;
+    reading-flow: source-order;
+  }
+
+  .inside {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+  }
+
+  /* Its bar over it has room also where it is low. */
+  .slot.arranged {
+    position: relative;
+    min-height: 120px;
+  }
+
+  /* A word, and not one of the round buttons of a phone. */
+  header > .share {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    align-self: start;
+    min-height: 44px;
+    padding: 0 19px;
+    border-radius: var(--flab-shape-button);
+    background: var(--flab-quiet);
+    color: var(--flab-text);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  header > .arrange {
+    width: auto;
+    padding: 0 19px;
+  }
+
+  .slot[hidden] {
+    display: none;
+  }
+
+  .said {
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+
+  .mistakes {
+    flex: 0 1 auto;
+    max-height: 30%;
+    padding: 8px var(--flab-space-panel);
+    overflow: auto;
+    border-radius: var(--flab-shape-panel);
+    background: var(--flab-attention-fill);
+    color: var(--flab-attention-text);
+  }
+
+  code {
+    font: var(--flab-type-size-code) var(--flab-type-code);
+  }
+
+  @media (width < 1000px) {
+    .slot {
+      flex-basis: 340px;
+    }
+
+    .slot.narrow {
+      flex-basis: 240px;
+    }
+  }
+
+  @media (width < 760px) {
+    .slot,
+    .slot.narrow,
+    .slot.wide,
+    .slot.talks,
+    .slots:has(> .talks) > .slot:not(.narrow, .wide, .talks) {
+      flex: 1 1 100%;
+    }
+
+    .slots.flows {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

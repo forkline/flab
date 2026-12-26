@@ -1,0 +1,1623 @@
+//! What the two files of a conversation add up to.
+//!
+//! The runner, a runner that takes over, and the core all need the same answer, so this is the only
+//! place that works it out. It depends on nothing but the files, and not on which of the two is read
+//! first.
+
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::path::Path;
+
+use jiff::{SignedDuration, Timestamp};
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+use super::form;
+use super::said::{Card, Choice, Conversation, Place, SAID, Said, Tail, What};
+use super::same::{Covers, Same};
+use super::started::{Started, Starts};
+use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
+use crate::engine;
+use crate::record::{self, Cost, Event, Mode, Opened, Tokens};
+use crate::run::Branch;
+use crate::{Error, Result};
+
+/// The main agent's id in Flab. Its session has another name in the engine.
+pub const MAIN: &str = "main";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum State {
+    /// An agent can't go on without an answer.
+    Asking,
+    /// A turn is going on or about to begin, an agent below the main one works, or the main one goes
+    /// on by itself.
+    Working,
+    /// Nothing works any more.
+    Ready,
+    /// The runner or the engine went away while something worked, and nothing was sent since.
+    Interrupted,
+}
+
+/// Something of the conversation that goes for good. See `docs/decisions/0088-finding-and-deleting.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Closing {
+    RemoveCopy,
+    Delete,
+}
+
+/// What is known about a conversation.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Report {
+    pub id: String,
+    /// The first line of the first message, until somebody changes it.
+    pub title: String,
+    pub state: State,
+    /// Why it was interrupted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// When something was last said or happened. The engine's words count from the end of a turn.
+    pub last: Timestamp,
+    /// When the latest turn ended with an answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered: Option<Timestamp>,
+    /// How many files that turn edited, as far as the engine showed it.
+    #[serde(default, skip_serializing_if = "is_none_edited")]
+    pub files: usize,
+    /// The number of the latest turn, which "Stop" has to name. Zero before the first.
+    pub turn: u32,
+    /// A runner works on it. Without one, nobody sends what waits.
+    pub runner: bool,
+    /// The engine can't say whether agents of the latest turn still work.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unasked: bool,
+    /// The messages that weren't sent yet, in order.
+    pub waiting: Vec<String>,
+    /// The addresses of the things on the cards that a person sent with a message.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub on: Vec<String>,
+    /// Why they can't be sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held: Option<String>,
+    /// The questions that nobody answered yet, in order.
+    pub open: Vec<Open>,
+    /// What is allowed in this conversation until somebody takes it back.
+    pub allowed: Vec<Allowed>,
+    /// The private copy or the folder that was asked for.
+    pub place: Place,
+    /// The commit in the private copy that has the files that were taken along.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    /// The branches that somebody asked for, in order.
+    pub branches: Vec<Asks>,
+    /// Messages that may have arrived. Nobody knows, and Flab doesn't send them again.
+    pub unsure: Vec<String>,
+    /// The main agent first, then the others in the order in which they began.
+    pub agents: Vec<Agent>,
+    /// What the engine says it uses.
+    pub model: Option<String>,
+    pub mode: Option<Mode>,
+    /// The mode that its latest session was opened with.
+    pub opened: Option<Opened>,
+    /// What runs although no turn is open. Missing if nothing does.
+    pub runs_on: Option<RunsOn>,
+    /// What a message can begin with after a `/`, as the engine last listed it.
+    pub commands: Vec<String>,
+    /// The engine's name for the session.
+    pub session: Option<String>,
+    /// All that the engine gave this conversation.
+    pub sessions: Vec<String>,
+    /// The work that its agents started at a service, as far as the record has it.
+    pub started: Vec<Started>,
+    /// Why the engine couldn't load the session, the last time it was asked to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lost: Option<String>,
+    pub usage: Usage,
+    /// The lines of `said.jsonl` that this version of Flab can't read. Whatever a person said
+    /// there isn't shown or sent.
+    pub unread: usize,
+    /// Somebody asked for this. Nothing works on it any more.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub closing: Option<Closing>,
+}
+
+/// What became of a message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Became {
+    /// It waits to be sent. With the reason if it can't be.
+    Waits(Option<String>),
+    /// Its turn goes on.
+    Works,
+    /// Its turn is over. With ACP's reason, such as `end_turn` or `cancelled`.
+    Ended(String),
+    Interrupted,
+    /// There is no such message, or somebody took it back.
+    Gone,
+}
+
+/// A branch that somebody asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Asks {
+    /// The line that asks for it.
+    pub id: String,
+    /// Missing until it is there.
+    #[serde(flatten, skip_serializing_if = "Option::is_none")]
+    pub branch: Option<Branch>,
+    /// Why there is none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Kind {
+    Permission,
+    Form,
+}
+
+/// A question of an agent.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Open {
+    pub id: String,
+    pub at: Timestamp,
+    /// Who asks. The main one is [`MAIN`].
+    pub agent: String,
+    pub kind: Kind,
+    /// As the engine sent it. All words in it are the engine's.
+    pub request: Value,
+    /// The answers that are possible to a request for permission.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub answers: Vec<Choice>,
+    /// What "Allow in this conversation" would allow.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub covers: Option<Covers>,
+    /// It is a form with a field that Flab doesn't know.
+    pub only_skip: bool,
+}
+
+/// Something that an engine may do again without asking.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Allowed {
+    /// The answer that allowed it, which is what to name to take it back.
+    pub answer: String,
+    pub at: Timestamp,
+    pub covers: Covers,
+    /// The request that it was given for.
+    pub request: Value,
+    /// How often it was used, the first time included.
+    pub uses: usize,
+}
+
+/// What a conversation used, as far as the engine said.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Usage {
+    pub tokens: Option<Tokens>,
+    pub cost: Option<Cost>,
+    /// Agents below the main one whose tokens aren't in there.
+    pub without_agents: usize,
+}
+
+/// What an engine says runs without a prompt that waits for it, with `flab/running`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct RunsOn {
+    /// A turn that the engine began by itself.
+    pub by_itself: bool,
+    /// Commands in the background.
+    pub commands: Vec<String>,
+    /// Since when there is at least one. An engine can fail to say that they ended.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub since: Option<Timestamp>,
+}
+
+/// A message that went out.
+#[derive(Debug, Clone)]
+struct Turn {
+    message: String,
+    at: Timestamp,
+    end: TurnEnd,
+    /// Something else worked when it began, so words of the engine don't prove that it arrived.
+    crowded: bool,
+    /// The main agent did something.
+    heard: bool,
+    /// The engine said that it keeps the message for later, and hasn't said yet that it passed it
+    /// on.
+    queued: bool,
+    /// It was cut short, and its message certainly never arrived.
+    unsent: bool,
+    /// When the record says that it ended. A turn that was cut short has none.
+    ended: Option<Timestamp>,
+    /// The files that each tool call of it showed an edit of, by the id of the call.
+    edits: BTreeMap<String, Vec<String>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum TurnEnd {
+    Open,
+    /// In ACP's words.
+    Ended(String),
+    Interrupted,
+}
+
+/// A question of an agent, whether or not it is still open.
+#[derive(Debug, Clone)]
+struct Asked {
+    id: String,
+    at: Timestamp,
+    agent: String,
+    kind: Kind,
+    request: Value,
+    same: Option<Same>,
+    end: AskedEnd,
+    /// When it was answered.
+    answered: Option<Timestamp>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum AskedEnd {
+    Open,
+    /// With the id of what somebody said, if somebody did.
+    Answered(Option<String>),
+    /// Whoever asked is gone.
+    Lost,
+}
+
+/// What an engine gets for its question.
+#[derive(Debug, PartialEq)]
+pub enum Answer {
+    /// The engine's name for the option. Without one, there is none that fits.
+    Permission(Option<String>),
+    /// The values, or nothing to skip it.
+    Form(Option<Map<String, Value>>),
+}
+
+/// What the main agent does by itself within this time of the last thing is one burst.
+const BURST: SignedDuration = SignedDuration::from_secs(60);
+
+#[derive(Debug, Clone)]
+pub struct Talk {
+    pub about: Conversation,
+    said_file: Tail,
+    events_file: Tail,
+
+    said: Vec<Said>,
+    /// All lines, also those that can't be read.
+    lines: usize,
+    /// Those of `events.jsonl`.
+    recorded: usize,
+    /// The line of the latest thing that makes another try worth it.
+    tries_again: usize,
+
+    turns: Vec<Turn>,
+    agents: Agents,
+    asked: Vec<Asked>,
+    /// The turn is over, and something may still work.
+    settling: bool,
+    /// The engine couldn't be asked when Flab last waited for agents of the latest turn.
+    unasked: bool,
+    /// When the main agent waited for others, and each burst of what it did by itself meanwhile.
+    /// The wait that goes on is the last one, without an end.
+    waits: Vec<Span>,
+    last: Timestamp,
+    interrupted: Option<String>,
+    held: Option<(usize, String)>,
+    /// The ids of the "Stop"s that were done.
+    stopped: HashSet<String>,
+    session: Option<String>,
+    /// All that were opened for this conversation, each once.
+    sessions: Vec<String>,
+    /// Those that the engine was asked to delete and nothing is known of yet.
+    asking_to_delete: Vec<String>,
+    /// Those that it answered for, or that it can't be asked about, with why it has them still.
+    asked_to_delete: Vec<(String, Option<String>)>,
+    /// Nobody knows about one of them.
+    deletion_unknown: bool,
+    lost: Option<String>,
+    model: Option<String>,
+    mode: Option<Mode>,
+    opened: Option<Opened>,
+    runs_on: RunsOn,
+    commands: Vec<String>,
+    usage: Usage,
+    /// How often an engine was started.
+    pub engines: u32,
+    /// The private copy or the empty folder is there.
+    pub has_place: bool,
+    base: Option<String>,
+    /// What came of the branches, in the order in which somebody asked for them.
+    branches: Vec<std::result::Result<Branch, String>>,
+    /// The one that is about to be created.
+    planned: Option<Branch>,
+    starts: Starts,
+    unread: usize,
+}
+
+impl Asked {
+    fn report(&self) -> Open {
+        let mut answers = Vec::new();
+        let mut only_skip = false;
+        match self.kind {
+            Kind::Permission => {
+                if option(&self.request, ONCE).is_some() {
+                    answers.push(Choice::Once);
+                }
+                if self.same.is_some() {
+                    answers.push(Choice::Conversation);
+                }
+                answers.push(Choice::No);
+            }
+            Kind::Form => {
+                let form = form::fields(&self.request);
+                only_skip = !form.is_some_and(|form| form::is_known(&form));
+            }
+        }
+        Open {
+            id: self.id.clone(),
+            at: self.at,
+            agent: self.agent.clone(),
+            kind: self.kind,
+            request: self.request.clone(),
+            answers,
+            covers: self.same.as_ref().map(|same| same.covers),
+            only_skip,
+        }
+    }
+}
+
+/// The only kind of option that Flab ever chooses to allow something.
+const ONCE: &str = "allow_once";
+
+/// The engine's name for its option of this kind. Nothing if there are two, because nobody knows
+/// what the difference is.
+fn option<'a>(request: &'a Value, kind: &str) -> Option<&'a str> {
+    let mut all = request["options"].as_array()?.iter();
+    let option = all.find(|option| option["kind"] == kind)?;
+    let is_only = !all.any(|option| option["kind"] == kind);
+    option["optionId"].as_str().filter(|_| is_only)
+}
+
+/// Whether a runner works on this conversation. The system knows, however the runner ended.
+///
+/// Ask this only after [`say`](super::say): then either that runner sees what was said, or this says
+/// that there is none.
+pub fn has_runner(dir: &Path) -> Result<bool> {
+    match record::is_locked(dir) {
+        // It never had one.
+        Err(Error::File { source, .. }) if source.kind() == std::io::ErrorKind::NotFound => {
+            Ok(false)
+        }
+        locked => locked,
+    }
+}
+
+/// A conversation as it is now.
+#[derive(Debug)]
+pub struct Look {
+    pub about: Conversation,
+    /// The key of the first message, which is the one that the conversation was made with.
+    pub key: Option<String>,
+    /// The messages that weren't sent yet.
+    pub waiting: Vec<Said>,
+    pub report: Report,
+}
+
+/// Looks at one conversation again and again, and reads only what is new.
+#[derive(Debug, Default)]
+pub struct Watch {
+    talk: Option<Talk>,
+}
+
+impl Watch {
+    /// The same as [`inspect`](super::inspect), with a little more.
+    pub fn look(&mut self, dir: &Path) -> Result<Look> {
+        let (mut talk, alive) = loop {
+            let alive = has_runner(dir)?;
+            // Files that only grow can still be replaced by a person.
+            let mut talk = match self.talk.take() {
+                Some(talk) if talk.said_file.is_same() && talk.events_file.is_same() => talk,
+                _ => Talk::load(dir)?,
+            };
+            // This one never changes, unless a person does it.
+            talk.about = Conversation::load(dir)?;
+            talk.read()?;
+            if has_runner(dir)? == alive {
+                self.talk = Some(talk.clone());
+                break (talk, alive);
+            }
+            self.talk = Some(talk);
+        };
+        if !alive {
+            talk.lose("the runner went away");
+        }
+        let key = talk.said().next().and_then(|said| said.key.clone());
+        let waiting = talk.waiting().cloned().collect();
+        let report = talk.report(alive);
+        Ok(Look {
+            about: talk.about,
+            key,
+            waiting,
+            report,
+        })
+    }
+}
+
+impl Talk {
+    pub fn load(dir: &Path) -> Result<Self> {
+        let about = Conversation::load(dir)?;
+        let mut talk = Self {
+            last: about.at,
+            about,
+            said_file: Tail::new(dir.join(SAID)),
+            events_file: Tail::new(dir.join(record::EVENTS)),
+            said: Vec::new(),
+            lines: 0,
+            recorded: 0,
+            tries_again: 0,
+            turns: Vec::new(),
+            agents: Agents::default(),
+            asked: Vec::new(),
+            settling: false,
+            unasked: false,
+            waits: Vec::new(),
+            interrupted: None,
+            held: None,
+            stopped: HashSet::new(),
+            session: None,
+            sessions: Vec::new(),
+            asking_to_delete: Vec::new(),
+            asked_to_delete: Vec::new(),
+            deletion_unknown: false,
+            lost: None,
+            model: None,
+            mode: None,
+            opened: None,
+            runs_on: RunsOn::default(),
+            commands: Vec::new(),
+            usage: Usage::default(),
+            engines: 0,
+            has_place: false,
+            base: None,
+            branches: Vec::new(),
+            planned: None,
+            starts: Starts::default(),
+            unread: 0,
+        };
+        talk.read()?;
+        Ok(talk)
+    }
+
+    /// All that is known, and whether a runner works on it.
+    pub fn look(dir: &Path) -> Result<(Self, bool)> {
+        loop {
+            // Before and after, because a runner can begin or end while this reads.
+            let alive = has_runner(dir)?;
+            let mut talk = Self::load(dir)?;
+            if has_runner(dir)? == alive {
+                if !alive {
+                    talk.lose("the runner went away");
+                }
+                return Ok((talk, alive));
+            }
+        }
+    }
+
+    /// Reads what is new in both files. Returns the lines of `said.jsonl` that this version doesn't
+    /// understand.
+    pub fn read(&mut self) -> Result<Vec<String>> {
+        let mut unknown = Vec::new();
+        for line in self.said_file.next()? {
+            self.lines += 1;
+            match serde_json::from_slice::<Said>(&line) {
+                Ok(said) => self.add_said(said),
+                Err(_) => {
+                    self.unread += 1;
+                    unknown.push(String::from_utf8_lossy(&line).into_owned());
+                }
+            }
+        }
+        for line in self.events_file.next()? {
+            self.recorded += 1;
+            if let Some((at, event)) = record::parse(&line).next() {
+                self.add_event(at, event);
+            }
+        }
+        Ok(unknown)
+    }
+
+    pub(super) fn add_said(&mut self, said: Said) {
+        self.last = self.last.max(said.at);
+        if said.what.tries_again() {
+            self.tries_again = self.lines;
+        }
+        self.said.push(said);
+    }
+
+    fn add_event(&mut self, at: Timestamp, event: Event) {
+        if !matches!(event, Event::EngineNotified { .. }) {
+            self.last = self.last.max(at);
+        }
+        match event {
+            Event::RunnerStarted { .. } => {
+                self.lose("the runner went away");
+                self.held = None;
+            }
+            Event::WorktreeCreated { base, .. } => {
+                self.has_place = true;
+                self.base = base;
+            }
+            Event::BranchCreating(branch) => self.planned = Some(branch),
+            Event::BranchCreated(branch) => {
+                self.planned = None;
+                self.branches.push(Ok(branch));
+            }
+            Event::BranchFailed { reason } => {
+                self.planned = None;
+                self.branches.push(Err(reason));
+            }
+            Event::EngineStarting { .. } => self.engines += 1,
+            Event::EngineStarted { .. } => self.agents.prompt(),
+            Event::EngineExited { .. } => {
+                // Ending the engine is how "Stop" ends these, so that interrupts nothing.
+                if self.open_stops().next().is_some() {
+                    self.runs_on = RunsOn::default();
+                }
+                self.lose("the engine ended");
+            }
+            Event::SessionOpened { session } => {
+                self.agents.open(&session);
+                if !self.sessions.contains(&session) {
+                    self.sessions.push(session.clone());
+                }
+                self.session = Some(session);
+                self.lost = None;
+            }
+            Event::SessionLost { reason, .. } => self.lost = Some(reason),
+            Event::SessionDeleting { session } => self.asking_to_delete.push(session),
+            Event::SessionUnknown { session } => {
+                self.deletion_unknown = true;
+                self.asked_to_delete.push((session, None));
+            }
+            Event::SessionDeleted { session } => self.asked_to_delete.push((session, None)),
+            Event::SessionKept { session, reason } => {
+                self.asked_to_delete.push((session, Some(reason)));
+            }
+            Event::ModelSet { model } => self.model = model,
+            Event::ModeSet { mode } => {
+                self.opened = mode.clone().map(|mode| Opened { at, mode });
+                self.mode = mode;
+            }
+            Event::MessageSending { message, .. } => {
+                let crowded = self.settling;
+                self.unasked = false;
+                self.settling = false;
+                self.interrupted = None;
+                self.close_wait(at);
+                self.turns.push(Turn {
+                    message,
+                    at,
+                    end: TurnEnd::Open,
+                    crowded,
+                    heard: false,
+                    queued: false,
+                    unsent: false,
+                    ended: None,
+                    edits: BTreeMap::new(),
+                });
+            }
+            Event::EngineNotified {
+                method,
+                params,
+                replay: false,
+            } => {
+                let speaker = self.agents.hear(at, &method, &params);
+                match &speaker {
+                    Speaker::Main => self.starts.hear(MAIN, &params["update"]),
+                    Speaker::Agent(agent) => self.starts.hear(agent, &params["update"]),
+                    Speaker::Nobody => {}
+                }
+                if speaker == Speaker::Main
+                    && let Some(mode) = engine::mode_in(&params["update"])
+                {
+                    self.mode = Some(mode);
+                }
+                let meta = &params["update"]["_meta"];
+                if let Ok(mut runs_on) =
+                    serde_json::from_value::<RunsOn>(meta["flab/running"].clone())
+                {
+                    let since = self.runs_on.since.unwrap_or(at);
+                    runs_on.since = (!runs_on.commands.is_empty()).then_some(since);
+                    self.runs_on = runs_on;
+                }
+                if speaker == Speaker::Main
+                    && params["update"]["sessionUpdate"] == "available_commands_update"
+                {
+                    let names = params["update"]["availableCommands"].as_array();
+                    let names = names.into_iter().flatten();
+                    let names = names.filter_map(|one| one["name"].as_str());
+                    let names = names.map(|name| name.chars().take(200).collect());
+                    self.commands = names.take(500).collect();
+                }
+                if speaker == Speaker::Main
+                    && let Some(queued) = meta["flab/queued"].as_bool()
+                    && let Some(turn) = self.turns.last_mut()
+                    && turn.end == TurnEnd::Open
+                {
+                    turn.queued = queued;
+                }
+                // Of a turn that the engine began by itself, which no answer to a prompt counts.
+                if let Ok(tokens) = serde_json::from_value::<Tokens>(meta["flab/tokens"].clone()) {
+                    self.usage.tokens.get_or_insert_default().add(&tokens);
+                }
+                if let Some(turn) = self.turns.last_mut() {
+                    note_edits(&mut turn.edits, &params["update"]);
+                }
+                let kind = params["update"]["sessionUpdate"].as_str();
+                let acts = matches!(
+                    kind,
+                    Some(
+                        "agent_message_chunk"
+                            | "agent_thought_chunk"
+                            | "tool_call"
+                            | "tool_call_update"
+                    )
+                );
+                if speaker == Speaker::Main
+                    && acts
+                    && let Some(turn) = self.turns.last_mut()
+                    // What it does while the message waits isn't an answer to it.
+                    && !(turn.end == TurnEnd::Open && turn.queued)
+                {
+                    turn.heard = true;
+                    // Outside of a turn, it goes on by itself, and doesn't wait any more.
+                    if turn.end != TurnEnd::Open && self.settling {
+                        self.woke(at);
+                    }
+                }
+            }
+            Event::TurnEnded { stop_reason, .. } => {
+                if let Some(turn) = self.turns.last_mut() {
+                    turn.end = TurnEnd::Ended(stop_reason);
+                    turn.ended = Some(at);
+                }
+                // The runner always waits then, and says so with the next event.
+                self.settling = self.agents.helped();
+            }
+            Event::AgentsWaiting { unasked } => {
+                self.unasked = unasked;
+                self.settling = true;
+                self.wait(at);
+            }
+            Event::AgentsSettled { .. } => {
+                self.settling = false;
+                self.close_wait(at);
+                let lost: Vec<_> = self.agents.in_background().map(str::to_owned).collect();
+                for agent in lost {
+                    self.agents.lose(&agent);
+                }
+            }
+            Event::TurnInterrupted {
+                reason,
+                turn,
+                unsent,
+            } => {
+                self.lose(&reason);
+                if turn == self.turn()
+                    && let Some(turn) = self.turns.last_mut()
+                {
+                    turn.unsent = unsent;
+                }
+                self.interrupted = Some(reason);
+            }
+            Event::Stopped { stop } => {
+                self.stopped.insert(stop);
+                self.interrupted = None;
+                self.settling = false;
+                self.close_wait(at);
+            }
+            Event::PermissionWaiting {
+                id,
+                request,
+                leads_away,
+            } => {
+                // What was allowed before says nothing about where this one leads.
+                let same = Same::of(&request).filter(|_| !leads_away);
+                // Without it, "Allow in this conversation" isn't possible for this one.
+                let same = same.filter(|_| option(&request, ONCE).is_some());
+                self.add_asked(id, at, Kind::Permission, request, same);
+            }
+            Event::FormWaiting { id, request } => {
+                self.add_asked(id, at, Kind::Form, request, None);
+            }
+            Event::PermissionAnswering {
+                request: Some(request),
+                answer,
+                ..
+            }
+            | Event::FormAnswering {
+                request, answer, ..
+            } => {
+                let mut asked = self.asked.iter_mut();
+                if let Some(asked) = asked.find(|asked| asked.id == request) {
+                    asked.end = AskedEnd::Answered(answer);
+                    asked.answered = Some(at);
+                }
+            }
+            Event::MessagesHeld { reason, lines } => self.held = Some((lines, reason)),
+            Event::Usage(usage) => {
+                if let Some(tokens) = &usage.tokens {
+                    let all = self.usage.tokens.get_or_insert_default();
+                    all.add(tokens);
+                }
+                self.usage.cost = usage.session_cost.or(self.usage.cost.take());
+            }
+            _ => {}
+        }
+    }
+
+    fn add_asked(
+        &mut self,
+        id: String,
+        at: Timestamp,
+        kind: Kind,
+        request: Value,
+        same: Option<Same>,
+    ) {
+        let agent = match self.agents.asks(at, &request) {
+            Speaker::Agent(agent) => agent,
+            Speaker::Main | Speaker::Nobody => MAIN.to_owned(),
+        };
+        self.asked.push(Asked {
+            id,
+            at,
+            agent,
+            kind,
+            request,
+            same,
+            end: AskedEnd::Open,
+            answered: None,
+        });
+    }
+
+    /// The wait is over, at a time that the record has.
+    fn close_wait(&mut self, at: Timestamp) {
+        if let Some(wait) = self.waits.last_mut()
+            && wait.to.is_none()
+        {
+            wait.to = Some(at);
+        }
+    }
+
+    fn wait(&mut self, at: Timestamp) {
+        self.waits.push(Span {
+            state: SpanState::Waiting,
+            from: at,
+            to: None,
+        });
+    }
+
+    /// It did something by itself while the runner waits. What comes soon after is the same burst,
+    /// which ends with the last thing that was heard. After it, the wait goes on.
+    fn woke(&mut self, at: Timestamp) {
+        let burst = match self.waits[..] {
+            [.., burst, _] if burst.state == SpanState::Working => burst.to,
+            _ => None,
+        };
+        let same = burst.is_some_and(|last| at.duration_since(last) <= BURST);
+        if same {
+            self.waits.pop();
+            if let Some(burst) = self.waits.last_mut() {
+                burst.to = Some(at);
+            }
+        } else {
+            self.close_wait(at);
+            self.waits.push(Span {
+                state: SpanState::Working,
+                from: at,
+                to: Some(at),
+            });
+        }
+        self.wait(at);
+    }
+
+    /// The name for the next question.
+    pub fn next_request(&self) -> String {
+        format!("r{}", self.asked.len() + 1)
+    }
+
+    /// The answers that allow something for the whole conversation, and what they were given for.
+    fn allowed(&self) -> impl Iterator<Item = (&Said, &Asked)> {
+        self.said().filter_map(|said| {
+            let What::Answer { request, answer } = &said.what else {
+                return None;
+            };
+            let forgotten = || {
+                let mut all = self.said();
+                all.any(|one| matches!(&one.what, What::Forget { answer } if *answer == said.id))
+            };
+            if *answer != Choice::Conversation || forgotten() {
+                return None;
+            }
+            let asked = self.asked.iter().find(|asked| asked.id == *request)?;
+            asked.same.is_some().then_some((said, asked))
+        })
+    }
+
+    /// What somebody said to this question, or to the same one before. With the id of the line.
+    pub fn answer(&self, request: &str) -> Option<(&str, Answer)> {
+        let asked = self.asked.iter().find(|asked| asked.id == request)?;
+        // The first one counts.
+        let own = self.said().find_map(|said| match &said.what {
+            What::Answer { request, answer } if *request == asked.id => {
+                let wanted = match answer {
+                    Choice::Once | Choice::Conversation => ONCE,
+                    Choice::No => "reject_once",
+                };
+                let option = option(&asked.request, wanted).map(str::to_owned);
+                Some((said.id.as_str(), Answer::Permission(option)))
+            }
+            What::Form { request, values } if *request == asked.id => {
+                Some((said.id.as_str(), Answer::Form(values.clone())))
+            }
+            _ => None,
+        });
+        own.or_else(|| {
+            let same = asked.same.as_ref()?;
+            let mut allowed = self.allowed();
+            let (said, _) = allowed.find(|(_, before)| before.same.as_ref() == Some(same))?;
+            let option = option(&asked.request, ONCE)?.to_owned();
+            Some((said.id.as_str(), Answer::Permission(Some(option))))
+        })
+    }
+
+    /// The questions that wait for a person.
+    fn open(&self) -> impl Iterator<Item = &Asked> {
+        let open = self.asked.iter().filter(|one| one.end == AskedEnd::Open);
+        open.filter(|one| self.answer(&one.id).is_none())
+    }
+
+    /// Whoever held the engine is gone, or the engine is.
+    pub fn lose(&mut self, reason: &str) {
+        if self.is_busy() {
+            self.interrupted = Some(reason.to_owned());
+        }
+        if let Some(turn) = self.turns.last_mut()
+            && turn.end == TurnEnd::Open
+        {
+            turn.end = TurnEnd::Interrupted;
+        }
+        for asked in &mut self.asked {
+            if asked.end == AskedEnd::Open {
+                asked.end = AskedEnd::Lost;
+            }
+        }
+        self.settling = false;
+        self.runs_on = RunsOn::default();
+        self.agents.lose_all();
+        // Nobody saw when these ended.
+        self.waits.retain(|wait| wait.to.is_some());
+    }
+
+    pub fn said(&self) -> impl DoubleEndedIterator<Item = &Said> {
+        self.said.iter()
+    }
+
+    /// How many lines of `said.jsonl` this has seen.
+    pub fn lines(&self) -> usize {
+        self.lines
+    }
+
+    /// How many lines of `events.jsonl` this has seen.
+    pub fn recorded(&self) -> usize {
+        self.recorded
+    }
+
+    /// The number of the latest turn.
+    pub fn turn(&self) -> u32 {
+        u32::try_from(self.turns.len()).expect("nobody writes so many")
+    }
+
+    /// Whether the engine says that something works that no prompt waits for.
+    pub fn runs_on(&self) -> bool {
+        self.runs_on.by_itself || !self.runs_on.commands.is_empty()
+    }
+
+    /// Whether the engine's last word about the message of the turn that has no end is that it
+    /// still keeps it. That is certain only for whoever read all that the engine said.
+    pub fn is_kept(&self) -> bool {
+        let last = self.turns.last();
+        last.is_some_and(|turn| !matches!(turn.end, TurnEnd::Ended(_)) && turn.queued)
+    }
+
+    /// Whether the engine says that it goes on by itself. A message waits until that is over.
+    pub fn goes_on(&self) -> bool {
+        self.runs_on.by_itself
+    }
+
+    pub fn has_open_turn(&self) -> bool {
+        let last = self.turns.last();
+        last.is_some_and(|turn| turn.end == TurnEnd::Open)
+    }
+
+    /// Something that an engine does.
+    pub fn is_busy(&self) -> bool {
+        let mut asked = self.asked.iter();
+        self.has_open_turn()
+            || self.settling
+            || self.runs_on()
+            || self.agents.work()
+            || asked.any(|one| one.end == AskedEnd::Open)
+    }
+
+    /// The session to go on with. One that never got a message holds nothing worth continuing.
+    pub fn session(&self) -> Option<&str> {
+        self.session.as_deref().filter(|_| !self.turns.is_empty())
+    }
+
+    /// The mode that the engine last said it uses.
+    pub fn mode(&self) -> Option<&Mode> {
+        self.mode.as_ref()
+    }
+
+    /// The model that a person wants. The outer value is missing if nobody said anything about it.
+    pub fn wanted_model(&self) -> Option<&str> {
+        let mut lines = self.said().rev();
+        let chosen = lines.find_map(|said| match &said.what {
+            What::Model { model } => Some(model),
+            _ => None,
+        });
+        chosen.unwrap_or(&self.about.engine.model).as_deref()
+    }
+
+    /// See [`card`](super::card).
+    pub(super) fn sent_card(&self, message: &str, number: usize) -> Option<&Card> {
+        self.turns.iter().find(|turn| turn.message == message)?;
+        self.said().find_map(|said| match &said.what {
+            What::Message { along, .. } if said.id == message => along.get(number),
+            _ => None,
+        })
+    }
+
+    fn on(&self) -> Vec<String> {
+        let sent: HashSet<&str> = self
+            .turns
+            .iter()
+            .map(|turn| turn.message.as_str())
+            .collect();
+        let cards = self.said().filter_map(|said| match &said.what {
+            What::Message { along, .. } if sent.contains(said.id.as_str()) => Some(along),
+            _ => None,
+        });
+        let urls: BTreeSet<&String> = cards
+            .flatten()
+            .filter_map(|card| card.url.as_ref())
+            .collect();
+        urls.into_iter().cloned().collect()
+    }
+
+    /// The messages that weren't sent, in order. If a message went out, taking it back came too late.
+    fn waiting(&self) -> impl Iterator<Item = &Said> {
+        let gone: HashSet<&str> = self
+            .said()
+            .filter_map(|said| match &said.what {
+                What::TakeBack { message } => Some(message.as_str()),
+                _ => None,
+            })
+            .chain(self.turns.iter().map(|turn| turn.message.as_str()))
+            .collect();
+        self.said().filter(move |said| {
+            matches!(said.what, What::Message { .. }) && !gone.contains(said.id.as_str())
+        })
+    }
+
+    pub fn became(&self, message: &str) -> Became {
+        let turn = self.turns.iter().rfind(|turn| turn.message == message);
+        match turn.map(|turn| &turn.end) {
+            Some(TurnEnd::Open) => Became::Works,
+            Some(TurnEnd::Ended(reason)) => Became::Ended(reason.clone()),
+            Some(TurnEnd::Interrupted) => Became::Interrupted,
+            None if self.waiting().any(|said| said.id == message) => {
+                Became::Waits(self.held().map(str::to_owned))
+            }
+            None => Became::Gone,
+        }
+    }
+
+    /// The message to send now, if nothing works.
+    pub fn next_message(&self) -> Option<&Said> {
+        let open = self.closing().is_none() && self.held().is_none();
+        self.waiting().next().filter(|_| open)
+    }
+
+    /// What somebody asked to remove.
+    pub fn closing(&self) -> Option<Closing> {
+        let asked = self.said().filter_map(|said| match said.what {
+            What::RemoveCopy {} => Some(Closing::RemoveCopy),
+            What::Delete {} => Some(Closing::Delete),
+            _ => None,
+        });
+        // A deletion after the copy counts.
+        asked.max_by_key(|one| *one == Closing::Delete)
+    }
+
+    /// The sessions that this conversation made and that the engine wasn't asked to delete yet.
+    pub fn sessions_left(&self) -> impl Iterator<Item = &str> {
+        let asked = |session: &str| self.asked_to_delete.iter().any(|(one, _)| one == session);
+        let all = self.sessions.iter().map(String::as_str);
+        all.filter(move |session| !asked(session))
+    }
+
+    /// Whether the engine still has something to do for a deletion.
+    pub fn has_to_forget(&self) -> bool {
+        self.closing() == Some(Closing::Delete) && self.sessions_left().next().is_some()
+    }
+
+    /// Whether the engine was asked to delete this one, whatever came of it.
+    pub fn was_asked_to_delete(&self, session: &str) -> bool {
+        self.asking_to_delete.iter().any(|one| one == session)
+    }
+
+    /// Nobody can tell whether the engine kept a session: it was asked, and no answer was written
+    /// down.
+    pub fn deletion_unknown(&self) -> bool {
+        self.deletion_unknown
+            || self
+                .sessions_left()
+                .any(|one| self.was_asked_to_delete(one))
+    }
+
+    /// Why the engine still has a session, if it was asked to delete one and didn't.
+    pub fn kept(&self) -> Option<&str> {
+        let mut all = self.asked_to_delete.iter();
+        all.find_map(|(_, reason)| reason.as_deref())
+    }
+
+    /// Why nothing goes out. It counts until something new is said that could change it.
+    fn held(&self) -> Option<&str> {
+        let (lines, reason) = self.held.as_ref()?;
+        (self.tries_again <= *lines).then_some(reason)
+    }
+
+    fn asked_branches(&self) -> impl Iterator<Item = (&str, Option<&str>, Option<&str>)> {
+        self.said().filter_map(|said| match &said.what {
+            What::Branch { name, tree } => {
+                Some((said.id.as_str(), name.as_deref(), tree.as_deref()))
+            }
+            _ => None,
+        })
+    }
+
+    /// The branch to create now if nothing works: its title, the tree that was asked for, and what
+    /// an earlier runner planned.
+    pub fn next_branch(&self) -> Option<(&str, Option<&str>, Option<&Branch>)> {
+        if self.closing().is_some() {
+            return None;
+        }
+        let (_, name, tree) = self.asked_branches().nth(self.branches.len())?;
+        Some((
+            name.unwrap_or_else(|| self.title()),
+            tree,
+            self.planned.as_ref(),
+        ))
+    }
+
+    /// The "Stop"s for this turn that aren't done yet. One for an earlier turn came too late.
+    pub fn open_stops(&self) -> impl Iterator<Item = &str> {
+        let now = self.turn();
+        self.said().filter_map(move |said| match said.what {
+            What::Stop { turn } if turn == now && !self.stopped.contains(&said.id) => {
+                Some(said.id.as_str())
+            }
+            _ => None,
+        })
+    }
+
+    pub fn state(&self, alive: bool) -> State {
+        if alive && self.open().next().is_some() {
+            State::Asking
+        } else if alive && (self.is_busy() || self.next_message().is_some()) {
+            State::Working
+        } else if self.interrupted.is_some() {
+            State::Interrupted
+        } else {
+            State::Ready
+        }
+    }
+
+    /// Whether somebody can do this now. Only true as long as nobody else can write.
+    pub fn check(&self, what: &What, alive: bool) -> Result<()> {
+        let refuse = |why: &str| Err(Error::Refused(why.to_owned()));
+        let invalid = |why: &str| Err(Error::Invalid(why.to_owned()));
+        match (self.closing(), what) {
+            (Some(Closing::Delete), _) => return refuse("this conversation is being deleted"),
+            (
+                Some(Closing::RemoveCopy),
+                What::Title { .. } | What::Delete {} | What::TakeBack { .. },
+            )
+            | (None, _) => {}
+            (Some(Closing::RemoveCopy), _) => {
+                return refuse("its copy was removed, so this conversation can't go on");
+            }
+        }
+        match what {
+            What::Message { text, along } if text.trim().is_empty() && along.is_empty() => {
+                invalid("the message is empty")
+            }
+            What::Title { title } if title.trim().is_empty() => invalid("the title is empty"),
+            What::Message { .. } | What::Title { .. } | What::Model { .. } => Ok(()),
+            What::TakeBack { message } => {
+                if self.waiting().any(|said| said.id == *message) {
+                    Ok(())
+                } else if self.said().any(|said| said.id == *message) {
+                    refuse("this message doesn't wait any more")
+                } else {
+                    invalid(&format!("there is no message {message}"))
+                }
+            }
+            What::Answer { request, answer } => {
+                let asked = self.check_open(request, Kind::Permission)?;
+                if *answer == Choice::No {
+                    Ok(())
+                } else if option(&asked.request, ONCE).is_none() {
+                    refuse("the engine offers no way to allow this once")
+                } else if *answer == Choice::Conversation && asked.same.is_none() {
+                    refuse("the engine doesn't say enough about this to know it again")
+                } else {
+                    Ok(())
+                }
+            }
+            What::Form { request, values } => {
+                let asked = self.check_open(request, Kind::Form)?;
+                match (values, form::fields(&asked.request)) {
+                    (Some(values), Some(form)) => {
+                        form::check(&form, values).map_err(Error::Invalid)
+                    }
+                    (Some(_), None) => invalid("this isn't a form that Flab knows"),
+                    (None, _) => Ok(()),
+                }
+            }
+            What::Forget { answer } => {
+                if self.allowed().any(|(said, _)| said.id == *answer) {
+                    Ok(())
+                } else {
+                    refuse(&format!("{answer} allows nothing now"))
+                }
+            }
+            What::Branch { name, .. } => {
+                let works = matches!(self.state(alive), State::Working | State::Asking);
+                if !matches!(self.about.place, Place::Copy { .. }) {
+                    refuse("only a private copy can become a branch")
+                } else if !self.has_place {
+                    refuse("there is no private copy yet")
+                } else if works || self.next_message().is_some() {
+                    refuse("something works or waits, and could change the copy")
+                } else if name.as_ref().is_some_and(|name| name.trim().is_empty()) {
+                    invalid("the name is empty")
+                } else {
+                    Ok(())
+                }
+            }
+            What::RemoveCopy {} | What::Delete {} => {
+                let works = matches!(self.state(alive), State::Working | State::Asking);
+                if works || (alive && self.next_branch().is_some()) {
+                    refuse("something works or waits, so stop it first")
+                } else if *what == (What::Delete {}) {
+                    Ok(())
+                } else if !matches!(self.about.place, Place::Copy { .. }) || !self.has_place {
+                    refuse("there is no private copy")
+                } else if self.waiting().next().is_some() {
+                    refuse("a message waits to be sent, so take it back first")
+                } else {
+                    Ok(())
+                }
+            }
+            What::Stop { turn } => {
+                if !matches!(self.state(alive), State::Working | State::Asking) {
+                    refuse("nothing works, so there is nothing to stop")
+                } else if *turn != self.turn() {
+                    refuse("this turn has already ended")
+                } else {
+                    Ok(())
+                }
+            }
+        }
+    }
+
+    /// Finds a question that still can be answered.
+    fn check_open(&self, request: &str, kind: Kind) -> Result<&Asked> {
+        let mut all = self.asked.iter();
+        let asked = all.find(|asked| asked.id == request && asked.kind == kind);
+        let asked =
+            asked.ok_or_else(|| Error::Invalid(format!("there is no such question {request}")))?;
+        match asked.end {
+            AskedEnd::Open if self.answer(request).is_none() => Ok(asked),
+            AskedEnd::Lost => Err(Error::Refused(
+                "whoever asked this is gone, and it can't be answered any more".into(),
+            )),
+            _ => Err(Error::Refused("this is already answered".into())),
+        }
+    }
+
+    fn title(&self) -> &str {
+        let mut lines = self.said().rev();
+        let chosen = lines.find_map(|said| match &said.what {
+            What::Title { title } => Some(title.trim()),
+            _ => None,
+        });
+        let first = || {
+            let mut said = self.said();
+            said.find_map(|said| match &said.what {
+                What::Message { text, .. } => Some(crate::run::title(text)),
+                _ => None,
+            })
+        };
+        chosen.or_else(first).unwrap_or_default()
+    }
+
+    /// How long a person was asked. Nothing for what something said earlier decided, and for what
+    /// nobody saw the end of.
+    fn asked_span(&self, asked: &Asked) -> Option<Span> {
+        let to = match &asked.end {
+            AskedEnd::Open if self.answer(&asked.id).is_none() => None,
+            AskedEnd::Answered(Some(answer))
+                if self
+                    .said()
+                    .any(|said| said.id == *answer && said.at < asked.at) =>
+            {
+                return None;
+            }
+            AskedEnd::Answered(_) => Some(asked.answered?),
+            AskedEnd::Open | AskedEnd::Lost => return None,
+        };
+        Some(Span {
+            state: SpanState::Asking,
+            from: asked.at,
+            to,
+        })
+    }
+
+    /// The main agent, as if it were one of the others. It has no state of its own in any engine.
+    fn main_agent(&self, alive: bool) -> Option<Agent> {
+        let first = self.turns.first()?;
+        let last = self.turns.last()?;
+        // If others work, it waits for them.
+        let works = self.has_open_turn() || (self.settling && !self.agents.work());
+        // It goes on by itself when they are done.
+        let waits = alive && !works && self.interrupted.is_none() && self.agents.work();
+        let state = match &last.end {
+            _ if works => AgentState::Working,
+            _ if waits => AgentState::Waiting,
+            _ if self.interrupted.is_some() => AgentState::Unknown,
+            TurnEnd::Ended(reason) => match reason.as_str() {
+                "cancelled" => AgentState::Stopped,
+                "error" => AgentState::Failed,
+                _ => AgentState::Done,
+            },
+            // "Stop" ended the engine.
+            TurnEnd::Interrupted | TurnEnd::Open => AgentState::Stopped,
+        };
+        let mut main = Agent::main(MAIN, state, first.at);
+        main.waits_for = waits.then(|| self.agents.working());
+        // A turn that was cut short has no end that anybody saw.
+        let turns = self.turns.iter().filter_map(|turn| {
+            let open = turn.end == TurnEnd::Open;
+            (open || turn.ended.is_some()).then_some(Span {
+                state: SpanState::Working,
+                from: turn.at,
+                to: turn.ended,
+            })
+        });
+        // Once nothing else works, it doesn't wait, also before the runner has said so.
+        let after = self
+            .waits
+            .len()
+            .checked_sub(2)
+            .map(|at| self.waits[at].state);
+        let goes_on = !waits && after == Some(SpanState::Working);
+        let waited = self
+            .waits
+            .iter()
+            .filter(|wait| !goes_on || wait.to.is_some());
+        main.spans = turns.chain(waited.copied()).collect();
+        Some(main)
+    }
+
+    /// When the latest turn ended with an answer, and how many files it edited, as far as the
+    /// engine showed it. One that was cancelled or cut short has neither.
+    fn last_answer(&self) -> (Option<Timestamp>, usize) {
+        let Some(turn) = self.turns.last() else {
+            return (None, 0);
+        };
+        match &turn.end {
+            TurnEnd::Ended(reason) if reason != "cancelled" && reason != "error" => {
+                let files: BTreeSet<_> = turn.edits.values().flatten().collect();
+                (turn.ended, files.len())
+            }
+            _ => (None, 0),
+        }
+    }
+
+    pub fn report(&self, alive: bool) -> Report {
+        let below = self.agents.list().cloned().map(|mut agent| {
+            agent.parent.get_or_insert_with(|| MAIN.to_owned());
+            agent
+        });
+        let mut agents: Vec<_> = self.main_agent(alive).into_iter().chain(below).collect();
+        let open: Vec<_> = self.open().map(Asked::report).collect();
+        for agent in &mut agents {
+            if open.iter().any(|one| one.agent == agent.id) {
+                agent.state = AgentState::Asking;
+            }
+            let asked = self.asked.iter().filter(|one| one.agent == agent.id);
+            agent
+                .spans
+                .extend(asked.filter_map(|one| self.asked_span(one)));
+            agent.spans.sort_by_key(|span| span.from);
+        }
+        let allowed = self.allowed().filter_map(|(said, asked)| {
+            let by = AskedEnd::Answered(Some(said.id.clone()));
+            Some(Allowed {
+                answer: said.id.clone(),
+                at: said.at,
+                covers: asked.same.as_ref()?.covers,
+                request: asked.request.clone(),
+                uses: self.asked.iter().filter(|one| one.end == by).count(),
+            })
+        });
+        let unsure = self
+            .turns
+            .iter()
+            .filter(|turn| turn.end == TurnEnd::Interrupted && !turn.unsent)
+            .filter(|turn| turn.crowded || !turn.heard);
+        let branches = self
+            .asked_branches()
+            .enumerate()
+            .map(|(number, (id, _, _))| {
+                let end = self.branches.get(number);
+                Asks {
+                    id: id.to_owned(),
+                    branch: end.and_then(|end| end.as_ref().ok()).cloned(),
+                    failed: end.and_then(|end| end.as_ref().err()).cloned(),
+                }
+            });
+        let mut usage = self.usage.clone();
+        usage.without_agents = self.agents.list().count();
+        let (answered, files) = self.last_answer();
+        Report {
+            answered,
+            files,
+            id: self.about.id.clone(),
+            title: self.title().to_owned(),
+            state: self.state(alive),
+            reason: self.interrupted.clone(),
+            last: self.last,
+            turn: self.turn(),
+            runner: alive,
+            unasked: self.unasked,
+            waiting: self.waiting().map(|said| said.id.clone()).collect(),
+            on: self.on(),
+            held: self.held().map(str::to_owned),
+            open,
+            allowed: allowed.collect(),
+            place: self.about.place.clone(),
+            base: self.base.clone(),
+            branches: branches.collect(),
+            unsure: unsure.map(|turn| turn.message.clone()).collect(),
+            agents,
+            model: self.model.clone(),
+            mode: self.mode.clone(),
+            opened: self.opened.clone(),
+            commands: self.commands.clone(),
+            runs_on: (self.runs_on() && !self.has_open_turn()).then(|| self.runs_on.clone()),
+            session: self.session.clone(),
+            sessions: self.sessions.clone(),
+            started: self.starts.list(),
+            lost: self.lost.clone(),
+            usage,
+            unread: self.unread,
+            closing: self.closing(),
+        }
+    }
+}
+
+/// An edit is what a tool call shows as a difference. A call that failed, or that was refused,
+/// changed nothing.
+fn note_edits(edits: &mut BTreeMap<String, Vec<String>>, update: &Value) {
+    let kind = update["sessionUpdate"].as_str();
+    if !matches!(kind, Some("tool_call" | "tool_call_update")) {
+        return;
+    }
+    let Some(id) = update["toolCallId"].as_str() else {
+        return;
+    };
+    if update["status"] == "failed" {
+        edits.remove(id);
+        return;
+    }
+    let content = update["content"].as_array().into_iter().flatten();
+    let paths: Vec<String> = content
+        .filter(|one| one["type"] == "diff")
+        .filter_map(|one| one["path"].as_str().map(str::to_owned))
+        .collect();
+    if !paths.is_empty() {
+        edits.insert(id.to_owned(), paths);
+    }
+}
+
+fn is_none_edited(files: &usize) -> bool {
+    *files == 0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn at(minutes: i64) -> Timestamp {
+        Timestamp::from_second(1_800_000_000 + minutes * 60).unwrap()
+    }
+
+    fn told(talk: &mut Talk, minutes: i64, method: &str, params: Value) {
+        let heard = Event::EngineNotified {
+            method: method.into(),
+            params,
+            replay: false,
+        };
+        talk.add_event(at(minutes), heard);
+    }
+
+    fn says(talk: &mut Talk, minutes: i64) {
+        let update = json!({
+            "sessionUpdate": "agent_message_chunk",
+            "content": { "type": "text", "text": "by itself" },
+        });
+        let params = json!({ "sessionId": "s1", "update": update });
+        told(talk, minutes, "session/update", params);
+    }
+
+    fn drawn(talk: &Talk) -> Vec<(SpanState, i64, Option<i64>)> {
+        let minutes = |time: Timestamp| time.duration_since(at(0)).as_mins();
+        let main = talk.main_agent(true).unwrap();
+        let spans = main.spans.iter();
+        spans
+            .map(|span| (span.state, minutes(span.from), span.to.map(minutes)))
+            .collect()
+    }
+
+    #[test]
+    fn each_burst_of_the_main_agent_ends_where_it_was_last_heard() {
+        let dir = tempfile::tempdir().unwrap();
+        let about = json!({
+            "id": "c", "at": at(0), "place": { "type": "empty" },
+            "engine": { "name": "opencode", "command": ["opencode"] },
+        });
+        std::fs::write(dir.path().join("conversation.json"), about.to_string()).unwrap();
+        let mut talk = Talk::load(dir.path()).unwrap();
+        let child = |status: &str| {
+            json!({
+                "rootSessionId": "s1", "childSessionId": "a", "parentSessionId": "s1",
+                "type": "status", "status": status,
+            })
+        };
+        talk.add_event(
+            at(0),
+            Event::SessionOpened {
+                session: "s1".into(),
+            },
+        );
+        talk.add_event(at(0), Event::EngineStarted { pid: 1 });
+        talk.add_event(
+            at(0),
+            Event::MessageSending {
+                message: "m1".into(),
+                turn: 1,
+            },
+        );
+        told(
+            &mut talk,
+            1,
+            "opencode/session/child_update",
+            child("running"),
+        );
+        talk.add_event(
+            at(2),
+            Event::TurnEnded {
+                stop_reason: "end_turn".into(),
+                error: None,
+                turn: Some(1),
+            },
+        );
+        talk.add_event(at(2), Event::AgentsWaiting { unasked: false });
+        says(&mut talk, 10);
+        says(&mut talk, 11);
+        says(&mut talk, 71);
+        use SpanState::{Waiting, Working};
+        let mut expected = vec![
+            (Working, 0, Some(2)),
+            (Waiting, 2, Some(10)),
+            (Working, 10, Some(11)),
+            (Waiting, 11, Some(71)),
+            (Working, 71, Some(71)),
+            (Waiting, 71, None),
+        ];
+        assert_eq!(drawn(&talk), expected);
+        // The others are done. It doesn't wait, and nothing says that it still works.
+        told(
+            &mut talk,
+            72,
+            "opencode/session/child_update",
+            child("completed"),
+        );
+        expected.pop();
+        assert_eq!(drawn(&talk), expected);
+    }
+
+    #[test]
+    fn an_answer_has_the_files_that_its_turn_edited() {
+        let dir = tempfile::tempdir().unwrap();
+        let about = json!({
+            "id": "c", "at": at(0), "place": { "type": "empty" },
+            "engine": { "name": "opencode", "command": ["opencode"] },
+        });
+        std::fs::write(dir.path().join("conversation.json"), about.to_string()).unwrap();
+        let mut talk = Talk::load(dir.path()).unwrap();
+        let edit = |talk: &mut Talk, id: &str, status: &str, path: &str| {
+            let update = json!({
+                "sessionUpdate": "tool_call_update",
+                "toolCallId": id,
+                "status": status,
+                "content": [{ "type": "diff", "path": path, "newText": "x" }],
+            });
+            let params = json!({ "sessionId": "s1", "update": update });
+            told(talk, 1, "session/update", params);
+        };
+        let send = |talk: &mut Talk, turn: u32| {
+            talk.add_event(
+                at(1),
+                Event::MessageSending {
+                    message: format!("m{turn}"),
+                    turn,
+                },
+            );
+        };
+        let end = |talk: &mut Talk, turn: u32, stop_reason: &str| {
+            talk.add_event(
+                at(2),
+                Event::TurnEnded {
+                    stop_reason: stop_reason.into(),
+                    error: None,
+                    turn: Some(turn),
+                },
+            );
+        };
+        send(&mut talk, 1);
+        assert_eq!(talk.report(false).answered, None);
+        edit(&mut talk, "a", "completed", "/one");
+        edit(&mut talk, "b", "completed", "/one");
+        edit(&mut talk, "c", "pending", "/two");
+        // Refused, so it changed nothing.
+        edit(&mut talk, "c", "failed", "/two");
+        end(&mut talk, 1, "end_turn");
+        let report = talk.report(false);
+        assert_eq!((report.answered, report.files), (Some(at(2)), 1));
+        send(&mut talk, 2);
+        end(&mut talk, 2, "cancelled");
+        let report = talk.report(false);
+        assert_eq!((report.answered, report.files), (None, 0));
+    }
+
+    #[test]
+    fn a_line_that_cannot_be_read_is_counted_and_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let about = json!({
+            "id": "c", "at": at(0), "place": { "type": "empty" },
+            "engine": { "name": "opencode", "command": ["opencode"] },
+        });
+        std::fs::write(dir.path().join("conversation.json"), about.to_string()).unwrap();
+        std::fs::write(dir.path().join(SAID), "{\"id\": \"m1\"\n{}\n").unwrap();
+        let mut talk = Talk::load(dir.path()).unwrap();
+        assert_eq!(talk.report(false).unread, 2);
+        // Reading again doesn't count them again.
+        talk.read().unwrap();
+        assert_eq!(talk.report(false).unread, 2);
+    }
+}

@@ -1,0 +1,4 @@
+kind: tool
+title: Cost by factory
+inputs: { product: flab/product }
+reads: [flab/run]

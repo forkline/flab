@@ -1,0 +1,15 @@
+# A process: Flab moves the work through fixed stages.
+name: feature
+limits: { cost: 10 USD, time: 2h, visits: 3 }
+start: build
+stages:
+  build:
+    worker: builder
+    checks: [test, lint]
+    next: { passed: review, failed: build }
+  review:
+    worker: reviewer
+    next: { approved: ship, changes: build }
+  ship:
+    ask: Accept this change?
+    next: { accept: done, reject: build }

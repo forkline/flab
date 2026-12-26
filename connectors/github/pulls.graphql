@@ -1,0 +1,104 @@
+query ($filter: String!, $after: String) {
+  viewer {
+    login
+  }
+  search(type: ISSUE, query: $filter, first: 50, after: $after) {
+    issueCount
+    pageInfo {
+      hasNextPage
+      endCursor
+    }
+    nodes {
+      ... on PullRequest {
+        number
+        title
+        url
+        pullState: state
+        updatedAt
+        closedAt
+        body
+        createdAt
+        isDraft
+        reviewDecision
+        viewerDidAuthor
+        headRefName
+        isCrossRepository
+        headRepository {
+          nameWithOwner
+        }
+        author {
+          login
+          __typename
+        }
+        authorAssociation
+        comments(last: 10) {
+          totalCount
+          nodes {
+            author {
+              login
+              __typename
+            }
+            authorAssociation
+            createdAt
+          }
+        }
+        reviews(last: 10) {
+          totalCount
+          nodes {
+            author {
+              login
+              __typename
+            }
+            authorAssociation
+            state
+            submittedAt
+          }
+        }
+        repository {
+          nameWithOwner
+        }
+        labels(first: 100) {
+          nodes {
+            name
+          }
+        }
+        assignees(first: 20) {
+          nodes {
+            login
+          }
+        }
+        milestone {
+          title
+        }
+        closingIssuesReferences(first: 10) {
+          nodes {
+            number
+            repository {
+              nameWithOwner
+            }
+          }
+        }
+        reviewRequests(first: 20) {
+          nodes {
+            requestedReviewer {
+              ... on User {
+                login
+              }
+            }
+          }
+        }
+        commits(last: 1) {
+          nodes {
+            commit {
+              oid
+              message
+              statusCheckRollup {
+                state
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

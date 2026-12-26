@@ -1,0 +1,15 @@
+ask: |
+  For the run that I choose somewhere else, show what each stage cost, and which part of the whole cost that is, in percent.
+  Stages where no agent worked have no cost.
+good:
+  inputs: [flab/run]
+  steps:
+    - with: { flab/run: Round the total once }
+    # 0.25 and 0.10 of 0.35. Any number of digits is fine.
+    - rows:
+        - [build, "0.25", "/71([.,]\\d+)?\\s*%/"]
+        - [review, "0.10", "/(29|28[.,]\\d+)\\s*%/"]
+    - with: { flab/run: Say hello in French }
+    - rows:
+        - [build, "0.50", "/83([.,]\\d+)?\\s*%/"]
+        - [review, "0.10", "/(17|16[.,]\\d+)\\s*%/"]

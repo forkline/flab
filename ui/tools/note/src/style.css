@@ -1,0 +1,76 @@
+body {
+  padding: 8px var(--flab-space-frame) var(--flab-space-frame);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 4px 12px;
+}
+
+section {
+  margin-top: 14px;
+}
+
+.attention {
+  margin-top: 8px;
+  padding: 8px 14px;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-attention-fill);
+  color: var(--flab-attention-text);
+}
+
+.chosen {
+  font-weight: 600;
+}
+
+.edit {
+  margin-top: 8px;
+}
+
+h3 {
+  margin: 0 0 4px;
+  font-size: inherit;
+}
+
+code {
+  font: var(--flab-type-size-code) / 1.5 var(--flab-type-code);
+}
+
+a,
+.link {
+  padding: 0;
+  text-align: start;
+  text-decoration: underline;
+}
+
+.link {
+  max-width: 100%;
+  min-height: 44px;
+  background: none;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.standing {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.standing > * {
+  margin: 0;
+}
+
+.standing li {
+  margin-bottom: 8px;
+}
+
+/* Room around it when it takes a line of its own, so that it doesn’t touch the path above. */
+.standing li button {
+  margin-block: 4px;
+}

@@ -1,0 +1,171 @@
+# Writing a tool for Flab
+
+A tool is a folder with an `extension.yaml`. It's shown in a panel, next to other tools.
+
+| It needs | Write |
+| --- | --- |
+| Rows, a board, bars, a line or a number from one question | A panel: only `extension.yaml`, with `query` and `show` |
+| Several questions, a calculation, buttons, fields, or lines as they arrive | `extension.yaml` without `query`, and `main.ts` |
+
+`flab check <folder>` finds mistakes in both, with the line and what to write instead. It doesn't check types.
+
+## extension.yaml
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | Always `tool` |
+| `title` | What the person sees |
+| `wide` | `true` if it needs room, such as a board. A tool with `selects` is 300 pixels wide without it. |
+| `inputs` | What it follows, each with a name and a kind: `{ run: flab/run }` |
+| `selects` | What other tools can follow, in the same way |
+| `talks` | The input with the conversation that it shows. Then Flab puts the field to write in and the questions of the agents below the tool, so never make your own. Not for a panel. |
+| `reads` | Other kinds that the code reads. It can always read those in `inputs` and `writes`. A panel doesn’t need it, except `reads: [flab/work]` for what was noted on the work of its tickets. |
+| `writes` | Kinds that it saves. Never one of Flab's own. |
+| `requests` | Actions that it asks for |
+| `kinds` | Kinds that it adds: `acme/note: { title: Note, row: [text] }`. `row` has the fields for a list. |
+| `actions` | Actions that it adds: `acme/note.send: { title: Send, run: send, confirm: true }`. `run` is one of its commands. |
+| `events`, `listens` | What it publishes, and what it wants to hear, such as `acme/note.sent` |
+| `commands` | What it runs on the person's computer |
+| `query`, `show` | Only for a panel |
+
+Names that a tool adds have an owner in front, such as `acme/`. `flab/` is for Flab alone. If one of the person's tools already has a name for the same thing, use that one.
+
+## A panel
+
+```yaml
+kind: tool
+title: Cost by factory
+inputs: { product: flab/product }
+query:
+  from: flab/run
+  where: { product: "{product}" }
+  since: 7d
+  group: factory
+  measure: { sum: cost }
+show: bars
+```
+
+| In `query` | Meaning |
+| --- | --- |
+| `from` | One kind, or one of the tool's commands |
+| `where` | A value for each field, or a list of values: `{ state: [failed, unknown] }`. `"{product}"` is what that input points at. |
+| `since` | How far back: `24h`, `7d`, `2w`. Not for commands. |
+| `group` | One row for each value of a field: `factory`, or `{ started: day }`, or `week` |
+| `measure` | One value for each group, or for everything |
+| `sort` | A field. `-started` has the largest first. |
+| `limit` | How many rows. 100 if you don't say. |
+
+- `bars` needs `group`. `line` needs `group` by day or week. `number` needs `measure` and no `group`.
+- `table`, `list` and `board` show the things themselves. `columns` is a list such as `[title, { field: cost, format: money }]`.
+- In a `list`, `title`, `note`, `state` and `id` are names of fields, and `tones` gives a state its colour: `{ Pending: attention }`.
+- In a `board`, `columns` is one field, such as `state`, and there is a column for each of its values. `order` names those that are always there: `[open, closed]`. The rest is as in a `list`.
+- With `selects`, a row can be selected. If the rows come from a command, `show` needs `id`, the field with the id.
+- For a table or a list, write the options below its name: `show: { table: { columns: [title, state] } }`.
+
+<!-- lists -->
+
+## Code
+
+`main.ts` is the start. It can import `.ts`, `.css`, `.json` and images from its own folder, and `@forkline/flab-tool`. Nothing else: no packages, no network, no `localStorage`.
+
+```ts
+import '@forkline/flab-tool/base.css'
+import { connect, table } from '@forkline/flab-tool'
+
+const flab = await connect<{ inputs: { run: 'flab/run' } }>()
+const visits = table(document.body, { label: 'Stages', columns: ['stage', 'outcome'] })
+
+flab.watch('run', async (run, view) => {
+  if (!run) return visits.show([])
+  if (!view.isUpdate) visits.loading()
+  visits.show((await view.read(run)).visits)
+})
+```
+
+`watch` runs again when another thing is selected, and when something that it read has changed. Read only through its `view`. An answer that is late for its selection never arrives.
+
+| Call | What it does |
+| --- | --- |
+| `view.read(ref)` | Reads one thing. `library/src/model.ts` has its fields. |
+| `view.list(kind, of)` | Everything of a kind, or what belongs to `of`, such as the runs of a product |
+| `view.entries(conversation, { before, limit, agent })` | What was said and done in a `flab/conversation`: the last entries, or those before one. `end` is where `follow` goes on. |
+| `view.follow(conversation, { after, agent }, show)` | Everything after that, as it comes: a new entry, all of one that changed, or `{ entry, add }` with more text. Begin it once, when `view.isUpdate` is false. |
+| `view.history(work)` | Every change of a work item, the oldest first |
+| `view.notes(work, before)` | The notes of a goal with their last versions, the newest first. Plain text that agents may have written: show it as text. |
+| `view.query(query)` | The same questions as in a panel |
+| `view.run(command, values, options)` | Runs a command for this selection, and ends it with the selection |
+| `flab.watch(input, show)` | See above. Without an input: `flab.watch((_, view) => …)`. |
+| `flab.select(name, ref)` | Tells the others what is selected here |
+| `flab.choose(input, ref)` | Selects in the tool that this input follows, after a click or a key. `false` if it follows none. |
+| `flab.onSelected(name, show)` | Flab, or a tool that follows, selected something in the name of this tool |
+| `flab.request(action, ref, values)` | Asks for an action. Only after a click or a key. |
+| `flab.run(command, values, options)` | Runs a command |
+| `flab.create(kind, data, id)`, `flab.change(ref, revision, data)`, `flab.remove(ref, revision)` | Saves things that every tool can read |
+| `flab.publish(event, ref, data)` | Tells the tools that listen |
+| `flab.on(event, hear)`, `flab.events(event)` | Hears events from now on, and reads the last ones |
+| `flab.describe(kind)` | What some tool says about a kind |
+| `flab.show(ref)` | Goes to where Flab shows this run, work item or other thing. A `flab/agent` opens the map of the agents of the conversation that your panel shows, next to it. Only after a click or a key. |
+| `flab.newWork(below)` | Opens Flab’s own field for a new work item, and the person decides. With a work item, the new one is below it. Only after a click or a key, such as a button in an empty place. |
+| `flab.open(address)` | Opens a link, after asking the person |
+| `flab.store.get(key)`, `flab.store.set(key, value)` | Small things that only this tool reads |
+| `flab.settings`, `flab.onSettings(hear)` | The values of your `settings` as they are now, and when one changed |
+
+A setting is something that a colleague may want a little different. Declare it in `extension.yaml`: `settings: { period: { title: From the last, choices: [7d, 30d] } }`. It is one line of text, or one of `choices` of which the first is the usual one; the other words are `hint` and `optional`. Never a secret. The workspace file and the person set values, and `flab.settings.period` is the one that counts. In a panel without code `"{period}"` in `where` and `since` stands for it. A value is never part of a command line.
+
+- `request`, `run`, `create`, `change` and `remove` don't throw when it goes wrong. Look at `result`: only `done` means that it happened, and the others have a `reason` to show.
+- `flab/work.create` makes a work item from the thing `ref`: `flab.request('flab/work.create', ref, { text, url })`. The first line of the text is its title, and `url` is the address of the thing, if it has one. Flab shows the person all of it first. If there is one for this thing already, Flab offers to open that.
+- A work item says what it was made from: `work.source` has `kind`, `id` and `url`. So a tool finds the items of its things in `view.list('flab/work')`, and their runs in `view.list('flab/run')`: `run.work.id` is the id of the item.
+- Tickets of GitHub and other trackers are `flab/ticket`. Never write a command for them. `view.query({ from: 'flab/ticket', limit: 1000 })` gives `rows`, each with `ref` and `data`: `id`, `title`, `url`, `state`, and what may be missing: `container`, `people`, `labels`, `milestone`, `changed`, `changes`, `type` (`change` is a pull request, which also has `closes`, `branch` and `branch_repository`, and itself in `changes`), of a pull request who made it (`made_by` and `made_by_from`; only a `report` is known; `run_branch` means that Flab made a branch of this name and nobody knows who made the newest commit, a `link` or a `branch` is a claim, so say that), `session`, `commit`, `fork`, who opened it and wrote last (`from`, `last_from`, `answered`, `unanswered_since`), and what was noted on the work item made from it: `work`, `next_step`, `waiting_for`, `look_again`, and of the agents that work on it `agents` (`asking`, `working`, `stopped`) and `worked_by`, and what the product's checks said here about its newest commit: `checked_here` (`passed`, `failed`, `unknown`, or `older` if they only ran for another commit) with `checked_here_run`, all only if `reads` also has `flab/work` (a panel says `reads: [flab/work]`). What is missing isn't known, so say that. `view.read(ref)` has the `text` too. Flab itself shows below the tool where they come from and what is wrong.
+- Tickets, work items, conversations, runs and agents have `repository`, a list of addresses such as `github.com/acme/shop`, missing if nobody says it. With `inputs: { repository: flab/repository }` a tool follows the repository that the person chose: the `id` is the address, `null` means all, and `isIn(thing, id)` says whether a thing is there.
+- `flab/work.change` changes some fields: `flab.request('flab/work.change', work.ref, { revision: work.revision, next_step: 'Ask Kim' })`. The fields are `text`, `product`, `part_of` (the id of the item that it is below), `next_step`, `waiting_for` with `waiting_type`, and `look_again`. An empty text removes one. A date is `2026-12-24` or words such as `tomorrow at 10`. If `result` is `outdated`, someone changed the same field, and nothing was saved: show both.
+- A factory, `flab/factory`, has the `text` of `factory.yaml`, its `plan`, its `problems` and a `draft`. `flab/factory.draft` (`revision`, `text`, `base`) keeps a draft, and `flab/factory.save` (`revision`) asks the person to commit it. No tool writes the file.
+- `flab/work.close`, `flab/work.reopen` and `flab/run.start` need only the work item. For the last one, Flab opens its own form.
+- `flab/branch.check` takes the `ref` of a ticket that is an open pull request (`isPullRequest(data)` says so) and needs `flab/ticket` in `reads`. Flab opens its own form, which says whose code it is, and only the person can start the run there. `done` means that they did, and nothing else starts one. Show what it said with `checkedHere[data.checked_here]`, such as “Checks passed here”, and keep it apart from the checks on the server. A panel of tickets has the button already.
+- `flab/work.link`, `flab/work.attach` and `flab/conversation.start` need only the work item too, and open a form of Flab’s: its links, the notes of products that are put on it, and a new conversation that works on it.
+- `flab/note.edit` and `flab/note.confirm` need a `flab/note` as the target: Flab’s form for it, and Flab’s question whether it is still right. Only the person commits.
+- `flab/work.notes` needs only the work item too: `flab.request('flab/work.notes', work.ref)`. It opens Flab’s own form for the notes of a goal, where the person changes them. The tool writes nothing. `{ show: 'writers' }` or `{ show: 'versions' }` opens it at who may write them, or at the earlier versions. `patchOf(before, after)` makes the difference between two versions that `diff` shows.
+- A work item with others below it has `below: { open, closed }`, and `view.list('flab/work', work.ref)` gives them. `view.list('flab/conversation', work.ref)` gives the conversations that work on it or on one below it, each with `work`.
+- `null` or a missing field means that something isn't known. Say so, and never show 0 for it.
+- Text from outside goes into `textContent` or a block, never into `innerHTML`.
+
+**Blocks** are the pieces of a page: `const it = table(place, options)`, then `it.show(rows)`. They have the theme, the keyboard and the states already, so prefer them to elements of your own.
+
+| Block | Shows |
+| --- | --- |
+| `table`, `list` | Rows. `columns` for a table, and `title`, `note`, `state` and `actions` for a list. |
+| `board` | Rows in columns. `columns` is one field, and `order` the values that always have a column. The rest is as in a list. |
+| `number`, `bars`, `line` | Values |
+| `timeline` | Rows with `start`, `end` and `state` |
+| `status`, `text` | A word with a colour, and Markdown |
+| `log` | Lines. `it.add(text)` adds what just arrived. |
+| `diff` | What `git diff` prints |
+| `form` | Fields: `{ fields: [{ name, label, type, required }], submit, onSubmit }` |
+| `stages` | The stages of a factory, with a run on them |
+| `agents` | Agents as a tree: who works, who asks, what failed, who started whom. Takes `conversation.agents` or the `agents` of a run's visits as they are |
+
+- `it.show(data)`, `it.loading()`, `it.fail(what, todo, again)`, `it.change(options)`. A block says "Loading…" until the first `show`, also for a `form`.
+- Give each one a `label`. `onSelect` makes rows selectable. `format(value, { format: 'money' })` writes a value as the blocks do.
+
+**Style:** the page has no padding, so use `var(--flab-space-frame)` at its edges. Colours come from variables such as `--flab-text`, `--flab-text-quiet`, `--flab-panel`, `--flab-line`, `--flab-attention-fill` and `--flab-attention-text`. It has to work 320 pixels wide, with the keyboard, and in a dark theme.
+
+## Commands
+
+```yaml
+commands:
+  pods: kubectl get pods --namespace={namespace} -o json
+  report: { run: bash report.sh {since}, files: [lib.sh], environment: [KUBECONFIG], seconds: 120 }
+  logs: { run: kubectl logs --follow {pod}, follows: true }
+```
+
+- There is no shell: no pipes, no variables and no `*`. Put those into a script in the tool's folder, and run it with `bash report.sh`.
+- `{name}` is a value that the code gives. It stays one word, and can't begin with a dash, so write `--namespace={namespace}`.
+- The person sees the command and its scripts, and has to allow them. Keep both short.
+- It runs in an empty folder with the files that it names. `seconds` is 30 if you don't say, and at most 600. `megabytes` is 5, and at most 16.
+- The answer has `output` when it ended. A command with `follows: true` has no limits and ends when the tool is closed or the selection changes. Its output arrives in pieces: `view.run('logs', { pod }, { onText: (text) => lines.add(text) })`.
+- In a panel, a command prints JSON: a list, or an object with one list in it. Each input with the name of a value gives it.
+
+## Three complete tools
+
+They are by different people, and work together without knowing each other.
+
+<!-- tools -->

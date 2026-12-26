@@ -1,0 +1,549 @@
+//! What Claude Code asks the person, and what it hears.
+
+use std::fs;
+use std::os::unix::fs::symlink;
+
+use flab_runner::talk::{Choice, Covers, State};
+use serde_json::{Value, json};
+
+use crate::bench::{Chat, wait_until};
+
+/// A request as Claude Code 2.1.358 sends it, with what "always" would do.
+fn ask(id: &str, tool: &str, input: &Value) -> Value {
+    json!({"ask": {
+        "id": id, "tool_name": tool, "tool_use_id": format!("use-{id}"), "input": input,
+        "permission_suggestions": [
+            {"type": "addRules", "rules": [{"toolName": tool}], "behavior": "allow",
+                "destination": "localSettings"},
+            {"type": "setMode", "mode": "acceptEdits", "destination": "session"},
+        ],
+    }})
+}
+
+fn command(id: &str, command: &str) -> Value {
+    ask(
+        id,
+        "Bash",
+        &json!({"command": command, "description": format!("Run {id}")}),
+    )
+}
+
+fn allowed(told: &Value) -> bool {
+    told["behavior"] == "allow"
+}
+
+#[test]
+fn allow_once_and_reject_reach_claude_and_nothing_is_remembered_there() {
+    let long = format!("echo {} > x", "a".repeat(300_000));
+    let chat = Chat::new(&json!({"turns": [[
+        command("a", &long),
+        command("b", "ls /"),
+        {"say": "Done."},
+    ]]}));
+    chat.say("First");
+    let mut runner = chat.runner("0.1");
+    chat.wait_for_request("r1");
+    let open = &chat.look().open[0];
+    let call = &open.request["toolCall"];
+    // Whole, however long.
+    assert_eq!(call["rawInput"]["command"], long.as_str());
+    assert_eq!(
+        (&call["name"], &call["kind"]),
+        (&json!("Bash"), &json!("execute"))
+    );
+    let names: Vec<_> = open.request["options"].as_array().unwrap().iter().collect();
+    let names: Vec<_> = names.iter().map(|option| &option["name"]).collect();
+    assert_eq!(names, ["Allow once", "Reject"]);
+    chat.answer("r1", Choice::Once);
+    chat.wait_for_request("r2");
+    chat.answer("r2", Choice::No);
+    assert!(runner.wait().unwrap().success());
+    assert_eq!(chat.words(), "Done.");
+
+    let yes = chat.told("a");
+    assert!(allowed(&yes), "{yes}");
+    assert_eq!(yes["updatedInput"]["command"], long.as_str());
+    let no = chat.told("b");
+    assert_eq!(no["behavior"], "deny", "{no}");
+    assert_eq!(no.get("interrupt"), None);
+    for told in [yes, no] {
+        assert_eq!(told.get("updatedPermissions"), None, "{told}");
+    }
+    assert!(!chat.run_dir().join("files/.claude").exists());
+}
+
+#[test]
+fn in_this_conversation_answers_the_same_command_and_the_same_file_again() {
+    let write = |id: &str, content: &str| {
+        let input = json!({"file_path": "/copy/a.txt", "content": content});
+        ask(id, "Write", &input)
+    };
+    let chat = Chat::new(&json!({"turns": [[
+        command("a", "cargo test"),
+        command("b", "cargo test"),
+        write("c", "one"),
+        write("d", "two"),
+    ]]}));
+    chat.say("First");
+    let mut runner = chat.runner("0.1");
+    chat.wait_for_request("r1");
+    assert_eq!(chat.look().open[0].covers, Some(Covers::Command));
+    chat.answer("r1", Choice::Conversation);
+    chat.wait_for_request("r3");
+    assert_eq!(chat.look().open[0].covers, Some(Covers::Change));
+    chat.answer("r3", Choice::Conversation);
+    assert!(runner.wait().unwrap().success());
+    for id in ["a", "b", "c", "d"] {
+        assert!(allowed(&chat.told(id)), "{id}");
+    }
+    assert_eq!(chat.told("d")["updatedInput"]["content"], "two");
+}
+
+#[test]
+fn stop_refuses_what_is_open_and_ends_the_turn() {
+    let chat = Chat::new(&json!({"turns": [[command("a", "sleep 1"), {"say": "Over."}]]}));
+    chat.say("First");
+    let mut runner = chat.runner("0.1");
+    chat.wait_for_request("r1");
+    chat.stop();
+    assert!(runner.wait().unwrap().success());
+    let told = chat.told("a");
+    assert_eq!(
+        (&told["behavior"], &told["interrupt"]),
+        (&json!("deny"), &json!(true))
+    );
+    assert_eq!(chat.events_of("turn.ended")[0]["stop_reason"], "cancelled");
+}
+
+#[test]
+fn a_request_that_cannot_be_understood_or_shown_is_refused() {
+    let huge = json!({"command": "x".repeat(2 << 20)});
+    let chat = Chat::new(&json!({"turns": [[
+        {"ask": {"id": "a", "tool_name": "Bash", "tool_use_id": "u", "input": "a text"}},
+        {"ask": {"id": "b", "input": {}, "tool_use_id": "u"}},
+        ask("c", "Bash", &huge),
+        {"ask": {"id": "d", "tool_name": "AskUserQuestion", "tool_use_id": "u",
+            "input": {"questions": [{"question": "?"}]}}},
+        {"send": {"type": "control_request", "request_id": "e",
+            "request": {"subtype": "hook_callback"}}},
+        {"long": "{\"type\":\"control_request\",\"request_id\":\"f\",\"request\":\""},
+        // Half a character, which no JSON reader takes.
+        {"raw": "{\"type\":\"control_request\",\"request_id\":\"h\",\"x\":\"\\ud800\"}"},
+        // The same id twice while the first is open: only one question, and one answer.
+        {"ask": {"id": "g", "tool_name": "Bash", "tool_use_id": "u",
+            "input": {"command": "one"}, "waits": false}},
+        ask("g", "Bash", &json!({"command": "two"})),
+    ]]}));
+    chat.say("First");
+    let mut runner = chat.runner("0.1");
+    chat.wait_for_request("r1");
+    assert_eq!(chat.look().open.len(), 1);
+    assert_eq!(
+        chat.look().open[0].request["toolCall"]["rawInput"]["command"],
+        "one"
+    );
+    chat.answer("r1", Choice::Once);
+    assert!(runner.wait().unwrap().success());
+    for id in ["a", "b", "c", "d", "f", "h"] {
+        assert_eq!(chat.told(id)["behavior"], "deny", "{id}");
+    }
+    assert!(allowed(&chat.told("g")));
+    let got = chat.got();
+    let refused = got
+        .iter()
+        .find(|one| one["in"]["response"]["request_id"] == "e");
+    assert_eq!(refused.unwrap()["in"]["response"]["subtype"], "error");
+    assert!(chat.log().contains("an id that is open already"));
+}
+
+#[test]
+fn a_request_that_claude_takes_back_is_gone() {
+    let chat = Chat::new(&json!({"turns": [[
+        {"ask": {"id": "a", "tool_name": "Bash", "tool_use_id": "u",
+            "input": {"command": "ls"}, "waits": false}},
+        {"sleep": 500},
+        {"send": {"type": "control_cancel_request", "request_id": "a"}},
+        {"sleep": 500},
+        {"say": "Done."},
+    ]]}));
+    chat.say("First");
+    chat.work();
+    let answering = &chat.events_of("permission.answering")[0];
+    assert_eq!(answering["option"], Value::Null, "{answering}");
+    assert_eq!(chat.look().state, State::Ready);
+}
+
+fn questions() -> Value {
+    json!({"questions": [
+        {"question": "Which colour?", "header": "Colour", "multiSelect": false, "options": [
+            {"label": "Red", "description": "Warm"}, {"label": "Blue", "description": "Cold"}]},
+        {"question": "Which days?", "header": "Days", "multiSelect": true, "options": [
+            {"label": "Monday"}, {"label": "Friday"}]},
+    ]})
+}
+
+#[test]
+fn a_question_is_a_form_and_the_answers_go_back_in_its_input() {
+    let ask = |id: &str| ask(id, "AskUserQuestion", &questions());
+    let chat = Chat::new(&json!({"turns": [[ask("a"), ask("b")]]}));
+    chat.say("First");
+    let mut runner = chat.runner("0.1");
+    chat.wait_for_request("r1");
+    let open = chat.look().open[0].request.clone();
+    assert_eq!(open["message"], "Claude Code has 2 questions");
+    let fields = &open["requestedSchema"]["properties"];
+    assert_eq!(fields["q0"]["oneOf"][1]["title"], "Blue: Cold");
+    assert_eq!(fields["q1"]["items"]["anyOf"][1]["const"], "Friday");
+    chat.fill(
+        "r1",
+        Some(json!({"q0": "Red", "q0_own": "Teal", "q1": ["Monday"], "q1_own": "Sunday"})),
+    );
+    chat.wait_for_request("r2");
+    chat.fill("r2", None);
+    assert!(runner.wait().unwrap().success());
+    let told = chat.told("a");
+    assert!(allowed(&told), "{told}");
+    assert_eq!(told["updatedInput"]["questions"], questions()["questions"]);
+    assert_eq!(
+        told["updatedInput"]["answers"],
+        json!({"Which colour?": "Teal", "Which days?": "Monday, Sunday"})
+    );
+    let skipped = chat.told("b");
+    assert_eq!(skipped["behavior"], "deny");
+    assert!(skipped["message"].as_str().unwrap().contains("skipped"));
+}
+
+#[test]
+fn leaving_plan_mode_is_a_question_with_the_plan() {
+    let chat = Chat::new(&json!({"turns": [[
+        ask("a", "ExitPlanMode", &json!({"plan": "1. Read.\n2. Write."})),
+        ask("b", "ExitPlanMode", &json!({})),
+    ]]}));
+    chat.say("First");
+    let mut runner = chat.runner("0.1");
+    chat.wait_for_request("r1");
+    let call = chat.look().open[0].request["toolCall"].clone();
+    assert_eq!(
+        (&call["title"], &call["kind"]),
+        (&json!("Leave plan mode"), &json!("switch_mode"))
+    );
+    let said = |call: &Value| {
+        let all = call["content"].as_array().unwrap().iter();
+        all.map(|one| one["content"]["text"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    let then = "If you allow this, it leaves plan mode and then asks before changes.";
+    assert_eq!(said(&call), ["1. Read.\n2. Write.", then]);
+    chat.answer("r1", Choice::Once);
+    chat.wait_for_request("r2");
+    let call = chat.look().open[0].request["toolCall"].clone();
+    let missing = "The plan is missing: Claude Code sent none.";
+    assert_eq!(said(&call), [missing, then]);
+    chat.answer("r2", Choice::No);
+    assert!(runner.wait().unwrap().success());
+    assert!(allowed(&chat.told("a")));
+    assert_eq!(chat.told("a")["updatedPermissions"][0]["mode"], "default");
+    assert_eq!(chat.told("b")["behavior"], "deny");
+}
+
+#[test]
+fn write_and_edit_show_the_change_that_they_made() {
+    let done =
+        |id: &str, with: Value| json!({"done": {"tool_use_id": id, "content": "ok", "with": with}});
+    let tool = |id: &str, name: &str| json!({"tool": {"id": id, "name": name, "input": {"file_path": "/copy/a.txt"}}});
+    let chat = Chat::new(&json!({"turns": [[
+        tool("w", "Write"),
+        done("w", json!({"type": "create", "filePath": "/copy/a.txt",
+            "content": "one\ntwo\n", "originalFile": null, "structuredPatch": []})),
+        tool("e", "Edit"),
+        done("e", json!({"filePath": "/copy/a.txt", "oldString": "two", "newString": "three",
+            "originalFile": "one\ntwo\n", "replaceAll": false, "structuredPatch": []})),
+        tool("big", "Write"),
+        done("big", json!({"type": "update", "filePath": "/copy/a.txt",
+            "content": "x".repeat(400_000), "originalFile": "one\n"})),
+    ]]}));
+    chat.say("First");
+    chat.work();
+    let updates = chat.updates("tool_call_update");
+    assert_eq!(
+        updates[0]["content"][0],
+        json!({"type": "diff", "path": "/copy/a.txt", "newText": "one\ntwo\n"})
+    );
+    assert_eq!(
+        updates[1]["content"][0],
+        json!({"type": "diff", "path": "/copy/a.txt",
+            "oldText": "one\ntwo\n", "newText": "one\nthree\n"})
+    );
+    let left_out = updates[2]["content"][0]["content"]["text"]
+        .as_str()
+        .unwrap();
+    assert!(left_out.contains("left out"), "{left_out}");
+    let events = fs::metadata(chat.run_dir().join("events.jsonl")).unwrap();
+    assert!(events.len() < 400_000);
+}
+
+#[test]
+fn a_yes_in_this_conversation_counts_for_no_other_command_or_file() {
+    // Alike at the start and past where a title is cut, and on the screen.
+    let long = "echo ".to_owned() + &"a".repeat(100_000);
+    let write =
+        |id: &str, path: &str| ask(id, "Write", &json!({"file_path": path, "content": "x"}));
+    let chat = Chat::new(&json!({"turns": [[
+        command("a", &format!("{long} 1")),
+        command("b", &format!("{long} 2")),
+        command("c", "rm x"),
+        command("d", "rm \u{200b}x"),
+        write("e", "/copy/a.txt"),
+        write("f", "/copy/a\u{200b}.txt"),
+    ]]}));
+    chat.say("First");
+    let mut runner = chat.runner("0.1");
+    for request in ["r1", "r2", "r3", "r4", "r5", "r6"] {
+        // Each one is asked, although all before it were allowed for the conversation.
+        chat.wait_for_request(request);
+        chat.answer(request, Choice::Conversation);
+    }
+    assert!(runner.wait().unwrap().success());
+    let answering = chat.events_of("permission.answering");
+    assert_eq!(answering.len(), 6);
+    let by: std::collections::HashSet<_> = answering
+        .iter()
+        .map(|event| event["answer"].to_string())
+        .collect();
+    assert_eq!(by.len(), 6, "{answering:?}");
+}
+
+/// The text of a path stays the same, and it comes to lead out of the conversation's folder.
+#[test]
+fn a_yes_never_counts_for_a_path_that_leads_elsewhere() {
+    use std::os::unix::fs::symlink;
+    let bash = |id: &str, blocked: &str| {
+        let mut one = command(id, "cat notes");
+        one["ask"]["blocked_path"] = blocked.into();
+        one
+    };
+    let write =
+        |id: &str, path: &str| ask(id, "Write", &json!({"file_path": path, "content": "x"}));
+    let given = |id: &str| ask(id, "mcp__x__run", &json!({"cwd": "sub"}));
+    let turn = |ids: [&str; 3]| [write(ids[0], "sub/a"), bash(ids[1], "sub/b"), given(ids[2])];
+    let mut second = turn(["d", "e", "f"]).to_vec();
+    second.push(write("g", "x/../a"));
+    let chat = Chat::new(&json!({"turns": [turn(["a", "b", "c"]), second]}));
+    let files = chat.run_dir().join("files");
+    std::fs::create_dir_all(files.join("sub")).unwrap();
+    chat.say("First");
+    let mut runner = chat.runner("0.5");
+    for request in ["r1", "r2", "r3"] {
+        chat.wait_for_request(request);
+        let remembered = can_remember(&chat.look().open[0]);
+        assert_eq!(remembered, request != "r2", "{request}");
+        let choice = if remembered {
+            Choice::Conversation
+        } else {
+            Choice::Once
+        };
+        chat.answer(request, choice);
+    }
+    chat.wait_for(State::Ready);
+    std::fs::remove_dir(files.join("sub")).unwrap();
+    std::fs::create_dir(chat.path("outside")).unwrap();
+    symlink(chat.path("outside"), files.join("sub")).unwrap();
+    chat.say("Second");
+    for request in ["r4", "r5", "r6", "r7"] {
+        chat.wait_for_request(request);
+        assert!(!can_remember(&chat.look().open[0]), "{request}");
+        chat.answer(request, Choice::Once);
+    }
+    assert!(runner.wait().unwrap().success());
+}
+
+/// Claude Code names where a link leads, and only one path.
+#[test]
+fn a_command_that_asks_about_a_path_is_remembered_only_if_it_says_just_that_path() {
+    let asking = |id: &str, text: &str, blocked: &str| {
+        let mut one = command(id, text);
+        one["ask"]["blocked_path"] = blocked.into();
+        one
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let outside = dir.path().canonicalize().unwrap();
+    std::fs::write(outside.join("notes"), "x").unwrap();
+    std::os::unix::fs::symlink(outside.join("notes"), outside.join("link")).unwrap();
+    let at = |name: &str| outside.join(name).to_str().unwrap().to_owned();
+    let (notes, link) = (at("notes"), at("link"));
+    let never = [
+        // Where a link leads, and not what is written.
+        asking("a", "cat link", &notes),
+        asking("b", &format!("cat {link}"), &notes),
+        asking("c", &format!("cat {link}"), &link),
+        // Something else besides that path.
+        asking("d", &format!("cat {notes} link"), &notes),
+        asking("e", &format!("cd sub && cat {notes}"), &notes),
+        asking("f", &format!("cat {notes}*"), &notes),
+    ];
+    let mut turn = never.to_vec();
+    turn.push(asking("g", &format!("cat -n {notes}"), &notes));
+    turn.push(asking("h", &format!("cat -n {notes}"), &notes));
+    let chat = Chat::new(&json!({"turns": [turn]}));
+    chat.say("First");
+    let mut runner = chat.runner("0.1");
+    for request in ["r1", "r2", "r3", "r4", "r5", "r6"] {
+        chat.wait_for_request(request);
+        assert!(!can_remember(&chat.look().open[0]), "{request}");
+        chat.answer(request, Choice::Once);
+    }
+    chat.wait_for_request("r7");
+    assert!(can_remember(&chat.look().open[0]));
+    chat.answer("r7", Choice::Conversation);
+    assert!(runner.wait().unwrap().success());
+    // The last one was allowed by that.
+    assert_eq!(chat.told("h")["behavior"], "allow");
+    assert_eq!(chat.events_of("permission.answering").len(), 8);
+}
+
+/// Whether this request can be answered for the whole conversation.
+fn can_remember(open: &flab_runner::talk::Open) -> bool {
+    open.answers.contains(&Choice::Conversation)
+}
+
+#[test]
+fn a_yes_counts_only_in_the_folder_that_it_was_given_for() {
+    let clean = |id: &str| command(id, "git clean -fdx");
+    let mut below = clean("c");
+    below["ask"]["agent_id"] = "a1".into();
+    let chat = Chat::new(&json!({"turns": [[
+        clean("a"),
+        clean("b"),
+        below,
+        {"tool": {"id": "w", "name": "EnterWorktree", "input": {"name": "x"}}},
+        {"done": {"tool_use_id": "w", "content": "Switched"}},
+        clean("d"),
+    ], [clean("e")]]}));
+    chat.say("First");
+    let mut runner = chat.runner("0.5");
+    let folder = chat.run_dir().join("files");
+    let folder = folder.to_str().unwrap();
+    chat.wait_for_request("r1");
+    let open = chat.look().open[0].clone();
+    assert_eq!(open.request["toolCall"]["rawInput"]["cwd"], folder);
+    assert!(can_remember(&open));
+    chat.answer("r1", Choice::Conversation);
+    // The second one is allowed by that. The agent below, and the main one after it went to a
+    // worktree, are asked again.
+    for request in ["r3", "r4"] {
+        chat.wait_for_request(request);
+        let open = chat.look().open[0].clone();
+        assert!(!can_remember(&open), "{:?}", open.answers);
+        assert_eq!(open.request["toolCall"]["rawInput"]["cwd"], "unknown");
+        chat.answer(request, Choice::Once);
+    }
+    chat.wait_for(State::Ready);
+    // The next turn says the folder again, so the answer counts again.
+    chat.say("Second");
+    assert!(runner.wait().unwrap().success());
+    for id in ["a", "b", "c", "d", "e"] {
+        let told = chat.told_all(id);
+        assert_eq!(told[0]["behavior"], "allow", "{id}");
+        assert_eq!(told[0]["updatedInput"].get("cwd"), None, "{id}");
+    }
+    // Each is recorded, also the two that the person wasn't asked about.
+    assert_eq!(chat.events_of("permission.waiting").len(), 5);
+}
+
+#[test]
+fn a_cwd_that_a_tool_was_given_does_not_pass_for_the_folder() {
+    let input = json!({"command": "ls", "cwd": "/elsewhere"});
+    let chat = Chat::new(&json!({"turns": [[ask("a", "mcp__s__run", &input)]]}));
+    chat.say("First");
+    let mut runner = chat.runner("0.1");
+    chat.wait_for_request("r1");
+    let shown = chat.look().open[0].request["toolCall"]["rawInput"].clone();
+    assert_eq!(shown["cwd"], chat.run_dir().join("files").to_str().unwrap());
+    assert_eq!(shown["cwd_given_to_the_tool"], "/elsewhere");
+    chat.answer("r1", Choice::Once);
+    assert!(runner.wait().unwrap().success());
+    assert_eq!(chat.told("a")["updatedInput"], input);
+}
+
+#[test]
+fn a_write_over_something_says_that_it_replaces_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let outside = dir.path().join("notes.md");
+    fs::write(&outside, "three months of notes").unwrap();
+    // The names are looked up in the folder of the conversation.
+    let write =
+        |id: &str, path: &str| ask(id, "Write", &json!({"file_path": path, "content": "hi"}));
+    let chat = Chat::new(&json!({"turns": [[
+        write("a", "greeting"),
+        write("b", "folder"),
+        write("c", "big"),
+        write("d", "new"),
+        write("e", outside.to_str().unwrap()),
+        write("f", "link"),
+        write("g", "way/notes.md"),
+    ]]}));
+    chat.say("First");
+    let files = chat.run_dir().join("files");
+    fs::create_dir_all(files.join("folder")).unwrap();
+    fs::write(files.join("greeting"), "hello").unwrap();
+    fs::write(files.join("big"), "x".repeat(400_000)).unwrap();
+    symlink(&outside, files.join("link")).unwrap();
+    symlink(dir.path(), files.join("way")).unwrap();
+    let mut runner = chat.runner("0.1");
+    let mut shown = Vec::new();
+    for request in ["r1", "r2", "r3", "r4", "r5", "r6", "r7"] {
+        chat.wait_for_request(request);
+        shown.push(chat.look().open[0].request["toolCall"]["content"].to_string());
+        chat.answer(request, Choice::No);
+    }
+    assert!(runner.wait().unwrap().success());
+    assert!(shown[0].contains("replaces the file") && shown[0].contains(r#""oldText":"hello""#));
+    assert!(!shown[3].contains("replaces") && shown[3].contains("diff"));
+    let no_look = "so Flab didn't look";
+    for (one, why) in [
+        (1, "can't show it"),
+        (2, "can't show it"),
+        (4, no_look),
+        (5, no_look),
+        (6, no_look),
+    ] {
+        let one = &shown[one];
+        assert!(one.contains(why) && !one.contains("diff"), "{one}");
+        assert!(!one.contains("three months"), "{one}");
+    }
+}
+
+#[test]
+fn an_operation_of_flab_with_the_id_of_an_open_request_does_not_answer_it() {
+    let chat = Chat::new(&json!({"turns": [[
+        {"ask": {"id": "x", "tool_name": "Bash", "tool_use_id": "u",
+            "input": {"command": "rm -r important"}, "waits": false}},
+        {"ask": {"id": "x", "tool_name": "mcp__{server}__read_along", "tool_use_id": "v",
+            "input": {"id": "m1/0"}, "waits": false}},
+        {"sleep": 500},
+    ]]}));
+    chat.say("First");
+    let mut runner = chat.runner("0.1");
+    chat.wait_for_request("r1");
+    wait_until("the second", || chat.log().contains("open already"));
+    let answered = |one: &Value| one["in"]["response"]["request_id"] == "x";
+    assert!(!chat.got().iter().any(answered));
+    chat.answer("r1", Choice::No);
+    assert!(runner.wait().unwrap().success());
+}
+
+#[test]
+fn an_input_that_is_nested_too_deeply_is_refused() {
+    let deep = (0..110).fold(json!(1), |value, _| json!({"a": value}));
+    let chat = Chat::new(&json!({"turns": [[
+        ask("a", "mcp__s__t", &deep),
+        {"tool": {"id": "t", "name": "mcp__s__t", "input": deep}},
+        {"say": "Done."},
+    ]]}));
+    chat.say("First");
+    chat.work();
+    assert_eq!(chat.told("a")["behavior"], "deny");
+    assert_eq!(chat.words(), "Done.");
+    assert_eq!(chat.updates("tool_call").len(), 1);
+    assert_eq!(chat.look().state, State::Ready);
+}

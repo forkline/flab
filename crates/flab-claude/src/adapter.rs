@@ -1,0 +1,1418 @@
+//! What the two sides say to each other. This has no processes and no pipes: what has to be sent
+//! is collected, and the caller sends it.
+
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::path::PathBuf;
+use std::time::Instant;
+
+use serde_json::{Map, Value, json};
+
+use crate::agents::{self, Agents};
+use crate::ask::{self, Open};
+use crate::lines::{Line, Top};
+use crate::mcp::{Servers, Writing};
+use crate::options::{BYPASS, Options};
+use crate::tally::{Tally, Tokens};
+use crate::tools;
+
+/// The versions of Claude Code that this was tried with.
+pub const TRIED: [&str; 1] = ["2.1.358"];
+
+/// How many tool calls that didn't end are remembered.
+const CALLS: usize = 1000;
+/// How many kinds of things that were skipped are named.
+const KINDS: usize = 50;
+
+/// `/clear` moves `claude` on to another session, and the next start would resume the one before,
+/// with all that was cleared. So Flab doesn't pass it on, under any of its names.
+const NO_CLEAR: &str = "Flab didn’t pass this on. After /clear, Claude Code would later bring back \
+                        what you cleared. Begin a new conversation instead.";
+
+fn clears(text: &str) -> bool {
+    let first = text.split_whitespace().next();
+    text.starts_with('/') && matches!(first, Some("/clear" | "/reset" | "/new"))
+}
+
+/// What a session needs a `claude` for.
+pub struct Start {
+    pub folder: PathBuf,
+    pub session: String,
+    pub resume: bool,
+}
+
+/// What became of a line.
+#[derive(Default)]
+pub struct Outcome {
+    pub start: Option<Start>,
+    /// `claude` can't be used, for this reason.
+    pub broken: Option<String>,
+}
+
+struct Session {
+    id: String,
+    tally: Tally,
+    /// The request that opens it, until `claude` said all that is needed.
+    opening: Option<Value>,
+    options: Options,
+    servers: Servers,
+    /// The folder that the runner gave it.
+    place: PathBuf,
+    /// The folder in which the main agent works, as far as it is sure.
+    folder: Option<String>,
+}
+
+/// The end of a turn that waits until `claude` says that nothing works.
+struct Held {
+    reason: &'static str,
+    tokens: Tokens,
+}
+
+/// What the runner wants said to `claude`.
+struct Prompt {
+    text: String,
+    /// The person typed it. Otherwise others may have written some of it.
+    typed: bool,
+}
+
+/// Something that the runner wants set, until `claude` answered.
+struct Setting {
+    request: Value,
+    name: String,
+    value: String,
+}
+
+#[derive(Default)]
+pub struct Adapter {
+    pub to_client: Vec<Value>,
+    pub to_claude: Vec<Value>,
+    session: Option<Session>,
+    /// The request of the turn that runs.
+    prompt: Option<Value>,
+    cancelled: bool,
+    /// The message whose words arrive in pieces, and whether any did.
+    message: Option<(String, bool)>,
+    /// Tool calls that didn't end, with the tool of each.
+    calls: VecDeque<(String, String)>,
+    /// The client can show forms.
+    forms: bool,
+    /// The client can show subagents.
+    shows_agents: bool,
+    agents: Agents,
+    /// Whose words and tool calls are handled, if not the main agent's.
+    speaker: Option<String>,
+    /// `claude` says when it works and when not.
+    says_state: bool,
+    /// It said last that nothing of it works.
+    idle: bool,
+    /// How the turn ended, while agents in the background still work.
+    held: Option<Held>,
+    /// What a message can begin with after a `/`, as `claude` listed it.
+    names: Vec<Value>,
+    /// The same names, all of them and in small letters.
+    commands_known: HashSet<String>,
+    /// The commands that run in the background.
+    commands: Vec<String>,
+    /// A message that waits until Claude Code has ended what it does by itself.
+    queued: Option<Prompt>,
+    /// What was last told to run on.
+    told_running: Value,
+    /// What the runner was asked and didn't answer yet.
+    open: Vec<Open>,
+    /// How often it was asked.
+    asked: u64,
+    setting: Option<Setting>,
+    /// The model of the latest answer. Plan mode can use another than the one that was set.
+    answering: String,
+    /// The tokens in the latest request to the model.
+    context: u64,
+    skipped: BTreeMap<String, u64>,
+    pub version: Option<String>,
+    writing: Writing,
+}
+
+/// A `/name` that stands alone anywhere in a message gives Claude Code the person's leave to run a
+/// skill that only they may start. With a sign attached it doesn't, so it gets backticks.
+fn without_leave(text: &str, names: &HashSet<String>) -> String {
+    // What JavaScript takes for a space too.
+    let ends = |c: char| c.is_whitespace() || c.is_control() || c == '\u{feff}';
+    let words = text.split_inclusive(ends).map(|one| {
+        let word = one.trim_end_matches(ends);
+        let name = word.strip_prefix('/').map(str::to_lowercase);
+        if name.is_some_and(|name| names.contains(&name)) {
+            format!("`{word}`{}", &one[word.len()..])
+        } else {
+            one.to_owned()
+        }
+    });
+    words.collect()
+}
+
+/// The id of the request that asks `claude` about itself.
+const HELLO: &str = "flab-initialize";
+/// The id of the request that asks it what it uses.
+const SETTINGS: &str = "flab-settings";
+/// The id of the request that sets something.
+const SET: &str = "flab-set";
+/// The ids of the requests about MCP servers.
+const SERVERS: &str = "flab-servers";
+const STATUS: &str = "flab-status";
+
+impl Adapter {
+    pub fn new(writing: Writing) -> Self {
+        Self {
+            writing,
+            ..Self::default()
+        }
+    }
+
+    /// A line from the runner.
+    pub fn client_line(&mut self, line: &Line) -> Outcome {
+        let message = match line {
+            Line::Whole(line) => serde_json::from_slice::<Value>(line).ok(),
+            _ => None,
+        };
+        let Some(message) = message else {
+            self.skip("a line from the client that can't be read");
+            return Outcome::default();
+        };
+        let id = message["id"].clone();
+        let params = &message["params"];
+        let mut outcome = Outcome::default();
+        match message["method"].as_str() {
+            Some("initialize") => {
+                self.forms = params["clientCapabilities"]["elicitation"]["form"].is_object();
+                self.shows_agents = params["clientCapabilities"]["subagents"].is_object();
+                self.reply(
+                    &id,
+                    json!({
+                        "protocolVersion": 1,
+                        "agentCapabilities": {"loadSession": true},
+                        "agentInfo":
+                            {"name": "flab claude-acp", "version": env!("CARGO_PKG_VERSION")},
+                    }),
+                );
+            }
+            Some(method @ ("session/new" | "session/load")) => {
+                match self.open(method == "session/load", params) {
+                    Ok(start) => {
+                        let session = self.session.as_mut().expect("it was just opened");
+                        session.opening = Some(id);
+                        self.control(HELLO, json!({"subtype": "initialize", "hooks": null}));
+                        outcome.start = Some(start);
+                    }
+                    Err(why) => self.refuse(&id, -32602, &why),
+                }
+            }
+            Some("session/prompt") => self.prompt(id, params),
+            Some("session/set_config_option") => self.set(id, params),
+            Some("session/cancel") => self.cancel(),
+            Some(_) if !id.is_null() => self.refuse(&id, -32601, "this adapter doesn't do that"),
+            Some(_) => {}
+            None => self.answered(&id, &message),
+        }
+        outcome
+    }
+
+    fn open(&mut self, resume: bool, params: &Value) -> Result<Start, String> {
+        if self.session.is_some() {
+            return Err("there is one session for each process".into());
+        }
+        let folder = params["cwd"].as_str().map(PathBuf::from);
+        let folder = folder.filter(|folder| folder.is_absolute());
+        let folder = folder.ok_or("the folder is missing")?;
+        let session = if resume {
+            // It becomes an argument of `claude` and the name of a file.
+            let id = params["sessionId"].as_str().filter(|id| is_uuid(id));
+            id.ok_or("Claude Code has no session with such an id")?
+                .to_owned()
+        } else {
+            new_uuid()?
+        };
+        // Flab's own folder of the run or conversation.
+        let kept = std::env::var_os("FLAB_RUN_DIR").map(PathBuf::from);
+        let kept = kept.map(|dir| dir.join(format!("claude-{session}.json")));
+        self.session = Some(Session {
+            id: session.clone(),
+            tally: Tally::new(kept, resume),
+            opening: None,
+            place: folder.clone(),
+            folder: None,
+            options: Options::default(),
+            // The same for each process of a session, or its history would name other tools and
+            // none of it would still be cached.
+            servers: Servers::given(&params["mcpServers"], &session[..8], self.writing),
+        });
+        Ok(Start {
+            folder,
+            session,
+            resume,
+        })
+    }
+
+    fn prompt(&mut self, id: Value, params: &Value) {
+        let text = params["prompt"].as_array().map(|parts| {
+            let texts = parts.iter().filter_map(|part| part["text"].as_str());
+            texts.collect::<Vec<_>>().join("\n")
+        });
+        let is_ours = self
+            .session
+            .as_ref()
+            .is_some_and(|session| params["sessionId"] == *session.id);
+        match text {
+            Some(text) if is_ours && self.prompt.is_none() => {
+                self.prompt = Some(id);
+                self.cancelled = false;
+                self.held = None;
+                let typed = params["_meta"]["flab/typed"] == true;
+                let prompt = Prompt { text, typed };
+                if typed && clears(&prompt.text) {
+                    self.words("agent_message_chunk", None, NO_CLEAR);
+                    self.end_turn(Ok(json!({"stopReason": "end_turn"})));
+                // A message into a turn that Claude Code began would share its result.
+                } else if self.says_state && !self.idle {
+                    self.queued = Some(prompt);
+                    self.tell_queued(true);
+                    self.tell_running();
+                } else {
+                    self.send(prompt);
+                }
+            }
+            _ => self.refuse(&id, -32602, "there is no such session, or it is busy"),
+        }
+    }
+
+    /// Only in what the person typed, a `/name` at the start is a command, and an `@path` puts a
+    /// file into the message. Claude Code leaves both alone with `client_composed`.
+    fn send(&mut self, Prompt { text, typed }: Prompt) {
+        self.idle = false;
+        let text = if typed {
+            text
+        } else {
+            without_leave(&text, &self.commands_known)
+        };
+        let mut message = json!({
+            "type": "user", "session_id": "", "parent_tool_use_id": null,
+            "message": {"role": "user", "content": [{"type": "text", "text": text}]},
+        });
+        if !typed {
+            message["client_composed"] = true.into();
+        }
+        self.to_claude.push(message);
+    }
+
+    fn set(&mut self, id: Value, params: &Value) {
+        let (name, value) = (params["configId"].as_str(), params["value"].as_str());
+        let request = name.zip(value);
+        let request = request.and_then(|(name, value)| Options::request(name, value));
+        let (Some(request), Some(name), Some(value), true, None) =
+            (request, name, value, self.session.is_some(), &self.setting)
+        else {
+            return self.refuse(&id, -32602, "this can't be set now");
+        };
+        self.setting = Some(Setting {
+            request: id,
+            name: name.to_owned(),
+            value: value.to_owned(),
+        });
+        self.control(SET, request);
+    }
+
+    fn control(&mut self, id: &str, request: Value) {
+        self.to_claude
+            .push(json!({"type": "control_request", "request_id": id, "request": request}));
+    }
+
+    /// Interrupts the turn that runs, if one does.
+    pub fn cancel(&mut self) {
+        if self.queued.take().is_some() {
+            // Claude Code goes on by itself, which the runner has to hear before the answer, so
+            // that it ends the engine.
+            let prompt = self.prompt.take();
+            self.tell_running();
+            if let Some(id) = prompt {
+                let why = "Your message wasn't sent: Claude Code still went on by itself when you \
+                           stopped it";
+                self.refuse(&id, -32603, why);
+            }
+            return;
+        }
+        if self.prompt.is_some() && !self.cancelled {
+            self.cancelled = true;
+            self.control("flab-interrupt", json!({"subtype": "interrupt"}));
+        }
+    }
+
+    /// An answer to something that the adapter asked the runner.
+    fn answered(&mut self, id: &Value, message: &Value) {
+        let known = self.open.iter().position(|open| *id == *open.ours);
+        let Some(known) = known else {
+            return self.skip("an answer to a question that nobody asked");
+        };
+        let open = self.open.remove(known);
+        let response = open.answer(&message["result"]);
+        self.respond(&open.theirs.into(), &response);
+        self.answered_agent(open.agent);
+    }
+
+    /// An agent that has no question open any more works on.
+    fn answered_agent(&mut self, agent: Option<String>) {
+        let Some(agent) = agent else { return };
+        let asks = self
+            .open
+            .iter()
+            .any(|open| open.agent.as_ref() == Some(&agent));
+        if !asks && self.agents.works(&agent) {
+            let update = self.agents.set(&agent, agents::State::Running);
+            self.tell(update);
+        }
+    }
+
+    fn tell(&mut self, update: Option<agents::Update>) {
+        if let Some(update) = update
+            && self.shows_agents
+        {
+            self.update_of(&update.session, update.update);
+        }
+    }
+
+    /// A line from `claude`.
+    pub fn claude_line(&mut self, line: Line) -> Outcome {
+        let mut outcome = Outcome::default();
+        let line = match line {
+            Line::Whole(line) => line,
+            Line::TooLong(top) => {
+                self.unreadable("a line that is too long", &top, &mut outcome);
+                return outcome;
+            }
+            Line::Cut => {
+                self.skip("a line that was cut short");
+                return outcome;
+            }
+        };
+        let Ok(message) = serde_json::from_slice::<Value>(&line) else {
+            self.unreadable("a line that isn't JSON", &Top::of(&line), &mut outcome);
+            return outcome;
+        };
+        let kind = message["type"].as_str().unwrap_or_default();
+        if !message["parent_tool_use_id"].is_null() && matches!(kind, "assistant" | "user") {
+            self.below(kind, &message);
+            return outcome;
+        }
+        match kind {
+            // What a subagent says comes whole too.
+            "stream_event" if message["parent_tool_use_id"].is_null() => {
+                self.stream(&message["event"]);
+            }
+            "assistant" => self.assistant(&message["message"]),
+            "user" => self.tool_results(&message),
+            "result" => self.result(&message, &mut outcome),
+            "control_request" => self.asked(&message),
+            "control_response" => self.response(&message["response"], &mut outcome),
+            "control_cancel_request" => self.cancelled_by_claude(&message),
+            "system" => self.system(&message),
+            "stream_event" | "rate_limit_event" | "command_lifecycle" | "keep_alive" => {}
+            other => self.skip(&format!("a message of the kind {other:?}")),
+        }
+        outcome
+    }
+
+    /// What a subagent says and does, under its own session.
+    fn below(&mut self, kind: &str, message: &Value) {
+        if !self.shows_agents {
+            return;
+        }
+        let Some(speaker) = self.agents.speaker(message).map(str::to_owned) else {
+            return self.skip("words of an agent that nobody announced");
+        };
+        self.speaker = Some(speaker);
+        match kind {
+            "assistant" => self.assistant(&message["message"]),
+            _ => self.tool_results(message),
+        }
+        self.speaker = None;
+    }
+
+    /// A request that can't be read is still refused, so that `claude` doesn't wait for ever, and
+    /// a result that can't be read still ends the turn.
+    fn unreadable(&mut self, what: &str, top: &Top, outcome: &mut Outcome) {
+        self.skip(what);
+        match (top.kind.as_deref(), &top.request_id) {
+            (Some("control_request"), Some(id)) => {
+                self.deny(&id.as_str().into(), "Flab can't read this request.");
+            }
+            (Some("result"), _) => {
+                let why = "Claude Code ended the turn with a line that Flab can't read";
+                self.end_turn(Err(why.into()));
+                outcome.broken = Some(why.into());
+            }
+            _ => {}
+        }
+    }
+
+    fn stream(&mut self, event: &Value) {
+        match event["type"].as_str() {
+            Some("message_start") => {
+                let message = &event["message"];
+                let id = message["id"].as_str().unwrap_or_default();
+                self.message = Some((tools::cut(id, 200), false));
+                if let Some(model) = message["model"].as_str() {
+                    self.answered_by(tools::cut(model, 200));
+                }
+                let usage = &message["usage"];
+                let counts = [
+                    "input_tokens",
+                    "cache_read_input_tokens",
+                    "cache_creation_input_tokens",
+                ];
+                let counts = counts.iter().filter_map(|name| usage[*name].as_u64());
+                self.context = counts.fold(0, u64::saturating_add);
+            }
+            Some("content_block_delta") => {
+                let delta = &event["delta"];
+                let (kind, text) = match delta["type"].as_str() {
+                    Some("text_delta") => ("agent_message_chunk", &delta["text"]),
+                    Some("thinking_delta") => ("agent_thought_chunk", &delta["thinking"]),
+                    _ => return,
+                };
+                let text = text.as_str().filter(|text| !text.is_empty());
+                if let Some(text) = text.map(str::to_owned) {
+                    let id = self.message.as_mut().map(|(id, any)| {
+                        *any |= kind == "agent_message_chunk";
+                        id.clone()
+                    });
+                    self.words(kind, id.as_deref(), &text);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn words(&mut self, kind: &str, message: Option<&str>, text: &str) {
+        let mut update = json!({"sessionUpdate": kind, "content": {"type": "text", "text": text}});
+        if let Some(message) = message {
+            update["messageId"] = message.into();
+        }
+        self.update(update);
+    }
+
+    fn system(&mut self, message: &Value) {
+        let main = self.session.as_ref().map(|session| session.id.as_str());
+        let Some(main) = main else { return };
+        match message["subtype"].as_str() {
+            Some("task_started") => {
+                let update = self.agents.started(message, main);
+                return self.tell(update);
+            }
+            Some("task_notification") => {
+                let update = self.agents.ended(&message["task_id"], &message["status"]);
+                return self.tell(update);
+            }
+            Some("task_updated") => {
+                let status = &message["patch"]["status"];
+                let update = self.agents.ended(&message["task_id"], status);
+                return self.tell(update);
+            }
+            Some("session_state_changed") => return self.state_now(&message["state"]),
+            Some("background_tasks_changed") => return self.background(&message["tasks"]),
+            _ => {}
+        }
+        if let Some(session) = &mut self.session
+            && message["subtype"] == "init"
+        {
+            let cwd = message["cwd"].as_str().filter(|cwd| !cwd.is_empty());
+            session.folder = cwd.map(str::to_owned);
+        }
+        // Anything but `none` is an API key, in whatever way Claude Code got it.
+        if let Some(source) = message["apiKeySource"].as_str()
+            && let Some(session) = &mut self.session
+            && session.options.paid != (source != "none")
+        {
+            session.options.paid = source != "none";
+            if session.opening.is_none() {
+                self.options_changed(None);
+            }
+        }
+        self.mode_now(&message["permissionMode"]);
+    }
+
+    fn state_now(&mut self, state: &Value) {
+        self.says_state = true;
+        self.idle = state == "idle";
+        if !self.idle {
+            return self.tell_running();
+        }
+        if let Some(prompt) = self.queued.take() {
+            self.tell_queued(false);
+            self.send(prompt);
+            return self.tell_running();
+        }
+        for update in self.agents.lose() {
+            self.tell(Some(update));
+        }
+        if let Some(held) = self.held.take() {
+            self.finish(held);
+        }
+        self.tell_running();
+    }
+
+    /// From `background_tasks_changed`, which has all of them each time. Agents are on the map.
+    fn background(&mut self, tasks: &Value) {
+        let tasks = tasks.as_array().into_iter().flatten();
+        let commands = tasks.filter_map(|task| {
+            let kind = task["task_type"].as_str().unwrap_or_default();
+            let id = task["task_id"].as_str()?;
+            if kind.ends_with("_agent") || self.agents.works(id) {
+                return None;
+            }
+            let what = task["description"].as_str().unwrap_or("a command");
+            Some(tools::cut(what, 200))
+        });
+        self.commands = commands.take(20).collect();
+        self.tell_running();
+    }
+
+    /// Says whether the message of the open prompt still waits here. If the adapter is gone before
+    /// its answer is read, the runner knows from this that `claude` never got the message.
+    fn tell_queued(&mut self, queued: bool) {
+        self.speaker = None;
+        self.update(
+            json!({"sessionUpdate": "session_info_update", "_meta": {"flab/queued": queued}}),
+        );
+    }
+
+    /// Says what runs that no prompt waits for.
+    fn tell_running(&mut self) {
+        let commands = &self.commands;
+        let by_itself = self.says_state && !self.idle && self.prompt.is_none();
+        let running = json!({"by_itself": by_itself, "commands": commands});
+        let nothing = !by_itself && commands.is_empty();
+        if running == self.told_running || (self.told_running.is_null() && nothing) {
+            return;
+        }
+        self.told_running = running.clone();
+        self.speaker = None;
+        self.update(
+            json!({"sessionUpdate": "session_info_update", "_meta": {"flab/running": running}}),
+        );
+    }
+
+    /// Answers the prompt with how the turn ended.
+    fn finish(&mut self, held: Held) {
+        let Held { reason, tokens } = held;
+        let usage = json!({
+            "inputTokens": tokens.input, "outputTokens": tokens.output, "totalTokens": tokens.total,
+        });
+        let mut result = json!({"stopReason": reason, "usage": usage});
+        if self.idle {
+            // Nothing works any more, so the runner needn't wait to see whether something does.
+            result["_meta"] = json!({"flab/settled": true});
+        }
+        self.end_turn(Ok(result));
+    }
+
+    /// The mode can change without Flab, such as when plan mode is left.
+    fn mode_now(&mut self, mode: &Value) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        let opening = session.opening.is_some();
+        match mode.as_str() {
+            Some(mode) if !opening && mode != session.options.mode => {
+                session.options.mode = tools::cut(mode, 100);
+                self.options_changed(None);
+            }
+            _ => {}
+        }
+    }
+
+    fn answered_by(&mut self, model: String) {
+        if model != self.answering {
+            self.answering.clone_from(&model);
+            self.options_changed(Some(model));
+        }
+    }
+
+    /// For the record.
+    fn options_changed(&mut self, model: Option<String>) {
+        let Some(session) = &self.session else { return };
+        let options = session.options.list();
+        warn_of(&session.options);
+        let mut update = json!({"sessionUpdate": "config_option_update", "configOptions": options});
+        if let Some(model) = model {
+            update["_meta"] = json!({"flab/answeredBy": model});
+        }
+        self.update(update);
+    }
+
+    fn assistant(&mut self, message: &Value) {
+        let id = message["id"].as_str().unwrap_or_default();
+        let streamed =
+            self.speaker.is_none() && matches!(&self.message, Some((other, true)) if other == id);
+        for block in message["content"].as_array().into_iter().flatten() {
+            match block["type"].as_str() {
+                // What Claude Code says itself, such as an error, doesn't come in pieces.
+                Some("text") if !streamed => {
+                    if let Some(text) = block["text"].as_str() {
+                        self.words("agent_message_chunk", Some(id), text);
+                    }
+                }
+                Some("tool_use") => self.tool_use(block),
+                _ => {}
+            }
+        }
+    }
+
+    fn tool_use(&mut self, block: &Value) {
+        let (Some(id), Some(tool)) = (block["id"].as_str(), block["name"].as_str()) else {
+            return self.skip("a tool call without an id or a name");
+        };
+        if self.calls.len() >= CALLS {
+            self.calls.pop_front();
+        }
+        self.calls.push_back((id.to_owned(), tool.to_owned()));
+        // Where these go to isn't in any message that was recorded, so only the next turn says.
+        if let ("EnterWorktree" | "ExitWorktree", None, Some(session)) =
+            (tool, &self.speaker, &mut self.session)
+        {
+            session.folder = None;
+        }
+        let input = if tools::too_deep(&block["input"]) {
+            "Flab left out an input that is nested too deeply".into()
+        } else {
+            tools::shortened(&block["input"])
+        };
+        let mut update = tools::call(id, tool, &input);
+        update.insert("sessionUpdate".into(), "tool_call".into());
+        update.insert("status".into(), "in_progress".into());
+        self.update(Value::Object(update));
+    }
+
+    fn tool_results(&mut self, message: &Value) {
+        let content = message["message"]["content"].as_array();
+        for block in content.into_iter().flatten() {
+            if block["type"] != "tool_result" {
+                continue;
+            }
+            let id = block["tool_use_id"].as_str().unwrap_or_default();
+            let Some(known) = self.calls.iter().position(|(call, _)| call == id) else {
+                self.skip("a result of a tool call that isn't open");
+                continue;
+            };
+            let tool = self.calls.remove(known).map(|(_, tool)| tool);
+            let failed = block["is_error"] == true;
+            let status = if failed { "failed" } else { "completed" };
+            let output = tools::output(&block["content"]);
+            let mut update = Map::new();
+            update.insert("sessionUpdate".into(), "tool_call_update".into());
+            update.insert("toolCallId".into(), id.into());
+            update.insert("status".into(), status.into());
+            update.insert("rawOutput".into(), json!({"output": output}));
+            let change = tool.filter(|_| !failed);
+            let change = change.and_then(|tool| tools::made(&tool, &message["tool_use_result"]));
+            if let Some(change) = change {
+                update.insert("content".into(), json!([change]));
+            }
+            self.update(Value::Object(update));
+        }
+    }
+
+    fn asked(&mut self, message: &Value) {
+        let Some(id) = message["request_id"].as_str() else {
+            return self.skip("a request without an id");
+        };
+        let request = &message["request"];
+        if request["subtype"] != "can_use_tool" {
+            self.skip("a request that the adapter doesn't know");
+            self.to_claude.push(json!({
+                "type": "control_response",
+                "response": {"subtype": "error", "request_id": id, "error": "not supported"},
+            }));
+            return;
+        }
+        // An answer under this id would be taken for the first one too.
+        if self.open.iter().any(|open| open.theirs == id) {
+            return self.skip("a request with an id that is open already");
+        }
+        // Flab's own operations run without a question, or not at all.
+        let tool = request["tool_name"].as_str().unwrap_or_default();
+        let session = self.session.as_ref();
+        let settled = session.and_then(|session| session.servers.may_run(tool));
+        match settled {
+            Some(Ok(())) if request["input"].is_object() => {
+                return self.respond(&id.into(), &ask::allow(&request["input"]));
+            }
+            Some(Err(why)) => return self.deny(&id.into(), &format!("Flab refused this: {why}.")),
+            _ => {}
+        }
+        let Some((main, place, folder)) = self.session.as_ref().map(|session| {
+            let place = session.place.clone();
+            (session.id.clone(), place, session.folder.clone())
+        }) else {
+            return self.deny(&id.into(), "There is no session yet.");
+        };
+        let agent = request["agent_id"]
+            .as_str()
+            .filter(|agent| self.shows_agents && self.agents.works(agent))
+            .map(str::to_owned);
+        let from = ask::From {
+            session: agent.as_deref().unwrap_or(&main),
+            place: &place,
+            folder: folder.as_deref(),
+        };
+        self.asked += 1;
+        let ours = format!("flab-{}", self.asked);
+        match ask::ask(ours.clone(), id, request, &from, self.forms, &mut self.open) {
+            Ok(asked) => {
+                if let Some(agent) = agent {
+                    let update = self.agents.set(&agent, agents::State::Asking);
+                    self.tell(update);
+                    let open = self.open.last_mut().expect("it was just added");
+                    open.agent = Some(agent);
+                }
+                self.to_client.push(json!({
+                    "jsonrpc": "2.0", "id": ours, "method": asked.method, "params": asked.params,
+                }));
+            }
+            Err(response) => self.respond(&id.into(), &response),
+        }
+    }
+
+    fn respond(&mut self, request: &Value, response: &Value) {
+        self.to_claude.push(json!({
+            "type": "control_response",
+            "response": {"subtype": "success", "request_id": request, "response": response},
+        }));
+    }
+
+    fn deny(&mut self, request: &Value, why: &str) {
+        self.respond(request, &ask::deny(why));
+    }
+
+    /// The runner is told that nobody waits for this answer any more.
+    fn cancelled_by_claude(&mut self, message: &Value) {
+        let id = message["request_id"].as_str();
+        let known = self
+            .open
+            .iter()
+            .position(|open| id == Some(open.theirs.as_str()));
+        if let Some(known) = known {
+            let open = self.open.remove(known);
+            self.to_client.push(json!({
+                "jsonrpc": "2.0", "method": "$/cancel_request",
+                "params": {"requestId": open.ours},
+            }));
+            self.answered_agent(open.agent);
+        }
+    }
+
+    fn response(&mut self, response: &Value, outcome: &mut Outcome) {
+        match response["request_id"].as_str() {
+            // While only agents in the background work, no result of the turn follows.
+            Some("flab-interrupt") => {
+                if let Some(mut held) = self.held.take() {
+                    held.reason = "cancelled";
+                    self.finish(held);
+                }
+            }
+            Some(SET) if self.setting.is_some() => self.was_set(response),
+            Some(HELLO) if self.is_opening() => self.said_hello(response, outcome),
+            Some(SETTINGS) if self.is_opening() => self.said_settings(response),
+            Some(SERVERS) if self.is_opening() => self.servers_added(response),
+            Some(STATUS) if self.is_opening() => self.servers_status(response),
+            _ => self.skip("an answer to a question that nobody asked"),
+        }
+    }
+
+    fn said_hello(&mut self, response: &Value, outcome: &mut Outcome) {
+        if response["subtype"] != "success" {
+            let why = response["error"].as_str().unwrap_or("no reason");
+            let why = format!("Claude Code refused to start: {}", tools::cut(why, 2000));
+            outcome.broken = Some(why);
+            return;
+        }
+        let response = &response["response"];
+        let version = response["claude_code_version"].as_str();
+        let version = version.map_or_else(|| "unknown".into(), |one| tools::cut(one, 40));
+        let tried = TRIED.join(", ");
+        eprintln!("flab claude-acp: Claude Code {version:?}, tried with {tried}");
+        self.version = Some(version);
+        let session = self.session.as_mut().expect("it is opening");
+        let names = response["commands"].as_array().into_iter().flatten();
+        let known = names.clone().filter_map(|one| one["name"].as_str());
+        self.commands_known = known.map(str::to_lowercase).collect();
+        let names = names.filter_map(|one| {
+            let text = |name: &str| tools::cut(one[name].as_str().unwrap_or_default(), 200);
+            let name = text("name");
+            (!name.is_empty()).then(|| json!({"name": name, "description": text("description")}))
+        });
+        self.names = names.take(500).collect();
+        let models = response["models"].as_array();
+        session.options.models = models.cloned().unwrap_or_default();
+        let mode = response["current_permission_mode"].as_str();
+        session.options.mode = tools::cut(mode.unwrap_or("default"), 100);
+        // Only its settings say which model and effort it uses before the first answer.
+        self.control(SETTINGS, json!({"subtype": "get_settings"}));
+    }
+
+    /// Only what is used is read from them. They are never passed on or written down.
+    fn said_settings(&mut self, response: &Value) {
+        let session = self.session.as_mut().expect("it is opening");
+        let applied = &response["response"]["applied"];
+        let text = |name: &str| applied[name].as_str().map(|one| tools::cut(one, 200));
+        session.options.model = text("model");
+        session.options.effort = text("effort");
+        match session.servers.take() {
+            Some(request) => self.control(SERVERS, request),
+            None => self.opened(),
+        }
+    }
+
+    fn servers_added(&mut self, response: &Value) {
+        let session = self.session.as_mut().expect("it is opening");
+        if session.servers.added(response) {
+            self.control(STATUS, json!({"subtype": "mcp_status"}));
+        } else {
+            self.opened();
+        }
+    }
+
+    /// The session opens only when `claude` has Flab's operations, so that the first turn has them.
+    fn servers_status(&mut self, response: &Value) {
+        let session = self.session.as_mut().expect("it is opening");
+        if session.servers.status(response) {
+            self.opened();
+        }
+    }
+
+    /// When [`Self::woke`] has something to do.
+    pub fn wake_at(&self) -> Option<Instant> {
+        self.session.as_ref()?.servers.wake_at()
+    }
+
+    pub fn woke(&mut self) {
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        if session.servers.wake() {
+            self.control(STATUS, json!({"subtype": "mcp_status"}));
+        } else {
+            self.opened();
+        }
+    }
+
+    fn opened(&mut self) {
+        let session = self.session.as_mut().expect("it is opening");
+        let Some(request) = session.opening.take() else {
+            return;
+        };
+        warn_of(&session.options);
+        let result = json!({"sessionId": session.id, "configOptions": session.options.list()});
+        self.reply(&request, result);
+        let names = self.names.clone();
+        self.speaker = None;
+        self.update(
+            json!({"sessionUpdate": "available_commands_update", "availableCommands": names}),
+        );
+    }
+
+    fn was_set(&mut self, response: &Value) {
+        let (Some(setting), Some(session)) = (self.setting.take(), &mut self.session) else {
+            return;
+        };
+        if response["subtype"] != "success" {
+            let why = response["error"].as_str().unwrap_or("no reason");
+            let why = tools::cut(why, 500);
+            return self.refuse(&setting.request, -32602, &why);
+        }
+        let response = &response["response"];
+        session.options.set(&setting.name, setting.value, response);
+        warn_of(&session.options);
+        let result = json!({"configOptions": session.options.list()});
+        self.reply(&setting.request, result);
+    }
+
+    fn result(&mut self, result: &Value, outcome: &mut Outcome) {
+        let failed = result["is_error"] == true || result["subtype"] != "success";
+        let why = || {
+            let errors = result["errors"].as_array().into_iter().flatten();
+            let errors: Vec<_> = errors.filter_map(Value::as_str).collect();
+            let text = result["result"].as_str().filter(|text| !text.is_empty());
+            let why = text.map_or_else(|| errors.join("; "), str::to_owned);
+            let kind = result["subtype"].as_str().unwrap_or("an error");
+            let why = if why.is_empty() { kind.into() } else { why };
+            tools::cut(&why, 2000)
+        };
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|session| session.opening.is_some())
+        {
+            outcome.broken = Some(format!("Claude Code didn't start: {}", why()));
+            return;
+        }
+        let Some(session) = &mut self.session else {
+            return;
+        };
+        let (tokens, cost) = session.tally.add(result);
+        let size = result["modelUsage"].as_object().into_iter().flatten();
+        let size = size.filter_map(|(_, model)| model["contextWindow"].as_u64());
+        let size = size.max().unwrap_or(0);
+        self.update(json!({
+            "sessionUpdate": "usage_update", "used": self.context, "size": size,
+            "cost": {"amount": cost, "currency": "USD"},
+        }));
+        // A turn that Claude Code began itself, after an agent in the background ended.
+        let own = result["origin"]["kind"] == "task-notification"
+            || result["origin"] == "task-notification";
+        let waits_for_it = self.prompt.is_some() && self.queued.is_none();
+        if !waits_for_it || (own && self.held.is_none()) {
+            // No answer to a prompt counts these.
+            if !waits_for_it {
+                let tokens =
+                    json!({"input": tokens.input, "output": tokens.output, "total": tokens.total});
+                self.update(json!({"sessionUpdate": "session_info_update", "_meta": {"flab/tokens": tokens}}));
+            }
+            return;
+        }
+        let aborted = result["terminal_reason"].as_str();
+        let aborted = aborted.is_some_and(|reason| reason.starts_with("aborted"));
+        let reason = if self.cancelled || aborted {
+            "cancelled"
+        } else if result["subtype"] == "error_max_turns" {
+            "max_turn_requests"
+        } else if failed {
+            self.held = None;
+            return self.end_turn(Err(why()));
+        } else {
+            match result["stop_reason"].as_str() {
+                Some("max_tokens") => "max_tokens",
+                Some("refusal") => "refusal",
+                _ => "end_turn",
+            }
+        };
+        let mut held = Held { reason, tokens };
+        if let Some(earlier) = self.held.take() {
+            held.tokens.input = held.tokens.input.saturating_add(earlier.tokens.input);
+            held.tokens.output = held.tokens.output.saturating_add(earlier.tokens.output);
+            held.tokens.total = held.tokens.total.saturating_add(earlier.tokens.total);
+        }
+        // Agents in the background may work on, and then this isn't the end yet.
+        if self.says_state && !self.idle && reason != "cancelled" {
+            self.held = Some(held);
+        } else {
+            self.finish(held);
+        }
+    }
+
+    fn end_turn(&mut self, end: Result<Value, String>) {
+        let Some(id) = self.prompt.take() else { return };
+        self.cancelled = false;
+        match end {
+            Ok(result) => self.reply(&id, result),
+            Err(why) => self.refuse(&id, -32603, &why),
+        }
+    }
+
+    /// `claude` can't be used any more: whoever waits hears why.
+    pub fn fail(&mut self, why: &str) {
+        let opening = self
+            .session
+            .as_mut()
+            .and_then(|session| session.opening.take());
+        if let Some(id) = opening {
+            self.refuse(&id, -32603, why);
+        }
+        let why = match self.queued.take() {
+            Some(_) => format!("Your message wasn't sent: {why}"),
+            None => why.to_owned(),
+        };
+        self.end_turn(Err(why));
+    }
+
+    /// Whether the session still waits for `claude` to answer for the first time.
+    pub fn is_opening(&self) -> bool {
+        let session = self.session.as_ref();
+        session.is_some_and(|session| session.opening.is_some())
+    }
+
+    /// Of the agent that speaks.
+    fn update(&mut self, update: Value) {
+        let Some(session) = &self.session else { return };
+        let speaker = self.speaker.as_deref().unwrap_or(&session.id).to_owned();
+        self.update_of(&speaker, update);
+    }
+
+    fn update_of(&mut self, session: &str, update: Value) {
+        let params = json!({"sessionId": session, "update": update});
+        let message = json!({"jsonrpc": "2.0", "method": "session/update", "params": params});
+        self.to_client.push(message);
+    }
+
+    fn reply(&mut self, id: &Value, result: Value) {
+        self.to_client
+            .push(json!({"jsonrpc": "2.0", "id": id, "result": result}));
+    }
+
+    fn refuse(&mut self, id: &Value, code: i32, why: &str) {
+        let error = json!({"code": code, "message": why});
+        self.to_client
+            .push(json!({"jsonrpc": "2.0", "id": id, "error": error}));
+    }
+
+    /// Counts what is left out, and says each kind of it once.
+    fn skip(&mut self, what: &str) {
+        let what = tools::cut(what, 100);
+        if self.skipped.len() >= KINDS && !self.skipped.contains_key(&what) {
+            return;
+        }
+        let count = self.skipped.entry(what.clone()).or_default();
+        *count += 1;
+        if *count == 1 {
+            eprintln!("flab claude-acp: skipped {what}");
+        }
+    }
+
+    /// For the engine's log at the end.
+    pub fn summary(&self) {
+        for (what, count) in &self.skipped {
+            eprintln!("flab claude-acp: skipped {count} times {what}");
+        }
+    }
+}
+
+/// For the engine's log.
+fn warn_of(options: &Options) {
+    if options.mode == BYPASS {
+        eprintln!("flab claude-acp: warning: the mode is {BYPASS}, so nothing is asked");
+    }
+}
+
+fn is_uuid(text: &str) -> bool {
+    text.len() == 36
+        && text.char_indices().all(|(at, one)| match at {
+            8 | 13 | 18 | 23 => one == '-',
+            _ => one.is_ascii_hexdigit(),
+        })
+}
+
+/// A random one, of version 4.
+fn new_uuid() -> Result<String, String> {
+    let mut bytes = [0; 16];
+    getrandom::fill(&mut bytes).map_err(|error| format!("no random numbers: {error}"))?;
+    bytes[6] = bytes[6] & 0x0f | 0x40;
+    bytes[8] = bytes[8] & 0x3f | 0x80;
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    Ok([
+        &hex[..8],
+        &hex[8..12],
+        &hex[12..16],
+        &hex[16..20],
+        &hex[20..],
+    ]
+    .join("-"))
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fmt::Write as _;
+
+    use super::*;
+
+    #[test]
+    fn a_name_of_a_command_in_the_words_of_others_gives_no_leave() {
+        let names = ["deploy", "apps/web:ship"].map(str::to_owned).into();
+        for (text, wanted) in [
+            ("please /deploy now", "please `/deploy` now"),
+            ("/Deploy\n\t/apps/web:ship", "`/Deploy`\n\t`/apps/web:ship`"),
+            ("a\u{feff}/deploy\u{a0}b", "a\u{feff}`/deploy`\u{a0}b"),
+            // Neither names a command, or not in a way that counts.
+            (
+                "in /tmp and /deploy/x, `/deploy` ",
+                "in /tmp and /deploy/x, `/deploy` ",
+            ),
+            ("", ""),
+        ] {
+            assert_eq!(without_leave(text, &names), wanted);
+        }
+    }
+
+    const STATES: [&str; 10] = [
+        "nothing",
+        "own turn",
+        "own turn, waits for a yes",
+        "own turn, interrupt sent",
+        "own turn, held by agents",
+        "command",
+        "by itself",
+        "both",
+        "waits, by itself",
+        "waits, both",
+    ];
+    const EVENTS: [&str; 5] = ["prompt", "stop", "turn ends", "command ends", "engine dies"];
+
+    fn client(adapter: &mut Adapter, message: &Value) {
+        adapter.client_line(&Line::Whole(message.to_string().into_bytes()));
+    }
+
+    fn claude(adapter: &mut Adapter, message: &Value) {
+        adapter.claude_line(Line::Whole(message.to_string().into_bytes()));
+    }
+
+    fn system(adapter: &mut Adapter, subtype: &str, more: Value) {
+        let mut message = json!({"type": "system", "subtype": subtype});
+        let all = message.as_object_mut().expect("an object");
+        all.extend(more.as_object().expect("an object").clone());
+        claude(adapter, &message);
+    }
+
+    fn state(adapter: &mut Adapter, state: &str) {
+        system(adapter, "session_state_changed", json!({"state": state}));
+    }
+
+    fn commands(adapter: &mut Adapter, names: &[&str]) {
+        let tasks: Vec<_> = names
+            .iter()
+            .map(|one| json!({"task_id": one, "task_type": "local_bash", "description": one}))
+            .collect();
+        system(adapter, "background_tasks_changed", json!({"tasks": tasks}));
+    }
+
+    fn result(adapter: &mut Adapter) {
+        claude(
+            adapter,
+            &json!({"type": "result", "subtype": "success", "is_error": false}),
+        );
+    }
+
+    fn prompt(adapter: &mut Adapter, id: u32) {
+        let session = adapter.session.as_ref().expect("open").id.clone();
+        client(
+            adapter,
+            &json!({"id": id, "method": "session/prompt",
+                "params": {"sessionId": session, "prompt": [{"type": "text", "text": "Hi"}]}}),
+        );
+    }
+
+    fn open() -> Adapter {
+        let mut adapter = Adapter::default();
+        client(
+            &mut adapter,
+            &json!({"id": 1, "method": "session/new", "params": {"cwd": "/"}}),
+        );
+        for id in [HELLO, SETTINGS] {
+            claude(
+                &mut adapter,
+                &json!({"type": "control_response",
+                    "response": {"subtype": "success", "request_id": id, "response": {}}}),
+            );
+        }
+        adapter
+    }
+
+    fn reach(name: &str, asks: bool) -> Adapter {
+        let mut adapter = open();
+        let a = &mut adapter;
+        if name != "nothing" {
+            prompt(a, 2);
+            state(a, "running");
+        }
+        if matches!(name, "command" | "both" | "waits, both") {
+            commands(a, &["serve"]);
+        }
+        match name {
+            // As Claude Code says it while a request of its own is open.
+            "own turn, waits for a yes" => state(a, "requires_action"),
+            "own turn, interrupt sent" => {
+                client(a, &json!({"method": "session/cancel", "params": {}}));
+            }
+            // The main agent has ended, and an agent in the background hasn't.
+            "own turn, held by agents" => result(a),
+            _ => {}
+        }
+        if !(name == "nothing" || name.starts_with("own turn")) {
+            result(a);
+            state(a, "idle");
+        }
+        if matches!(name, "by itself" | "both") || name.starts_with("waits") {
+            state(a, "running");
+        }
+        if name.starts_with("waits") {
+            prompt(a, 3);
+        }
+        if asks {
+            claude(
+                a,
+                &json!({"type": "control_request", "request_id": "q", "request":
+                    {"subtype": "can_use_tool", "tool_name": "Bash", "tool_use_id": "u",
+                        "input": {"command": "ls"}}}),
+            );
+        }
+        adapter.to_client.clear();
+        adapter.to_claude.clear();
+        adapter
+    }
+
+    /// What came of it: what `claude` got, what the runner was told to run, and the answer to a
+    /// prompt. Words and tool calls are left out.
+    fn after(adapter: &mut Adapter) -> String {
+        let mut all = Vec::new();
+        for message in adapter.to_claude.drain(..) {
+            let subtype = message["request"]["subtype"].as_str();
+            all.push(match message["type"].as_str() {
+                Some("user") => "send".to_owned(),
+                _ => subtype.unwrap_or("answer to claude").to_owned(),
+            });
+        }
+        for message in adapter.to_client.drain(..) {
+            let running = &message["params"]["update"]["_meta"]["flab/running"];
+            let queued = &message["params"]["update"]["_meta"]["flab/queued"];
+            if let Some(queued) = queued.as_bool() {
+                all.push(
+                    if queued {
+                        "waits here"
+                    } else {
+                        "waits no more"
+                    }
+                    .to_owned(),
+                );
+            } else if !running.is_null() {
+                let count = running["commands"].as_array().map_or(0, Vec::len);
+                let by = if running["by_itself"] == true {
+                    "by itself, "
+                } else {
+                    ""
+                };
+                all.push(format!("runs: {by}{count}"));
+            } else if let Some(why) = message["error"]["message"].as_str() {
+                let unsent = why.starts_with("Your message wasn't sent");
+                let which = message["id"].as_u64().unwrap_or_default();
+                let how = if unsent { "not sent" } else { "refused" };
+                all.push(format!("{which} {how}"));
+            } else if let Some(reason) = message["result"]["stopReason"].as_str() {
+                all.push(format!("{} {reason}", message["id"]));
+            }
+        }
+        all.join("; ")
+    }
+
+    /// Every state against every event, with and without a question open. Without a prompt, the
+    /// runner doesn't send "Stop" to the adapter at all: it ends the engine.
+    #[test]
+    fn each_state_against_each_event() {
+        let mut table = String::new();
+        for name in STATES {
+            for asks in [false, true] {
+                // No request without something that works, and one state is about a request.
+                if asks && matches!(name, "nothing" | "command" | "own turn, waits for a yes") {
+                    continue;
+                }
+                for event in EVENTS {
+                    let mut adapter = reach(name, asks);
+                    let a = &mut adapter;
+                    match event {
+                        "prompt" => prompt(a, 4),
+                        "stop" => client(a, &json!({"method": "session/cancel", "params": {}})),
+                        "turn ends" => {
+                            result(a);
+                            state(a, "idle");
+                        }
+                        "command ends" => commands(a, &[]),
+                        _ => a.fail("it ended"),
+                    }
+                    let asks = if asks { ", asks" } else { "" };
+                    let got = after(a);
+                    let _ = writeln!(table, "{name}{asks} | {event} | {got}");
+                }
+            }
+        }
+        assert_eq!(table, TABLE, "\n{table}");
+    }
+
+    const TABLE: &str = "\
+nothing | prompt | send
+nothing | stop | 
+nothing | turn ends | 
+nothing | command ends | 
+nothing | engine dies | 
+own turn | prompt | 4 refused
+own turn | stop | interrupt
+own turn | turn ends | 2 end_turn
+own turn | command ends | 
+own turn | engine dies | 2 refused
+own turn, asks | prompt | 4 refused
+own turn, asks | stop | interrupt
+own turn, asks | turn ends | 2 end_turn
+own turn, asks | command ends | 
+own turn, asks | engine dies | 2 refused
+own turn, waits for a yes | prompt | 4 refused
+own turn, waits for a yes | stop | interrupt
+own turn, waits for a yes | turn ends | 2 end_turn
+own turn, waits for a yes | command ends | 
+own turn, waits for a yes | engine dies | 2 refused
+own turn, interrupt sent | prompt | 4 refused
+own turn, interrupt sent | stop | 
+own turn, interrupt sent | turn ends | 2 cancelled
+own turn, interrupt sent | command ends | 
+own turn, interrupt sent | engine dies | 2 refused
+own turn, interrupt sent, asks | prompt | 4 refused
+own turn, interrupt sent, asks | stop | 
+own turn, interrupt sent, asks | turn ends | 2 cancelled
+own turn, interrupt sent, asks | command ends | 
+own turn, interrupt sent, asks | engine dies | 2 refused
+own turn, held by agents | prompt | 4 refused
+own turn, held by agents | stop | interrupt
+own turn, held by agents | turn ends | 2 end_turn
+own turn, held by agents | command ends | 
+own turn, held by agents | engine dies | 2 refused
+own turn, held by agents, asks | prompt | 4 refused
+own turn, held by agents, asks | stop | interrupt
+own turn, held by agents, asks | turn ends | 2 end_turn
+own turn, held by agents, asks | command ends | 
+own turn, held by agents, asks | engine dies | 2 refused
+command | prompt | send
+command | stop | 
+command | turn ends | 
+command | command ends | runs: 0
+command | engine dies | 
+by itself | prompt | waits here; runs: 0
+by itself | stop | 
+by itself | turn ends | runs: 0
+by itself | command ends | 
+by itself | engine dies | 
+by itself, asks | prompt | waits here; runs: 0
+by itself, asks | stop | 
+by itself, asks | turn ends | runs: 0
+by itself, asks | command ends | 
+by itself, asks | engine dies | 
+both | prompt | waits here; runs: 1
+both | stop | 
+both | turn ends | runs: 1
+both | command ends | runs: by itself, 0
+both | engine dies | 
+both, asks | prompt | waits here; runs: 1
+both, asks | stop | 
+both, asks | turn ends | runs: 1
+both, asks | command ends | runs: by itself, 0
+both, asks | engine dies | 
+waits, by itself | prompt | 4 refused
+waits, by itself | stop | runs: by itself, 0; 3 not sent
+waits, by itself | turn ends | send; waits no more
+waits, by itself | command ends | 
+waits, by itself | engine dies | 3 not sent
+waits, by itself, asks | prompt | 4 refused
+waits, by itself, asks | stop | runs: by itself, 0; 3 not sent
+waits, by itself, asks | turn ends | send; waits no more
+waits, by itself, asks | command ends | 
+waits, by itself, asks | engine dies | 3 not sent
+waits, both | prompt | 4 refused
+waits, both | stop | runs: by itself, 1; 3 not sent
+waits, both | turn ends | send; waits no more
+waits, both | command ends | runs: 0
+waits, both | engine dies | 3 not sent
+waits, both, asks | prompt | 4 refused
+waits, both, asks | stop | runs: by itself, 1; 3 not sent
+waits, both, asks | turn ends | send; waits no more
+waits, both, asks | command ends | runs: 0
+waits, both, asks | engine dies | 3 not sent
+";
+}

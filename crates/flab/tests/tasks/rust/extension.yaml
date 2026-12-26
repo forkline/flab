@@ -1,0 +1,12 @@
+# The same connector as in `../typescript`, in Rust. `main.wasm` is built as `Cargo.toml` says.
+kind: connector
+title: Tasks
+provides: { flab/ticket: main.wasm }
+talks-to: ["{server}"]
+settings:
+  server: { title: Server, hint: "https://tasks.example" }
+  project: { title: Project, hint: shop }
+  token:
+    title: File with a read-only token, outside of this repository
+    optional: true
+    secret: { server: "{server}" }

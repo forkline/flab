@@ -1,0 +1,6 @@
+kind: tool
+title: Runs of the product
+inputs: { product: flab/product }
+selects: { run: flab/run }
+query: { from: flab/run, where: { product: "{product}" } }
+show: { table: { columns: [title, state, cost] } }

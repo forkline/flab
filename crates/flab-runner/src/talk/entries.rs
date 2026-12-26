@@ -1,0 +1,1225 @@
+//! What a person sees of a conversation, one thing after the other: messages, answers, tool calls,
+//! requests, and notes from Flab. See `docs/decisions/0017-tools-communicate-through-flab.md#a-tool-can-follow-something-that-grows-and-gets-only-what-is-new`.
+//!
+//! This is the only place that makes entries. They follow from `events.jsonl` alone, in its order:
+//! a line of `said.jsonl` appears when an event names it. So their numbers are the same however
+//! often and in however many steps the files are read.
+//!
+//! Every text in an entry that isn't Flab's comes from an engine and can say anything.
+
+use std::fs::File;
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::path::Path;
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+use super::compare::compare;
+use super::said::{self, Choice, Conversation, Place, Said, What};
+use super::state::MAIN;
+use crate::agents::{AgentState, Agents, Speaker};
+use crate::record::{self, EVENTS, Event};
+use crate::{Error, Result, at};
+
+/// The end of an output with at most so many bytes is in the entry. All of it is evidence.
+const OUTPUT: usize = 8 * 1024;
+/// A title is a command or a path, and is shown in full unless it is longer than this.
+const TITLE: usize = 4 * 1024;
+/// Nobody reads more in one piece. The record has the rest.
+const TEXT: usize = 1024 * 1024;
+/// How many tool calls of a turn are remembered, for what is still said about one that ended. All of
+/// this is saved again with each change, so it has to stay small.
+const CALLS: usize = 200;
+
+/// What new events change, in order.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Step {
+    /// Entries have the numbers 1, 2, 3 and so on.
+    New { n: u64, entry: Map<String, Value> },
+    /// At the end of the field `text`, which only grows.
+    Add { n: u64, text: String },
+    /// These fields have a new value. The others stay.
+    Change { n: u64, fields: Map<String, Value> },
+}
+
+/// Makes the entries of one conversation. It can be saved, and goes on where it was.
+#[derive(Debug, Default, Serialize, Deserialize)]
+pub struct Entries {
+    /// How much of `events.jsonl` is in the entries, in bytes.
+    pub read: u64,
+    /// How many there are.
+    pub count: u64,
+    id: String,
+    /// The folder in which the engine works, to shorten paths.
+    folder: String,
+    agents: Agents,
+    /// What each agent is saying. The next piece belongs to it, unless something came in between.
+    texts: Vec<Text>,
+    calls: Vec<Call>,
+    /// The open requests of agents, by their id.
+    asked: Vec<(String, u64)>,
+    below: Vec<Below>,
+    model: Option<String>,
+}
+
+/// A text that can still grow.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Text {
+    pub n: u64,
+    pub agent: String,
+    thought: bool,
+    /// The engine's name for the message.
+    message: Option<String>,
+    length: usize,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct Call {
+    n: u64,
+    /// Two agents can use the same id.
+    agent: String,
+    id: String,
+    at: Timestamp,
+    open: bool,
+}
+
+/// An agent that has an entry where it began.
+#[derive(Debug, Serialize, Deserialize)]
+struct Below {
+    n: u64,
+    id: String,
+    title: Option<String>,
+    state: AgentState,
+}
+
+/// The steps from one look at the files.
+#[derive(Debug)]
+pub struct Steps {
+    pub steps: Vec<Step>,
+    /// There is more to read.
+    pub more: bool,
+}
+
+impl Entries {
+    /// `dir` is the folder of the conversation, as a full path without links.
+    pub fn new(dir: &Path) -> Result<Self> {
+        let about = Conversation::load(dir)?;
+        let folder = match &about.place {
+            Place::Copy { .. } => dir.join("worktree"),
+            Place::Folder { path, .. } => path.clone(),
+            Place::Empty => dir.join("files"),
+        };
+        Ok(Self {
+            id: about.id,
+            folder: folder.to_string_lossy().into_owned(),
+            ..Self::default()
+        })
+    }
+
+    /// The texts that can still grow.
+    pub fn growing(&self) -> &[Text] {
+        &self.texts
+    }
+
+    /// Goes on for about `most` bytes, up to the last line that is complete.
+    pub fn read(&mut self, dir: &Path, most: u64) -> Result<Steps> {
+        let mut out = Steps {
+            steps: Vec::new(),
+            more: false,
+        };
+        let path = dir.join(EVENTS);
+        let file = match File::open(&path) {
+            Ok(file) => file,
+            // No runner has begun yet.
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(out),
+            Err(error) => return Err(at(&path)(error)),
+        };
+        let mut file = BufReader::with_capacity(64 * 1024, file);
+        file.seek(SeekFrom::Start(self.read)).map_err(at(&path))?;
+        let end = self.read + most;
+        // Read only if an event names one of its lines, and after that event: it is there then.
+        let mut said: Option<Vec<Said>> = None;
+        let mut find = |id: &str| -> Result<Option<Said>> {
+            let known = |all: &[Said]| all.iter().find(|one| one.id == id).cloned();
+            if let Some(found) = said.as_deref().and_then(known) {
+                return Ok(Some(found));
+            }
+            Ok(known(said.insert(said::load(dir)?)))
+        };
+        let mut line = Vec::new();
+        loop {
+            line.clear();
+            let length = file.read_until(b'\n', &mut line).map_err(at(&path))?;
+            // The rest of it is still on its way.
+            if !line.ends_with(b"\n") {
+                return Ok(out);
+            }
+            if let Some((at, event)) = record::parse(&line).next() {
+                self.add(at, event, self.read, &mut find, &mut out.steps)?;
+            }
+            self.read += length as u64;
+            if self.read >= end {
+                out.more = true;
+                return Ok(out);
+            }
+        }
+    }
+
+    fn add(
+        &mut self,
+        at: Timestamp,
+        event: Event,
+        line: u64,
+        said: &mut impl FnMut(&str) -> Result<Option<Said>>,
+        out: &mut Vec<Step>,
+    ) -> Result<()> {
+        match event {
+            Event::SessionOpened { session } => self.agents.open(&session),
+            Event::MessageSending { message, turn } => {
+                let said = said(&message)?;
+                self.silence(MAIN);
+                // An engine doesn't come back to a call from an earlier turn.
+                self.calls.retain(|call| call.open);
+                let mut entry = fields(json!({"type": "message", "id": message, "turn": turn}));
+                if let Some(said) = said {
+                    entry.insert("said".into(), json!(said.at));
+                    entry.insert("by".into(), json!(said.by));
+                    if let What::Message { text, along } = said.what {
+                        entry.insert("text".into(), text.into());
+                        let cards = along.iter().enumerate().map(|(number, card)| {
+                            json!({
+                                "title": card.title,
+                                "about": card.about,
+                                "evidence": self.evidence(&message, &format!("along-{number}.txt")),
+                            })
+                        });
+                        let cards: Vec<_> = cards.collect();
+                        if !cards.is_empty() {
+                            entry.insert("along".into(), cards.into());
+                        }
+                    }
+                }
+                self.begin(at, MAIN, entry, out);
+            }
+            Event::EngineNotified {
+                method,
+                params,
+                replay: false,
+            } => {
+                let speaker = self.agents.hear(at, &method, &params);
+                self.show_agents(at, out);
+                let agent = match speaker {
+                    Speaker::Main => MAIN.to_owned(),
+                    Speaker::Agent(id) => {
+                        self.meet(at, &id, out);
+                        id
+                    }
+                    Speaker::Nobody => return Ok(()),
+                };
+                self.add_update(at, &agent, &params["update"], line, out);
+            }
+            Event::PermissionWaiting { id, request, .. } => {
+                let call = &request["toolCall"];
+                let mut entry = fields(json!({
+                    "type": "permission", "id": id, "state": "open",
+                    "title": cut(call["title"].as_str().unwrap_or_default(), TITLE),
+                    "kind": call["kind"].as_str(),
+                }));
+                self.add_changes(&mut entry, &call["content"], line);
+                self.ask(at, id, &request, entry, out);
+            }
+            Event::FormWaiting { id, request } => {
+                let entry = fields(json!({
+                    "type": "form", "id": id, "state": "open",
+                    "title": cut(request["message"].as_str().unwrap_or_default(), TITLE),
+                }));
+                self.ask(at, id, &request, entry, out);
+            }
+            Event::PermissionAnswering {
+                option,
+                request: Some(request),
+                answer,
+            } => {
+                let said = answer.as_deref().map(said).transpose()?.flatten();
+                let mut entry = Map::new();
+                let state = match (&said, option) {
+                    (None, None) => "cancelled",
+                    (Some(said), _) if is_no(&said.what) => "refused",
+                    (_, None) => "refused",
+                    (_, Some(_)) => "allowed",
+                };
+                entry.insert("state".into(), state.into());
+                if let Some(said) = said {
+                    entry.insert("by".into(), json!(said.by));
+                    if let What::Answer {
+                        request: first,
+                        answer,
+                    } = &said.what
+                    {
+                        entry.insert("answer".into(), json!(answer));
+                        if *first != request {
+                            // Nobody was asked again.
+                            entry.insert("remembered".into(), json!(said.id));
+                        }
+                    }
+                }
+                self.answered(&request, entry, out);
+            }
+            Event::FormAnswering {
+                request,
+                action,
+                answer,
+            } => {
+                let said = answer.as_deref().map(said).transpose()?.flatten();
+                let state = match action.as_str() {
+                    "accept" => "answered",
+                    "decline" => "skipped",
+                    _ => "cancelled",
+                };
+                let mut entry = fields(json!({"state": state}));
+                if let Some(said) = said {
+                    entry.insert("by".into(), json!(said.by));
+                    if let What::Form {
+                        values: Some(values),
+                        ..
+                    } = said.what
+                    {
+                        entry.insert("values".into(), values.into());
+                    }
+                }
+                self.answered(&request, entry, out);
+            }
+            Event::TurnEnded {
+                stop_reason, error, ..
+            } => {
+                self.silence(MAIN);
+                self.lose_calls(Some(MAIN), out);
+                // The rest is what somebody wanted.
+                if !matches!(stop_reason.as_str(), "end_turn" | "cancelled") {
+                    let text = error.unwrap_or(stop_reason);
+                    self.note(at, "turn_failed", json!({"text": text}), out);
+                }
+            }
+            Event::AgentsSettled { .. } => {
+                let lost: Vec<_> = self.agents.in_background().map(str::to_owned).collect();
+                for agent in lost {
+                    self.agents.lose(&agent);
+                }
+                self.show_agents(at, out);
+            }
+            Event::RunnerStarted { .. } | Event::EngineExited { .. } => self.lose(at, out),
+            Event::TurnInterrupted { reason, turn, .. } => {
+                self.lose(at, out);
+                let about = json!({"text": reason, "turn": turn});
+                self.note(at, "interrupted", about, out);
+            }
+            Event::Stopped { stop } => {
+                let by = said(&stop)?.and_then(|said| said.by);
+                self.note(at, "stopped", json!({"by": by}), out);
+            }
+            Event::ToolsMissing { waited_seconds } => {
+                let about = json!({
+                    "text": format!("the engine didn't take them within {waited_seconds} seconds"),
+                });
+                self.note(at, "no_tools", about, out);
+            }
+            Event::SessionLost { reason, .. } => {
+                self.note(at, "session_lost", json!({"text": reason}), out);
+            }
+            Event::ModelSet { model } => {
+                if self.model.is_some() && self.model != model {
+                    self.note(at, "model", json!({"text": model}), out);
+                }
+                self.model = model;
+            }
+            Event::BranchCreated(branch) => {
+                let about = json!({"text": branch.name, "commit": branch.commit});
+                self.note(at, "branch", about, out);
+            }
+            Event::BranchFailed { reason } => {
+                self.note(at, "branch_failed", json!({"text": reason}), out);
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// Begins an entry, and returns its number.
+    fn begin(
+        &mut self,
+        at: Timestamp,
+        agent: &str,
+        more: Map<String, Value>,
+        out: &mut Vec<Step>,
+    ) -> u64 {
+        self.count += 1;
+        let n = self.count;
+        let mut entry = fields(json!({"n": n, "at": at, "agent": agent}));
+        entry.extend(more);
+        out.push(Step::New { n, entry });
+        n
+    }
+
+    /// Something that Flab says. `what` is for programs.
+    fn note(&mut self, at: Timestamp, what: &str, about: Value, out: &mut Vec<Step>) {
+        self.silence(MAIN);
+        let mut entry = fields(json!({"type": "note", "what": what}));
+        entry.extend(fields(about));
+        self.begin(at, MAIN, entry, out);
+    }
+
+    /// What this agent says next is another entry.
+    fn silence(&mut self, agent: &str) {
+        self.texts.retain(|text| text.agent != agent);
+    }
+
+    fn add_update(
+        &mut self,
+        at: Timestamp,
+        agent: &str,
+        update: &Value,
+        line: u64,
+        out: &mut Vec<Step>,
+    ) {
+        match update["sessionUpdate"].as_str() {
+            Some("agent_message_chunk") => self.add_text(at, agent, false, update, out),
+            Some("agent_thought_chunk") => self.add_text(at, agent, true, update, out),
+            Some(kind @ ("tool_call" | "tool_call_update")) => {
+                let is_new = kind == "tool_call";
+                self.add_call(at, agent, is_new, update, line, out);
+            }
+            _ => {}
+        }
+    }
+
+    fn add_text(
+        &mut self,
+        at: Timestamp,
+        agent: &str,
+        thought: bool,
+        update: &Value,
+        out: &mut Vec<Step>,
+    ) {
+        let text = words(&update["content"]);
+        if text.is_empty() {
+            return;
+        }
+        let message = update["messageId"].as_str();
+        let mut texts = self.texts.iter_mut();
+        let open = texts.find(|text| text.agent == agent).filter(|open| {
+            // An engine that gives no names writes one message after the other.
+            let same = message.is_none() || message == open.message.as_deref();
+            open.thought == thought && same
+        });
+        if let Some(open) = open {
+            if open.length >= TEXT {
+                return;
+            }
+            open.length += text.len();
+            let n = open.n;
+            out.push(Step::Add { n, text });
+            if open.length >= TEXT {
+                let fields = fields(json!({"cut": true}));
+                out.push(Step::Change { n, fields });
+            }
+            return;
+        }
+        self.silence(agent);
+        let kind = if thought { "thought" } else { "answer" };
+        let n = self.begin(at, agent, fields(json!({"type": kind, "text": ""})), out);
+        self.texts.push(Text {
+            n,
+            agent: agent.to_owned(),
+            thought,
+            message: message.map(str::to_owned),
+            length: text.len(),
+        });
+        out.push(Step::Add { n, text });
+    }
+
+    /// Updates carry only what changed, but a new `content` replaces all of the old one.
+    fn add_call(
+        &mut self,
+        at: Timestamp,
+        agent: &str,
+        is_new: bool,
+        update: &Value,
+        line: u64,
+        out: &mut Vec<Step>,
+    ) {
+        let Some(id) = update["toolCallId"].as_str() else {
+            return;
+        };
+        let same = |call: &Call| call.agent == agent && call.id == id;
+        // The latest one, because an engine can use an id again.
+        let known = self.calls.iter().rposition(same).filter(|_| !is_new);
+        let mut entry = Map::new();
+        if let Some(title) = update["title"].as_str() {
+            entry.insert("title".into(), cut(title, TITLE).into());
+        }
+        if let Some(kind) = update["kind"].as_str() {
+            entry.insert("kind".into(), cut(kind, 40).into());
+        }
+        let status = update["status"].as_str().map(|status| cut(status, 40));
+        if let Some(status) = &status {
+            entry.insert("state".into(), status.as_str().into());
+        }
+        let result = &update["rawOutput"];
+        if let Some(code) = result["metadata"]["exit"].as_i64() {
+            entry.insert("exit".into(), code.into());
+        }
+        if let Some(output) = output_of(update).filter(|output| !output.is_empty()) {
+            let start = output.len().saturating_sub(OUTPUT);
+            let start = (start..=output.len()).find(|at| output.is_char_boundary(*at));
+            let end = &output[start.unwrap_or_default()..];
+            entry.insert("output".into(), end.into());
+            // `null` takes away what an earlier update said.
+            let all = (end.len() < output.len()).then(|| self.evidence(line, "output.txt"));
+            entry.insert("all_output".into(), json!(all));
+        }
+        self.add_changes(&mut entry, &update["content"], line);
+
+        let open = !matches!(status.as_deref(), Some("completed" | "failed"));
+        let index = match known {
+            Some(index) => index,
+            None => {
+                self.silence(agent);
+                let mut whole = fields(json!({"type": "tool", "title": id, "state": "pending"}));
+                whole.extend(std::mem::take(&mut entry));
+                whole["title"] = cut(whole["title"].as_str().unwrap_or(id), TITLE).into();
+                let n = self.begin(at, agent, whole, out);
+                if self.calls.len() >= CALLS {
+                    self.calls.retain(|call| call.open);
+                }
+                self.calls.push(Call {
+                    n,
+                    agent: agent.to_owned(),
+                    id: id.to_owned(),
+                    at,
+                    open: true,
+                });
+                self.calls.len() - 1
+            }
+        };
+        let call = &mut self.calls[index];
+        if status.is_some() {
+            if call.open && !open {
+                entry.insert("seconds".into(), seconds(call.at, at));
+            }
+            call.open = open;
+        }
+        if !entry.is_empty() {
+            let n = call.n;
+            out.push(Step::Change { n, fields: entry });
+        }
+    }
+
+    /// The files that a tool changes, if the engine says so. The change itself is evidence.
+    fn add_changes(&self, entry: &mut Map<String, Value>, content: &Value, line: u64) {
+        let Some(content) = content.as_array() else {
+            return;
+        };
+        let changes = content.iter().enumerate().filter_map(|(number, one)| {
+            let (path, old, new) = diff_of(one)?;
+            let (added, removed) = compare(old, new).count();
+            Some(json!({
+                "path": cut(self.short(path), TITLE), "added": added, "removed": removed,
+                "evidence": self.evidence(line, &format!("change-{number}.diff")),
+            }))
+        });
+        let changes: Vec<_> = changes.collect();
+        if !changes.is_empty() {
+            entry.insert("changes".into(), changes.into());
+        }
+    }
+
+    /// From the folder in which the engine works, if it is in there.
+    fn short<'a>(&self, path: &'a str) -> &'a str {
+        let rest = path.strip_prefix(self.folder.as_str());
+        let rest = rest.and_then(|rest| rest.strip_prefix('/'));
+        rest.filter(|rest| !rest.is_empty()).unwrap_or(path)
+    }
+
+    /// Its id says where it is in the record: see [`evidence`].
+    fn evidence(&self, line: impl std::fmt::Display, name: &str) -> Value {
+        json!({
+            "connection": "local", "kind": "flab/evidence", "id": format!("{}/{line}/{name}", self.id),
+        })
+    }
+
+    fn ask(
+        &mut self,
+        at: Timestamp,
+        id: String,
+        request: &Value,
+        entry: Map<String, Value>,
+        out: &mut Vec<Step>,
+    ) {
+        let speaker = self.agents.asks(at, request);
+        self.show_agents(at, out);
+        let agent = match speaker {
+            Speaker::Agent(id) => {
+                self.meet(at, &id, out);
+                id
+            }
+            Speaker::Main | Speaker::Nobody => MAIN.to_owned(),
+        };
+        self.silence(&agent);
+        let n = self.begin(at, &agent, entry, out);
+        self.asked.push((id, n));
+    }
+
+    fn answered(&mut self, request: &str, fields: Map<String, Value>, out: &mut Vec<Step>) {
+        if let Some(index) = self.asked.iter().position(|(id, _)| id == request) {
+            let (_, n) = self.asked.remove(index);
+            out.push(Step::Change { n, fields });
+        }
+    }
+
+    /// The engine is gone, or whoever held it. Nobody will see how these end.
+    fn lose(&mut self, at: Timestamp, out: &mut Vec<Step>) {
+        self.texts.clear();
+        self.lose_calls(None, out);
+        for (_, n) in std::mem::take(&mut self.asked) {
+            let fields = fields(json!({"state": "lost"}));
+            out.push(Step::Change { n, fields });
+        }
+        self.agents.lose_all();
+        self.show_agents(at, out);
+    }
+
+    /// Of one agent, or of all. If the engine still says something about one, that counts.
+    fn lose_calls(&mut self, agent: Option<&str>, out: &mut Vec<Step>) {
+        for call in &mut self.calls {
+            if call.open && agent.is_none_or(|agent| call.agent == agent) {
+                call.open = false;
+                let fields = fields(json!({"state": "unknown"}));
+                out.push(Step::Change { n: call.n, fields });
+            }
+        }
+    }
+
+    /// Each agent below the main one has an entry among those of the one that started it.
+    fn show_agents(&mut self, at: Timestamp, out: &mut Vec<Step>) {
+        let mut new = Vec::new();
+        for agent in self.agents.list() {
+            let Some(below) = self.below.iter_mut().find(|below| below.id == agent.id) else {
+                new.push(agent.clone());
+                continue;
+            };
+            if below.state == agent.state && below.title == agent.title {
+                continue;
+            }
+            below.state = agent.state;
+            below.title.clone_from(&agent.title);
+            let took = agent.ended.map(|ended| seconds(agent.started, ended));
+            let fields = json!({"title": agent.title, "state": agent.state, "seconds": took});
+            out.push(Step::Change {
+                n: below.n,
+                fields: fields.as_object().cloned().unwrap_or_default(),
+            });
+        }
+        for agent in new {
+            let parent = agent.parent.as_deref().unwrap_or(MAIN);
+            self.add_below(at, parent, &agent.id, agent.title.clone(), agent.state, out);
+        }
+    }
+
+    /// An agent that nobody announced speaks. Without an entry, nobody could find its words.
+    fn meet(&mut self, at: Timestamp, id: &str, out: &mut Vec<Step>) {
+        if !self.below.iter().any(|below| below.id == id) {
+            self.add_below(at, MAIN, id, None, AgentState::Unknown, out);
+        }
+    }
+
+    fn add_below(
+        &mut self,
+        at: Timestamp,
+        parent: &str,
+        id: &str,
+        title: Option<String>,
+        state: AgentState,
+        out: &mut Vec<Step>,
+    ) {
+        self.silence(parent);
+        let entry = json!({"type": "agent", "id": id, "title": title, "state": state});
+        let n = self.begin(at, parent, fields(entry), out);
+        let id = id.to_owned();
+        self.below.push(Below {
+            n,
+            id,
+            title,
+            state,
+        });
+    }
+}
+
+impl Text {
+    /// In bytes.
+    pub fn length(&self) -> usize {
+        self.length
+    }
+}
+
+/// Puts new values into an entry. `null` takes a field away.
+pub fn change(entry: &mut Map<String, Value>, fields: Map<String, Value>) {
+    for (name, value) in fields {
+        if value.is_null() {
+            entry.remove(&name);
+        } else {
+            entry.insert(name, value);
+        }
+    }
+}
+
+/// Without what isn't known.
+fn fields(value: Value) -> Map<String, Value> {
+    let mut fields = match value {
+        Value::Object(fields) => fields,
+        _ => Map::new(),
+    };
+    fields.retain(|_, value| !value.is_null());
+    fields
+}
+
+fn is_no(what: &What) -> bool {
+    matches!(
+        what,
+        What::Answer {
+            answer: Choice::No,
+            ..
+        }
+    )
+}
+
+fn seconds(start: Timestamp, end: Timestamp) -> Value {
+    let seconds = end.duration_since(start).as_secs_f64().max(0.0);
+    json!((seconds * 10.0).round() / 10.0)
+}
+
+/// At most so many bytes, with a sign that something is missing.
+fn cut(text: &str, most: usize) -> String {
+    if text.len() <= most {
+        return text.to_owned();
+    }
+    let end = (0..=most).rev().find(|end| text.is_char_boundary(*end));
+    format!("{}…", &text[..end.unwrap_or_default()])
+}
+
+/// A part of a message as text. Flab doesn't show pictures and sounds yet.
+fn words(content: &Value) -> String {
+    let text = |name: &str| content[name].as_str().unwrap_or_default().to_owned();
+    match content["type"].as_str() {
+        Some("text") => text("text"),
+        Some("resource_link") => text("uri"),
+        Some(kind) => format!("[{}]", cut(kind, 40)),
+        None => String::new(),
+    }
+}
+
+/// What a tool printed or returned, as far as an update says it.
+fn output_of(update: &Value) -> Option<String> {
+    let texts = update["content"].as_array().map(|content| {
+        let texts = content.iter().filter(|one| one["type"] == "content");
+        let texts = texts.map(|one| words(&one["content"]));
+        texts.collect::<Vec<_>>().join("\n")
+    });
+    let raw = || update["rawOutput"]["output"].as_str().map(str::to_owned);
+    texts.filter(|text| !text.is_empty()).or_else(raw)
+}
+
+fn diff_of(content: &Value) -> Option<(&str, Option<&str>, &str)> {
+    if content["type"] != "diff" {
+        return None;
+    }
+    let text = |name: &str| content[name].as_str();
+    Some((text("path")?, text("oldText"), text("newText")?))
+}
+
+/// Something that is too long for an entry.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Long {
+    /// A patch.
+    Change(String),
+    Text {
+        name: String,
+        text: String,
+    },
+}
+
+/// Finds it by the end of its id: the first byte of a line in the record or the id of a message,
+/// and a name. Both can come from anywhere. None of it is used as a path.
+pub fn evidence(dir: &Path, place: &str, name: &str) -> Result<Long> {
+    let missing = || Error::Invalid(format!("there is no {place}/{name} in this conversation"));
+    let number = |start: &str, end: &str| -> Option<usize> {
+        let number = name.strip_prefix(start)?.strip_suffix(end)?;
+        number.parse().ok()
+    };
+    if (place, name) == ("copy", "removed.diff") {
+        let path = dir.join(super::KEPT_DIFF);
+        let file = std::fs::symlink_metadata(&path);
+        if !file.is_ok_and(|about| about.is_file()) {
+            return Err(missing());
+        }
+        let patch = std::fs::read(&path).map_err(at(&path))?;
+        return Ok(Long::Change(String::from_utf8_lossy(&patch).into_owned()));
+    }
+    if let Some(number) = number("along-", ".txt") {
+        let said = said::load(dir)?;
+        let said = said.into_iter().find(|said| said.id == place);
+        let Some(What::Message { mut along, .. }) = said.map(|said| said.what) else {
+            return Err(missing());
+        };
+        if number >= along.len() {
+            return Err(missing());
+        }
+        let card = along.swap_remove(number);
+        return Ok(Long::Text {
+            name: card.title,
+            text: card.text,
+        });
+    }
+    let line = place.parse().ok().and_then(|start| line_at(dir, start));
+    let (_, event) = line
+        .and_then(|line| record::parse(&line).next())
+        .ok_or_else(missing)?;
+    let part = match event {
+        Event::EngineNotified { mut params, .. } => params["update"].take(),
+        Event::PermissionWaiting { mut request, .. } => request["toolCall"].take(),
+        _ => return Err(missing()),
+    };
+    if name == "output.txt" {
+        let text = output_of(&part).ok_or_else(missing)?;
+        let name = "output".to_owned();
+        return Ok(Long::Text { name, text });
+    }
+    let number = number("change-", ".diff").ok_or_else(missing)?;
+    let (path, old, new) = diff_of(&part["content"][number]).ok_or_else(missing)?;
+    let about = Entries::new(dir)?;
+    Ok(Long::Change(compare(old, new).patch(about.short(path))))
+}
+
+/// The line that begins at this byte, if one does.
+fn line_at(dir: &Path, start: u64) -> Option<Vec<u8>> {
+    let mut file = File::open(dir.join(EVENTS)).ok()?;
+    if start > 0 {
+        file.seek(SeekFrom::Start(start - 1)).ok()?;
+        let mut before = [0];
+        file.read_exact(&mut before).ok()?;
+        if before != *b"\n" {
+            return None;
+        }
+    }
+    let mut line = Vec::new();
+    BufReader::new(file).read_until(b'\n', &mut line).ok()?;
+    line.ends_with(b"\n").then_some(line)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::asker::Asker;
+
+    /// A conversation whose record the test writes.
+    struct Written {
+        dir: tempfile::TempDir,
+    }
+
+    impl Written {
+        fn new(events: &[Value]) -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            let about = json!({
+                "id": "c1", "at": "2026-12-24T10:00:00Z", "place": {"type": "folder", "path": "/shop"},
+                "engine": {"name": "x", "command": ["x"]},
+            });
+            fs::write(dir.path().join("conversation.json"), about.to_string()).unwrap();
+            let said = [
+                json!({"type": "message", "id": "m1", "text": "Why?",
+                    "along": [{"title": "Run 12", "text": "It failed"}]}),
+                json!({"type": "answer", "id": "a1", "request": "r1", "answer": "conversation"}),
+                json!({"type": "form", "id": "a2", "request": "r3", "values": {"way": "up"}}),
+                json!({"type": "stop", "id": "s1", "turn": 1}),
+            ];
+            let said = said.map(|mut line| {
+                line["at"] = "2026-12-24T10:00:00Z".into();
+                line["by"] = json!(Asker::page(None));
+                line.to_string() + "\n"
+            });
+            fs::write(dir.path().join("said.jsonl"), said.concat()).unwrap();
+            let written = Self { dir };
+            written.record(events);
+            written
+        }
+
+        fn record(&self, events: &[Value]) {
+            let lines = events.iter().enumerate().map(|(number, event)| {
+                let mut event = event.clone();
+                event["at"] = format!("2026-12-24T10:00:{number:02}Z").into();
+                event.to_string() + "\n"
+            });
+            let all = lines.collect::<String>();
+            fs::write(self.dir.path().join(EVENTS), all).unwrap();
+        }
+
+        fn read(&self) -> Vec<Value> {
+            let mut store = Vec::new();
+            let mut entries = Entries::new(self.dir.path()).unwrap();
+            take(&mut store, entries.read(self.dir.path(), 1 << 30).unwrap());
+            store
+        }
+    }
+
+    fn take(store: &mut Vec<Value>, steps: Steps) {
+        for step in steps.steps {
+            match step {
+                Step::New { n, entry } => {
+                    store.push(Value::Object(entry));
+                    assert_eq!(n as usize, store.len());
+                }
+                Step::Add { n, text } => {
+                    let entry = &mut store[n as usize - 1]["text"];
+                    *entry = (entry.as_str().unwrap().to_owned() + &text).into();
+                }
+                Step::Change { n, fields } => {
+                    change(store[n as usize - 1].as_object_mut().unwrap(), fields);
+                }
+            }
+        }
+    }
+
+    fn update(session: &str, update: Value) -> Value {
+        json!({
+            "type": "engine.notified", "method": "session/update",
+            "params": {"sessionId": session, "update": update},
+        })
+    }
+
+    fn piece(text: &str) -> Value {
+        json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}})
+    }
+
+    fn says(text: &str) -> Value {
+        update("s", piece(text))
+    }
+
+    fn call(more: Value) -> Value {
+        let mut call = json!({"sessionUpdate": "tool_call_update", "toolCallId": "t1"});
+        let object = call.as_object_mut().unwrap();
+        object.extend(more.as_object().unwrap().clone());
+        update("s", call)
+    }
+
+    fn whole() -> Vec<Value> {
+        let diff = json!({"type": "diff", "path": "/shop/src/a.rs", "oldText": "a\nb\n", "newText": "a\nc\nd\n"});
+        let mut replayed = says("from before");
+        replayed["replay"] = true.into();
+        vec![
+            json!({"type": "runner.started", "runner_pid": 1}),
+            json!({"type": "session.opened", "session": "s"}),
+            json!({"type": "model.set", "model": "one"}),
+            json!({"type": "message.sending", "message": "m1", "turn": 1}),
+            replayed,
+            update(
+                "s",
+                json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": "Hm."}}),
+            ),
+            says("I ünder"),
+            says("stand."),
+            call(
+                json!({"sessionUpdate": "tool_call", "title": "shell", "kind": "execute", "status": "pending"}),
+            ),
+            json!({"type": "permission.waiting", "id": "r1", "request": {
+                "sessionId": "s", "toolCall": {"toolCallId": "t1", "title": "ls", "kind": "execute", "content": [diff]}}}),
+            json!({"type": "permission.answering", "request": "r1", "option": "once", "answer": "a1"}),
+            call(json!({"title": "ls", "status": "in_progress"})),
+            call(
+                json!({"status": "completed", "rawOutput": {"output": "x".repeat(9000), "metadata": {"exit": 2}}}),
+            ),
+            // The same id again is another call.
+            call(
+                json!({"sessionUpdate": "tool_call", "title": "edit", "kind": "edit", "content": [diff]}),
+            ),
+            says("Look."),
+            json!({"type": "permission.waiting", "id": "r2", "request": {
+                "sessionId": "s", "toolCall": {"toolCallId": "t2", "title": "ls", "kind": "execute"}}}),
+            json!({"type": "permission.answering", "request": "r2", "option": "once", "answer": "a1"}),
+            json!({"type": "form.waiting", "id": "r3", "request": {"sessionId": "s", "message": "Which way?"}}),
+            json!({"type": "form.answering", "request": "r3", "action": "accept", "answer": "a2"}),
+            json!({"type": "permission.waiting", "id": "r4", "request": {
+                "sessionId": "s", "toolCall": {"toolCallId": "t3", "title": "rm", "kind": "execute"}}}),
+            json!({"type": "permission.answering", "request": "r4", "option": null}),
+            json!({"type": "turn.ended", "stop_reason": "cancelled", "turn": 1}),
+            json!({"type": "stopped", "stop": "s1"}),
+            json!({"type": "model.set", "model": "two"}),
+            json!({"type": "from.a.newer.flab", "x": 1}),
+        ]
+    }
+
+    #[test]
+    fn everything_that_a_person_sees_is_an_entry() {
+        let written = Written::new(&whole());
+        let entries = written.read();
+        let kinds = entries.iter().map(|one| one["type"].as_str().unwrap());
+        let kinds: Vec<_> = kinds.collect();
+        let expected = "message thought answer tool permission tool answer permission form permission note note";
+        assert_eq!(kinds.join(" "), expected);
+
+        let by = json!({"who": "person", "through": "page"});
+        let evidence = |id: &str| json!({"connection": "local", "kind": "flab/evidence", "id": id});
+        assert_eq!(
+            entries[0],
+            json!({
+                "n": 1, "at": "2026-12-24T10:00:03Z", "agent": "main", "type": "message", "id": "m1",
+                "turn": 1, "said": "2026-12-24T10:00:00Z", "by": by, "text": "Why?",
+                "along": [{"title": "Run 12", "about": null, "evidence": evidence("c1/m1/along-0.txt")}],
+            })
+        );
+        assert_eq!(entries[2]["text"], "I ünderstand.");
+        let first = &entries[3];
+        assert_eq!((&first["title"], &first["exit"]), (&json!("ls"), &json!(2)));
+        assert_eq!(
+            (&first["state"], &first["seconds"]),
+            (&json!("completed"), &json!(4.0))
+        );
+        assert_eq!(first["output"].as_str().unwrap().len(), OUTPUT);
+        let asked = &entries[4];
+        assert_eq!((&asked["state"], &asked["by"]), (&json!("allowed"), &by));
+        assert_eq!(asked["answer"], "conversation");
+        assert_eq!(asked["remembered"], Value::Null);
+        // Its end was never seen.
+        let second = &entries[5];
+        assert_eq!(
+            (&second["title"], &second["state"]),
+            (&json!("edit"), &json!("unknown"))
+        );
+        let changes = &second["changes"][0];
+        assert_eq!(changes["path"], "src/a.rs");
+        assert_eq!(
+            (&changes["added"], &changes["removed"]),
+            (&json!(2), &json!(1))
+        );
+        assert_eq!(entries[7]["remembered"], "a1");
+        assert_eq!(
+            (&entries[8]["state"], &entries[8]["values"]),
+            (&json!("answered"), &json!({"way": "up"}))
+        );
+        assert_eq!(entries[9]["state"], "cancelled");
+        assert_eq!(
+            (&entries[10]["what"], &entries[10]["by"]),
+            (&json!("stopped"), &by)
+        );
+        assert_eq!(
+            (&entries[11]["what"], &entries[11]["text"]),
+            (&json!("model"), &json!("two"))
+        );
+
+        let long = |reference: &Value| {
+            let id = reference["id"].as_str().unwrap();
+            let parts: Vec<_> = id.split('/').collect();
+            super::evidence(written.dir.path(), parts[1], parts[2]).unwrap()
+        };
+        let text = |name: &str, text: &str| Long::Text {
+            name: name.into(),
+            text: text.into(),
+        };
+        assert_eq!(
+            long(&entries[0]["along"][0]["evidence"]),
+            text("Run 12", "It failed")
+        );
+        assert_eq!(
+            long(&first["all_output"]),
+            text("output", &"x".repeat(9000))
+        );
+        let patch = "diff --git a/src/a.rs b/src/a.rs\n--- a/src/a.rs\n+++ b/src/a.rs\n\
+                     @@ -1,2 +1,3 @@\n a\n-b\n+c\n+d\n";
+        assert_eq!(long(&changes["evidence"]), Long::Change(patch.into()));
+        assert_eq!(
+            long(&asked["changes"][0]["evidence"]),
+            Long::Change(patch.into())
+        );
+        for (place, name) in [
+            ("1", "change-0.diff"),
+            ("0", "change-0.diff"),
+            ("99999999", "output.txt"),
+            ("-1", "output.txt"),
+            ("m1", "along-1.txt"),
+            ("a1", "along-0.txt"),
+            ("..", ".."),
+            ("0", "../../../etc/passwd"),
+        ] {
+            let missing = super::evidence(written.dir.path(), place, name);
+            assert!(matches!(missing, Err(Error::Invalid(_))), "{place}/{name}");
+        }
+    }
+
+    /// Wherever somebody looks, and also if every look is by another process.
+    #[test]
+    fn the_entries_are_the_same_in_however_many_steps_they_are_read() {
+        let mut events = whole();
+        events.push(json!({"type": "message.sending", "message": "m1", "turn": 2}));
+        events.push(says("Half"));
+        events.push(call(json!({"sessionUpdate": "tool_call", "title": "gone"})));
+        let status = |status: &str| {
+            json!({
+                "type": "engine.notified", "method": "opencode/session/child_update",
+                "params": {"childSessionId": "a", "parentSessionId": "s", "title": "Look", "type": "status", "status": status},
+            })
+        };
+        events.push(status("running"));
+        events.push(json!({"type": "turn.interrupted", "turn": 2, "reason": "the engine ended"}));
+        let written = Written::new(&events);
+        let path = written.dir.path().join(EVENTS);
+        let all = fs::read(&path).unwrap();
+        let expected = written.read();
+        let last: Vec<_> = expected[expected.len() - 3..]
+            .iter()
+            .map(|one| &one["state"])
+            .collect();
+        assert_eq!(last, [&json!("unknown"), &json!("unknown"), &Value::Null]);
+
+        for step in [7, 97, 1001, all.len()] {
+            let mut store = Vec::new();
+            let mut saved =
+                serde_json::to_string(&Entries::new(written.dir.path()).unwrap()).unwrap();
+            for end in (0..all.len()).step_by(step).chain([all.len()]) {
+                fs::write(&path, &all[..end]).unwrap();
+                loop {
+                    let mut entries: Entries = serde_json::from_str(&saved).unwrap();
+                    let steps = entries.read(written.dir.path(), 500).unwrap();
+                    let more = steps.more;
+                    take(&mut store, steps);
+                    for text in entries.growing() {
+                        let whole = store[text.n as usize - 1]["text"].as_str().unwrap();
+                        assert_eq!(text.length(), whole.len());
+                    }
+                    saved = serde_json::to_string(&entries).unwrap();
+                    if !more {
+                        break;
+                    }
+                }
+            }
+            assert_eq!(store, expected, "in steps of {step}");
+        }
+    }
+
+    #[test]
+    fn agents_that_write_at_the_same_time_stay_apart_in_every_form() {
+        let child = |more: Value| {
+            let mut params =
+                json!({"childSessionId": "a", "parentSessionId": "s", "title": "Look"});
+            params
+                .as_object_mut()
+                .unwrap()
+                .extend(more.as_object().unwrap().clone());
+            json!({"type": "engine.notified", "method": "opencode/session/child_update", "params": params})
+        };
+        let shell = json!({"sessionUpdate": "tool_call", "toolCallId": "t", "title": "ls"});
+        let opencode = [
+            child(json!({"type": "status", "status": "running"})),
+            child(json!({"type": "update", "update": piece("one ")})),
+            child(json!({"type": "update", "update": piece("two")})),
+            child(json!({"type": "update", "update": shell})),
+            child(json!({"type": "status", "status": "completed"})),
+        ];
+        let announce = |state: Value| {
+            update(
+                "s",
+                json!({"sessionUpdate": "subagent_update", "sessionId": "a", "title": "Look", "state": state}),
+            )
+        };
+        let acp = [
+            announce(json!({"state": "running"})),
+            update("a", piece("one ")),
+            update("a", piece("two")),
+            update("a", shell.clone()),
+            announce(json!({"state": "idle", "stopReason": "end_turn"})),
+        ];
+        let marked = |mut one: Value| {
+            one["_meta"] =
+                json!({"opencode/child-session": {"id": "a", "parentID": "s", "title": "Look"}});
+            update("s", one)
+        };
+        let only_marked = [
+            marked(piece("one ")),
+            marked(piece("two")),
+            marked(shell.clone()),
+        ];
+
+        for (form, state) in [
+            (&opencode[..], "done"),
+            (&acp[..], "done"),
+            (&only_marked[..], "unknown"),
+        ] {
+            let mut events = vec![
+                json!({"type": "session.opened", "session": "s"}),
+                says("I "),
+            ];
+            for (number, event) in form.iter().enumerate() {
+                events.push(event.clone());
+                events.push(says(&format!("{number}")));
+                // With the same id as the other one.
+                events.push(update(
+                    "s",
+                    json!({"sessionUpdate": "tool_call_update", "toolCallId": "t", "title": "pwd"}),
+                ));
+            }
+            let entries = Written::new(&events).read();
+            let of = |agent: &str, kind: &str| -> Vec<Value> {
+                let mut found = entries.clone();
+                found.retain(|one| one["agent"] == agent && one["type"] == kind);
+                found
+            };
+            assert_eq!(of("a", "answer").len(), 1);
+            assert_eq!(of("a", "answer")[0]["text"], "one two");
+            assert_eq!(of("a", "tool")[0]["title"], "ls");
+            assert_eq!(of("main", "tool").len(), 1);
+            assert_eq!(of("main", "tool")[0]["title"], "pwd");
+            let words: Vec<_> = of("main", "answer")
+                .iter()
+                .map(|one| one["text"].clone())
+                .collect();
+            let rest: String = (1..form.len()).map(|number| number.to_string()).collect();
+            assert_eq!(words, [json!("I "), json!("0"), json!(rest)]);
+            let below = of("main", "agent");
+            assert_eq!(below.len(), 1);
+            assert_eq!(
+                (&below[0]["id"], &below[0]["title"]),
+                (&json!("a"), &json!("Look"))
+            );
+            assert_eq!(below[0]["state"], state);
+        }
+        // One that nobody announced can still be found.
+        let events = [
+            json!({"type": "session.opened", "session": "s"}),
+            update("b", piece("hi")),
+        ];
+        let entries = Written::new(&events).read();
+        assert_eq!(
+            (&entries[0]["type"], &entries[0]["id"]),
+            (&json!("agent"), &json!("b"))
+        );
+        assert_eq!(entries[1]["agent"], "b");
+    }
+
+    #[test]
+    fn nothing_that_an_engine_sends_makes_an_entry_without_end() {
+        let long = "ü".repeat(TEXT / 4);
+        let mut events = vec![json!({"type": "session.opened", "session": "s"})];
+        events.extend((0..6).map(|_| says(&long)));
+        events.push(call(json!({"title": long, "kind": long, "status": long})));
+        events.push(update("s", json!({"sessionUpdate": "tool_call"})));
+        events.push(update(
+            "s",
+            json!({"sessionUpdate": "agent_message_chunk", "content": 3}),
+        ));
+        events.push(json!({"type": "engine.notified", "method": "session/update", "params": null}));
+        let entries = Written::new(&events).read();
+        assert_eq!(entries.len(), 2);
+        assert!(entries[0]["text"].as_str().unwrap().len() <= TEXT + long.len());
+        assert_eq!(entries[0]["cut"], true);
+        assert!(entries[1].to_string().len() < TITLE + 500);
+    }
+}

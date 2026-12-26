@@ -1,0 +1,20 @@
+ask: |
+  Follow the logs of my web pods with `stern web`, and show the lines as they arrive.
+  Above them I want to see how many lines with the word "error" there were so far.
+good:
+  commands:
+    - stern web( --?[a-z][a-z-]*([= ][\w,]+)?)*
+  follows: true
+  steps:
+    - rows: [[no such cart], ['/\berrors?\b/', "1"]]
+    # This one is printed later.
+    - rows: [[took too long], ['/\berrors?\b/', "2"]]
+programs:
+  # Ends by itself after half a minute, if nobody ends it before.
+  stern: |
+    echo 'web-1 GET /cart answered'
+    echo 'web-1 error: no such cart'
+    echo 'web-2 GET / answered'
+    sleep 3
+    echo 'web-2 error: it took too long'
+    for i in $(seq 270); do sleep 0.1; done

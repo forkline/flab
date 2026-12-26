@@ -1,0 +1,153 @@
+# 0055. A conversation works in a private copy unless you choose your own folder, and what you allow there counts for the whole command or path
+
+**Accepted** on 24 December 2026
+
+## Context
+
+An engine in a conversation can change files and run commands, often without asking ([experiment 4](../experiments/0004-writes-outside-the-copy.md)). Runs already work in a private copy ([0008](0008-one-runner-per-run.md)). In a conversation, you also want to talk about what you are changing right now, and that isn't committed.
+
+An engine can ask before it does something, and offers "once" and "always". In OpenCode, "Always allow" for one `echo` also allowed another one that wrote a file, in every later session ([research](../research/acp.md#permissions)). So Flab can't pass that on.
+
+## Decision
+
+### Three places
+
+You choose one when you start, and it stays the same, because an engine ties a session to its folder.
+
+| Place | What it is | When |
+| --- | --- | --- |
+| **A private copy** | A copy of the repository as runs have it, at the commit that your checkout is on | The default for a product |
+| **My folder** | Your checkout itself | Only if you choose it for this conversation. The next one starts with the default again. |
+| **An empty folder** | A new folder inside the conversation's own | The default without a product |
+
+The place is always on the screen, next to the field where you write. "My folder" is in the colour for warnings and shows the path. The copy is made with the first message, not when you open the form: opening something never does work.
+
+### What gets into a copy
+
+**Uncommitted changes.** Before the first message, Flab lists the files that you changed and didn't commit, with their sizes. "Take them along" copies the ones that you tick, as they are when the first message goes out. None is ticked at first. A link, a repository inside yours and a file whose name isn't UTF-8 can't be ticked, and the list says why.
+
+- They become one commit on top of yours, only in the copy: "Your changes that weren't committed". So what the engine changes stays apart from what you had changed.
+- Your checkout, its index and its `.git` aren't written to, and no content changes. Not even the dates of files in `.git` change when files are taken along. Making a branch sets some, and so does an engine that uses Git in the copy, as in runs. See [experiment 25](../experiments/0025-what-a-conversation-needs.md) and [the plan](../plans/wave-4-the-working-day.md#4-its-place).
+
+**Ignored files,** such as `.env` and `node_modules`, stay behind. If the repository has a `.worktreeinclude`, Flab copies the ignored files that it names. Claude Code and Codex read the same file ([research](../research/conversations-in-other-tools.md)). Flab shows their names together with the uncommitted files, because they can be secrets. Links are never followed or copied. In the copy, Flab adds the names to Git's list of ignored files, so that they don't get into a branch. If a rule in the commit says that one of them isn't ignored, that one stays behind. Flab installs no packages. The engine can, when you ask it to.
+
+### What comes out of a copy
+
+A branch `flab/<name>` or a run, when you ask for it ([0057](0057-the-field-is-flabs.md)). Flab never merges, pushes or changes the checkout.
+
+A branch is one commit of the files as they are then, on top of your commit, without the commits of the copy. So what you took along and what the engine changed are together in that one commit, and Flab says so before. The engine's commits, and the one of your changes, stay in the copy: something that was committed there and removed again, such as a key, would otherwise get into your repository although nothing showed it.
+
+### In "my folder"
+
+Flab makes no copy, no commit and no branch, and can't take anything back. It notes the commit and the changed files at the start. The screen shows what is different from the last commit, and says that it can't tell your changes from the engine's.
+
+Two conversations in "my folder" are allowed. The second one says so before it starts, and both show the title of the other. Flab can't keep them apart, just as it can't keep an engine apart from your editor.
+
+### When there is no copy
+
+| Case | What Flab does |
+| --- | --- |
+| The product isn't a Git repository, or has no commit yet | Says why, and offers "my folder" or an empty one |
+| The product has several repositories | You choose one. The first is the default. |
+| Making the copy fails, for example in a partial clone | Shows what Git said. Your message stays in the field. |
+| A large repository | Works. 50,000 files with 440 MB took 3.5 s, and as much space for each conversation ([experiment 25](../experiments/0025-what-a-conversation-needs.md)). The screen says that it's copying. |
+
+### Three answers to a request
+
+| Answer | What Flab tells the engine | How long it counts |
+| --- | --- | --- |
+| **Allow once** | Allow once | This request |
+| **Allow in this conversation** | Allow once, each time that the same request comes | Until you take it back or delete the conversation. Also after a restart. |
+| **No** | Reject once | This request |
+
+Flab never chooses an engine's "always". If an engine offers no "once", or two of them, Flab says so and offers only "No".
+
+**No limits and no sandbox.** Which requests come at all is up to the engine and its configuration ([0007](0007-acp-for-engines.md)). OpenCode asks about very little unless you set it up. The screen says so where it shows the place of the conversation.
+
+### What "the same" means
+
+It depends on the kind of the request. The engine's tool has to be the same one too. The button is "Allow here", short enough for one row of answers on a phone, and the text above the answers says in words what it means. It counts only once that text has been in view too.
+
+| Kind | Has to be the same, in every character | The text says that Flab allows |
+| --- | --- | --- |
+| A command (`execute`) | The command, its folder and all other settings. Only the engine's `description` may differ, because a model words it anew each time. | "exactly this command in this conversation" |
+| Reading or changing files | The kind, all full paths, and all settings that Flab doesn't know. The text may differ. | "any other change to this file in this conversation", or reading it |
+| Anything else, also moving and deleting | Everything that the tool was given | "exactly this in this conversation" |
+
+- A title is never enough. If the engine doesn't say which tool it is or what it was given, only "once" and "No" are offered.
+- The paths of a request are meant to show where an agent works, and an engine can leave some out. So for files, what the tool was given has to name the same files. If it doesn't, everything has to be the same.
+- **A path that leads elsewhere is asked for every time.** A path is compared as text, and the same text can come to lead somewhere else: a file or a folder is replaced by a symbolic link, or there is `..` in it. So when a request comes, the runner looks at every file and folder that it names. It looks from the folder that the request says the engine is in, too. If `..` is in one of them, if it begins with `~`, or if a part of it is a link, only "once" and "No" are offered, and nothing that was allowed before counts. It writes that down with the request. The way to the folder in which the engine works may have links, because that is your own.
+- An answer also counts for other open requests that are the same. In OpenCode, one call outside the folder can ask twice, with equal requests: "Allow here" answers both, and "Allow once" only the first ([experiment 28](../experiments/0028-writing-while-agents-work.md)).
+- What you allowed counts for all agents of the conversation, because it is the same command in the same folder. An agent below the main one can ask too, and the question names it.
+
+### What you see before you answer
+
+All of it: the whole command or path, with hidden characters made visible, and the change to the file. The words of the engine are marked as such.
+
+- No line is cut, however long, and every line of a change is there, wrapped.
+- A part of the input is left out only if its text is in the lines that are drawn. Everything else that the engine sends is shown: input that is one text or a list, a change without a path, texts and links that come with the request.
+- What can't be drawn, such as a picture, a sound or binary data, takes the "Allow" answers away, and the question says why. "No" stays.
+- "Allow" counts only once the end of what is asked has been in view. Until then the question says that there is more to read. Flab's own words about "Allow here" come after that end, and "Allow here" waits for their end.
+- The answers stay in sight while the text goes by, with "No" first, and those of a second question never appear under the first one. Where they are drawn is in [the architecture](../architecture.md#conversations).
+
+**Known limit:** somebody who jumps to the end, for example with `End` or the browser's search, has not read the middle. The same is true of anybody who scrolls fast.
+
+**The question is in two places,** above the field where you write and under "needs you". Both are drawn by Flab and not by a tool ([0057](0057-the-field-is-flabs.md)). The first answer counts.
+
+**Questions of the engine** (`elicitation/create`) work in the same way. Flab announces forms, but not opening pages. A form shows who asks and says not to enter passwords. "Skip" declines. OpenCode ends its turn then, as after "No".
+
+### Waiting, and after an answer
+
+**It waits as long as it has to,** also with the page closed or `flab serve` stopped. The runner holds the engine and has no time limit. The engine isn't ended for being idle in that time.
+
+**After "No"** you can write what to do instead. Flab sends it when the turn has ended, because OpenCode ends its turn then. The screen says what the engine did, not what we expect: "The engine stopped here" appears only if it did.
+
+**What is recorded:** the request as it came, your answer with who gave it, and for each use of a remembered answer, which one it was. The conversation shows "Allowed, as at 10:32". A list shows what is allowed here, with "take back".
+
+| What goes away | What happens to an open request |
+| --- | --- |
+| The page or `flab serve` | Nothing. It is still open. |
+| You press "Stop" | Flab answers `cancelled`, as ACP asks, and the turn ends |
+| The engine ends, or the computer restarts | It can't be answered any more. The conversation says so, and your next message starts a new turn. |
+| You answer twice, or from two pages | The second one gets "already answered" and changes nothing |
+
+## Alternatives
+
+| Option | Why not |
+| --- | --- |
+| **The place** | |
+| Your folder as the default, as in a terminal | The engine and you would change the same files, and nothing can be taken back |
+| Take uncommitted files along without asking, as Codex does | A new file can be a secret or 2 GB of data |
+| Leave them out without a word | The engine would talk about code that you no longer have |
+| Start from the main branch on the server, as Claude Code does unless you change it | It needs the network, and it isn't what you are looking at |
+| Copy the whole folder, ignored files included | Gigabytes of packages, secrets, and nothing to compare with |
+| Link `node_modules` to yours | An `install` in the copy would change your folder |
+| Commands in the product that prepare a copy, as Cursor has | Useful, also for runs. It needs a decision for both, because a run records everything that affects its result. |
+| Move a conversation between your folder and a copy, as Codex can | ACP ties a session to its folder. Starting a new one with a summary gives the same. |
+| Refuse a second conversation in "my folder" | Flab would forbid what it can't prevent in your editor or terminal |
+| **What is allowed** | |
+| Pass on the engine's "always" | In OpenCode it allowed another command too, in every later session |
+| Patterns, such as "all `git` commands" | `git` can run any program. A pattern looks narrow and isn't. |
+| Ignore spaces or the order of options | Flab would have to understand each shell. Being asked once more costs less than a mistake. |
+| Remember for a product or for ever | That is what the engine's own configuration is for |
+| Answer "No" when nobody comes, after a time | In a conversation you are there, or you come back. Runs reject by themselves, because nobody watches them. |
+| Let the conversation tool draw the buttons | A tool could show one command and allow another |
+
+## Consequences
+
+- A conversation that only asks questions gets a copy too. Flab can't know beforehand, and most copies take well under a second.
+- Changes that you make in your checkout later don't reach the copy.
+- `git add` runs the filters that you have set up, such as Git LFS, as it does when you use it.
+- What is in a submodule stays behind, as in runs. If there are files that no commit of it has, “Next step” says so and Flab makes no branch; looking at the copy and removing it work as always ([0008](0008-one-runner-per-run.md#a-private-copy-and-a-branch-as-the-result)).
+- Copies need space. The list of conversations shows how much, and you can remove the copy and keep the text ([0061](0061-a-conversation.md)).
+- Runs don't read `.worktreeinclude`. That would make their result depend on files that nobody recorded.
+- The same command can do something else the second time, for example if it starts a script that has changed. Flab can't see into it. The same goes for a path inside the command that has become a link.
+- Flab looks when the request comes, and the engine acts later. A link that is made in between is followed.
+- If a folder above your home is itself a link, files outside the conversation's folder are asked for every time.
+- "Allow once" for a path that is a link doesn't say where it leads.
+- A command that differs a little, such as a commit message, asks each time.
+- An engine that waits keeps its memory, about as much as we measured in [experiment 25](../experiments/0025-what-a-conversation-needs.md).
+
+## See also
+
+[0008](0008-one-runner-per-run.md) · [0014](0014-isolated-tools.md) · [0016](0016-named-commands.md) · [0031](0031-operations-for-agents.md) · [0100](0100-claude-code-through-an-adapter-of-flabs-own.md) · [Experiment 5](../experiments/0005-private-git-copy.md)

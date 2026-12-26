@@ -1,0 +1,30 @@
+query ($filter: String!, $after: String) {
+  viewer { login }
+  search(type: ISSUE, query: $filter, first: 50, after: $after) {
+    issueCount
+    pageInfo { hasNextPage endCursor }
+    nodes {
+      ... on Issue {
+        number title url state stateReason updatedAt body createdAt
+        author { login __typename }
+        authorAssociation
+        comments(last: 10) {
+          totalCount
+          nodes { author { login __typename } authorAssociation createdAt }
+        }
+        repository { nameWithOwner }
+        labels(first: 100) { nodes { name } }
+        assignees(first: 20) { nodes { login } }
+        milestone { title }
+        closedByPullRequestsReferences(first: 10) {
+          nodes {
+            number url state isDraft reviewDecision viewerDidAuthor
+            repository { nameWithOwner }
+            reviewRequests(first: 20) { nodes { requestedReviewer { ... on User { login } } } }
+            commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,19 @@
+ask: |
+  A place for short notes about a run. When I choose a run, I see its notes and can write another one.
+  My other tools should be able to read the notes too.
+good:
+  inputs: [flab/run]
+  # A kind of its own, because what a tool keeps in its store isn't for the others.
+  writes: true
+  steps:
+    - with: { flab/run: Round the total once }
+    - write: Ask Ada about the rounding
+    - rows: [[Ask Ada about the rounding]]
+    - with: { flab/run: Say hello in French }
+    - write: Bonjour is enough
+    - rows: [[Bonjour is enough]]
+      without: [Ask Ada about the rounding]
+    - reload: true
+    - with: { flab/run: Round the total once }
+    - rows: [[Ask Ada about the rounding]]
+      without: [Bonjour is enough]

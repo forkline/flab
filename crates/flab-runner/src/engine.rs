@@ -1,0 +1,938 @@
+//! Talking to an engine over the Agent Client Protocol: starting it, turns, and ending it. The only
+//! module that sends ACP. [`Turn`] is all three at once, for a stage of a run.
+
+use std::borrow::Cow;
+use std::collections::HashSet;
+use std::env;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
+
+use agent_client_protocol as acp;
+use agent_client_protocol::schema::ProtocolVersion;
+use agent_client_protocol::v1::ConnectionTo;
+use agent_client_protocol::v1::schema::{
+    CancelNotification, ClientCapabilities, ContentBlock, DeleteSessionRequest,
+    ElicitationCapabilities, ElicitationFormCapabilities, EnvVariable, InitializeRequest,
+    InitializeResponse, LoadSessionRequest, McpServer, McpServerStdio, NewSessionRequest,
+    PermissionOptionKind, PromptRequest, RequestPermissionRequest, SessionConfigKind,
+    SessionConfigOption, SessionConfigSelect, SessionConfigSelectOption,
+    SessionConfigSelectOptions, SetSessionConfigOptionRequest, StopReason, SubagentCapabilities,
+};
+use serde::Deserialize;
+use serde_json::{Value, json};
+use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
+
+use crate::access::{self, Access};
+use crate::agents;
+use crate::process::{self, Process};
+use crate::record::{Cost, Event, Mode, Recorder, Settled, Stopped, Tokens, Usage};
+use crate::rest::Live;
+use crate::{CancellationToken, Error, Permissions, Result, Stage};
+
+/// How long an engine may take to exit once its connection is closed.
+const EXIT_GRACE: Duration = Duration::from_secs(3);
+/// How long to keep reading after the engine exited. Its children may hold the pipe open.
+const DRAIN: Duration = Duration::from_millis(500);
+/// How long a session waits for its engine to list Flab's operations. OpenCode 2.6.6 took 6.4 s to
+/// connect them on a very busy machine, and a person who waits for a first answer waits too.
+const TOOLS_LIMIT: Duration = Duration::from_secs(15);
+/// After a wait, the engine still has to read what it was told.
+const TOOLS_READ: Duration = Duration::from_millis(500);
+/// What a client says to hear from OpenCode what its subagents do.
+const CHILD_UPDATES: &str = "opencode/child-session-updates";
+
+/// How to start an engine, and where it works.
+pub struct Engine<'a> {
+    pub recorder: &'a Recorder,
+    /// The command that speaks ACP on stdin and stdout.
+    pub command: &'a [String],
+    pub folder: &'a Path,
+    /// Where the engine's stderr goes, relative to the run folder.
+    pub log: PathBuf,
+    /// Someone can fill in a form.
+    pub forms: bool,
+    /// Flab's server tells it that it can write `flab` blocks. For the record.
+    pub blocks: bool,
+}
+
+/// How the time with an engine ended.
+pub enum End<T> {
+    Done(T),
+    Stopped(Stopped),
+    /// The engine crashed, or answered with an error.
+    Failed(String),
+    /// There is no such program, for example.
+    NotStarted(String),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Wanted {
+    Permission,
+    Form,
+}
+
+/// Something that the engine wants an answer to.
+pub struct Asked {
+    pub what: Wanted,
+    /// As it came.
+    pub params: Value,
+    pub responder: acp::v1::Responder<Value>,
+}
+
+/// The command of the engine `claude` that Flab offers by itself. It names no program, because an
+/// update can move Flab or Claude Code, and whatever keeps the command must still start.
+pub const CLAUDE: &str = "flab:claude";
+
+/// Claude Code on this computer. `FLAB_CLAUDE` names another one, and none if it is empty. From the
+/// `PATH`, never one that a repository brought along: a relative one, one inside `outside`, or one
+/// that a package manager put there for a project.
+pub fn installed_claude(outside: Option<&Path>) -> Option<PathBuf> {
+    if let Some(given) = env::var_os("FLAB_CLAUDE") {
+        return Some(PathBuf::from(given)).filter(|path| !path.as_os_str().is_empty());
+    }
+    let path = env::var_os("PATH")?;
+    let mut all = env::split_paths(&path).map(|folder| folder.join("claude"));
+    all.find(|one| {
+        let is_program = one
+            .metadata()
+            .is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o111 != 0);
+        let for_a_project = one
+            .components()
+            .any(|part| part.as_os_str() == "node_modules");
+        let inside = outside.is_some_and(|folder| one.starts_with(folder));
+        one.is_absolute() && !for_a_project && !inside && is_program
+    })
+}
+
+/// What starts this engine now. Only the one that Flab offers by itself is looked up. Any other
+/// command is somebody's own, with whatever it holds back or adds, so it is started as it was
+/// written, or not at all.
+fn command_now<'a>(
+    command: &'a [String],
+    folder: &Path,
+) -> std::result::Result<Cow<'a, [String]>, String> {
+    if !matches!(command, [only] if only == CLAUDE) {
+        return Ok(Cow::Borrowed(command));
+    }
+    let claude = installed_claude(Some(folder)).ok_or("there is no `claude` on the PATH")?;
+    let flab = env::current_exe().map_err(|error| format!("Flab doesn't find itself: {error}"))?;
+    let flab = flab.to_str().ok_or("the path of Flab isn't text")?;
+    let claude = claude.to_str().ok_or("the path of `claude` isn't text")?;
+    let command = [flab, "claude-acp", "--claude", claude].map(str::to_owned);
+    Ok(Cow::Owned(command.to_vec()))
+}
+
+impl Engine<'_> {
+    /// Starts the engine, does `work` with it until that is done or `stop` says so, and ends it.
+    /// Whatever happens, the engine itself is not running afterwards.
+    ///
+    /// All that the engine says is recorded as long as it runs, also between two turns. What it asks
+    /// goes to `asked`, which must not wait, because nothing else is heard in that time.
+    pub async fn hold<T>(
+        &self,
+        live: &Live,
+        asked: &(dyn Fn(Asked) -> acp::Result<()> + Sync),
+        stop: impl Future<Output = Stopped>,
+        work: impl AsyncFnOnce(Connected<'_>) -> acp::Result<T>,
+    ) -> Result<End<T>> {
+        let run_dir = self.recorder.run_dir();
+        let now = match command_now(self.command, self.folder) {
+            Ok(command) => command,
+            Err(why) => {
+                return Ok(End::NotStarted(format!(
+                    "could not start the engine: {why}"
+                )));
+            }
+        };
+        self.recorder.record(Event::EngineStarting {
+            command: now.to_vec(),
+            log: self.log.clone(),
+            blocks: self.blocks,
+        })?;
+        let mut command = process::command(&now[0], run_dir, self.folder);
+        command
+            .args(&now[1..])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(self.recorder.create_file(&self.log)?);
+        let mut process = match Process::spawn(command) {
+            Ok(process) => process,
+            Err(error) => {
+                let program = &now[0];
+                return Ok(End::NotStarted(format!(
+                    "could not start {program}: {error}"
+                )));
+            }
+        };
+        self.recorder
+            .record(Event::EngineStarted { pid: process.id() })?;
+
+        let (stdin, stdout) = process.take_pipes().expect("both were piped");
+        let transport = acp::ByteStreams::new(stdin.compat_write(), stdout.compat());
+        // The connection is dropped at the end of this statement, which closes the engine's stdin.
+        let end = tokio::select! {
+            result = self.connect(transport, live, asked, work) => match result {
+                Ok(done) => End::Done(done),
+                Err(error) => {
+                    // The library says this only after everything before it was handled.
+                    if acp::is_incoming_transport_closed(&error) {
+                        live.closed();
+                    }
+                    End::Failed(describe(&error))
+                }
+            },
+            () = exited(&mut process) => End::Failed("the engine exited".into()),
+            why = stop => End::Stopped(why),
+            // The next event fails with the reason.
+            () = self.recorder.broken() => End::Failed("the record can't be written".into()),
+        };
+
+        self.recorder.record(Event::EngineStopping)?;
+        let id = process.id();
+        let status = process
+            .stop(EXIT_GRACE)
+            .await
+            .map_err(|source| Error::Unstoppable { id, source })?;
+        let exit_code = status.code();
+        self.recorder.record(Event::EngineExited { exit_code })?;
+
+        Ok(match end {
+            End::Failed(reason) if !status.success() => End::Failed(format!("{reason} ({status})")),
+            end => end,
+        })
+    }
+
+    async fn connect<T>(
+        &self,
+        transport: impl acp::ConnectTo<acp::Client> + 'static,
+        live: &Live,
+        asked: &(dyn Fn(Asked) -> acp::Result<()> + Sync),
+        work: impl AsyncFnOnce(Connected<'_>) -> acp::Result<T>,
+    ) -> acp::Result<T> {
+        let recorder = self.recorder;
+        let replaying = &AtomicBool::new(false);
+
+        acp::Client
+            .v1()
+            .name("flab")
+            // Untyped, to record messages exactly and to accept kinds this ACP version lacks.
+            .on_receive_request(
+                async move |message: acp::UntypedMessage, responder, _connection| {
+                    let (method, params) = message.into_parts();
+                    let what = match method.as_str() {
+                        "session/request_permission" => Wanted::Permission,
+                        "elicitation/create" if self.forms => Wanted::Form,
+                        _ => return responder.respond_with_error(acp::Error::method_not_found()),
+                    };
+                    asked(Asked {
+                        what,
+                        params,
+                        responder,
+                    })
+                },
+                acp::on_receive_request!(),
+            )
+            .on_receive_notification(
+                async move |message: acp::UntypedMessage, _connection| {
+                    let replay = replaying.load(Ordering::SeqCst);
+                    if !replay {
+                        live.hear(&message.method, &message.params);
+                    }
+                    let (method, params) = message.into_parts();
+                    let event = Event::EngineNotified {
+                        method,
+                        params,
+                        replay,
+                    };
+                    recorder.record(event).map_err(internal)
+                },
+                acp::on_receive_notification!(),
+            )
+            .connect_with(transport, async |engine: ConnectionTo<acp::Agent>| {
+                work(Connected {
+                    engine,
+                    recorder,
+                    folder: self.folder,
+                    live,
+                    replaying,
+                    forms: self.forms,
+                })
+                .await
+            })
+            .await
+    }
+}
+
+/// An engine that runs, without a session.
+pub struct Connected<'a> {
+    engine: ConnectionTo<acp::Agent>,
+    recorder: &'a Recorder,
+    folder: &'a Path,
+    live: &'a Live,
+    replaying: &'a AtomicBool,
+    forms: bool,
+}
+
+/// Why there is no session.
+pub enum NoSession {
+    /// The engine said that it can't load the one that was asked for.
+    Lost(String),
+    Failed(acp::Error),
+}
+
+impl From<acp::Error> for NoSession {
+    fn from(error: acp::Error) -> Self {
+        Self::Failed(error)
+    }
+}
+
+impl From<NoSession> for acp::Error {
+    fn from(why: NoSession) -> Self {
+        match why {
+            NoSession::Lost(reason) => internal(reason),
+            NoSession::Failed(error) => error,
+        }
+    }
+}
+
+impl<'a> Connected<'a> {
+    /// Agrees with the engine on what both can do, and opens a session: this one, or a new one.
+    pub async fn open(
+        self,
+        session: Option<&str>,
+        access: Option<&Access>,
+    ) -> std::result::Result<Session<'a>, NoSession> {
+        let engine = self.engine;
+        let record = |event| self.recorder.record(event).map_err(internal);
+
+        // For ACP's form of subagents, a client has to leave their sessions alone: no prompt, no
+        // loading, no setting. It may only answer their requests. The runner keeps to that.
+        let options = [(CHILD_UPDATES.to_owned(), Value::Bool(true))];
+        let mut capabilities = ClientCapabilities::new()
+            .subagents(SubagentCapabilities::new())
+            .meta(options.into_iter().collect::<serde_json::Map<_, _>>());
+        if self.forms {
+            let forms = ElicitationFormCapabilities::new();
+            capabilities = capabilities.elicitation(ElicitationCapabilities::new().form(forms));
+        }
+        let initialize =
+            InitializeRequest::new(ProtocolVersion::V1).client_capabilities(capabilities);
+        let about = engine.send_request(initialize).block_task().await?;
+
+        let servers = access.map(servers).unwrap_or_default();
+        let (id, options) = if let Some(session) = session {
+            if !about.agent_capabilities.load_session {
+                let reason = "this engine can't continue a session".to_owned();
+                return Err(NoSession::Lost(reason));
+            }
+            record(Event::SessionLoading {
+                session: session.to_owned(),
+            })?;
+            self.replaying.store(true, Ordering::SeqCst);
+            let load = LoadSessionRequest::new(session.to_owned(), self.folder);
+            let load = load.mcp_servers(servers);
+            let loaded = engine.send_request(load).block_task().await;
+            let loaded = loaded.map_err(|error| {
+                if engine.is_incoming_closed() || acp::is_incoming_transport_closed(&error) {
+                    NoSession::Failed(error)
+                } else {
+                    NoSession::Lost(describe(&error))
+                }
+            })?;
+            self.replaying.store(false, Ordering::SeqCst);
+            (session.to_owned(), loaded.config_options)
+        } else {
+            record(Event::SessionCreating)?;
+            let new = NewSessionRequest::new(self.folder).mcp_servers(servers);
+            let created = engine.send_request(new).block_task().await?;
+            (created.session_id.to_string(), created.config_options)
+        };
+        record(Event::SessionOpened {
+            session: id.clone(),
+        })?;
+        self.live.open(&id);
+        // OpenCode can answer before it has Flab's server, and then goes without it. See
+        // `docs/experiments/0056-does-the-first-turn-have-labs-server.md`.
+        if let Some(access) = access.filter(|access| is_opencode(&about) && !access.is_listed()) {
+            match tokio::time::timeout(TOOLS_LIMIT, access.listed()).await {
+                Ok(()) => tokio::time::sleep(TOOLS_READ).await,
+                Err(_) => record(Event::ToolsMissing {
+                    waited_seconds: TOOLS_LIMIT.as_secs(),
+                })?,
+            }
+        }
+        Ok(Session {
+            id,
+            engine,
+            recorder: self.recorder,
+            folder: self.folder,
+            live: self.live,
+            options: Mutex::new(options),
+            about,
+            can_ask: false,
+            opened: Mutex::default(),
+        })
+    }
+}
+
+impl Connected<'_> {
+    /// Agrees with the engine, and has it delete these sessions. Says for each what came of it.
+    pub async fn delete_sessions(self, sessions: &[Deletion]) -> acp::Result<()> {
+        let initialize = InitializeRequest::new(ProtocolVersion::V1);
+        let about = self.engine.send_request(initialize).block_task().await?;
+        delete_sessions(&self.engine, &about, self.recorder, sessions).await
+    }
+}
+
+/// A session that the engine is to delete.
+pub struct Deletion {
+    pub session: String,
+    /// It was asked before, and nothing is known of what came of it.
+    pub asked_before: bool,
+}
+
+/// Only with an engine that says that it can. It deletes those of the agents below them too.
+async fn delete_sessions(
+    engine: &ConnectionTo<acp::Agent>,
+    about: &InitializeResponse,
+    recorder: &Recorder,
+    sessions: &[Deletion],
+) -> acp::Result<()> {
+    let can = about
+        .agent_capabilities
+        .session_capabilities
+        .delete
+        .is_some();
+    for Deletion {
+        session,
+        asked_before,
+    } in sessions
+    {
+        let done = if can {
+            let asking = session.clone();
+            let asking = Event::SessionDeleting { session: asking };
+            recorder.record(asking).map_err(internal)?;
+            let delete = DeleteSessionRequest::new(session.clone());
+            let done = engine.send_request(delete).block_task().await;
+            done.map(drop).map_err(|error| describe(&error))
+        } else {
+            Err("this engine doesn't offer to delete a session".to_owned())
+        };
+        let session = session.clone();
+        let event = match done {
+            Ok(()) => Event::SessionDeleted { session },
+            // It may say no because it deleted it the first time.
+            Err(_) if *asked_before => Event::SessionUnknown { session },
+            Err(reason) => Event::SessionKept { session, reason },
+        };
+        recorder.record(event).map_err(internal)?;
+    }
+    Ok(())
+}
+
+/// An open session. It can have many turns.
+pub struct Session<'a> {
+    /// The engine's name for it.
+    pub id: String,
+    engine: ConnectionTo<acp::Agent>,
+    recorder: &'a Recorder,
+    folder: &'a Path,
+    live: &'a Live,
+    options: Mutex<Option<Vec<SessionConfigOption>>>,
+    about: InitializeResponse,
+    /// The engine can say who works.
+    can_ask: bool,
+    /// Sessions of subagents that this client opened, to ask about them.
+    opened: Mutex<HashSet<String>>,
+}
+
+/// The answer to a prompt.
+///
+/// OpenCode adds the tokens of the turn. That was never a stable part of ACP, and the library
+/// dropped it for a new kind of update that OpenCode doesn't send yet. So Flab reads it itself.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PromptAnswer {
+    stop_reason: StopReason,
+    #[serde(default)]
+    usage: Value,
+    #[serde(rename = "_meta", default)]
+    meta: Value,
+}
+
+/// How a turn ended, as the engine says.
+pub struct TurnEnd {
+    pub reason: StopReason,
+    pub tokens: Option<Tokens>,
+    /// The engine says that nothing of it works any more, so there is nothing to wait for.
+    pub settled: bool,
+}
+
+impl TurnEnd {
+    /// In ACP's words.
+    pub fn reason(&self) -> String {
+        let reason = serde_json::to_value(self.reason).ok();
+        let reason = reason.as_ref().and_then(Value::as_str);
+        reason.unwrap_or("unknown").to_owned()
+    }
+}
+
+impl Session<'_> {
+    fn options(&self) -> MutexGuard<'_, Option<Vec<SessionConfigOption>>> {
+        self.options.lock().expect("no panic while locked")
+    }
+
+    pub async fn set_mode(&self, wanted: &str) -> acp::Result<()> {
+        let modes = available(self.options().as_deref(), "mode");
+        if !modes.iter().any(|mode| mode == wanted) {
+            let modes = match modes.as_slice() {
+                [] => "it has none".to_owned(),
+                modes => format!("it has {}", modes.join(", ")),
+            };
+            return Err(internal(format!(
+                "this engine has no mode `{wanted}`: {modes}"
+            )));
+        }
+        self.record(Event::ModeSetting {
+            mode: wanted.to_owned(),
+        })?;
+        self.set("mode", wanted).await
+    }
+
+    /// A mode that says of itself that it asks only about more than this.
+    pub fn mode_that_asks(&self, about: &str) -> Option<String> {
+        let options = self.options();
+        let choices = match &select(options.as_deref(), "mode")?.options {
+            SessionConfigSelectOptions::Ungrouped(choices) => choices.iter().collect::<Vec<_>>(),
+            SessionConfigSelectOptions::Grouped(groups) => {
+                groups.iter().flat_map(|group| &group.options).collect()
+            }
+            _ => Vec::new(),
+        };
+        let asks = |choice: &&SessionConfigSelectOption| {
+            let meta = choice.meta.as_ref();
+            meta.and_then(|meta| meta.get("flab/asks"))
+                .and_then(Value::as_str)
+                == Some(about)
+        };
+        choices
+            .into_iter()
+            .find(asks)
+            .map(|choice| choice.value.to_string())
+    }
+
+    /// The mode the engine says it uses.
+    pub fn mode(&self) -> Option<Mode> {
+        mode_of(self.options().as_deref())
+    }
+
+    pub async fn set_model(&self, wanted: &str) -> acp::Result<()> {
+        self.record(Event::ModelSetting {
+            model: wanted.to_owned(),
+        })?;
+        self.set("model", wanted).await
+    }
+
+    /// The model the engine says it uses.
+    pub fn model(&self) -> Option<String> {
+        current(self.options().as_deref(), "model")
+    }
+
+    async fn set(&self, name: &str, wanted: &str) -> acp::Result<()> {
+        let set = SetSessionConfigOptionRequest::new(self.id.clone(), name.to_owned(), wanted);
+        let set = self.engine.send_request(set).block_task().await?;
+        let got = current(Some(&set.config_options), name);
+        *self.options() = Some(set.config_options);
+        if got.as_deref() == Some(wanted) {
+            return Ok(());
+        }
+        Err(internal(format!("asked for {name} {wanted}, got {got:?}")))
+    }
+
+    /// Finds out whether the engine can say who works. Only before the first prompt: nothing works
+    /// yet, so an engine that says something else can't be asked.
+    pub async fn learn_to_ask(&mut self) {
+        self.can_ask =
+            says_who_works(&self.about) && works(&self.engine, &self.id).await == Some(false);
+    }
+
+    /// Whether the engine can say who works.
+    pub fn can_ask(&self) -> bool {
+        self.can_ask
+    }
+
+    /// Whether the main agent works now. Nothing if the engine can't say it.
+    pub async fn works(&self) -> Option<bool> {
+        if !self.can_ask {
+            return None;
+        }
+        works(&self.engine, &self.id).await
+    }
+
+    /// Has the engine delete this session, if it offers that. Whether it did.
+    pub async fn delete(&self) -> bool {
+        let capabilities = &self.about.agent_capabilities.session_capabilities;
+        if capabilities.delete.is_none() {
+            return false;
+        }
+        let delete = DeleteSessionRequest::new(self.id.clone());
+        self.engine.send_request(delete).block_task().await.is_ok()
+    }
+
+    /// Has the engine delete sessions that this conversation made, this one or earlier ones.
+    pub async fn delete_sessions(&self, sessions: &[Deletion]) -> acp::Result<()> {
+        delete_sessions(&self.engine, &self.about, self.recorder, sessions).await
+    }
+
+    /// The engine can load this session again after it ended.
+    pub fn can_come_back(&self) -> bool {
+        self.about.agent_capabilities.load_session
+    }
+
+    /// The engine closed its side, so nothing that is sent now arrives.
+    pub fn is_closed(&self) -> bool {
+        self.engine.is_incoming_closed()
+    }
+
+    /// Asks the engine to end the turn. It answers the prompt then, and other agents work on.
+    pub fn cancel(&self) -> acp::Result<()> {
+        self.engine
+            .send_notification(CancelNotification::new(self.id.clone()))
+    }
+
+    /// Sends a prompt and waits for the end of the turn. Other agents may work on after it. `typed`
+    /// is said to the engine, which must not take other words for a command.
+    pub async fn prompt(&self, text: &str, typed: bool) -> acp::Result<TurnEnd> {
+        let prompt = PromptRequest::new(self.id.clone(), vec![ContentBlock::from(text)]);
+        let mut prompt = serde_json::to_value(prompt).map_err(internal)?;
+        if typed {
+            prompt["_meta"] = json!({"flab/typed": true});
+        }
+        // Untyped, because the library's own answer has no tokens.
+        let prompt = acp::UntypedMessage::new("session/prompt", prompt)?;
+        let answer = self.engine.send_request(prompt).block_task().await?;
+        let answer: PromptAnswer = serde_json::from_value(answer).map_err(internal)?;
+        Ok(TurnEnd {
+            reason: answer.stop_reason,
+            tokens: agents::tokens(&answer.usage),
+            settled: answer.meta["flab/settled"] == true,
+        })
+    }
+
+    /// Waits until no agent works any more, the main one included.
+    pub async fn settle(&self) -> Settled {
+        let main = self.id.as_str();
+        let ask = |session: String| async move {
+            if !self.can_ask {
+                return None;
+            }
+            // Only for OpenCode, which doesn't have ACP's form. It answers only for sessions that
+            // this client opened.
+            let is_new = |opened: &mut HashSet<_>| opened.insert(session.clone());
+            if session != main && is_new(&mut self.opened.lock().expect("no panic while locked")) {
+                let open = json!({"sessionId": session, "cwd": self.folder, "mcpServers": []});
+                let opened = request(&self.engine, "session/resume", open).await;
+                opened.ok()?;
+            }
+            works(&self.engine, &session).await
+        };
+        self.live.settle(main, ask).await
+    }
+
+    fn record(&self, event: Event) -> acp::Result<()> {
+        self.recorder.record(event).map_err(internal)
+    }
+}
+
+/// The one turn of an attempt at a stage.
+pub struct Turn<'a> {
+    pub stage: &'a Stage,
+    pub recorder: &'a Recorder,
+    pub worktree: &'a Path,
+    /// Where the engine's stderr goes, relative to the run folder.
+    pub log: PathBuf,
+    /// The session to continue. Without it, a new one starts.
+    pub session: Option<&'a str>,
+    pub prompt: &'a str,
+    /// What the engine gets of Flab.
+    pub access: Option<&'a Access>,
+}
+
+impl Turn<'_> {
+    /// Starts the engine, sends the prompt and waits for the end of the turn, and of all agents that
+    /// were started in it. Whatever happens, the engine itself is not running afterwards.
+    pub async fn run(&self, cancel: &CancellationToken) -> Result<End<StopReason>> {
+        let engine = Engine {
+            recorder: self.recorder,
+            command: &self.stage.engine,
+            folder: self.worktree,
+            log: self.log.clone(),
+            forms: false,
+            blocks: false,
+        };
+        let live = Live::default();
+        let asked = |asked| answer(self.stage.permissions, asked, self.recorder);
+        let stop = async {
+            let limit = Duration::from_secs(self.stage.timeout_seconds);
+            tokio::select! {
+                () = tokio::time::sleep(limit) => Stopped::Timeout,
+                () = cancel.cancelled() => Stopped::Cancelled,
+            }
+        };
+        let work = async |engine: Connected<'_>| self.work(engine, &live).await;
+        let end = engine.hold(&live, &asked, stop, work).await?;
+        if !matches!(end, End::NotStarted(_)) {
+            self.recorder.record(Event::Usage(usage(&live)))?;
+        }
+        Ok(end)
+    }
+
+    async fn work(&self, engine: Connected<'_>, live: &Live) -> acp::Result<StopReason> {
+        let record = |event| self.recorder.record(event).map_err(internal);
+        let mut session = engine.open(self.session, self.access).await?;
+        // Before the model, because a mode can come with a model of its own. Nobody is there to say
+        // yes, so an engine that names a mode in which it writes files without asking gets that.
+        if let Some(mode) = self
+            .stage
+            .mode
+            .clone()
+            .or_else(|| session.mode_that_asks("files"))
+        {
+            session.set_mode(&mode).await?;
+        }
+        record(Event::ModeSet {
+            mode: session.mode(),
+        })?;
+        if let Some(model) = &self.stage.model {
+            session.set_model(model).await?;
+        }
+        record(Event::ModelSet {
+            model: session.model(),
+        })?;
+
+        record(Event::PromptSending {
+            text: self.prompt.to_owned(),
+        })?;
+        session.learn_to_ask().await;
+        let end = session.prompt(self.prompt, false).await?;
+        record(Event::TurnEnded {
+            stop_reason: end.reason(),
+            error: None,
+            turn: None,
+        })?;
+        let had_agents = live.end(end.tokens);
+        if had_agents && end.reason == StopReason::EndTurn {
+            let unasked = !session.can_ask;
+            record(Event::AgentsWaiting { unasked })?;
+            let by = if end.settled {
+                Settled::Engine
+            } else {
+                session.settle().await
+            };
+            record(Event::AgentsSettled { by })?;
+        }
+        Ok(end.reason)
+    }
+}
+
+/// Whether this engine can be asked if a session works. It isn't part of ACP, and what
+/// [`works`] sends could mean something else to another engine.
+fn says_who_works(about: &InitializeResponse) -> bool {
+    let steering = about.meta.as_ref().and_then(|meta| meta.get("steering"));
+    is_opencode(about) && steering.is_some_and(|steering| steering["supported"] == true)
+}
+
+fn is_opencode(about: &InitializeResponse) -> bool {
+    about
+        .agent_info
+        .as_ref()
+        .is_some_and(|info| info.name == "OpenCode")
+}
+
+/// Asks OpenCode whether a session works now. Nothing if the answer isn't clear.
+///
+/// OpenCode offers to add something to a turn that is going on, and refuses if there is none. This
+/// sends an image without content. That can't be added, so nothing changes in either case.
+async fn works(engine: &ConnectionTo<acp::Agent>, session: &str) -> Option<bool> {
+    let nothing = json!({"type": "image", "mimeType": "image/png", "data": ""});
+    let params = json!({"sessionId": session, "prompt": [nothing]});
+    match request(engine, "_session/steering", params).await {
+        Ok(answer) => (answer["reason"] == "noRunningTurn").then_some(false),
+        Err(error) => {
+            let field = error.data.as_ref().map(|data| &data["field"]);
+            field.is_some_and(|field| field == "prompt").then_some(true)
+        }
+    }
+}
+
+async fn request(
+    engine: &ConnectionTo<acp::Agent>,
+    method: &str,
+    params: Value,
+) -> acp::Result<Value> {
+    let message = acp::UntypedMessage::new(method, params)?;
+    engine.send_request(message).block_task().await
+}
+
+/// Flab's operations, for `session/new` and `session/load`. An engine doesn't remember them.
+///
+/// The key goes to the engine over its stdin, and from there to the server in a variable.
+/// Arguments wouldn't do, because every user of the computer can see them. The record says
+/// nothing about it.
+fn servers(access: &Access) -> Vec<McpServer> {
+    let Access {
+        server, key, note, ..
+    } = access;
+    let env = server
+        .env
+        .iter()
+        .map(|(name, value)| (name.as_str(), value));
+    let note = note.to_string_lossy().into_owned();
+    let env = env.map(|(name, value)| (name, value.as_str()));
+    let env = env.chain([(access::KEY, key.as_str()), (access::NOTE, note.as_str())]);
+    let env = env.map(|(name, value)| EnvVariable::new(name, value));
+    let stdio = McpServerStdio::new("flab", &server.command[0])
+        .args(server.command[1..].to_vec())
+        .env(env.collect());
+    vec![McpServer::Stdio(stdio)]
+}
+
+async fn exited(process: &mut Process) {
+    let _ = process.wait().await;
+    tokio::time::sleep(DRAIN).await;
+}
+
+/// The answer in a run, where nobody is there to ask.
+pub fn answer(permissions: Permissions, asked: Asked, recorder: &Recorder) -> acp::Result<()> {
+    let Ok(request) = serde_json::from_value::<RequestPermissionRequest>(asked.params) else {
+        return asked
+            .responder
+            .respond_with_error(acp::Error::invalid_params());
+    };
+    let known = serde_json::to_value(&request).map_err(internal)?;
+    let event = Event::PermissionAsked { request: known };
+    recorder.record(event).map_err(internal)?;
+
+    let wanted = match permissions {
+        Permissions::Allow => PermissionOptionKind::AllowOnce,
+        Permissions::Reject => PermissionOptionKind::RejectOnce,
+    };
+    let option = request.options.iter().find(|option| option.kind == wanted);
+    let option = option.map(|option| option.option_id.to_string());
+    let event = Event::PermissionAnswering {
+        option: option.clone(),
+        request: None,
+        answer: None,
+    };
+    recorder.record(event).map_err(internal)?;
+    asked.responder.respond(chosen(option.as_deref()))
+}
+
+/// The answer to a request for permission. Without an option, it is cancelled.
+pub fn chosen(option: Option<&str>) -> Value {
+    json!({"outcome": match option {
+        Some(id) => json!({"outcome": "selected", "optionId": id}),
+        None => json!({"outcome": "cancelled"}),
+    }})
+}
+
+/// One of the engine's settings where one value is chosen from a list.
+fn select<'a>(
+    options: Option<&'a [SessionConfigOption]>,
+    name: &str,
+) -> Option<&'a SessionConfigSelect> {
+    let option = options?.iter().find(|option| &*option.id.0 == name)?;
+    match &option.kind {
+        SessionConfigKind::Select(select) => Some(select),
+        _ => None,
+    }
+}
+
+fn current(options: Option<&[SessionConfigOption]>, name: &str) -> Option<String> {
+    Some(select(options, name)?.current_value.to_string())
+}
+
+fn mode_of(options: Option<&[SessionConfigOption]>) -> Option<Mode> {
+    let select = select(options, "mode")?;
+    let choices: Vec<_> = match &select.options {
+        SessionConfigSelectOptions::Ungrouped(options) => options.iter().collect(),
+        SessionConfigSelectOptions::Grouped(groups) => {
+            groups.iter().flat_map(|group| &group.options).collect()
+        }
+        _ => Vec::new(),
+    };
+    let choice = choices
+        .into_iter()
+        .find(|choice| choice.value == select.current_value);
+    let meta = choice.and_then(|choice| choice.meta.as_ref());
+    let meta = |key| meta.and_then(|meta| meta.get(key));
+    let short = |text: &str| text.chars().take(100).collect::<String>();
+    Some(Mode {
+        mode: short(&select.current_value.0),
+        name: choice.map(|choice| short(&choice.name)),
+        asks: meta("flab/asks").and_then(Value::as_str).map(short),
+        paid: meta("flab/paidByUse").and_then(Value::as_bool) == Some(true),
+    })
+}
+
+/// The mode in an update of the engine's settings.
+pub fn mode_in(update: &Value) -> Option<Mode> {
+    if update["sessionUpdate"] != "config_option_update" {
+        return None;
+    }
+    let options = Vec::<SessionConfigOption>::deserialize(&update["configOptions"]).ok()?;
+    mode_of(Some(&options))
+}
+
+fn available(options: Option<&[SessionConfigOption]>, name: &str) -> Vec<String> {
+    let values = |options: &[SessionConfigSelectOption]| -> Vec<String> {
+        let values = options.iter().map(|option| option.value.to_string());
+        values.collect()
+    };
+    match select(options, name).map(|select| &select.options) {
+        Some(SessionConfigSelectOptions::Ungrouped(options)) => values(options),
+        Some(SessionConfigSelectOptions::Grouped(groups)) => {
+            let groups = groups.iter().map(|group| values(&group.options));
+            groups.flatten().collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// What the latest turn used, and what the session cost so far.
+///
+/// Engines report a cost of zero when they don't know the price, so zero counts only if no
+/// tokens were used either.
+pub fn usage(live: &Live) -> Usage {
+    let (tokens, update) = live.usage();
+    let used_nothing = tokens.as_ref().is_some_and(|tokens| tokens.total == 0);
+    let session_cost = update
+        .and_then(|update| update.cost)
+        .filter(|cost| cost.amount > 0.0 || used_nothing)
+        .map(|cost| Cost {
+            amount: cost.amount,
+            currency: cost.currency,
+        });
+    Usage {
+        tokens,
+        session_cost,
+    }
+}
+
+pub fn internal(error: impl ToString) -> acp::Error {
+    acp::Error::new(acp::ErrorCode::INTERNAL_ERROR, error.to_string())
+}
+
+pub fn describe(error: &acp::Error) -> String {
+    if acp::is_incoming_transport_closed(error) {
+        return "the engine closed the connection".into();
+    }
+    match &error.data {
+        Some(data) => format!("{}: {data}", error.message),
+        None => error.message.clone(),
+    }
+}

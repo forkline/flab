@@ -1,0 +1,23 @@
+# The issues or pull requests of a repository or an owner on a Forgejo server, such as Codeberg. It changes nothing
+# there, and needs no sign-in for public repositories.
+kind: connector
+title: Forgejo
+provides:
+  # Each ticket costs the server a request of its own, so there is more time, and Flab asks less often.
+  flab/ticket: { main: main.ts, seconds: 180, minutes: 5 }
+talks-to: ["{server}"]
+settings:
+  server: { title: Server, hint: "https://codeberg.org" }
+  from: { title: Repository or owner, hint: acme/shop }
+  give: { title: What it gives, choices: [issues, pull requests, both] }
+  state: { title: Which ones, choices: [open, closed, all] }
+  labels: { title: "With one of these labels", hint: "bug, security", optional: true }
+  person: { title: "Who has it, in one repository", hint: ana, optional: true }
+  # Forgejo doesn't say who belongs to a repository. Without a token, put your own name here too.
+  team: { title: Your team, hint: "kim, noor", optional: true }
+  # Flab reads the file and adds the token to requests for `server`. The code never sees it.
+  token:
+    title: "File with a read-only token, outside of this repository"
+    hint: ~/.config/flab/forgejo-token
+    optional: true
+    secret: { server: "{server}", header: authorization, form: "token {}" }

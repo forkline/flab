@@ -1,0 +1,17 @@
+ask: |
+  A table with the runs of the product that I'm looking at.
+  I want to see the title, the state and the cost. When I choose a run, the other tools should follow it.
+good:
+  panel: true
+  inputs: [flab/product]
+  selects: [flab/run]
+  steps:
+    - with: { flab/product: shop }
+    - rows:
+        - [Round the total once, waiting, "0.35"]
+        - [Say hello in French, "0.60"]
+        - [Update the icons, "1.20"]
+      without: [Move to the new API, Tidy up the old reports]
+    - with: { flab/product: billing }
+    - rows: [[Move to the new API, waiting, "2.50"], [Tidy up the old reports, "9.00"]]
+      without: [Round the total once]

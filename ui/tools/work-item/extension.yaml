@@ -1,0 +1,13 @@
+kind: tool
+title: Work item
+inputs: { work: flab/work }
+reads: [flab/conversation, flab/note, flab/product, flab/run, flab/work]
+requests:
+  - flab/conversation.start
+  - flab/run.start
+  - flab/work.attach
+  - flab/work.change
+  - flab/work.close
+  - flab/work.link
+  - flab/work.notes
+  - flab/work.reopen

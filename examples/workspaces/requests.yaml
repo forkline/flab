@@ -1,0 +1,74 @@
+# What others ask in your repositories, by whose turn it is. Copy this file and
+# connections/requests.yaml into your Flab repository.
+#
+# A card is in the first column whose line fits it, so the order of the lines counts. The oldest
+# request is first in each column.
+# An open pull request has a “Check it here” button, which runs your product's checks on it, and then
+# its card says what came out. The checks that the columns name are the ones on GitHub. Change these first: the label that means you accepted a request
+# (`accepted`), and after how long a silent one can be closed (`30d`).
+# A request of a deleted account isn't here, as GitHub doesn't say who opened it.
+title: Requests
+note: What others ask in your repositories, by whose turn it is.
+layout:
+  columns:
+    - width: 3
+      panels:
+        - id: requests
+          title: Requests of people
+          height: 2
+          reads: [flab/work]
+          selects: { ticket: flab/ticket }
+          query:
+            from: flab/ticket
+            where: { connection: requests, state: open, from: [outside, team] }
+            sort: unanswered_since
+          show:
+            board:
+              columns:
+                # Sent to an agent. What one asks you comes first.
+                - { title: An agent asks, where: { agents: asking } }
+                - { title: Agents at work, where: { agents: working } }
+                # One press each. "To close" is what you noted in a work item as waiting for that.
+                - { title: Merge or close, where: { waiting_for: close } }
+                - { title: Merge or close, where: { review: approved, checks: [passed, none], draft: false } }
+                # Your review was asked for, and nothing fails.
+                - { title: To review, where: { asks_me: true, checks: [passed, none, running], draft: false } }
+                # Nobody of your team ever wrote here.
+                - { title: Never answered, where: { answered: no } }
+                - { title: To answer, where: { last_from: outside } }
+                # Their turn: a draft, or checks that fail.
+                - { title: Not ready, where: { draft: true } }
+                - { title: Not ready, where: { checks: failed } }
+                # Asked of you, and nobody says how the checks are.
+                - { title: To review, where: { asks_me: true, draft: false } }
+                # Yours to do, when there is time.
+                - { title: Accepted, where: { labels: accepted } }
+                - { title: Accepted, where: { work: open } }
+                - { title: Silent for 30 days, where: { last_from: [you, team], last_at: { older_than: 30d } } }
+                - { title: Waits for them, where: { last_from: [you, team] } }
+                # What fits no line is in a column "Other", at the end.
+              # "made_by" says "Made by Flab", or less where Flab knows less, such as "The branch says Claude".
+              note: [id, author, { field: unanswered_since, format: age }, made_by]
+              empty: No open request from anybody.
+        - id: bots
+          title: From bots
+          height: 1
+          reads: [flab/work]
+          selects: { ticket: flab/ticket }
+          query:
+            from: flab/ticket
+            where: { connection: requests, state: open, from: bot }
+          show:
+            board:
+              columns:
+                - { title: Failed on GitHub, where: { checks: failed } }
+                - { title: Passed on GitHub, where: { checks: passed } }
+                - { title: Others }
+              note: [id, author]
+              empty: Nothing from a bot.
+    - width: 2
+      panels:
+        # The conversation has the whole height, so that you see all of what an agent asks. For the
+        # map of agents below it, add:
+        # - { id: map, tool: flab/agents, inputs: { thing: { follow: requests.ticket } } }
+        - { id: talk, tool: flab/conversation }

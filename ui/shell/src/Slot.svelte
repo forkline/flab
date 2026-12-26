@@ -1,0 +1,715 @@
+<script lang="ts" module>
+/** How often each tool failed since the page was loaded. */
+const failures = new Map<string, number>()
+
+/** What the shell does for any tool. */
+export interface Services {
+  api: FlabApi
+  /** The user pressed the keys for the command palette inside a tool. */
+  onCommands(): void
+  /** The same for a new work item. */
+  onNewWork(below?: Ref): void
+  /** Goes to where Flab shows this. True if it did. */
+  /** A question or a form of Flab's is open, and nothing switches below it. */
+  isBusy(): boolean
+  /** `by` is the panel whose tool asks. */
+  onShow(ref: Ref, by?: number): Promise<boolean>
+  /** Gives back why it doesn't happen, or how it can go on. */
+  onConfirm(
+    tool: Tool,
+    action: string,
+    target: Ref,
+    values: ActionValues | undefined,
+  ): Promise<Consent>
+  onAllow(asks: ActionAsks, agreed: boolean): Promise<boolean>
+  describe(kind: string): KindDescription | undefined
+  onOpen(tool: Tool, address: string): Promise<boolean>
+  /** What the part below a tool needs where a person talks to an engine. */
+  talk: TalkServices
+}
+</script>
+
+<script lang="ts">
+import type { KindDescription, Ref } from '@forkline/flab-tool'
+import type { ActionValues, Part, Settings, Theme } from '@forkline/flab-tool/protocol'
+import { untrack } from 'svelte'
+import AskCommand from './AskCommand.svelte'
+import AskIds from './AskIds.svelte'
+import type { ActionAsks, FlabApi, Place } from './api.ts'
+import type { Chosen } from './asked.ts'
+import type { Tool } from './board.svelte.ts'
+import DayEnd from './DayEnd.svelte'
+import DayFile from './DayFile.svelte'
+import { type Consent, type Host, hostTool, type Status, sameRef } from './host.ts'
+import Icon from './Icon.svelte'
+import { kindName } from './kinds.ts'
+import { whileSeen } from './opened.ts'
+import Panel from './Panel.svelte'
+import ProblemList from './ProblemList.svelte'
+import { openRecovery } from './recovery.ts'
+import TicketSources from './TicketSources.svelte'
+import { isIn, mayStop } from './talk/keyboard.ts'
+import Strip from './talk/Strip.svelte'
+import type { TalkServices } from './talk/services.ts'
+import ThereStrip from './talk/ThereStrip.svelte'
+import { isThere } from './talk/there.ts'
+import { type Asked, CommandRuns } from './tool-commands.svelte.ts'
+import { extensionOf, frameOf, isAdded, keyOf, placesIn } from './tools.ts'
+import { visibly } from './visibly.ts'
+
+interface Input {
+  name: string
+  ref: Ref | null
+  isPinned: boolean
+  canFollow: boolean
+  /** It is neither named nor changed here. */
+  isQuiet?: boolean
+}
+
+interface Props {
+  id: number
+  tool: Tool
+  gone: boolean
+  services: Services
+  theme: Theme
+  inputs: Input[]
+  /** What is selected in the name of this tool. */
+  selections: Record<string, Ref | null>
+  /** The values of the tool's settings here. */
+  settings?: Settings
+  onSelect(name: string, ref: Ref | null): void
+  /** Selects in the tool that this input follows. Missing where there is none. */
+  onChoose?: (input: string, ref: Ref | null) => boolean
+  /** The user selected it. A tool can also select something by itself, such as when it opens. */
+  onSelectByUser(name: string): void
+  onTogglePin(name: string): void
+  /** The person wants to talk in this conversation, or in a new one. */
+  onTalk?: (conversation: Ref | null) => void
+  /** What the panels here have selected, which a person can add to a message. */
+  picked?: readonly Ref[]
+  /** Opens what else there is to choose and do. */
+  onMenu?: () => void
+  onReload(): void
+  /** Missing for one that belongs to its place, such as a preview. */
+  onClose?: () => void
+  /** What its workspace's file says that can't be done. */
+  mistakes?: string[] | undefined
+  /** The person is choosing a part of the tool. `onPointed` gets it, or nothing if they stopped. */
+  pointing?: boolean
+  /** The panel is as high as what the tool shows, up to a limit. */
+  flows?: boolean
+  onPointed?: ((chosen: Chosen | undefined) => void) | undefined
+}
+
+const {
+  id,
+  tool,
+  gone,
+  services,
+  theme,
+  inputs,
+  selections,
+  settings,
+  onSelect,
+  onChoose,
+  onSelectByUser,
+  onTogglePin,
+  onTalk,
+  picked = [],
+  onMenu,
+  onReload,
+  onClose,
+  mistakes = [],
+  pointing = false,
+  flows = false,
+  onPointed,
+}: Props = $props()
+
+let host = $state.raw<Host>()
+let status = $state<Status>('starting')
+let reason = $state<string>()
+/** What nothing in the tool caught. The words are the tool's, so they are shown as plain text. */
+let error = $state.raw<{ message: string; place: Place | null }>()
+/** Whether it ever got as far as saying that it's there. */
+let started = $state(false)
+/** It failed before, and now again. */
+let again = $state(false)
+let failed = false
+
+/** Counts this time once. */
+function fail() {
+  if (failed) return
+  failed = true
+  const count = (failures.get(tool.name) ?? 0) + 1
+  failures.set(tool.name, count)
+  again = count > 1
+}
+
+const off = $derived('off' in tool && tool.off === true)
+/** The screen of this tool. One of somebody else is turned off and on with all of its extension. */
+const recovery = () =>
+  openRecovery(
+    isAdded(tool.name)
+      ? { do: 'extension', kind: 'extension', name: extensionOf(tool.name) }
+      : { do: 'extension', kind: 'tool', name: keyOf(tool.name) },
+  )
+/** For one of somebody else, its own screen. For any other, the first one. */
+const help = () => (isAdded(tool.name) ? recovery() : openRecovery())
+
+const { connections, looking: asking } = untrack(() => services.api)
+const working = $derived(tool.version !== null)
+const problems = $derived(tool.problems ?? [])
+
+/** A tool that takes other things too, such as the map of agents, shows tickets once it has one. */
+/** A repository only narrows what is shown, so it counts for none of this. */
+const takesMore = $derived(
+  Object.values(tool.inputs).some((kind) => kind !== 'flab/ticket' && kind !== 'flab/repository'),
+)
+const showsTickets = $derived(
+  tool.reads.includes('flab/ticket') &&
+    (!takesMore || inputs.some(({ ref }) => ref?.kind === 'flab/ticket')),
+)
+
+const subject = $derived.by(() => {
+  const ref = inputs.find((input) => input.ref && !input.isQuiet)?.ref
+  // The id of one of these says nothing to a person, and the tool shows its title.
+  const titled = ['flab/run', 'flab/work', 'flab/conversation', 'flab/connection']
+  if (!ref || titled.includes(ref.kind)) return
+  return { kind: ref.kind, word: kindName(ref.kind), name: visibly(ref.id) }
+})
+
+const conversation = $derived(inputs.find(({ name }) => name === tool.talks)?.ref ?? null)
+/** The id of the conversation on this computer that is talked in here. */
+const talked = $derived(conversation && !isThere(conversation) ? conversation.id : undefined)
+/** The conversation here that this shows something of, whose map may miss what is elsewhere. */
+const mapped = $derived(
+  tool.reads.includes('flab/connection')
+    ? inputs.find(({ ref }) => ref?.kind === 'flab/conversation' && !isThere(ref))?.ref
+    : undefined,
+)
+/** Other conversations in which an agent asks something. */
+const others = $derived(
+  services.talk.asking.filter(({ ref }) => ref.id !== conversation?.id).length,
+)
+
+const commands = untrack(() => new CommandRuns(services.api.commands, tool.name))
+const asked = $derived(commands.asked[0])
+/** The names of the commands that take a while. */
+const slow = $derived([...new Set(commands.slow.map(({ command }) => command))].join(', '))
+/**
+ * The question that the person looks at. If the tool takes it back, it goes away, and another one
+ * never appears in its place under a finger that is about to press the button.
+ */
+let looking = $state.raw<Asked>()
+let page = $state<HTMLIFrameElement>()
+/** Whether the person set their own end of the day. Missing until Flab has looked. */
+let ownDay = $state<boolean>()
+const dayEndForm = Symbol()
+/** Then Flab draws the panel itself, in place of its own draft. */
+const replaced = $derived(tool.name === 'flab/day-end' && tool.from === 'flab' && ownDay !== false)
+
+function answerCommand(answer: 'yes' | 'no' | 'later') {
+  const question = looking
+  looking = undefined
+  if (answer === 'later' || !question) return
+  commands.answer(question, answer === 'yes')
+  // The button that opened the question is gone.
+  if (!commands.asked[0]) page?.contentWindow?.focus()
+}
+
+/** Higher ones scroll. */
+const highest = 560
+/** As the tool said it the last time, so that the page doesn't jump when it opens. */
+const heightKey = untrack(() => `height ${tool.name}`)
+let height = $state(Number(localStorage.getItem(heightKey)) || 120)
+
+function setHeight(now: number) {
+  height = Math.min(now, highest)
+  localStorage.setItem(heightKey, String(height))
+}
+
+/**
+ * Missing until Flab is there. Whoever else has the port would answer in the name of the tool. So one
+ * that was still loading when Flab went away begins again, and one that has loaded stays.
+ */
+let src = $state<string>()
+$effect.pre(() =>
+  untrack(() =>
+    services.api.onConnection((now) => {
+      if (now === 'live') src ??= frameOf(tool)
+      else if (!started && status !== 'stopped') {
+        src = undefined
+        status = 'starting'
+      }
+    }),
+  ),
+)
+
+/** The line of the tool's own source. */
+async function placeOf(stack: string) {
+  const { name, version } = tool
+  const places = placesIn(stack)
+  if (!version || places.length === 0) return null
+  // Without the line, the rest still helps.
+  return services.api.where(name, version, places).catch(() => null)
+}
+
+async function pointed(part: Part | null) {
+  if (!part) return onPointed?.(undefined)
+  const isPanel = tool.panel === true
+  onPointed?.({ part, isPanel, place: isPanel ? null : await placeOf(part.stack) })
+}
+
+async function onFailed(message: string, stack: string) {
+  // The first one is most likely the cause of the others.
+  if (error) return
+  fail()
+  error = { message, place: null }
+  const place = await placeOf(stack)
+  if (error?.message === message) error = { message, place }
+}
+
+/** What the tool knows about its selections. */
+const known = untrack(() => ({ ...selections }))
+
+function connect(frame: HTMLIFrameElement) {
+  return untrack(() => {
+    let isHere = true
+    const connected = hostTool(frame, {
+      manifest: tool,
+      api: services.api,
+      theme,
+      inputs: Object.fromEntries(inputs.map(({ name, ref }) => [name, ref])),
+      selections,
+      settings,
+      onHeight: flows ? setHeight : undefined,
+      onStatus: (next, why) => {
+        // The frame went away, and nothing stopped the tool.
+        if (!isHere) return
+        status = next
+        if (next === 'stopped' || next === 'stuck') fail()
+        started ||= next === 'ready'
+        reason = why
+      },
+      onSelect(name, ref) {
+        known[name] = ref
+        onSelect(name, ref)
+        const byUser = () => isIn(frame)
+        if (byUser()) return onSelectByUser(name)
+        // The focus comes from the tool's process by another way, sometimes after the message.
+        setTimeout(() => byUser() && onSelectByUser(name), 150)
+      },
+      onChoose: (input, ref) => !services.isBusy() && (onChoose?.(input, ref) ?? false),
+      onCommands: services.onCommands,
+      onNewWork: services.onNewWork,
+      onShow: (ref) => services.onShow(ref, id),
+      onConfirm: (action, target, values) => services.onConfirm(tool, action, target, values),
+      onAllow: services.onAllow,
+      describe: services.describe,
+      onRun: (...what) => commands.run(...what),
+      onOpen: (address) => services.onOpen(tool, address),
+      onFailed,
+      onPointed: pointed,
+    })
+    host = connected
+    return () => {
+      isHere = false
+      connected.close()
+    }
+  })
+}
+
+// For who wants the keyboard in the tool: before now, its frame couldn't take it.
+$effect(() => {
+  if (status === 'ready') page?.dispatchEvent(new Event('flab:ready', { bubbles: true }))
+})
+$effect(() => host?.setTheme(theme))
+$effect(() => host?.setSettings(settings))
+$effect(() => {
+  if (!onPointed || status !== 'ready') return
+  host?.point(pointing)
+  if (!pointing) return
+  // On a phone, it's below the form. The keys have to arrive in it too.
+  page?.scrollIntoView({ block: 'nearest' })
+  page?.contentWindow?.focus()
+})
+$effect(() => {
+  for (const { name, ref } of inputs) host?.setInput(name, ref)
+})
+$effect(() => {
+  for (const [name, ref] of Object.entries(selections)) {
+    if (sameRef(known[name] ?? null, ref)) continue
+    known[name] = ref
+    host?.setSelection(name, ref)
+  }
+})
+
+const followable = $derived(inputs.filter(({ canFollow }) => canFollow))
+const isShown = $derived(inputs.some(({ isQuiet }) => !isQuiet))
+const isPinned = $derived(followable.every((input) => input.isPinned))
+const isPartly = $derived(!isPinned && followable.some((input) => input.isPinned))
+
+/** Pins all that aren't yet, or lets all of them follow again. */
+function togglePins() {
+  const was = isPinned
+  for (const input of followable.filter((one) => one.isPinned === was)) onTogglePin(input.name)
+}
+</script>
+
+<Panel title={tool.title} {subject} id="slot-{id}" tabindex={-1}>
+  {#snippet buttons()}
+    {#if slow}
+      <button
+        class="small"
+        title="{slow} is running"
+        aria-label="Stop {slow}"
+        onclick={() => commands.stop()}
+      >
+        Stop
+      </button>
+    {/if}
+    {#if tool.talks && conversation && onTalk}
+      <button
+        class="small"
+        title={others ? `${others} more ${others === 1 ? 'needs' : 'need'} you` : undefined}
+        onclick={() => onTalk(null)}
+      >
+        <span>All <span class="long">conversations</span></span>{#if others}<span class="others">{others}<span class="words">
+          {others === 1 ? 'needs' : 'need'} you</span></span>{/if}
+      </button>
+    {/if}
+    <!-- One button for the panel. What each input does by itself is under "More". -->
+    {#if followable.length > 0}
+      <button
+        class="small"
+        aria-pressed={isPartly ? 'mixed' : isPinned}
+        title={isPinned ? 'Follow the selection again' : 'Keep showing this one'}
+        onclick={togglePins}
+      >
+        {isPinned ? 'Pinned' : isPartly ? 'Pin the rest' : 'Pin'}
+      </button>
+    {/if}
+    {#if onMenu && (isShown || Object.keys(selections).length > 0 || tool.settings?.length)}
+      <button class="menu" aria-label="More about {tool.title}" aria-haspopup="dialog" onclick={onMenu}>
+        <Icon path="M5 12h.01M12 12h.01M19 12h.01" />
+      </button>
+    {/if}
+    {#if onClose}
+      <button class="close" aria-label="Close {tool.title}" onclick={onClose}>
+        <Icon path="M6 6l12 12M18 6L6 18" />
+      </button>
+    {/if}
+  {/snippet}
+
+  <!-- Always there, so that a screen reader says it when it appears. -->
+  <div class={['notes', !working && 'alone']} role="status">
+    {#if asked}
+      <div class="note">
+        <span>
+          {#if asked.question.changes === null}
+            This tool wants to run the command <code>{asked.question.command}</code> on your
+            computer.
+          {:else}
+            The command <code>{asked.question.command}</code> has changed since you allowed it.
+          {/if}
+        </span>
+        <button onclick={() => (looking = asked)}>
+          {asked.question.changes === null ? 'Look at it' : 'See the change'}
+        </button>
+      </div>
+    {/if}
+    {#if commands.waits}
+      <div class="note">
+        <span>This extension waits for your yes, so it runs nothing.</span>
+        <a href="#tools/others">Look at it</a>
+      </div>
+    {/if}
+    {#each mistakes as mistake}
+      <p class="note">{mistake}</p>
+    {/each}
+    {#if off}
+      <div class="note">
+        <span>This tool is off on this computer.</span>
+        <button onclick={recovery}>Turn it on</button>
+      </div>
+    {:else if gone && isAdded(tool.name)}
+      <p class="note">
+        This extension isn’t in your list any more. {working ? 'You see it as it was.' : ''}
+      </p>
+    {:else if gone}
+      <p class="note">
+        The folder of this tool is gone. {working ? 'You see it as it was. ' : ''}What it stored is
+        kept, and it goes on when the folder is back.
+      </p>
+    {:else if problems.length > 0}
+      <div class="note mistakes">
+        <p>
+          {working
+            ? 'Your last change doesn’t work yet. You see the last version that did.'
+            : 'This tool doesn’t work yet.'}
+        </p>
+        <ProblemList {problems} />
+        {#if !working}
+          <button onclick={help}>Open the recovery screen</button>
+        {/if}
+      </div>
+    {:else if !working}
+      <p class="quiet waiting">Flab is building this tool.</p>
+    {/if}
+  </div>
+
+  {#if error}
+    <div class="note" role="alert">
+      <div class="error">
+        <strong>Error in this tool{error.place ? ':' : ''}</strong>
+        {#if error.place}<code>{error.place.file}:{error.place.line}</code>{/if}
+        <p>{error.message}</p>
+      </div>
+      <button onclick={() => (error = undefined)}>Hide</button>
+    </div>
+  {/if}
+
+  {#if working && (status === 'stopped' || (status === 'stuck' && (started || !error)))}
+    <div class="note" role="alert">
+      <span>
+        {#if status === 'stopped'}
+          Flab stopped this tool. {reason}
+        {:else if started || tool.from === 'flab'}
+          This tool isn’t responding.
+        {:else}
+          This tool hasn’t started, so it isn’t responding. Does its code call
+          <code>connect()</code>?
+        {/if}
+      </span>
+      <button onclick={onReload}>Reload</button>
+    </div>
+  {/if}
+
+  {#if again && working}
+    <div class="note">
+      <span>This tool keeps failing.</span>
+      <button onclick={help}>Open the recovery screen</button>
+    </div>
+  {/if}
+
+  {#if working && status !== 'stopped'}
+    {#if src && !replaced}<iframe
+      bind:this={page}
+      {@attach connect}
+      {@attach (frame) => {
+        const id = talked
+        return id ? whileSeen(frame, () => services.api.sawConversation(id)) : undefined
+      }}
+      {@attach (frame) =>
+        mayStop(frame, () => host?.close('It took the keyboard while you wrote.'))}
+      {src}
+      title={tool.title}
+      sandbox="allow-scripts"
+      referrerpolicy="no-referrer"
+      class={{ starting: !started, flows }}
+      style:height={flows ? `${height}px` : undefined}
+    ></iframe>{/if}
+    {#if showsTickets && connections && asking}
+      <TicketSources
+        {connections}
+        looking={asking}
+        quiet={flows || takesMore}
+        asks={'asks' in tool ? (tool.asks as string[]) : []}
+      />
+    {/if}
+    {#if tool.name === 'flab/day-end'}
+      <DayEnd
+        api={services.api}
+        products={services.talk.products}
+        onOwn={(own) => (ownDay = own)}
+        onShow={(conversation) => void services.onShow(conversation)}
+        onForm={(open) => {
+          if (open) services.talk.forms.add(dayEndForm)
+          else services.talk.forms.delete(dayEndForm)
+        }}
+      />
+    {/if}
+    {#if tool.reads.includes('flab/day')}
+      <DayFile api={services.api} whole={flows} />
+    {/if}
+  {/if}
+  {#if mapped && working && connections}
+    {#key mapped.id}
+      <AskIds
+        api={services.api}
+        conversation={mapped}
+        rank={(tool.talks ? 1_000_000 : 0) + id}
+        onAnswered={() => page?.contentWindow?.focus()}
+      />
+    {/key}
+  {/if}
+  {#if tool.talks && onTalk && conversation && isThere(conversation)}
+    <ThereStrip
+      id="talk-{id}"
+      api={services.api}
+      services={services.talk}
+      {conversation}
+      onChoose={onTalk}
+    />
+  {:else if tool.talks && onTalk}
+    <Strip
+      id="talk-{id}"
+      api={services.api}
+      services={services.talk}
+      {conversation}
+      selected={picked}
+      onChoose={onTalk}
+    />
+  {/if}
+</Panel>
+
+{#if looking && commands.asked.includes(looking)}
+  <AskCommand
+    title={tool.title}
+    question={looking.question}
+    values={looking.values}
+    answer={answerCommand}
+  />
+{/if}
+
+<style>
+  button {
+    padding: 0 10px;
+    background: none;
+    color: var(--flab-text-quiet);
+  }
+
+  button[aria-pressed='true'],
+  button[aria-pressed='mixed'] {
+    background: var(--flab-selected-fill);
+    color: var(--flab-selected-text);
+  }
+
+  .menu,
+  .close {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+  }
+
+  .menu {
+    margin-right: -10px;
+    padding: 0;
+  }
+
+  /* Three dots, which would be hard to see as thin as the lines of the other icons. */
+  .menu :global(svg) {
+    stroke-width: 3.5;
+  }
+
+  .close {
+    margin-right: calc(-1 * min(12px, var(--flab-space-panel)));
+    padding: 0;
+  }
+
+  .others {
+    display: inline-block;
+    min-width: 22px;
+    margin-left: 8px;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--flab-attention-fill);
+    color: var(--flab-attention-text);
+    text-align: center;
+  }
+
+  .words {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
+  /* On a phone the title needs the room. A screen reader still gets all of it. */
+  @media (width < 760px) {
+    .long {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+  }
+
+  .notes {
+    display: flex;
+    flex: 0 1 auto;
+    flex-direction: column;
+    min-height: 0;
+    max-height: 50%;
+  }
+
+  .notes.alone {
+    flex: 1;
+    max-height: none;
+  }
+
+  .note {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px var(--flab-space-frame);
+    background: var(--flab-attention-fill);
+    color: var(--flab-attention-text);
+  }
+
+  .note button {
+    flex: none;
+    background: var(--flab-panel);
+    color: var(--flab-text);
+  }
+
+  .mistakes {
+    display: grid;
+    flex: 0 1 auto;
+    justify-content: stretch;
+    padding-block: 10px;
+    overflow: auto;
+  }
+
+  .error {
+    min-width: 0;
+    max-height: 30vh;
+    overflow: auto;
+    overflow-wrap: anywhere;
+  }
+
+  .error p {
+    white-space: pre-wrap;
+  }
+
+  .waiting {
+    margin: auto;
+  }
+
+  code {
+    font: var(--flab-type-size-code) var(--flab-type-code);
+  }
+
+  /* A theme without padding gives the frame its room outside the panel's edge. */
+  iframe {
+    flex: 1;
+    min-height: 0;
+    margin: 0 calc(var(--flab-space-panel) - var(--flab-space-frame));
+    border: 0;
+    border-radius: 0 0 var(--flab-shape-panel) var(--flab-shape-panel);
+  }
+
+  iframe.flows {
+    flex: 1 0 auto;
+  }
+
+  /* Avoids a flash before the tool knows its theme. */
+  .starting {
+    opacity: 0;
+  }
+</style>

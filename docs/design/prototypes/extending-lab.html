@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Extending Lab</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9e9e6,#0e0f10);--pane:light-dark(#fff,#191b1d);--ink:light-dark(#16181a,#eceeef);--dim:light-dark(#5d6266,#9aa1a6);--line:light-dark(#d9d9d4,#2c2f32);--soft:light-dark(#f4f4f1,#222527);--good:light-dark(#19723f,#62cf8e);--bad:light-dark(#b3261e,#ff8a7d);--hue:light-dark(#2742d9,#93a5ff);--on:light-dark(#fff,#0d1130);--gap:10px}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+[data-hue=vermilion]{--hue:light-dark(#c2370f,#ff9470);--on:light-dark(#fff,#2b0c02)}
+[data-hue=pine]{--hue:light-dark(#0b6b5d,#5fd3bf);--on:light-dark(#fff,#02201b)}
+[data-dense=compact]{--gap:5px}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Instrument Sans",system-ui,sans-serif;display:flex;flex-direction:column}
+button,select,input{font:inherit;color:inherit}
+button{cursor:pointer;background:var(--pane);border:1px solid var(--line);border-radius:7px;padding:7px 12px}
+button:hover{border-color:var(--hue)}:focus-visible{outline:2px solid var(--hue);outline-offset:1px}
+button[aria-pressed=true],.main{background:var(--hue);color:var(--on);border-color:var(--hue)}
+button:disabled{opacity:.45;cursor:default}
+header{padding:14px 16px 10px;display:flex;flex-wrap:wrap;gap:8px 20px;align-items:center}
+h1{font-size:22px;line-height:1.1;margin:0;letter-spacing:-.01em}
+nav{display:flex;flex-wrap:wrap;gap:6px;flex:1}
+#say{padding:0 16px 10px;margin:0;color:var(--dim);max-width:95ch;min-height:31px}#say b{color:var(--ink)}
+main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 350px;gap:10px;padding:0 16px 16px}
+#app{container:lab/inline-size;display:flex;min-height:0;border-radius:10px;position:relative}
+.col,.row{display:flex;gap:6px;flex:1;min-height:0}.col{flex-direction:column}
+.leaf{background:var(--pane);border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;min-height:0;overflow:hidden;position:relative}
+.leaf>.body{container-type:inline-size;overflow:auto;padding:var(--gap) 12px;flex:1}
+.leaf.bar{flex:none!important}.leaf.bar>.body{container-type:normal}.leaf.bar>.body{display:flex;gap:6px 16px;flex-wrap:wrap;align-items:center}
+.leaf>h2{font-size:13px;font-weight:600;margin:0;padding:8px 12px 2px;color:var(--dim)}
+.leaf.new{animation:in .5s}@keyframes in{from{outline:3px solid var(--hue);opacity:.3}}
+.ctl{display:flex;flex-wrap:wrap;gap:5px;padding:6px;background:var(--hue);color:var(--on);align-items:center}
+.ctl select,.ctl button{background:var(--pane);color:var(--ink);border:0;border-radius:5px;padding:5px 8px;font-size:13px}.ctl select{flex:1;min-width:90px;max-width:190px}
+.arr .leaf{border-color:var(--hue)}.arr .leaf .ctl{cursor:grab}.leaf.over{outline:3px solid var(--hue);outline-offset:-3px}
+.item{display:block;width:100%;text-align:left;border:0;background:none;padding:var(--gap) 9px;border-radius:6px}
+.item:hover{background:var(--soft)}.item[aria-current=true]{background:var(--soft);box-shadow:inset 0 0 0 1px var(--hue)}
+.item span{display:block;color:var(--dim);font-size:13px}.good{color:var(--good)!important}.bad{color:var(--bad)!important}
+h3{font-size:19px;line-height:1.2;margin:2px 0 10px}
+.path{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:12px}.path b{border:1px solid var(--line);border-radius:6px;padding:4px 10px;font-weight:500}.path b.bad{border-color:currentColor}.path b.good{border-color:currentColor}
+pre{font:13px/1.55 "JetBrains Mono",ui-monospace,monospace;margin:0;overflow:auto}
+.diff{border:1px solid var(--line);border-radius:6px;padding:6px 0}.diff div{padding:0 10px;white-space:pre}.add{background:light-dark(#e3f5e9,#17301f)}.del{background:light-dark(#fbe6e3,#3a1c19)}
+.rows{display:grid;gap:var(--gap)}.r{display:grid;grid-template-columns:minmax(0,1fr) 84px 62px;gap:10px}.r>:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.meter{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,2fr) 58px;gap:10px;align-items:center}.meter i{display:block;height:14px;border-radius:3px;background:var(--hue)}.meter i.off{opacity:.35}.meter>:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.msg{margin:0 0 9px}.msg.me{background:var(--soft);padding:7px 10px;border-radius:8px}.ask{display:grid;gap:5px;margin-top:8px}.ask button{text-align:left}
+form{display:flex;gap:6px;margin-top:10px}input[type=text]{flex:1;background:var(--soft);border:1px solid var(--line);border-radius:7px;padding:8px 10px;font-size:16px}
+label.chk{display:flex;gap:9px;align-items:center;padding:4px 0}.chk input{width:18px;height:18px;accent-color:var(--hue)}
+.empty{height:100%;min-height:90px;display:grid;place-content:center;gap:8px;text-align:center;color:var(--dim)}
+.pt [data-part]{outline:2px dashed var(--hue);outline-offset:-2px;cursor:crosshair;border-radius:6px}.pt [data-part] *{pointer-events:none}
+#files{background:var(--pane);border:1px solid var(--line);border-radius:8px;display:flex;flex-direction:column;min-height:0;overflow:hidden}
+#files h2{font-size:15px;margin:0;padding:11px 12px 2px}#files p{margin:0;padding:0 12px 8px;color:var(--dim)}
+#tabs{display:flex;flex-wrap:wrap;gap:4px;padding:0 10px 9px;border-bottom:1px solid var(--line)}#tabs button{padding:4px 8px;font:13px "JetBrains Mono",monospace}
+#code{padding:12px;flex:1}
+dialog{border:1px solid var(--line);border-radius:12px;background:var(--pane);color:var(--ink);padding:20px;max-width:440px;width:calc(100% - 32px)}dialog::backdrop{background:#0008}dialog.wide{max-width:900px}.ed{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:18px;margin-bottom:16px}.ed fieldset{border:0;padding:0;margin:0;display:grid;gap:10px;align-content:start}.ed label{display:grid;gap:3px;color:var(--dim)}.ed select,.ed input{width:100%;color:var(--ink);background:var(--soft);border:1px solid var(--line);border-radius:7px;padding:8px 10px;font-size:16px}#pv{border:1px solid var(--line);border-radius:8px;padding:12px;min-height:230px;overflow:auto}#py{margin:10px 0 0!important}.big{font-size:52px;line-height:1.1;font-weight:600;font-variant-numeric:tabular-nums}@media(max-width:620px){.ed{grid-template-columns:minmax(0,1fr)}}
+.leaf>h2{display:flex;align-items:center}.leaf>h2 button{margin-left:auto;padding:1px 9px;font-size:13px}
+dialog h2{margin:0 0 6px;font-size:19px}dialog p{margin:0 0 12px}dialog pre{background:var(--soft);padding:10px;border-radius:7px;margin-bottom:14px}.acts{display:flex;flex-wrap:wrap;gap:8px}
+@container (max-width:290px){.r{grid-template-columns:minmax(0,1fr) auto!important;gap:0 10px}.r:has(>:nth-child(3))>:first-child{grid-column:1/-1}.meter{grid-template-columns:minmax(0,1fr) auto}.meter>:first-child{grid-column:1/-1}}
+@container lab (max-width:760px){.leaf>.body{container-type:normal}.row{flex-direction:column}.leaf{flex:none!important;max-height:460px}.col{flex:none!important}}
+@media(max-width:1100px){html,body{height:auto}main{display:block}#files{margin-top:10px;max-height:460px}#app{display:block}}
+@media(min-width:761px) and (max-width:1100px){#app>.col{height:680px}}
+@media(pointer:coarse){button,select{min-height:44px}}
+@media(prefers-reduced-motion:reduce){*{animation:none!important}}
+</style></head><body>
+<header><h1>Extending Lab</h1><nav id="nav" aria-label="Things to try"></nav><div class="acts"><button id="undo">Undo</button><button id="reset">Start over</button></div></header>
+<p id="say" aria-live="polite"></p>
+<main><section id="app" aria-label="Lab"></section>
+<aside id="files"><h2>What that wrote</h2><p>Plain files in your Lab repository.</p><div id="tabs"></div><pre id="code" tabindex="0"></pre></aside></main>
+<dialog id="dlg"></dialog>
+<script>{
+const $=s=>document.querySelector(s),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const W={
+ receipt:{t:'Receipt is one cent off',s:'Review asked for changes',c:'bad',age:'2 h',path:[['build','good'],['review','bad'],['build again',''],['ship','']],diff:[' fn total(lines: &[Line]) -> Cents {','-    lines.iter().map(|l| round(l.price)).sum()','+    round(lines.iter().map(|l| l.price).sum())',' }'],say:'The reviewer sent this back: refunds still round each line, so a refund can differ from its receipt by one cent.',cost:[['build',.42],['review',.11],['build again',.27]]},
+ webhook:{t:'Retry failed webhooks',s:'Needs your decision',c:'',age:'5 h',path:[['build','good'],['review','good'],['ship','']],diff:[' async fn deliver(event: Event) {','-    client.post(event).await?;','+    retry(5, || client.post(&event)).await?;',' }'],say:'Checks pass and the reviewer approved it. Lab is waiting for you to say whether to merge.',cost:[['build',.63],['review',.14]]},
+ csv:{t:'Export invoices as CSV',s:'Merged',c:'good',age:'1 d',path:[['build','good'],['review','good'],['ship','good']],diff:['+ pub fn to_csv(invoices: &[Invoice]) -> String {','+     invoices.iter().map(Invoice::row).collect()','+ }'],say:'This one is finished. It passed on the first attempt.',cost:[['build',.38],['review',.09]]}};
+const MIG={t:'Move receipts to the new table',say:'This is a migration, a kind of thing Lab did not know about until you added it. 3 of 5 tables are done.'};
+const RUNS=[['Receipt is one cent off','sent back',14,'feature','OpenCode',.8],['Retry failed webhooks','waiting',21,'feature','OpenCode',.77],['Export invoices as CSV','passed',9,'solo','Claude Code',.47],['Tidy date parsing','passed',6,'solo','OpenCode',.21],['Update dependencies','passed',11,'solo','Claude Code',.36],['Split the invoice module','sent back',33,'feature','Claude Code',1.62]];
+const F={measure:{cost:'Cost',minutes:'Time',count:'How many'},group:{factory:'Factory',engine:'Engine',outcome:'Result',title:'Each run'},where:{any:'All runs',passed:'Passed','sent back':'Sent back',waiting:'Waiting'},show:{bars:'Bars',table:'Table',number:'One number'}},GI={title:0,outcome:1,factory:3,engine:4},COST={title:'Cost by factory',measure:'cost',group:'factory',where:'any',show:'bars'};
+const fmt=(m,v)=>m==='cost'?'$'+v.toFixed(2):m==='minutes'?v+' min':String(v);
+const panel=p=>{const g={};RUNS.filter(r=>p.where==='any'||r[1]===p.where).forEach(r=>{const k=r[GI[p.group]];g[k]=(g[k]||0)+(p.measure==='cost'?r[5]:p.measure==='minutes'?r[2]:1)});const e=Object.entries(g).sort((a,b)=>b[1]-a[1]),max=Math.max(...e.map(x=>x[1])),sum=e.reduce((a,x)=>a+x[1],0);
+ return !e.length?'<div class="empty">No runs match.</div>':p.show==='number'?`<div class="big">${fmt(p.measure,sum)}</div>${F.measure[p.measure]}, ${F.where[p.where].toLowerCase()}`:p.show==='table'?`<div class="rows">${e.map(([k,v])=>`<div class="r" style="grid-template-columns:minmax(0,1fr) 80px"><span>${k}</span><span>${fmt(p.measure,v)}</span></div>`).join('')}</div>`:`<div class="rows">${e.map(([k,v])=>`<div class="meter"><span>${k}</span><i style="width:${v/max*100}%"></i><span>${fmt(p.measure,v)}</span></div>`).join('')}</div>`};
+const pyaml=p=>`kind: tool\ntitle: ${JSON.stringify(p.title)}\nquery:\n  from: lab/run\n${p.where==='any'?'':`  where: { result: ${p.where} }\n`}${p.show==='number'?'':`  group: ${p.group==='title'?'run':p.group==='outcome'?'result':p.group}\n`}  measure: ${p.measure}\nshow: ${p.show}`;
+const NAMES={top:'Top bar',work:'Work',viewer:'Run viewer',runs:'Runs',chat:'Conversation',status:'Status bar',pods:'Pods',release:'Release checklist',none:'Empty slot'},BASE=['top','work','viewer','runs','chat','status'],BAR={top:1,status:1};
+const MAKE={
+ cost:{ask:'Show me what each factory costs'},
+ pods:{ask:'Show the pods for this product',cmd:'kubectl get pods -n {namespace} -o json',yaml:'kind: tool\ntitle: Pods\ninputs:\n  product: lab/product\ncommands:\n  pods: kubectl get pods -n {namespace} -o json',ts:'import { lab, table } from "@lab/tool";\n\nlab.input("product").onChange(async (product) => {\n  const pods = await lab.run("pods", {\n    namespace: product.name,\n  });\n  table(pods.items, ["name", "status"]);\n});'},
+ release:{ask:'Make me a release checklist',yaml:'kind: tool\ntitle: Release checklist\nstores: checklist',ts:'import { lab, checklist } from "@lab/tool";\n\nchecklist(lab.store("checklist"), [\n  "Changelog written",\n  "Migration tested",\n  "Support told",\n]);'}};
+const TRY=[['build','Add a panel','<b>Build it with a form, as in Grafana.</b> Choose what to show and how. No code: it saves one short file.'],
+['arrange','Rearrange','<b>Every panel is a tool, even the top bar.</b> Drag a blue bar onto another panel to swap them, split a panel, or pick a different tool for it.'],
+['ask','Ask an agent','<b>Tell the conversation what you are missing.</b> For a simple panel the agent fills in the same file as the form. For anything else it writes code.'],
+['point','Change a tool','<b>Point at what you want different.</b> Click a dashed area. Lab copies that tool to your repository and changes the copy.'],
+['kind','Add a new kind','<b>Lab now knows what a migration is.</b> It brought its own look, so the Work list shows it without being changed. Click it to open its full view.'],
+['look','Restyle','<b>One theme reaches every tool,</b> including the ones you make. Choose a colour and spacing.']];
+const L=(tool,size=1)=>({id:'p'+Math.random().toString(36).slice(2,8),tool,size});
+const fresh=()=>({tree:{d:'col',size:1,k:[L('top'),{d:'row',size:1,k:[L('work',2),{d:'col',size:4.2,k:[L('viewer',2.4),L('runs',1)]},L('chat',2.4)]},L('status')]},sel:'receipt',made:[],panels:{},runs:'list',age:false,mig:false,hue:'blue',dense:'comfortable',mode:'',file:'studios/default.yaml',msgs:[],done:{},say:'This is the default view with sample data. Everything in it can be moved, changed or replaced. <b>Try the buttons above in any order.</b>'});
+let S=fresh(),past=[],busy=0,last='';
+const keep=()=>{past.push(JSON.stringify(S));if(past.length>60)past.shift()};
+const has=k=>S.made.includes(k)||!!S.panels[k];
+const walk=(n,f,p=null)=>{f(n,p);n.k?.forEach(c=>walk(c,f,n))},find=fn=>{let r=null;walk(S.tree,(n,p)=>{if(!r&&!n.k&&fn(n))r={n,p}});return r};
+const chg=()=>S.sel==='mig'?null:W[S.sel];
+const VIEW={
+ top:()=>`<b>Billing</b><span>Studio: Default</span><span style="margin-left:auto">1 needs you</span>`,
+ status:()=>`<span>2 runs in progress</span><span class="good">Checks passing</span><span>Today: $2.04</span>`,
+ work:()=>`<div data-part="work">${Object.entries(W).map(([k,w])=>`<button class="item" data-sel="${k}" aria-current="${S.sel===k}">${w.t}<span class="${w.c}">${w.s}${S.age?` · ${w.age} ago`:''}</span></button>`).join('')}</div>${S.mig?`<button class="item" data-sel="mig" aria-current="${S.sel==='mig'}">${MIG.t}<span>Migration · 3 of 5 tables</span><span style="height:6px;border-radius:3px;margin-top:5px;background:linear-gradient(90deg,var(--hue) 60%,var(--line) 60%)"></span></button>`:''}`,
+ viewer:()=>{const w=chg();return w?`<h3>${w.t}</h3><div class="path">${w.path.map(([n,c])=>`<b class="${c}">${n}</b>`).join('<span>→</span>')}</div><pre class="diff">${w.diff.map(l=>`<div class="${l[0]==='+'?'add':l[0]==='-'?'del':''}">${esc(l)}</div>`).join('')}</pre>`:`<h3>${MIG.t}</h3><div class="rows">${['customers','invoices','receipts','refunds','payouts'].map((n,i)=>`<div class="meter"><span>${n}</span><i class="${i<3?'':'off'}" style="width:${i<3?100:8}%"></i><span>${i<3?'done':'to do'}</span></div>`).join('')}</div>`},
+ runs:()=>{const row=r=>`<div class="r"><span>${r[0]}</span><span class="${r[1]==='passed'?'good':r[1]==='sent back'?'bad':''}">${r[1]}</span><span>${r[2]} min</span></div>`;
+  return `<div data-part="runs" class="rows">${S.runs==='bars'?RUNS.map(r=>`<div class="meter"><span>${r[0]}</span><i style="width:${r[2]/21*100}%"></i><span>${r[2]} min</span></div>`).join(''):S.runs==='group'?['sent back','waiting','passed'].map(g=>`<b>${g[0].toUpperCase()+g.slice(1)}</b>`+RUNS.filter(r=>r[1]===g).map(row).join('')).join(''):RUNS.map(row).join('')}</div>`},
+ chat:()=>{const w=chg()||MIG;return `<p class="msg"><b>About: ${w.t}</b></p><p class="msg">${w.say}</p>${S.msgs.map(m=>`<p class="msg ${m[0]}">${esc(m[1])}</p>`).join('')}<div class="ask">${Object.entries(MAKE).filter(([k])=>!has(k)).map(([k,m])=>`<button data-make="${k}" ${busy?'disabled':''}>${m.ask}</button>`).join('')}</div><form><input type="text" id="q" aria-label="Ask for a tool" placeholder="Ask for a tool"><button>Send</button></form>`},
+ pods:()=>`<div class="rows">${[['billing-api','Running'],['billing-worker','Restarting'],['webhook-sender','Running']].map(([n,s])=>`<div class="r" style="grid-template-columns:minmax(0,1fr) 90px"><span>${n}</span><span class="${s==='Restarting'?'bad':'good'}">${s}</span></div>`).join('')}</div>`,
+ release:()=>['Changelog written','Migration tested','Support told'].map((t,i)=>`<label class="chk"><input type="checkbox" id="c${i}" data-chk="${i}" ${S.done[i]?'checked':''}>${t}</label>`).join(''),
+ none:()=>`<div class="empty">Empty slot<span>Choose a tool in the bar above.</span></div>`};
+const name=t=>S.panels[t]?esc(S.panels[t].title):NAMES[t];
+const draw=n=>{if(n.k)return `<div class="${n.d}" style="flex:${n.size}">${n.k.map(draw).join('')}</div>`;const have=[...BASE,...S.made,...Object.keys(S.panels),'none'],pn=S.panels[n.tool];
+ return `<section class="leaf ${BAR[n.tool]?'bar':''} ${n.id===last?'new':''}" data-id="${n.id}" style="flex:${n.size}" aria-label="${name(n.tool)}">${S.mode==='arrange'?`<div class="ctl" draggable="true"><select id="s${n.id}" data-swap="${n.id}" aria-label="Tool in this panel">${have.map(t=>`<option value="${t}" ${t===n.tool?'selected':''}>${name(t)}</option>`).join('')}</select><button data-split="row" title="Add a panel to the right">Split right</button><button data-split="col" title="Add a panel below">Split down</button><button data-del="1">Remove</button></div>`:''}${BAR[n.tool]?'':`<h2>${name(n.tool)}${pn?`<button data-edit="${n.tool}">Edit</button>`:''}</h2>`}<div class="body">${pn?panel(pn):VIEW[n.tool]()}</div></section>`};
+const yaml=(n,i)=>{const p=' '.repeat(i);return n.k?`${p}- ${n.d==='col'?'rows':'columns'}:\n${n.k.map(c=>yaml(c,i+4)).join('')}`:`${p}- tool: ${{none:'empty',top:'top-bar',status:'status-bar',viewer:'run-viewer',chat:'conversation'}[n.tool]||n.tool}${n.size!==1&&!BAR[n.tool]?`\n${p}  size: ${n.size}`:''}\n`};
+const files=()=>{const f={'studios/default.yaml':`name: Default\nlayout:\n${yaml(S.tree,2)}`};
+ for(const k in S.panels)f[`tools/${k}/extension.yaml`]=pyaml(S.panels[k]);
+ for(const k of S.made){f[`tools/${k}/extension.yaml`]=MAKE[k].yaml;f[`tools/${k}/main.ts`]=MAKE[k].ts}
+ if(S.runs!=='list')f['tools/runs/main.ts']=`// Your copy of Lab's own "runs" tool\nlab.input("product").onChange(async (p) => {\n  const runs = await lab.list("lab/run", p);\n${S.runs==='bars'?'-  table(runs, ["title", "outcome", "time"]);\n+  bars(runs, { label: "title", value: "time" });':'-  table(runs, ["title", "outcome", "time"]);\n+  table(runs, ["title", "outcome", "time"], {\n+    groupBy: "outcome",\n+  });'}\n});`;
+ if(S.age)f['tools/work/main.ts']=`// Your copy of Lab's own "work" tool\n-  list(items, { title: "title", note: "state" });\n+  list(items, {\n+    title: "title",\n+    note: (i) => \`\${i.state} · \${ago(i.updated)}\`,\n+  });`;
+ if(S.mig)f['tools/migrations/extension.yaml']='kind: tool\ntitle: Migration\ndefines: acme/migration\nviews:\n  row: row.ts     # in any list\n  full: main.ts   # when you open one';
+ if(S.hue!=='blue'||S.dense!=='comfortable')f['theme.yaml']=`accent: ${S.hue}\nspacing: ${S.dense}`;return f};
+function render(){const r=document.documentElement;r.dataset.hue=S.hue;r.dataset.dense=S.dense;const q=$('#q')?.value||'',a=$('#app'),sc={};a.querySelectorAll('.leaf').forEach(e=>sc[e.dataset.id]=e.querySelector('.body').scrollTop);
+ a.className=S.mode==='arrange'?'arr':S.mode==='point'?'pt':'';a.innerHTML=draw(S.tree.k?S.tree:{d:'col',size:1,k:[S.tree]});last='';
+ a.querySelectorAll('.leaf').forEach(e=>{if(sc[e.dataset.id])e.querySelector('.body').scrollTop=sc[e.dataset.id]});if($('#q'))$('#q').value=q;
+ a.querySelectorAll('[data-part]').forEach(e=>{if(S.mode==='point'){e.tabIndex=0;e.setAttribute('role','button')}});
+ $('#nav').innerHTML=TRY.map(t=>`<button data-try="${t[0]}" aria-pressed="${S.mode===t[0]}">${t[1]}</button>`).join('');$('#say').innerHTML=S.say;$('#undo').disabled=!past.length||busy;
+ const f=files();if(!f[S.file])S.file='studios/default.yaml';$('#tabs').innerHTML=Object.keys(f).map(k=>`<button data-file="${k}" aria-pressed="${k===S.file}">${k}</button>`).join('');
+ $('#code').innerHTML=f[S.file].split('\n').map(l=>`<span class="${l[0]==='+'?'add':l[0]==='-'?'del':''}">${esc(l)}</span>`).join('\n')}
+const say=t=>S.say=t,dlg=(h,cb)=>{const d=$('#dlg');d.innerHTML=h;d.onclick=e=>{const b=e.target.closest('button');if(b){d.close();cb(b.dataset.v)}};d.oncancel=()=>cb('');d.showModal()};
+const place=t=>{const n=L(t),r=find(x=>x.tool==='none')||null;if(r){r.n.tool=t;last=r.n.id;return}const q=find(x=>x.tool==='runs'),c=find(x=>x.tool==='chat'),a=q&&!(q.p?.d==='row'&&q.p.k.length>1)?q:c||q||find(x=>!BAR[x.tool]);if(!a){S.tree={d:'col',size:1,k:[S.tree,n]}}else split(a,a===c?'col':'row',n);last=n.id};
+function split({n,p},d,add){if(p&&p.d===d){add.size=n.size;p.k.splice(p.k.indexOf(n)+1,0,add);return}const g={d,size:BAR[n.tool]?1:n.size,k:[{...n,size:1},add]};if(p)p.k[p.k.indexOf(n)]=g;else S.tree=g}
+function drop({n,p}){if(!p){S.tree=L('none');return}p.k.splice(p.k.indexOf(n),1);const tidy=x=>{if(!x.k)return x;x.k=x.k.map(tidy).filter(Boolean);return x.k.length>1?x:x.k[0]?{...x.k[0],size:x.size}:null};S.tree=tidy(S.tree)||L('none')}
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+async function make(k){if(busy||has(k))return;keep();busy=1;S.mode='ask';const m=MAKE[k];S.msgs=[['me',m.ask],['','Writing the tool…']];say(k==='cost'?'An agent is filling in one short file.':'An agent is writing two small files.');render();await wait(900);
+ if(m.cmd){const ok=await new Promise(r=>dlg(`<h2>Allow this tool to run a command?</h2><p>Pods can run only this, and only when it is open. Lab asks again if the command changes.</p><pre>${esc(m.cmd)}</pre><div class="acts"><button class="main" data-v="1">Allow</button><button data-v="">Don't allow</button></div>`,r));
+  if(!ok){S.msgs=[['me',m.ask],['','You didn\'t allow the command, so I haven\'t opened the tool.']];say('Nothing was added. A tool gets only what you approve.');busy=0;render();return}}
+ if(k==='cost'){S.panels.cost={...COST};place(k);S.msgs=[['me',m.ask],['','Done. Cost by factory is open. Use Edit on it to change it yourself.']];S.file='tools/cost/extension.yaml';busy=0;say('<b>The agent wrote the same file the form writes.</b> Press Edit on the new panel to carry on by hand.');return render()}
+ S.made.push(k);place(k);S.msgs=[['me',m.ask],['',`Done. ${NAMES[k]} is open${k==='release'?' and remembers what you tick':' for the product you are in'}.`]];S.file=`tools/${k}/main.ts`;busy=0;
+ say(k==='release'?'<b>This tool stores its own data.</b> Tick a box, then see how little code it needed.':'<b>It knows which product you are in,</b> because every tool reads the same shared model. It can run only the command you allowed.');render()}
+function point(part){const o=part==='runs'?[['group','Group by result'],['bars','Show the time as bars'],['list','Back to the plain list']]:[['age','Show how old each item is'],['noage','Hide the age']];
+ dlg(`<h2>Change ${NAMES[part]}</h2><p>In Lab you would type this in your own words. Here, pick one.</p><div class="ask">${o.map(([v,t])=>`<button data-v="${v}">${t}</button>`).join('')}<button data-v="">Cancel</button></div>`,v=>{if(!v)return;keep();if(part==='runs')S.runs=v;else S.age=v==='age';S.file=`tools/${part}/main.ts`;say('<b>That was one of Lab\'s own tools.</b> You now have your own copy with this change. The original is still there if you want it back.');render()})}
+function edit(id){const isNew=!id,p=isNew?{...COST,title:'My panel'}:{...S.panels[id]},d=$('#dlg'),sel=k=>`<label>${{measure:'Measure',group:'Group by',where:'Which runs',show:'Show as'}[k]}<select id="f-${k}">${Object.entries(F[k]).map(([v,t])=>`<option value="${v}" ${p[k]===v?'selected':''}>${t}</option>`).join('')}</select></label>`;
+ dlg(`<h2>${isNew?'Add a panel':'Edit panel'}</h2><div class="ed"><div><div id="pv"></div><pre id="py"></pre></div><fieldset><label>Title<input id="f-title" maxlength="40" value="${esc(p.title)}"></label>${['measure','group','where','show'].map(sel).join('')}</fieldset></div><div class="acts"><button class="main" data-v="1">${isNew?'Add panel':'Save'}</button><button data-v="">Cancel</button></div>`,v=>{d.className='';d.oninput=null;if(!v)return render();keep();let k=id;if(isNew){k=p.title.toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'panel';if(has(k)||NAMES[k]){let i=2;while(has(k+'-'+i))i++;k+='-'+i}}S.panels[k]=p;if(isNew)place(k);S.file=`tools/${k}/extension.yaml`;say(isNew?'<b>Your panel is in the view.</b> Press Edit on it to change it, or Rearrange to move it.':'<b>Saved.</b> The file changed too, so an agent can pick up from here.');render()});
+ d.className='wide';const show=()=>{$('#pv').innerHTML=`<b>${esc(p.title)}</b><div style="margin-top:10px">${panel(p)}</div>`;$('#py').textContent=pyaml(p);$('#f-group').disabled=p.show==='number'};d.oninput=e=>{p[e.target.id.slice(2)]=e.target.value||(e.target.id==='f-title'?'Untitled':'');show()};show()}
+function look(){dlg(`<h2>Restyle Lab</h2><p>Colour</p><div class="acts">${['blue','vermilion','pine'].map(h=>`<button data-v="hue:${h}">${h[0].toUpperCase()+h.slice(1)}</button>`).join('')}</div><p style="margin-top:14px">Spacing</p><div class="acts"><button data-v="dense:comfortable">Comfortable</button><button data-v="dense:compact">Compact</button><button data-v="">Close</button></div>`,v=>{if(!v){S.mode='';return render()}keep();const[a,b]=v.split(':');S[a]=b;S.file='theme.yaml';render()})}
+document.addEventListener('click',e=>{const t=e.target.closest('button,[data-part]');if(!t||t.closest('dialog'))return;const d=t.dataset,leaf=t.closest('.leaf')?.dataset.id,at=()=>find(n=>n.id===leaf);
+ if(S.mode==='point'&&e.target.closest('[data-part]'))return point(e.target.closest('[data-part]').dataset.part);
+ if(t.id==='undo'){if(past.length&&!busy){S=JSON.parse(past.pop());render()}return}
+ if(t.id==='reset'){if(busy)return;keep();S=fresh();return render()}
+ if(d.edit){if(!busy)edit(d.edit);return}
+ if(d.try){if(busy)return;if(d.try==='build'){S.mode='';say(TRY[0][2]);render();return edit()}const x=TRY.find(y=>y[0]===d.try);S.mode=S.mode===d.try&&d.try!=='kind'&&d.try!=='look'?'':d.try;say(x[2]);
+  if(d.try==='kind'&&!S.mig){keep();past[past.length-1]=JSON.stringify({...S,mode:''});S.mig=true;S.file='tools/migrations/extension.yaml'}
+  if(d.try==='ask'&&S.mode&&!find(n=>n.tool==='chat')){keep();place('chat')}render();if(d.try==='look')look();if(d.try==='ask'&&S.mode)$('[data-make]')?.focus();return}
+ if(d.file){S.file=d.file;return render()}
+ if(d.sel){S.sel=d.sel;S.msgs=[];return render()}
+ if(d.make)return make(d.make);
+ if(d.split){keep();const n=L('none');split(at(),d.split,n);last=n.id;S.file='studios/default.yaml';return render()}
+ if(d.del){keep();drop(at());S.file='studios/default.yaml';render()}});
+document.addEventListener('keydown',e=>{if(S.mode==='point'&&(e.key==='Enter'||e.key===' ')&&e.target.dataset?.part){e.preventDefault();point(e.target.dataset.part)}});
+document.addEventListener('change',e=>{const d=e.target.dataset;if(d.swap){keep();find(n=>n.id===d.swap).n.tool=e.target.value;last=d.swap;S.file='studios/default.yaml';render()}if(d.chk)S.done[d.chk]=e.target.checked});
+document.addEventListener('submit',e=>{e.preventDefault();const v=$('#q').value.trim();if(!v||busy)return;$('#q').value='';const k=/cost|spend|price/i.test(v)?'cost':/pod|kube|cluster/i.test(v)?'pods':/release|check|list/i.test(v)?'release':'';if(k&&!has(k))return make(k);S.msgs=[['me',v],['',k?'You already made that one. Look for it in your panels, or add it with Rearrange.':'This demo can only make the three tools it suggests. The real Lab would write this one.']];render()});
+let drag='';document.addEventListener('dragstart',e=>{const c=e.target.closest?.('.ctl');if(c){drag=c.closest('.leaf').dataset.id;e.dataTransfer.setData('text/plain',drag);e.dataTransfer.effectAllowed='move'}});
+const over=x=>document.querySelectorAll('.leaf.over').forEach(l=>l!==x&&l.classList.remove('over'));
+document.addEventListener('dragover',e=>{const l=e.target.closest?.('.leaf');if(drag&&l){e.preventDefault();l.classList.add('over')}over(l)});
+document.addEventListener('drop',e=>{const l=e.target.closest?.('.leaf');if(drag&&l&&l.dataset.id!==drag){e.preventDefault();keep();const a=find(n=>n.id===drag).n,b=find(n=>n.id===l.dataset.id).n;[a.tool,b.tool]=[b.tool,a.tool];last=b.id;S.file='studios/default.yaml';render()}drag=''});
+document.addEventListener('dragend',()=>{drag='';over()});
+const start=d=>{if(d?.tree)S=d;S.mode=S.mode==='look'?'':S.mode;render()},hot=undefined;hot?.snapshot?.(()=>S);hot?.ready?hot.ready(start):start(hot?.data);
+}</script></body></html>

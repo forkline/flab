@@ -1,0 +1,19 @@
+{
+  "name": "@forkline/flab-tests",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc -p . && tsc -p tsconfig.examples.json"
+  },
+  "devDependencies": {
+    "@forkline/flab-shell": "workspace:*",
+    "@forkline/flab-tool": "workspace:*",
+    "@playwright/test": "catalog:",
+    "@types/node": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "yaml": "catalog:"
+  }
+}

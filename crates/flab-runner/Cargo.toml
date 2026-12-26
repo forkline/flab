@@ -1,0 +1,41 @@
+[package]
+name = "flab-runner"
+description = "Runs one factory run: engine, working copy, checks and evidence"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "flab-runner"
+path = "src/main.rs"
+
+# Not a tool: a scripted engine for the tests. It is a binary so that Cargo tells them its path.
+[[bin]]
+name = "fake-acp-agent"
+path = "tests/fake_agent/agent.rs"
+test = false
+
+[dependencies]
+agent-client-protocol = "5.10"
+anyhow.workspace = true
+clap.workspace = true
+flab-factory.workspace = true
+jiff.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util = { version = "0.7", features = ["compat"] }
+sha2 = "0.11.3"
+getrandom = "0.4"
+rustix = { version = "1.1", features = ["fs", "process"] }
+tempfile.workspace = true
+
+[dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+flab-fake-model = { path = "../flab-fake-model" }

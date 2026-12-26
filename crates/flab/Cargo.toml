@@ -1,0 +1,46 @@
+[package]
+name = "flab"
+description = "The flab command"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+# The scripted engine of the runner's tests. As an example, it is built for the tests and never
+# installed.
+[[example]]
+name = "fake-engine"
+path = "../flab-runner/tests/fake_agent/agent.rs"
+
+# A scripted program in place of `claude`, for the tests of the adapter.
+[[example]]
+name = "fake-claude"
+path = "../flab-claude/tests/fake_claude/claude.rs"
+
+[dependencies]
+anyhow.workspace = true
+clap.workspace = true
+jiff.workspace = true
+flab-build.workspace = true
+flab-claude.workspace = true
+flab-core.workspace = true
+flab-extension.workspace = true
+flab-factory.workspace = true
+flab-runner.workspace = true
+rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io"] }
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11.3"
+tempfile.workspace = true
+tokio.workspace = true
+url = "2.5"
+
+[dev-dependencies]
+hmac = "0.13"
+flab-fake-model = { path = "../flab-fake-model" }
+rusqlite = { version = "0.44", features = ["bundled"] }
+rustix = { version = "1.1", features = ["process", "pty"] }

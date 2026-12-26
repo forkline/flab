@@ -1,0 +1,4 @@
+kind: tool
+title: Look again today
+reads: [flab/run, flab/work]
+requests: [flab/work.close]

@@ -1,0 +1,126 @@
+/** Where a new conversation will work, and with which engine. Nothing happens before it is sent. */
+import { SvelteSet } from 'svelte/reactivity'
+import type { EngineAbout, EngineCheck, NewPlace, Talks, Where } from './source.ts'
+
+export type PlaceType = NewPlace['type']
+
+export class Wish {
+  readonly #talks: Talks
+  /** Empty for none. Missing until the person chooses, and then it is the one of the page. */
+  chosen = $state<string>()
+  #type = $state<PlaceType>()
+  /** The files to take along. None is ticked at first. */
+  readonly taken = new SvelteSet<string>()
+  where = $state.raw<Where>()
+  problem = $state<string>()
+  engines = $state.raw<string[]>([])
+  engine = $state('')
+  about = $state.raw<Record<string, EngineAbout>>({})
+  /** What Claude Code said about itself, by the name of the engine. */
+  checks = $state.raw<Record<string, EngineCheck>>({})
+  /** Whether Flab has said which engines there are. */
+  learned = $state(false)
+  /** Why it didn't, until it does. */
+  unlearned = $state<string>()
+  /** Goes up each time that it looks. */
+  #turn = 0
+  #product = ''
+
+  constructor(talks: Talks) {
+    this.#talks = talks
+    this.learn()
+  }
+
+  /** What is known of the engines, which a conversation that opens changes. */
+  learn() {
+    void this.#talks.engines().then(
+      (known) => {
+        this.engines = known.engines
+        this.about = known.about ?? {}
+        this.engine ||= known.default
+        this.learned = true
+        this.unlearned = undefined
+      },
+      (error) => {
+        if (!this.learned) this.unlearned = String(error)
+      },
+    )
+  }
+
+  /** Asks an installed Claude Code for its version and whether it is signed in. */
+  check(name: string) {
+    void this.#talks.engine(name).then(
+      (found) => {
+        if (found) this.checks = { ...this.checks, [name]: found }
+      },
+      // Then it says why when it starts.
+      () => {},
+    )
+  }
+
+  /** The program of the chosen engine, if it isn't on this computer. */
+  get missing() {
+    return this.about[this.engine]?.missing
+  }
+
+  /** Looks at the folder of the product, which changes nothing in it. */
+  async look(product: string, repository?: string) {
+    const mine = ++this.#turn
+    // Nothing of the last one counts any more.
+    if (product !== this.#product) this.done()
+    if (product !== this.#product || (repository && repository !== this.where?.repository)) {
+      this.where = undefined
+      this.taken.clear()
+    }
+    this.#product = product
+    this.problem = undefined
+    if (!product) return
+    try {
+      const where = await this.#talks.where(product, repository)
+      if (mine !== this.#turn) return
+      this.where = where
+      const known = new Set(where.changed.filter(({ stays }) => !stays).map(({ path }) => path))
+      for (const path of this.taken) if (!known.has(path)) this.taken.delete(path)
+    } catch (error) {
+      if (mine === this.#turn) this.problem = String(error)
+    }
+  }
+
+  /** What is chosen. A place that isn't possible is never replaced by another one without a word. */
+  type(product: string): PlaceType | undefined {
+    if (!product) return 'empty'
+    if (this.#type) return this.#type
+    return this.where?.no_copy ? undefined : 'copy'
+  }
+
+  choose(type: PlaceType) {
+    this.#type = type
+  }
+
+  place(product: string): NewPlace | undefined {
+    const type = this.type(product)
+    if (type === 'empty') return { type }
+    if (!this.where || !type) return
+    const { repository, commit, included } = this.where
+    if (type === 'folder') return { type, repository }
+    return {
+      type,
+      repository,
+      commit,
+      taken: [...this.taken],
+      // Those that the person saw, and no others.
+      included: included.map(({ path }) => path),
+    }
+  }
+
+  /** Changes when a message would go somewhere else. */
+  sign(product: string) {
+    return JSON.stringify([product, this.place(product), this.engine])
+  }
+
+  /** The next conversation begins with the default again. */
+  done() {
+    this.#type = undefined
+    this.taken.clear()
+  }
+}

@@ -1,0 +1,55 @@
+# 0088. Finding and deleting conversations
+
+**Accepted** on 24 December 2026
+
+## Context
+
+[0061](0061-a-conversation.md) says what a person can do with old conversations: find them, remove the copy of one, or delete it for real. This settles how.
+
+## Decision
+
+**What the person decided is written down first.** "Delete" and "Remove the copy" are lines in `said.jsonl`, written only if nobody said anything since the person looked. From then on nothing more can be said there, and a removal that ends half way is finished at the next look. One that fails again is tried after a pause that grows, up to ten minutes, and not at every look. A restart of Flab tries it at once, and so does the person who asks for it again. The look that finishes removals leaves alone what a press is working on, and a press that finds somebody else at the folder waits for them, so that its answer says how it ended. The page shows that answer and doesn't ask again.
+
+**Saying yes names what was seen.** Without `sure`, the answer only says what would be lost. `sure` stands for the length of `said.jsonl`, the number of entries, the content of the copy or of the conversation's own folder, the commits and stashes in the copy, the branches, and the work items and runs made from it. If one of them changed, Flab asks again.
+
+**The folder is moved away, then removed.** The runner asks the engine to delete its sessions and ends. Core takes the runner's lock, renames the folder to `.delete-<id>`, writes the journal, takes the words out of the databases, and removes the folder last. So a folder with that name means: not finished.
+
+**Only what Flab's record says was decided is finished.** That is the line in `said.jsonl` or in the journal. A `.delete-<id>` folder is left alone while `<id>` exists, and gets another name if `<id>` is deleted.
+
+**What can't be removed is said.** Such as a file of another account, which a container can leave. All that Flab wrote, which is all of the text, goes first. The rest goes as far as it can, and the list shows what stayed, where and why.
+
+**Nothing is followed.** Removal opens the folder and works relative to it. A link is removed and never followed, a folder that was replaced with a link or another file system is refused, and so are names that go upwards. What Flab writes into the folder, it writes as a new file or in a new folder of its own, so never through a link.
+
+**A runner whose folder is gone ends.** Every 10 seconds it looks whether the folder that it locked is still at its place. If twice in a row it surely isn't, it ends its engine and itself. A look that fails for another reason changes nothing.
+
+**What is known of the engine is what was written down.** Before the engine is asked, that is recorded. If the runner dies before the answer is, Flab says that it doesn't know whether the engine kept a copy.
+
+**The search has a database of its own,** `search.db`, made with FTS5 from titles, your messages and the answers, also of agents below. Commands, their output, thoughts and cards aren't in it. It is brought up to date when somebody searches, and made again if it is missing. A match is given back as pieces of text with a flag, not as markup.
+
+**Deleted means also in the databases.** `flab.db`, `entries.db` and `search.db` overwrite what is deleted, the write-ahead logs are emptied, `flab.db` is rewritten, and the word index is built again.
+
+**Removing the copy keeps a patch** of everything that differs from the commit that it was made from, in `removed-copy.diff`. The copy and its repository are moved away first, the patch is made from there and written to disk, and only then does anything go. A patch that is finished is never made again.
+
+**What the patch doesn't have is named before:** files that Git ignores, repositories inside of the copy, such as a submodule with work in it, stash entries, what is only staged, and commits that were made in the copy, of which only the one that Flab itself made is left out. Deleting names the commits and stashes also when the files of the copy are gone, and whatever else in the conversation's folder Flab didn't put there. Looking fetches nothing that a partial clone doesn't have. Flab runs no Git inside of an inner repository, so it says that it can't see what is changed there. Where it can't tell what is lost, it says that. A copy whose changes it can't read isn't removed on its own.
+
+**Everything in the private repository counts, whoever made it.** An engine can add working copies of its own to it, as Claude Code does with `EnterWorktree`. What isn't committed in one that is inside of the conversation's folder is named with its folder. A commit that no branch of your repository has is named with the branch of the private repository that has it. Where Flab can't tell, it says so. The conversation and "Leave as a branch" name those working copies, with the command that brings their commits into your repository. Their files are not in the patch and not in the branch that Flab makes.
+
+**All of this is in Flab's own part of the page.** A tool can't delete, and neither can an agent or a connector: the same rule as for sending a message. A program that has Flab's token can delete, as it can send messages.
+
+## Alternatives
+
+| Option | Why not |
+| --- | --- |
+| A search index in `entries.db` or `flab.db` | It can be thrown away alone, and a command that doesn't search never opens it |
+| Index each entry when it is written | The runner would write a database that only searching needs |
+| Read all files for each search | Too slow for 1,000 conversations |
+| Delete in the folder where it is | Something that the engine left running could swap a folder for a link between the check and the removal |
+| A trash folder that is emptied later | Delete has to mean it |
+
+## Consequences
+
+- The first search after many changes is slower, because it brings the index up to date. See [experiment 42](../experiments/0042-searching-1000-conversations.md).
+- What a file system keeps of removed files, such as snapshots and backups, is not in Flab's hands. Neither is what an engine keeps elsewhere ([experiment 28](../experiments/0028-writing-while-agents-work.md)) or what a model's provider got.
+- What a browser kept of a deleted conversation, such as a text that was never sent, goes when that browser shows the list or the conversation again.
+- One that goes on elsewhere, on Forkline ([0084](0084-forkline-on-the-map.md)), isn't a conversation of Flab: it isn't in the list and the search doesn't find it, it can't be deleted and has no copy to remove, and a text to it stays in the browser until you send or empty it.
+- The text that was made into a work item or a branch stays there.

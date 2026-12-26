@@ -1,0 +1,1363 @@
+//! The operations on conversations with an engine. See `docs/decisions/0061-a-conversation.md`.
+//!
+//! Whoever writes to an engine, or allows it something, can run commands with your user account. So
+//! every operation here that changes something begins with [`may_talk`].
+
+use std::collections::{BTreeMap, HashSet};
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use flab_runner::asker::{self, Asker, Who};
+use flab_runner::git;
+use flab_runner::talk::{
+    self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Long, Look, Open, Place, Said,
+    Started, State, Usage, What,
+};
+use jiff::Timestamp;
+use serde::{Deserialize, Deserializer, Serialize};
+use serde_json::{Map, Value};
+use tokio::sync::watch;
+
+use crate::definitions::Settings;
+use crate::entries::{EntryFilter, News, Page};
+use crate::error::at;
+use crate::folder::{Limit, end_of_part};
+use crate::map::{self, MapAgent};
+use crate::model::{About, Content, Ref};
+use crate::removal::{self, CopyRemoved, LeftOver};
+use crate::work::WorkFilter;
+use crate::{Core, Error, Result, along, new_id, runner, works_on};
+
+/// How many conversations or entries there are in an answer, unless somebody asks for another number.
+const PAGE: usize = 50;
+const LARGEST_PAGE: usize = 500;
+const LONGEST_KEY: usize = 200;
+/// Without one in the request.
+const ENGINE: &str = "opencode";
+
+/// A conversation, as shown in a list.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ConversationSummary {
+    #[serde(rename = "ref")]
+    pub reference: Ref,
+    pub title: String,
+    /// Missing if its folder can't be read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub state: Option<State>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub product: Option<String>,
+    /// The address of the repository that it works in. See [`crate::places`].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub repository: Vec<String>,
+    /// The person's own folder, if it works in there.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub folder: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
+    /// What the engine says it uses, or else what was asked for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// The mode that the engine says it uses.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<flab_runner::Mode>,
+    /// The mode that its latest session was opened with.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub opened: Option<flab_runner::Opened>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started: Option<Timestamp>,
+    #[serde(
+        default,
+        deserialize_with = "asker::if_known",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub started_by: Option<Asker>,
+    /// What started it, if nobody did at that moment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub automation: Option<talk::Automation>,
+    /// When something was last said or happened.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changed: Option<Timestamp>,
+    /// When the latest turn ended with an answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered: Option<Timestamp>,
+    /// How many files that turn edited, as far as the engine showed it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub files: usize,
+    pub turns: u32,
+    /// A runner is there, and so is the engine or it is about to be.
+    pub runner: bool,
+    pub usage: Usage,
+    /// It works in a private copy that is still there.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub copy: bool,
+    /// The person asked to remove its copy or all of it. Nothing more can be said.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub closing: Option<Closing>,
+    /// What its folder takes on the disk, in bytes. Only in a list that asks for it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    /// The addresses of the tickets that a person sent to it on a card.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub works_on: Vec<String>,
+    /// The work item that a person said it works on. One at most, and so one goal.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub work: Option<Ref>,
+    /// What is wrong with the folder, so that nobody mistakes the rest for the whole truth.
+    pub problems: Vec<String>,
+}
+
+/// Everything about a conversation, without its entries.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Conversation {
+    #[serde(flatten)]
+    pub summary: ConversationSummary,
+    /// Missing if its folder can't be read.
+    #[serde(flatten)]
+    pub more: Option<Details>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Details {
+    /// Why it was interrupted.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+    /// The latest turn, which "Stop" has to name. Zero before the first.
+    pub turn: u32,
+    /// The messages that weren't sent yet. They aren't entries before they are.
+    pub waiting: Vec<Waiting<Named>>,
+    /// Why they can't be sent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub held: Option<String>,
+    pub open: Vec<Open>,
+    pub allowed: Vec<Allowed>,
+    pub place: Place,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    pub branches: Vec<Asks>,
+    pub unsure: Vec<String>,
+    /// How many lines of what was said this version of Flab can't read.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub unread: usize,
+    /// The main one first.
+    pub agents: Vec<MapAgent>,
+    /// The work that its agents started at a service, as far as the record has it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub started_elsewhere: Vec<Started>,
+    /// The engine's names for this conversation, if something was started elsewhere. A service
+    /// that says which session started its work names one of these.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub sessions: Vec<String>,
+    /// Why the engine couldn't load it, the last time.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lost: Option<String>,
+    /// What runs although no turn is open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub runs_on: Option<flab_runner::talk::RunsOn>,
+    /// The engine can't say whether agents of the latest turn still work.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unasked: bool,
+    /// What a message can begin with after a `/`, as its engine last listed it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub commands: Vec<String>,
+    /// Working copies that the engine made beside Flab's own.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub elsewhere: Vec<flab_runner::talk::Elsewhere>,
+    /// Since when the private copy is gone.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy_removed: Option<CopyRemoved>,
+    /// The changes that the copy had, as a patch.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept_diff: Option<Ref>,
+}
+
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde asks with a reference"
+)]
+fn is_zero(count: &usize) -> bool {
+    *count == 0
+}
+
+/// A card by its name only, without its text. A tool that may read a conversation gets this.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Named {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub about: Option<Value>,
+    pub title: String,
+}
+
+/// A message that wasn't sent yet. A conversation names its cards only. Who takes it back gets
+/// all of them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Waiting<C = Card> {
+    pub id: String,
+    pub at: Timestamp,
+    #[serde(
+        default,
+        deserialize_with = "asker::if_known",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub by: Option<Asker>,
+    pub text: String,
+    /// The cards that go with it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub along: Vec<C>,
+}
+
+/// Which conversations to list. Without a filter, the newest of all.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ConversationFilter {
+    pub product: Option<String>,
+    pub state: Option<String>,
+    /// Only those that work on the work item with this id, or on one below it.
+    pub work: Option<String>,
+    /// Somewhere in the title, in small or capital letters.
+    pub text: Option<String>,
+    /// Only those that began before this one.
+    pub before: Option<String>,
+    pub limit: Option<usize>,
+    /// Say what each takes on the disk, which needs a look at all its files after a change.
+    #[serde(default)]
+    pub sizes: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Conversations {
+    /// The newest first.
+    pub conversations: Vec<ConversationSummary>,
+    pub more: bool,
+    /// What a removal couldn't remove.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub left: Vec<LeftOver>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct NewConversation {
+    /// The first message.
+    pub text: String,
+    /// What goes along with it: cards as [`cards`](crate::cards) made them and the person saw them.
+    pub along: Vec<Card>,
+    /// Without one, it is about nothing in particular.
+    pub product: Option<String>,
+    /// By default a private copy for a product, and an empty folder without one.
+    pub place: Option<NewPlace>,
+    /// One of `engines` in the settings.
+    pub engine: Option<String>,
+    /// As the engine calls it. By default, the engine picks.
+    pub model: Option<String>,
+    /// By default the first words of the message. It can be changed as any title.
+    pub title: Option<String>,
+    /// Any text that is new for each conversation a person wants. Asking twice with the same key
+    /// makes one, so a client that got no reply can safely ask again.
+    pub key: Option<String>,
+    /// The id of the work item that it works on. Only a person on Flab's page can say that.
+    pub works_on: Option<String>,
+}
+
+/// See `docs/decisions/0055-where-a-conversation-works.md`.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case", deny_unknown_fields)]
+pub enum NewPlace {
+    /// A private copy.
+    Copy {
+        /// One of the product's repositories. By default the first.
+        #[serde(default)]
+        repository: Option<String>,
+        /// The commit that the person saw. By default, the one that the checkout is on.
+        #[serde(default)]
+        commit: Option<String>,
+        /// The files to take along that aren't committed. By default none.
+        #[serde(default)]
+        taken: Vec<String>,
+        /// The ignored files that the person saw in the list. By default, all that
+        /// `.worktreeinclude` names.
+        #[serde(default)]
+        included: Option<Vec<String>>,
+    },
+    /// The person's own checkout.
+    Folder {
+        #[serde(default)]
+        repository: Option<String>,
+    },
+    Empty {},
+}
+
+/// Where a conversation about a product could work.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Where {
+    /// The names of all repositories of the product, as it writes them.
+    pub repositories: Vec<String>,
+    /// The one that the rest is about.
+    pub repository: String,
+    /// Where it is on this machine.
+    pub folder: PathBuf,
+    /// The commit that the checkout is on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The files that aren't committed.
+    pub changed: Vec<Changed>,
+    /// The ignored files that go along. They can be secrets.
+    pub included: Vec<Included>,
+    /// Why there can't be a private copy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub no_copy: Option<String>,
+    /// The conversations that work in the folder itself, or can at any moment.
+    pub in_folder: Vec<ConversationSummary>,
+    /// What Claude Code would start or use from this repository without asking, by its files as they
+    /// are now and as they were committed. A copy can have either.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub claude_starts: Vec<flab_claude::Starts>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields, default)]
+pub struct NewMessage {
+    pub text: String,
+    /// As in [`NewConversation`].
+    pub along: Vec<Card>,
+    /// As in [`NewConversation`].
+    pub key: Option<String>,
+}
+
+/// An answer to an open request for permission or to a form.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Reply {
+    /// Its id, such as `r1`, so that a late answer can't end up at another one.
+    pub request: String,
+    /// For a request for permission.
+    pub answer: Option<Choice>,
+    /// For the engine, after a `no`. That ends its turn, so this is the next message.
+    pub message: Option<String>,
+    /// For a form. `null` skips it.
+    #[serde(default, deserialize_with = "given")]
+    pub values: Option<Option<Map<String, Value>>>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Stop {
+    /// The turn that the person saw, so that a late click can't stop the next one.
+    pub turn: u32,
+    /// Send the messages that wait afterwards, instead of taking them back.
+    #[serde(default)]
+    pub send: bool,
+}
+
+/// What came of a [`Stop`], or of taking back one message.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Stopping {
+    #[serde(flatten)]
+    pub conversation: Conversation,
+    /// The messages that aren't sent any more.
+    pub taken_back: Vec<Waiting>,
+}
+
+/// All of it is done, or nothing.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ChangeConversation {
+    pub title: Option<String>,
+    /// From the next message on. `null` leaves it to the engine.
+    #[serde(default, deserialize_with = "given")]
+    pub model: Option<Option<String>>,
+    /// The id of a message that waits.
+    pub take_back: Option<String>,
+    /// The id of an answer that allowed something for the whole conversation.
+    pub forget: Option<String>,
+    /// The id of the work item that it works on from now on, or `null` for none. Only a person on
+    /// Flab's page can say that, and nothing else changes with it.
+    #[serde(default, deserialize_with = "given")]
+    pub works_on: Option<Option<String>>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewBranch {
+    /// By default the title of the conversation.
+    pub name: Option<String>,
+}
+
+/// The engines that a conversation can be with.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Engines {
+    /// Their names, in order. What starts them stays in the settings.
+    pub engines: Vec<String>,
+    /// The one unless somebody chooses another.
+    pub default: String,
+    /// What is known about each.
+    pub about: BTreeMap<String, EngineAbout>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct EngineAbout {
+    /// `claude` or `opencode`, if Flab knows what the command starts.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kind: Option<&'static str>,
+    /// The mode that it had when it last opened a session for a conversation on this computer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub last_mode: Option<flab_runner::Mode>,
+    /// The program that it needs, if that isn't on this computer, so that the page can say it
+    /// before anything is written. An engine that is here can still fail to start or to sign in.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub missing: Option<String>,
+}
+
+/// What Claude Code would start or use from a repository by itself, by its files as they are now and
+/// as they were committed. See [`Where::claude_starts`].
+pub(crate) async fn claude_starts_of(
+    folder: &Path,
+    commit: Option<&str>,
+) -> Vec<flab_claude::Starts> {
+    let mut all = flab_claude::starts_in(folder);
+    if let Some(commit) = commit {
+        for one in committed_starts(folder, commit).await {
+            if !all.contains(&one) {
+                all.push(one);
+            }
+        }
+    }
+    all
+}
+
+/// What Claude Code would start from the files of a commit.
+async fn committed_starts(repository: &Path, commit: &str) -> Vec<flab_claude::Starts> {
+    let mut all = Vec::new();
+    for file in flab_claude::REPOSITORY_FILES {
+        let (folder, name) = file.rsplit_once('/').unwrap_or((".", file));
+        // The folder isn't there, or it is something else, such as a link.
+        let names = git::list(repository, &format!("{commit}:./{folder}")).await;
+        let is_link = match &names {
+            Ok(names) if !names.iter().any(|one| one == name) => continue,
+            Ok(_) => false,
+            Err(_) => {
+                let top = git::list(repository, &format!("{commit}:./")).await;
+                if top.is_ok_and(|top| !top.iter().any(|one| one == folder)) {
+                    continue;
+                }
+                true
+            }
+        };
+        let text = git::read(repository, &format!("{commit}:./{file}")).await;
+        let text = text.ok().filter(|_| !is_link);
+        all.extend(flab_claude::starts(file, text.as_deref()));
+    }
+    all
+}
+
+/// What a command starts, as far as Flab can tell.
+pub(crate) fn kind_of(command: &[String]) -> Option<&'static str> {
+    let is_ours = command
+        .first()
+        .is_some_and(|one| one == flab_runner::CLAUDE);
+    if is_ours || command.get(1).is_some_and(|one| one == "claude-acp") {
+        return Some("claude");
+    }
+    let program = command.first().map(Path::new)?.file_name()?;
+    (program == "opencode").then_some("opencode")
+}
+
+/// The program that has to be there for an engine to start.
+fn program_of(command: &[String]) -> Option<String> {
+    let program = if command
+        .first()
+        .is_some_and(|one| one == flab_runner::CLAUDE)
+    {
+        return Some(flab_runner::installed_claude(None).map_or_else(
+            // With an empty `FLAB_CLAUDE`, none counts, whatever is on the PATH.
+            || "claude".to_owned(),
+            |found| found.to_string_lossy().into_owned(),
+        ));
+    } else if kind_of(command) == Some("claude") {
+        let at = command.iter().position(|one| one == "--claude");
+        at.and_then(|at| command.get(at + 1))
+            .map_or("claude", String::as_str)
+    } else {
+        command.first()?
+    };
+    Some(program.to_owned())
+}
+
+/// The program that an engine needs and that isn't on this computer.
+pub(crate) fn missing_of(command: &[String]) -> Option<String> {
+    if command
+        .first()
+        .is_some_and(|one| one == flab_runner::CLAUDE)
+    {
+        let found = flab_runner::installed_claude(None).filter(|path| path.is_file());
+        return found.is_none().then(|| "claude".to_owned());
+    }
+    program_of(command).filter(|program| !is_there(program))
+}
+
+/// Whether a program of this name can be started. A relative path is left to the engine, because it
+/// is read from the folder of the conversation.
+fn is_there(program: &str) -> bool {
+    let path = Path::new(program);
+    if cfg!(windows) || (path.is_relative() && path.components().count() > 1) {
+        return true;
+    }
+    if path.is_absolute() {
+        return path.is_file();
+    }
+    std::env::var_os("PATH")
+        .is_some_and(|all| std::env::split_paths(&all).any(|folder| folder.join(path).is_file()))
+}
+
+/// Tells `null` from a field that is missing.
+fn given<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Option<T>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
+}
+
+/// Only you: on Flab's page, with a command, or with a program that has the token. No tool, no agent,
+/// and nothing that Flab does by itself.
+pub fn may_talk(by: &Asker) -> Result<()> {
+    let who = match &by.who {
+        Who::Person | Who::Account => return Ok(()),
+        Who::Tool { .. } => "a tool",
+        Who::Agent(_) => "an agent",
+        Who::Flab => "Flab itself",
+    };
+    Err(Error::NotAllowed(format!(
+        "{who} can't write in a conversation, allow, stop or start anything there. Only a person can"
+    )))
+}
+
+impl Core {
+    pub(crate) fn conversations_dir(&self) -> PathBuf {
+        self.data().join("conversations")
+    }
+
+    pub fn engines(&self) -> Result<Engines> {
+        let settings = self.settings()?;
+        let mut about: BTreeMap<String, EngineAbout> = settings
+            .engines
+            .iter()
+            .map(|(name, command)| {
+                let kind = kind_of(command);
+                let about = EngineAbout {
+                    kind,
+                    last_mode: None,
+                    missing: missing_of(command),
+                };
+                (name.clone(), about)
+            })
+            .collect();
+        let mut opened: Vec<_> = self
+            .index()?
+            .conversations()?
+            .into_iter()
+            .filter_map(|one| Some((one.engine?, one.opened?)))
+            .collect();
+        opened.sort_by_key(|(_, opened)| opened.at);
+        for (engine, opened) in opened {
+            if let Some(about) = about.get_mut(&engine) {
+                about.last_mode = Some(opened.mode);
+            }
+        }
+        Ok(Engines {
+            engines: about.keys().cloned().collect(),
+            default: settings
+                .conversation
+                .engine
+                .unwrap_or_else(|| ENGINE.to_owned()),
+            about,
+        })
+    }
+
+    /// The version of an installed `claude` and whether it is signed in. Nothing for other engines.
+    pub async fn engine_check(&self, name: &str) -> Result<Option<flab_claude::About>> {
+        let command = self.settings()?.engines.remove(name);
+        let command = command.filter(|command| kind_of(command) == Some("claude"));
+        let Some(command) = command else {
+            return Ok(None);
+        };
+        let program = program_of(&command).unwrap_or_else(|| "claude".to_owned());
+        Ok(Some(
+            flab_claude::about(program.as_ref(), self.data()).await,
+        ))
+    }
+
+    /// The folder of a conversation, which holds everything about it.
+    pub fn conversation_folder(&self, id: &str) -> Result<PathBuf> {
+        // Only a name that was found in the folder is used as a path.
+        if self.index()?.has_conversation(id)? {
+            Ok(self.conversations_dir().join(id))
+        } else {
+            Err(Error::NotFound(format!("there is no conversation {id:?}")))
+        }
+    }
+
+    pub fn list_conversations(&self, filter: &ConversationFilter) -> Result<Conversations> {
+        let mut all = self.index()?.conversations()?;
+        if let Some(before) = &filter.before {
+            let place = all.iter().position(|one| one.reference.id == *before);
+            let place = place.ok_or_else(|| {
+                Error::Conflict(format!("there is no conversation {before} any more"))
+            })?;
+            all.drain(..=place);
+        }
+        let text = filter.text.as_ref().map(|text| text.trim().to_lowercase());
+        let on = filter.work.as_ref().map(|id| self.with_below(id));
+        let on = on.transpose()?;
+        all.retain(|one| {
+            let state = one.state.map(state_name);
+            let same = |wanted: &Option<String>, actual: Option<&str>| {
+                wanted
+                    .as_deref()
+                    .is_none_or(|wanted| actual == Some(wanted))
+            };
+            same(&filter.product, one.product.as_deref())
+                && same(&filter.state, state)
+                && on.as_ref().is_none_or(|on| {
+                    let work = one.work.as_ref();
+                    work.is_some_and(|work| on.contains(&work.id))
+                })
+                && text
+                    .as_ref()
+                    .is_none_or(|text| one.title.to_lowercase().contains(text))
+        });
+        let limit = limit_of(filter.limit);
+        let more = all.len() > limit;
+        let left = self.left_over(&all)?;
+        all.truncate(limit);
+        self.place_conversations(&mut all)?;
+        if filter.sizes {
+            for one in &mut all {
+                let id = &one.reference.id;
+                let dir = self.conversations_dir().join(id);
+                // Files of a copy only change while something works, which the record shows.
+                let stamp = format!("{:?} {:?} {}", one.changed, one.closing, one.runner);
+                one.size = Some(self.search_index()?.size(id, &stamp, &dir)?);
+            }
+        }
+        Ok(Conversations {
+            conversations: all,
+            more,
+            left,
+        })
+    }
+
+    /// The id of a work item, and those of the items below it.
+    pub(crate) fn with_below(&self, id: &str) -> Result<HashSet<String>> {
+        let filter = WorkFilter {
+            part_of: Some(id.to_owned()),
+            ..WorkFilter::default()
+        };
+        let below = self.list_work(&filter)?;
+        let below = below.into_iter().map(|work| work.reference.id);
+        Ok(below.chain([id.to_owned()]).collect())
+    }
+
+    pub fn conversation(&self, id: &str) -> Result<Conversation> {
+        let found = self.index()?.conversation(id)?;
+        let mut found =
+            found.ok_or_else(|| Error::NotFound(format!("there is no conversation {id:?}")))?;
+        self.place_conversations(std::slice::from_mut(&mut found.summary))?;
+        if let Some(more) = &mut found.more {
+            for agent in &mut more.agents {
+                agent.repository.clone_from(&found.summary.repository);
+            }
+        }
+        Ok(found)
+    }
+
+    /// A page of entries, the last ones unless the filter says otherwise.
+    pub fn entries(&self, id: &str, filter: &EntryFilter) -> Result<Page> {
+        let dir = self.conversation_folder(id)?;
+        let limit = limit_of(filter.limit);
+        self.entry_index()?.page(&dir, id, filter, limit)
+    }
+
+    /// The entries that are new or changed since an earlier look. Whoever asks for that follows the
+    /// conversation for a few seconds: see [`Core::grown`].
+    pub fn news(&self, id: &str, filter: &EntryFilter, since: &str) -> Result<News> {
+        let works = {
+            let index = self.unsynced_index();
+            index.conversation_state(id)?
+        };
+        let dir = match works {
+            // It was there at the last look, which is a moment ago. This happens many times a second.
+            Some(_) => self.conversations_dir().join(id),
+            None => self.conversation_folder(id)?,
+        };
+        let mut news = self.entry_index()?.since(&dir, id, filter, since)?;
+        // Nothing grows in one where nothing works.
+        news.working = matches!(works.flatten(), Some(State::Working | State::Asking));
+        if news.working {
+            if self.followed().add(id) {
+                self.shared.follows.send_replace(());
+            }
+        } else {
+            self.followed().remove(id);
+        }
+        Ok(news)
+    }
+
+    /// The conversations that somebody follows, and how long their records are now. This is one look
+    /// at the size of a file for each, and nothing at all if nobody follows.
+    pub fn grown(&self) -> Vec<(Ref, u64)> {
+        let followed = self.followed().now().into_iter();
+        let sizes = followed.filter_map(|id| {
+            let record = self.conversations_dir().join(&id).join("events.jsonl");
+            Some((Ref::conversation(&id), fs::metadata(record).ok()?.len()))
+        });
+        sizes.collect()
+    }
+
+    /// Changes when somebody follows a conversation that nobody followed before.
+    pub(crate) fn follows(&self) -> watch::Receiver<()> {
+        self.shared.follows.subscribe()
+    }
+
+    /// A part of something that is too long for an entry, by the id in its reference.
+    pub(crate) fn long(&self, id: &str, offset: u64, limit: u64) -> Result<Content> {
+        let missing = || Error::NotFound(format!("there is no evidence {id:?}"));
+        let mut parts = id.splitn(3, '/');
+        let mut part = || parts.next().ok_or_else(missing);
+        let (conversation, place, name) = (part()?, part()?, part()?);
+        let dir = self.conversation_folder(conversation)?;
+        let (about, text) = match talk::evidence(&dir, place, name) {
+            Ok(Long::Change(patch)) => (About::Diff, patch),
+            Ok(Long::Text { name, text }) => (About::Log { name }, text),
+            Err(flab_runner::Error::Invalid(_)) => return Err(missing()),
+            Err(error) => return Err(error.into()),
+        };
+        let bytes = text.as_bytes();
+        let start = usize::try_from(offset)
+            .unwrap_or(usize::MAX)
+            .min(bytes.len());
+        let limit = Limit {
+            bytes: limit,
+            lines: usize::MAX,
+        };
+        let most = usize::try_from(limit.bytes).unwrap_or(usize::MAX);
+        let mut end = start.saturating_add(most).min(bytes.len());
+        if end < bytes.len() {
+            end = start + end_of_part(&bytes[start..end]);
+        }
+        Ok(Content {
+            reference: Ref::local("flab/evidence", id.to_owned()),
+            body: about.with(String::from_utf8_lossy(&bytes[start..end]).into_owned()),
+            size: bytes.len() as u64,
+            offset: start as u64,
+            next: (end < bytes.len() && end > start).then_some(end as u64),
+        })
+    }
+
+    /// Where a conversation about this product could work, and what would go along.
+    pub async fn place_of(&self, product: &str, repository: Option<&str>) -> Result<Where> {
+        let settings = self.settings()?;
+        let product = settings.product(product)?;
+        let (repository, folder) = settings.one_repository_of(&product, repository)?;
+        let folder = folder.to_owned();
+        if !folder.is_dir() {
+            let message = format!("there is no folder {}", folder.display());
+            return Err(Error::Conflict(message));
+        }
+        let (checkout, no_copy) = match talk::checkout(&folder).await {
+            Ok(checkout) => (Some(checkout), None),
+            Err(error) => (None, Some(error.to_string())),
+        };
+        let own = folder.canonicalize().ok();
+        let mut in_folder = self.index()?.conversations()?;
+        in_folder.retain(|one| {
+            // It is still there if the engine is, which can go on by itself.
+            one.folder.is_some() && one.folder == own && one.runner
+        });
+        let (commit, changed, included) = match checkout {
+            Some(checkout) => (Some(checkout.commit), checkout.changed, checkout.included),
+            None => (None, Vec::new(), Vec::new()),
+        };
+        let claude_starts = claude_starts_of(&folder, commit.as_deref()).await;
+        Ok(Where {
+            claude_starts,
+            repository: repository.to_owned(),
+            repositories: product.repositories.clone(),
+            folder,
+            commit,
+            changed,
+            included,
+            no_copy,
+            in_folder,
+        })
+    }
+
+    /// Makes a conversation with its first message, and returns once a runner works on it.
+    pub async fn talk(&self, new: NewConversation, by: &Asker) -> Result<Conversation> {
+        may_talk(by)?;
+        self.begin_talk(new, by, None).await
+    }
+
+    /// The same, for whoever was already let in: a person, or an automation that one set.
+    pub(crate) async fn begin_talk(
+        &self,
+        new: NewConversation,
+        by: &Asker,
+        automation: Option<talk::Automation>,
+    ) -> Result<Conversation> {
+        if new.works_on.is_some() {
+            self.may_work_on(new.works_on.as_deref(), by)?;
+        }
+        check_key(new.key.as_deref())?;
+        along::check_message(&new.text, &new.along)?;
+        let existing = match &new.key {
+            Some(key) => self.index()?.conversation_of(key)?,
+            None => None,
+        };
+        if let Some(existing) = existing {
+            return self.same_conversation(&existing, &new).await;
+        }
+        let id = new_id()?;
+        let mut about = self.about(&id, &new, by).await?;
+        about.automation = automation;
+
+        // Prepared out of sight, so that one is either complete with its message or not there.
+        let all = self.conversations_dir();
+        let hidden = tempfile::Builder::new().prefix(".new-").tempdir_in(&all);
+        let hidden = hidden.map_err(at(&all))?;
+        let prepared = hidden.path().join("conversation");
+        talk::create(&prepared, &about)?;
+        let message = message(new.text.clone(), new.along.clone());
+        let title = new.title.clone().map(|title| What::Title { title });
+        let said = [message].into_iter().chain(title).collect();
+        talk::say(&prepared, by, new.key.as_deref(), said)?;
+        if let Some(work) = &new.works_on {
+            works_on::write(&prepared, Some(work), by)?;
+        }
+        let added = self
+            .index()?
+            .add_conversation(&id, &prepared, new.key.as_deref())?;
+        if added != id {
+            return self.same_conversation(&added, &new).await;
+        }
+        let begun = self.have_runner(&id).await;
+        begun.map_err(|error| {
+            Error::Failed(format!(
+                "conversation {id} was created, but nobody works on it: {error}"
+            ))
+        })?;
+        self.conversation(&id)
+    }
+
+    /// The one that an earlier request with the same key made.
+    async fn same_conversation(&self, id: &str, new: &NewConversation) -> Result<Conversation> {
+        let dir = self.conversation_folder(id)?;
+        let first = talk::said(&dir)?.into_iter().next().map(|said| said.what);
+        let conversation = self.conversation(id)?;
+        if first != Some(message(new.text.clone(), new.along.clone()))
+            || conversation.summary.product != new.product
+        {
+            return Err(used_before(id));
+        }
+        // The earlier one may have ended before it came to this.
+        self.have_runner(id).await?;
+        self.conversation(id)
+    }
+
+    /// What a new conversation is started with.
+    async fn about(
+        &self,
+        id: &str,
+        new: &NewConversation,
+        by: &Asker,
+    ) -> Result<talk::Conversation> {
+        let settings = self.settings()?;
+        let chosen = settings.conversation.clone();
+        let default = chosen.engine.as_deref().unwrap_or(ENGINE);
+        let engine = new.engine.as_deref().unwrap_or(default);
+        let command = settings.engines.get(engine).ok_or_else(|| {
+            let known: Vec<_> = settings.engines.keys().map(String::as_str).collect();
+            let known = known.join(", ");
+            Error::Invalid(format!("there is no engine `{engine}`. There is: {known}"))
+        })?;
+        Ok(talk::Conversation {
+            id: id.to_owned(),
+            at: Timestamp::now(),
+            by: Some(by.clone()),
+            product: new.product.clone(),
+            place: self.place(&settings, new).await?,
+            automation: None,
+            engine: talk::Engine {
+                name: engine.to_owned(),
+                command: command.clone(),
+                // The person's model goes with the person's engine.
+                model: new
+                    .model
+                    .clone()
+                    .or_else(|| chosen.model.clone().filter(|_| engine == default)),
+            },
+        })
+    }
+
+    async fn place(&self, settings: &Settings, new: &NewConversation) -> Result<Place> {
+        let Some(product) = &new.product else {
+            return match new.place {
+                None | Some(NewPlace::Empty {}) => Ok(Place::Empty),
+                Some(_) => Err(Error::Invalid(
+                    "without a `product`, a conversation works in an empty folder".to_owned(),
+                )),
+            };
+        };
+        let product = settings.product(product)?;
+        let copy = NewPlace::Copy {
+            repository: None,
+            commit: None,
+            taken: Vec::new(),
+            included: None,
+        };
+        let (repository, commit, taken, included) = match new.place.clone().unwrap_or(copy) {
+            NewPlace::Empty {} => return Ok(Place::Empty),
+            NewPlace::Folder { repository } => {
+                let (_, folder) = settings.one_repository_of(&product, repository.as_deref())?;
+                let path = folder.canonicalize().map_err(at(folder))?;
+                // It doesn't have to be a repository.
+                let checkout = talk::checkout(&path).await.ok();
+                let (commit, changed) = checkout.map(|one| (one.commit, one.changed)).unzip();
+                let changed = changed.unwrap_or_default().into_iter();
+                return Ok(Place::Folder {
+                    path,
+                    commit,
+                    changed: changed.map(|one| one.path).collect(),
+                });
+            }
+            NewPlace::Copy {
+                repository,
+                commit,
+                taken,
+                included,
+            } => (repository, commit, taken, included),
+        };
+        let (_, folder) = settings.one_repository_of(&product, repository.as_deref())?;
+        let now = talk::checkout(folder).await?;
+        let now_included = || now.included.iter().map(|one| one.path.as_str());
+        for path in &taken {
+            match now.changed.iter().find(|one| one.path == *path) {
+                Some(one) if one.stays.is_none() => {}
+                Some(_) => return Err(Error::Invalid(format!("{path} can't be taken along"))),
+                None => return Err(Error::Conflict(format!("{path} hasn't changed any more"))),
+            }
+        }
+        for path in included.iter().flatten() {
+            if !now_included().any(|one| one == path) {
+                let message = format!("{path} isn't one of the ignored files that go along");
+                return Err(Error::Conflict(message));
+            }
+        }
+        let commit = match commit {
+            Some(commit) => git::resolve(&now.repository, &commit).await?,
+            None => now.commit.clone(),
+        };
+        Ok(Place::Copy {
+            commit,
+            taken,
+            included: included.unwrap_or_else(|| now_included().map(str::to_owned).collect()),
+            repository: now.repository,
+        })
+    }
+
+    /// Another message. If something works, it waits for the end of the turn.
+    pub async fn write_message(
+        &self,
+        id: &str,
+        new: NewMessage,
+        by: &Asker,
+    ) -> Result<Conversation> {
+        may_talk(by)?;
+        check_key(new.key.as_deref())?;
+        along::check_message(&new.text, &new.along)?;
+        let wanted = vec![message(new.text, new.along)];
+        let said = self.say(id, new.key.as_deref(), &wanted, by).await?;
+        if said.into_iter().map(|said| said.what).ne(wanted) {
+            return Err(used_before(id));
+        }
+        self.after(id).await
+    }
+
+    /// Answers something that an agent asked for.
+    pub async fn reply(&self, id: &str, reply: Reply, by: &Asker) -> Result<Conversation> {
+        may_talk(by)?;
+        let request = reply.request;
+        let all = match (reply.answer, reply.values, reply.message) {
+            (Some(answer), None, None) => vec![What::Answer { request, answer }],
+            (Some(answer @ Choice::No), None, Some(text)) => {
+                along::check_message(&text, &[])?;
+                vec![What::Answer { request, answer }, message(text, Vec::new())]
+            }
+            (None, Some(values), None) => vec![What::Form { request, values }],
+            _ => {
+                let message = "give an `answer`, which is `once`, `conversation` or `no`, or the \
+                               `values` of a form. Only a `no` can have a `message`";
+                return Err(Error::Invalid(message.to_owned()));
+            }
+        };
+        self.say(id, None, &all, by).await?;
+        self.after(id).await
+    }
+
+    /// Ends everything that works in this turn. The messages that wait are taken back in the same
+    /// step, unless it says otherwise. Returns before everything has ended.
+    pub async fn stop(&self, id: &str, stop: Stop, by: &Asker) -> Result<Stopping> {
+        may_talk(by)?;
+        let mut tries = 0;
+        let taken_back = loop {
+            tries += 1;
+            let waiting = if stop.send {
+                Vec::new()
+            } else {
+                self.waiting(id)?
+            };
+            let mut all = vec![What::Stop { turn: stop.turn }];
+            let take_back = |one: &Waiting| What::TakeBack {
+                message: one.id.clone(),
+            };
+            all.extend(waiting.iter().map(take_back));
+            match self.say(id, None, &all, by).await {
+                Ok(_) => break waiting,
+                // One of them went out since then, or somebody took it back.
+                Err(Error::Conflict(_)) if tries < 3 && !waiting.is_empty() => {}
+                Err(error) => return Err(error),
+            }
+        };
+        Ok(Stopping {
+            conversation: self.after(id).await?,
+            taken_back,
+        })
+    }
+
+    pub async fn change_conversation(
+        &self,
+        id: &str,
+        change: ChangeConversation,
+        by: &Asker,
+    ) -> Result<Stopping> {
+        may_talk(by)?;
+        if let Some(work) = &change.works_on {
+            let others = (
+                &change.title,
+                &change.model,
+                &change.take_back,
+                &change.forget,
+            );
+            if others != (&None, &None, &None, &None) {
+                let message = "change `works_on` alone, and the rest with another request";
+                return Err(Error::Invalid(message.to_owned()));
+            }
+            return Ok(Stopping {
+                conversation: self.work_on(id, work.as_deref(), by)?,
+                taken_back: Vec::new(),
+            });
+        }
+        let mut taken_back = match &change.take_back {
+            Some(_) => self.waiting(id)?,
+            None => Vec::new(),
+        };
+        taken_back.retain(|one| Some(&one.id) == change.take_back.as_ref());
+        // Another model can be what a message needs that couldn't be sent.
+        let tries_again = change.model.is_some();
+        let all = [
+            change.title.map(|title| What::Title { title }),
+            change.model.map(|model| What::Model { model }),
+            change.take_back.map(|message| What::TakeBack { message }),
+            change.forget.map(|answer| What::Forget { answer }),
+        ];
+        let all: Vec<_> = all.into_iter().flatten().collect();
+        if all.is_empty() {
+            let message = "give a `title`, a `model`, `take_back`, `forget` or `works_on`";
+            return Err(Error::Invalid(message.to_owned()));
+        }
+        self.say(id, None, &all, by).await?;
+        let conversation = if tries_again {
+            self.after(id).await?
+        } else {
+            // A new runner would also send what waits, and nobody asked for that.
+            self.conversation(id)?
+        };
+        Ok(Stopping {
+            conversation,
+            taken_back,
+        })
+    }
+
+    /// The messages that wait, with all of their cards.
+    fn waiting(&self, id: &str) -> Result<Vec<Waiting>> {
+        let dir = self.conversation_folder(id)?;
+        let look = talk::Watch::default().look(&dir)?;
+        Ok(look.waiting.into_iter().filter_map(waiting_of).collect())
+    }
+
+    /// Asks for a branch out of the private copy. It is there when `branches` says so.
+    pub async fn branch(&self, id: &str, new: NewBranch, by: &Asker) -> Result<Conversation> {
+        may_talk(by)?;
+        let all = [What::Branch {
+            name: new.name,
+            tree: None,
+        }];
+        self.say(id, None, &all, by).await?;
+        self.after(id).await
+    }
+
+    pub(crate) async fn say(
+        &self,
+        id: &str,
+        key: Option<&str>,
+        all: &[What],
+        by: &Asker,
+    ) -> Result<Vec<Said>> {
+        // Once more, right before the only place that writes.
+        may_talk(by)?;
+        let dir = self.conversation_folder(id)?;
+        let (key, all, by) = (key.map(str::to_owned), all.to_vec(), by.clone());
+        let said = tokio::task::spawn_blocking(move || talk::say(&dir, &by, key.as_deref(), all));
+        let said = said
+            .await
+            .map_err(|error| Error::Failed(error.to_string()))?;
+        Ok(said?)
+    }
+
+    pub(crate) async fn after(&self, id: &str) -> Result<Conversation> {
+        let begun = self.have_runner(id).await;
+        begun.map_err(|error| {
+            Error::Failed(format!(
+                "it is written down, but nobody works on it: {error}"
+            ))
+        })?;
+        self.conversation(id)
+    }
+
+    /// Starts a runner if there is none. Only after everything is written down: then either the
+    /// runner that is there sees it, or this sees that there is none.
+    async fn have_runner(&self, id: &str) -> Result<()> {
+        let dir = self.conversation_folder(id)?;
+        // Whoever removes something starts its own.
+        if talk::has_runner(&dir)? || self.conversation(id)?.summary.closing.is_some() {
+            return Ok(());
+        }
+        let idle = match self.settings()?.idle_minutes {
+            Some(minutes) => (minutes * 60.0).to_string(),
+            None => "never".to_owned(),
+        };
+        // If another one is faster, this one leaves it alone and ends.
+        runner::launch(&self.shared.runner, &dir, &["talk", "--idle", &idle], "").await
+    }
+}
+
+fn waiting_of(said: Said) -> Option<Waiting> {
+    match said.what {
+        What::Message { text, along } => Some(Waiting {
+            id: said.id,
+            at: said.at,
+            by: said.by,
+            text,
+            along,
+        }),
+        _ => None,
+    }
+}
+
+fn named(Card { about, title, .. }: Card) -> Named {
+    Named { about, title }
+}
+
+fn message(text: String, along: Vec<Card>) -> What {
+    What::Message { text, along }
+}
+
+fn used_before(id: &str) -> Error {
+    Error::Conflict(format!(
+        "the key was already used in conversation {id}, for something else"
+    ))
+}
+
+fn check_key(key: Option<&str>) -> Result<()> {
+    match key {
+        Some(key) if key.is_empty() || key.len() > LONGEST_KEY => Err(Error::Invalid(format!(
+            "a `key` has 1 to {LONGEST_KEY} characters"
+        ))),
+        _ => Ok(()),
+    }
+}
+
+fn limit_of(wanted: Option<usize>) -> usize {
+    wanted.unwrap_or(PAGE).clamp(1, LARGEST_PAGE)
+}
+
+pub fn state_name(state: State) -> &'static str {
+    match state {
+        State::Asking => "asking",
+        State::Working => "working",
+        State::Ready => "ready",
+        State::Interrupted => "interrupted",
+    }
+}
+
+/// What the index keeps about a conversation. `look` says what the runner's side knows.
+pub(crate) fn read(
+    look: flab_runner::Result<Look>,
+    dir: &Path,
+    id: &str,
+) -> (Conversation, Option<String>) {
+    let look = match look {
+        Ok(look) => look,
+        Err(error) => {
+            let summary = ConversationSummary {
+                repository: Vec::new(),
+                reference: Ref::conversation(id),
+                title: "Unreadable conversation".to_owned(),
+                state: None,
+                product: None,
+                folder: None,
+                engine: None,
+                model: None,
+                mode: None,
+                opened: None,
+                started: None,
+                started_by: None,
+                automation: None,
+                changed: None,
+                answered: None,
+                files: 0,
+                turns: 0,
+                runner: false,
+                usage: Usage::default(),
+                copy: false,
+                closing: None,
+                size: None,
+                works_on: Vec::new(),
+                work: None,
+                problems: vec![error.to_string()],
+            };
+            let more = None;
+            return (Conversation { summary, more }, None);
+        }
+    };
+    let Look {
+        about,
+        key,
+        waiting,
+        report,
+    } = look;
+    let waiting = waiting
+        .into_iter()
+        .filter_map(waiting_of)
+        .map(|one| Waiting {
+            id: one.id,
+            at: one.at,
+            by: one.by,
+            text: one.text,
+            along: one.along.into_iter().map(named).collect(),
+        });
+    let folder = match &report.place {
+        Place::Folder { path, .. } => Some(path.clone()),
+        _ => None,
+    };
+    let open: Vec<_> = report
+        .open
+        .iter()
+        .map(|one| (one.agent.as_str(), &one.request))
+        .collect();
+    let works = matches!(report.state, talk::State::Working | talk::State::Asking);
+    let over = report.closing.map(|closing| match closing {
+        Closing::RemoveCopy => "Its copy was removed, so this conversation can't go on",
+        Closing::Delete => "This conversation is being deleted",
+    });
+    let agents = map::of_conversation(id, report.agents, &open, works, report.last, over);
+    let summary = ConversationSummary {
+        repository: Vec::new(),
+        // The name of the folder counts, and not what is in it.
+        reference: Ref::conversation(id),
+        title: report.title,
+        state: Some(report.state),
+        product: about.product,
+        folder,
+        engine: Some(about.engine.name),
+        model: report.model.or(about.engine.model),
+        mode: report.mode,
+        opened: report.opened,
+        started: Some(about.at),
+        started_by: about.by,
+        automation: about.automation,
+        changed: Some(report.last),
+        answered: report.answered,
+        files: report.files,
+        turns: report.turn,
+        runner: report.runner,
+        usage: report.usage,
+        copy: matches!(report.place, Place::Copy { .. })
+            && report.closing != Some(Closing::RemoveCopy),
+        closing: report.closing,
+        size: None,
+        works_on: report.on,
+        work: works_on::read(dir).map(|work| Ref::work(&work)),
+        problems: Vec::new(),
+    };
+    let more = Details {
+        reason: report.reason,
+        turn: report.turn,
+        waiting: waiting.collect(),
+        held: report.held,
+        open: report.open,
+        allowed: report.allowed,
+        place: report.place,
+        base: report.base,
+        branches: report.branches,
+        unsure: report.unsure,
+        unread: report.unread,
+        agents,
+        sessions: if report.started.is_empty() {
+            Vec::new()
+        } else {
+            report.sessions
+        },
+        started_elsewhere: report.started,
+        lost: report.lost,
+        runs_on: report.runs_on,
+        unasked: report.unasked,
+        commands: report.commands,
+        elsewhere: flab_runner::talk::elsewhere(dir),
+        copy_removed: removal::copy_removed(dir),
+        kept_diff: removal::kept_diff(dir, id),
+    };
+    let more = Some(more);
+    (Conversation { summary, more }, key)
+}
+
+/// Looks at conversations again without reading all of them again.
+#[derive(Default)]
+pub(crate) struct Watches(BTreeMap<String, talk::Watch>);
+
+/// More than these don't work at the same time.
+const MOST_WATCHES: usize = 20;
+
+impl Watches {
+    pub fn look(&mut self, dir: &Path, id: &str) -> flab_runner::Result<Look> {
+        if self.0.len() >= MOST_WATCHES && !self.0.contains_key(id) {
+            self.0.clear();
+        }
+        self.0.entry(id.to_owned()).or_default().look(dir)
+    }
+
+    pub fn forget(&mut self, id: &str) {
+        self.0.remove(id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_there;
+
+    #[test]
+    #[cfg(unix)]
+    fn a_program_is_found_by_its_name_or_its_full_path() {
+        assert!(is_there("sh"));
+        assert!(is_there("/bin/sh"));
+        assert!(!is_there("flab-has-no-program-with-this-name"));
+        assert!(!is_there("/flab/has/no/such/program"));
+        // Read from the folder of the conversation, which isn't known here.
+        assert!(is_there("./bin/engine"));
+    }
+}

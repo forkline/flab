@@ -1,0 +1,100 @@
+import type { Theme } from '@forkline/flab-tool/protocol'
+import { expect, type Frame, type Locator, type Page } from '@playwright/test'
+
+/** The raw test tool puts these on its window. */
+declare global {
+  interface Window {
+    port: MessagePort
+    start: {
+      theme: Theme
+      inputs: Record<string, { binding: number; ref: { id: string } | null }>
+    }
+    received: { type: string; id?: number; value?: unknown; message?: string }[]
+    ask(request: object): Promise<{ type: string; value?: unknown; message?: string }>
+  }
+}
+
+/**
+ * Changes the size of a window that already shows something, and returns once the page has heard of
+ * it. Until then CSS has the new size, and what a script places, such as the columns or what only a
+ * phone has, still has the old one. A measurement right after `setViewportSize` can see that.
+ */
+export async function resize(page: Page, size: { width: number; height: number }) {
+  await page.setViewportSize(size)
+  // The browser runs the listeners of a new size before the frame that it draws next.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  )
+}
+
+export const slot = (page: Page, title: string) =>
+  page.getByRole('region', { name: title, exact: true })
+
+export const tool = (page: Page, title: string) => page.frameLocator(`iframe[title="${title}"]`)
+
+/** The title of the run in the viewer. */
+export const title = (page: Page) => tool(page, 'Run').getByRole('heading', { level: 1 })
+
+/** Goes to the runs in a page that is signed in. */
+export const goToRuns = (page: Page) => page.goto(new URL('/#runs', page.url()).href)
+
+/** Opens Flab where the run list and the run viewer are. */
+export const openRuns = (page: Page, query = '') => page.goto(`/${query}#runs`)
+
+/** Selects a run in the list. */
+export async function selectRun(page: Page, name: RegExp) {
+  const button = tool(page, 'Runs').getByRole('button', { name })
+  await button.click()
+  await expect(button).toHaveAttribute('aria-current', 'true')
+}
+
+/**
+ * Clicks a button that can go away by itself, because what it does may happen without it, until
+ * `happened`. It isn't clicked again once it's gone, or while it waits for what the last click began,
+ * which can take longer than one look.
+ */
+export async function pressUntil(button: Locator, happened: () => Promise<unknown>) {
+  await expect(async () => {
+    if ((await button.isVisible()) && (await button.isEnabled())) {
+      await button.click({ timeout: 1_000 })
+    }
+    await happened()
+  }).toPass()
+}
+
+/** Runs a command from the palette. */
+export async function command(page: Page, name: string) {
+  await page.getByRole('button', { name: 'Commands' }).click()
+  await page.getByRole('combobox', { name: 'Find a command' }).fill(name)
+  // The tools of a Flab repository come a moment after the page.
+  await expect(page.getByRole('option', { name }).first()).toBeVisible()
+  await page.keyboard.press('Enter')
+}
+
+/** Opens another copy of the raw test tool and waits until it runs. */
+export async function openRaw(page: Page): Promise<Frame> {
+  const frames = page.locator('iframe[title="Raw"]')
+  const count = await frames.count()
+  const isOpen = await slot(page, 'Raw').count()
+  await command(page, isOpen ? 'Another Raw' : 'Open Raw')
+  const ready = page.locator('iframe[title="Raw"]:not(.starting)')
+  await expect(ready).toHaveCount(count + 1)
+  const frame = await (await ready.nth(count).elementHandle())?.contentFrame()
+  if (!frame) throw new Error('The raw tool has no frame')
+  return frame
+}
+
+export const run = (id: string) => ({ connection: 'local', kind: 'flab/run', id })
+
+/**
+ * Chooses a product at the top, where there are several repositories and so the list has both.
+ * `Everything` is all of them.
+ */
+export async function chooseProduct(page: Page, name: string) {
+  await page.locator('.workspace:visible button.where').click()
+  const list = page.getByRole('dialog', { name: 'What to look at' })
+  await list
+    .getByRole('region', { name: 'Products' })
+    .getByRole('button', { name, exact: true })
+    .click()
+}

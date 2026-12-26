@@ -1,0 +1,18 @@
+# What goes on in one repository, the one that you choose at the top. This is the page that Flab
+# shows for a repository, as a file that you can change. Save it as
+# workspaces/one-repository.yaml in your Flab repository.
+#
+# A panel follows the chosen repository with `follow: workspace.repository`. Without a choice it
+# shows everything.
+title: One repository
+note: What needs you, what is at work, what is open, what starts by itself and what was noted.
+layout:
+  columns:
+    - panels:
+        - { id: needs, tool: flab/needs-you, inputs: { repository: { follow: workspace.repository } } }
+    - panels:
+        - { id: work, tool: flab/at-work, inputs: { repository: { follow: workspace.repository } } }
+    - panels:
+        - { id: open, tool: flab/open, inputs: { repository: { follow: workspace.repository } } }
+        - { id: automations, tool: flab/automations, inputs: { repository: { follow: workspace.repository } } }
+        - { id: notes, tool: flab/notes, inputs: { repository: { follow: workspace.repository } } }

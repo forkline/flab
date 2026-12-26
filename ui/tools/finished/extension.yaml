@@ -1,0 +1,4 @@
+kind: tool
+title: Since you looked
+reads: [flab/run, flab/work, flab/conversation, flab/ticket, flab/connection]
+requests: [flab/work.close]

@@ -1,0 +1,6 @@
+kind: tool
+title: Notes on the run
+inputs: { run: flab/run }
+writes: [notes/note]
+kinds:
+  notes/note: { title: Note, row: [text] }

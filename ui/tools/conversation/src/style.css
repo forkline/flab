@@ -1,0 +1,323 @@
+body {
+  padding: 4px 0 0;
+}
+
+#last {
+  height: 100%;
+  padding: 0 var(--flab-space-frame);
+  overflow-y: auto;
+}
+
+#talk {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+header {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 40%;
+  padding: 0 var(--flab-space-frame) 8px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+h1 {
+  font-size: inherit;
+  font-weight: 650;
+}
+
+.notice,
+.problem {
+  margin-top: 6px;
+  padding: 6px 12px;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-attention-fill);
+  color: var(--flab-attention-text);
+}
+
+/* Only for whoever comes with the keyboard, who needs it before everything else. */
+#keep {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  min-height: 0;
+  height: 1px;
+  padding: 0;
+  clip-path: inset(50%);
+}
+
+#keep:focus-visible {
+  position: static;
+  flex: none;
+  align-self: flex-start;
+  width: auto;
+  height: 44px;
+  margin: 4px var(--flab-space-frame) 8px;
+  padding: 0 19px;
+  clip-path: none;
+}
+
+#keep[aria-pressed="true"]::after {
+  content: " · On";
+}
+
+#keys {
+  display: none;
+  flex: none;
+  padding: 4px var(--flab-space-frame);
+}
+
+#keys.shown {
+  display: block;
+}
+
+kbd {
+  color: var(--flab-text);
+}
+
+main {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--flab-space-frame) 8px;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+main:focus-visible {
+  outline-offset: -2px;
+}
+
+#to-end {
+  position: absolute;
+  right: 20px;
+  bottom: 10px;
+  border: 1px solid var(--flab-line);
+  background: var(--flab-panel);
+}
+
+/* The browser skips what isn't near. What it laid out once, it keeps. */
+article {
+  /* No round corners: each of them would be cut out by itself, which makes frames late. */
+  margin: 0 -6px;
+  padding: 4px 6px;
+  content-visibility: auto;
+  contain-intrinsic-height: auto 32px;
+}
+
+article:focus-visible {
+  outline-offset: -2px;
+}
+
+.box {
+  content-visibility: auto;
+  contain-intrinsic-height: auto 3000px;
+}
+
+/* The newest 500, because the browser gets slow with thousands that it can't skip. */
+.inside article,
+.keeps > div:last-child :is(.box, article),
+.keeps > div > .box:nth-last-child(-n + 23),
+.keeps > div > .box:nth-last-child(-n + 23) > article {
+  content-visibility: visible;
+}
+
+.message {
+  contain-intrinsic-height: auto 60px;
+  margin: 14px 0 8px 12%;
+  padding: 8px 14px;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-quiet);
+}
+
+.answer {
+  /* A guess that is about right makes fewer frames late than one that isn't. */
+  contain-intrinsic-height: auto 400px;
+  padding-block: 8px;
+}
+
+:is(.message, .answer) > p:empty {
+  display: none;
+}
+
+/* Tool calls are one line each, so that the answers are what somebody reads. */
+/* One plain line of text, because there are hundreds, and a box for each part takes twice as long. */
+summary {
+  /* Without the triangle of the browser, because there is one below. */
+  display: block;
+  overflow: hidden;
+  min-height: 24px;
+  color: var(--flab-text-quiet);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: default;
+}
+
+summary::before {
+  content: "▸ ";
+}
+
+[open] > summary::before {
+  content: "▾ ";
+}
+
+.empty > summary::before {
+  visibility: hidden;
+}
+
+.title {
+  margin-right: 6px;
+  color: var(--flab-text);
+}
+
+.request .title,
+[open] > summary {
+  white-space: pre-wrap;
+}
+
+.state,
+.more {
+  margin-right: 6px;
+}
+
+.state,
+.more,
+summary > :is(.added, .removed) {
+  font-size: var(--flab-type-size-small);
+}
+
+.bad {
+  color: var(--flab-bad-text);
+  font-weight: 600;
+}
+
+.state.open {
+  padding: 1px 8px;
+  border-radius: var(--flab-shape-label);
+  background: var(--flab-attention-fill);
+  color: var(--flab-attention-text);
+  font-weight: 600;
+}
+
+.request .state:not(.open) {
+  color: var(--flab-text-quiet);
+}
+
+summary > .added {
+  color: var(--flab-added-text);
+}
+
+summary > .removed {
+  color: var(--flab-removed-text);
+}
+
+details > :not(summary) {
+  margin: 4px 0 8px 18px;
+  width: auto;
+}
+
+pre {
+  max-height: 300px;
+  padding: 8px 12px;
+  overflow: auto;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-code);
+  white-space: pre-wrap;
+}
+
+.along pre {
+  overflow-wrap: anywhere;
+}
+
+.inside {
+  padding-left: 10px;
+  border-left: 2px solid var(--flab-line);
+}
+
+.note {
+  color: var(--flab-text-quiet);
+}
+
+/* A finger needs more room than a mouse. */
+@media (pointer: coarse) {
+  summary {
+    min-height: 44px;
+    line-height: 44px;
+  }
+
+  [open] > summary {
+    line-height: inherit;
+  }
+}
+
+/* An agent asks something below, and what was said last counts more than the title. */
+@media (height < 240px) {
+  header > :is(h1, .quiet) {
+    display: none;
+  }
+}
+
+:is(#last, #talk, #to-end, pre)[hidden] {
+  display: none;
+}
+
+/* The agents, folded into one line. It stays whole, also when a question below leaves little room. */
+#agents {
+  flex: none;
+  align-self: flex-start;
+  margin: 0 var(--flab-space-frame) 4px;
+  font-weight: 500;
+}
+#agents[hidden] {
+  display: none;
+}
+#agents::after {
+  content: " \203a" / "";
+}
+
+/* A question below can leave only a line of room. Then that line is the counts. */
+@media (height < 80px) {
+  body:has(#agents:not([hidden])) :is(header, main) {
+    display: none;
+  }
+  body:has(#agents:not([hidden])) {
+    padding-top: 0;
+  }
+  #agents {
+    min-height: min(44px, 100vh);
+    margin-bottom: 0;
+    padding-block: 0;
+  }
+}
+
+/* What a service says about work, which Flab hasn't seen for itself. */
+.report {
+  border-left: 2px solid var(--flab-line);
+  padding-left: 12px;
+}
+
+.report .link {
+  padding: 0 4px;
+  background: none;
+  color: var(--flab-selected-text);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.message.unlisted > div:first-child {
+  opacity: 0.75;
+}
+
+/* One that goes on elsewhere looks different at a glance. */
+#talk.there header .small {
+  color: var(--flab-selected-text);
+  font-weight: 600;
+}
+
+/* Where a search led. */
+article.sought {
+  background: var(--flab-code);
+  box-shadow: inset 3px 0 var(--flab-attention-text);
+}

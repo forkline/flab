@@ -1,0 +1,5 @@
+# For the meeting on Monday
+kind: tool
+title: Cost this week
+query: { from: flab/run, since: 1w, measure: { sum: cost } }
+show: number

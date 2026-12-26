@@ -1,0 +1,9 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node", "vite/client"],
+    // The examples are outside of the workspace, and a test compares their rules with Flab's.
+    "paths": { "@forkline/flab-tool": ["../tool/src/index.ts"] }
+  },
+  "exclude": ["tools"]
+}

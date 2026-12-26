@@ -1,0 +1,8 @@
+kind: tool
+title: Cost by factory
+query:
+  from: flab/run
+  since: 7d
+  group: factory
+  measure: { sum: cost }
+show: bars

@@ -1,0 +1,23 @@
+body {
+  padding: 8px var(--flab-space-frame) var(--flab-space-frame);
+  overflow-wrap: anywhere;
+}
+
+#old {
+  display: grid;
+  gap: 10px;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--flab-line);
+}
+
+#buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#old[hidden],
+button[hidden] {
+  display: none;
+}

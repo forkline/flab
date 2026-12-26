@@ -1,0 +1,51 @@
+body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 4px var(--flab-space-frame) var(--flab-space-frame);
+}
+
+#filters {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#filters button {
+  padding: 0 14px;
+}
+
+#filters [aria-pressed="true"] {
+  background: var(--flab-selected-fill);
+  color: var(--flab-selected-text);
+}
+
+input {
+  flex: none;
+  width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--flab-text-quiet);
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-panel);
+  color: inherit;
+  font: inherit;
+}
+
+/* Room for the focus ring, and for the rows, which are a little wider than their list. */
+#list {
+  flex: 1;
+  min-height: 0;
+  margin: 0 -10px;
+  padding: 0 10px;
+  overflow-y: auto;
+}
+
+#others:empty {
+  display: none;
+}
+
+#list > button {
+  margin-top: 8px;
+}

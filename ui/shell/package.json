@@ -1,0 +1,34 @@
+{
+  "name": "@forkline/flab-shell",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build --logLevel warn",
+    "preview": "vite preview --mode sample",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings",
+    "build:sample": "vite build --mode sample --logLevel warn",
+    "dev:sample": "vite --mode sample"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "catalog:",
+    "@fontsource-variable/inter": "catalog:",
+    "@fontsource-variable/jetbrains-mono": "catalog:",
+    "@fontsource-variable/red-hat-display": "catalog:",
+    "@fontsource-variable/red-hat-text": "catalog:",
+    "@fontsource-variable/source-serif-4": "catalog:",
+    "@forkline/flab-tool": "workspace:*",
+    "svelte": "catalog:"
+  },
+  "devDependencies": {
+    "@sveltejs/ts-content-mapper": "catalog:",
+    "@sveltejs/vite-plugin-svelte": "catalog:",
+    "@types/node": "catalog:",
+    "svelte-check": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "yaml": "catalog:"
+  }
+}

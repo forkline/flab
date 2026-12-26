@@ -1,0 +1,490 @@
+//! An engine that follows a script, for tests that don't need a real one.
+//!
+//! It writes ACP by hand instead of using the library that the runner uses, so that the tests
+//! check the protocol and not only that the library agrees with itself. Like OpenCode, it exits
+//! when its stdin closes, losing the running command, and it still lists that command as running
+//! when the session is loaded.
+//!
+//! Usage: `fake-acp-agent <session file> <script>`. The script is a JSON list of turns, and each
+//! turn a list of steps.
+
+use std::io::{BufRead, BufReader, Write};
+use std::process::{Command, Stdio, exit};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{Receiver, channel};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::Duration;
+use std::{env, fs, thread};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Step {
+    Say(String),
+    /// Runs a shell command as a tool call.
+    Run(String),
+    /// Asks for permission and says which option was chosen.
+    Ask,
+    /// Asks for permission to do this tool call, and doesn't wait. The options are ACP's three
+    /// kinds, or those that are given.
+    Request(Value),
+    RequestWith(Value, Vec<String>),
+    /// Asks to fill in a form with these fields, and doesn't wait.
+    Form(Value),
+    /// Waits for the answer to one of them, and says what it was.
+    Answered,
+    /// Doesn't want an answer any more to the one with this number.
+    TakeBack(usize),
+    /// Calls an operation of the MCP server that came with the session, and says what it returned.
+    Flab(String, Value),
+    /// Writes down how to start that server, for a test that misuses it.
+    KeepServer(String),
+    /// Reports this session cost.
+    Cost(f64),
+    /// Sends any notification: its method and its parameters.
+    Send(String, Value),
+    /// Works for so many milliseconds without a sign.
+    Think(u64),
+    /// Works without a sign until this file is there, so that a test decides when it goes on.
+    UntilExists(String),
+    /// Works until the turn is cancelled, and says so.
+    UntilCancelled,
+    /// Answers the prompt with an error.
+    Fail(String),
+    /// Ends the turn, and goes on with the next steps in the background.
+    EndTurn,
+    /// Whether the main agent works, when the runner asks. An engine whose script has such a step
+    /// can be asked like OpenCode.
+    Busy(bool),
+    /// Takes so many milliseconds to answer the next time the runner asks that.
+    SlowToAnswer(u64),
+    Exit(i32),
+    Hang,
+}
+
+/// From `session/new` or `session/load`.
+static SERVERS: OnceLock<Value> = OnceLock::new();
+static SESSION: OnceLock<String> = OnceLock::new();
+static FORMS: AtomicBool = AtomicBool::new(false);
+static ASKED: AtomicUsize = AtomicUsize::new(0);
+static BUSY: AtomicBool = AtomicBool::new(false);
+static CANCELLED: AtomicBool = AtomicBool::new(false);
+static SLOW: AtomicU64 = AtomicU64::new(0);
+static LISTED: AtomicBool = AtomicBool::new(false);
+
+/// What survives a restart. A new session starts without calls, but goes on with the script.
+#[derive(Default, Serialize, Deserialize)]
+struct Session {
+    /// How many sessions there were, which also names the latest one: `s1`, `s2`...
+    number: usize,
+    turns: usize,
+    calls: Vec<Value>,
+    /// What the prompts said, and how often a process was started for them.
+    #[serde(default)]
+    prompts: Vec<String>,
+    #[serde(default)]
+    loads: usize,
+    /// For each prompt, whether the operations had been listed when it came.
+    #[serde(default)]
+    listed: Vec<bool>,
+    /// The sessions that somebody had it delete.
+    #[serde(default)]
+    deleted: Vec<String>,
+}
+
+fn main() {
+    let args: Vec<String> = env::args().collect();
+    let file = args[1].clone();
+    // With this, it takes in the server as OpenCode can: after it has opened the session. It lists
+    // the operations after `list:<ms>`, `never`, or ends after `exit:<ms>` instead.
+    // One that says it is OpenCode for another reason lists them at once.
+    let takes_in = args.get(3).cloned();
+    let lists = takes_in.clone();
+    let lists = lists.or_else(|| args[2].contains(r#""busy""#).then(|| "list:0".to_owned()));
+    // `@` and the name of a file, for one that is too long for an argument.
+    let script = match args[2].strip_prefix('@') {
+        Some(file) => std::fs::read_to_string(file).expect("the file of the script"),
+        None => args[2].clone(),
+    };
+    let script: Vec<Vec<Step>> = serde_json::from_str(&script).expect("a valid script");
+    let mut chosen = json!({"mode": "build", "model": "default"});
+    let (answers, permission) = channel();
+    let permission = Arc::new(Mutex::new(permission));
+
+    for line in std::io::stdin().lock().lines() {
+        let message: Value = serde_json::from_str(&line.unwrap()).unwrap();
+        let (id, params) = (&message["id"], &message["params"]);
+        let options = |chosen: &Value| {
+            let option = |id: &str, values: &[&Value]| {
+                let values = values
+                    .iter()
+                    .map(|value| json!({"value": value, "name": value}));
+                json!({
+                    "id": id, "name": id, "type": "select", "currentValue": chosen[id],
+                    "options": values.collect::<Vec<_>>(),
+                })
+            };
+            json!([
+                option("mode", &[&json!("build"), &json!("plan")]),
+                option("model", &[&chosen["model"]]),
+            ])
+        };
+        if let Some(servers) = params.get("mcpServers") {
+            SERVERS
+                .set(servers.clone())
+                .expect("one session per process");
+        }
+        match message["method"].as_str() {
+            Some("initialize") => {
+                // To delete a session, Flab says nothing about itself.
+                let asked = &params["clientCapabilities"];
+                if !asked["subagents"].is_null() {
+                    assert_eq!(asked["_meta"]["opencode/child-session-updates"], true);
+                    assert_eq!(asked["subagents"], json!({}));
+                }
+                FORMS.store(asked["elicitation"]["form"].is_object(), Ordering::SeqCst);
+                let mut about =
+                    json!({"protocolVersion": 1, "agentCapabilities": {"loadSession": true}});
+                // Not every engine can delete a session.
+                if !args[2].contains("keeps_sessions") {
+                    about["agentCapabilities"]["sessionCapabilities"] = json!({"delete": {}});
+                }
+                if args[2].contains(r#""busy""#) {
+                    about["agentInfo"] = json!({"name": "OpenCode", "version": "0"});
+                    about["_meta"] = json!({"steering": {"supported": true}});
+                }
+                if takes_in.is_some() {
+                    about["agentInfo"] = json!({"name": "OpenCode", "version": "0"});
+                }
+                reply(id, about);
+            }
+            Some("_session/steering") => {
+                assert_eq!(params["prompt"][0]["data"], "");
+                thread::sleep(Duration::from_millis(SLOW.swap(0, Ordering::SeqCst)));
+                if BUSY.load(Ordering::SeqCst) {
+                    let error = json!({
+                        "code": -32602, "message": "Invalid params", "data": {"field": "prompt"},
+                    });
+                    send(json!({"jsonrpc": "2.0", "id": id, "error": error}));
+                } else {
+                    let reason = "noRunningTurn";
+                    reply(id, json!({"outcome": "promptRequired", "reason": reason}));
+                }
+            }
+            Some("session/new") => {
+                let mut session = if fs::exists(&file).unwrap() {
+                    load(&file)
+                } else {
+                    Session::default()
+                };
+                session.number += 1;
+                session.calls.clear();
+                save(&file, &session);
+                let session = format!("s{}", session.number);
+                SESSION.set(session.clone()).unwrap();
+                reply(
+                    id,
+                    json!({"sessionId": session, "configOptions": options(&chosen)}),
+                );
+                take_in(lists.as_deref());
+            }
+            Some("session/load") => {
+                let mut session = load(&file);
+                let name = format!("s{}", session.number);
+                if params["sessionId"] != name {
+                    refuse(id, "there is no such session");
+                    continue;
+                }
+                session.loads += 1;
+                save(&file, &session);
+                SESSION.set(name).unwrap();
+                for call in session.calls {
+                    update(call);
+                }
+                reply(id, json!({"configOptions": options(&chosen)}));
+                take_in(lists.as_deref());
+            }
+            Some("session/delete") => {
+                let mut session = load(&file);
+                let wanted = params["sessionId"].as_str().unwrap().to_owned();
+                session.deleted.push(wanted);
+                save(&file, &session);
+                reply(id, json!({}));
+            }
+            Some("session/set_config_option") => {
+                chosen[params["configId"].as_str().unwrap()] = params["value"].clone();
+                reply(id, json!({"configOptions": options(&chosen)}));
+            }
+            Some("session/prompt") => {
+                let mut session = load(&file);
+                let steps = script[session.turns].clone();
+                session.turns += 1;
+                let text = params["prompt"][0]["text"].as_str().unwrap().to_owned();
+                session.prompts.push(text);
+                session.listed.push(LISTED.load(Ordering::SeqCst));
+                save(&file, &session);
+                let (file, id) = (file.clone(), id.clone());
+                let permission = permission.clone();
+                CANCELLED.store(false, Ordering::SeqCst);
+                thread::spawn(move || {
+                    let usage = json!({"inputTokens": 10, "outputTokens": 5, "totalTokens": 15});
+                    let end = json!({"stopReason": "end_turn", "usage": usage});
+                    BUSY.store(true, Ordering::SeqCst);
+                    let mut ended = false;
+                    for step in steps {
+                        if matches!(step, Step::EndTurn) {
+                            BUSY.store(false, Ordering::SeqCst);
+                            reply(&id, end.clone());
+                            ended = true;
+                        } else if let Step::Fail(error) = step {
+                            BUSY.store(false, Ordering::SeqCst);
+                            refuse(&id, &error);
+                            ended = true;
+                        } else {
+                            perform(step, &file, &permission);
+                        }
+                    }
+                    if !ended {
+                        BUSY.store(false, Ordering::SeqCst);
+                        let cancelled = CANCELLED.load(Ordering::SeqCst);
+                        let cancelled = cancelled.then(|| json!({"stopReason": "cancelled"}));
+                        reply(&id, cancelled.unwrap_or(end));
+                    }
+                });
+            }
+            // Like OpenCode, it leaves everything alone that works outside the turn.
+            Some("session/cancel") => CANCELLED.store(true, Ordering::SeqCst),
+            // The runner doesn't wait for an answer any more. It may still come.
+            Some("$/cancel_request") => {}
+            Some(method) => panic!("unexpected {method}"),
+            None => answers.send(message).unwrap(),
+        }
+    }
+    exit(0);
+}
+
+fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
+    match step {
+        Step::Say(text) => say(&text),
+        Step::Run(command) => {
+            let mut session = load(file);
+            let id = format!("call_{}", session.calls.len());
+            let mut call = json!({
+                "sessionUpdate": "tool_call", "toolCallId": id, "title": command,
+                "kind": "execute", "status": "in_progress",
+            });
+            session.calls.push(call.clone());
+            save(file, &session);
+            update(call.clone());
+
+            let ok = Command::new("sh")
+                .args(["-c", &command])
+                .status()
+                .unwrap()
+                .success();
+            let status = if ok { "completed" } else { "failed" };
+            update(json!({
+                "sessionUpdate": "tool_call_update", "toolCallId": id, "status": status,
+            }));
+            call["status"] = status.into();
+            *session.calls.last_mut().unwrap() = call;
+            save(file, &session);
+        }
+        Step::Ask => {
+            let option = |kind| json!({"optionId": kind, "name": kind, "kind": kind});
+            send(json!({
+                "jsonrpc": "2.0", "id": "ask", "method": "session/request_permission",
+                "params": {
+                    "sessionId": SESSION.get(),
+                    "toolCall": {"toolCallId": "ask"},
+                    "options": [option("allow_always"), option("allow_once"), option("reject_once")],
+                },
+            }));
+            let message = permission.lock().unwrap().recv().unwrap();
+            let outcome = &message["result"]["outcome"];
+            say(&format!(
+                "chosen: {}",
+                outcome["optionId"].as_str().unwrap_or("none")
+            ));
+        }
+        Step::Request(call) => {
+            let options = ["allow_always", "allow_once", "reject_once"];
+            request(&call, &options.map(str::to_owned));
+        }
+        Step::RequestWith(call, options) => request(&call, &options),
+        Step::Form(fields) => {
+            assert!(FORMS.load(Ordering::SeqCst), "nobody can fill in a form");
+            let schema = json!({"type": "object", "properties": fields, "required": []});
+            ask(
+                "elicitation/create",
+                &json!({
+                    "mode": "form", "sessionId": SESSION.get(), "message": "Which one?",
+                    "requestedSchema": schema,
+                }),
+            );
+        }
+        Step::Answered => {
+            let message = permission.lock().unwrap().recv().unwrap();
+            let result = &message["result"];
+            // The option's id, or the whole answer to a form.
+            let answer = match &result["outcome"] {
+                Value::Null => result.to_string(),
+                outcome => {
+                    let option = outcome.get("optionId").unwrap_or(&outcome["outcome"]);
+                    option.as_str().unwrap().to_owned()
+                }
+            };
+            say(&format!("{} {answer}", message["id"].as_str().unwrap()));
+        }
+        Step::TakeBack(number) => send(json!({
+            "jsonrpc": "2.0", "method": "$/cancel_request",
+            "params": {"requestId": format!("q{number}")},
+        })),
+        Step::Flab(name, arguments) => say(&flab(&name, &arguments)),
+        Step::KeepServer(path) => fs::write(path, server().to_string()).unwrap(),
+        Step::Cost(amount) => update(json!({
+            "sessionUpdate": "usage_update", "used": 15, "size": 1000,
+            "cost": {"amount": amount, "currency": "USD"},
+        })),
+        Step::Send(method, params) => {
+            send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
+        }
+        Step::Think(time) => thread::sleep(Duration::from_millis(time)),
+        Step::UntilExists(path) => {
+            // It ends by itself, so nothing is left behind if a test fails.
+            for _ in 0..6000 {
+                if fs::exists(&path).unwrap() {
+                    break;
+                }
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        Step::UntilCancelled => {
+            while !CANCELLED.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        Step::EndTurn | Step::Fail(_) => unreachable!("it is no step of its own"),
+        Step::Busy(busy) => BUSY.store(busy, Ordering::SeqCst),
+        Step::SlowToAnswer(time) => SLOW.store(time, Ordering::SeqCst),
+        Step::Exit(code) => exit(code),
+        Step::Hang => thread::sleep(Duration::MAX),
+    }
+}
+
+fn server() -> &'static Value {
+    &SERVERS.get().expect("a session")[0]
+}
+
+fn take_in(how: Option<&str>) {
+    let Some((what, time)) = how.and_then(|how| how.split_once(':')) else {
+        return;
+    };
+    if SERVERS.get().is_none_or(|servers| servers[0].is_null()) {
+        return;
+    }
+    let time = Duration::from_millis(time.parse().expect("milliseconds"));
+    let exits = what == "exit";
+    thread::spawn(move || {
+        thread::sleep(time);
+        if exits {
+            exit(3);
+        }
+        let answer = ask_server("tools/list", json!({}));
+        assert!(answer["result"]["tools"].is_array(), "{answer}");
+        LISTED.store(true, Ordering::SeqCst);
+    });
+}
+
+fn flab(name: &str, arguments: &Value) -> String {
+    let answer = ask_server("tools/call", json!({"name": name, "arguments": arguments}));
+    let text = answer["result"]["content"][0]["text"].as_str();
+    text.map_or_else(|| answer["error"].to_string(), str::to_owned)
+}
+
+/// Speaks MCP 2026-07-28, which has no handshake.
+fn ask_server(method: &str, mut params: Value) -> Value {
+    let server = server();
+    let texts = |list: &Value| -> Vec<String> { serde_json::from_value(list.clone()).unwrap() };
+    let mut command = Command::new(server["command"].as_str().unwrap());
+    command.args(texts(&server["args"]));
+    for variable in server["env"].as_array().unwrap() {
+        command.env(
+            variable["name"].as_str().unwrap(),
+            variable["value"].as_str().unwrap(),
+        );
+    }
+    command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    let mut process = command.spawn().unwrap();
+    params["_meta"] = json!({
+        "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+        "io.modelcontextprotocol/clientInfo": {"name": "fake", "version": "1"},
+        "io.modelcontextprotocol/clientCapabilities": {},
+    });
+    let request = json!({"jsonrpc": "2.0", "id": 1, "method": method, "params": params});
+    let mut stdin = process.stdin.take().unwrap();
+    writeln!(stdin, "{request}").unwrap();
+    let mut answer = String::new();
+    let mut stdout = BufReader::new(process.stdout.take().unwrap());
+    stdout.read_line(&mut answer).unwrap();
+    // It ends by itself then.
+    drop(stdin);
+    process.wait().unwrap();
+    serde_json::from_str(&answer).unwrap()
+}
+
+fn say(text: &str) {
+    let content = json!({"type": "text", "text": text});
+    update(json!({"sessionUpdate": "agent_message_chunk", "content": content}));
+}
+
+fn update(update: Value) {
+    let params = json!({"sessionId": SESSION.get(), "update": update});
+    send(json!({"jsonrpc": "2.0", "method": "session/update", "params": params}));
+}
+
+fn reply(id: &Value, result: Value) {
+    send(json!({"jsonrpc": "2.0", "id": id, "result": result}));
+}
+
+/// The kind of an option is its name too.
+fn request(call: &Value, options: &[String]) {
+    let options = options.iter();
+    let options = options.map(|kind| json!({"optionId": kind, "name": kind, "kind": kind}));
+    ask(
+        "session/request_permission",
+        &json!({
+            "sessionId": SESSION.get(), "toolCall": call, "options": options.collect::<Vec<_>>(),
+        }),
+    );
+}
+
+fn ask(method: &str, params: &Value) {
+    let id = format!("q{}", ASKED.fetch_add(1, Ordering::SeqCst) + 1);
+    send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+}
+
+fn refuse(id: &Value, why: &str) {
+    let error = json!({"code": -32603, "message": why});
+    send(json!({"jsonrpc": "2.0", "id": id, "error": error}));
+}
+
+fn send(message: Value) {
+    let mut stdout = std::io::stdout().lock();
+    writeln!(stdout, "{message}").unwrap();
+    stdout.flush().unwrap();
+}
+
+fn load(file: &str) -> Session {
+    serde_json::from_slice(&fs::read(file).unwrap()).unwrap()
+}
+
+fn save(file: &str, session: &Session) {
+    // The runner may end the engine at any moment, and the next one reads this file. So the file
+    // is there as a whole, or as it was.
+    let new = format!("{file}.new");
+    fs::write(&new, serde_json::to_vec(session).unwrap()).unwrap();
+    fs::rename(new, file).unwrap();
+}

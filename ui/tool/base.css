@@ -1,0 +1,96 @@
+/* The base that the shell and Flab's own tools share. The values come from the theme. */
+*,
+::before,
+::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+}
+
+body {
+  background: var(--flab-panel);
+  color: var(--flab-text);
+  font: var(--flab-type-size) / 1.5 var(--flab-type-text);
+}
+
+h1,
+h2,
+p,
+ul,
+ol,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+.page-title {
+  font:
+    var(--flab-type-page-title-weight) var(--flab-type-page-title-size) / 1.1 var(--flab-type-title);
+  letter-spacing: var(--flab-type-page-title-spacing);
+}
+
+.panel-title {
+  font:
+    var(--flab-type-panel-title-weight) var(--flab-type-panel-title-size) / 1.3
+    var(--flab-type-text);
+  letter-spacing: var(--flab-type-panel-title-spacing);
+}
+
+small,
+.small {
+  font-size: var(--flab-type-size-small);
+}
+
+.quiet {
+  color: var(--flab-text-quiet);
+}
+
+button {
+  min-height: 44px;
+  padding: 0 19px;
+  border: 0;
+  border-radius: var(--flab-shape-button);
+  background: var(--flab-quiet);
+  color: var(--flab-text);
+  font: inherit;
+  font-weight: 600;
+}
+
+button:hover {
+  box-shadow: inset 0 0 0 1px var(--flab-text-quiet);
+}
+
+pre,
+kbd {
+  font-family: var(--flab-type-code);
+  font-size: var(--flab-type-size-code);
+  font-variant-ligatures: none;
+}
+
+/* A state or a kind: always a word, on the fill that belongs to its colour. */
+.label {
+  display: inline-block;
+  padding: 1px 11px;
+  border-radius: var(--flab-shape-label);
+  background: var(--flab-quiet);
+  color: var(--flab-text-quiet);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Readable on every surface, so the keyboard's place is never lost. */
+:focus-visible {
+  outline: 2px solid var(--flab-selected-text);
+  outline-offset: 2px;
+}

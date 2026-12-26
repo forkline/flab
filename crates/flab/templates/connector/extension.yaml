@@ -1,0 +1,13 @@
+# What this connector is, and what a connection has to say. Flab makes its requests, and only to the
+# servers under `talks-to`.
+kind: connector
+title: "{title}"
+provides: { flab/ticket: {main} }
+talks-to: ["{server}"]
+settings:
+  server: { title: Server, hint: "https://tracker.example" }
+  project: { title: Project, hint: shop }
+  token:
+    title: File with a read-only token, outside of this repository
+    optional: true
+    secret: { server: "{server}", header: authorization, form: "Bearer {}" }

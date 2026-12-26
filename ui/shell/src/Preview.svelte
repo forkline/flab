@@ -1,0 +1,175 @@
+<script lang="ts">
+import type { Product, Ref, RunSummary, SharedRecord, Work } from '@forkline/flab-tool'
+import type { Theme } from '@forkline/flab-tool/protocol'
+import { untrack } from 'svelte'
+import type { Commands, FlabApi } from './api.ts'
+import type { Chosen } from './asked.ts'
+import type { Tool } from './board.svelte.ts'
+import Slot, { type Services } from './Slot.svelte'
+import { type Adds, rowOf, titleOfKind } from './shared.ts'
+import { visibly } from './visibly.ts'
+import { type Watched, watched } from './watched.svelte.ts'
+
+/** A tool with things to try it with, such as a panel as it would be. See decision 0015. */
+interface Props {
+  api: FlabApi
+  tool: Tool | undefined
+  /** What the person sees here, in a sentence. */
+  said: string
+  label?: string
+  /** Those that it runs, such as the ones of a version that isn't saved. */
+  commands: Commands
+  /** The person is choosing a part of the tool. */
+  pointing?: boolean
+  onPointed?(chosen: Chosen | undefined): void
+  services: Services
+  theme: Theme
+  adds: Adds
+  product: Product | undefined
+}
+
+const {
+  api,
+  tool,
+  said,
+  label = 'Preview',
+  commands,
+  pointing = false,
+  onPointed,
+  services,
+  theme,
+  adds,
+  product,
+}: Props = $props()
+
+let load = $state(0)
+
+const previewed = $derived<Services>({ ...services, api: { ...api, commands } })
+
+interface Thing {
+  ref: Ref
+  name: string
+  /** The run of an agent that makes a tool. The newest one mostly made this one. */
+  isAboutATool?: boolean
+}
+
+/** What there is of each kind that the panel follows. */
+let known = $state.raw<Record<string, Watched<Thing[]>>>({})
+const kinds = $derived([...new Set(Object.values(tool?.inputs ?? {}))].sort().join(' '))
+$effect(() => {
+  const open = kinds.split(' ').filter(Boolean)
+  const lists = open.map((kind) => [
+    kind,
+    watched(api, async (reader) => ((await reader.list(kind, null)) as never[]).map(nameOf)),
+  ])
+  known = Object.fromEntries(lists)
+  return () => {
+    for (const list of Object.values(untrack(() => known))) list.close()
+  }
+})
+
+function nameOf(thing: Product | RunSummary | Work | SharedRecord): Thing {
+  const { ref } = thing
+  if ('data' in thing) return { ref, name: rowOf(thing, adds).name }
+  if (!('title' in thing)) return { ref, name: thing.name }
+  return { ref, name: thing.title, isAboutATool: 'tool' in thing && thing.tool !== undefined }
+}
+
+/** Two connections can have something with the same id. */
+const idOf = ({ connection, id }: Ref) => (connection === 'local' ? id : `${connection} ${id}`)
+
+/** What the person chose for each input, by the id. An empty one is nothing. */
+let chosen = $state<Record<string, string>>({})
+
+const inputs = $derived(
+  Object.entries(tool?.inputs ?? {}).map(([name, kind]) => {
+    const things = known[kind]?.value ?? []
+    // Every product is a good start, and nothing of another kind isn't.
+    const first = things.find(({ isAboutATool }) => !isAboutATool) ?? things[0]
+    const usual = kind === 'flab/product' ? (product?.ref.id ?? '') : (first ? idOf(first.ref) : '')
+    const id = chosen[name] ?? usual
+    return { name, kind, things, ref: things.find(({ ref }) => idOf(ref) === id)?.ref ?? null }
+  }),
+)
+/** Before that, a panel would show everything for a moment, and maybe run a command for nothing. */
+const isReady = $derived(inputs.every(({ kind }) => known[kind]?.value ?? known[kind]?.problem))
+
+let selections = $state.raw<Record<string, Ref | null>>({})
+const selected = $derived(
+  Object.fromEntries(Object.keys(tool?.selects ?? {}).map((name) => [name, selections[name] ?? null])),
+)
+</script>
+
+<section class="preview" aria-label={label}>
+  <p class="quiet small" role="status">{said}</p>
+  {#each inputs as { name, kind, things, ref } (name)}
+    <label>
+      <span>Try it with the {titleOfKind(kind, adds).toLowerCase()}</span>
+      <select
+        value={ref ? idOf(ref) : ''}
+        onchange={(event) => (chosen = { ...chosen, [name]: event.currentTarget.value })}
+      >
+        <option value="">{kind === 'flab/product' ? 'All' : 'Nothing selected'}</option>
+        {#each things as thing (idOf(thing.ref))}
+          <option value={idOf(thing.ref)}>{visibly(thing.name)}</option>
+        {/each}
+      </select>
+    </label>
+  {/each}
+  {#if tool && isReady}
+    <div class="slot">
+      {#key `${tool.name} ${tool.version} ${load}`}
+        <Slot
+          id={0}
+          {tool}
+          gone={false}
+          services={previewed}
+          {theme}
+          inputs={inputs.map(({ name, ref }) => ({ name, ref, isPinned: false, canFollow: false }))}
+          selections={selected}
+          onSelect={(name, ref) => (selections = { ...selections, [name]: ref })}
+          onSelectByUser={() => {}}
+          onTogglePin={() => {}}
+          onReload={() => load++}
+          {pointing}
+          {onPointed}
+        />
+      {/key}
+    </div>
+  {/if}
+</section>
+
+<style>
+  .preview {
+    display: grid;
+    /* A long name in a choice may not make it wider than its place. */
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .slot {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    height: min(460px, 60dvh);
+  }
+
+  label {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 12px;
+  }
+
+  select {
+    flex: 1 1 160px;
+    min-width: 0;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--flab-text-quiet);
+    border-radius: var(--flab-shape-item);
+    background: var(--flab-panel);
+    color: inherit;
+    font: inherit;
+  }
+</style>

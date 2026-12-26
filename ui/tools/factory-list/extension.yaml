@@ -1,0 +1,4 @@
+kind: tool
+title: Factories
+selects: { factory: flab/factory }
+reads: [flab/factory]

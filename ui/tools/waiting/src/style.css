@@ -1,0 +1,4 @@
+body {
+  padding: 8px var(--flab-space-frame) var(--flab-space-frame);
+  overflow-wrap: anywhere;
+}

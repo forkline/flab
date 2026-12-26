@@ -1,0 +1,97 @@
+<script lang="ts" module>
+/** Something that a person has to agree to first. */
+export interface Asking {
+  title: string
+  text: string
+  /** Shown in full and as it is, such as an address. */
+  exactly?: string
+  /** One more text like that. */
+  more?: { label: string; text: string }
+  /** The words on the button that does it. Without them, there is only a way back. */
+  yes?: string
+  no: string
+  answer(agreed: boolean): void
+}
+</script>
+
+<script lang="ts">
+const { title, text, exactly, more, yes, no, answer }: Asking = $props()
+
+let dialog = $state<HTMLDialogElement>()
+let agreed = false
+
+function agree() {
+  agreed = true
+  dialog?.close()
+}
+
+function show(element: HTMLDialogElement) {
+  element.showModal()
+  // Pressing Enter by accident must not do it.
+  element.querySelector<HTMLElement>('.no')?.focus()
+}
+</script>
+
+<dialog
+  bind:this={dialog}
+  {@attach show}
+  aria-labelledby="ask-title"
+  aria-describedby="ask-text"
+  closedby="any"
+  onclose={() => answer(agreed)}
+>
+  <h2 id="ask-title" class="panel-title">{title}</h2>
+  <p id="ask-text">{text}</p>
+  {#if exactly !== undefined}
+    <pre>{exactly}</pre>
+  {/if}
+  {#if more}
+    <p>{more.label}</p>
+    <pre>{more.text}</pre>
+  {/if}
+  <div>
+    <button class="no" onclick={() => dialog?.close()}>{no}</button>
+    {#if yes}
+      <button class="yes" onclick={agree}>{yes}</button>
+    {/if}
+  </div>
+</dialog>
+
+<style>
+  dialog {
+    width: min(520px, 100vw - 24px);
+    padding: 20px;
+  }
+
+  h2 {
+    overflow-wrap: anywhere;
+  }
+
+  p {
+    margin-top: 8px;
+  }
+
+  pre {
+    max-height: 40vh;
+    margin: 12px 0 0;
+    padding: 10px 12px;
+    overflow: auto;
+    border-radius: var(--flab-shape-item);
+    background: var(--flab-code);
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  div {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 10px;
+    margin-top: 18px;
+  }
+
+  .yes {
+    background: var(--flab-accent-fill);
+    color: var(--flab-accent-text);
+  }
+</style>

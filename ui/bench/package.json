@@ -1,0 +1,24 @@
+{
+  "name": "@forkline/flab-bench",
+  "version": "0.0.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "scripts": {
+    "bench": "vite build --logLevel warn && node bench.ts",
+    "blocks": "node blocks.ts",
+    "conversation": "cargo build --manifest-path ../../Cargo.toml --target-dir ../../target --release --package flab --package flab-fake-model --bins --examples && node conversation.ts",
+    "typecheck": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"
+  },
+  "devDependencies": {
+    "@forkline/flab-tool": "workspace:*",
+    "@playwright/test": "catalog:",
+    "@sveltejs/ts-content-mapper": "catalog:",
+    "@sveltejs/vite-plugin-svelte": "catalog:",
+    "@types/node": "catalog:",
+    "svelte": "catalog:",
+    "svelte-check": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:"
+  }
+}

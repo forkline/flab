@@ -1,0 +1,18 @@
+# Flab's own Today. The page reads this file when it is built.
+title: Today
+flows: true
+# The order on a phone, which is also the one that Tab goes.
+phone: [needs-you, agenda, now, look-again, finished, waiting, day-end]
+layout:
+  columns:
+    - width: 31
+      panels:
+        - { id: needs-you, tool: flab/needs-you }
+        - { id: now, tool: flab/now }
+        - { id: finished, tool: flab/finished }
+        - { id: day-end, tool: flab/day-end }
+    - width: 20
+      panels:
+        - { id: agenda, tool: flab/agenda }
+        - { id: look-again, tool: flab/look-again }
+        - { id: waiting, tool: flab/waiting }

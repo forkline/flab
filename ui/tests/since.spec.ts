@@ -1,0 +1,395 @@
+/** The rules for what came out since the person looked. See `tool/src/since.ts`. */
+import type {
+  ConnectionAgents,
+  Run,
+  RunSummary,
+  Ticket,
+  TicketChange,
+  Work,
+} from '@forkline/flab-tool'
+import { expect, test } from '@playwright/test'
+import type { Listener, Source } from '../shell/src/api.ts'
+import { createData } from '../shell/src/data.ts'
+import { needsYou, readFacts } from '../tool/src/attention.ts'
+import { stateWord } from '../tool/src/checked.ts'
+import { type SinceFacts, sinceYouLooked } from '../tool/src/since.ts'
+
+const day = 86_400_000
+const now = new Date(2026, 11, 24, 10, 0).getTime()
+const since = now - day
+const at = (time: number) => new Date(time).toISOString()
+const fresh = at(now - 3_600_000)
+const old = at(now - 5 * day)
+const ref = <K extends string>(kind: K, id: string) => ({ connection: 'local', kind, id })
+const address = 'https://github.com/acme/shop'
+
+const work = (id: string, more: Partial<Work> = {}) =>
+  ({
+    ref: ref('flab/work', id),
+    title: `Item ${id}`,
+    state: 'open',
+    created: old,
+    changed: old,
+    ...more,
+  }) as Work
+const run = (id: string, state: string, more: Partial<RunSummary> = {}) =>
+  ({
+    ref: ref('flab/run', id),
+    title: `Run ${id}`,
+    state,
+    created: old,
+    ...(state === 'finished' && { ended: fresh, result: 'succeeded' }),
+    ...more,
+  }) as RunSummary
+const detail = (id: string, branch: string | null, visits: [string, string][] = []) =>
+  [
+    id,
+    {
+      ref: ref('flab/run', id),
+      result: 'succeeded',
+      branch: branch ? { name: branch, commit: 'c'.repeat(40) } : null,
+      stages: [{ name: 'build', type: 'worker', checks: ['test'] }],
+      visits: visits.map(([stage, outcome]) => ({ stage, outcome })),
+    } as unknown as Run,
+  ] as const
+const pull = (n: number, change: Partial<TicketChange> = {}, more: Partial<Ticket> = {}) =>
+  ({
+    ref: ref('flab/ticket', `acme/shop#${n}`),
+    id: `acme/shop#${n}`,
+    type: 'change',
+    title: `Pull ${n}`,
+    url: `${address}/pull/${n}`,
+    state: change.state && change.state !== 'open' ? 'closed' : 'open',
+    opened: fresh,
+    changed: fresh,
+    changes: [{ id: `acme/shop#${n}`, url: `${address}/pull/${n}`, state: 'open', ...change }],
+    ...more,
+  }) as Ticket
+const agents = (...rows: object[]): ConnectionAgents[] => [
+  {
+    ref: ref('flab/connection', 'cloud'),
+    title: 'Forkline',
+    state: 'ready',
+    at: fresh,
+    back_days: 2,
+    agents: rows as ConnectionAgents['agents'],
+  },
+]
+const agent = (id: string, state: string, more: object = {}) => ({
+  id,
+  ref: { connection: 'cloud', kind: 'flab/agent', id },
+  title: `Agent ${id}`,
+  state,
+  ended: fresh,
+  ...more,
+})
+const reported = (n: number) => ({
+  reports: [{ what: 'pull_request', url: `${address}/pull/${n}` }],
+})
+
+const came = (facts: SinceFacts) => sinceYouLooked(facts, since, now)
+
+test('a run, a pull request, an agent and a work item of one thing are one row', () => {
+  const facts: SinceFacts = {
+    works: [
+      work('w', { title: 'Round to the cent', links: [{ url: `${address}/pull/7`, title: '' }] }),
+    ],
+    runs: [run('a', 'finished', { work: ref('flab/work', 'w') })],
+    details: new Map([detail('a', 'flab/a', [['build', 'passed']])]),
+    tickets: [
+      pull(
+        7,
+        { state: 'merged', checks: 'passed' },
+        { made_by: 'forkline', made_by_from: 'report' },
+      ),
+    ],
+    agents: agents(agent('f', 'done', reported(7))),
+  }
+  const { rows, nothing } = came(facts)
+  expect(nothing).toEqual([])
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({
+    title: 'Round to the cent',
+    state: 'Merged',
+    url: `${address}/pull/7`,
+  })
+  expect(rows[0]?.said.join(' · ')).toBe(
+    'acme/shop#7 was merged · Made by Forkline · Checks passed on GitHub · The run succeeded · branch flab/a · Flab’s checks passed · Forkline says done',
+  )
+})
+
+test('the run and its pull request are one by the branch that Flab left, and never by a title', () => {
+  const same = { title: 'The same title' }
+  const facts: SinceFacts = {
+    runs: [run('a', 'finished', same), run('b', 'finished', same)],
+    tickets: [pull(1, {}, { ...same, made_by_run: 'a' })],
+  }
+  expect(
+    came(facts)
+      .rows.map(({ key }) => key)
+      .sort(),
+  ).toEqual(['run a', 'run b'].sort())
+})
+
+test('every combination of facts is in one of the two lists, and never in both', () => {
+  const runs = [undefined, 'waiting', 'unknown', 'running', 'queued', 'finished']
+  const talks = [undefined, 'asking', 'working', 'ready', 'interrupted']
+  const pulls = [undefined, 'open', 'review', 'checks', 'merged', 'closed']
+  const there = [undefined, 'asking', 'working', 'done', 'failed', 'stopped']
+  let compared = 0
+  for (const runState of runs) {
+    for (const talk of talks) {
+      for (const change of pulls) {
+        for (const agentState of there) {
+          const item = work('w', { links: [{ url: `${address}/pull/1`, title: '' }] })
+          const ofItem = { work: ref('flab/work', 'w') }
+          const facts: SinceFacts = {
+            works: [item],
+            runs: runState ? [run('a', runState, ofItem)] : [],
+            conversations: talk
+              ? [
+                  {
+                    ref: ref('flab/conversation', 'c'),
+                    title: 'Talk',
+                    state: talk as 'ready',
+                    changed: fresh,
+                    work: 'w',
+                    ...((talk === 'ready' || talk === 'working') && { answered: fresh }),
+                  },
+                ]
+              : [],
+            tickets: change
+              ? [
+                  pull(1, {
+                    state: change === 'merged' || change === 'closed' ? change : 'open',
+                    ...(change === 'review' && { asks_me: true }),
+                    ...(change === 'checks' && { mine: true, checks: 'failed' }),
+                  }),
+                ]
+              : [],
+            agents: agentState
+              ? agents(
+                  agent('f', agentState, {
+                    ...reported(1),
+                    ...(agentState === 'stopped' && { word: 'stopped' }),
+                  }),
+                )
+              : [],
+          }
+          const needs = needsYou(facts, now).map(({ key }) => key)
+          const { rows, nothing } = came(facts)
+          const here = [...rows, ...nothing].map(({ key }) => key)
+          const asks =
+            runState === 'waiting' ||
+            runState === 'unknown' ||
+            talk === 'asking' ||
+            talk === 'interrupted' ||
+            change === 'review' ||
+            change === 'checks' ||
+            agentState === 'asking' ||
+            agentState === 'stopped'
+          const cameOut =
+            runState === 'finished' ||
+            talk === 'ready' ||
+            talk === 'working' ||
+            change !== undefined ||
+            agentState === 'done' ||
+            agentState === 'failed'
+          const what = { runState, talk, change, agentState }
+          expect({ what, needs, here }).toEqual({
+            what,
+            needs: asks ? ['work w'] : [],
+            here: !asks && cameOut ? ['work w'] : [],
+          })
+          compared++
+        }
+      }
+    }
+  }
+  expect(compared).toBe(6 * 5 * 6 * 6)
+})
+
+const checkOf = (state: string, more: Partial<RunSummary> = {}) =>
+  run('a', state, {
+    factory: 'flab/check@0.0.0',
+    ...(state === 'finished' && { checked_here: 'passed' }),
+    of: {
+      repository: 'github.com/acme/shop',
+      ref: 'refs/pull/1/head',
+      commit: 'c'.repeat(40),
+      url: `${address}/pull/1`,
+      opened_by: 'robin',
+      from: 'outside',
+    },
+    ...more,
+  })
+
+test('a check of a branch says what was checked, and is one row with its pull request', () => {
+  const alone = came({ runs: [checkOf('finished')] })
+  expect(alone.nothing).toEqual([])
+  expect(alone.rows.map(({ said, state }) => ({ said, state }))).toEqual([
+    { said: ['Checks passed here, of robin’s pull request'], state: 'passed' },
+  ])
+  const both = came({ runs: [checkOf('finished')], tickets: [pull(1)] })
+  expect(both.rows.map(({ said }) => said)).toEqual([
+    ['acme/shop#1 was opened', 'Checks passed here, of robin’s pull request'],
+  ])
+})
+
+test('a check and its pull request are never in both lists, and never in neither', () => {
+  for (const state of ['waiting', 'unknown', 'finished']) {
+    for (const change of ['open', 'review', 'checks', 'merged']) {
+      const facts: SinceFacts = {
+        runs: [checkOf(state)],
+        tickets: [
+          pull(1, {
+            state: change === 'merged' ? 'merged' : 'open',
+            ...(change === 'review' && { asks_me: true }),
+            ...(change === 'checks' && { mine: true, checks: 'failed' }),
+          }),
+        ],
+      }
+      const needs = needsYou(facts, now).length
+      const { rows, nothing } = came(facts)
+      const what = { state, change }
+      expect({ what, both: needs + rows.length + nothing.length }).toEqual({ what, both: 1 })
+    }
+  }
+})
+
+test('a conversation is a row until it is opened again, with the files of its last turn', () => {
+  const talk = (more: object) =>
+    came({
+      conversations: [
+        {
+          ref: ref('flab/conversation', 'c'),
+          title: 'Why?',
+          state: 'ready',
+          changed: fresh,
+          ...more,
+        },
+      ],
+    }).rows
+  expect(talk({ answered: fresh, files: 2 })[0]?.said).toEqual(['Answered, 2 files changed'])
+  expect(talk({ answered: fresh })[0]?.said).toEqual(['Answered'])
+  expect(talk({ answered: fresh, opened: at(now) })).toEqual([])
+  expect(talk({ answered: fresh, opened: at(now - 2 * 3_600_000) })).toHaveLength(1)
+  expect(talk({ answered: old })).toEqual([])
+  expect(talk({})).toEqual([])
+})
+
+test('what left nothing is apart, and what nobody could read is not said to be nothing', () => {
+  const facts: SinceFacts = {
+    runs: [run('a', 'finished'), run('b', 'finished'), run('c', 'finished', { result: 'failed' })],
+    details: new Map([detail('a', null), detail('c', null)]),
+    agents: agents(
+      agent('quiet', 'done'),
+      agent('said', 'done', { reports: [{ what: 'result', text: 'It is fine' }] }),
+      // Workers are part of their run.
+      agent('w', 'done', { parent: { connection: 'cloud', id: 'quiet' } }),
+    ),
+  }
+  const { rows, nothing } = came(facts)
+  expect(nothing.map(({ key }) => key).sort()).toEqual(['agent cloud/quiet', 'run a'])
+  expect(rows.map(({ key }) => key).sort()).toEqual(['agent cloud/said', 'run b', 'run c'])
+})
+
+test('several tries are one row, and a long absence has all of it', () => {
+  const item = work('w', { closing_suggested_by: ref('flab/run', 'b') })
+  const of = { work: ref('flab/work', 'w') }
+  const facts: SinceFacts = {
+    works: [item],
+    runs: [
+      run('a', 'finished', { ...of, ended: at(now - 2 * day), result: 'failed' }),
+      run('b', 'finished', of),
+    ],
+  }
+  const { rows } = sinceYouLooked(facts, now - 3 * day, now)
+  expect(rows).toHaveLength(1)
+  expect(rows[0]?.said).toEqual(['The run succeeded', 'the last of 2 runs'])
+  expect(rows[0]?.closable?.id).toBe('w')
+})
+
+test('a pull request is there when it was opened, merged or closed, and not for a later word', () => {
+  const merged = (closed: string) =>
+    came({
+      tickets: [pull(1, { state: 'merged' }, { opened: old, more: { github: { closed } } })],
+    }).rows
+  expect(merged(fresh)).toHaveLength(1)
+  expect(merged(old)).toEqual([])
+  expect(came({ tickets: [pull(1, {}, { opened: old })] }).rows).toEqual([])
+})
+
+test('a connection that is gone is said, and since when', async () => {
+  const view = {
+    list: async (kind: string) => {
+      expect(kind).toBe('flab/connection')
+      return [
+        { ref: ref('flab/connection', 'a'), title: 'Gone', state: 'failed', at: old },
+        { ref: ref('flab/connection', 'b'), title: 'Busy', state: 'ready', wait_until: fresh },
+        { ref: ref('flab/connection', 'c'), title: 'Slow', state: 'asking', asking: true },
+        { ref: ref('flab/connection', 'd'), title: 'Fine', state: 'ready', at: fresh },
+      ]
+    },
+    query: async () => ({ rows: [], connections: [] }),
+  } as unknown as Parameters<typeof readFacts>[0]
+  const { gaps } = await readFacts(view, ['flab/connection'])
+  expect(gaps).toMatch(/“Gone” didn’t answer since .*, so something may be missing\./)
+  expect(gaps).toContain('“Busy” asked Flab to wait until ')
+  expect(gaps).toContain('Flab is still asking “Slow”.')
+  expect(gaps).not.toContain('Fine')
+})
+
+test('a connection is asked only while somebody has it on the screen', async () => {
+  let core: Listener | undefined
+  let asked = 0
+  let isSeen = false
+  const source = {
+    async list(_: string, of: unknown) {
+      if (of) asked++
+      return [{ ref: ref('flab/connection', 'a'), title: 'Cloud' }]
+    },
+    follow(listener: Listener) {
+      core = listener
+      listener.connection('live')
+      return () => {}
+    },
+  } as unknown as Source
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.assign(globalThis, {
+    document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
+  })
+  const data = createData(source)
+  const within = ref('flab/within', '300')
+  const reader = data.reader(
+    () => {},
+    () => isSeen,
+  )
+  const first = (await reader.list('flab/connection', within)) as { state: string }[]
+  // Nobody takes this for "nothing there".
+  expect(first[0]?.state).toBe('asking')
+  core?.changed('connection.changed', ref('flab/connection', 'a'))
+  await new Promise((resolve) => setTimeout(resolve, 2_500))
+  expect(asked).toBe(0)
+  isSeen = true
+  await expect.poll(() => asked, { timeout: 5_000 }).toBe(1)
+  // And not again before its time.
+  await new Promise((resolve) => setTimeout(resolve, 2_500))
+  expect(asked).toBe(1)
+  reader.close()
+  if (had) Object.defineProperty(globalThis, 'document', had)
+  else Reflect.deleteProperty(globalThis, 'document')
+})
+
+test('a run that only checked is not said to have succeeded', () => {
+  const run = {
+    state: 'finished',
+    result: 'succeeded',
+    factory: 'flab/check@0',
+    of: {},
+  } as RunSummary
+  expect(stateWord({ ...run, checked_here: 'passed' })).toBe('checks passed')
+  expect(stateWord({ ...run, checked_here: 'unknown' })).toBe('checks not known')
+  expect(stateWord({ ...run, result: 'failed', checked_here: 'failed' })).toBe('failed')
+  expect(stateWord({ ...run, factory: 'feature@0' })).toBe('succeeded')
+})

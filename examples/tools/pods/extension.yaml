@@ -1,0 +1,13 @@
+# The pods of the cluster and namespace that kubectl uses now.
+kind: tool
+title: Pods
+selects: { pod: k8s/pod }
+requests: [k8s/pod.restart]
+events: [k8s/pod.restarted]
+kinds:
+  k8s/pod: { title: Pod }
+actions:
+  k8s/pod.restart: { title: Restart, run: restart, confirm: true }
+commands:
+  pods: kubectl get pods -o json
+  restart: kubectl delete pod {id}

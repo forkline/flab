@@ -1,0 +1,9 @@
+# What the selected pod prints, as it prints it.
+kind: tool
+title: Logs
+inputs: { pod: k8s/pod }
+events: [k8s/pod.noticed]
+commands:
+  logs:
+    run: kubectl logs --follow --tail=500 {pod}
+    follows: true

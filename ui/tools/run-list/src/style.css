@@ -1,0 +1,15 @@
+body {
+  padding: 4px var(--flab-space-frame) var(--flab-space-frame);
+  overflow-y: auto;
+}
+
+section + section {
+  margin-top: 14px;
+}
+
+h2 {
+  margin: 0 0 2px;
+  color: var(--flab-text-quiet);
+  font-size: var(--flab-type-size-small);
+  font-weight: 600;
+}

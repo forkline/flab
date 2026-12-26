@@ -1,0 +1,9 @@
+# What others opened in your repositories, issues and pull requests. The filter is yours, so it isn't
+# here: "Set it up" asks for it. For your repositories, with your name on GitHub:
+#
+#   is:open archived:false user:NAME -author:@me
+#
+# For an organization, write `org:NAME` in place of `user:NAME`.
+uses: github
+title: Requests
+settings: { give: both }

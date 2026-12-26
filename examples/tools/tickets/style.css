@@ -1,0 +1,98 @@
+body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: var(--flab-space-frame);
+  overflow-y: auto;
+}
+
+/* The board gets the height that is left. Where that is too little, the page scrolls. */
+body > .flab-board.flab-block {
+  flex: 1 0 360px;
+}
+
+details {
+  flex: none;
+}
+
+summary {
+  min-height: 44px;
+  padding: 11px 0;
+  font-weight: 600;
+}
+
+@media (width >= 600px) {
+  summary {
+    display: none;
+  }
+}
+
+.bar,
+.links,
+footer {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+}
+
+.bar {
+  align-items: end;
+}
+
+label {
+  display: grid;
+  flex: 1 1 130px;
+  gap: 2px;
+  min-width: 0;
+}
+
+.filter {
+  flex: 4 1 260px;
+}
+
+input,
+select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--flab-text-quiet);
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-panel);
+  color: inherit;
+  font: inherit;
+}
+
+label[hidden] {
+  display: none;
+}
+
+section {
+  flex: none;
+  padding: 12px 14px;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-quiet);
+  overflow-wrap: anywhere;
+}
+
+.links {
+  margin-top: 8px;
+}
+
+.links button {
+  background: var(--flab-panel);
+}
+
+footer {
+  align-items: center;
+  justify-content: space-between;
+}
+
+footer span {
+  flex: 1 1 200px;
+}
+
+/* A title in another direction doesn’t turn the words around it. */
+section > * {
+  unicode-bidi: isolate;
+}

@@ -1,0 +1,24 @@
+body {
+  padding: 8px var(--flab-space-frame) var(--flab-space-frame);
+  overflow-wrap: anywhere;
+}
+
+h2 {
+  font-size: 18px;
+  line-height: 1.35;
+}
+
+#buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+#buttons[hidden] {
+  display: none;
+}
+
+body > button {
+  margin-top: 12px;
+}

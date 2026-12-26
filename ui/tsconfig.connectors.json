@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "paths": { "@forkline/flab-connector": ["../crates/flab-extension/src/sandbox/connector.d.ts"] }
+  },
+  "include": ["../connectors/*/*.ts", "../crates/flab/templates/connector/*.ts"]
+}

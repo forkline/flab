@@ -1,0 +1,4 @@
+# All of the connector's folder may have 16 MB, so the build goes into a hidden one, which Flab
+# leaves alone.
+[build]
+target-dir = ".target"

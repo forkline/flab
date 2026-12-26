@@ -1,0 +1,195 @@
+mod added;
+mod check;
+mod eod;
+mod mcp;
+mod new;
+mod open;
+mod output;
+mod runner;
+mod runs;
+mod serve;
+mod share;
+mod talk;
+mod text;
+mod tools;
+mod work;
+
+use std::collections::BTreeMap;
+use std::env;
+use std::process::ExitCode;
+
+use anyhow::bail;
+use clap::{Parser, Subcommand};
+use flab_core::Core;
+use flab_core::tools::IN_TOOL;
+use flab_runner::run::RUN_DIR;
+
+/// Explore, build and improve software products and the factories that build them.
+#[derive(Parser)]
+#[command(name = "flab", version)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    Check(check::Args),
+    #[command(subcommand)]
+    New(new::Command),
+    Serve(serve::Args),
+    Open(open::Args),
+    Run(runs::Start),
+    List(runs::List),
+    Show(runs::Show),
+    Answer(runs::Answer),
+    Resume(runs::Resume),
+    Cancel(runs::Cancel),
+    Talk(talk::Talk),
+    Conversations(talk::List),
+    Allow(talk::Allow),
+    Stop(talk::StopIt),
+    Eod(eod::Args),
+    Add(work::Add),
+    Extensions(added::Args),
+    Share(share::Args),
+    Work(work::List),
+    Change(work::Change),
+    Close(work::Close),
+    Reopen(work::Reopen),
+    /// Offer an agent in a run what it may use of Flab. The engine starts this, nobody types it
+    #[command(hide = true)]
+    Mcp,
+    /// Claude Code as an engine: ACP on stdin and stdout, over the installed `claude`
+    #[command(hide = true)]
+    ClaudeAcp {
+        /// The program to run
+        #[arg(long, default_value = "claude")]
+        claude: std::ffi::OsString,
+    },
+    #[command(subcommand, hide = true)]
+    Runner(runner::Command),
+    #[command(hide = true)]
+    BuildTool(tools::Args),
+}
+
+fn main() -> anyhow::Result<ExitCode> {
+    // The process that runs the code of an extension. It locks itself, which has to happen before
+    // there are other threads, and before anything else is read.
+    if env::args_os().skip(1).eq(["sandbox"]) {
+        flab_extension::run_here();
+    }
+    if env::args_os().skip(1).eq(["sandbox", flab_extension::WASM]) {
+        flab_extension::run_wasm_here();
+    }
+    run()
+}
+
+#[tokio::main]
+async fn run() -> anyhow::Result<ExitCode> {
+    match Cli::parse().command {
+        Command::Check(args) => return check::run(&args).await,
+        Command::New(new::Command::Connector(args)) => {
+            // Without `--in`, the one that `settings.json` names.
+            let flab = match new::given(&args) {
+                Some(flab) => Some(std::path::absolute(flab)?),
+                None => core()?.flab_folder()?,
+            };
+            new::run(&args, flab)?;
+        }
+        Command::Serve(args) => serve::run(&core()?, &args).await?,
+        Command::Open(args) => open::run(&person()?, &args)?,
+        Command::Run(args) => runs::start(&core()?, args).await?,
+        Command::List(args) => runs::list(&core()?, args)?,
+        Command::Show(args) => runs::show(&core()?, &args)?,
+        Command::Answer(args) => runs::answer(&core()?, args).await?,
+        Command::Resume(args) => runs::resume(&core()?, &args).await?,
+        Command::Cancel(args) => runs::cancel(&core()?, &args).await?,
+        Command::Talk(args) => talk::talk(&person()?, args).await?,
+        Command::Conversations(args) => talk::list(&core()?, args).await?,
+        Command::Allow(args) => talk::allow(&person()?, args).await?,
+        Command::Stop(args) => talk::stop(&person()?, args).await?,
+        Command::Eod(args) => eod::run(&person()?, args).await?,
+        Command::Add(args) => match args.extension() {
+            // Only a person can say yes to one.
+            Some(what) => return added::add(&person()?, what, args.json).await,
+            None => work::add(&core()?, args)?,
+        },
+        Command::Extensions(args) => return added::run(&person()?, args).await,
+        Command::Share(args) => return share::run(&person()?, args).await,
+        Command::Work(args) => work::list(&core()?, args)?,
+        Command::Change(args) => work::change(&core()?, args)?,
+        Command::Close(args) => work::close(&core()?, &args)?,
+        Command::Reopen(args) => work::reopen(&core()?, &args)?,
+        Command::Mcp => mcp::run(open_core()?).await?,
+        // Its stdin is read in a thread that nothing can stop, so the process ends here.
+        Command::ClaudeAcp { claude } => {
+            let writing = flab_claude::Writing {
+                operations: &flab_core::WRITES,
+                may: may_write,
+            };
+            let ended_well = flab_claude::run(claude, writing).await?;
+            std::process::exit(i32::from(!ended_well));
+        }
+        Command::Runner(command) => return runner::run(command).await,
+        // It has its own way to run many things at once, with fewer threads.
+        Command::BuildTool(args) => tokio::task::spawn_blocking(|| tools::build(args)).await??,
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+/// The same core that `flab serve` offers over HTTP. All its state is on disk, so a command works in
+/// the same way whether or not that is running.
+///
+/// Everything that a run or a conversation starts has a variable with its folder. An agent that types a command in its
+/// shell is stopped here, because these commands can do more than an agent may. It is a help
+/// against mistakes. A program can remove the variable.
+fn core() -> anyhow::Result<Core> {
+    let core = open_core()?;
+    if let Some(work) = env::var_os(RUN_DIR)
+        .as_deref()
+        .and_then(|dir| core.work_in(dir))
+    {
+        bail!(
+            "this command was started inside {work}, where only `flab check` works. An agent can \
+             use the operations of the `flab` MCP server. If you are a person, unset {RUN_DIR} first"
+        );
+    }
+    Ok(core)
+}
+
+/// For what only a person may do, which includes signing in as one. A tool must not get around that
+/// with one of its commands. This too is a help against mistakes.
+fn person() -> anyhow::Result<Core> {
+    let core = core()?;
+    if env::var_os(IN_TOOL).is_some() {
+        bail!("a command of a tool can't do this. Only a person can");
+    }
+    Ok(core)
+}
+
+fn open_core() -> anyhow::Result<Core> {
+    let runner = vec![env::current_exe()?.into(), "runner".into()];
+    let found = installed_claude();
+    Ok(Core::open_with(&flab_core::data_dir()?, runner, found)?)
+}
+
+/// Whether the agent of a conversation may write the notes of its goal and add items below it now,
+/// given the variables that `flab mcp` gets there.
+fn may_write(variables: &serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
+    let given = |name: &str| variables.get(name).and_then(|value| value.as_str());
+    let (Some(data), Some(key)) = (
+        given(flab_core::DATA_DIR),
+        given(flab_runner::run::AGENT_KEY),
+    ) else {
+        return Err("Flab's server has no key here".to_owned());
+    };
+    flab_core::may_write(std::path::Path::new(data), key).map_err(|error| error.to_string())
+}
+
+/// The engine `claude`, if Claude Code is installed.
+fn installed_claude() -> BTreeMap<String, Vec<String>> {
+    let engine = flab_runner::installed_claude(None)
+        .map(|_| ("claude".to_owned(), vec![flab_runner::CLAUDE.to_owned()]));
+    engine.into_iter().collect()
+}

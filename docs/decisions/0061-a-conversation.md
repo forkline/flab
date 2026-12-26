@@ -1,0 +1,119 @@
+# 0061. A conversation is a thing of its own, and a runner holds its engine
+
+**Accepted** on 24 December 2026
+
+## Context
+
+A conversation and a run both have an engine, a private copy and a record. But a run is one factory version working on one work item, with stages, checks and a result ([model](../model.md)). A conversation has none of these, and it is never finished.
+
+An engine can also start agents of its own. In OpenCode 2.6.6 they work in the background: the turn can end while one is still working, and when it is done, the main agent goes on by itself, without a message from us ([experiment 26](../experiments/0026-what-opencode-says-about-subagents.md)). So the end of a turn isn't the end of the work.
+
+The process that holds an engine must not be the page or the core, or a restart would lose the turn ([0008](0008-one-runner-per-run.md)).
+
+## Decision
+
+**A new kind, `flab/conversation`,** next to `flab/run`. It uses the same runner program, the same way to talk to engines and the same code for private copies. It doesn't use the parts for stages, checks and limits.
+
+**One folder for each,** `conversations/<id>/` in Flab's data folder:
+
+| File | What is in it | Who writes it |
+| --- | --- | --- |
+| `conversation.json` | What doesn't change: when, who, product, place, commit, engine | The core, once |
+| `said.jsonl` | What people did: messages with what went along, answers to requests, "Stop", titles | The core, a line each |
+| `events.jsonl` | What happened: the engine's messages as they came, starts, ends, the use of remembered answers | The runner |
+| `repo.git`, `worktree` or `files` | The private copy, or the empty folder | |
+| `engine/<n>.log` | What the engine wrote to stderr after its nth start | The engine |
+| `lock`, `runner.log`, `agent.json`, `operations.jsonl` | As in a run | |
+
+Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anything.
+
+**A message is safe before anything happens with it.** The core writes it to `said.jsonl` and syncs it. The runner looks at that file every 50 ms. If there is no runner, the core starts one. Before it ends, a runner gives back the lock and looks once more, so that a message can't fall in between. Whoever writes a line, and the runner when it sends one, holds a lock on `said.jsonl` for that moment. So a message is either taken back or sent, and never both. A line that can't be read, such as one broken by hand or written by a newer version, is left where it is and counted: the conversation says how many there are, so none goes missing without a word.
+
+**Sent once, or nobody knows.** The runner records that it is about to send a message, then sends it. If it dies in between, the conversation says "it may have arrived". Flab never sends it again by itself.
+
+**A message during a turn waits** for the end of that turn. It is shown as waiting, and you can take it back. It doesn't wait for agents in the background, or you couldn't talk to the main one while they work. It does wait while the main agent goes on by itself, because OpenCode would leave out the rest of its words ([experiment 28](../experiments/0028-writing-while-agents-work.md)). If you press "Stop", the messages that wait are sent afterwards, unless you take them back.
+
+**A message that can't be sent stays,** for example if the engine doesn't start. The conversation says why (`messages.held`). Flab tries again when you write something, choose another model, or start a runner again. After a turn that was interrupted, what waited isn't sent by itself either, because you wrote it for the end of that turn. A runner that can't read back what it wrote, because the conversation's folder was removed or moved, ends: it wouldn't see that it holds a message, and would try it without an end.
+
+**An answer is recorded as the words that it is,** also when it has a [block](0028-shape-of-blocks.md#a-block-in-an-answer-is-text) in it. What Flab draws from it is made each time, and stored nowhere.
+
+**A branch** is a line in `said.jsonl` too, and the runner makes it, because it holds the copy. That is only possible while nothing works and no message waits.
+
+**Four states:**
+
+| State | Meaning |
+| --- | --- |
+| `working` | A turn is going on, an agent below the main one works, or the main one goes on by itself |
+| `asking` | An agent waits for you: a permission or a form |
+| `ready` | Nothing works any more |
+| `interrupted` | The runner or the engine went away while something worked. It stays so until the next message is sent. |
+
+**When the main agent goes on by itself, nothing says when it is done.** There is no turn that could end. So Flab finds out as it does in a run ([0007](0007-acp-for-engines.md#a-turn-has-ended-when-nobody-works-any-more)): it asks OpenCode, and waits for a long silence with engines that can't be asked. If the engine writes again after that, the conversation is `working` again. With silence, it can be wrong while a model thinks for long. You can write in any state.
+
+**The conversation knows its agents.** Reading it gives a list:
+
+```json
+"agents":[{"id":"main","state":"working","started":"…"},
+          {"id":"ses_…","parent":"main","title":"Find every rounding","state":"working",
+           "doing":"cargo test","started":"…"}]
+```
+
+- Also `ended`, tokens and cost, if they are known.
+- The states are `starting`, `working`, `asking`, `done`, `failed`, `stopped` and `unknown`. If the runner goes away, the ones that worked become `unknown`.
+- Agents can have agents. `parent` says whose they are.
+- Every entry says which agent it belongs to. The words of one agent are never shown as those of another.
+- You can only write to the main one. ACP doesn't let a client write to the others.
+- This is enough for a map of all agents, next to the conversation or folded into it. The map is a tool and a step of its own ([0081](0081-every-way-of-working.md#one-map-as-a-tool-of-its-own)).
+
+**How Flab hears of them.** It asks for OpenCode's own messages about them (`opencode/session/child_update`), and for the form that ACP has had since November 2026 (`subagents`). Both become the same thing in Flab. Without either, a text that is only marked as coming from below still goes to that agent. The record keeps every message as it came.
+
+**Flab not answering costs a conversation time and nothing of its text.** The page asks again, for the first messages as for what grows after them.
+
+**An engine that nobody uses ends after 10 minutes.** It costs about half a gigabyte and comes back in under a second ([experiment 25](../experiments/0025-what-a-conversation-needs.md)). The time counts only in `ready`, and from the last thing that the engine wrote. So it never counts while an agent works or asks. An engine that can't load a session stays. It can be changed or switched off in `settings.json`. The screen doesn't mention it, because nothing is lost.
+
+**Continuing** needs only a new message, a minute or a year later. The runner starts the engine and loads the session. What the engine repeats is dropped, because Flab has it.
+
+**If the engine can't load the session,** the conversation says so and stays readable. Flab offers a new one with a summary ([0057](0057-the-field-is-flabs.md#next-step-makes-work)). It never shows a new session as if it were the old one.
+
+**After a restart of the computer** nothing starts by itself. What was in the middle is `interrupted`, with everything that arrived until then.
+
+**No limits** for time, turns or cost. Tokens and cost are shown if the engine reports them. OpenCode leaves out what the agents below used, so the screen says "without its 3 agents".
+
+**Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers. The title is the first line of your first message until you change it.
+
+**They stay until you delete them.** Nothing is deleted for its age or size. The list shows how much space each takes. There are two steps:
+
+| | What goes | What stays |
+| --- | --- | --- |
+| Remove the copy | The private copy. If it has changes, Flab names them first and keeps them as a diff. | The text. You can read it, but not go on. |
+| Delete | The whole folder, for real | One line in the journal: which one, when and who. No text, and no title. |
+
+Flab also asks the engine to delete its session, if it offers that, and only the one that this conversation made. If it can't, Flab says that the engine still has a copy. A conversation that works has to be stopped first. Work items and runs that came from it stay, and say that it was deleted. How this is done is in [0088](0088-finding-and-deleting.md).
+
+## Alternatives
+
+| Option | Why not |
+| --- | --- |
+| A run with a factory of one stage | Every list, count and comparison of runs would have to leave them out. "Finished", "succeeded" and "checks" mean nothing here. |
+| A run that waits after each answer | The engine would start again with each message, 0.8 s each time. A permission in the middle of a turn doesn't fit at all. |
+| One OpenCode server for everything | It ties Flab to one engine, and everything stops together |
+| Read old conversations from the engine | Each engine keeps something else, and requests for permission aren't in there |
+| A socket between core and runner | A second way in, which is gone after a crash. The file is needed anyway. |
+| Keep every engine running | Half a gigabyte for each conversation of the day |
+| End the engine after each turn | It loses what the engine started in the background, and adds 0.8 s to each message |
+| Keep the text of deleted ones, as for shared things | People paste secrets into conversations. Delete has to mean it. |
+
+## Consequences
+
+- The runner has to be split: starting an engine, one turn, and ending it. Runs keep working as they do.
+- Something that the engine started in the background, such as a development server, may end with the engine after 10 minutes. How this looks in OpenCode isn't tested.
+- What an engine writes outside a turn is normal. The runner has to listen, record and answer requests all the time, not only during a turn.
+- **"Stop" stops everything.** OpenCode's own way to cancel leaves agents in the background running ([experiment 26](../experiments/0026-what-opencode-says-about-subagents.md)). So if some work, "Stop" ends the engine, and your next message loads the session again. Those agents are then `unknown`. If you give one of them more work later, OpenCode tells little about it.
+- Deleting the engine's session also deletes those of the agents below it, in OpenCode 2.6.6. A copy of the files, which OpenCode keeps for itself, stays ([experiment 28](../experiments/0028-writing-while-agents-work.md)).
+- "Who asked" gets a second kind of agent, one in a conversation ([0027](0027-signing-in-a-page.md#who-asked)).
+- In the shared model, a session is what the engine has. A conversation is what you have.
+- Searching needs an index of text. Losing it loses nothing.
+
+## See also
+
+[0012](0012-record-before-acting.md) · [0012](0012-record-before-acting.md#the-core-keeps-no-state-in-memory) · [0055](0055-where-a-conversation-works.md) to [0057](0057-the-field-is-flabs.md#next-step-makes-work)

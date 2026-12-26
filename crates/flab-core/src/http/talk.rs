@@ -1,0 +1,286 @@
+//! Conversations with an engine.
+//!
+//! | Request | Result |
+//! | --- | --- |
+//! | `GET /api/products/{name}/place?repository=` | Where a conversation about it could work, what isn't committed, and what is going on there: [`crate::Where`] |
+//! | `GET /api/engines` | The names of the engines, which one is the default, and what is known about each, also if its program isn't there: [`crate::Engines`] |
+//! | `GET /api/engines/{name}` | For Claude Code, its version and whether it is signed in. `null` for others |
+//! | `GET /api/agent-blocks` | Whether agents are told about blocks in answers, and what to copy: [`crate::blocks::AgentBlocks`] |
+//! | `POST /api/agent-blocks` | Says whether they are, with `tell`. From the next start of an engine |
+//! | `GET /api/conversations?product=&state=&work=&text=&before=&limit=` | The newest first. See [`ConversationFilter`]. `work` is for those that work on a work item, or on one below it |
+//! | `GET /api/conversations?sizes=true` | Also says what each takes on the disk |
+//! | `GET /api/conversations/search?text=&product=` | Where the words are: [`crate::Found`] |
+//! | `POST /api/conversations/{id}/remove-copy` | Says what would be lost, and with its `sure` removes the private copy: [`crate::Removal`] |
+//! | `POST /api/conversations/{id}/delete` | The same for all of the conversation |
+//! | `POST /api/conversations` | Makes one with its first message, from [`NewConversation`]. It needs a `key`. `works_on` is only for a person on Flab's page |
+//! | `GET /api/conversations/{id}` | Everything about one but its entries: [`crate::Conversation`] |
+//! | `GET /api/conversations/{id}/entries?before=&limit=&agent=` | A page of entries: [`crate::Page`] |
+//! | `GET /api/conversations/{id}/entries?since=&agent=` | What is new since the `end` of an earlier answer: [`crate::News`] |
+//! | `POST /api/along` | A card with the exact text for each thing of [`NewAlong`]. Changes nothing |
+//! | `POST /api/conversations/{id}/messages` | Another message, from [`NewMessage`]. It needs a `key` |
+//! | `POST /api/conversations/{id}/answer` | Answers an open request with [`Reply`] |
+//! | `POST /api/conversations/{id}/stop` | Ends the turn that [`Stop`] names |
+//! | `POST /api/conversations/{id}/change` | Another title or model, taking something back, or the work item that it works on, with [`ChangeConversation`]. Says what was taken back |
+//! | `POST /api/conversations/{id}/branch` | Makes a branch out of the private copy, with [`NewBranch`] |
+//! | `GET /api/conversations/{id}/next` | What "Next step" begins with: [`crate::NextLook`] |
+//! | `POST /api/conversations/{id}/next` | Makes a work item, a run or a branch, from [`NewNext`] |
+//! | `POST /api/conversations/{id}/summary` | Asks the engine for a summary, with a `key` |
+//! | `GET /api/conversations/{id}/summary/{message}` | How far the engine is with it: [`crate::NextSummary`] |
+//!
+//! Everything that changes something is only for a person or a program with the token. A page that
+//! names one of its tools gets 403.
+
+use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::routing::{get, post};
+use axum::{Extension, Router};
+use flab_runner::asker::Asker;
+use serde::Deserialize;
+use serde_json::json;
+
+use super::{Json, Query, Reply as Answer, reading, reply};
+use crate::tools::Tools;
+use crate::{
+    ChangeConversation, ConversationFilter, Core, EntryFilter, Error, NewAlong, NewBranch,
+    NewConversation, NewMessage, NewNext, NewSummary, Reply, Result, SearchFilter, Stop, Sure,
+    cards, may_talk,
+};
+
+/// A message with all its cards.
+const LARGEST_MESSAGE: usize = 8 * 1024 * 1024;
+
+pub fn routes() -> Router<Core> {
+    Router::new()
+        .route("/api/products/{name}/place", get(place))
+        .route("/api/engines", get(engines))
+        .route("/api/engines/{name}", get(engine_check))
+        .route("/api/along", post(along))
+        .route("/api/agent-blocks", get(agent_blocks).post(tell_blocks))
+        .route(
+            "/api/conversations",
+            get(list)
+                .post(talk)
+                .layer(DefaultBodyLimit::max(LARGEST_MESSAGE)),
+        )
+        .route("/api/conversations/search", get(search))
+        .route("/api/conversations/{id}", get(read))
+        .route("/api/conversations/{id}/remove-copy", post(remove_copy))
+        .route("/api/conversations/{id}/delete", post(delete))
+        .route("/api/conversations/{id}/entries", get(entries))
+        .route(
+            "/api/conversations/{id}/messages",
+            post(write).layer(DefaultBodyLimit::max(LARGEST_MESSAGE)),
+        )
+        .route("/api/conversations/{id}/answer", post(answer))
+        .route("/api/conversations/{id}/stop", post(stop))
+        .route("/api/conversations/{id}/change", post(change))
+        .route("/api/conversations/{id}/branch", post(branch))
+        .route("/api/conversations/{id}/next", get(next_look).post(next))
+        .route("/api/conversations/{id}/summary", post(ask_for_summary))
+        .route("/api/conversations/{id}/summary/{message}", get(summary))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Repository {
+    repository: Option<String>,
+}
+
+async fn place(
+    State(core): State<Core>,
+    Path(name): Path<String>,
+    Query(wanted): Query<Repository>,
+) -> Answer {
+    reply(core.place_of(&name, wanted.repository.as_deref()).await?)
+}
+
+async fn engine_check(
+    State(core): State<Core>,
+    axum::extract::Path(name): axum::extract::Path<String>,
+) -> Answer {
+    reply(core.engine_check(&name).await?)
+}
+
+async fn engines(State(core): State<Core>) -> Answer {
+    reply(reading(core, Core::engines).await?)
+}
+
+async fn agent_blocks(State(core): State<Core>) -> Answer {
+    reply(reading(core, Core::agent_blocks).await?)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Tell {
+    tell: bool,
+}
+
+async fn tell_blocks(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Json(Tell { tell }): Json<Tell>,
+) -> Answer {
+    core.tell_agents_about_blocks(tell, &by)?;
+    reply(json!({}))
+}
+
+async fn list(State(core): State<Core>, Query(filter): Query<ConversationFilter>) -> Answer {
+    finish_removals(&core);
+    reply(reading(core, move |core| core.list_conversations(&filter)).await?)
+}
+
+async fn search(State(core): State<Core>, Query(filter): Query<SearchFilter>) -> Answer {
+    finish_removals(&core);
+    reply(reading(core, move |core| core.search(&filter)).await?)
+}
+
+/// What was decided and not done is finished at the next look, beside it.
+pub(crate) fn finish_removals(core: &Core) {
+    let core = core.clone();
+    tokio::spawn(async move {
+        let found = reading(core.clone(), |core| Ok(core.has_removals())).await;
+        if found.unwrap_or(false)
+            && let Err(error) = core.finish_removals().await
+        {
+            eprintln!("flab: something isn't removed yet: {error}");
+        }
+    });
+}
+
+async fn remove_copy(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(sure): Json<Sure>,
+) -> Answer {
+    reply(core.remove_copy(&id, sure, &by).await?)
+}
+
+async fn delete(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(sure): Json<Sure>,
+) -> Answer {
+    reply(core.delete_conversation(&id, sure, &by).await?)
+}
+
+async fn read(State(core): State<Core>, Path(id): Path<String>) -> Answer {
+    reply(reading(core, move |core| core.conversation(&id)).await?)
+}
+
+async fn entries(
+    State(core): State<Core>,
+    Path(id): Path<String>,
+    Query(filter): Query<EntryFilter>,
+) -> Answer {
+    let look = move |core: &Core| match &filter.since {
+        None => Ok(json!(core.entries(&id, &filter)?)),
+        Some(_) if filter.before.is_some() || filter.limit.is_some() => {
+            let message = "`since` can't be used together with `before` or `limit`";
+            Err(Error::Invalid(message.to_owned()))
+        }
+        Some(since) => Ok(json!(core.news(&id, &filter, since)?)),
+    };
+    reply(reading(core, look).await?)
+}
+
+/// Whoever may not write learns that first, and not what is wrong with the request.
+fn check(by: &Asker, key: Option<&String>) -> Result<()> {
+    may_talk(by)?;
+    if key.is_none() {
+        let message = "give a `key`: any text that is new for each message you want to send";
+        return Err(Error::Invalid(message.to_owned()));
+    }
+    Ok(())
+}
+
+async fn along(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Extension(tools): Extension<Tools>,
+    Json(wanted): Json<NewAlong>,
+) -> Answer {
+    may_talk(&by)?;
+    reply(cards(&tools, &core, wanted).await?)
+}
+
+async fn talk(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Json(new): Json<NewConversation>,
+) -> Answer {
+    check(&by, new.key.as_ref())?;
+    reply(core.talk(new, &by).await?)
+}
+
+async fn write(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(new): Json<NewMessage>,
+) -> Answer {
+    check(&by, new.key.as_ref())?;
+    reply(core.write_message(&id, new, &by).await?)
+}
+
+async fn answer(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(new): Json<Reply>,
+) -> Answer {
+    reply(core.reply(&id, new, &by).await?)
+}
+
+async fn stop(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(new): Json<Stop>,
+) -> Answer {
+    reply(core.stop(&id, new, &by).await?)
+}
+
+async fn change(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(new): Json<ChangeConversation>,
+) -> Answer {
+    reply(core.change_conversation(&id, new, &by).await?)
+}
+
+async fn branch(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(new): Json<NewBranch>,
+) -> Answer {
+    reply(core.branch(&id, new, &by).await?)
+}
+
+async fn next_look(State(core): State<Core>, Path(id): Path<String>) -> Answer {
+    reply(core.next_look(&id).await?)
+}
+
+async fn next(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(new): Json<NewNext>,
+) -> Answer {
+    reply(core.next(&id, new, &by).await?)
+}
+
+async fn ask_for_summary(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(new): Json<NewSummary>,
+) -> Answer {
+    reply(core.ask_for_summary(&id, new, &by).await?)
+}
+
+async fn summary(State(core): State<Core>, Path((id, message)): Path<(String, String)>) -> Answer {
+    reply(reading(core, move |core| core.summary(&id, &message)).await?)
+}

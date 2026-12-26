@@ -1,0 +1,109 @@
+/** Conversations for the tests and the pictures: what an engine does, and what a person sees. */
+import { expect, type Page } from '@playwright/test'
+import { command, slot, tool } from '../flab.ts'
+import type { Bench, Step } from './bench.ts'
+
+/** The tool that shows what was said. */
+export const talk = (page: Page, title = 'Conversation') => tool(page, title)
+/** Flab's own part below it. */
+export const strip = (page: Page, title = 'Conversation') =>
+  slot(page, title).getByRole('region', { name: 'Write to the engine' })
+export const field = (page: Page) =>
+  strip(page).getByRole('textbox', { name: /^(First m|M)essage$/ })
+export const press = (page: Page, name: string | RegExp) =>
+  strip(page).getByRole('button', { name, exact: typeof name === 'string' })
+export const status = (page: Page) => strip(page).locator('.status')
+
+export async function openTalk(page: Page, bench: Bench) {
+  await bench.open(page)
+  await command(page, 'New conversation')
+  await expect(field(page)).toBeFocused()
+}
+
+/** Opens one that is there already, from the list. */
+export async function choose(page: Page, title: string | RegExp) {
+  const row = talk(page).getByRole('list', { name: 'Conversations' }).getByRole('button', {
+    name: title,
+  })
+  await expect(row).toBeVisible()
+  // Flab lets no tool have the keyboard within 0.4 seconds of a key. No hand is that fast.
+  await page.waitForTimeout(500)
+  await row.click()
+  await expect(talk(page).getByRole('main')).toBeVisible()
+}
+
+/** Only for the first moment in which nothing can be pressed. A person needs longer than that. */
+export async function click(page: Page, name: string | RegExp) {
+  const button = press(page, name)
+  await expect(button).not.toHaveAttribute('aria-disabled', 'true')
+  await button.click()
+}
+
+export async function write(page: Page, text: string) {
+  await field(page).fill(text)
+  await click(page, 'Send')
+}
+
+/**
+ * Waits until the engine of the only conversation asks something. Before that, Flab makes the copy
+ * and starts the engine, which takes a while on a busy computer.
+ */
+export async function asked(bench: Bench) {
+  const state = async () => {
+    const [first] = (await bench.flab('conversations')).conversations
+    return first && (await bench.flab('show', first.ref.id)).state
+  }
+  await expect.poll(state, { timeout: 30_000 }).toBe('asking')
+}
+
+/**
+ * Waits until the only conversation has ended this many turns. After the first one, the page can't
+ * say it: right after "Send" it still shows the state from before.
+ */
+export async function ended(bench: Bench, turns: number) {
+  const state = async () => {
+    const [first] = (await bench.flab('conversations')).conversations
+    const { state, turn, waiting = [] } = await bench.flab('show', first.ref.id)
+    return { state, turn, waiting: waiting.length }
+  }
+  await expect.poll(state, { timeout: 30_000 }).toEqual({ state: 'ready', turn: turns, waiting: 0 })
+}
+
+export const asks = (command: string, cwd = '/copy'): Step => ({
+  request: {
+    toolCallId: '1',
+    name: 'shell',
+    kind: 'execute',
+    title: 'Run the tests',
+    locations: [{ path: cwd }],
+    rawInput: { command, cwd },
+  },
+})
+
+/** A tool call that has ended. `run` prints into the engine's own answers, so it has no output. */
+export const ran = (id: string, title: string, output: string, exit = 0): Step => ({
+  send: [
+    'session/update',
+    {
+      sessionId: 's1',
+      update: {
+        sessionUpdate: 'tool_call',
+        toolCallId: id,
+        title,
+        kind: 'execute',
+        status: exit === 0 ? 'completed' : 'failed',
+        rawOutput: { output, metadata: { exit } },
+      },
+    },
+  ],
+})
+
+/** Scrolls through a card with the wheel, until all of it was in sight and every answer counts. */
+export async function readAll(page: Page) {
+  const card = strip(page).getByRole('article')
+  await card.hover({ position: { x: 20, y: 5 } })
+  await expect(async () => {
+    await page.mouse.wheel(0, 40)
+    await expect(card.locator('.answers [aria-disabled="true"]')).toHaveCount(0, { timeout: 100 })
+  }).toPass({ intervals: [50], timeout: 30_000 })
+}

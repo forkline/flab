@@ -1,0 +1,711 @@
+import type {
+  AddedActionResult,
+  AutomationSource,
+  CommandResult,
+  ConnectionAgents,
+  Conversation,
+  EntryPart,
+  KindDescription,
+  Published,
+  Query,
+  QueryAnswer,
+  Ref,
+} from '@forkline/flab-tool'
+import {
+  type ActionValues,
+  type Bound,
+  type FromShell,
+  type FromTool,
+  type Manifest,
+  noInput,
+  type Part,
+  type Request,
+  type Settings,
+  type Start,
+  type Theme,
+} from '@forkline/flab-tool/protocol'
+import { type ActionAsks, type FlabApi, type Reader, Refusal } from './api.ts'
+import { parseMessage } from './messages.ts'
+import { inOrder } from './shared.ts'
+import { isIn } from './talk/keyboard.ts'
+import { isThere } from './talk/there.ts'
+import { act as askFlab } from './tool-commands.svelte.ts'
+
+/** `stuck` can recover by itself. `stopped` can't: the frame has to go. */
+export type Status = 'starting' | 'ready' | 'stuck' | 'stopped'
+
+const heartbeat = 1_000
+const beatsUntilStuck = 3
+const maxMessagesPerBeat = 5_000
+/** Each of them is kept on the disk. */
+const maxWritesPerMinute = 1_000
+/** The fields of a ticket that are notes of the person, so they're of `flab/work`. */
+const ofWork = [
+  'work',
+  'next_step',
+  'waiting_for',
+  'look_again',
+  'agents',
+  'worked_by',
+  'checked_here',
+  'checked_here_run',
+]
+
+/**
+ * What the shell asks about itself, because a tool could leave that out: what can't be undone, what
+ * brings in a text that someone else may have written, and what costs money. The others are only asked
+ * for a tool that didn't come with Flab.
+ */
+export const asksAlways = [
+  // It never happens without the person: they see the text, and send it or not.
+  'flab/conversation.draft',
+  // These open a form of Flab's, and only the person can say yes there.
+  'flab/branch.check',
+  'flab/conversation.start',
+  'flab/work.attach',
+  'flab/work.link',
+  'flab/work.notes',
+  'flab/factory.save',
+  'flab/note.edit',
+  'flab/note.confirm',
+  'flab/panel.make',
+  'flab/run.cancel',
+  'flab/run.start',
+  'flab/work.create',
+]
+const asksForOthers = [
+  'flab/run.answer',
+  'flab/run.resume',
+  'flab/work.change',
+  'flab/work.close',
+  'flab/work.reopen',
+]
+
+interface Options {
+  manifest: Manifest
+  api: FlabApi
+  theme: Theme
+  inputs: Record<string, Ref | null>
+  /** The values of its settings. Without them, what the tool itself says. */
+  settings?: Settings | undefined
+  /** What is selected in the name of this tool when it opens. */
+  selections?: Record<string, Ref | null>
+  /** The panel gets as high as what the tool shows. */
+  onHeight?: ((height: number) => void) | undefined
+  onStatus(status: Status, reason?: string): void
+  onSelect(name: string, ref: Ref | null): void
+  /** Selects in the tool that this input follows. False if it follows none. */
+  onChoose?(input: string, ref: Ref | null): boolean
+  /** The user pressed the keys for the command palette inside the tool. */
+  onCommands(): void
+  /** The same for a new work item. */
+  onNewWork(below?: Ref): void
+  /** The tool wants to go to where Flab shows this. True if it did. */
+  onShow(ref: Ref): Promise<boolean>
+  /** Asks the person if that's needed. Gives back why it doesn't happen, or how it can go on. */
+  onConfirm(action: string, target: Ref, values: ActionValues | undefined): Promise<Consent>
+  /** The command of an action isn't allowed yet. True if the person allows it now. */
+  onAllow(asks: ActionAsks, agreed: boolean): Promise<boolean>
+  /** How some tool describes a kind. */
+  describe(kind: string): KindDescription | undefined
+  /** Nothing in the tool caught this error. The words are the tool's. */
+  onFailed(message: string, stack: string): void
+  /**
+   * Runs a command that the tool names, after asking the person if needed. The signal ends it. With
+   * `onText`, that gets what the command prints, and the command waits until the tool took it.
+   */
+  onRun(
+    command: string,
+    values: ActionValues,
+    signal: AbortSignal,
+    onText?: (text: string) => Promise<void>,
+  ): Promise<CommandResult>
+  /** The person chose a part of the tool, or changed their mind. */
+  onPointed?(part: Part | null): void
+  /** Shows an address to the person. True if they opened it. */
+  onOpen(address: string): Promise<boolean>
+}
+
+/** An agent of a connection, as its list has it. */
+type ElsewhereRow = NonNullable<ConnectionAgents['agents']>[number] & {
+  unread?: unknown
+  url?: unknown
+}
+
+/** `agreed` is whether a person was asked. */
+export type Consent = AddedActionResult | { agreed: boolean }
+
+export interface Host {
+  setInput(name: string, ref: Ref | null): void
+  /** Tells the tool about a selection that it didn't make itself. */
+  setSelection(name: string, ref: Ref | null): void
+  setTheme(theme: Theme): void
+  /** Tells the tool if a value is another one. It gets only those that it declares. */
+  setSettings(values: Settings | undefined): void
+  /** Lets the person choose a part of the tool. `onPointed` says which. */
+  point(on: boolean): void
+  /** `why` is what the person reads, if Flab stopped it. */
+  close(why?: string): void
+}
+
+/**
+ * Connects one frame to Flab. The frame's identity is the port we gave it, and what it may do is
+ * its manifest. Nothing a message says about itself changes either.
+ */
+export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
+  const { manifest, api, onStatus, onSelect } = options
+  const inputs: Record<string, Bound> = {}
+  /** One for each input. It knows what the tool has read since its last binding. */
+  const readers: Record<string, Reader> = {}
+  /** The binding with which each input began to point at the same thing as now. */
+  const begins: Record<string, number> = {}
+  /** The commands that aren't finished and what the tool follows, by the id of their request. */
+  const ongoing = new Map<number, Ongoing>()
+  /** They can change before the frame has loaded, and then it starts with the last ones. */
+  const selections = { ...options.selections }
+  let isPointing = false
+  let theme = options.theme
+  const own = (values: Settings | undefined): Settings =>
+    Object.fromEntries(
+      (manifest.settings ?? []).map(({ name, choices }) => [
+        name,
+        (values && Object.hasOwn(values, name) ? values[name] : choices?.[0]) ?? '',
+      ]),
+    )
+  let settings = own(options.settings)
+  let status: Status = 'starting'
+  let port: MessagePort | undefined
+  let bindings = 0
+  let silentBeats = 0
+  let messages = 0
+  /** When it wrote something in the last minute. */
+  let writes: number[] = []
+
+  const send = (message: FromShell) => port?.postMessage(message)
+
+  /** Gives an input a new binding, so everything that was read with the old one is over. */
+  function bind(name: string, ref: Ref | null) {
+    readers[name]?.close()
+    const before = inputs[name]
+    const isSame = before !== undefined && sameRef(before.ref, ref)
+    for (const { end, binding, input } of ongoing.values()) {
+      if (binding !== undefined && binding === before?.binding) end.abort()
+      if (input === name && !isSame) end.abort()
+    }
+    // The tool only hears that something it has read is different now, and not what.
+    readers[name] = api.reader(
+      () => bind(name, inputs[name]?.ref ?? null),
+      // Another workspace takes the frame off the screen.
+      () => frame.checkVisibility(),
+    )
+    const bound = { binding: ++bindings, ref }
+    inputs[name] = bound
+    if (!isSame) begins[name] = bound.binding
+    send({ type: 'input', name, bound })
+  }
+
+  for (const name of [noInput, ...Object.keys(manifest.inputs)]) {
+    bind(name, options.inputs[name] ?? null)
+  }
+  const deaf = manifest.listens.length
+    ? api.listen(manifest.listens, (event) => send({ type: 'event', event }))
+    : () => {}
+
+  function setStatus(next: Status, reason?: string) {
+    if (status === next || status === 'stopped') return
+    status = next
+    onStatus(next, reason)
+  }
+
+  function start() {
+    if (port) return stop('It navigated away from its own page.')
+    const channel = new MessageChannel()
+    port = channel.port1
+    port.onmessage = receive
+    // A sandboxed page has no origin to name here. The shell's frame-src policy makes sure that
+    // only files served by Flab can be in this frame.
+    const flows = options.onHeight !== undefined
+    const message: Start = { theme, inputs, selections, flows, settings }
+    frame.contentWindow?.postMessage(message, '*', [channel.port2])
+  }
+
+  function receive(event: MessageEvent) {
+    if (++messages > maxMessagesPerBeat) return stop('It sent too many messages.')
+    const message = parseMessage(event.data)
+    if (!message) return stop('It sent a message that Flab does not understand.')
+    silentBeats = 0
+    // This can come from a tool that never gets any further.
+    if (message.type === 'failed') return options.onFailed(message.message, message.stack)
+    setStatus('ready')
+    if (message.type === 'alive') return
+    if (message.type === 'stop') return ongoing.get(message.id)?.end.abort()
+    if (message.type === 'got') return took(message.id)
+    if (message.type === 'pointed') {
+      // Nobody asked for the others.
+      if (isPointing) options.onPointed?.(message.part)
+      isPointing = false
+      return
+    }
+    if (message.type === 'height') return options.onHeight?.(message.height)
+    if (message.type !== 'commands' && message.type !== 'new-work') return void answer(message)
+    void openForm(message)
+  }
+
+  async function openForm(message: FromTool & { type: 'commands' | 'new-work' }) {
+    // Otherwise a tool could take the keyboard away while you type somewhere else.
+    if (!(await wasPressed()) || status === 'stopped') return
+    if (message.type === 'commands') options.onCommands()
+    // The id is only looked up, and the person sees the title before they make anything.
+    else options.onNewWork(message.below?.kind === 'flab/work' ? message.below : undefined)
+  }
+
+  function took(id: number) {
+    const one = ongoing.get(id)
+    if (!one?.got) return
+    // The shell asked for this one, and whatever says a lot has many of them.
+    messages--
+    one.got()
+    one.got = undefined
+  }
+
+  async function answer(request: Request) {
+    const { id } = request
+    const binding = 'binding' in request ? request.binding : undefined
+    const outdated = () => {
+      // It goes on when only something about the same thing changed.
+      const lasts =
+        request.type === 'follow' ||
+        request.type === 'entries' ||
+        (request.type === 'read' && request.ref.kind === 'flab/evidence')
+      if (lasts && request.input !== undefined)
+        return !((begins[request.input] ?? Infinity) <= request.binding)
+      return binding !== undefined && readerOf(binding) === undefined
+    }
+    if (outdated()) return
+    try {
+      const value = await perform(request)
+      if (!outdated()) send({ type: 'reply', id, value })
+    } catch (error) {
+      if (outdated()) return
+      const ref = 'ref' in request ? request.ref : null
+      const isElsewhere =
+        ('kind' in request && request.kind === 'flab/automation') ||
+        ref?.kind === 'flab/connection' ||
+        (ref?.kind === 'flab/conversation' && isThere(ref))
+      // What the core says about a connection can name its server.
+      const isHidden = isElsewhere && manifest.from !== 'flab' && error instanceof Refusal
+      const message = isHidden ? 'It can’t be read.' : messageOf(error)
+      send({ type: 'error', id, message })
+    }
+  }
+
+  function readerOf(binding: number) {
+    const name = Object.keys(inputs).find((name) => inputs[name]?.binding === binding)
+    return name === undefined ? undefined : readers[name]
+  }
+
+  /** Evidence can come with an old binding, and nobody hears of a change in it. */
+  const readerFor = ({ binding, input }: Request & { type: 'read' }) =>
+    readerOf(binding) ??
+    (input !== undefined && Object.hasOwn(readers, input) ? readers[input] : undefined)
+
+  /**
+   * What of a connection reaches a tool. One that isn't Flab's own learns how it is and what its
+   * agents are called and ask, and no words of an error and no address. Of a conversation there, no
+   * tool gets more than what it says above the messages: the rest is for Flab's own part of the page.
+   */
+  function told(kind: string, value: unknown): unknown {
+    if (!value) return value
+    if (kind === 'flab/ticket') {
+      return Array.isArray(value) ? value.map(withoutNotes) : withoutNotes(value)
+    }
+    // No address and no words of another side for a tool that isn't Flab's own.
+    if (kind === 'flab/automation' && manifest.from !== 'flab' && Array.isArray(value)) {
+      return (value as AutomationSource[]).map(plainAutomations)
+    }
+    // The text and the notes of a work item, as the workers of the run got them.
+    if (kind === 'flab/run' && !readsWork() && !Array.isArray(value)) {
+      const { goal, ...run } = value as { goal?: unknown }
+      return run
+    }
+    if (kind === 'flab/conversation') {
+      const { there } = value as Conversation
+      if (!there) return value
+      const { service, container, seen, word, can } = there
+      return { ...(value as Conversation), there: { service, container, seen, word, can } }
+    }
+    if (kind !== 'flab/connection' || manifest.from === 'flab') return value
+    const plain = ({
+      ref,
+      title,
+      agents,
+      state,
+      asking,
+      at,
+      wait_until,
+      back_days,
+      more,
+    }: ConnectionAgents) => ({
+      ref,
+      title,
+      state,
+      asking,
+      at,
+      wait_until,
+      back_days,
+      more,
+      agents: agents?.map(({ why, unread, url, reports, ...agent }: ElsewhereRow) => agent),
+    })
+    return Array.isArray(value) ? value.map(plain) : plain(value as ConnectionAgents)
+  }
+
+  /** The notes of the person on the work item made from a ticket are for who reads work items. */
+  const readsWork = () => manifest.reads.includes('flab/work')
+
+  function withoutNotes(ticket: object) {
+    if (readsWork()) return ticket
+    const all = Object.entries(ticket)
+    return Object.fromEntries(all.filter(([name]) => !ofWork.includes(name)))
+  }
+
+  /** Also what only filters or sorts would tell what a note says. */
+  async function queryTickets(query: Query, ask: () => Promise<QueryAnswer> | undefined) {
+    const { where, group, measure, sort } = query
+    const words = [group, measure].flatMap((part) =>
+      typeof part === 'string' ? [part] : Object.entries(Object(part)).flat(),
+    )
+    const named = [...Object.keys(Object(where)), ...words, String(sort ?? '').replace(/^-/, '')]
+    const note = named.map(String).find((field) => ofWork.includes(field.split('.')[0] as string))
+    if (note !== undefined && !readsWork()) {
+      throw new Error(
+        `Refused: “${note}” is from your work item. Add flab/work to “reads” in extension.yaml, as in \`reads: [flab/ticket, flab/work]\`.`,
+      )
+    }
+    const found = await ask()
+    return (
+      found && {
+        ...found,
+        rows: found.rows.map((row) => ({ ...row, data: withoutNotes(row.data) })),
+      }
+    )
+  }
+
+  /**
+   * A conversation of a connection has its titles, words and questions, so it needs that right too.
+   * And an id that no look has listed is never asked for because of a tool.
+   */
+  async function mayThere(ref: Ref) {
+    if (ref.kind !== 'flab/conversation' || !isThere(ref)) return
+    declared(manifest.reads.includes('flab/connection'), 'reads', 'flab/connection')
+    const isShown = Object.values(inputs).some((one) => sameRef(one.ref, ref))
+    if (!isShown && !(await isListed(ref)))
+      throw new Error('No look at this connection has listed it.')
+  }
+
+  const isListed = async (ref: Ref) => (await api.connections?.listed(ref)) ?? true
+
+  /** A tool can't have Flab's page ask a service for an id that it made up. */
+  const mayPoint = async (ref: Ref | null) =>
+    ref?.kind !== 'flab/conversation' || !isThere(ref) || isListed(ref)
+
+  async function perform(request: Request): Promise<unknown> {
+    switch (request.type) {
+      case 'read':
+        declared(manifest.reads.includes(request.ref.kind), 'reads', request.ref.kind)
+        await mayThere(request.ref)
+        return told(request.ref.kind, await readerFor(request)?.read(request.ref, request.offset))
+      case 'entries': {
+        const { ref, before, limit, agent } = request
+        declared(manifest.reads.includes(ref.kind), 'reads', ref.kind)
+        await mayThere(ref)
+        const mine: Ongoing = { end: new AbortController(), input: request.input }
+        const read = () => api.entries(ref, { before, limit, agent }, mine.end.signal)
+        return keep(request.id, mine, read)
+      }
+      case 'follow':
+        declared(manifest.reads.includes(request.ref.kind), 'reads', request.ref.kind)
+        await mayThere(request.ref)
+        return follow(request)
+      case 'list':
+        declared(manifest.reads.includes(request.kind), 'reads', request.kind)
+        return told(request.kind, await readerOf(request.binding)?.list(request.kind, request.of))
+      case 'history':
+        declared(manifest.reads.includes(request.ref.kind), 'reads', request.ref.kind)
+        if (request.ref.kind !== 'flab/work')
+          throw new Error('Only work items have a history here.')
+        return readerOf(request.binding)?.history(request.ref)
+      case 'notes':
+        declared(manifest.reads.includes('flab/work'), 'reads', 'flab/work')
+        if (request.ref.kind !== 'flab/work') throw new Error('Only work items have notes.')
+        return readerOf(request.binding)?.notes(request.ref, request.before)
+      case 'show':
+        return (await mayPoint(request.ref)) && (await wasPressed()) && options.onShow(request.ref)
+      case 'query': {
+        // The core checks the rest, and explains what is wrong.
+        const query = objectIn(request.json) as Query
+        declared(manifest.reads.includes(query.from), 'reads', String(query.from))
+        if (query.from !== 'flab/ticket') return readerOf(request.binding)?.query(query)
+        return queryTickets(query, () => readerOf(request.binding)?.query(query))
+      }
+      case 'select': {
+        const { name, ref } = request
+        declared(Object.hasOwn(manifest.selects, name), 'selects', name)
+        if (ref) declared(manifest.selects[name] === ref.kind, 'selects', `${name}: ${ref.kind}`)
+        if (!(await mayPoint(ref))) throw new Error('No look at this connection has listed it.')
+        return onSelect(name, ref)
+      }
+      case 'choose': {
+        const { input, ref } = request
+        declared(Object.hasOwn(manifest.inputs, input), 'inputs', input)
+        if (ref) declared(manifest.inputs[input] === ref.kind, 'inputs', `${input}: ${ref.kind}`)
+        // Otherwise a tool could change what you look at in another one while you do something else.
+        if (!(await mayPoint(ref))) return false
+        return (await wasPressed()) && (options.onChoose?.(input, ref) ?? false)
+      }
+      case 'act':
+        declared(manifest.requests.includes(request.action), 'requests', request.action)
+        return act(request.action, request.target, request.values)
+      case 'run':
+        declared(Object.hasOwn(manifest.commands, request.command), 'commands', request.command)
+        return run(request)
+      case 'open':
+        return (await wasPressed()) && options.onOpen(request.address)
+      case 'create': {
+        const { kind, json, as } = request
+        declared(manifest.writes.includes(kind), 'writes', kind)
+        countWrite()
+        return api.write(manifest.name, { type: 'create', kind, data: objectIn(json), as })
+      }
+      case 'change': {
+        const { ref, revision, json } = request
+        declared(manifest.writes.includes(ref.kind), 'writes', ref.kind)
+        countWrite()
+        return api.write(manifest.name, { type: 'change', ref, revision, data: objectIn(json) })
+      }
+      case 'remove': {
+        const { ref, revision } = request
+        declared(manifest.writes.includes(ref.kind), 'writes', ref.kind)
+        countWrite()
+        return api.write(manifest.name, { type: 'remove', ref, revision })
+      }
+      case 'publish': {
+        const { event, about, json } = request
+        declared(manifest.events.includes(event), 'events', event)
+        countWrite()
+        return api.publish(manifest.name, { event, about, data: objectIn(json) })
+      }
+      case 'events':
+        return eventsBefore(request.name)
+      case 'describe':
+        return options.describe(request.kind)
+      case 'load':
+        return api.load(manifest.name, request.key)
+      case 'save':
+        countWrite()
+        return api.save(manifest.name, request.key, request.json)
+    }
+  }
+
+  async function eventsBefore(name: string | null) {
+    if (name !== null) declared(manifest.listens.includes(name), 'listens', name)
+    const names = name === null ? manifest.listens : [name]
+    const events: Published[] = (await Promise.all(names.map(api.events))).flat()
+    return inOrder(events)
+  }
+
+  /** A tool that writes in a loop would fill the disk. */
+  function countWrite() {
+    const now = performance.now()
+    writes = writes.filter((time) => now - time < 60_000)
+    if (writes.length >= maxWritesPerMinute) {
+      throw new Error(`Refused: this is more than ${maxWritesPerMinute} changes in a minute.`)
+    }
+    writes.push(now)
+  }
+
+  /** Sends something to the tool, and waits until it was taken or nobody wants it any more. */
+  const handOver = (one: Ongoing, message: FromShell) =>
+    new Promise<void>((resolve) => {
+      if (one.end.signal.aborted) return resolve()
+      one.got = resolve
+      send(message)
+    })
+
+  async function keep<T>(id: number, one: Ongoing, work: () => Promise<T>) {
+    ongoing.set(id, one)
+    one.end.signal.addEventListener('abort', () => one.got?.())
+    try {
+      return await work()
+    } finally {
+      ongoing.delete(id)
+    }
+  }
+
+  function run({ id, command, values, binding, follow }: Request & { type: 'run' }) {
+    const mine: Ongoing = { end: new AbortController(), binding }
+    const onText = (text: string) => handOver(mine, { type: 'text', id, text })
+    return keep(id, mine, () =>
+      options.onRun(command, values, mine.end.signal, follow ? onText : undefined),
+    )
+  }
+
+  function follow({ id, input, ref, after, agent }: Request & { type: 'follow' }) {
+    const mine: Ongoing = { end: new AbortController(), input }
+    const onParts = (parts: EntryPart[]) => handOver(mine, { type: 'parts', id, parts })
+    return keep(id, mine, () => api.follow(ref, { after, agent }, mine.end.signal, onParts))
+  }
+
+  async function act(
+    action: string,
+    target: Ref,
+    values?: ActionValues,
+  ): Promise<AddedActionResult> {
+    const asks = manifest.from === 'flab' ? asksAlways : [...asksAlways, ...asksForOthers]
+    let agreed = false
+    // Those that a tool added have rules of their own.
+    if (asks.includes(action) || !action.startsWith('flab/')) {
+      // Not right after somebody typed in Flab's own part, and then the tool can say why.
+      if (!(await hasKeyboard())) {
+        return {
+          result: 'refused',
+          reason:
+            'Flab only does this after a click in the tool. Right after you typed or sent something, that takes a few seconds.',
+        }
+      }
+      const consent = await options.onConfirm(action, target, values)
+      if ('result' in consent) return consent
+      agreed = consent.agreed
+    }
+    const wanted = { name: action, target, values, agreed }
+    return askFlab(api, manifest.name, wanted, (asks) => options.onAllow(asks, agreed))
+  }
+
+  /**
+   * Whether the person is in this tool. Otherwise a tool could open dialogs while you do something
+   * else. The focus comes from the tool's process by another way, sometimes after the message.
+   */
+  async function hasKeyboard(isHere = () => document.activeElement === frame) {
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+    if (!isHere()) await wait(150)
+    // Flab takes the keyboard back one task after a tool got it (`talk/keyboard.ts`), and the message
+    // can come before that task.
+    await wait(0)
+    return isHere()
+  }
+
+  /** The same for what a tool asks for without a reason coming back, also right after Flab did that. */
+  const wasPressed = () => hasKeyboard(() => isIn(frame))
+
+  // Tools have no reason to post to the shell's window, and could flood it that way.
+  function rejectWindowMessage(event: MessageEvent) {
+    if (event.source === frame.contentWindow) stop('It sent a message outside its channel.')
+  }
+
+  // Counts beats instead of time, so a sleeping laptop doesn't make every tool look stuck.
+  const timer = setInterval(() => {
+    messages = 0
+    if (++silentBeats > beatsUntilStuck) setStatus('stuck')
+    if (silentBeats === 1) send({ type: 'ping' })
+  }, heartbeat)
+
+  function stop(reason?: string) {
+    clearInterval(timer)
+    removeEventListener('message', rejectWindowMessage)
+    frame.removeEventListener('load', start)
+    port?.close()
+    deaf()
+    for (const reader of Object.values(readers)) reader.close()
+    for (const { end } of ongoing.values()) end.abort()
+    setStatus('stopped', reason)
+  }
+
+  addEventListener('message', rejectWindowMessage)
+  frame.addEventListener('load', start)
+
+  return {
+    setInput(name, ref) {
+      if (sameRef(inputs[name]?.ref ?? null, ref)) return
+      bind(name, ref)
+    },
+    setSelection(name, ref) {
+      selections[name] = ref
+      send({ type: 'selected', name, ref })
+    },
+    setSettings(values) {
+      const next = own(values)
+      if (JSON.stringify(next) === JSON.stringify(settings)) return
+      settings = next
+      send({ type: 'settings', settings })
+    },
+    setTheme(next) {
+      if (next === theme) return
+      theme = next
+      send({ type: 'theme', theme })
+    },
+    point(on) {
+      isPointing = on
+      send({ type: 'point', on })
+    },
+    close: stop,
+  }
+}
+
+interface Ongoing {
+  end: AbortController
+  /** A command ends with this binding. */
+  binding?: number | undefined
+  /** What the tool follows ends when this input points at something else. */
+  input?: string
+  /** The tool took the last piece. */
+  got?: (() => void) | undefined
+}
+
+function declared(allowed: boolean, field: string, what: string) {
+  if (!allowed) throw new Error(`Refused: “${field}” in extension.yaml doesn’t have ${what}.`)
+}
+
+function objectIn(json: string): object {
+  const value: unknown = JSON.parse(json)
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new Error('Refused: this has to be an object with a name for each value.')
+  }
+  return value
+}
+
+/** A source of automations for a tool that isn't Flab's: names and times, and no words. */
+const plainAutomations = ({
+  ref,
+  title,
+  from,
+  state,
+  asking,
+  at,
+  wait_until,
+  more,
+  automations,
+}: AutomationSource) => ({
+  ref,
+  title,
+  from,
+  state,
+  asking,
+  at,
+  wait_until,
+  more,
+  automations: automations?.map(({ url, note, starts, ...one }) => ({
+    ...one,
+    starts: starts?.map(({ why, url, left, conversation, ...start }) => start),
+  })),
+})
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
+export function sameRef(a: Ref | null, b: Ref | null) {
+  return (
+    a?.connection === b?.connection &&
+    a?.kind === b?.kind &&
+    a?.id === b?.id &&
+    a?.revision === b?.revision &&
+    a?.at === b?.at
+  )
+}

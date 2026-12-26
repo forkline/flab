@@ -1,0 +1,13 @@
+ask: Only for the product that I'm looking at, please, and for the last 30 days instead of a week.
+# The person has this tool, and it should change.
+tool: total
+good:
+  panel: true
+  inputs: [flab/product]
+  # What nobody asked to change is still there.
+  keeps: ["# For the meeting on Monday"]
+  steps:
+    - with: { flab/product: shop }
+    - rows: [["2.15"]]
+    - with: { flab/product: billing }
+    - rows: [["11.65"]]

@@ -1,0 +1,67 @@
+/**
+ * No button does something else than the one that a person saw when they decided to press it. An
+ * answer from another page, a new question or a tool can change what is on the screen in the last
+ * moment. So a button does nothing until it has been on the screen for a while, at the same place and
+ * with the same meaning. A click or a tap that comes too early starts the wait again.
+ */
+
+/** Longer than between seeing something and pressing it, and than between two clicks of a double click. */
+export const settle = 500
+
+export class Steady {
+  /** Whether a press counts now. The buttons look like that, too. */
+  ready = $state(false)
+  /** When the last change was on the screen, in the time of events. */
+  #since = Infinity
+  #place = ''
+  #turn = 0
+  readonly #placeNow: () => string
+  readonly #refuses: (event: Event) => boolean
+
+  /** `placeNow` says where it is on the screen. `refuses` is for what never counts, however late. */
+  constructor(placeNow: () => string, refuses: (event: Event) => boolean) {
+    this.#placeNow = placeNow
+    this.#refuses = refuses
+  }
+
+  /** Something is new or different, so everything has to wait again. */
+  touch() {
+    const mine = ++this.#turn
+    this.#since = Infinity
+    this.ready = false
+    // Not before a person can see it, however busy the page is, and not in a hidden tab.
+    requestAnimationFrame(() =>
+      requestAnimationFrame(() => {
+        if (mine !== this.#turn) return
+        this.#since = performance.now()
+        this.#place = this.#placeNow()
+        setTimeout(() => {
+          if (mine === this.#turn) this.ready = true
+        }, settle)
+      }),
+    )
+  }
+
+  /**
+   * For when something around it changed. If that moved it, the wait starts again now, and not only
+   * at the next press, which would do nothing although the button looked ready.
+   */
+  look() {
+    if (this.#since !== Infinity && this.#place !== this.#placeNow()) this.touch()
+  }
+
+  /** Whether this press was meant for what is there. The time is from when the finger moved. */
+  allows(event: Event) {
+    if (this.#refuses(event)) return false
+    const { timeStamp } = event
+    if (!this.ready || timeStamp < this.#since + settle) {
+      // Somebody who clicks on and on, as a game in a tool can ask for, never gets one to count.
+      if (event instanceof MouseEvent && event.detail > 0) this.touch()
+      return false
+    }
+    if (this.#place === this.#placeNow()) return true
+    // Something around it moved it.
+    this.touch()
+    return false
+  }
+}

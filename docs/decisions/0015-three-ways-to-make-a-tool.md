@@ -1,0 +1,217 @@
+# 0015. A tool is made with a form, an agent or code, and every change from the page is a commit that you see first
+
+**Accepted** on 23 December 2026: the three ways and the query of a panel. How Flab writes into your repository, the form, the preview, your own copy and asking an agent were accepted on 24 December 2026.
+
+## Context
+
+Most panels are a query and a way to show it. Grafana shows that a form is enough for those. Other tools need real code. People should be able to start one way and continue another.
+
+The query is a small language in a file that people, a form and agents write. **Whatever it can do is hard to take away again,** and each addition makes the form harder to use. So it has to be small, and exact about what is easy to get wrong: missing values, days, and how often something is asked.
+
+Making and changing tools from the page means that Flab writes into your Flab repository, which it only read before. Other people may work in the same repository, and you may have half finished work in it. And when an agent writes the tool, somebody else chose what it may do.
+
+## Decision
+
+### Three ways, and the same files
+
+- **Form:** choose the data, the grouping and the chart, with a live preview.
+- **Agent:** say what's missing.
+- **Code:** a small web page in TypeScript, with any framework or none. Flab builds it ([0035](0035-one-file-for-a-tool.md)).
+
+The form and the agent edit the same YAML file. When a panel outgrows it, Flab turns it into code. Editing one of Flab's own tools makes your copy, and you can go back to the original.
+
+### A panel is one query with eight fields
+
+A panel is a tool without code: one query and one block. The query has `from`, `where`, `since`, `group`, `measure`, `sort` and `limit`, and `show` names the block. **There are no expressions, no scripts, no joins, no "not" and no second group.** Whoever needs those writes code. [A panel](../extensions.md#a-panel) has the fields, and [The rules of a query](../extensions.md#the-rules-of-a-query) says exactly what each one means.
+
+- **The core answers for what Flab keeps, and the page for what a command prints.** The page already has that output, and can filter it again without running the command. So the rules exist twice, in Rust and in TypeScript. One file of cases, `crates/flab-core/tests/query-cases.json`, holds both to the same answers, and the rules are chosen so that two languages can agree.
+- **A missing value is unknown, and never 0.** A measure leaves it out and says how many it left out: "$3.05, and 2 runs with unknown cost". A sum never contains a number that Flab knows to be too low, and amounts in two currencies aren't added up.
+- **A day is a day where the person is, and a week begins on Monday,** everywhere (ISO 8601). Browsers don't agree on what a country uses, and two people should see the same bars.
+- **A command never runs by itself.** It runs when the panel opens or its file changed, when an input that it uses points at something else, and when somebody presses "Run again". The panel says how old the output is. A command can be slow, cost money or change something, and Flab can't know.
+- **A panel asks before its command like any tool** ([0016](0016-named-commands.md)). Changing `query` or `show` doesn't ask again, because the command is the same.
+- **A wrong field is explained.** Flab's own kinds have a fixed list of fields, so `flab check` can say which one was probably meant. For kinds that tools add and for what a command prints, the panel names each field that no row has.
+- **A panel is built like any tool.** Flab makes a page from its file and the library, so versions, frames, reloading and removing work as they do for code. A tool has either `query` or `main.ts`.
+
+### Every change from the page is a commit of one tool, and you see it first
+
+**Only you can ask for it, on Flab's page.** The page has to be signed in and may not name a tool. A program with Flab's token, a tool in a frame and an agent get no. What an agent made gets in only when you keep it ([below](#you-see-what-an-agents-tool-may-do-and-what-changes-before-you-keep-it)).
+
+**You see it before it happens.** Flab first answers with a plan: which files are new, different or gone, the difference, the comments that would get lost, and the commits it will make. Your "yes" names exactly that plan. If anything in it is different by then, nothing is written and you get the new plan.
+
+**Flab writes only files in `tools/<name>/`.** The name is one that a tool can have. A link in the way, or a file that is a link, is refused. So is a file that Git ignores, because it couldn't be undone.
+
+**Nothing is overwritten that isn't in Git.** If a file has changes that you didn't commit, Flab commits these first, in a commit of their own. If the file changed on the disk since you opened the form, Flab shows the difference between the two, and you choose which one goes on.
+
+**A commit has the files of that one tool, and nothing else.** Everything else that is changed or staged stays exactly as it was.
+
+**Undo is a new commit** that brings back the files of the tool from an earlier one. Flab never pushes, never switches a branch and never rewrites history.
+
+| In your repository | What Flab does |
+| --- | --- |
+| It isn't a Git repository | Refuses, and says how to make one |
+| Git knows no name or e-mail for you | Refuses, and says which two commands to run. It doesn't make one up. |
+| In the middle of a merge, rebase, cherry-pick, revert or bisect | Refuses, until you finish it |
+| No branch (a detached HEAD) | Refuses, because the commit would belong to nothing |
+| A file of this change is staged with other content than on the disk | Refuses, because one of the two would get lost |
+| Another Git command is running | Refuses, and you try again |
+| A sparse checkout | Refuses. Files that aren't there would look removed. |
+| No commit yet | Makes the first one |
+| Commit hooks and signing | Doesn't run them. The commit isn't signed. |
+
+**Hooks and signing are left out** because a hook can run anything and take any time, and signing can ask for a password where nobody sees it. If your repository has one of them, the page says so before you agree. You can sign or check the commits before you push.
+
+[How a change is written](../extensions.md#how-a-change-is-written) has the steps, and what a crash leaves.
+
+### The form changes only the parts that you changed
+
+You write a panel by hand, or with the form. If you do both, the form must not throw away your comments, your order and your way of writing.
+
+- **The form holds the parts of the file, with the names that they have there.** So it needs no second description of what a panel is, and shows parts that it has no field for as they are.
+- **Flab writes only what is different,** and everything else stays, letter by letter. This holds in lists too: entries move, come and go with their comments, and are known by their `id`, a column by its panels. [Which comment belongs to which entry](../extensions.md#with-the-form) follows from where it is, because YAML doesn't say it.
+- **Then it reads the result again.** If that doesn't say exactly what the form says, Flab writes the file anew. So a way of writing that Flab can't change in place can cost comments, but it can't give another meaning.
+- **You see which comments would go, before you save:** those next to a part that you remove, and all of them if the file has to be written anew.
+- **A mistake has the words of `flab check` and shows at its field.** The form's parts go through the same code as the file.
+
+[With the form](../extensions.md#with-the-form) says how it writes, and for which files it doesn't open.
+
+### A preview is the real panel, only not saved yet
+
+**Flab builds the preview like a saved tool,** with the same code, and opens it in the same kind of frame with the same rights. Only its place is another one, in Flab's data folder. The text that you see is the one that would be saved, down to the last letter.
+
+**A command in a preview asks like any other.** The approval belongs to the tool's folder, the command's name and its content, so saving the panel doesn't ask again. You can take it back in the list of tools once the panel is saved.
+
+**A command runs once for the same text and the same values.** The page keeps the output for as long as the form is open, and the core never has it. While you write the command, nothing runs: a new text has to be allowed first, and Flab doesn't ask by itself.
+
+### Your copy of a Flab tool is your tool, and takes the place of the original
+
+**A copy is a tool in your Flab repository with the same name:** `flab/run-viewer` becomes `local/run-viewer` in `tools/run-viewer/`. The copy is a commit, like every other change.
+
+**It has the rights of your tools, not those of Flab's.** Flab trusts its own run viewer to pass on your answer to a question. For your copy it asks again before it answers or continues a run ([0035](0035-one-file-for-a-tool.md#where-flab-found-a-tool-says-whose-it-is)).
+
+**It takes the place of the original in the workspaces,** as soon as it works once. That you want this is noted in Flab's data folder on this computer, and not in the repository. Otherwise somebody could give you another run viewer with a `git pull`.
+
+**A newer original doesn't change your copy.** Flab remembers what it copied. If the original is different now, the list of tools says so. You go back to the original, and copy it again if you like. Flab doesn't merge the two.
+
+**"Back to the original" removes the files of your copy with a commit,** after showing them. Files that Git doesn't have stay, and Flab names them. What the tool stored stays too. In the history of the tool you can bring the copy back, and then it takes the place of the original again.
+
+**What you get is what you can change.** The run list is `main.ts` and `style.css`. The run viewer is its source, which needs Svelte, with the library and the built page in `dist/`, so it works at once. [Changing Flab's own tools](../extensions.md#changing-flabs-own-tools) says more.
+
+### Asking an agent for a tool is a run
+
+A request needs a copy to work in, a check, limits, a record, something to look at and a question to the person. A run has all of this already ([0008](0008-one-runner-per-run.md), [0012](0012-record-before-acting.md)).
+
+**It's a run of a small factory that comes with Flab.** An agent writes until `flab check` passes. Then Flab asks: "Is this tool as you want it?" `change` goes back to the agent with your words, and `finished` ends the run. Throwing it away cancels the run. It has no work item and no product.
+
+**The agent works in a small repository of its own,** which Flab makes for each request in its data folder, and not in a clone of yours. It has a guide, the source of the library, the `extension.yaml` of your other tools, and the tool as it is now. Only the tool's folder comes back. [What the agent works in](../extensions.md#what-the-agent-works-in) has the folders.
+
+**Only a person on Flab's page can ask,** as for every change to the Flab repository. No tool, agent or program can.
+
+**The engine is `opencode`, with the model that it uses anyway.** So there is nothing to choose before the first try. `tool_maker` in `settings.json` names another engine, another model, or both. The page says which one it will be before you ask, and you can choose another one there.
+
+**The agent may do what any agent in a run may do.** Flab has no sandbox around it ([0007](0007-acp-for-engines.md)). What it wrote is trusted no more than a tool from a stranger.
+
+**After 20 rounds Flab asks whether to go on.** Your own changes count too. There is no other limit.
+
+### You see what an agent's tool may do, and what changes, before you keep it
+
+In the form, you chose the rights of the tool yourself. Here an agent did.
+
+**Before a preview opens, Flab lists what is new:** the kinds, actions, events and commands that your saved tool doesn't have and that you haven't seen for this request. The kinds that it reads are in that list, also those that it only follows or saves ([0017](0017-tools-communicate-through-flab.md)). "Show the preview" opens it. If a later round adds something, Flab lists that. Running a command still asks on its own ([0016](0016-named-commands.md)).
+
+**Keeping is one more kind of edit,** with the same plan, the same agreement and the same single commit as in the form. The page names the run, and Flab takes the files from the run's record. Only files in the tool's folder count, and links are refused. So are more than 500 files or 20 MB. What was made for one tool can't be kept as another one.
+
+**A panel gets the text that the form would write.** So it doesn't matter who made it. If a comment is lost, the plan says so.
+
+**If you changed the tool meanwhile,** Flab puts both together file by file. A file that only one of you changed is taken from that one. A file that both changed differently is taken from neither: you see the difference, and choose. If you removed the tool, nothing is taken, and you can have all of the agent's files.
+
+**The approval of a command belongs to the name of the folder,** which a new tool gets when you look at it.
+
+## Alternatives
+
+| Option | Why not |
+| --- | --- |
+| **The three ways** | |
+| Code only | Too slow for 'what does each factory cost?'. |
+| Panels with formulas and scripts | They become a second programming language, and the form becomes hard to use. |
+| A separate format for what agents make | You couldn't continue by hand. |
+| **The query** | |
+| SQL, PromQL or jq as text | All of it would have to work for ever, a form can't show it, and an agent's mistake would be hard to explain |
+| `measure: cost` for a sum | Someone who means the average gets a wrong number without noticing |
+| `$product` for an input | Commands write `{product}` already |
+| `with: { namespace: "{product}" }` for the values of a command | A ninth field that only gives another name to an input |
+| Only in the page, also for runs | All runs would go to the page each time one of them changes |
+| Only in the core, also for commands | Up to 16 MB would go back, or a filter would have to run the command again |
+| The rules once, in Rust, and as WebAssembly in the page | A build step and a large file in each panel, for 200 lines |
+| Unknown counts as 0 | "This factory costs nothing" would be a lie |
+| The weeks of the person's country | Firefox doesn't say when they begin |
+| Run a command every 30 seconds | A person allowed it once, and would be surprised how often it ran. A clock that runs it needs a decision of its own. |
+| One page that all panels share, which gets the file as data | A second way to load, version and remove a tool |
+| **Writing into your repository** | |
+| `git add` and `git commit` | Runs hooks and signing, and `git commit` would take along what you staged |
+| `git commit --only` | Leaves your other staged files alone, but still runs hooks, and can't commit your own changes first |
+| Write the files and leave the commit to you | Then there is nothing to go back to |
+| A history of Flab's own in the data folder | A second history, which nobody else gets |
+| A branch or a worktree of Flab's own | Flab reads the tools from your files ([0035](0035-one-file-for-a-tool.md)), so the change has to get there anyway |
+| Refuse if a file has uncommitted changes | You couldn't use the form on a tool that you are just working on |
+| Undo with `git revert` | It can end in a conflict. Bringing back the files always works. |
+| **The form** | |
+| Always write the file anew | The comments are gone after the first click |
+| Warn that comments get lost, and leave it at that | Then people with comments don't use the form |
+| A library that keeps comments | None for Rust that we found keeps everything and is looked after. What Flab needs is small, and reading the result again catches mistakes. |
+| Do it in the browser with the `yaml` package | A second reader of the same files, with its own idea of what is valid |
+| Keep the form's data in another file | Two files that say the same will differ one day |
+| **The preview** | |
+| Draw the preview in the form with the same blocks | Without the frame, other sizes, other styles, and rights of the shell |
+| Save to the tool's folder right away | Every step would be a change in your repository, and open panels would show it |
+| No commands in a preview | Then you see `Pods` for the first time after saving |
+| A button to run the command for the preview | One more thing to know. Allowing it is already a click. |
+| Keep the output in the core | It can hold secrets, and would need an age and a limit there |
+| **Your own copy** | |
+| Let the same name replace the original by itself | A tool from somebody else would take the place of the run viewer without a word |
+| Write in `extension.yaml` what it's a copy of | The same, with one more field |
+| Give a copy the rights of the original | You can change the code, and so can everyone who can push to the repository |
+| Only copy `dist/` | Nobody can change built code |
+| Build Svelte in Flab | [0035](0035-one-file-for-a-tool.md) decided against frameworks in the core |
+| Merge the changes of a newer original | Flab would need a tool for conflicts. You have Git and your editor. |
+| **Asking an agent** | |
+| A chat beside the runner | A second way to start, stop, resume, record and pay for agents |
+| A factory in your Flab repository | You would need it before the first try, and an old copy would go on with an old guide |
+| Work in a clone of the Flab repository | The agent would read your products and factories, which it doesn't need |
+| A work item for each request | Your list of work would fill up with "make the font smaller" |
+| Ask for engine and model first | A choice that most people can't make yet |
+| **Keeping what an agent made** | |
+| Let the agent commit, and undo what you don't like | Its code would run in your workspaces before you agreed |
+| Merge the branch of the run with Git | Other files could come along, and a conflict would end up in your folder |
+| Merge line by line | Two changes that fit as text can still break each other |
+| Open the preview at once, because the frame is isolated | It can still read your work and tell other tools about it |
+
+## Consequences
+
+- Flab needs a set of blocks good enough for most panels.
+- The query must stay small: sources, filters, grouping, measures and nothing more. A change of its rules needs both languages, and a case in the file.
+- A tool with code can ask the same questions, with `view.query`. An agent can get the same answers later. The core has all it needs for that.
+- The core looks at every run for each question of a panel, without an index. With 5,000 runs an answer takes about 105 ms ([experiment 21](../experiments/0021-what-a-panel-costs.md)).
+- **An agent can't get a file into the Flab repository without a person who agreed to its plan.**
+- Flab shows rights, and can't judge what the code does with them.
+- The commit says who you are in Git. It doesn't say that it came from the page. Two commits can come from one click: yours, and the change.
+- Filters that you set up for files, such as for line ends, still run, as with `git add`. Without them the files would look changed.
+- A crash at the wrong moment can leave `index.lock` behind, as with Git itself. Flab names the file and doesn't remove it.
+- A comment above a part that you remove stays, and may talk about something that is gone.
+- Building a preview takes about as long as building a saved panel. Of the 407 ms from a key to the new preview, 350 are waiting for the next key and 24 are checking and building ([experiment 22](../experiments/0022-changing-tools-by-hand.md)).
+- Someone who can read your screen sees the output of a command in a preview, as in the panel.
+- The library in a copy stays as old as the copy. **The protocol between a tool and the page has to go on working with older ones.**
+- If a repository ignores `dist/`, Flab refuses to copy the run viewer, and names the line in `.gitignore`.
+- Cost, evidence, resuming and the run viewer work for a request without anything new. `model` of a worker is optional inside Flab. In a factory's file it's still needed.
+
+**Still open:**
+
+- "Cost per day for each factory" needs two groups, so it needs code for now. It will be the first wish.
+- There is no way to ask for what is missing, or for "all but". For a state, list the others.
+- After an action such as "Restart", a list from a command is old until somebody runs it again.
+- On another computer your copy is next to the original, and doesn't take its place. There is no button for that yet. "Back to the original" and a new copy would do it.
+- The small repositories of the requests stay in the data folder, like the runs. Nothing removes them yet.
+- If an agent should ask another one for a tool, that needs a decision of its own ([step 12](../plans/wave-3-extensions.md#step-12-tools-workspace)).
+
+## See also
+
+[Extending Flab](../extensions.md#three-ways-to-make-a-tool) · [Experiment 21](../experiments/0021-what-a-panel-costs.md) · [Experiment 22](../experiments/0022-changing-tools-by-hand.md) · [0003](0003-definitions-and-records.md) · [0014](0014-isolated-tools.md) · [0027](0027-signing-in-a-page.md) · [0028](0028-shape-of-blocks.md) · [0035](0035-one-file-for-a-tool.md)

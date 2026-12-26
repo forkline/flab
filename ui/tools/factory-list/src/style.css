@@ -1,0 +1,4 @@
+body {
+  padding: 4px var(--flab-space-frame) var(--flab-space-frame);
+  overflow-y: auto;
+}
