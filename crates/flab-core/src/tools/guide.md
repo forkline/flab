@@ -19,7 +19,7 @@ A tool is a folder with an `extension.yaml`. It's shown in a panel, next to othe
 | `inputs` | What it follows, each with a name and a kind: `{ run: flab/run }` |
 | `selects` | What other tools can follow, in the same way |
 | `talks` | The input with the conversation that it shows. Then Flab puts the field to write in and the questions of the agents below the tool, so never make your own. Not for a panel. |
-| `reads` | Other kinds that the code reads. It can always read those in `inputs` and `writes`. A panel doesn’t need it, except `reads: [flab/work]` for what was noted on the work of its tickets. |
+| `reads` | Other kinds that the code reads. It can always read those in `inputs` and `writes`, and no others: not those of `selects` or `requests`. A panel doesn’t need it, except `reads: [flab/work]` for what was noted on the work of its tickets. |
 | `writes` | Kinds that it saves. Never one of Flab's own. |
 | `requests` | Actions that it asks for |
 | `kinds` | Kinds that it adds: `acme/note: { title: Note, row: [text] }`. `row` has the fields for a list. |
