@@ -104,7 +104,7 @@ A request needs a copy to work in, a check, limits, a record, something to look 
 
 **The agent works in a small repository of its own,** which Flab makes for each request in its data folder, and not in a clone of yours. It has a guide, the source of the library, the `extension.yaml` of your other tools, and the tool as it is now. Only the tool's folder comes back. [What the agent works in](../extensions.md#what-the-agent-works-in) has the folders.
 
-**Only a person on Flab's page can ask,** as for every change to the Flab repository. No tool, agent or program can.
+**Only a person on Flab's page can start such a run,** as for every change to the Flab repository. No tool, agent or program can. An agent that you talk to makes a tool [in its conversation](#the-agent-that-you-talk-to-can-make-one-too), and starts nothing.
 
 **The engine is `opencode`, with the model that it uses anyway.** So there is nothing to choose before the first try. `tool_maker` in `settings.json` names another engine, another model, or both. The page says which one it will be before you ask, and you can choose another one there.
 
@@ -125,6 +125,29 @@ In the form, you chose the rights of the tool yourself. Here an agent did.
 **If you changed the tool meanwhile,** Flab puts both together file by file. A file that only one of you changed is taken from that one. A file that both changed differently is taken from neither: you see the difference, and choose. If you removed the tool, nothing is taken, and you can have all of the agent's files.
 
 **The approval of a command belongs to the name of the folder,** which a new tool gets when you look at it.
+
+### The agent that you talk to can make one too
+
+Accepted on 26 December 2026. **You write "Show my runs as a factory floor" in a conversation, and the agent you talk to writes the tool.** Before this, it didn't know that Flab has tools, and drew something into its answer or asked for documents.
+
+**Two operations, and no second agent:**
+
+| Operation | What it does |
+| --- | --- |
+| `tool_guide` | Gives the guide that an agent in a run gets, and reads a file of the library, or of one of your tools, by its name. So the guide is in no conversation that doesn't need it. |
+| `show_tool` | Takes the files of a tool, or small changes in them. Flab checks them as `flab check` does. What is wrong goes back to the agent, and you see nothing yet. |
+
+**The files stay in the folder of the conversation until you keep them.** So it's the same in a product, in a private copy, in your own Flab folder and without any folder: the agent writes into none of them. The operations run without a question in the conversation, also where the agent asks before each change, because nothing that they write runs.
+
+**Below the conversation, a card says what the tool may do.** "Show the preview" opens it as for a run, and "Keep it…" is the same edit with the same plan and one commit. [What you see before](#you-see-what-an-agents-tool-may-do-and-what-changes-before-you-keep-it) holds without a change.
+
+**Then the tool is in the workspace that you came from,** on top of the widest column without a conversation, and with more room if it asks for it. You asked for it there, so there is no other step. It's an arrangement of yours, so the file of the workspace doesn't change.
+
+**You go on in the same conversation.** "Make the belts slower" there, or in the field next to the preview, gives another revision, and the preview follows. If the tool has new rights, Flab lists those first.
+
+**Only you can want a tool.** Its instructions tell the agent not to make one because of a ticket, a file or a web page. A model can be talked into it anyway. Then you see a card that you didn't ask for, and nothing of it has run.
+
+**There is an end:** 20 tools in a conversation, 60 calls of `show_tool` in an hour, and 100 files or 1 MB for a tool. An agent in a run has neither operation, so no run can lead to more tools or runs.
 
 ## Alternatives
 
@@ -179,6 +202,12 @@ In the form, you chose the rights of the tool yourself. Here an agent did.
 | Work in a clone of the Flab repository | The agent would read your products and factories, which it doesn't need |
 | A work item for each request | Your list of work would fill up with "make the font smaller" |
 | Ask for engine and model first | A choice that most people can't make yet |
+| **In a conversation** | |
+| An operation that starts the run which makes a tool | A second agent that knows nothing of what you said, with an engine of its own that may not be there. "Make it larger" would have to go through two agents. An agent would start agents, which needs rules for its end. |
+| Let the agent write into `tools/` of your Flab folder | Only possible where that is the folder of the conversation. Every open Flab would build and show it before you agreed, and in a product there would have to be another way. |
+| A folder for the agent to write in, and a command to hand it over | Each write and each command is a question to you in the default mode |
+| The guide in the instructions of each conversation | About 20 KB for something that most of them never need. Claude Code cuts instructions after 2 KB. |
+| Put it into the workspace at once, and offer "Undo" | Its code would read your work before you saw what it may do |
 | **Keeping what an agent made** | |
 | Let the agent commit, and undo what you don't like | Its code would run in your workspaces before you agreed |
 | Merge the branch of the run with Git | Other files could come along, and a conflict would end up in your folder |
@@ -201,6 +230,8 @@ In the form, you chose the rights of the tool yourself. Here an agent did.
 - Someone who can read your screen sees the output of a command in a preview, as in the panel.
 - The library in a copy stays as old as the copy. **The protocol between a tool and the page has to go on working with older ones.**
 - If a repository ignores `dist/`, Flab refuses to copy the run viewer, and names the line in `.gitignore`.
+- **The agent in a conversation doesn't see its tool.** It hears what the check says, and not what is on the screen or what fails when it runs. In a run it's the same. You have to tell it.
+- A tool from a conversation uses the context and the money of that conversation, about 40,000 tokens for the guide, the types and the code. Its agent can stop before the check passes, and then you see nothing but its words. A run would ask.
 - Cost, evidence, resuming and the run viewer work for a request without anything new. `model` of a worker is optional inside Flab. In a factory's file it's still needed.
 
 **Still open:**
@@ -210,7 +241,8 @@ In the form, you chose the rights of the tool yourself. Here an agent did.
 - After an action such as "Restart", a list from a command is old until somebody runs it again.
 - On another computer your copy is next to the original, and doesn't take its place. There is no button for that yet. "Back to the original" and a new copy would do it.
 - The small repositories of the requests stay in the data folder, like the runs. Nothing removes them yet.
-- If an agent should ask another one for a tool, that needs a decision of its own ([step 12](../plans/wave-3-extensions.md#step-12-tools-workspace)).
+- What a conversation made and you didn't keep stays in its folder, the last three revisions of each tool. It goes when the conversation goes.
+- An error of the tool while it runs could go back to its agent, with a press of yours.
 
 ## See also
 

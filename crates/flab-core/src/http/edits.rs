@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 
 use super::{Json, Reply, reply};
 use crate::interface::Interface;
-use crate::tools::{Edit, NewAsk, Tools};
+use crate::tools::{Edit, InTalk, MadeIn, NewAsk, Tools};
 use crate::{Core, Error};
 
 pub fn routes() -> Router<Core> {
@@ -68,6 +68,8 @@ struct Look {
     draft: Option<Value>,
     /// A run in which an agent made the tool.
     run: Option<String>,
+    /// Or a conversation.
+    conversation: Option<InTalk>,
 }
 
 async fn preview(
@@ -76,11 +78,14 @@ async fn preview(
     extract::Path(tool): extract::Path<String>,
     Json(new): Json<Look>,
 ) -> Reply {
-    let preview = match (new.draft, new.run) {
-        (Some(draft), None) => tools.preview(&tool, draft, &by).await?,
-        (None, Some(run)) => tools.preview_of_run(&tool, &run, &by).await?,
+    let preview = match (new.draft, new.run, new.conversation) {
+        (Some(draft), None, None) => tools.preview(&tool, draft, &by).await?,
+        (None, run, conversation) => {
+            let from = MadeIn::of(run, conversation)?;
+            tools.preview_made(&tool, &from, &by).await?
+        }
         _ => {
-            let message = "give either `draft` or `run`";
+            let message = "give one of `draft`, `run` and `conversation`";
             return Err(Error::Invalid(message.to_owned()));
         }
     };

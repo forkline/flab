@@ -183,6 +183,7 @@ pub fn talk_stamp(dir: &Path) -> Stamp {
         "said.jsonl",
         crate::removal::COPY_REMOVED,
         crate::works_on::FILE,
+        crate::tools::SHOWN_FILE,
     ];
     stamp_with(dir, &others)
 }

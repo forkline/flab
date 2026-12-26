@@ -24,6 +24,7 @@ The process that holds an engine must not be the page or the core, or a restart 
 | `repo.git`, `worktree` or `files` | The private copy, or the empty folder | |
 | `engine/<n>.log` | What the engine wrote to stderr after its nth start | The engine |
 | `lock`, `runner.log`, `agent.json`, `operations.jsonl` | As in a run | |
+| `shown.jsonl`, `shown/`, `tools/` | [Tools that its agent made](0015-three-ways-to-make-a-tool.md#the-agent-that-you-talk-to-can-make-one-too): what was shown and decided, the last revisions, and what the agent is writing | The core and `flab mcp` |
 
 Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anything.
 

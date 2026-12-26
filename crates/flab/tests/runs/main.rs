@@ -36,6 +36,7 @@ mod share;
 mod shared;
 mod sign_in;
 mod talk;
+mod talk_tools;
 mod tool_requests;
 mod tools;
 mod work;

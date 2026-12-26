@@ -62,6 +62,15 @@ impl Interface {
         )))
     }
 
+    /// Only the library of the `ui` folder of Flab's source, for a build that has none inside.
+    pub fn only_library(ui: &Path) -> Self {
+        Self {
+            page: Source::BuiltIn(&[], ""),
+            tools: Source::BuiltIn(&[], ""),
+            library: Source::Folder(ui.join("tool")),
+        }
+    }
+
     pub fn has_page(&self) -> bool {
         self.page("index.html").is_some()
     }
