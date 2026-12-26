@@ -11,6 +11,7 @@ There is one record for each topic, and a large topic has up to three. A record 
 | 0001 | [Flab runs factories itself, as one Rust program with a page in the browser, and daily work comes first](0001-flab-runs-factories.md) |
 | 0002 | [A small core, and everything else is an extension](0002-small-core.md) |
 | 0102 | [A first start has no tour: empty places, one page to get ready, and a conversation that you start](0102-first-start-without-a-tour.md) |
+| 0107 | [Flab is under the MIT licence and comes through npm as `@forkline/flab`](0107-distribution-name-and-licence.md) |
 
 ### Factories and automations
 
