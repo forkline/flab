@@ -63,7 +63,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 75 | [Does a small model write a block with a `query`, and only where it helps?](0075-do-real-models-use-a-query-in-a-block.md) | Only once the few lines said that nothing has to be read first: before that, 2 of 3 tasks about work in Lab got no block. No `query` where the numbers were given. |
 | 77 | [Is the real conversation tool smooth with a long conversation?](0077-the-real-conversation-tool-with-a-long-conversation.md) | On a normal computer yes, with up to 5,000 messages. With a slow CPU, late frames from the middle are 5 to 14% with 1,000 and about half with 5,000. |
 | 78 | [Can one static `flab` with musl serve every Linux?](0078-flab-linked-statically-with-musl.md) | Not yet. It builds, and four tests of the lock of an extension fail, because musl ends a process in a way that the lock refuses. |
-| 79 | [Does a real agent make a tool when somebody asks for one in a conversation?](0079-does-a-real-agent-make-a-tool-in-a-conversation.md) | Yes, 8 of 8 times with Claude Sonnet and without a correction, once two operations and a guide were there. Whether it looks like what was asked for depended on a few sentences of the guide. |
+| 79 | [Does a real agent make a tool when somebody asks for one in a conversation?](0079-does-a-real-agent-make-a-tool-in-a-conversation.md) | Yes, 11 of 11 times with Claude Sonnet and without a correction, once two operations and a guide were there. Whether it looks like what was asked for depended on a few sentences of the guide. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
