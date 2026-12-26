@@ -108,7 +108,7 @@ A request needs a copy to work in, a check, limits, a record, something to look 
 
 **The engine is `opencode`, with the model that it uses anyway.** So there is nothing to choose before the first try. `tool_maker` in `settings.json` names another engine, another model, or both. The page says which one it will be before you ask, and you can choose another one there.
 
-**The agent may do what any agent in a run may do.** Flab has no sandbox around it ([0007](0007-acp-for-engines.md)). What it wrote is trusted no more than a tool from a stranger.
+**The agent may do what any agent in a run may do.** Flab has no sandbox around it ([0007](0007-acp-for-engines.md)). It may also run one command that needs no yes from anybody: the check that its prompt names, `'<this flab>' check tools/<name>`, written exactly so and in its working copy. Without that, an engine that asks before commands could never see its own mistakes, as nobody is there to answer. What it wrote is trusted no more than a tool from a stranger.
 
 **After 20 rounds Flab asks whether to go on.** Your own changes count too. There is no other limit.
 
@@ -128,7 +128,7 @@ In the form, you chose the rights of the tool yourself. Here an agent did.
 
 ### The agent that you talk to can make one too
 
-Accepted on 26 December 2026. **You write "Show my runs as a factory floor" in a conversation, and the agent you talk to writes the tool.** Before this, it didn't know that Flab has tools, and drew something into its answer or asked for documents.
+Accepted on 26 December 2026. **You write "Show my runs as a factory floor" in a conversation, and the agent you talk to writes the tool.** Before this, it didn't know that Flab has tools, and drew something into its answer or asked for documents, in 3 of 3 tries. With it, 8 of 8 made the panel, in a minute or two ([experiment 79](../experiments/0079-does-a-real-agent-make-a-tool-in-a-conversation.md)).
 
 **Two operations, and no second agent:**
 
@@ -231,7 +231,7 @@ Accepted on 26 December 2026. **You write "Show my runs as a factory floor" in a
 - The library in a copy stays as old as the copy. **The protocol between a tool and the page has to go on working with older ones.**
 - If a repository ignores `dist/`, Flab refuses to copy the run viewer, and names the line in `.gitignore`.
 - **The agent in a conversation doesn't see its tool.** It hears what the check says, and not what is on the screen or what fails when it runs. In a run it's the same. You have to tell it.
-- A tool from a conversation uses the context and the money of that conversation, about 40,000 tokens for the guide, the types and the code. Its agent can stop before the check passes, and then you see nothing but its words. A run would ask.
+- A tool from a conversation uses the context and the money of that conversation, about half a dollar at the list price of Claude Sonnet. Its agent can stop before the check passes, and then you see nothing but its words. A run would ask.
 - Cost, evidence, resuming and the run viewer work for a request without anything new. `model` of a worker is optional inside Flab. In a factory's file it's still needed.
 
 **Still open:**
@@ -246,4 +246,4 @@ Accepted on 26 December 2026. **You write "Show my runs as a factory floor" in a
 
 ## See also
 
-[Extending Flab](../extensions.md#three-ways-to-make-a-tool) · [Experiment 21](../experiments/0021-what-a-panel-costs.md) · [Experiment 22](../experiments/0022-changing-tools-by-hand.md) · [0003](0003-definitions-and-records.md) · [0014](0014-isolated-tools.md) · [0027](0027-signing-in-a-page.md) · [0028](0028-shape-of-blocks.md) · [0035](0035-one-file-for-a-tool.md)
+[Extending Flab](../extensions.md#three-ways-to-make-a-tool) · [Experiment 21](../experiments/0021-what-a-panel-costs.md) · [Experiment 22](../experiments/0022-changing-tools-by-hand.md) · [Experiment 79](../experiments/0079-does-a-real-agent-make-a-tool-in-a-conversation.md) · [0003](0003-definitions-and-records.md) · [0014](0014-isolated-tools.md) · [0027](0027-signing-in-a-page.md) · [0028](0028-shape-of-blocks.md) · [0035](0035-one-file-for-a-tool.md)

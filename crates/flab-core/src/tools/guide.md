@@ -92,12 +92,12 @@ flab.watch('run', async (run, view) => {
 | `view.follow(conversation, { after, agent }, show)` | Everything after that, as it comes: a new entry, all of one that changed, or `{ entry, add }` with more text. Begin it once, when `view.isUpdate` is false. |
 | `view.history(work)` | Every change of a work item, the oldest first |
 | `view.notes(work, before)` | The notes of a goal with their last versions, the newest first. Plain text that agents may have written: show it as text. |
-| `view.query(query)` | The same questions as in a panel |
+| `view.query(query)` | The same questions as in a panel. Without a `measure`, each of its `rows` is a thing, with `ref` and `data`. A `cost` in there is `{ amount, currency }`. |
 | `view.run(command, values, options)` | Runs a command for this selection, and ends it with the selection |
 | `flab.watch(input, show)` | See above. Without an input: `flab.watch((_, view) => …)`. |
 | `flab.select(name, ref)` | Tells the others what is selected here |
 | `flab.choose(input, ref)` | Selects in the tool that this input follows, after a click or a key. `false` if it follows none. |
-| `flab.onSelected(name, show)` | Flab, or a tool that follows, selected something in the name of this tool |
+| `flab.onSelected(name, show)` | Flab, or a tool that follows, selected something in the name of this tool. Also when the panel opens, with what was selected before. So mark that thing, and don't open anything over the panel. |
 | `flab.request(action, ref, values)` | Asks for an action. Only after a click or a key. |
 | `flab.run(command, values, options)` | Runs a command |
 | `flab.create(kind, data, id)`, `flab.change(ref, revision, data)`, `flab.remove(ref, revision)` | Saves things that every tool can read |
@@ -114,7 +114,7 @@ A setting is something that a colleague may want a little different. Declare it 
 
 - `request`, `run`, `create`, `change` and `remove` don't throw when it goes wrong. Look at `result`: only `done` means that it happened, and the others have a `reason` to show.
 - **A run that waits for the person can be answered where you show it.** It has `state: 'waiting'` and a `question` with `id`, `text`, `options` and the `stage` that asks. Put a button for each option next to the question: `flab.request('flab/run.answer', run.ref, { question: run.question.id, answer: option })`, with `flab/run.answer` in `requests`. Flab asks the person whether to send it, and `watch` runs again when it was sent. Make it easy to see that something waits.
-- `view.list('flab/run')` has the newest first, and says no more than `RunSummary`. Where a run is, is in `await view.read(run.ref)`: `stages` has all stages of its factory in order, and `visits` what happened, with the current one last. Read only those that you show, such as the open ones and the last few that ended.
+- `view.list('flab/run')` has the newest first, and says no more than `RunSummary`. Where a run is, is in `await view.read(run.ref)`: `stages` has all stages of its factory in order, and `visits` what happened, with the current one last. Read only those that you show, such as the open ones and the last few that ended. What a run cost is there too, in `usage.cost?.amount`, and for many runs at once in the rows of `view.query({ from: 'flab/run', limit: 100 })`. What is missing isn't known, and isn't 0.
 - **When an agent makes a tool in a run, that is a run too,** with `run.tool` and without a product. Leave those out of a view of the person's work: `runs.filter((run) => !run.tool)`.
 - `flab/work.create` makes a work item from the thing `ref`: `flab.request('flab/work.create', ref, { text, url })`. The first line of the text is its title, and `url` is the address of the thing, if it has one. Flab shows the person all of it first. If there is one for this thing already, Flab offers to open that.
 - A work item says what it was made from: `work.source` has `kind`, `id` and `url`. So a tool finds the items of its things in `view.list('flab/work')`, and their runs in `view.list('flab/run')`: `run.work.id` is the id of the item.
