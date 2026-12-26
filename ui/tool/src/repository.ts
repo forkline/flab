@@ -4,19 +4,22 @@
  */
 import type { Facts } from './attention.ts'
 
-/** Whether a thing is in the repository with this address. Without an address, everything is. */
+/**
+ * Whether a thing is in the repository with this address. Without one, everything is: `null` is how
+ * an input says all, and `undefined` is what `inputs.repository?.id` then gives.
+ */
 export function isIn(
   thing: { repository?: readonly string[] | null },
-  address: string | undefined,
+  address: string | null | undefined,
 ) {
-  if (address === undefined) return true
+  if (address === undefined || address === null) return true
   const wanted = address.toLowerCase()
   return thing.repository?.some((one) => one.toLowerCase() === wanted) ?? false
 }
 
 /** Only what is in this repository. What doesn't say where it is isn't there. */
-export function factsIn(facts: Facts, address: string | undefined): Facts {
-  if (address === undefined) return facts
+export function factsIn(facts: Facts, address: string | null | undefined): Facts {
+  if (address === undefined || address === null) return facts
   const within = <T extends { repository?: readonly string[] | null }>(all?: readonly T[]) =>
     all?.filter((one) => isIn(one, address))
   return {
