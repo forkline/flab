@@ -7,7 +7,7 @@ import { type Bench, expect, test } from './base.ts'
 import { approve, Bench as Benches, type Step } from './bench.ts'
 import { dialog, form, goTo, log } from './forms.ts'
 import { cost } from './panels.ts'
-import { click, ended, field, press, strip, write } from './talking.ts'
+import { click, ended, field, openTalk, press, strip, write } from './talking.ts'
 
 const workspace = `title: My workspace
 layout:
@@ -124,7 +124,7 @@ test('you ask in a conversation, look at what the agent made, and it is in your 
   await expect(tool(page, 'Waiting runs').getByRole('button').first()).toBeVisible()
   await expect(page.getByRole('link', { name: 'Back to “My workspace”' })).toBeVisible()
   await page.screenshot({ path: 'test-results/talk-tools-preview.png' })
-  await expectReadable(page.getByRole('main'))
+  await expectReadable(page)
 
   // Words from here go to the agent, and the preview follows.
   await form(page).getByLabel('What else should change?').fill('Say it in another way')
@@ -202,6 +202,24 @@ test('a later change is one of your tool, and new rights are shown again', async
   await expect(page).toHaveURL(/#mine$/)
   // It is there already, so it doesn't come twice.
   await expect(slot(page, 'Waiting runs')).toHaveCount(1)
+})
+
+test('from the workspace that everybody has, without one of your own', async ({ page, create }) => {
+  const bench = await create({
+    talk: [[shows('cost', { 'extension.yaml': cost }), { say: 'Here it is.' }]],
+  })
+  await bench.serve(undefined, [])
+  await openTalk(page, bench)
+  const address = page.url()
+  await write(page, 'What does each factory cost?')
+  await ended(bench, 1)
+  await click(page, 'Show the preview')
+  await keepIt(page).click()
+  await dialog(page).getByRole('button', { name: 'Keep it' }).click()
+  await expect(page).toHaveURL(address)
+  await expect(tool(page, 'Cost by factory').locator('body')).toBeVisible()
+  await expect(field(page)).toBeVisible()
+  await page.screenshot({ path: 'test-results/talk-tools-work.png' })
 })
 
 test('with the keyboard alone, on a phone, and with a long name', async ({ page, create }) => {

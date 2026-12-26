@@ -407,15 +407,15 @@ impl Server {
         let library = self.ui.as_ref().map(|ui| ui.join("tool"));
         let problems = crate::check::problems_of(&folder, library.as_deref()).await;
         let problems = problems.map_err(|error| flab_core::Error::Failed(error.to_string()))?;
-        if !problems.is_empty() {
+        let problems = (!problems.is_empty()).then(|| {
             let problems: Vec<_> = problems.iter().map(ToString::to_string).collect();
             let within = format!("{}/", folder.display());
-            return Err(flab_core::Error::Invalid(format!(
+            format!(
                 "It isn't shown yet. The files are kept, so give only what you change:\n\n{}",
                 problems.join("\n\n").replace(&within, "")
-            )));
-        }
-        let shown = agent.show_tool(&name)?;
+            )
+        });
+        let shown = agent.show_tool(&name, problems)?;
         let what = if shown.new {
             "a new tool"
         } else {

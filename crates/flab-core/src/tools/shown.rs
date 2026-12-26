@@ -25,7 +25,7 @@ use crate::error::at;
 use crate::interface::{Bytes, read_inside};
 use crate::lines::{self, to_line};
 use crate::repository::{File, Files, Repository, is_inside};
-use crate::{Conversation, Core, Error, Result};
+use crate::{Conversation, Core, Error, Result, folder};
 
 pub const FILE: &str = "shown.jsonl";
 const DRAFTS: &str = "tools";
@@ -351,6 +351,14 @@ impl TalkAgent<'_> {
         replace: &[Replace],
     ) -> Result<PathBuf> {
         check_name(name)?;
+        let since = Timestamp::now() - SignedDuration::from_hours(1);
+        // Also those with mistakes, so that an agent which can't repair one comes to an end.
+        if folder::talk_operations(&self.dir, SHOW, since) >= MOST_IN_AN_HOUR {
+            return Err(Error::NotAllowed(format!(
+                "{MOST_IN_AN_HOUR} times in an hour is the most. Say what is still wrong, and let \
+                 the person decide how to go on"
+            )));
+        }
         let repository = self.core.flab_repository()?;
         let known = read(&self.dir);
         if known.len() >= MOST_TOOLS && !known.iter().any(|tool| tool.name == name) {
@@ -403,9 +411,12 @@ impl TalkAgent<'_> {
         Ok(folder)
     }
 
-    /// The tool that was written last under this name passed the check: the person gets to see it.
-    pub fn show_tool(&self, name: &str) -> Result<ShownTool> {
-        let result = self.try_show_tool(name);
+    /// Shows the person what was written last under this name, if the check has nothing against it.
+    pub fn show_tool(&self, name: &str, problems: Option<String>) -> Result<ShownTool> {
+        let result = match problems {
+            Some(problems) => Err(Error::Invalid(problems)),
+            None => self.try_show_tool(name),
+        };
         self.recorded(SHOW, Some(name), result)
     }
 
@@ -422,15 +433,6 @@ impl TalkAgent<'_> {
         let mut shown = None;
         lines::add(&path, b"")?;
         lines::change(&path, |bytes| {
-            let since = Timestamp::now() - SignedDuration::from_hours(1);
-            let is_recent =
-                |line: &Line| matches!(line.event, Event::Shown { .. }) && line.at > since;
-            if lines_in(bytes).filter(is_recent).count() >= MOST_IN_AN_HOUR {
-                return Err(Error::NotAllowed(format!(
-                    "{MOST_IN_AN_HOUR} times in an hour is the most. Say what is still wrong, and \
-                     let the person decide how to go on"
-                )));
-            }
             let known = tools_in(bytes).into_iter().find(|tool| tool.name == name);
             // What the agent began from: the last one if the person kept it, and otherwise the same
             // as for the last one, unless that was put away.

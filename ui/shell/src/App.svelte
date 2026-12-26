@@ -1101,7 +1101,6 @@ $effect(() => {
   landed = true
 })
 
-/** Arranges this workspace as soon as Flab says what was just sent. */
 /** The panel of a tool that the person just kept, by its workspace. */
 let bringToFront = $state.raw<{ id: string; tool: string; turn: number }>()
 $effect(() => {
@@ -1115,6 +1114,7 @@ $effect(() => {
   view.show(slot.id)
 })
 
+/** Arranges this workspace as soon as Flab says what was just sent. */
 let arrangeNext = $state.raw<{ id: string; turn: number }>()
 $effect(() => {
   const wanted = arrangeNext

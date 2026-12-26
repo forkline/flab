@@ -656,6 +656,16 @@ pub fn record_talk_operation(dir: &Path, operation: Operation) -> Result<()> {
     written.map_err(at(&path))
 }
 
+/// How often the engine of a conversation called this operation since then, also in vain.
+pub fn talk_operations(dir: &Path, operation: &str, since: Timestamp) -> usize {
+    let text = fs::read(dir.join(OPERATIONS)).unwrap_or_default();
+    let lines = text.split(|byte| *byte == b'\n');
+    lines
+        .filter_map(|line| serde_json::from_slice::<Operation>(line).ok())
+        .filter(|one| one.operation == operation && one.at > since)
+        .count()
+}
+
 /// Skips lines it can't read.
 fn operations(dir: &Path) -> Vec<Recorded> {
     let text = fs::read(dir.join(OPERATIONS)).unwrap_or_default();

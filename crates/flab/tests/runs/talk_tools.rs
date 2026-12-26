@@ -241,3 +241,21 @@ fn an_agent_cant_hand_over_what_isnt_a_tool() {
     });
     assert!(talk.show("cost", COST).unwrap_err().contains("this key"));
 }
+
+/// Also for calls that fail, as an agent could go on with one mistake for ever.
+#[test]
+fn an_agent_that_cant_repair_its_tool_comes_to_an_end() {
+    let talk = Talk::begin(&[]);
+    talk.show("cost", COST).unwrap();
+    assert!(talk.show("cost", "kind: tool\n").is_err());
+    let file = talk.flab.bench.talk_dir(&talk.id).join("operations.jsonl");
+    let done = fs::read_to_string(&file).unwrap();
+    let failed = done.lines().last().unwrap();
+    assert!(failed.contains("refused"), "{failed}");
+    fs::write(&file, format!("{done}{}", format!("{failed}\n").repeat(57))).unwrap();
+    talk.show("cost", COST).unwrap();
+    let said = talk.show("cost", COST).unwrap_err();
+    assert!(said.contains("60 times in an hour"), "{said}");
+    // What the person has to look at stays.
+    assert_eq!(talk.tools()[0]["revision"], 2);
+}
