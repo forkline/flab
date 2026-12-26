@@ -9,6 +9,7 @@ import Slot, { type Services } from './Slot.svelte'
 import { type Adds, rowOf, titleOfKind } from './shared.ts'
 import { visibly } from './visibly.ts'
 import { type Watched, watched } from './watched.svelte.ts'
+import type { Repository } from './where.ts'
 
 /** A tool with things to try it with, such as a panel as it would be. See decision 0015. */
 interface Props {
@@ -68,7 +69,12 @@ $effect(() => {
   }
 })
 
-function nameOf(thing: Product | RunSummary | Work | SharedRecord): Thing {
+function nameOf(thing: Product | RunSummary | Work | SharedRecord | Repository): Thing {
+  // A repository has no `ref`: its address is its id and its name.
+  if (!('ref' in thing)) {
+    const id = thing.repository
+    return { ref: { connection: 'local', kind: 'flab/repository', id }, name: id }
+  }
   const { ref } = thing
   if ('data' in thing) return { ref, name: rowOf(thing, adds).name }
   if (!('title' in thing)) return { ref, name: thing.name }
@@ -80,13 +86,16 @@ const idOf = ({ connection, id }: Ref) => (connection === 'local' ? id : `${conn
 
 /** What the person chose for each input, by the id. An empty one is nothing. */
 let chosen = $state<Record<string, string>>({})
+/** An input of these kinds is about all of them until the person chooses one. */
+const canBeAll = (kind: string) => kind === 'flab/product' || kind === 'flab/repository'
 
 const inputs = $derived(
   Object.entries(tool?.inputs ?? {}).map(([name, kind]) => {
     const things = known[kind]?.value ?? []
-    // Every product is a good start, and nothing of another kind isn't.
+    // Everything is a good start, and nothing of a kind that has no "all" isn't.
     const first = things.find(({ isAboutATool }) => !isAboutATool) ?? things[0]
-    const usual = kind === 'flab/product' ? (product?.ref.id ?? '') : (first ? idOf(first.ref) : '')
+    const top = kind === 'flab/product' ? product?.ref.id : undefined
+    const usual = canBeAll(kind) ? (top ?? '') : first ? idOf(first.ref) : ''
     const id = chosen[name] ?? usual
     return { name, kind, things, ref: things.find(({ ref }) => idOf(ref) === id)?.ref ?? null }
   }),
@@ -109,7 +118,7 @@ const selected = $derived(
         value={ref ? idOf(ref) : ''}
         onchange={(event) => (chosen = { ...chosen, [name]: event.currentTarget.value })}
       >
-        <option value="">{kind === 'flab/product' ? 'All' : 'Nothing selected'}</option>
+        <option value="">{canBeAll(kind) ? 'All' : 'Nothing selected'}</option>
         {#each things as thing (idOf(thing.ref))}
           <option value={idOf(thing.ref)}>{visibly(thing.name)}</option>
         {/each}

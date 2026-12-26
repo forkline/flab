@@ -124,6 +124,36 @@ flab.watch('run', async (run, view) => {
   expect(await sticksOut(page)).toEqual(fits)
 })
 
+test('the preview of a tool that follows a repository starts with all of them', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    maker: [
+      makes('new-tool', {
+        'extension.yaml': 'kind: tool\ntitle: Where\ninputs: { repository: flab/repository }\n',
+        'main.ts': `import { connect, isIn } from '@forkline/flab-tool'
+const flab = await connect<{ inputs: { repository: 'flab/repository' } }>()
+flab.watch('repository', (repository) => {
+  const id = repository?.id ?? null
+  const one = isIn({ repository: ['example.com/shop'] }, id)
+  document.body.textContent = (id ?? 'All') + (one ? ': shop is in it' : ': shop is not in it')
+})
+`,
+      }),
+    ],
+  })
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await askFor(page, 'What is in a repository')
+  await show(page).click()
+  const choice = page.getByLabel('Try it with the repository')
+  await expect(choice.locator('option:checked')).toHaveText('All')
+  await expect(tool(page, 'Where').getByText('All: shop is in it')).toBeVisible()
+  await choice.selectOption({ label: 'example.com/shop' })
+  await expect(tool(page, 'Where').getByText('example.com/shop: shop is in it')).toBeVisible()
+})
+
 test('you throw it away, and nothing of it is in your repository', async ({ page, create }) => {
   const bench = await create({ maker: [makes('new-tool', { 'extension.yaml': cost })] })
   await bench.serve(undefined, [])
