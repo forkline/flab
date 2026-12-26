@@ -1,5 +1,6 @@
 /** Tools that an agent makes. The agent follows a script, so no model is involved. */
 import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { command, slot, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
@@ -122,6 +123,64 @@ flab.watch('run', async (run, view) => {
   // It begins with a run about a product, although the one of this request is newer. The title is in
   // the choice above the tool too.
   expect(await sticksOut(page)).toEqual(fits)
+})
+
+test('the preview of a tool that follows a repository starts with all of them', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    maker: [
+      makes('new-tool', {
+        'extension.yaml': 'kind: tool\ntitle: Where\ninputs: { repository: flab/repository }\n',
+        'main.ts': `import { connect, isIn } from '@forkline/flab-tool'
+const flab = await connect<{ inputs: { repository: 'flab/repository' } }>()
+flab.watch('repository', (repository) => {
+  const id = repository?.id ?? null
+  const one = isIn({ repository: ['example.com/shop'] }, id)
+  document.body.textContent = (id ?? 'All') + (one ? ': shop is in it' : ': shop is not in it')
+})
+`,
+      }),
+    ],
+  })
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await askFor(page, 'What is in a repository')
+  await show(page).click()
+  const choice = page.getByLabel('Try it with the repository')
+  await expect(choice.locator('option:checked')).toHaveText('All')
+  await expect(tool(page, 'Where').getByText('All: shop is in it')).toBeVisible()
+  await choice.selectOption({ label: 'example.com/shop' })
+  await expect(tool(page, 'Where').getByText('example.com/shop: shop is in it')).toBeVisible()
+})
+
+test('the agent may run the check that it is told to run, and no other command', async ({
+  page,
+  create,
+}) => {
+  const target = process.env.FLAB_TARGET ?? join(import.meta.dirname, '../../../target')
+  const check = `'${join(target, 'debug/flab')}' check tools/new-tool`
+  const run = (command: string) => ({
+    request: { toolCallId: 'c', name: 'Bash', kind: 'execute', rawInput: { command } },
+  })
+  const bench = await create({
+    maker: [
+      [
+        ...makes('new-tool', { 'extension.yaml': cost }),
+        run(check),
+        'answered',
+        run(`${check}; rm -rf tools`),
+        'answered',
+      ],
+    ],
+  })
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await askFor(page, 'Costs')
+  await status(page, 'It’s your turn.')
+  await expect(page.getByText('q1 allow_once')).toBeVisible()
+  await expect(page.getByText('q2 reject_once')).toBeVisible()
 })
 
 test('you throw it away, and nothing of it is in your repository', async ({ page, create }) => {

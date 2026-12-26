@@ -63,9 +63,16 @@ const button = (page: Page, name: string) => panel(page).getByRole('button', { n
 const form = (page: Page) => page.getByRole('dialog', { name: 'Your end of the day' })
 const field = (page: Page) => form(page).getByRole('textbox', { name: 'Message' })
 
+/**
+ * Opens the form of your own one, with the keyboard. Right after the page loaded, the panels above
+ * get their height one after another, and the button moves with each. A press of the mouse that is
+ * under way then ends next to it, and nothing opens. A person isn't that early.
+ */
+const useOwn = (page: Page) => button(page, 'Use my own').press('Enter')
+
 /** Sets it with the keyboard alone. */
 async function setOwn(page: Page, message: string) {
-  await button(page, 'Use my own').press('Enter')
+  await useOwn(page)
   await expect(field(page)).toBeFocused()
   await page.keyboard.type(message)
   await form(page).getByRole('button', { name: 'Save' }).press('Enter')
@@ -154,13 +161,13 @@ test('the form says how much the engine asked the last time, and what stays behi
   bench.write('claude/script.json', JSON.stringify(script))
   bench.changeSettings({ conversation: { engine: 'claude' } })
   await serve(bench, page)
-  await button(page, 'Use my own').click()
+  await useOwn(page)
   await expect(form(page)).toContainText('What it asks is shown once it starts.')
   await expect(form(page)).toContainText('What isn’t committed stays in your folder.')
   await form(page).getByRole('button', { name: 'Cancel' }).click()
   const id = await bench.talk('Hello')
   await expect.poll(async () => (await bench.flab('show', id)).state).toBe('ready')
-  await button(page, 'Use my own').click()
+  await useOwn(page)
   await expect(form(page).locator('.attention')).toHaveText('Last time: Never asks.')
   await field(page).fill('/eod')
   await form(page).getByRole('button', { name: 'Save' }).click()
@@ -396,7 +403,7 @@ function midday() {
 test('a time is one line to set, with the keyboard, and one to read', async ({ page, create }) => {
   const bench = await create({ talk: [[{ say: 'Done.' }]] })
   await serve(bench, page)
-  await button(page, 'Use my own').click()
+  await useOwn(page)
   await field(page).fill('/eod')
   const extra = form(page).getByText('Also start it by itself at a time')
   await expect(form(page).getByLabel('At', { exact: true })).toBeHidden()
@@ -484,7 +491,7 @@ for (const [width, height] of [
       const picture = async (name: string) => {
         if (shots) await page.screenshot({ path: `${shots}/${name}-${width}-${scheme}.png` })
       }
-      await button(page, 'Use my own').click()
+      await useOwn(page)
       await field(page).fill('/eod and say what is left for tomorrow')
       await expectReadable(page)
       await picture('form')

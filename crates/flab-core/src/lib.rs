@@ -634,6 +634,7 @@ impl Core {
             engines: settings.engines,
             turn_timeout_seconds: TURN_TIMEOUT,
             command_timeout_seconds: COMMAND_TIMEOUT,
+            allowed_commands: Vec::new(),
             continue_counts_all_stages: true,
             is_fetched: false,
         };

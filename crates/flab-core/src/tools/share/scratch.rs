@@ -169,10 +169,21 @@ mod tests {
         (check, path)
     }
 
+    /// Waits until nobody holds the lock of a Share that was dropped. Other tests of this process
+    /// start programs, and until such a program has begun, it holds every file that this process
+    /// had open when it was started, with its lock. A Share that really ended has no process left.
+    fn ended(places: &Places) {
+        let lock = File::open(places.data.join("sharing/lock")).unwrap();
+        lock.lock().unwrap();
+        // By name, because a program that starts now holds this file too.
+        lock.unlock().unwrap();
+    }
+
     #[test]
     fn what_an_ended_share_left_is_removed_by_the_next_one() {
         let places = places();
         let (check, half) = left_behind(&places);
+        ended(&places);
         let _next = Sharing::begin(&places.data).unwrap();
         assert!(!check.exists() && !half.exists());
         let left: Vec<_> = fs::read_dir(places.data.join("sharing")).unwrap().collect();
@@ -216,6 +227,7 @@ mod tests {
         symlink(&elsewhere, places.around.join("moved")).unwrap();
 
         drop(meanwhile);
+        ended(&places);
         let _next = Sharing::begin(&places.data).unwrap();
         assert!(kept.join("file").exists() && unknown.exists() && !check.exists());
         assert!(half.is_symlink() && moved.join("file").exists());

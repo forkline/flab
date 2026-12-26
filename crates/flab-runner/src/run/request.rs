@@ -36,6 +36,10 @@ pub struct Request {
     pub turn_timeout_seconds: u64,
     /// How long each check, and the command of a `run` stage, may take.
     pub command_timeout_seconds: u64,
+    /// The commands that a worker's engine may run when it asks, each written exactly so. Every other
+    /// request for permission is rejected. Only Flab's own code fills this in.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_commands: Vec<String>,
     /// When a person answers "continue" for a visits limit, every stage gets as much again.
     /// Old runs that were recorded before this change have no such field, and keep their old
     /// meaning: "continue" gives as much again only to the stage that was asked about.
@@ -132,7 +136,10 @@ impl Request {
             model: worker.and_then(|worker| worker.model.clone()),
             mode: worker.and_then(|worker| worker.mode.clone()),
             prompt,
-            permissions: Permissions::Reject,
+            permissions: match self.allowed_commands.as_slice() {
+                [] => Permissions::Reject,
+                commands => Permissions::Commands(commands.to_vec()),
+            },
             timeout_seconds: self.turn_timeout_seconds,
             checks: checks
                 .map(|check| Check {
@@ -202,6 +209,7 @@ mod tests {
             engines: BTreeMap::new(),
             turn_timeout_seconds: 1,
             command_timeout_seconds: 1,
+            allowed_commands: Vec::new(),
             continue_counts_all_stages: true,
             is_fetched: false,
         };
