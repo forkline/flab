@@ -89,6 +89,8 @@ export class Bench {
   variables: NodeJS.ProcessEnv = {}
   #servers = new Set<Server>()
   #more: (() => Promise<void>)[] = []
+  /** How each `flab serve` of this bench is doing, and what it complained. */
+  #served: (() => string)[] = []
 
   private constructor(folder: string) {
     this.folder = folder
@@ -295,6 +297,16 @@ export class Bench {
       cwd: this.path('home'),
       stdio: ['pipe', 'pipe', 'pipe'],
     })
+    let complaints = ''
+    process.stderr.on('data', (data: Buffer) => {
+      complaints = (complaints + data).slice(-20_000)
+    })
+    this.#served.push(() => {
+      const { pid, exitCode, signalCode } = process
+      const runs = exitCode === null && signalCode === null
+      const state = runs ? 'still runs' : `ended with code ${exitCode}, signal ${signalCode}`
+      return `flab serve, process ${pid}, ${state}.\n${complaints || 'It wrote nothing to stderr.'}`
+    })
     const line = await firstLine(process, 'flab serve')
     const url = JSON.parse(line).url.replace('127.0.0.1', 'localhost')
     const ended = new Promise<void>((resolve) => process.once('exit', () => resolve()))
@@ -310,6 +322,11 @@ export class Bench {
     }
     this.#servers.add(server)
     return server
+  }
+
+  /** For a test that failed. */
+  report() {
+    return this.#served.map((served) => served()).join('\n\n')
   }
 
   /** `flab serve --safe`, with the built page. */
