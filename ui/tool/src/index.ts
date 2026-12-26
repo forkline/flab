@@ -550,8 +550,12 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
   }
 }
 
-/** How long the first height waits for answers, for a tool that always has a question open. */
-const longest = 5_000
+/**
+ * How long the first height waits for answers, for a tool that always has a question open. Longer
+ * than Flab lets one wait for news of a connection, which is 10 s: what a tool shows before that
+ * answer has another height, and would take the place of the remembered one.
+ */
+const longest = 12_000
 
 /**
  * The page gets as high as what is in it, and says so whenever that changes. It says nothing before

@@ -5,6 +5,7 @@
 import type { Page } from '@playwright/test'
 import { resize } from '../flab.ts'
 import { expect, test } from './base.ts'
+import type { Bench } from './bench.ts'
 import { allLoaded, part, parts, writeDay, writeItem } from './today.ts'
 
 const day = 86_400_000
@@ -110,3 +111,61 @@ for (const [device, size] of [
     expect(moves).toEqual([])
   })
 }
+
+/** A connection to agents of which there is no news. Flab waits 10 s for it before it answers. */
+function addSilentAgents(bench: Bench) {
+  bench.write(
+    'flab/connectors/silent/extension.yaml',
+    'kind: connector\ntitle: Silent\nprovides: { flab/agent: { run: [bash, agents.sh] } }\n',
+  )
+  bench.write(
+    'flab/connectors/silent/agents.sh',
+    'for i in $(seq 3000); do test -e "$HOME/go" && break; sleep 0.02; done\n',
+  )
+  bench.write('flab/connections/silent.yaml', JSON.stringify({ uses: 'silent', title: 'Silent' }))
+}
+
+/** The person says yes to its command. */
+const allowSilent = (page: Page) =>
+  page.evaluate(async () => {
+    const headers = {
+      Authorization: `Bearer ${localStorage.getItem('key')}`,
+      'Content-Type': 'application/json',
+    }
+    const url = '/api/connections/silent'
+    const question = await (await fetch(`${url}/question`, { headers })).json()
+    const body = JSON.stringify({ content: question.content })
+    const allowed = await fetch(`${url}/allow`, { method: 'POST', headers, body })
+    if (!allowed.ok) throw new Error(await allowed.text())
+  })
+
+test('a panel that waits long holds up no other, and stays as high as it was', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await bench.serve(undefined, [])
+  await bench.openToday(page)
+  await allLoaded(page)
+  // From the next time on, “Needs you” waits for news of this one.
+  addSilentAgents(bench)
+  await allowSilent(page)
+  await page.addInitScript(watchPlaces)
+  await page.reload()
+  const needs = part(page, 'needs').locator('body')
+  const unseen = page.locator('.workspace:not([hidden]) .slot[inert]')
+  for (const name of Object.keys(parts) as (keyof typeof parts)[]) {
+    await expect(part(page, name).locator('body')).toBeVisible()
+  }
+  // Long before Flab would show them whatever is missing, and while the first one still waits.
+  await expect(unseen).toHaveCount(0, { timeout: 4_000 })
+  await expect(needs).toContainText('Loading…')
+  // Its answer comes after 10 s. Until then nothing moves, also past the moment in which a tool
+  // once said how high “Loading…” is. There is nothing to wait for, so the time has to pass.
+  await page.waitForTimeout(6_000)
+  const { moves, panels } = await moved(page)
+  await expect(needs).toContainText('Loading…')
+  expect(panels).toEqual(expect.arrayContaining(Object.values(parts)))
+  expect(moves).toEqual([])
+  bench.write('home/go', '')
+})
