@@ -2,6 +2,7 @@
 import type { Theme } from '@forkline/flab-tool/protocol'
 import type { Snippet } from 'svelte'
 import { tick } from 'svelte'
+import { SvelteSet } from 'svelte/reactivity'
 import Arrange from './Arrange.svelte'
 import type { FileColumn, FilePlace, Problem } from './api.ts'
 import { type Arranger, idOf } from './arranging.svelte.ts'
@@ -38,6 +39,8 @@ interface Props {
   above?: Snippet
   /** Below the panels. */
   below?: Snippet
+  /** What the heading and the part above the panels say is known, or can't be. */
+  isRead?: boolean
   /** What is wrong with the file of this workspace, or with one that would be here. */
   problems?: Problem[]
   /** The person pressed “Open it” for the panel with this key. */
@@ -80,6 +83,7 @@ const {
   instead,
   above,
   below,
+  isRead = true,
   problems = [],
   onOpenIt,
   onUse,
@@ -127,6 +131,32 @@ const panels = $derived(board.ordered())
 const shown = $derived(panels.find(({ id }) => id === front) ?? panels[0])
 
 const flows = $derived(workspace.layout?.flows ?? workspace.flows ?? false)
+/*
+ * On a page that flows, a panel gets its height with its first answers. So what is above the panels
+ * is seen once it is known, and each panel once it and those before it have theirs: nothing that one
+ * sees moves while the rest loads. After a while all of it is seen, whatever is still missing.
+ */
+const longest = 6_000
+let isLate = $state(false)
+$effect(() => {
+  const timer = setTimeout(() => (isLate = true), longest)
+  return () => clearTimeout(timer)
+})
+/** The panels whose first answers are there. */
+const answered = new SvelteSet<number>()
+const seen = new SvelteSet<number>()
+$effect(() => {
+  if (!isRead) return
+  for (const slot of panels) {
+    if (!answered.has(slot.id) && !slot.missing && !waits(slot, board.wiring)) break
+    seen.add(slot.id)
+  }
+})
+const isUnseen = (id: number) => flows && !isLate && !isArranging && !seen.has(id)
+/** Two frames later, when its place and those of the others are measured. */
+const settle = (id: number) =>
+  requestAnimationFrame(() => requestAnimationFrame(() => answered.add(id)))
+
 /** A phone shows one of several panels, and a row to choose it. */
 const hasTabs = $derived(phone && !flows && panels.length > 1)
 
@@ -396,7 +426,8 @@ function showFollower(slot: Opened, name: string) {
   </div>
 {/if}
 
-{@render above?.()}
+{const isAboveUnseen = $derived(flows && !isRead && !isLate)}
+<div class={['above', isAboveUnseen && 'unseen']} inert={isAboveUnseen}>{@render above?.()}</div>
 
 {#if instead}
   {@render instead()}
@@ -438,8 +469,10 @@ function showFollower(slot: Opened, name: string) {
           !flows && (slot.tool.talks ? 'talks' : widthOf(slot)),
           (cell?.ids.length ?? 0) > 1 && 'tabbed',
           isArranging && 'arranged',
+          isUnseen(slot.id) && 'unseen',
         ]}
         data-panel={isArranging ? idOf(slot) : undefined}
+        inert={isUnseen(slot.id)}
         style:grid-area={cell?.area}
         style:reading-order={grid ? 2 * turnOf(slot) + 1 : undefined}
         style:order={phone && flows ? panels.indexOf(slot) : undefined}
@@ -477,6 +510,7 @@ function showFollower(slot: Opened, name: string) {
             {services}
             {theme}
             {flows}
+            onSettled={() => settle(slot.id)}
             selections={board.selected(slot)}
             settings={valuesOf(
               settingsOf(
@@ -534,7 +568,8 @@ function showFollower(slot: Opened, name: string) {
     <!-- Not before the panels in the page, so that none of them moves when tabs come. -->
     {#each tabbed as cell (cell.ids[0])}
       <fieldset
-        class="tabs"
+        class={['tabs', isUnseen(frontOf(cell.ids) as number) && 'unseen']}
+        inert={isUnseen(frontOf(cell.ids) as number)}
         aria-label="Panels here"
         style:grid-area={cell.area}
         style:reading-order={flows
@@ -565,6 +600,17 @@ function showFollower(slot: Opened, name: string) {
 {@render below?.()}
 
 <style>
+  .above {
+    display: contents;
+  }
+
+  /* It keeps its place, and is inert. Not `visibility`, which stops a frame from being drawn, and so
+     from measuring itself. */
+  .unseen:not(.above),
+  .above.unseen > :global(*) {
+    opacity: 0;
+  }
+
   .none {
     display: grid;
     gap: 8px;

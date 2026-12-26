@@ -9,9 +9,11 @@ interface Props {
   stamp: string
   onLook(): void
   onGetReady(): void
+  /** Whether there are rows is known, or can't be. */
+  onRead?: () => void
 }
 
-const { ready, stamp, onLook, onGetReady }: Props = $props()
+const { ready, stamp, onLook, onGetReady, onRead }: Props = $props()
 
 let steps = $state.raw<ReadyState['steps']>()
 
@@ -20,12 +22,13 @@ $effect(() => {
   untrack(() => {
     ready.state().then(
       (now) => {
+        onRead?.()
         steps = now.steps
         // It ends by itself, and stays ended.
         const { product, talked, ran, closed } = now.steps
         if (product && talked && ran && !closed) void ready.closeSteps().catch(() => {})
       },
-      () => {},
+      () => onRead?.(),
     )
   })
 })

@@ -98,6 +98,8 @@ interface Props {
   pointing?: boolean
   /** The panel is as high as what the tool shows, up to a limit. */
   flows?: boolean
+  /** Its first answers are there, so it has the height that it keeps for them. */
+  onSettled?: (() => void) | undefined
   onPointed?: ((chosen: Chosen | undefined) => void) | undefined
 }
 
@@ -122,6 +124,7 @@ const {
   mistakes = [],
   pointing = false,
   flows = false,
+  onSettled,
   onPointed,
 }: Props = $props()
 
@@ -223,7 +226,12 @@ const highest = 560
 const heightKey = untrack(() => `height ${tool.name}`)
 let height = $state(Number(localStorage.getItem(heightKey)) || 120)
 
+/** Whether the tool said how high it is, which it does with its first answers drawn. */
+let measured = $state(false)
+let dayRead = $state(false)
+
 function setHeight(now: number) {
+  measured = true
   height = Math.min(now, highest)
   localStorage.setItem(heightKey, String(height))
 }
@@ -244,6 +252,19 @@ $effect.pre(() =>
     }),
   ),
 )
+
+/** Whether all that this panel shows at first is there, also if that is that it can't be. */
+const settled = $derived(
+  !working ||
+    status === 'stopped' ||
+    status === 'stuck' ||
+    ((replaced || measured) &&
+      (tool.name !== 'flab/day-end' || ownDay !== undefined) &&
+      (!tool.reads.includes('flab/day') || dayRead)),
+)
+$effect(() => {
+  if (settled) untrack(() => onSettled?.())
+})
 
 /** The line of the tool's own source. */
 async function placeOf(stack: string) {
@@ -530,7 +551,7 @@ function togglePins() {
       />
     {/if}
     {#if tool.reads.includes('flab/day')}
-      <DayFile api={services.api} whole={flows} />
+      <DayFile api={services.api} whole={flows} onRead={() => (dayRead = true)} />
     {/if}
   {/if}
   {#if mapped && working && connections}
