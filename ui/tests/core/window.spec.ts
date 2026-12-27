@@ -141,6 +141,45 @@ test('an address with a folder that can’t be read is only the page of Work', a
   await expect(page).toHaveTitle('Work · Flab')
 })
 
+test('a tool’s link to a place outside opens from the press itself', async ({
+  page,
+  context,
+  create,
+}) => {
+  const address = 'https://example.com/a'
+  await context.route('https://example.com/**', (route) => route.fulfill({ body: 'elsewhere' }))
+  // WebKit opens a window only while a press is handled.
+  await page.addInitScript(() => {
+    const open = window.open
+    window.open = (...given) => {
+      Object.assign(window, { openedIn: window.event?.type ?? 'nothing' })
+      return open.apply(window, given)
+    }
+  })
+  const bench = await create()
+  writeNotes(
+    bench,
+    `const flab = await connect()
+const button = document.body.appendChild(document.createElement('button'))
+button.textContent = 'Outside'
+button.onclick = () => void flab.open('${address}')
+`,
+  )
+  await bench.serve()
+  await bench.open(page)
+  await command(page, 'Open Notes')
+  await tool(page, 'Notes').getByRole('button', { name: 'Outside' }).click()
+  await expect(dialog(page)).toContainText(address)
+  const [other] = await Promise.all([
+    context.waitForEvent('page'),
+    dialog(page).getByRole('button', { name: 'Open it', exact: true }).click(),
+  ])
+  await expect(other.locator('body')).toHaveText('elsewhere')
+  expect(await page.evaluate(() => (window as unknown as { openedIn: string }).openedIn)).toBe(
+    'click',
+  )
+})
+
 test('Flab’s own window says nothing about the browser', async ({ page, create }) => {
   // What the app adds to the user agent. What Chromium has and WebKit doesn't is taken away too.
   await page.addInitScript(() => {
@@ -157,3 +196,8 @@ test('Flab’s own window says nothing about the browser', async ({ page, create
   await expect(page.getByRole('note', { name: 'About this browser' })).toHaveCount(0)
 })
 
+/** A tool of the Flab repository, with this code. */
+function writeNotes(bench: Bench, code: string) {
+  bench.write('flab/tools/notes/extension.yaml', 'kind: tool\ntitle: Notes\ninputs: {}\n')
+  bench.write('flab/tools/notes/main.ts', `import { connect } from '@forkline/flab-tool'\n${code}`)
+}

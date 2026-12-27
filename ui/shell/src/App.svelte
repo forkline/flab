@@ -2232,12 +2232,13 @@ const services: Services = {
     }
     const agreed = await ask({
       title: `Open ${url.host}?`,
-      text: `The tool “${visibly(tool.title)}” wants to open this address in a new tab. Whoever is there can read all of it.`,
+      text: `The tool “${visibly(tool.title)}” wants to open this address in ${inApp ? 'your browser' : 'a new tab'}. Whoever is there can read all of it.`,
       exactly: url.href,
       yes: 'Open it',
+      // From the press itself: WebKit opens nothing once the dialog has closed.
+      press: () => window.open(url.href, '_blank', 'noopener,noreferrer'),
       no: 'Don’t open it',
     })
-    if (agreed) window.open(url.href, '_blank', 'noopener,noreferrer')
     return agreed
   },
 }
@@ -2261,8 +2262,13 @@ function closed(which: typeof dialog) {
 function giveBack() {
   // The browser gives the keyboard back to a button, but not to a frame. It goes to the window in the
   // frame: after `before.focus()`, Chromium goes on naming this frame when you click in another one.
-  if (before instanceof HTMLIFrameElement && document.activeElement === document.body)
-    before.contentWindow?.focus()
+  const frame = before
+  if (!(frame instanceof HTMLIFrameElement)) return
+  // Once the dialog is gone: until then, the keyboard can still be on its button, as in WebKit.
+  void tick().then(() => {
+    const at = document.activeElement
+    if (at === document.body || at?.closest('dialog:not([open])')) frame.contentWindow?.focus()
+  })
 }
 
 function onkeydown(event: KeyboardEvent) {

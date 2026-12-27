@@ -39,7 +39,7 @@ The parts are in [Flab UI](../../ui/README.md#how-isolation-works).
 | A tool asks for | The shell shows |
 | --- | --- |
 | `flab/run.cancel` | The title of the run as Flab knows it, and that it can't be undone |
-| Opening a link | The full address. Only `http` and `https`. It opens in a new tab that doesn't know where it came from. |
+| Opening a link | The full address. Only `http` and `https`. It opens from your press on the dialog's button, because WebKit opens nothing later, in a new tab that doesn't know where it came from. |
 
 - **Only while the tool has the keyboard,** which means that you just did something in it. Otherwise the answer is no.
 - **At most twice in three seconds,** together with the command palette. It may have been your press that was one too many, so the page says that nothing opened and that you can press again.
