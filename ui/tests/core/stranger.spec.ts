@@ -314,7 +314,11 @@ test('a program that says it doesn’t know the key signs nobody out', async ({ 
 test('a program that keeps its connection and passes questions on hears nothing else', async ({
   create,
   page,
+  browserName,
 }) => {
+  // A fault that is open: WebKit sends a request with a pass over the connection that the program
+  // kept, though Flab has the port again. See docs/decisions/0027-signing-in-a-page.md.
+  test.fixme(browserName === 'webkit', 'WebKit sends a pass over a connection to a stranger')
   const bench = await create()
   const server = await bench.serve()
   const quiet = answered(page)

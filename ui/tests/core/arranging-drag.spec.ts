@@ -123,7 +123,9 @@ for (const kind of ['mouse', 'touch']) {
   test(`a panel is dragged to all six places by ${kind}, and no frame loads again`, async ({
     page,
     create,
+    browserName,
   }) => {
+    test.skip(browserName === 'webkit' && kind === 'touch', 'A finger is moved with CDP')
     const bench = await create()
     await open(page, bench)
     await count(page)

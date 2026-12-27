@@ -6,7 +6,7 @@ import { chmodSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
-import { slot } from '../flab.ts'
+import { allowClipboard, slot } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
 import { ago, asking, connect as connectForkline, Forkline, worker } from './there.ts'
 import { addTickets, connect, setTickets, ticket } from './tickets.ts'
@@ -211,7 +211,7 @@ test.describe('with a tracker on each of two hosts and a foreman', () => {
     await page.goto(new URL('/#repository/nowhere.example%2Fa%2Fb', page.url()).href)
     await expect(below(page)).toContainText('Flab has nothing from this address.')
 
-    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+    await allowClipboard(page.context())
     await below(page).getByRole('button', { name: 'Copy this page as a file' }).click()
     const file = await page.evaluate(() => navigator.clipboard.readText())
     expect(file).toContain('follow: workspace.repository')

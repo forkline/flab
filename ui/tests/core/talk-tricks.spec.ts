@@ -3,7 +3,7 @@
  * and it tries everything that a page in a frame can try.
  */
 import type { Frame, Locator, Page } from '@playwright/test'
-import { command, slot, untilItCounts } from '../flab.ts'
+import { command, oneProcess, slot, untilItCounts } from '../flab.ts'
 import { frameOf } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
@@ -451,7 +451,9 @@ test('a press counts for what was there, and not for what just appeared', async 
 test('while the tool hangs, a person can write, stop and answer', async ({
   page,
   create: make,
+  browserName,
 }) => {
+  test.skip(browserName === 'webkit', oneProcess)
   const bench = await make({ talk: [['until_cancelled'], [{ say: 'Two.' }]] })
   const { url } = await create(bench)
   const id = await bench.talk()

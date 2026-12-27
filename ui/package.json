@@ -11,6 +11,7 @@
     "format": "biome check --write .",
     "typecheck": "pnpm -r typecheck && tsc -p tsconfig.connectors.json",
     "test": "pnpm build:tests && playwright test",
+    "test:webkit": "pnpm build:tests && FLAB_WEBKIT=1 playwright test --project=webkit --workers=2 --max-failures=30 --global-timeout=2700000",
     "bench": "pnpm build && pnpm --filter @forkline/flab-bench bench",
     "bench:blocks": "pnpm build:sample && pnpm --filter @forkline/flab-bench blocks",
     "bench:conversation": "pnpm build && pnpm --filter @forkline/flab-bench conversation",

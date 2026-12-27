@@ -1,7 +1,7 @@
 /** The first screen of the day, with a real core. */
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { command, pressToOpen, pressUntil, slot, title } from '../flab.ts'
+import { allowClipboard, command, pressToOpen, pressUntil, slot, title } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import { approve, write } from './bench.ts'
@@ -454,7 +454,7 @@ test('the draft of the day is yours once you change it', async ({ page, create, 
   const bench = await create()
   await bench.serve(undefined, [])
   // Only for looking at it below. The tool needs none.
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await allowClipboard(context)
   const id = await add(bench, 'Round to the nearest cent')
   await bench.flab('close', id)
   await bench.openToday(page)

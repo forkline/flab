@@ -1,5 +1,5 @@
 import type { Theme } from '@forkline/flab-tool/protocol'
-import { expect, type Frame, type Locator, type Page } from '@playwright/test'
+import { type BrowserContext, expect, type Frame, type Locator, type Page } from '@playwright/test'
 
 /** The raw test tool puts these on its window. */
 declare global {
@@ -13,6 +13,23 @@ declare global {
     ask(request: object): Promise<{ type: string; value?: unknown; message?: string }>
   }
 }
+
+/**
+ * Lets the page copy, and the test read what it copied. WebKit has no permission to write: there a
+ * press is what lets a page copy.
+ */
+export async function allowClipboard(context: BrowserContext) {
+  const isWebKit = context.browser()?.browserType().name() === 'webkit'
+  await context.grantPermissions(['clipboard-read', ...(isWebKit ? [] : ['clipboard-write'])])
+}
+
+/**
+ * Why a test with a tool in a loop never runs in WebKit: the page and its tools share one process
+ * there (experiment 81). The loop freezes the page, and one that sends messages fills the computer's
+ * memory at about 500 MB a second, because nothing takes them.
+ */
+export const oneProcess =
+  'WebKit runs a page and its tools in one process, so a loop can’t be stopped'
 
 /**
  * Changes the size of a window that already shows something, and returns once the page has heard of

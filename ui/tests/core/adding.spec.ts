@@ -5,7 +5,7 @@
 import { rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { command, resize, slot, tool } from '../flab.ts'
+import { command, oneProcess, resize, slot, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { addByTerminal, elsewhere, push, url } from './adding.ts'
 import { type Bench, expect, test } from './base.ts'
@@ -56,7 +56,12 @@ test('an added tool is not offered as yours', async ({ page, create }) => {
   await expect(slot(page, 'Your tools')).not.toContainText('acme')
 })
 
-test('the recovery link of a stuck one turns off its own extension', async ({ page, create }) => {
+test('the recovery link of a stuck one turns off its own extension', async ({
+  page,
+  create,
+  browserName,
+}) => {
+  test.skip(browserName === 'webkit', oneProcess)
   const bench = await create()
   await withPods(page, bench)
   await openPods(page)

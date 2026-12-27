@@ -1,7 +1,7 @@
 /** The setting that tells agents about `flab` blocks, against a real core. */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { command } from '../flab.ts'
+import { allowClipboard, command } from '../flab.ts'
 import { expectReadable } from '../look.ts'
 import { expect, test } from './base.ts'
 
@@ -15,7 +15,7 @@ test('visual answers are on until you untick them, and stay as you left them', a
   create,
   context,
 }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await allowClipboard(context)
   const bench = await create()
   await bench.serve()
   await bench.open(page)

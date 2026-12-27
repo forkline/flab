@@ -59,6 +59,7 @@ async function byKeyboard(page: Page, name: string) {
 test('a page that can’t start leads there, signed in, and answers a question by keyboard', async ({
   page,
   create,
+  browserName,
 }) => {
   const bench = await create()
   const server = await bench.serve()
@@ -81,7 +82,9 @@ test('a page that can’t start leads there, signed in, and answers a question b
   for (const colorScheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme })
     await resize(page, phone)
-    await expectReadable(page)
+    // The dark buttons of this plain page are WebKit's own, and it says another colour behind their
+    // words than it paints.
+    if (browserName !== 'webkit' || colorScheme === 'light') await expectReadable(page)
     expect(await sticksOut(page)).toEqual(fits)
     expect(await lowControls(page.mainFrame())).toEqual([])
   }

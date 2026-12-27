@@ -4,6 +4,21 @@ const port = Number(process.env.PORT ?? 5190)
 
 /** What has to hold for whoever serves the page and the tools: Vite here, and `flab serve`. */
 const both = /(isolation|stuck|wide)\.spec\.ts/
+const core = [/core\/.*\.spec\.ts/, both]
+
+/** The full browser. The default headless shell is a different build with other defaults. */
+const chromium = { channel: 'chromium' }
+
+/**
+ * As the desktop app: WebKit as it says who it is on Linux, with what the app adds. Without that,
+ * the page warns about a browser above everything, and the app has no such warning.
+ */
+const webkit = {
+  browserName: 'webkit' as const,
+  userAgent:
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 ' +
+    'Safari/605.1.15 FlabApp/0.0.0',
+}
 
 export default defineConfig({
   testDir: 'tests',
@@ -16,13 +31,21 @@ export default defineConfig({
   expect: { timeout: 20_000 },
   use: {
     baseURL: `http://localhost:${port}`,
-    // The full browser. The default headless shell is a different build with other defaults.
-    channel: 'chromium',
     viewport: { width: 1360, height: 820 },
   },
   projects: [
-    { name: 'sample', testIgnore: /core\// },
-    { name: 'core', testMatch: [/core\/.*\.spec\.ts/, both], metadata: { core: true } },
+    { name: 'sample', testIgnore: /core\//, use: chromium },
+    { name: 'core', testMatch: core, metadata: { core: true }, use: chromium },
+    ...(process.env.FLAB_WEBKIT
+      ? [
+          {
+            name: 'webkit',
+            testMatch: core,
+            metadata: { core: true },
+            use: webkit,
+          },
+        ]
+      : []),
   ],
   webServer: {
     command: 'pnpm --filter @forkline/flab-shell preview',

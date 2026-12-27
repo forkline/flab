@@ -521,6 +521,10 @@ test('a log that finishes keeps your place in it', async ({ page, create }) => {
   await log.hover()
   await page.mouse.wheel(0, -2000)
   await expect(viewer(page).getByRole('button', { name: 'Go to the end' })).toBeVisible()
+  // The browser may still be on its way there.
+  await expect
+    .poll(() => log.evaluate((one) => one.scrollHeight - one.clientHeight - one.scrollTop))
+    .toBe(2000)
   const place = await log.evaluate((one) => one.scrollTop)
 
   bench.let('go')

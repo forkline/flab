@@ -4,7 +4,7 @@
  */
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { resize, slot } from '../flab.ts'
+import { allowClipboard, resize, slot } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 
@@ -72,7 +72,7 @@ test('every place is looked at before the folder is made, and nothing is sent', 
 }) => {
   const bench = await create()
   mine(bench, private_)
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await allowClipboard(context)
   await open(page, bench)
   await page.getByRole('link', { name: 'Share Board' }).click()
   await expect(page.getByRole('checkbox', { name: /Board/ })).toBeChecked()
