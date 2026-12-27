@@ -39,8 +39,39 @@ jobs:
           fi
           echo "version=$version" >>"$GITHUB_OUTPUT"
 
-  build:
+  # `flab-app`, Flab's window, links to the WebKitGTK of the system. So it is built on the oldest
+  # Ubuntu that has it, and not with zig. See packaging/build-app.sh.
+  window:
     needs: version
+    strategy:
+      matrix:
+        include:
+          - { arch: x64, rust: x86_64, runner: ubuntu-22.04 }
+          - { arch: arm64, rust: aarch64, runner: ubuntu-22.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust and WebKitGTK
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y --no-install-recommends libwebkit2gtk-4.1-dev
+      - run: sh packaging/build-app.sh ${{ matrix.rust }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: window-${{ matrix.arch }}
+          path: target/${{ matrix.rust }}-unknown-linux-gnu/release/flab-app
+          if-no-files-found: error
+          overwrite: true
+
+  build:
+    needs: [version, window]
     strategy:
       matrix:
         include:
@@ -73,7 +104,11 @@ jobs:
           pnpm --dir ui install --frozen-lockfile
           pnpm --dir ui build
           sh packaging/build.sh ${{ matrix.rust }}
-      - name: Collect the program, the licences and an archive
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: window-${{ matrix.arch }}
+          path: ${{ runner.temp }}/window
+      - name: Collect the programs, the licences and an archive
         run: |
           target=${{ matrix.rust }}-unknown-linux-gnu
           out=$RUNNER_TEMP/build
@@ -81,6 +116,8 @@ jobs:
           mkdir -p "$out/$name"
           node packaging/licences.mjs "$target" "$out/$name/THIRD-PARTY-LICENSES.txt"
           cp "target/$target/release/flab" LICENSE "$out/$name/"
+          # An artifact doesn't keep what may be run.
+          install -m 755 "$RUNNER_TEMP/window/flab-app" "$out/$name/flab-app"
           "$out/$name/flab" --version
           tar -C "$out" -czf "$out/$name.tar.gz" "$name"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -117,7 +154,7 @@ jobs:
           for arch in x64 arm64; do
             tar -C "$RUNNER_TEMP" -xzf "archives/flab-$VERSION-linux-$arch.tar.gz"
             at=$RUNNER_TEMP/flab-$VERSION-linux-$arch
-            programs+=("$arch=$at/flab:$at/THIRD-PARTY-LICENSES.txt")
+            programs+=("$arch=$at/flab:$at/flab-app:$at/THIRD-PARTY-LICENSES.txt")
           done
           node packaging/pack.mjs --out target/npm "${programs[@]}"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -134,7 +171,7 @@ jobs:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 60
     permissions:
       contents: read
     steps:
@@ -145,6 +182,9 @@ jobs:
         with:
           name: npm-packages
           path: packages
+      # For the containers that open Flab's window: Ubuntu 23.10 and later give user namespaces only
+      # to programs with an AppArmor profile, and WebKit's sandbox needs them. Only for this runner.
+      - run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: sh packaging/install-test/run.sh packages
 
   publish:
