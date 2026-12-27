@@ -616,6 +616,32 @@ test('a draft stays over a reload', async ({ page, create }) => {
   await expect(box(page)).toHaveValue('Not sent yet')
 })
 
+/**
+ * The page restores the conversation into Flab's own panel, `talk`, before it has read what you
+ * arranged. A panel that was closed and added again is called `conversation`.
+ */
+test('a reload keeps the conversation also where its panel has another name', async ({
+  page,
+  create,
+}) => {
+  const { bench } = await begin(create, waits)
+  const panel = (id: string, tool: string) => ({ id, tool, height: 1, inputs: {} })
+  const columns = [
+    { panels: [panel('conversation', 'flab/conversation')] },
+    { panels: [panel('runs', 'flab/run-list')] },
+  ]
+  bench.write(
+    'home/data/flab/workspaces/work.json',
+    JSON.stringify({ turn: 1, yours: { base: 'before', columns } }),
+  )
+  await bench.serve()
+  await openThere(page, bench)
+  await page.reload()
+  // Only your arrangement has this one, so it is there by now.
+  await expect(slot(page, 'Runs')).toBeVisible()
+  await expect(box(page)).toBeVisible()
+})
+
 /** The same conversation in a second tab, whose field has what the first one has. */
 async function secondTab(page: Page) {
   const two = await page.context().newPage()
