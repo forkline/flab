@@ -759,9 +759,14 @@ test('what somebody types for a tool right after sending is never sent', async (
   const filter = frame.getByLabel('Filter')
   await myField(page).click()
   await page.keyboard.type('Go on')
-  await page.waitForTimeout(700)
+  await untilItCounts(mine(page).getByRole('button', { name: 'Send', exact: true }))
   await page.keyboard.press('Enter')
+  // No hand is faster than this from a key to the tool.
   await page.waitForTimeout(700)
+  // It waits behind the turn that runs. Before Flab has it, what is known would still change.
+  await expect
+    .poll(async () => JSON.stringify((await known(bench, url, id)).waiting))
+    .toContain('Go on')
   const before = await known(bench, url, id)
   await filter.click()
   await page.waitForTimeout(100)
