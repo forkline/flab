@@ -1,0 +1,39 @@
+# Flab's desktop app: a window on the page of a running Flab, and nothing else. It is a program of its
+# own, because it needs WebKitGTK, and `flab` has to start where there is none. See
+# `docs/decisions/0108-the-desktop-app.md`.
+[package]
+name = "flab-app"
+description = "A window for Flab"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[features]
+# Lets WebDriver steer the window, for the checks of what a tool can send out. Never in a build for
+# others.
+automation = []
+
+[lints.rust]
+# Only `features.rs`, which calls functions of WebKit that the bindings don't have yet.
+unsafe_code = "deny"
+
+[lints.clippy]
+all = { level = "warn", priority = -1 }
+
+[dependencies]
+flab-local.workspace = true
+futures-channel = "0.3"
+serde_json.workspace = true
+# Without the parts for its commands, plugins and menus. The versions of the three below are those
+# that it uses itself.
+tauri = { version = "=2.13.1", default-features = false, features = ["custom-protocol", "wry", "x11"] }
+gdkx11 = "0.19"
+gtk = { version = "0.19", features = ["v3_24"] }
+webkit2gtk = { version = "3", features = ["v2_40"] }
+javascriptcore-rs = "2"
+rustix = { version = "1.1", features = ["process", "stdio"] }
+
+[dev-dependencies]
+tempfile.workspace = true

@@ -30,6 +30,20 @@ pub struct Wish {
     pub token: Option<String>,
 }
 
+/// Where Flab's page is about a folder, as what follows `#` in its address. The page reads it with
+/// `decodeURIComponent`.
+pub fn place_of(folder: &str) -> String {
+    let mut place = "folder/".to_owned();
+    for byte in folder.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+            place.push(byte.into());
+        } else {
+            place.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    place
+}
+
 /// What the app did.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -270,6 +284,14 @@ mod tests {
             folder: Some(folder.to_owned()),
             token: None,
         }
+    }
+
+    #[test]
+    fn a_folder_is_written_as_the_page_reads_it() {
+        assert_eq!(
+            place_of("/home/you/a b/50%#ü"),
+            "folder/%2Fhome%2Fyou%2Fa%20b%2F50%25%23%C3%BC"
+        );
     }
 
     #[test]

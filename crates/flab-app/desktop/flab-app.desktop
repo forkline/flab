@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Flab
+GenericName=Factory lab
+Comment=Build your own software factory
+Exec=flab
+Icon=flab
+Terminal=false
+Categories=Development;
+StartupNotify=true
+StartupWMClass=flab-app

@@ -1,6 +1,19 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# All but `flab-app`, which needs WebKitGTK to be built. So a plain `cargo test` works without it.
+default-members = [
+    "crates/flab",
+    "crates/flab-build",
+    "crates/flab-claude",
+    "crates/flab-connector",
+    "crates/flab-core",
+    "crates/flab-extension",
+    "crates/flab-factory",
+    "crates/flab-fake-model",
+    "crates/flab-local",
+    "crates/flab-runner",
+]
 exclude = ["vendor"]
 
 [workspace.package]
