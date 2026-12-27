@@ -99,7 +99,7 @@ A socket in the data folder reaches the running app. It takes one message, "show
 
 - [Experiment 83](../experiments/0083-is-a-tool-contained-in-flabs-window.md) measured each of these settings in the program as built.
 - **Isolation is as good as in Chromium for the network, and worse for a tool that loops:** it freezes the window, and one that takes much memory costs you the page. In Chromium only the tool ends. The browser stays: `flab --browser`.
-- **What a tool can send out was measured with WebKitGTK 2.54.5 on an Arch system.** Elsewhere the app only checks its settings, as above.
+- **What a tool can send out was measured with WebKitGTK 2.54.5 on an Arch system.** Elsewhere the app checks its settings, as above, and only DNS prefetch and preconnect were measured, on Debian 12 and 13, Ubuntu 22.04 and 24.04 and Fedora ([86](../experiments/0086-does-the-window-come-with-npm-install.md)).
 - **The part of WebKit that talks to the network has no sandbox.** That is how WebKitGTK is made. A tool's code doesn't run in it.
 - **On X11 every program can see the keys and windows of the others,** also the process of a page. The sandbox doesn't change that, and Wayland does.
 - **Ubuntu 23.10 and later give a sandbox only to programs with an AppArmor profile.** WebKit starts its sandbox with `bwrap`. The `apparmor` package of Ubuntu 26.04 has a profile for it, that of 24.04 has none ([86](../experiments/0086-does-the-window-come-with-npm-install.md)), so we expect no window there until somebody adds one as root. Flab doesn't, and opens the browser. **Not tried on either desktop.**
@@ -107,7 +107,7 @@ A socket in the data folder reaches the running app. It takes one message, "show
 - WebKitGTK is fixed with the system's updates, without a release of Flab. A system without them has an old WebKit.
 - `npm install` brings the window, but not the libraries of the system, which npm can't. The desktop entry and the icon are in the repository without anybody who installs them.
 - In a container that Docker makes as usual, the sandbox can't start, so there is no window there.
-- **Not tried:** GNOME, KDE, a real graphics card, input methods, a screen reader, macOS and Windows. The older WebKitGTK of Ubuntu 22.04 opened the window and signed in ([86](../experiments/0086-does-the-window-come-with-npm-install.md)), and nothing more was tried with it.
+- **Not tried:** GNOME, KDE, a real graphics card, input methods, a screen reader, the window on arm64, macOS and Windows.
 
 ## See also
 
