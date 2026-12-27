@@ -11,6 +11,7 @@
 //! engine-checks.json  what each engine said when somebody had Flab try it. See [`ready`]
 //! engine-check-*/     where an engine works while it is tried, and gone afterwards
 //! first-steps-closed  there if the person doesn't want "First steps" any more
+//! app/              what Flab's own window keeps. See `docs/decisions/0108-the-desktop-app.md`
 //! serving/          the ports that Flab is served on
 //! work/<id>.jsonl   everything about one work item, a line for each change
 //! notes/<id>.jsonl  the notes of a goal, with every version. See [`notes`]

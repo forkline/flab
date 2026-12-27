@@ -56,6 +56,9 @@ pub enum Reply {
     Problem(String),
 }
 
+/// The variable that names the user's cache folder.
+pub const CACHE: &str = "XDG_CACHE_HOME";
+
 /// The app's folder in Flab's data folder. Only this user can look into it.
 #[derive(Clone, Debug)]
 pub struct Place(PathBuf);
@@ -86,6 +89,17 @@ impl Place {
     /// What the web engine keeps, such as the key of the signed-in page.
     pub fn storage(&self) -> PathBuf {
         self.0.join("webkit")
+    }
+
+    /// The cache folder of the app itself. WebKit's sandbox lets the process that runs the tools read
+    /// and change all of the user's cache folder, where other programs keep what they later run. So
+    /// `flab` gives the app this one instead.
+    pub fn cache(&self) -> io::Result<PathBuf> {
+        let folder = self.0.join("cache");
+        match DirBuilder::new().mode(0o700).create(&folder) {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
+            _ => Ok(folder),
+        }
     }
 
     /// The port that the app's own Flab had the last time. A signed-in page belongs to its port.

@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail};
 use flab_core::{Core, DATA_DIR};
-use flab_local::app::{Place, Reply, TO_ANSWER, Wish, place_of};
+use flab_local::app::{CACHE, Place, Reply, TO_ANSWER, Wish, place_of};
 
 /// The variable that names the program of the window. Empty means that there is none, and then `flab`
 /// always opens the browser.
@@ -153,7 +153,11 @@ fn start(
     if let Some(folder) = &wish.folder {
         command.arg("--folder").arg(folder);
     }
+    if let Some(cache) = env::var_os(CACHE) {
+        command.arg("--cache").arg(cache);
+    }
     command.env(DATA_DIR, core.data());
+    command.env(CACHE, place.cache()?);
     for (name, _) in env::vars_os() {
         if is_switch(&name) {
             command.env_remove(name);

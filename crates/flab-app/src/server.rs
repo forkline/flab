@@ -1,5 +1,6 @@
 //! The Flab that the window shows: one that runs already, or one of the app's own.
 
+use std::ffi::{OsStr, OsString};
 use std::io::{BufRead, BufReader, Read};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
@@ -8,7 +9,7 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use flab_local::app::Place;
+use flab_local::app::{CACHE, Place};
 use flab_local::serving;
 
 use crate::log::Log;
@@ -26,6 +27,8 @@ pub struct Flab {
     pub data: PathBuf,
     pub place: Place,
     pub log: Log,
+    /// See [`Self::for_others`].
+    pub cache: Option<OsString>,
 }
 
 /// A Flab that this app started. It ends when its stdin closes, also if the app crashes.
@@ -44,8 +47,19 @@ pub struct Server {
 }
 
 impl Flab {
+    /// A program that isn't part of the window. It gets the cache folder of the user, not the one that
+    /// a tool could write into.
+    pub fn for_others(&self, program: impl AsRef<OsStr>) -> Command {
+        let mut command = Command::new(program);
+        match &self.cache {
+            Some(cache) => command.env(CACHE, cache),
+            None => command.env_remove(CACHE),
+        };
+        command
+    }
+
     fn command(&self, args: &[&str]) -> Command {
-        let mut command = Command::new(&self.program);
+        let mut command = self.for_others(&self.program);
         command.args(args).env("FLAB_DATA_DIR", &self.data);
         command.stdin(Stdio::null()).stderr(Stdio::null());
         command

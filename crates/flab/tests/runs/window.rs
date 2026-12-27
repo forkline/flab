@@ -83,8 +83,18 @@ fn it_opens_and_gives_the_terminal_back() {
     assert_eq!(started["args"][0], "--flab");
     assert_eq!(started["args"][2], "--data");
     assert_eq!(started["args"][3], data);
+    // The user's cache folder isn't the one of the app, where a tool could reach it.
+    assert_eq!(started["args"][4], "--cache");
+    assert_eq!(
+        started["args"][5],
+        bench.path("home/cache").to_str().unwrap()
+    );
+    assert_eq!(
+        started["cache"],
+        bench.data().join("app/cache").to_str().unwrap()
+    );
     // Every user can see arguments, so there is no code in them. The app makes one itself.
-    assert_eq!(started["args"].as_array().unwrap().len(), 4, "{started}");
+    assert_eq!(started["args"].as_array().unwrap().len(), 6, "{started}");
     assert_eq!(started["switches"], serde_json::json!([]));
     assert_eq!(started["folder"], "/");
     assert_eq!(started["data"], data);
@@ -121,8 +131,10 @@ fn a_folder_has_one_window_however_it_is_written() {
     here.current_dir(bench.path("shop/src/deep"));
     let (worked, said, complained) = output(here);
     assert!(worked && said == OPENED, "{complained}");
-    let args = &lines(&bench, "started")[0]["args"];
-    assert_eq!((&args[4], &args[5]), (&"--folder".into(), &full.into()));
+    let started = lines(&bench, "started");
+    let args = started[0]["args"].as_array().unwrap();
+    let folder = args.iter().position(|arg| arg == "--folder").unwrap();
+    assert_eq!(args[folder + 1], full);
     for name in [
         full,
         "../shop/",

@@ -28,7 +28,7 @@ fn main() -> ExitCode {
         .collect();
     let started = json!({
         "args": args, "switches": switches, "folder": env::current_dir().unwrap(),
-        "data": env::var("FLAB_DATA_DIR").unwrap(),
+        "data": env::var("FLAB_DATA_DIR").unwrap(), "cache": env::var("XDG_CACHE_HOME").unwrap(),
     });
     say(home, "started", &started.to_string());
     match env::var("FAKE_APP").unwrap_or_default().as_str() {

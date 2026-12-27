@@ -1,8 +1,8 @@
 //! One window on Flab's page: how it opens, signs in, stops answering and closes.
 
 use std::cell::{Cell, RefCell};
-use std::process::{Command, Stdio};
-use std::rc::Rc;
+use std::process::Stdio;
+use std::rc::{Rc, Weak};
 use std::time::{Duration, Instant};
 
 use flab_local::app::place_of;
@@ -27,6 +27,11 @@ use crate::{engine, guard, notice};
 const TO_LOAD: Duration = Duration::from_secs(20);
 /// A page that still answers says at once whether it may close.
 const TO_LET_GO: Duration = Duration::from_secs(3);
+/// How often the app asks the page whether it still answers. WebKit does so only after a key or the
+/// wheel, and not after a press of the mouse.
+const TO_LOOK: Duration = Duration::from_secs(2);
+/// A page that is silent for longer hangs.
+const TO_ANSWER: Duration = Duration::from_secs(3);
 /// How long somebody who pressed "Wait" is left alone.
 const TO_WAIT: Duration = Duration::from_secs(20);
 /// A page that hangs again within this time is taken for one that will always do so.
@@ -107,10 +112,18 @@ pub struct Window {
     bar: RefCell<Option<gtk::InfoBar>>,
     /// Who waits for the page that is loading.
     loading: RefCell<Option<oneshot::Sender<Result<(), String>>>>,
+    /// Since when a question to the page has no answer, and which one it is.
+    asked: Cell<Option<Instant>>,
+    question: Cell<u64>,
+    hangs: Cell<bool>,
+    /// The bar is about that, and nothing else was said since.
+    is_said: Cell<bool>,
     /// When the page was started again because it hung.
     restarted: Cell<Option<Instant>>,
     signed_in: RefCell<Vec<Instant>>,
-    /// The page asks whether to stay.
+    /// The page asks something in a dialog of WebKit, and answers nothing until that is closed.
+    has_dialog: Cell<bool>,
+    /// It is the question whether to stay.
     asks_to_stay: Cell<bool>,
     is_closing: Cell<bool>,
     is_closed: Cell<bool>,
@@ -160,8 +173,13 @@ impl Window {
                 view,
                 bar: RefCell::default(),
                 loading: RefCell::default(),
+                asked: Cell::default(),
+                question: Cell::default(),
+                hangs: Cell::default(),
+                is_said: Cell::default(),
                 restarted: Cell::default(),
                 signed_in: RefCell::default(),
+                has_dialog: Cell::default(),
                 asks_to_stay: Cell::default(),
                 is_closing: Cell::default(),
                 is_closed: Cell::default(),
@@ -180,6 +198,7 @@ impl Window {
             Ok(window) => {
                 let it = window.clone();
                 spawn(async move { it.arrive("").await });
+                spawn(Self::watch(Rc::downgrade(&window)));
                 Ok(window)
             }
             Err(problem) => {
@@ -244,16 +263,6 @@ impl Window {
         });
 
         let it = Rc::downgrade(self);
-        self.view
-            .connect_is_web_process_responsive_notify(move |view| {
-                let Some(it) = it.upgrade() else { return };
-                if view.is_web_process_responsive() {
-                    it.say_nothing();
-                } else {
-                    it.hangs();
-                }
-            });
-        let it = Rc::downgrade(self);
         self.view.connect_web_process_terminated(move |_, why| {
             let Some(it) = it.upgrade() else { return };
             // The app itself ends it for one that hangs, and loads the next one.
@@ -264,10 +273,11 @@ impl Window {
 
         let it = Rc::downgrade(self);
         self.view.connect_script_dialog(move |_, dialog| {
-            if let Some(it) = it.upgrade()
-                && dialog.dialog_type() == ScriptDialogType::BeforeUnloadConfirm
-            {
-                it.asks_to_stay.set(true);
+            if let Some(it) = it.upgrade() {
+                it.has_dialog.set(true);
+                if dialog.dialog_type() == ScriptDialogType::BeforeUnloadConfirm {
+                    it.asks_to_stay.set(true);
+                }
             }
             // WebKit draws it.
             false
@@ -445,7 +455,7 @@ impl Window {
     fn open_outside(&self, url: &Url) {
         let browser = std::env::var_os("FLAB_BROWSER").filter(|browser| !browser.is_empty());
         let browser = browser.unwrap_or_else(|| "xdg-open".into());
-        let mut command = Command::new(&browser);
+        let mut command = self.app.flab.for_others(&browser);
         command.arg(url.as_str());
         command.stdin(Stdio::null());
         match command.stdout(Stdio::null()).stderr(Stdio::null()).spawn() {
@@ -458,8 +468,57 @@ impl Window {
         }
     }
 
-    /// WebKit says that the page doesn't answer, which it finds out when somebody presses something.
-    fn hangs(self: &Rc<Self>) {
+    /// Asks the page again and again, one question at a time, for as long as there is a window.
+    async fn watch(window: Weak<Self>) {
+        loop {
+            glib::timeout_future(TO_LOOK).await;
+            let Some(it) = window.upgrade().filter(|it| !it.is_closed.get()) else {
+                return;
+            };
+            match it.asked.get() {
+                None => it.ask_whether_it_answers(),
+                Some(then) if then.elapsed() >= TO_ANSWER && !it.has_dialog.get() => {
+                    if !it.hangs.replace(true) {
+                        it.say_that_it_hangs();
+                    }
+                }
+                Some(_) => {}
+            }
+        }
+    }
+
+    fn ask_whether_it_answers(self: &Rc<Self>) {
+        let question = self.question.get() + 1;
+        self.question.set(question);
+        self.asked.set(Some(Instant::now()));
+        let it = self.clone();
+        spawn(async move {
+            // An error is an answer too: the page went away.
+            let _ = it.ask_page("return true", &[]).await;
+            if it.question.get() == question {
+                it.forget_the_silence();
+                if it.is_said.get() {
+                    it.say_nothing();
+                }
+            }
+        });
+    }
+
+    /// It answered, or it is gone.
+    fn forget_the_silence(&self) {
+        self.asked.set(None);
+        self.hangs.set(false);
+        self.has_dialog.set(false);
+    }
+
+    /// Ends the process of the page, and with it the tool that keeps it busy.
+    fn end_the_page(&self) {
+        self.question.set(self.question.get() + 1);
+        self.forget_the_silence();
+        self.view.terminate_web_process();
+    }
+
+    fn say_that_it_hangs(self: &Rc<Self>) {
         let recently = |then: Instant| then.elapsed() < IN_A_ROW;
         let is_again = self.restarted.get().is_some_and(recently);
         let (text, buttons) = if is_again {
@@ -489,26 +548,27 @@ impl Window {
                     spawn(async move {
                         glib::timeout_future(TO_WAIT).await;
                         let is_free = it.bar.borrow().is_none() && !it.is_closed.get();
-                        if is_free && !it.view.is_web_process_responsive() {
-                            it.hangs();
+                        if is_free && it.hangs.get() {
+                            it.say_that_it_hangs();
                         }
                     });
                 }
                 _ => {
                     it.restarted.set(Some(Instant::now()));
                     let place = it.here();
-                    it.view.terminate_web_process();
+                    it.end_the_page();
                     let it = it.clone();
                     spawn(async move { it.load_again(&place).await });
                 }
             }
         });
+        self.is_said.set(true);
     }
 
     /// The recovery screen has no script and shows no tool, so nothing can hang there.
     fn recover(self: &Rc<Self>) {
         self.restarted.set(None);
-        self.view.terminate_web_process();
+        self.end_the_page();
         let it = self.clone();
         spawn(async move {
             let address = format!("http://localhost:{}/recovery", it.app.port());
@@ -548,6 +608,7 @@ impl Window {
     }
 
     pub fn say_nothing(&self) {
+        self.is_said.set(false);
         if let Some(bar) = self.bar.take() {
             // Not from inside of its own button.
             glib::idle_add_local_once(move || {
@@ -584,7 +645,7 @@ impl Window {
             self.is_closing.set(false);
             return;
         }
-        if !self.view.is_web_process_responsive() {
+        if self.hangs.get() {
             return self.close_now();
         }
         self.asks_to_stay.set(false);

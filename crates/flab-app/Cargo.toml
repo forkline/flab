@@ -37,3 +37,5 @@ rustix = { version = "1.1", features = ["process", "stdio"] }
 
 [dev-dependencies]
 tempfile.workspace = true
+# To look at the windows from outside, and to close one as a desktop does.
+x11rb = "0.14"

@@ -42,6 +42,8 @@ struct Given {
     data: PathBuf,
     port: Option<u16>,
     folder: Option<String>,
+    /// The user's cache folder, if a variable names it. This program has another one.
+    cache: Option<OsString>,
 }
 
 fn main() -> ExitCode {
@@ -85,6 +87,9 @@ fn run() -> Result<(), String> {
     // The class of the windows. `flab-app.desktop` is found by it.
     glib::set_prgname(Some("flab-app"));
     glib::set_application_name("Flab");
+    if place.cache().ok() != Some(glib::user_cache_dir()) {
+        return Err("start it with `flab`".to_owned());
+    }
     gtk::init().map_err(|_| "there is no desktop to open a window on")?;
 
     let flab = Flab {
@@ -92,6 +97,7 @@ fn run() -> Result<(), String> {
         data: given.data,
         place: place.clone(),
         log,
+        cache: given.cache,
     };
     let server = flab.find_or_start(given.port)?;
     let engine = Engine::new(&place.storage(), server.port)?;
@@ -119,7 +125,8 @@ fn run() -> Result<(), String> {
 }
 
 fn read(mut args: impl Iterator<Item = OsString>) -> Result<Given, String> {
-    let (mut program, mut data, mut port, mut folder) = (None, None, None, None);
+    let (mut program, mut data, mut port) = (None, None, None);
+    let (mut folder, mut cache) = (None, None);
     while let Some(name) = args.next() {
         let value = args.next().ok_or("start it with `flab`")?;
         match name.to_str() {
@@ -127,6 +134,7 @@ fn read(mut args: impl Iterator<Item = OsString>) -> Result<Given, String> {
             Some("--data") => data = Some(PathBuf::from(value)),
             Some("--port") => port = value.to_str().and_then(|port| port.parse().ok()),
             Some("--folder") => folder = value.into_string().ok(),
+            Some("--cache") => cache = Some(value),
             _ => return Err("start it with `flab`".to_owned()),
         }
     }
@@ -136,6 +144,7 @@ fn read(mut args: impl Iterator<Item = OsString>) -> Result<Given, String> {
             data,
             port,
             folder,
+            cache,
         }),
         _ => Err("start it with `flab`".to_owned()),
     }
