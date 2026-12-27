@@ -216,7 +216,9 @@ fn without_a_window_it_is_the_browser_and_one_sentence_says_why() {
     for (failure, why) in [
         (
             missing,
-            "a library of the system is missing, libwebkit2gtk-4.1.so.0.",
+            "a library of the system is missing, libwebkit2gtk-4.1.so.0, which comes with \
+             libwebkit2gtk-4.1-0 on Debian and Ubuntu, webkit2gtk4.1 on Fedora and webkit2gtk-4.1 \
+             on Arch.",
         ),
         (
             "bwrap: No permissions to create new namespace",
