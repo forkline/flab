@@ -1,0 +1,151 @@
+//! Flab's desktop app: windows on the page of a running Flab, and nothing else. `flab` starts it. See
+//! `docs/decisions/0108-the-desktop-app.md`.
+//!
+//! There is no command that a page could call. All that this program does for the page is to sign it
+//! in, to open links in the system's browser, and to say what the page itself can't: that it hangs,
+//! that Flab has ended, or that the end of the day hasn't run.
+
+mod app;
+mod download;
+mod engine;
+mod features;
+mod guard;
+mod log;
+mod notice;
+mod server;
+mod window;
+
+use std::env;
+use std::ffi::OsString;
+use std::io::{self, Write};
+use std::path::PathBuf;
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
+
+use flab_local::app::{Place, Reply};
+use gtk::glib;
+use rustix::process::{Resource, Rlimit, getrlimit, setrlimit, setsid};
+use tauri::RunEvent;
+
+use crate::app::App;
+use crate::engine::Engine;
+use crate::log::Log;
+use crate::server::Flab;
+
+/// The one before may still be waiting for its Flab to end.
+const FOR_THE_LAST_ONE: Duration = Duration::from_secs(15);
+
+/// What `flab` starts it with.
+struct Given {
+    program: PathBuf,
+    data: PathBuf,
+    port: Option<u16>,
+    folder: Option<String>,
+    /// The user's cache folder, if a variable names it. This program has another one.
+    cache: Option<OsString>,
+}
+
+fn main() -> ExitCode {
+    // Closing the terminal doesn't end it, and Ctrl+C there doesn't reach it. It fails only if this is
+    // the first process of a session already.
+    let _ = setsid();
+    // WebKit ends the program when its sandbox doesn't start, and nobody needs its memory in a file.
+    let limit = getrlimit(Resource::Core);
+    let _ = setrlimit(
+        Resource::Core,
+        Rlimit {
+            current: Some(0),
+            ..limit
+        },
+    );
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(problem) => {
+            report(&Reply::Problem(problem));
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// Tells `flab`, which waits for this one line.
+fn report(reply: &Reply) {
+    let mut out = io::stdout();
+    if let Ok(line) = serde_json::to_string(reply) {
+        // It may not wait any more.
+        let _ = writeln!(out, "{line}").and_then(|()| out.flush());
+    }
+}
+
+fn run() -> Result<(), String> {
+    let given = read(env::args_os().skip(1))?;
+    let place = Place::new(&given.data).map_err(|error| error.to_string())?;
+    let claim = place.claim(FOR_THE_LAST_ONE);
+    let claim = claim.map_err(|error| error.to_string())?;
+    let claim = Arc::new(claim.ok_or("Flab's window is open already")?);
+    let log = Log::open(&place.log()).map_err(|error| error.to_string())?;
+    // The class of the windows. `flab-app.desktop` is found by it.
+    glib::set_prgname(Some("flab-app"));
+    glib::set_application_name("Flab");
+    if place.cache().ok() != Some(glib::user_cache_dir()) {
+        return Err("start it with `flab`".to_owned());
+    }
+    gtk::init().map_err(|_| "there is no desktop to open a window on")?;
+
+    let flab = Flab {
+        program: given.program,
+        data: given.data,
+        place: place.clone(),
+        log,
+        cache: given.cache,
+    };
+    let server = flab.find_or_start(given.port)?;
+    let engine = Engine::new(&place.storage(), server.port)?;
+    let tauri = tauri::Builder::default()
+        .build(tauri::generate_context!())
+        .map_err(|error| error.to_string())?;
+    App::begin(
+        tauri.handle().clone(),
+        flab,
+        server,
+        engine,
+        claim,
+        given.folder,
+    );
+    tauri.run(|_, event| {
+        // The app ends itself, after the question of the last window and with its own Flab.
+        if let RunEvent::ExitRequested {
+            code: None, api, ..
+        } = event
+        {
+            api.prevent_exit();
+        }
+    });
+    Ok(())
+}
+
+fn read(mut args: impl Iterator<Item = OsString>) -> Result<Given, String> {
+    let (mut program, mut data, mut port) = (None, None, None);
+    let (mut folder, mut cache) = (None, None);
+    while let Some(name) = args.next() {
+        let value = args.next().ok_or("start it with `flab`")?;
+        match name.to_str() {
+            Some("--flab") => program = Some(PathBuf::from(value)),
+            Some("--data") => data = Some(PathBuf::from(value)),
+            Some("--port") => port = value.to_str().and_then(|port| port.parse().ok()),
+            Some("--folder") => folder = value.into_string().ok(),
+            Some("--cache") => cache = Some(value),
+            _ => return Err("start it with `flab`".to_owned()),
+        }
+    }
+    match (program, data) {
+        (Some(program), Some(data)) if program.is_absolute() && data.is_absolute() => Ok(Given {
+            program,
+            data,
+            port,
+            folder,
+            cache,
+        }),
+        _ => Err("start it with `flab`".to_owned()),
+    }
+}

@@ -18,7 +18,7 @@ The workflow stops if the tag and `Cargo.toml` differ. It builds on x86-64 and a
 
 ## Build it yourself
 
-You need [Rust](https://rustup.rs) 1.98 or later, [Node](https://nodejs.org), [pnpm](https://pnpm.io) and [just](https://just.systems).
+You need [Rust](https://rustup.rs) 1.98 or later, [Node](https://nodejs.org), [pnpm](https://pnpm.io) and [just](https://just.systems). For Flab's own window also WebKitGTK 4.1, 2.42 or later, with its headers: `libwebkit2gtk-4.1-dev` on Debian and Ubuntu, `webkit2gtk4.1-devel` on Fedora, `webkit2gtk-4.1` on Arch.
 
 ```sh
 git clone https://github.com/forkline/flab
@@ -27,7 +27,9 @@ just build
 ./target/release/flab
 ```
 
-`target/release/flab` is all there is to install: put it wherever you like.
+`target/release/flab` is all that Flab needs: put it wherever you like. `target/release/flab-app` is its window, and `flab` finds it in the same folder or in `PATH`. Without WebKitGTK, `just build` leaves it out and says so, and Flab opens in your browser.
+
+For an icon among your programs, copy `crates/flab-app/desktop/flab-app.desktop` to `~/.local/share/applications/`, without another name, and `flab.svg` beside it to `~/.local/share/icons/hicolor/scalable/apps/`. `flab` then has to be in `PATH`.
 
 ## Try the packages on your computer
 

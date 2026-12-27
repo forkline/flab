@@ -1,12 +1,14 @@
-//! `flab` without a command: start Flab if it isn't running, and open it in the browser. See
-//! `docs/decisions/0027-signing-in-a-page.md#one-command`.
+//! `flab` without a command: open Flab in its own window, or in the browser where there is none. See
+//! `docs/decisions/0108-the-desktop-app.md`.
 
+use std::ffi::OsString;
 use std::io::{self, Write};
 use std::process::Child;
 use std::time::Instant;
 
 use flab_core::{Core, LINK_LIFE, Link};
 
+use crate::window::{self, Shown};
 use crate::{open, serve};
 
 // Not a doc comment: clap would take it for what `flab` says about itself.
@@ -16,7 +18,11 @@ pub struct Args {
     #[arg(long)]
     port: Option<u16>,
 
-    /// Don't open a browser, only print the link
+    /// Open your browser instead of Flab's own window, and serve Flab in this terminal
+    #[arg(long, conflicts_with = "no_browser")]
+    browser: bool,
+
+    /// Open nothing, only print the link
     #[arg(long)]
     no_browser: bool,
 
@@ -25,14 +31,70 @@ pub struct Args {
     until_stdin_closes: bool,
 }
 
-pub async fn run(core: &Core, args: &Args) -> anyhow::Result<()> {
-    let browser = !args.no_browser;
+pub async fn run(core: &Core, args: &Args, folder: Option<&OsString>) -> anyhow::Result<()> {
+    let folder = folder.map(window::folder).transpose()?;
     let ports = core.ports()?;
-    if !ports.is_empty() {
-        return running(core, open::choose(&ports, args.port)?, browser);
+    let running = match ports.is_empty() {
+        true => None,
+        false => Some(open::choose(&ports, args.port)?),
+    };
+    // A build without a page has nothing to show.
+    let has_page = running.is_some() || serve::has_page();
+    if !args.browser && !args.no_browser && !args.until_stdin_closes && has_page {
+        match window::show(core, args.port, folder.as_deref())? {
+            Shown::Not(Some(why)) => {
+                eprintln!("Flab opens in your browser, not in its own window: {why}.");
+            }
+            Shown::Not(None) => {}
+            shown => return say_shown(&shown, args.port),
+        }
     }
-    let serving = serve::Args::plain(args.port.unwrap_or(7373), args.until_stdin_closes);
-    serve::run(core, &serving, serve::Front::Person { browser }).await
+    let browser = !args.no_browser;
+    let running = running.or(running_now(core, args.port)?);
+    let port = running.or(args.port).unwrap_or(7373);
+    if let Some(folder) = folder.as_deref().filter(|_| port != 0) {
+        let address = window::address(core, port, folder)?;
+        println!("Once you're signed in, this address is about the folder: {address}");
+    }
+    match running {
+        Some(port) => self::running(core, port, browser),
+        None => {
+            let serving = serve::Args::plain(port, args.until_stdin_closes);
+            serve::run(core, &serving, serve::Front::Person { browser }).await
+        }
+    }
+}
+
+/// While the window was tried, somebody else may have started Flab.
+fn running_now(core: &Core, port: Option<u16>) -> anyhow::Result<Option<u16>> {
+    let ports = core.ports()?;
+    match ports.is_empty() {
+        true => Ok(None),
+        false => Ok(Some(open::choose(&ports, port)?)),
+    }
+}
+
+fn say_shown(shown: &Shown, wanted: Option<u16>) -> anyhow::Result<()> {
+    let mut out = io::stdout();
+    let port = match shown {
+        Shown::Opened { port } => {
+            writeln!(out, "Flab is open in its own window.")?;
+            *port
+        }
+        Shown::Focused { port } => {
+            writeln!(
+                out,
+                "Flab is open already. If its window didn't come to the front, look for it among \
+                 your windows."
+            )?;
+            *port
+        }
+        Shown::Not(_) => return Ok(()),
+    };
+    if wanted.is_some_and(|wanted| wanted != port) {
+        writeln!(out, "It is the Flab at http://localhost:{port}.")?;
+    }
+    Ok(())
 }
 
 /// Opens the Flab that is served already.

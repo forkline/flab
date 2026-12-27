@@ -1021,6 +1021,40 @@ impl Core {
         Ok(found.await.flatten())
     }
 
+    /// The folder that stands for this one in the desktop app, which has a window for each. All folders
+    /// of a product have the same, so the same product never gets two windows. Without a product it is
+    /// the repository that the folder is in. `folder` has no links in it.
+    pub fn folder_of_window(&self, folder: &Path) -> Result<PathBuf> {
+        let settings = self.settings()?;
+        let mut best: Option<(usize, PathBuf)> = None;
+        for name in settings.products().unwrap_or_default() {
+            let Ok(product) = settings.product(&name) else {
+                continue;
+            };
+            let folders = product.repositories.iter();
+            let folders = folders.filter_map(|one| fs::canonicalize(settings.folder_of(one)?).ok());
+            let folders: Vec<_> = folders.collect();
+            let around = folders.iter().filter(|one| folder.starts_with(one));
+            let Some(depth) = around.map(|one| one.components().count()).max() else {
+                continue;
+            };
+            if best.as_ref().is_none_or(|(before, _)| depth > *before) {
+                best = folders.into_iter().next().map(|first| (depth, first));
+            }
+        }
+        if let Some((_, folder)) = best {
+            return Ok(folder);
+        }
+        // Somebody who keeps their home folder in Git doesn't mean all of it.
+        let home = home().and_then(|home| fs::canonicalize(&home).map_err(at(&home)));
+        let home = home.ok();
+        let around = folder
+            .ancestors()
+            .take_while(|one| Some(*one) != home.as_deref());
+        let repository = around.into_iter().find(|one| one.join(".git").exists());
+        Ok(repository.unwrap_or(folder).to_owned())
+    }
+
     /// What a folder that was chosen for a product is. Nothing from it runs.
     pub fn look_into(&self, folder: &str, by: &Asker) -> Result<FolderLook> {
         only_a_person(by)?;

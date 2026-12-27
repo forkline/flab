@@ -135,7 +135,7 @@ How a command is written, with every field and number, is in [Extending Flab](..
 
 - Saving a script makes a new version of the tool, so its panel loads again. Moving your Flab repository asks for every command again.
 - A command that keeps a file for the next time has to use a place outside its folder.
-- There is no input and no terminal for questions. A program that asks for a password on the terminal asks in the one where Flab runs, whether `flab` or `flab serve` started it.
+- There is no input and no terminal for questions. A program that asks for a password on the terminal asks in the one where Flab runs, if there is one. Behind [Flab's window](0108-the-desktop-app.md) there is none, so it can't ask.
 - The result comes at the end, unless the command follows. After a reload, a log starts again with what the command prints first.
 - A program that waits for the reader can get behind. `kubectl` then shows older lines for a while. What a program keeps to itself before it prints is not in Flab's hands.
 - Tools that come with Flab can't name commands yet. None of them needs one.

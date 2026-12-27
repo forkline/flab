@@ -1,6 +1,6 @@
 # 0027. A page signs in with a link that works once, and Flab records who asked and calls a claim a claim
 
-**Accepted** on 23 December 2026. One command for starting and opening came on 27 December 2026.
+**Accepted** on 23 December 2026. One command for starting and opening came on 27 December 2026, and with it [Flab's own window](0108-the-desktop-app.md).
 
 ## Context
 
@@ -34,13 +34,17 @@ The files of the page and the tools need no key. The page has to load before it 
 
 ### One command
 
-**`flab` without a command is all that a person types.** If no Flab of this data folder runs, it serves in the terminal, and opens the browser once it listens. If one runs, it opens that one and ends. So the link, the code and the key are something that nobody has to meet.
+**`flab` without a command is all that a person types.** It opens Flab in a [window of its own](0108-the-desktop-app.md) and ends. So the link, the code and the key are something that nobody has to meet.
+
+**Where there is no window, or with `flab --browser`, it is the browser.** If no Flab of this data folder runs, `flab` serves in the terminal, and opens the browser once it listens. If one runs, it opens that one and ends.
+
+- **The window signs in with a link as well.** The app gets it from `flab open` through a pipe, so it is in no argument and no file. If the page has to sign in again, the app gives it another code.
 
 - **`flab serve` stays without a browser,** for a service and for SSH, and `flab open` makes another link for a running Flab.
 - **Like `flab open`, it is refused in a tool's command and in a run,** because it signs a browser in.
 - **A browser that can't be started doesn't stop Flab.** Flab prints the link instead.
 - **Without a desktop no browser is tried:** on Linux, when there is neither `DISPLAY` nor `WAYLAND_DISPLAY`, it isn't WSL, and `FLAB_BROWSER` names nothing. Flab prints the link, and over SSH the command that forwards the port, with the same number on both sides ([why](#before-the-page-sends-anything)).
-- **A taken port is an error,** with the command for a free one. Flab doesn't pick one by itself, because the key of a signed-in page belongs to the port.
+- **A taken port is an error,** with the command for a free one. Flab doesn't pick one by itself, because the key of a signed-in page belongs to the port. The window does, because it signs itself in, and it keeps the port that it got for the next time.
 
 **The link stays, also on `localhost`.** Other users of the computer can connect there, and so can a program in a container that shares the network. And the key that the page gets is how Flab tells what was done on its page from what a program or an agent did with a command or the token, as far as it can tell ([who asked](#who-asked)).
 
@@ -107,8 +111,8 @@ While Flab isn't running, another user of the computer can take its port, or a p
 | A key for one `flab serve` | Everybody would sign in again after each start |
 | Signing each request | Protects a little more, with a lot more that has to be right |
 | No key for a page on `localhost` | Every user of the computer and every such container could use Flab, and an agent would be taken for you |
-| `flab` starts a server in the background and ends | It hides a process from the person ([0012](0012-record-before-acting.md)) |
-| `flab` takes another port if its own is taken | Signed-in pages belong to the port, so each would have to sign in again |
+| `flab` starts a server in the background and ends | It hides a process from the person ([0012](0012-record-before-acting.md)). What is behind a window can be seen, and ends with it. |
+| `flab` takes another port for the browser if its own is taken | Signed-in pages belong to the port, so each would have to sign in again |
 | A new host name for each start | The only way that also covers loading the page again, but no bookmark works and what the page stores is lost. Worth it if Flab is meant for computers with several users. |
 | HTTPS with a certificate of Flab's own | A warning in the browser, or a root certificate in the system |
 | **Who asked** | |

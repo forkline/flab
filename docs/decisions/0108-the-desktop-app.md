@@ -1,0 +1,97 @@
+# 0108. Flab opens in a window of its own, which is a second program that can only show it
+
+**Accepted** on 27 December 2026
+
+## Context
+
+Until now `flab` served Flab in a terminal and opened a tab of the browser. The terminal had to stay open, the tab got lost among the others, and every browser isolates tools a little differently ([0014](0014-isolated-tools.md)).
+
+A window shows tools that others wrote, signs itself in and starts Flab. So it must not give a tool more than a browser does. [Experiment 81](../experiments/0081-can-flab-be-a-desktop-app-with-tauri.md) built one with Tauri and WebKitGTK and found what is missing, and [experiment 82](../experiments/0082-does-the-window-hold-with-chromium.md) did the same with Chromium.
+
+## Decision
+
+**`flab` opens Flab in a window of its own and gives the terminal back.** `flab <folder>` opens a window about that folder. Where there can't be a window, `flab` opens the browser as before and says why in one sentence. `flab serve` and `flab open` stay as they were.
+
+### Two programs
+
+`flab-app` is the window, built with Tauri 2 and the WebKitGTK 4.1 of the system, 2.42 or later. `flab` has nothing of it inside, because a server without a desktop has no WebKit, and a program that is linked to it doesn't start there. Everything but `flab-app` still builds and is tested without WebKitGTK.
+
+`flab` looks for `flab-app` beside itself and then in `PATH`. `FLAB_APP` names another one, and empty means none: then it is always the browser.
+
+### What the window can do
+
+It shows Flab's page, and that is all. No command, plugin, capability or address of Tauri can be reached from the page. If one of these settings can't be made, there is no window.
+
+| Setting | What it is for |
+| --- | --- |
+| **Tauri's message handler and scripts are taken out** | WebKit gives the handler to every frame, so a tool would have it too |
+| **Only Flab's own addresses load,** in the window and in its frames | A page that leaves could be anybody's, or one of Tauri's |
+| **A link to elsewhere opens in the system's browser,** and only on a real press | A tool could send something out in an address |
+| **A proxy that leads nowhere,** for all but Flab's own port | Preconnect and the like ignore the page's policy |
+| **WebRTC, preconnect, preload and DNS prefetch are off** | The same |
+| **WebKit's sandbox is on** | A fault in WebKit that a tool makes use of would have all your files |
+| **The app has a cache folder of its own** | WebKit's sandbox lets a page's process change all of `~/.cache`, where other programs keep what they later run |
+| **A process for each window** | A tool that loops stops its own window and no other |
+| **No camera, microphone, place or notifications** | Flab asks for none of them |
+
+**The sandbox is checked, not only asked for.** WebKit leaves it out in some containers without a word. So the app looks at the processes themselves: each one that shows a page needs a filter for system calls and its own view of the files. It looks before Flab's page loads, and again whenever another page is shown.
+
+What WebKit keeps, such as the key of the signed-in page, is in `app/webkit/` in Flab's data folder, which only you can open.
+
+### A page that stops answering
+
+In WebKit all tools of a window share one process with Flab's page, so **a tool that loops freezes the window**. Chromium and Firefox keep them apart.
+
+WebKit reports that only after a key or the wheel, and not after a press of the mouse. So the app asks the page every two seconds whether it still answers. After three seconds without an answer, a bar of the app, not of the page, says that a tool keeps Flab busy, with "Wait" and "Start this window again". If that happens again within five minutes, the bar first offers the [recovery screen](0105-the-recovery-screen.md), where the tool can be turned off, because it would freeze the window again. The app never starts the window again unasked, because that drops what you typed.
+
+### Flab behind the window
+
+- **The app uses a Flab that already serves the data folder,** and leaves it running when it closes.
+- **Otherwise it starts one as its child,** with `flab serve --until-stdin-closes`. The pipe ends it also if the app crashes. The app stops only this child.
+- **If Flab ends unexpectedly,** the window says so and offers to start it again.
+- **The port is the one of the last time,** or 7373. If another program has it, it is the next free one, which is then kept, because a signed-in page belongs to its port.
+- **Closing the last window** first runs the question about the end of the day, where one is due ([0021](0021-triggers-in-products.md)). Then the app stops its own Flab. Runs and conversations go on, because each has a process of its own ([0008](0008-one-runner-per-run.md)). While the end of the day runs, closing the window again closes it at once. If the page wants to ask first, as a browser's tab can, its question comes up. Today it does that for what Flab hasn't taken yet, and not for a message that you typed and didn't send.
+
+### Signing in
+
+It stays as [0027](0027-signing-in-a-page.md) has it. The app asks `flab open` for a link, through a pipe, and gives it to the page. The code is in no argument, log or title. If the page asks to sign in, such as after 30 days, the app gives it a new code, at most three times a minute. So nobody meets the sign-in page.
+
+### One app for each data folder
+
+A socket in the data folder reaches the running app. It takes one message, "show this folder", with what the desktop gave to bring a window to the front. There is no secret in it and nothing else to ask for. The folder and the socket are only for you, the app checks who is on the other end, and a message has a largest size and a time limit. A lock decides who the app is, so a socket that a crash left behind is nobody. Two `flab` at the same moment take turns.
+
+**One window for each folder,** and one without. The folders of a product count as one, however they are written, and so does a repository that is no product yet. The window opens `#folder/<folder>`, and the page does the rest.
+
+**A subcommand always wins** over a folder of the same name, which is reached with `./name`. A word that is neither gets the suggestion for a mistyped command.
+
+`flab` refuses this inside a tool and a run, as before.
+
+## Alternatives
+
+| Option | Why not |
+| --- | --- |
+| Chromium, with Tauri 3 and CEF | It isolates better, and freezes nothing. But it is alpha, 157 MB, and pins a Chromium that gets old. [We change once that holds](../experiments/0082-does-the-window-hold-with-chromium.md#what-follows). |
+| Electron | The same size, and a second runtime with Node in it |
+| The browser with `--app` | Not every browser has it, and nothing tells when its window closes |
+| One program | It wouldn't start on a server |
+| The server inside the app | It would end with every fault of WebKit |
+| Tauri's plugin for one instance | It goes by the name of the app, so another data folder reaches the first window, and without a message bus there are two |
+| Leave Flab running after the last window | It hides a process from the person ([0012](0012-record-before-acting.md)). Who wants that runs `flab serve`. |
+| Open the window without the sandbox, with a warning | Nobody can judge that warning |
+| Start a frozen window again by itself | A tool that loops as it starts would do so for ever |
+
+## Consequences
+
+- [Experiment 83](../experiments/0083-is-a-tool-contained-in-flabs-window.md) measured each of these settings in the program as built.
+- **Isolation is as good as in Chromium for the network, and worse for a tool that loops.** The browser stays: `flab --browser`.
+- **The part of WebKit that talks to the network has no sandbox.** That is how WebKitGTK is made. A tool's code doesn't run in it.
+- **On X11 every program can see the keys and windows of the others,** also the process of a page. The sandbox doesn't change that, and Wayland does.
+- **Ubuntu 23.10 and later give a sandbox only to programs with an AppArmor profile.** WebKit starts its sandbox with `bwrap`, for which Ubuntu may have one. **Not tried.**
+- Raising an open window works on X11. On Wayland the desktop decides, and a terminal usually has nothing that allows it. So `flab` says that the window is open already.
+- WebKitGTK is fixed with the system's updates, without a release of Flab. A system without them has an old WebKit.
+- Installing it isn't settled: `npm install` brings only `flab` today, and the desktop entry and the icon are in the repository without anybody who installs them.
+- **Not tried:** GNOME, KDE, a real graphics card, input methods, a screen reader, the older WebKitGTK of Ubuntu 22.04 and Debian 12, macOS and Windows.
+
+## See also
+
+[Architecture, trust](../architecture.md#trust) · [Tech stack](../stack.md) · [0014](0014-isolated-tools.md) · [0027](0027-signing-in-a-page.md) · [0105](0105-the-recovery-screen.md)

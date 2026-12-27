@@ -223,6 +223,8 @@ impl Bench {
             .env("HOME", self.path("home"))
             // No test ever opens a real browser. There is no program with this name.
             .env("FLAB_BROWSER", self.path("no-browser"))
+            // Nor a window, unless a test names a stand-in for its program.
+            .env("FLAB_APP", "")
             // Nor a real Claude Code.
             .env("FLAB_CLAUDE", "")
             // Empty, unless a test writes it.

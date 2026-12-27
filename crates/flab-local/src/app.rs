@@ -1,0 +1,396 @@
+//! The one desktop app of a data folder: its folder, its lock, and the socket that reaches it.
+//!
+//! The socket takes one message, "show this folder", and gives one answer. No secret goes through it,
+//! and there is nothing else that it can be asked for.
+
+use std::fs::{self, DirBuilder, File, TryLockError};
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use serde::{Deserialize, Serialize};
+
+/// Longer than any path that the system takes, with every character escaped.
+const LONGEST: u64 = 64 * 1024;
+/// For the message of whoever connected. It is written at once.
+const TO_SAY: Duration = Duration::from_secs(2);
+/// For the answer. A new window may have to be opened for it.
+pub const TO_ANSWER: Duration = Duration::from_secs(40);
+
+/// What the app is asked for.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Wish {
+    /// The full path of a folder. Without one, it is the window that has none.
+    pub folder: Option<String>,
+    /// What the desktop gave to whoever asks, so that the window may come to the front.
+    pub token: Option<String>,
+}
+
+/// Where Flab's page is about a folder, as what follows `#` in its address. The page reads it with
+/// `decodeURIComponent`.
+pub fn place_of(folder: &str) -> String {
+    let mut place = "folder/".to_owned();
+    for byte in folder.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+            place.push(byte.into());
+        } else {
+            place.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    place
+}
+
+/// What the app did.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Reply {
+    /// There is a new window, on the Flab of this port.
+    Opened { port: u16 },
+    /// It was open already.
+    Focused { port: u16 },
+    /// Neither, and why.
+    Problem(String),
+}
+
+/// The variable that names the user's cache folder.
+pub const CACHE: &str = "XDG_CACHE_HOME";
+
+/// The app's folder in Flab's data folder. Only this user can look into it.
+#[derive(Clone, Debug)]
+pub struct Place(PathBuf);
+
+impl Place {
+    pub fn new(data: &Path) -> io::Result<Self> {
+        let folder = data.join("app");
+        match DirBuilder::new().mode(0o700).create(&folder) {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => return Err(error),
+            _ => {}
+        }
+        let about = fs::symlink_metadata(&folder)?;
+        if !about.is_dir() || about.uid() != rustix::process::geteuid().as_raw() {
+            let message = format!("{} isn't a folder of yours", folder.display());
+            return Err(io::Error::new(io::ErrorKind::PermissionDenied, message));
+        }
+        if about.mode() & 0o077 != 0 {
+            fs::set_permissions(&folder, PermissionsExt::from_mode(0o700))?;
+        }
+        Ok(Self(folder))
+    }
+
+    /// What the app and the Flab that it started print.
+    pub fn log(&self) -> PathBuf {
+        self.0.join("log")
+    }
+
+    /// What the web engine keeps, such as the key of the signed-in page.
+    pub fn storage(&self) -> PathBuf {
+        self.0.join("webkit")
+    }
+
+    /// The cache folder of the app itself. WebKit's sandbox lets the process that runs the tools read
+    /// and change all of the user's cache folder, where other programs keep what they later run. So
+    /// `flab` gives the app this one instead.
+    pub fn cache(&self) -> io::Result<PathBuf> {
+        let folder = self.0.join("cache");
+        match DirBuilder::new().mode(0o700).create(&folder) {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error),
+            _ => Ok(folder),
+        }
+    }
+
+    /// The port that the app's own Flab had the last time. A signed-in page belongs to its port.
+    pub fn port(&self) -> Option<u16> {
+        let port = fs::read_to_string(self.0.join("port")).ok()?;
+        port.trim().parse().ok().filter(|port| *port != 0)
+    }
+
+    pub fn keep_port(&self, port: u16) -> io::Result<()> {
+        fs::write(self.0.join("port"), port.to_string())
+    }
+
+    /// Lets one program at a time find out whether the app runs, and start it.
+    pub fn start_alone(&self, patience: Duration) -> io::Result<Option<File>> {
+        lock(&self.0.join("starting.lock"), patience)
+    }
+
+    /// Makes this process the app of the data folder. Gives back nothing if another one still is.
+    pub fn claim(&self, patience: Duration) -> io::Result<Option<Claim>> {
+        let Some(lock) = lock(&self.0.join("lock"), patience)? else {
+            return Ok(None);
+        };
+        // Whoever has the lock is the only one, so a socket that is there is a leftover.
+        match fs::remove_file(self.0.join(SOCKET)) {
+            Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error),
+            _ => {}
+        }
+        let listener = self.with_short_path(|path| UnixListener::bind(path))?;
+        fs::set_permissions(self.0.join(SOCKET), PermissionsExt::from_mode(0o600))?;
+        Ok(Some(Claim {
+            place: self.clone(),
+            listener,
+            _lock: lock,
+        }))
+    }
+
+    /// Asks the running app. Gives back nothing if there is none, or if it is just ending.
+    pub fn ask(&self, wish: &Wish) -> io::Result<Option<Reply>> {
+        use io::ErrorKind::{BrokenPipe, ConnectionRefused, ConnectionReset, NotFound};
+        let gone = |error: &io::Error| {
+            matches!(
+                error.kind(),
+                NotFound | ConnectionRefused | BrokenPipe | ConnectionReset
+            )
+        };
+        let mut stream = match self.with_short_path(|path| UnixStream::connect(path)) {
+            Err(error) if gone(&error) => return Ok(None),
+            stream => stream?,
+        };
+        only_this_user(&stream)?;
+        stream.set_write_timeout(Some(TO_SAY))?;
+        stream.set_read_timeout(Some(TO_ANSWER))?;
+        match write_line(&mut stream, wish).and_then(|()| read_line(&stream)) {
+            Err(error) if gone(&error) => Ok(None),
+            answer => answer,
+        }
+    }
+
+    /// The address of a socket has room for about 100 characters, and a data folder can be longer.
+    /// So on Linux the folder is named by a file descriptor.
+    fn with_short_path<T>(&self, act: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<T> {
+        if !cfg!(target_os = "linux") {
+            return act(&self.0.join(SOCKET));
+        }
+        use std::os::fd::AsRawFd as _;
+        let folder = File::open(&self.0)?;
+        act(&PathBuf::from(format!("/proc/self/fd/{}", folder.as_raw_fd())).join(SOCKET))
+    }
+}
+
+const SOCKET: &str = "socket";
+
+/// This process is the app of its data folder, for as long as this lives.
+pub struct Claim {
+    place: Place,
+    listener: UnixListener,
+    _lock: File,
+}
+
+impl Claim {
+    /// Waits for the next one who asks. What doesn't fit gets its answer here.
+    pub fn next(&self) -> io::Result<(Wish, Asked)> {
+        loop {
+            let (stream, _) = self.listener.accept()?;
+            if let Some(asked) = hear(stream) {
+                return Ok(asked);
+            }
+        }
+    }
+
+    /// Nobody can ask any more. The lock stays until this is dropped, or the process ends.
+    pub fn close(&self) {
+        // The lock is still held, so it can't be the socket of the next app.
+        let _ = fs::remove_file(self.place.0.join(SOCKET));
+    }
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        self.close();
+    }
+}
+
+/// Somebody who waits for an answer.
+pub struct Asked(UnixStream);
+
+impl Asked {
+    pub fn answer(mut self, reply: &Reply) {
+        // Whoever asked may be gone.
+        let _ = write_line(&mut self.0, reply);
+    }
+}
+
+fn hear(stream: UnixStream) -> Option<(Wish, Asked)> {
+    only_this_user(&stream).ok()?;
+    stream.set_read_timeout(Some(TO_SAY)).ok()?;
+    stream.set_write_timeout(Some(TO_SAY)).ok()?;
+    match read_line(&stream) {
+        Ok(Some(wish)) => Some((wish, Asked(stream))),
+        Ok(None) => None,
+        Err(error) => {
+            Asked(stream).answer(&Reply::Problem(format!(
+                "the app didn't understand: {error}"
+            )));
+            None
+        }
+    }
+}
+
+/// The folder is private already. This holds also where its permissions were changed.
+fn only_this_user(stream: &UnixStream) -> io::Result<()> {
+    #[cfg(target_os = "linux")]
+    if rustix::net::sockopt::socket_peercred(stream)?.uid != rustix::process::geteuid() {
+        let message = "the other end belongs to another user";
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, message));
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = stream;
+    Ok(())
+}
+
+fn write_line(stream: &mut UnixStream, message: &impl Serialize) -> io::Result<()> {
+    let mut line = serde_json::to_vec(message)?;
+    line.push(b'\n');
+    stream.write_all(&line)
+}
+
+/// Nothing if the other end went away without a word.
+fn read_line<T: for<'a> Deserialize<'a>>(stream: &UnixStream) -> io::Result<Option<T>> {
+    let mut line = Vec::new();
+    BufReader::new(stream.take(LONGEST)).read_until(b'\n', &mut line)?;
+    if line.is_empty() {
+        return Ok(None);
+    }
+    if line.pop() != Some(b'\n') {
+        let message = "the message has no end, or it is too long";
+        return Err(io::Error::new(io::ErrorKind::InvalidData, message));
+    }
+    Ok(Some(serde_json::from_slice(&line)?))
+}
+
+fn lock(path: &Path, patience: Duration) -> io::Result<Option<File>> {
+    let file = File::options().create(true).append(true).open(path)?;
+    let start = Instant::now();
+    loop {
+        match file.try_lock() {
+            Ok(()) => return Ok(Some(file)),
+            Err(TryLockError::Error(error)) => return Err(error),
+            Err(TryLockError::WouldBlock) if start.elapsed() >= patience => return Ok(None),
+            Err(TryLockError::WouldBlock) => sleep(Duration::from_millis(20)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::thread;
+
+    use super::*;
+
+    /// With a path that is too long for the address of a socket.
+    fn place() -> (tempfile::TempDir, Place) {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("a-long-name".repeat(15));
+        fs::create_dir(&data).unwrap();
+        let place = Place::new(&data).unwrap();
+        (dir, place)
+    }
+
+    fn mode(path: &Path) -> u32 {
+        fs::metadata(path).unwrap().mode() & 0o777
+    }
+
+    fn wish(folder: &str) -> Wish {
+        Wish {
+            folder: Some(folder.to_owned()),
+            token: None,
+        }
+    }
+
+    #[test]
+    fn a_folder_is_written_as_the_page_reads_it() {
+        assert_eq!(
+            place_of("/home/you/a b/50%#ü"),
+            "folder/%2Fhome%2Fyou%2Fa%20b%2F50%25%23%C3%BC"
+        );
+    }
+
+    #[test]
+    fn a_wish_reaches_the_app_and_its_answer_comes_back() {
+        let (_dir, place) = place();
+        assert_eq!(place.ask(&wish("/a")).unwrap(), None);
+        let claim = place.claim(Duration::ZERO).unwrap().unwrap();
+        assert_eq!(
+            (mode(&place.0), mode(&place.0.join(SOCKET))),
+            (0o700, 0o600)
+        );
+        let app = thread::spawn(move || {
+            let (wish, asked) = claim.next().unwrap();
+            asked.answer(&Reply::Focused { port: 7373 });
+            wish
+        });
+        let answer = place.ask(&wish("/a \"folder\"\n")).unwrap();
+        assert_eq!(answer, Some(Reply::Focused { port: 7373 }));
+        assert_eq!(app.join().unwrap(), wish("/a \"folder\"\n"));
+        // It has gone, and took its socket along.
+        assert!(!place.0.join(SOCKET).exists());
+        assert_eq!(place.ask(&wish("/a")).unwrap(), None);
+    }
+
+    #[test]
+    fn there_is_one_app_and_a_leftover_socket_is_nobody() {
+        let (_dir, place) = place();
+        let first = place.claim(Duration::ZERO).unwrap().unwrap();
+        assert!(place.claim(Duration::from_millis(50)).unwrap().is_none());
+        drop(first);
+        // What an app that crashed leaves behind.
+        drop(
+            place
+                .with_short_path(|path| UnixListener::bind(path))
+                .unwrap(),
+        );
+        assert!(place.0.join(SOCKET).exists());
+        assert_eq!(place.ask(&wish("/a")).unwrap(), None);
+        assert!(place.claim(Duration::ZERO).unwrap().is_some());
+    }
+
+    #[test]
+    fn what_does_not_fit_is_refused_and_holds_nobody_up() {
+        let (_dir, place) = place();
+        let claim = place.claim(Duration::ZERO).unwrap().unwrap();
+        let app = thread::spawn(move || claim.next().unwrap().0);
+        let connect = || {
+            place
+                .with_short_path(|path| UnixStream::connect(path))
+                .unwrap()
+        };
+        let long = "x".repeat(usize::try_from(LONGEST).unwrap() + 10);
+        for text in [
+            "nonsense\n",
+            "{\"folder\": \"/a\", \"run\": \"ls\"}\n",
+            "{\"folder\": \"/a\"",
+            &long,
+        ] {
+            let mut stream = connect();
+            // The app may have stopped reading.
+            let _ = stream.write_all(text.as_bytes());
+            let _ = stream.shutdown(std::net::Shutdown::Write);
+            let mut answer = String::new();
+            let _ = stream.read_to_string(&mut answer);
+            assert!(answer.contains("problem") || text == long, "{answer}");
+        }
+        // One that says nothing, and one that goes away.
+        let silent = connect();
+        drop(connect());
+        // The one who comes next is heard all the same.
+        let mut stream = connect();
+        write_line(&mut stream, &wish("/b")).unwrap();
+        assert_eq!(app.join().unwrap(), wish("/b"));
+        drop(silent);
+    }
+
+    #[test]
+    fn a_folder_that_others_could_look_into_is_closed_and_a_link_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir(dir.path().join("app")).unwrap();
+        fs::set_permissions(dir.path().join("app"), PermissionsExt::from_mode(0o755)).unwrap();
+        assert_eq!(mode(&Place::new(dir.path()).unwrap().0), 0o700);
+
+        let other = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink(dir.path(), other.path().join("app")).unwrap();
+        assert!(Place::new(other.path()).is_err());
+    }
+}

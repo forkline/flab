@@ -8,8 +8,9 @@ The first release.
 
 - `npm install -g @forkline/flab`, or `npx @forkline/flab`, on Linux with x86-64 or arm64 and glibc 2.28 or newer.
 - One program, `flab`, with the page, its tools and the connectors for GitHub, Forgejo and Forkline inside.
+- `flab` opens Flab in a window of its own and gives the terminal back, and `flab <folder>` opens a window about that folder. For now you build the window yourself. A tool that hangs can't take it down for good: a bar offers to start it again. Closing the last window stops Flab, and runs go on.
 - A window that is opened on a folder is about its product, and two windows can be about two products.
-- `flab` starts Flab and opens it in your browser, signed in. `flab serve` runs it without a browser, for a service or SSH, and `flab open` makes a new link.
+- Without that window, or with `flab --browser`, `flab` starts Flab and opens it in your browser, signed in. `flab serve` runs it without a browser, for a service or SSH, and `flab open` makes a new link.
 - "Setup" shows what is left to do, what Flab found on your computer and everything that you can add. "Settings" says for each setting what it does and what is usual, and takes a change back with Undo. As long as you name no engine, it is one that you have: OpenCode, or else Claude Code.
 - Conversations with OpenCode and Claude Code, factories that run stages and checks, work items and tools of your own.
 - A conversation can work in your Flab repository, so that an agent can make a factory, set up a product's checks or prepare what starts by itself.

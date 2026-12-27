@@ -40,5 +40,6 @@ mod talk;
 mod talk_tools;
 mod tool_requests;
 mod tools;
+mod window;
 mod work;
 mod yours;

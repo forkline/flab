@@ -194,6 +194,15 @@ fn say_state(core: &Core, now: &Finish) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// What Flab's own window has to know before it closes and stops Flab.
+pub fn say_leaving(core: &Core) -> anyhow::Result<()> {
+    let is_due = core.end_of_day_is_due(Timestamp::now())?;
+    print(&format!(
+        "{}\n",
+        serde_json::json!({"end_of_day_is_due": is_due})
+    ))
+}
+
 /// Whether to ask at all: only somebody at a terminal, and only if it hasn't run.
 pub fn should_ask(core: &Core) -> bool {
     use io::IsTerminal as _;

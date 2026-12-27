@@ -21,6 +21,7 @@ flab-claude.workspace = true
 flab-build.workspace = true
 flab-extension.workspace = true
 flab-factory.workspace = true
+flab-local.workspace = true
 flab-runner.workspace = true
 percent-encoding = "2.3"
 regex = { version = "1.13", default-features = false, features = ["std", "unicode-bool", "unicode-gencat"] }
