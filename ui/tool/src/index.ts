@@ -296,6 +296,86 @@ addEventListener('error', ({ error, message }) => {
 })
 addEventListener('unhandledrejection', ({ reason }) => report(reason))
 
+// WebKit says only "Script error." about what a timer or an event threw here, because this page has
+// no origin. Promises and the module itself keep their file and line. Its vendor is WebKit's own.
+if (navigator.vendor === 'Apple Computer, Inc.') reportFromCallbacks()
+
+/**
+ * Runs the callbacks of timers, events and frames inside a `try`, so that an error in one of them is
+ * told with its file and line. Without it, the browser hides both.
+ */
+function reportFromCallbacks() {
+  type Callback = (this: unknown, ...values: unknown[]) => unknown
+  const wrapped = new WeakMap<Callback, Callback>()
+  const inner = new WeakMap<Callback, Callback>()
+  /** Anything that isn't a function stays as it is, such as an object with `handleEvent`. */
+  const catching = <T>(given: T): T => {
+    if (typeof given !== 'function') return given
+    const callback = given as unknown as Callback
+    let guarded = wrapped.get(callback)
+    if (!guarded) {
+      guarded = function (this: unknown, ...values: unknown[]) {
+        try {
+          return callback.apply(this, values)
+        } catch (error) {
+          console.error(error)
+          report(error)
+        }
+      }
+      wrapped.set(callback, guarded)
+      inner.set(guarded, callback)
+    }
+    return guarded as unknown as T
+  }
+
+  const global = globalThis as unknown as Record<string, Callback>
+  for (const name of ['setTimeout', 'setInterval', 'requestAnimationFrame', 'queueMicrotask']) {
+    const real = global[name] as Callback
+    global[name] = (callback, ...rest) => real.call(globalThis, catching(callback), ...rest)
+  }
+
+  const events = EventTarget.prototype
+  const { addEventListener: add, removeEventListener: remove } = events
+  events.addEventListener = function (type, listener, options) {
+    add.call(this ?? globalThis, type, catching(listener), options)
+  }
+  events.removeEventListener = function (type, listener, options) {
+    const known = typeof listener === 'function' && wrapped.get(listener as unknown as Callback)
+    const added = known ? (known as unknown as EventListener) : listener
+    remove.call(this ?? globalThis, type, added, options)
+  }
+
+  const observers = globalThis as unknown as Record<string, new (...given: unknown[]) => object>
+  for (const name of ['ResizeObserver', 'MutationObserver', 'IntersectionObserver']) {
+    const Real = observers[name] as new (...given: unknown[]) => object
+    observers[name] = class extends Real {
+      constructor(...[callback, ...rest]: unknown[]) {
+        super(catching(callback), ...rest)
+      }
+    }
+  }
+
+  // Such as `button.onclick = ...`. A window keeps its own of these on itself.
+  const owners = [HTMLElement, SVGElement, Document, MessagePort].map((one) => one.prototype)
+  for (const owner of [...owners, globalThis]) {
+    for (const name of Object.getOwnPropertyNames(owner)) {
+      const property = Object.getOwnPropertyDescriptor(owner, name)
+      const { get, set } = property ?? {}
+      if (!name.startsWith('on') || !get || !set || !property?.configurable) continue
+      Object.defineProperty(owner, name, {
+        ...property,
+        get() {
+          const now = get.call(this)
+          return inner.get(now) ?? now
+        },
+        set(given) {
+          set.call(this, catching(given))
+        },
+      })
+    }
+  }
+}
+
 export async function connect<C extends Contract>(): Promise<Flab<C>> {
   const { start, port } = await started
   const inputs = new Map(Object.entries(start.inputs))

@@ -180,6 +180,25 @@ button.onclick = () => void flab.open('${address}')
   )
 })
 
+test('a link to a heading in a tool goes there, and the tool stays', async ({ page, create }) => {
+  const bench = await create()
+  writeNotes(
+    bench,
+    `await connect()
+document.body.innerHTML = '<a href="#more">More</a><div style="height: 3000px"></div><h2 id="more">Further down</h2>'
+`,
+  )
+  await bench.serve()
+  await bench.open(page)
+  await command(page, 'Open Notes')
+  await tool(page, 'Notes').getByRole('link', { name: 'More' }).click()
+  await expect(tool(page, 'Notes').getByRole('heading', { name: 'Further down' })).toBeInViewport()
+  // Longer than Flab takes to find out that a tool isn't there any more.
+  await page.waitForTimeout(3_000)
+  await expect(page.locator('iframe[title="Notes"]')).toHaveCount(1)
+  await expect(slot(page, 'Notes').getByRole('alert')).toHaveCount(0)
+})
+
 test('Flab’s own window says nothing about the browser', async ({ page, create }) => {
   // What the app adds to the user agent. What Chromium has and WebKit doesn't is taken away too.
   await page.addInitScript(() => {

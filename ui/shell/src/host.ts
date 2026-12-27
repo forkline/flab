@@ -35,6 +35,8 @@ import { act as askFlab } from './tool-commands.svelte.ts'
 export type Status = 'starting' | 'ready' | 'stuck' | 'stopped'
 
 const heartbeat = 1_000
+/** How long a tool has to show that it is still there, after its frame loaded again. */
+const longestAnswer = 2_000
 const beatsUntilStuck = 3
 const maxMessagesPerBeat = 5_000
 /** Each of them is kept on the disk. */
@@ -180,6 +182,9 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   let messages = 0
   /** When it wrote something in the last minute. */
   let writes: number[] = []
+  /** Whether it sent anything since it was last asked whether it is still there. */
+  let heard = false
+  let check: ReturnType<typeof setTimeout> | undefined
 
   const send = (message: FromShell) => port?.postMessage(message)
 
@@ -218,7 +223,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   }
 
   function start() {
-    if (port) return stop('It navigated away from its own page.')
+    if (port) return stillThere()
     const channel = new MessageChannel()
     port = channel.port1
     port.onmessage = receive
@@ -229,7 +234,23 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     frame.contentWindow?.postMessage(message, '*', [channel.port2])
   }
 
+  /**
+   * The frame says once more that it loaded. It may be on another page, or WebKit says so too after
+   * a tool went to a place in its own page, such as with a link to a heading. Only the page that has
+   * the port can answer, so ask it.
+   */
+  function stillThere() {
+    clearTimeout(check)
+    // What the old page sent before it went away arrives first.
+    check = setTimeout(() => {
+      heard = false
+      send({ type: 'ping' })
+      check = setTimeout(() => heard || stop('It navigated away from its own page.'), longestAnswer)
+    }, 100)
+  }
+
   function receive(event: MessageEvent) {
+    heard = true
     if (++messages > maxMessagesPerBeat) return stop('It sent too many messages.')
     const message = parseMessage(event.data)
     if (!message) return stop('It sent a message that Flab does not understand.')
@@ -610,6 +631,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
 
   function stop(reason?: string) {
     clearInterval(timer)
+    clearTimeout(check)
     removeEventListener('message', rejectWindowMessage)
     frame.removeEventListener('load', start)
     port?.close()

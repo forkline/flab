@@ -22,6 +22,8 @@ Isolation leaves three things to settle:
 - **A tool talks to Flab through one message port.** Flab checks each message against what the tool declared.
 - **A heartbeat finds a stuck tool,** and Flab offers to reload or close it.
 - **A tool can't draw outside its frame.** Flab draws the command palette, notifications, approvals and anything dragged between tools.
+- **A tool that goes to another page is stopped.** WebKit says that a frame loaded also after a link to a heading in the same page, so the shell asks the page that it knows whether it is still there, and stops the tool if it doesn't answer.
+- **An error names its file and line.** WebKit hides both for what a timer or an event throws in a page without an origin, so there the library runs those inside a `try`.
 
 The parts are in [Flab UI](../../ui/README.md#how-isolation-works).
 
