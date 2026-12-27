@@ -82,7 +82,7 @@ So NVIDIA's driver 620.85 tells nothing. The process grew all the same, because 
 - **2 GB for the page of each window,** and a quarter of the memory on a computer with less than 8 GB, but never below 1 GB. That is almost three times the longest conversation that we have, and still above it on a small computer.
 - **1 GB for the app and for the network process each.** They need 80 and 30 MB.
 - The app ends the page through WebKit, never with a signal.
-- **Open:** without `requestIdleCallback`, each long conversation shows an error in the window, and its entries aren't drawn ahead of time.
+- Without `requestIdleCallback`, each conversation with a change showed an error in the window, and its short changes didn't open by themselves. Fixed in [experiment 86](0086-what-the-oldest-webkitgtk-lacks.md).
 - **No WebGL in the window,** because we couldn't show that it is counted. The app adds what a driver tells, each connection once. That is tested with lines written after the kernel's documentation, not with a card.
 - The app can't tell which tool it was. It says "a tool", and the recovery screen has the list.
 

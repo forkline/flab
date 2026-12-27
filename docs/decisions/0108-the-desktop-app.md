@@ -109,6 +109,7 @@ A socket in the data folder reaches the running app. It takes one message, "show
 - **Ubuntu 23.10 and later give a sandbox only to programs with an AppArmor profile.** WebKit starts its sandbox with `bwrap`, for which Ubuntu may have one. **Not tried.**
 - Raising an open window works on X11. On Wayland the desktop decides, and a terminal usually has nothing that allows it. So `flab` says that the window is open already.
 - WebKitGTK is fixed with the system's updates, without a release of Flab. A system without them has an old WebKit.
+- The page and the tools have to work with WebKitGTK 2.42, which lacks some of what newer browsers have. The tool library fills that in, and the tests in WebKit take the same away ([experiment 86](../experiments/0086-what-the-oldest-webkitgtk-lacks.md)).
 - Installing it isn't settled: `npm install` brings only `flab` today, and the desktop entry and the icon are in the repository without anybody who installs them.
 - **Not tried:** GNOME, KDE, a real graphics card, input methods, a screen reader, macOS and Windows.
 
