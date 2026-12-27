@@ -596,7 +596,10 @@ test('looking through the conversations here keeps a draft to elsewhere', async 
   await bench.serve()
   await openThere(page, bench)
   await box(page).fill('Not sent yet')
-  await page.evaluate(() => sessionStorage.removeItem('conversation'))
+  // As the page goes, because before that it writes what it shows, and would put it back.
+  await page.evaluate(() => {
+    addEventListener('pagehide', () => sessionStorage.removeItem('conversation'))
+  })
   await page.reload()
   const looked = page.waitForResponse((response) => response.url().includes('conversations?'))
   await page.getByRole('button', { name: 'Find or delete conversations' }).click()
@@ -617,9 +620,7 @@ test('a draft stays over a reload', async ({ page, create }) => {
 async function secondTab(page: Page) {
   const two = await page.context().newPage()
   await two.goto(page.url())
-  const conversation = await page.evaluate(() => sessionStorage.getItem('conversation'))
-  await two.evaluate((one) => sessionStorage.setItem('conversation', one as string), conversation)
-  await two.reload()
+  await show(two)
   await expect(box(two)).toBeVisible()
   return two
 }

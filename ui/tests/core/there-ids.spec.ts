@@ -164,18 +164,11 @@ test('nothing goes before a yes, one for this conversation is for it alone, and 
 
 test('“Always allow” holds in two tabs at once, until the server changes', async ({
   page,
-  context,
   create,
 }) => {
   const { bench } = await open(page, create)
   await expect(questions(page)).toHaveCount(1)
-  const other = await context.newPage()
-  await other.setViewportSize({ width: 1440, height: 900 })
-  const id = await page.evaluate(() => sessionStorage.getItem('conversation'))
-  // Before the page's own scripts: a tab that has no conversation takes away what is put there, also
-  // a moment after it has loaded.
-  await other.addInitScript((id) => sessionStorage.setItem('conversation', id ?? ''), id)
-  await other.goto(page.url())
+  const other = await beside(page)
   await expect(questions(other)).toHaveCount(1)
 
   await press(page, 'Always allow')
@@ -233,10 +226,11 @@ test('on a phone the question fits, and the keyboard answers it', async ({ page,
 async function beside(page: Page) {
   const other = await page.context().newPage()
   await other.setViewportSize({ width: 1440, height: 900 })
-  await other.goto(page.url())
   const id = await page.evaluate(() => sessionStorage.getItem('conversation'))
-  await other.evaluate((id) => sessionStorage.setItem('conversation', id ?? ''), id)
-  await other.reload()
+  // Before the page's own scripts: a tab that has no conversation takes away what is put there, also
+  // a moment after it has loaded.
+  await other.addInitScript((id) => sessionStorage.setItem('conversation', id ?? ''), id)
+  await other.goto(page.url())
   return other
 }
 
