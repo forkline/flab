@@ -81,12 +81,12 @@ impl App {
             leaving: Cell::new(false),
         });
         APP.set(Some(app.clone()));
+        app.watch_server();
         spawn(async move {
             match app.open(folder.map_or(Shows::Plain, Shows::Folder)).await {
                 Ok(_) => {
                     report(&Reply::Opened { port: app.port() });
                     app.quiet();
-                    app.watch_server();
                     app.listen();
                 }
                 Err(problem) => {
@@ -202,17 +202,25 @@ impl App {
         }
     }
 
-    /// Waits for the end of the Flab that is shown, whoever started it.
+    /// Waits for the end of the Flab that is shown, whoever started it. The page may reach its port
+    /// from now on, and no longer than that Flab has it.
     fn watch_server(&self) {
-        let (data, port) = (self.flab.data.clone(), self.port());
+        let running = serving::on_port(&self.flab.data, self.port());
+        let running = running.ok().flatten();
+        if running.is_some() {
+            self.engine.only_reach(self.port());
+        }
         thread::spawn(move || {
-            if serving::wait_until_gone(&data, port).is_ok() {
-                MainContext::default().invoke(move || {
-                    if let Some(app) = app().filter(|app| !app.leaving.get()) {
-                        spawn(app.server_is_gone());
-                    }
-                });
+            while let Some(Err(_)) = running.as_ref().map(serving::Running::wait) {
+                thread::sleep(LOOK);
             }
+            MainContext::default().invoke(|| {
+                if let Some(app) = app().filter(|app| !app.leaving.get()) {
+                    // At once: whoever has the port next could keep a connection.
+                    app.engine.reach_nothing();
+                    spawn(app.server_is_gone());
+                }
+            });
         });
     }
 
@@ -280,7 +288,6 @@ impl App {
         }
         self.is_gone.set(false);
         self.watch_server();
-        self.engine.only_reach(self.port());
         for window in self.windows.borrow().iter() {
             window.say_nothing();
             // Otherwise the page finds Flab again by itself, with all that is typed in it.

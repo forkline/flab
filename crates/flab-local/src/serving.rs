@@ -41,18 +41,24 @@ pub fn ports(data: &Path) -> io::Result<Vec<u16>> {
     Ok(ports)
 }
 
-/// Returns once the Flab on this port has ended, however it ended. At once if there is none.
-pub fn wait_until_gone(data: &Path, port: u16) -> io::Result<()> {
-    for (_, path) in running(data)?.into_iter().filter(|(its, _)| *its == port) {
-        // The file goes away with the server, but not before the lock does.
-        if let Ok(file) = File::open(path) {
-            file.lock_shared()?;
-        }
+/// A Flab that ran when somebody looked. Another one that comes to its port later isn't it.
+pub struct Running(File);
+
+impl Running {
+    /// Returns once it has ended, however it ended.
+    pub fn wait(&self) -> io::Result<()> {
+        self.0.lock_shared()
     }
-    Ok(())
 }
 
-fn running(data: &Path) -> io::Result<Vec<(u16, PathBuf)>> {
+/// The Flab on this port, if there is one.
+pub fn on_port(data: &Path, port: u16) -> io::Result<Option<Running>> {
+    let running = running(data)?;
+    let on_port = running.into_iter().find(|(its, _)| *its == port);
+    Ok(on_port.map(|(_, file)| Running(file)))
+}
+
+fn running(data: &Path) -> io::Result<Vec<(u16, File)>> {
     let mut running = Vec::new();
     for entry in fs::read_dir(data.join(FOLDER)).into_iter().flatten() {
         let path = entry?.path();
@@ -69,7 +75,7 @@ fn running(data: &Path) -> io::Result<Vec<(u16, PathBuf)>> {
             Err(TryLockError::WouldBlock) => {
                 let mut port = String::new();
                 file.read_to_string(&mut port)?;
-                running.extend(port.parse().map(|port| (port, path)));
+                running.extend(port.parse().map(|port| (port, file)));
             }
         }
     }
@@ -87,12 +93,12 @@ mod tests {
         let data = tempfile::tempdir().unwrap();
         fs::create_dir(data.path().join(FOLDER)).unwrap();
         fs::write(data.path().join(FOLDER).join("old"), "7000").unwrap();
-        wait_until_gone(data.path(), 7000).unwrap();
+        assert!(on_port(data.path(), 7000).unwrap().is_none());
 
         let serving = announce(data.path(), "one", 7001).unwrap();
         assert_eq!(ports(data.path()).unwrap(), [7001]);
-        let folder = data.path().to_owned();
-        let waiting = std::thread::spawn(move || wait_until_gone(&folder, 7001));
+        let running = on_port(data.path(), 7001).unwrap().unwrap();
+        let waiting = std::thread::spawn(move || running.wait());
         std::thread::sleep(Duration::from_millis(100));
         assert!(!waiting.is_finished());
         drop(serving);

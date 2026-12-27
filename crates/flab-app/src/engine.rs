@@ -81,8 +81,18 @@ impl Engine {
     pub fn only_reach(&self, port: u16) {
         self.port.0.store(port, Ordering::Relaxed);
         let hosts = ["localhost", "127.0.0.1", "[::1]"].map(|host| format!("{host}:{port}"));
-        let hosts = [&*hosts[0], &*hosts[1], &*hosts[2]];
-        let mut proxy = NetworkProxySettings::new(Some("http://127.0.0.1:9"), &hosts);
+        self.reach(&[&*hosts[0], &*hosts[1], &*hosts[2]]);
+    }
+
+    /// For as long as there is no Flab: another program can have its port. See
+    /// `docs/decisions/0027-signing-in-a-page.md`.
+    pub fn reach_nothing(&self) {
+        self.reach(&[]);
+    }
+
+    /// WebKit ends every connection that it has with this, also those that it keeps for later.
+    fn reach(&self, hosts: &[&str]) {
+        let mut proxy = NetworkProxySettings::new(Some("http://127.0.0.1:9"), hosts);
         self.manager
             .set_network_proxy_settings(NetworkProxyMode::Custom, Some(&mut proxy));
     }

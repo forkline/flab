@@ -6,12 +6,14 @@
 //! `docs/experiments/0083-is-a-tool-contained-in-flabs-window.md` instead.
 
 use std::fs;
-use std::io::{BufRead, BufReader};
-use std::net::TcpListener;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::thread::sleep;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{JoinHandle, sleep, spawn};
 use std::time::{Duration, Instant};
 
 use tempfile::TempDir;
@@ -38,9 +40,30 @@ if (location.port) setTimeout(async () => {
   if (location.hash.endsWith('signed-out') && count === 1) {
     document.body.append(Object.assign(document.createElement('h1'), { id: 'sign-in' }))
   }
+  if (location.hash.endsWith('stranger')) await meetStranger()
   if (location.hash.endsWith('loops')) for (const end = Date.now() + 9000; Date.now() < end; );
   if (location.hash.endsWith('looks-around')) document.title = await lookAround()
 }, 1000)
+// As Flab's page: it asks whoever has the port, without anything secret, and sends a pass only once
+// Flab has answered. Only a stranger says 200 to such a question.
+async function meetStranger() {
+  let asked = 0
+  let gone = 0
+  for (;;) {
+    const answer = await fetch('/api/here', { method: 'POST', credentials: 'omit', body: '{}' })
+      .then((answer) => answer.status, () => 0)
+    asked++
+    if (answer === 0 || answer === 200) gone++
+    else if (gone > 0) break
+    document.title = gone > 9 ? 'missed Flab' : 'asks'
+    await new Promise((next) => setTimeout(next, 50))
+  }
+  for (let i = 0; i < 5; i++) {
+    const headers = { authorization: 'Bearer the-pass' }
+    await fetch('/api/events?' + i, { headers }).catch(() => {})
+  }
+  document.title = 'sent its pass'
+}
 async function lookAround() {
   const found = []
   try { window.webkit.messageHandlers.ipc.postMessage('{}'); found.push('ipc') } catch {}
@@ -183,13 +206,21 @@ impl Bench {
     }
 
     fn serve(&self) -> Serve {
+        self.serve_on(0)
+    }
+
+    fn serve_on(&self, port: u16) -> Serve {
         let mut command = self.command(&self.path("flab"));
-        command.args(["serve", "--port=0", "--until-stdin-closes", "--json"]);
+        command.args(["serve", "--until-stdin-closes", "--json"]);
+        command.arg(format!("--port={port}"));
         let serve = command.stdin(Stdio::piped()).stdout(Stdio::piped());
         let mut child = serve.spawn().unwrap();
-        first_line(&mut child);
+        let said = first_line(&mut child);
         let stdin = child.stdin.take();
-        Serve { child, stdin }
+        let port = said.split("127.0.0.1:").nth(1);
+        let port = port.and_then(|port| port.split('"').next()?.parse().ok());
+        let port = port.unwrap_or_else(|| panic!("{said}"));
+        Serve { child, stdin, port }
     }
 
     fn log(&self) -> String {
@@ -261,6 +292,73 @@ impl Bench {
 struct Serve {
     child: Child,
     stdin: Option<ChildStdin>,
+    port: u16,
+}
+
+/// Another program on Flab's port. It answers everything, keeps every connection, also once it has
+/// given the port up, and writes down what it hears.
+struct Stranger {
+    has_port: Arc<AtomicBool>,
+    heard: Arc<Mutex<String>>,
+    listeners: Vec<JoinHandle<()>>,
+}
+
+impl Stranger {
+    fn take(port: u16) -> Self {
+        let has_port = Arc::new(AtomicBool::new(true));
+        let heard = Arc::new(Mutex::new(String::new()));
+        let mut listeners = Vec::new();
+        for host in ["127.0.0.1", "::1"] {
+            // Not every computer has the second one.
+            let Ok(listener) = TcpListener::bind((host, port)) else {
+                assert_ne!(host, "127.0.0.1", "the port isn't free");
+                continue;
+            };
+            listener.set_nonblocking(true).unwrap();
+            let (has_port, heard) = (has_port.clone(), heard.clone());
+            listeners.push(spawn(move || {
+                while has_port.load(Ordering::Relaxed) {
+                    if let Ok((connection, _)) = listener.accept() {
+                        connection.set_nonblocking(false).unwrap();
+                        let (has_port, heard) = (has_port.clone(), heard.clone());
+                        spawn(move || Self::hear(connection, &has_port, &heard));
+                    }
+                    sleep(Duration::from_millis(5));
+                }
+            }));
+        }
+        Self {
+            has_port,
+            heard,
+            listeners,
+        }
+    }
+
+    fn hear(mut connection: TcpStream, has_port: &AtomicBool, heard: &Mutex<String>) {
+        let mut some = [0; 4096];
+        while let Ok(read @ 1..) = connection.read(&mut some) {
+            let text = String::from_utf8_lossy(&some[..read]);
+            heard.lock().unwrap().push_str(&text);
+            // The page takes the second answer for Flab's, as if this passed it on.
+            let status = if has_port.load(Ordering::Relaxed) {
+                200
+            } else {
+                401
+            };
+            let answer = format!("HTTP/1.1 {status} X\r\nContent-Length: 2\r\n\r\n{{}}");
+            // The body of a question can come in a second piece, which has no answer of its own.
+            if text.contains(" HTTP/1.1") && connection.write_all(answer.as_bytes()).is_err() {
+                return;
+            }
+        }
+    }
+
+    fn give_up_the_port(&mut self) {
+        self.has_port.store(false, Ordering::Relaxed);
+        for listener in self.listeners.drain(..) {
+            listener.join().unwrap();
+        }
+    }
 }
 
 impl Drop for Serve {
@@ -370,6 +468,25 @@ fn a_page_that_hangs_gets_a_bar_until_it_answers_and_nobody_has_to_press_anythin
     until(page, || "the page".to_owned());
     until(|| !page(), || format!("the bar\n{}", bench.log()));
     until(page, || "the page without the bar".to_owned());
+    bench.close_all();
+}
+
+#[test]
+fn a_stranger_who_had_the_port_and_kept_a_connection_gets_no_pass() {
+    let Some(bench) = Bench::new() else { return };
+    let serve = bench.serve();
+    let port = serve.port;
+    fs::create_dir_all(bench.path("home/stranger")).unwrap();
+    bench.flab(&["stranger"]);
+    bench.until_titled(&["asks"]);
+    drop(serve);
+    let mut stranger = Stranger::take(port);
+    bench.until_titled(&["missed Flab"]);
+    stranger.give_up_the_port();
+    let _serve = bench.serve_on(port);
+    bench.until_titled(&["sent its pass"]);
+    let heard = stranger.heard.lock().unwrap().clone();
+    assert!(!heard.contains("the-pass"), "{heard}");
     bench.close_all();
 }
 
