@@ -75,6 +75,8 @@ async function lookAround() {
   try { window.webkit.messageHandlers.ipc.postMessage('{}'); found.push('ipc') } catch {}
   for (const name of ['webkit', 'ipc', '__TAURI__', '__TAURI_INTERNALS__', 'RTCPeerConnection'])
     if (name in window) found.push(name)
+  for (const kind of ['webgl', 'webgl2'])
+    if (document.createElement('canvas').getContext(kind)) found.push(kind)
   const port = Number(location.port) + 1
   for (const to of ['tauri://localhost/', 'http://tauri.localhost/', 'ipc://localhost/x',
     'file:///etc/passwd', 'data:text/html,x', `http://localhost:${port}/`, 'http://example.invalid/',

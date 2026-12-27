@@ -30,6 +30,7 @@ It shows Flab's page, and that is all. No command, plugin, capability or address
 | **A proxy that leads nowhere,** for all but Flab's own port | Preconnect and the like ignore the page's policy |
 | **WebRTC, WebTransport, preconnect, preload and prefetch are off** | The same |
 | **A filter stops DNS prefetch,** and all pings with it | WebKit 2.54 has no switch for it, and looks names up past the proxy. A name can carry data. |
+| **WebGL and WebGPU are off** | What they keep on a graphics card isn't in the size of a process, so [the limit](#a-tool-that-takes-too-much-memory) wouldn't hold |
 | **WebKit's sandbox is on** | A fault in WebKit that a tool makes use of would have all your files |
 | **The app has a cache folder of its own** | WebKit's sandbox lets a page's process change all of `~/.cache`, where other programs keep what they later run |
 | **A process for each window** | A tool that loops stops its own window and no other |
@@ -54,6 +55,10 @@ A tool that sends messages in a loop makes its process grow by half a gigabyte e
 So the app looks ten times a second how large the process of each page is, and ends it, through WebKit, at **2 GB**. On a computer with less than 8 GB it is a quarter of the memory, but never less than 1 GB. The longest conversation that we have, 5,000 messages with large edits, needs 0.7 GB. The window then says that a tool used too much memory, with "Start this window again", and the second time within five minutes with the recovery screen first. This is the one time that the app ends a page unasked: waiting would cost more than what you typed.
 
 A tool can also make the app itself and WebKit's network process grow. Both have a limit of 1 GB. At the first, the app ends the page that is at work most. At the second, WebKit starts its process again.
+
+**Memory of the graphics driver is in no size of a process,** and a chip without memory of its own takes it from the computer's. The app adds what the driver tells about it. NVIDIA's own driver tells nothing, and we had no other card to try it with. So a tool in the window has no WebGL, where it could take the most. **A canvas and the layers of a page can be on the card too.** Where the driver tells nothing, they remain uncounted.
+
+If the app can't read the size of a process for five seconds, it ends the page as well.
 
 Several windows can each stay below their limit and still fill a small computer. The numbers are in [experiment 85](../experiments/0085-a-tool-that-takes-all-the-memory.md).
 
@@ -97,6 +102,7 @@ A socket in the data folder reaches the running app. It takes one message, "show
 
 - [Experiment 83](../experiments/0083-is-a-tool-contained-in-flabs-window.md) measured each of these settings in the program as built.
 - **Isolation is as good as in Chromium for the network, and worse for a tool that loops:** it freezes the window, and one that takes much memory costs you the page. In Chromium only the tool ends. The browser stays: `flab --browser`.
+- **A tool that draws with WebGL works in the browser and not in the window.** There it gets no such context. None of Flab's own tools needs one.
 - **What a tool can send out was measured with WebKitGTK 2.54.5 on an Arch system.** Elsewhere the app only checks its settings, as above.
 - **The part of WebKit that talks to the network has no sandbox.** That is how WebKitGTK is made. A tool's code doesn't run in it.
 - **On X11 every program can see the keys and windows of the others,** also the process of a page. The sandbox doesn't change that, and Wayland does.

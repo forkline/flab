@@ -70,6 +70,8 @@ A missing switch can also mean that WebKit gave it another name, and then the fe
 | --- | --- |
 | `PeerConnection` | No `RTCPeerConnection`, `webkitRTCPeerConnection` or `RTCDataChannel` |
 | `WebTransport` | No `WebTransport`, in a page that counts as secure |
+| WebGL | No context of the kind `webgl` or `webgl2`. It has a setting of its own instead of a switch. |
+| WebGPU | No `navigator.gpu` |
 | `LinkPreconnect`, `LinkPreload`, `LinkPrefetch` | `link.relList.supports(…)` says no. WebKit's loader goes by the same setting. |
 | `SpeculationRulesPrefetch` | Without a switch: `HTMLScriptElement.supports('speculationrules')` says no. With a switch, WebKit says yes also when it is off, so there only the switch counts. |
 | `LinkDNSPrefetch` | Nothing in a page: `supports` always says yes. The filter above stops it. |

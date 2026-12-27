@@ -56,6 +56,19 @@ The network process has the same timer, and a tool can't keep its thread busy. T
 
 **Closing** let a page go without ending its process. WebKit gives a page ten seconds to notice that nobody is there, which is enough for 5 GB. At first we asked the page whether it still answers, and that wasn't enough: it did, right after its loop, and then grew to 3.6 GB with the messages that waited. So the window now goes to an empty page first, which takes the tools and their messages with it, and after 3 seconds in any case the app ends the process. Until then the limit holds.
 
+### Memory of a graphics card
+
+A tool in the window got WebGL 2 and 20 textures of 64 MB. Without a graphics card they are in the page's process and were counted. On a card they are the driver's. Linux can say how much that is, in the `drm-` lines of `/proc/<pid>/fdinfo`, if the driver tells.
+
+With 4 textures of 64 MB on an NVIDIA card, in a program without a window:
+
+| | Before | After |
+| --- | --- | --- |
+| `drm-` lines, in 3 open files of the card and 18 of NVIDIA's | None | None |
+| `RssAnon` | 15 MB | 271 MB |
+
+So NVIDIA's driver 620.85 tells nothing. The process grew all the same, because the driver kept a copy of textures that were never drawn. We don't rely on that. Intel's and AMD's drivers tell it, by the kernel's documentation, but we had none to try.
+
 ### How much a page needs
 
 | | Process of the page |
@@ -70,9 +83,10 @@ The network process has the same timer, and a tool can't keep its thread busy. T
 - **1 GB for the app and for the network process each.** They need 80 and 30 MB.
 - The app ends the page through WebKit, never with a signal.
 - **Open:** without `requestIdleCallback`, each long conversation shows an error in the window, and its entries aren't drawn ahead of time.
+- **No WebGL in the window,** because we couldn't show that it is counted. The app adds what a driver tells, each connection once. That is tested with lines written after the kernel's documentation, not with a card.
 - The app can't tell which tool it was. It says "a tool", and the recovery screen has the list.
 
-**Not tested:** WebKit's own limit during a loop; other ways to fill the app; many windows that each stay below their limit, which can still fill a small computer; memory that a graphics card shares; a page that needs more than 2 GB for something useful.
+**Not tested:** WebKit's own limit during a loop; other ways to fill the app; many windows that each stay below their limit, which can still fill a small computer; a canvas and layers on a graphics card, and a chip that shares the computer's memory; a page that needs more than 2 GB for something useful.
 
 ## Repeat it
 
