@@ -110,17 +110,20 @@ test('reads the runs in the order in which they began, and a finished one only o
 
 test('what comes within a moment is done once, with what came last', async () => {
   const done: number[] = []
-  const work = gathered(100, async (value: number) => void done.push(value))
-  const later = () => new Promise((resolve) => setTimeout(resolve, 20))
+  const when: number[] = []
+  const work = gathered(100, async (value: number) => {
+    done.push(value)
+    when.push(performance.now())
+  })
   work.ask(1)
-  await later()
   // The first one is done at once.
-  expect(done).toEqual([1])
+  await expect.poll(() => done).toEqual([1])
   work.ask(2)
   work.ask(3)
-  await later()
   expect(done).toEqual([1])
   await expect.poll(() => done).toEqual([1, 3])
+  // Not before the moment was over, give or take what a timer is early.
+  expect((when[1] ?? 0) - (when[0] ?? 0)).toBeGreaterThan(90)
   work.ask(4)
   work.stop()
   work.ask(5)
