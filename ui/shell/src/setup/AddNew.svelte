@@ -6,7 +6,7 @@ import { visibly } from '../visibly.ts'
 import AddProduct from './AddProduct.svelte'
 import type { Actions } from './actions.ts'
 import type { Page } from './page.ts'
-import { toDos } from './todos.ts'
+import { byProduct, toDos } from './todos.ts'
 
 const { api, page, actions }: { api: FlabApi; page: Page; actions: Actions } = $props()
 
@@ -20,7 +20,10 @@ const todoProduct = $derived(
     !now.products.some((one) => !one.folder && one.repository),
 )
 /** With one product, the agent is told which. */
-const onlyProduct = $derived(now.products.length === 1 ? now.products[0]?.name : undefined)
+const onlyProduct = $derived.by(() => {
+  const [only, ...others] = byProduct(now.products)
+  return others.length === 0 ? only?.[0].name : undefined
+})
 const hasDaily = $derived(now.settings.values.daily_file.set)
 
 const connectorAbout: Record<string, string> = {
@@ -32,8 +35,13 @@ const connectorAbout: Record<string, string> = {
     'The agents that work on Forkline, seen and answered from here. Worth it if you have some there.',
 }
 
+const ORDER = Object.keys(connectorAbout)
+const placeOf = (one: ReadyConnector) =>
+  one.builtin && ORDER.includes(one.name) ? ORDER.indexOf(one.name) : ORDER.length
 const connectors = $derived(
-  api.connections ? now.connectors.filter((one) => !one.problem) : [],
+  api.connections
+    ? now.connectors.filter((one) => !one.problem).sort((a, b) => placeOf(a) - placeOf(b))
+    : [],
 )
 const about = (connector: ReadyConnector) =>
   (connector.builtin ? connectorAbout[connector.name] : undefined) ??

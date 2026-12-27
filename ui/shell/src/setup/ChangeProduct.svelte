@@ -1,6 +1,6 @@
 <script lang="ts">
 /** The checks and the default factory of a product that is there, in the usual two steps. */
-import { untrack } from 'svelte'
+import { tick, untrack } from 'svelte'
 import type { FlabApi } from '../api.ts'
 import type { Check, ReadyProduct, ReadyState, Wish } from '../ready.ts'
 import { visibly } from '../visibly.ts'
@@ -14,10 +14,12 @@ interface Props {
   now: ReadyState
   product: ReadyProduct
   wisher: Wisher
-  onClose(): void
+  /** It is changed. */
+  onDone(): void
+  onCancel(): void
 }
 
-const { api, now, product, wisher, onClose }: Props = $props()
+const { api, now, product, wisher, onDone, onCancel }: Props = $props()
 const id = $props.id()
 
 const listed = untrack(() =>
@@ -38,11 +40,17 @@ let same = $state(false)
 const offered = $derived((listed.value ?? []).filter((one) => one.commit))
 
 function add() {
+  wisher.edited(id)
   checks.push(row({ name: '', command: '' }))
 }
 
-function remove(at: number) {
+/** The keyboard goes on at the row that took its place, or else at the one before. */
+async function remove(at: number) {
+  wisher.edited(id)
   checks.splice(at, 1)
+  const next = checks[at] ?? checks[at - 1]
+  await tick()
+  document.getElementById(next ? `${id}-name-${next.key}` : `${id}-add`)?.focus()
 }
 
 function save(event: Event) {
@@ -59,11 +67,16 @@ function save(event: Event) {
     same = true
     return
   }
-  void wisher.wish(id, wish, onClose)
+  void wisher.wish(id, wish, onDone)
 }
 </script>
 
-<form class="form" aria-label="Change {product.name}" onsubmit={save}>
+<form
+  class="form"
+  aria-label="Change {product.name}"
+  oninput={() => wisher.edited(id)}
+  onsubmit={save}
+>
   <div class="with-advice">
     <div class="form">
       <fieldset>
@@ -72,6 +85,7 @@ function save(event: Event) {
         {#each checks as check, at (check.key)}
           <div class="check">
             <input
+              id="{id}-name-{check.key}"
               class="name"
               aria-label="Name of check {at + 1}"
               placeholder="Name, such as test"
@@ -87,12 +101,12 @@ function save(event: Event) {
               autocapitalize="off"
               bind:value={check.command}
             >
-            <button type="button" aria-label="Remove {check.name || `check ${at + 1}`}" onclick={() => remove(at)}>
+            <button type="button" aria-label="Remove {check.name || `check ${at + 1}`}" onclick={() => void remove(at)}>
               Remove
             </button>
           </div>
         {/each}
-        <button type="button" onclick={add}>Add a check</button>
+        <button id="{id}-add" type="button" onclick={add}>Add a check</button>
       </fieldset>
       <div class="field">
         <label for="{id}-factory">Default factory</label>
@@ -111,12 +125,12 @@ function save(event: Event) {
   {#if same}<p role="status">Nothing is different.</p>{/if}
   {#if now.git.ok}
     <div class="buttons">
-      <button>Show what it would change</button>
-      <button type="button" onclick={onClose}>Cancel</button>
+      <button id="{id}-ask">Show what it would change</button>
+      <button type="button" onclick={onCancel}>Cancel</button>
     </div>
   {:else}
     <p role="status">Git needs your name first.</p>
-    <button type="button" onclick={onClose}>Cancel</button>
+    <button type="button" onclick={onCancel}>Cancel</button>
   {/if}
   <Wished {wisher} at={id} />
 </form>

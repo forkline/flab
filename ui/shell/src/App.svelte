@@ -715,6 +715,10 @@ const todayIsRead = $derived(
     isKnown(runs) &&
     isKnown(repositories),
 )
+/** This computer has no Flab repository at all, so there is nothing that could be read. */
+const noRepository = $derived(
+  !!readyNow?.now && !readyNow.now.flab && !readyNow.now.flab_problem,
+)
 /** All that decides which buttons the heading of a workspace has. */
 const headingIsRead = $derived(
   isKnown(files) && isKnown(products) && isKnown(runs) && isKnown(repositories),
@@ -2360,8 +2364,15 @@ $effect(() => {
   />
 {/snippet}
 
+{#snippet factoriesNeedRepository()}
+  <p class="flab-beside">
+    <span>Factories are files in your Flab repository, and Flab has none yet.</span>
+    <button onclick={() => openSetup('flab')}>Open Setup</button>
+  </p>
+{/snippet}
+
 {#snippet factoriesAbove()}
-  {#if readyNow}
+  {#if readyNow && !noRepository}
     <NoFactory {api} ready={readyNow} onSetUp={openSetup} onAsk={() => void askAgent('factory')} />
   {/if}
 {/snippet}
@@ -2370,7 +2381,7 @@ $effect(() => {
   <NoProduct
     problem={products.problem === undefined ? undefined : String(products.problem)}
     onSetUp={api.ready ? () => openSetup('product') : undefined}
-    noRepository={!!readyNow?.now && !readyNow.now.flab && !readyNow.now.flab_problem}
+    {noRepository}
     onLookAgain={() => api.lookAgain()}
   />
 {/snippet}
@@ -2473,7 +2484,9 @@ $effect(() => {
               ? toolList
               : workspace.id === 'runs' && needsSetup
                 ? setup
-                : undefined}
+                : workspace.id === 'factories' && noRepository
+                  ? factoriesNeedRepository
+                  : undefined}
             onNewWork={() => newWork()}
             onCommands={openCommands}
             onMake={!safe && api.edits && api.arrange ? (spot) => makePanel(workspace.id, spot) : undefined}

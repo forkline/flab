@@ -7,7 +7,14 @@ import FlabForm from './FlabForm.svelte'
 import GitForm from './GitForm.svelte'
 import LocateForm from './LocateForm.svelte'
 import type { Page } from './page.ts'
-import { engineTitle, installed, mainEngine, placed, toDos } from './todos.ts'
+import {
+  engineTitle,
+  installed,
+  mainEngine,
+  missingChosen,
+  runnable,
+  toDos,
+} from './todos.ts'
 
 interface Props {
   page: Page
@@ -26,7 +33,7 @@ const todos = $derived(toDos(now))
 const main = $derived(todos.find((one) => !one.waits)?.part)
 const unlocated = $derived(now.products.filter((one) => !one.folder && one.repository))
 const engine = $derived(mainEngine(now))
-const canRun = $derived(todos.length === 0 && placed(now).length > 0 && installed(now).length > 0)
+const canRun = $derived(todos.length === 0 && runnable(now).length > 0 && installed(now).length > 0)
 const showsRun = $derived(canRun && (!now.steps.ran || wantsRun))
 </script>
 
@@ -63,6 +70,21 @@ const showsRun = $derived(canRun && (!now.steps.ran || wantsRun))
                 Add their commands to <code>engines</code> in {visibly(now.settings.file)}.
               </p>
             {/if}
+            {#each missingChosen(now) as one (one.setting)}
+              {const talks = $derived(one.setting === 'conversation.engine')}
+              <p class="note" role="status">
+                {talks ? 'New conversations are set to use' : 'Tools are set to be made with'}
+                {visibly(engineTitle(one.name))} in {visibly(now.settings.file)}, and it isn’t on this
+                computer.
+              </p>
+              {#if engine}
+                <button
+                  onclick={() => void (talks ? page.useEngine(engine.name) : page.useMaker(engine.name))}
+                >
+                  Use {engineTitle(engine.name)} {talks ? 'for new conversations' : 'to make tools'}
+                </button>
+              {/if}
+            {/each}
             {#if engine}
               {#if engine.tried && !engine.tried.ok}
                 <p class="note">
@@ -96,7 +118,7 @@ const showsRun = $derived(canRun && (!now.steps.ran || wantsRun))
               </button>
             {/if}
           {:else if unlocated.length}
-            {#each unlocated as product, index (product.name)}
+            {#each unlocated as product, index (`${product.name}\n${product.repository}`)}
               <LocateForm ready={page.ready} {product} wisher={page.wisher} main={main === 'product' && index === 0} />
             {/each}
           {:else}

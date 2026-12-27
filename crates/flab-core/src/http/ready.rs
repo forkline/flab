@@ -4,10 +4,11 @@
 //! | --- | --- |
 //! | `GET /api/ready` | What Flab has and needs, and how it is set up: [`crate::ready::Ready`]. It starts no engine and no program of a connector |
 //! | `POST /api/ready/folders` | The folders whose paths begin with `typed`, only their names |
+//! | `POST /api/ready/product-at` | The name of the `product` that has this `folder`, however it is written, or `null`. Nothing else about the disk |
 //! | `POST /api/ready/look` | What the `folder` is that was chosen for a product: [`crate::ready::FolderLook`]. Nothing in it runs |
 //! | `POST /api/ready/change` | The plan of a `wish`, and with its `agree` the change: [`crate::ready::Change`] |
 //! | `POST /api/ready/engine` | Starts the engine `name`, has it open a session and ends it |
-//! | `POST /api/ready/setting` | Sets one value of `settings.json`, with `{"name", "value"}`, or takes it out with `{"name", "usual": true}`. One step, and the answer has `old` and `new` for Undo: [`crate::ready::SettingChange`] |
+//! | `POST /api/ready/setting` | Sets one value of `settings.json`, with `{"name", "value"}`, or takes it out with `{"name", "usual": true}`. With `was: {"set", "value"}` nothing is written if the file says something else by then. One step, and the answer has `old` and `new` for Undo: [`crate::ready::SettingChange`] |
 //! | `POST /api/ready/close-steps` | "First steps" isn't shown any more |
 //!
 //! The names of the settings are those of [`crate::ready::Name`]: `conversation.engine`,
@@ -32,6 +33,7 @@ pub fn routes() -> Router<Core> {
     Router::new()
         .route("/api/ready", get(ready))
         .route("/api/ready/folders", post(folders))
+        .route("/api/ready/product-at", post(product_at))
         .route("/api/ready/look", post(look))
         .route("/api/ready/change", post(change))
         .route("/api/ready/engine", post(engine))
@@ -62,6 +64,15 @@ async fn folders(
 #[serde(deny_unknown_fields)]
 struct Chosen {
     folder: String,
+}
+
+async fn product_at(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Json(Chosen { folder }): Json<Chosen>,
+) -> Reply {
+    let product = core.product_at(folder, &by).await?;
+    reply(json!({"product": product}))
 }
 
 async fn look(

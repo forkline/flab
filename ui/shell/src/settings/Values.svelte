@@ -27,13 +27,21 @@ const values = $derived(now.settings.values)
 /** Writes one value, or takes it out of the file, and reads all of it again. */
 function save(name: SettingName, value: SettingData | undefined) {
   void saving[name].save(async () => {
-    const { old } = await ready.ready.set(
+    const change = await ready.ready.set(
       value === undefined ? { name, usual: true } : { name, value },
     )
+    const { old } = change
     await ready.read()
     return async () => {
-      await ready.ready.set(old.set ? { name, value: old.value } : { name, usual: true })
-      await ready.read()
+      // Only if it still is what was saved here. Either way, what is there now is shown.
+      const was = { set: change.new.set, value: change.new.value }
+      try {
+        await ready.ready.set(
+          old.set ? { name, value: old.value, was } : { name, usual: true, was },
+        )
+      } finally {
+        await ready.read()
+      }
     }
   })
 }

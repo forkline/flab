@@ -23,6 +23,7 @@ let folder = $state(untrack(() => now.flab ?? now.suggested_flab))
 
 <form
   class="form"
+  oninput={() => wisher.edited(id)}
   onsubmit={(event) => {
     event.preventDefault()
     void wisher.wish(id, { what: 'flab', folder }, onDone)
@@ -33,6 +34,6 @@ let folder = $state(untrack(() => now.flab ?? now.suggested_flab))
     Flab makes one in an empty or new folder, or uses one that you or your team have.
   </p>
   <FolderField {ready} id="{id}-folder" label="Folder" bind:value={folder} />
-  <button class={[main && wisher.asked?.at !== id && 'main']}>Show what it would do</button>
+  <button id="{id}-ask" class={[main && wisher.asked?.at !== id && 'main']}>Show what it would do</button>
   <Wished {wisher} at={id} />
 </form>

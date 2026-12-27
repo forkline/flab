@@ -51,7 +51,7 @@ function add() {
 }
 </script>
 
-<div class="form">
+<div class="form" oninput={() => wisher.edited(id)}>
   <form class="form" onsubmit={lookAt}>
     <p class="small quiet">Choose its folder, which Git keeps. Nothing from it runs now.</p>
     {#if given && folder === given}
@@ -94,7 +94,9 @@ function add() {
       </div>
     {/if}
     {#if now.git.ok}
-      <button class={[main && wisher.asked?.at !== id && 'main']} onclick={add}>Show what Flab would add</button>
+      <button id="{id}-ask" class={[main && wisher.asked?.at !== id && 'main']} onclick={add}>
+        Show what Flab would add
+      </button>
     {:else}
       <p role="status">Git needs your name first.</p>
     {/if}

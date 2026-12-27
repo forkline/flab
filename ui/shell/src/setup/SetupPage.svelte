@@ -6,14 +6,15 @@
 import { tick, untrack } from 'svelte'
 import type { FlabApi } from '../api.ts'
 import Icon from '../Icon.svelte'
+import type { Wish } from '../ready.ts'
 import { visibly } from '../visibly.ts'
 import AddNew from './AddNew.svelte'
 import type { Actions } from './actions.ts'
 import Computer from './Computer.svelte'
-import { type ReadyNow, Wisher } from './now.svelte.ts'
+import { held, type ReadyNow, Wisher } from './now.svelte.ts'
 import type { Page } from './page.ts'
 import ToDos from './ToDos.svelte'
-import { toDos } from './todos.ts'
+import { byProduct, toDos } from './todos.ts'
 import './setup.css'
 
 interface Props {
@@ -33,7 +34,9 @@ interface Props {
 
 const { api, ready, part, actions, thenLook, onChanged, onStartRun, onCommands }: Props = $props()
 
-const wisher = untrack(() => new Wisher(ready, onChanged))
+const wisher = untrack(
+  () => new Wisher(ready, onChanged, (wish, from) => void settle(from, () => rowOf(wish))),
+)
 let open = $state<string>()
 /** The folder that an address gave for a new product. */
 let folder = $state('')
@@ -65,11 +68,11 @@ function go(name: string) {
     return void show('add-product', true)
   }
   if (name === 'checks') {
-    const changeable = now.products.filter((one) => !one.problem)
+    const changeable = byProduct(now.products).filter((rows) => rows.every((row) => !row.problem))
     const [only, ...others] = changeable
     if (!only || others.length > 0) return void show('products', false)
-    open = `product:${only.name}`
-    return void show(`product-${only.name}`, true)
+    open = `product:${only[0].name}`
+    return void show(`product-${only[0].name}`, true)
   }
   const places: Record<string, string> = {
     product: 'products',
@@ -82,14 +85,14 @@ function go(name: string) {
   void show(target, name === 'first-run')
 }
 
-const bare = (path: string) => path.replace(/(?<=.)\/+$/, '')
-
 /** An address gave a folder. Its product is led to, or else the form for a new one has it. */
-function offer(given: string) {
+async function offer(given: string) {
+  const { turn } = part
+  const known = await ready.ready.productAt(given).catch(() => null)
   const now = ready.now
-  if (!now) return
-  const known = now.products.find((one) => one.folder && bare(one.folder) === bare(given))
-  if (known) return void show(`product-${known.name}`, false)
+  // Another address was followed meanwhile.
+  if (!now || turn !== part.turn) return
+  if (known) return void show(`product-${known}`, false)
   folder = given
   // Nothing takes the keyboard into the field: that would already ask for the names of folders.
   const todo = toDos(now).some((one) => one.part === 'product')
@@ -97,6 +100,37 @@ function offer(given: string) {
     return void show('todo-product', false)
   open = 'add-product'
   void show('add-product', false)
+}
+
+/** The row under "On this computer" that says what a wish made. */
+function rowOf(wish: Wish): string {
+  const products = ready.now?.products ?? []
+  if (wish.what === 'git_name') return 'git'
+  if (wish.what === 'flab') return 'flab'
+  if (wish.what === 'change_product') return `product-${wish.product}`
+  if (wish.what === 'locate')
+    return `product-${products.find((one) => one.repository === wish.repository)?.name}`
+  if (wish.what === 'product')
+    return `product-${products.find((one) => one.folder === wish.folder)?.name ?? wish.name}`
+  return `engine-${wish.engine}`
+}
+
+/**
+ * After a change, the keyboard would be nowhere if what had it is gone. From "To do" it goes on to
+ * what is next there, and else to the row that says what was done.
+ */
+async function settle(from: string | undefined, row: () => string) {
+  await tick()
+  if (document.activeElement && document.activeElement !== document.body) return
+  const now = ready.now
+  if (!now) return
+  if (from?.startsWith('setup-todo-')) {
+    const [next] = toDos(now)
+    const still = document.getElementById(from) ? from.slice('setup-'.length) : undefined
+    const target = still ?? (next && `todo-${next.part}`)
+    if (target) return show(target, true)
+  }
+  await show(row(), false)
 }
 
 let went = -1
@@ -107,7 +141,7 @@ $effect(() => {
   untrack(() => {
     if (turn === went) return
     went = turn
-    if (name === 'add-product' && given) offer(given)
+    if (name === 'add-product' && given) void offer(given)
     else if (name) go(name)
   })
 })
@@ -119,6 +153,7 @@ $effect(() => {
 async function check(engine: string) {
   if (trying) return
   wisher.forget()
+  const from = held()
   trying = engine
   try {
     await ready.ready.tryEngine(engine)
@@ -127,11 +162,13 @@ async function check(engine: string) {
   }
   trying = undefined
   await ready.read()
+  await settle(from, () => `engine-${engine}`)
 }
 
 async function useEngine(engine: string) {
   wisher.forget()
   used = undefined
+  const from = held()
   try {
     const { old } = await ready.ready.set({ name: 'conversation.engine', value: engine })
     used = { name: engine, before: old.set ? String(old.value) : undefined }
@@ -139,22 +176,40 @@ async function useEngine(engine: string) {
     wisher.fail(`engine:${engine}`, error)
   }
   await ready.read()
+  onChanged()
+  await settle(from, () => `engine-${engine}`)
+}
+
+/** The engine that makes tools, in place of one that isn't there. */
+async function useMaker(engine: string) {
+  wisher.forget()
+  const from = held()
+  try {
+    await ready.ready.set({ name: 'tool_maker.engine', value: engine })
+  } catch (error) {
+    wisher.fail(`engine:${engine}`, error)
+  }
+  await ready.read()
+  await settle(from, () => `engine-${engine}`)
 }
 
 async function undoUse() {
   const last = used
   if (!last) return
   used = undefined
+  // Only if it is still the one that was chosen here.
+  const was = { set: true, value: last.name }
   try {
     await ready.ready.set(
       last.before === undefined
-        ? { name: 'conversation.engine', usual: true }
-        : { name: 'conversation.engine', value: last.before },
+        ? { name: 'conversation.engine', usual: true, was }
+        : { name: 'conversation.engine', value: last.before, was },
     )
   } catch (error) {
     wisher.fail(`engine:${last.name}`, error)
   }
   await ready.read()
+  onChanged()
 }
 
 const page: Page = {
@@ -188,6 +243,7 @@ const page: Page = {
   go,
   check,
   useEngine,
+  useMaker,
   undoUse,
   async lookAgain() {
     await ready.read()

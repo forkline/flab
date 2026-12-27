@@ -575,6 +575,7 @@ export function coreSource(access: Access): Source {
       state: () => get('ready'),
       folders: async (typed) => (await post('ready/folders', { typed }, null)).folders,
       look: (folder) => post('ready/look', { folder }, null),
+      productAt: async (folder) => (await post('ready/product-at', { folder }, null)).product,
       change: (wish, agree) => post('ready/change', { wish, agree }, null),
       tryEngine: (name) => post('ready/engine', { name }, null),
       set: (setting) => post('ready/setting', setting, null),

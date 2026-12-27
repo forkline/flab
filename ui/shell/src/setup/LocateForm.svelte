@@ -21,6 +21,7 @@ let folder = $state('')
 
 <form
   class="form"
+  oninput={() => wisher.edited(id)}
   onsubmit={(event) => {
     event.preventDefault()
     void wisher.wish(id, { what: 'locate', repository: product.repository ?? '', folder }, onDone)
@@ -32,6 +33,6 @@ let folder = $state('')
   </p>
   {#if product.problem}<p class="note" role="status">{sentence(visibly(product.problem))}</p>{/if}
   <FolderField {ready} id="{id}-folder" label="Folder of {product.name}" bind:value={folder} />
-  <button class={[main && wisher.asked?.at !== id && 'main']}>Show what it would write</button>
+  <button id="{id}-ask" class={[main && wisher.asked?.at !== id && 'main']}>Show what it would write</button>
   <Wished {wisher} at={id} />
 </form>

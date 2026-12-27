@@ -1,5 +1,5 @@
 /** "Setup" and "First steps": from nothing to an accepted run by following the screen. */
-import { readFileSync, symlinkSync } from 'node:fs'
+import { readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { command, tool } from '../flab.ts'
@@ -459,4 +459,228 @@ test('an address fills in the folder of a new product, and reads nothing', async
   await goTo(page, `setup/add-product/${encodeURIComponent('<img src=x onerror=alert(1)>\u202e')}`)
   await expect(page.getByRole('combobox', { name: 'Folder of a product to add' })).toBeVisible()
   await expect(page.locator('main img[src="x"]')).toHaveCount(0)
+})
+
+/** Somebody with Claude Code and no OpenCode, whose settings name no engine. */
+async function onlyClaude(create: (options: object) => Promise<Bench>) {
+  const bench = await nobody(create)
+  rmSync(bench.path('programs/opencode'))
+  bench.write('claude/script.json', JSON.stringify({ turns: [] }))
+  bench.variables.FAKE_CLAUDE = bench.path('claude')
+  bench.variables.FLAB_CLAUDE = join(engine, '../fake-claude')
+  return bench
+}
+
+const settingsOf = (bench: Bench) =>
+  JSON.parse(readFileSync(join(bench.data, 'settings.json'), 'utf8'))
+
+test('with only Claude Code, everything goes to Claude Code', async ({ page, create }) => {
+  const bench = await onlyClaude(create)
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  await expect(there(page, 'Claude Code')).toContainText('Used for new conversations')
+  await task(page, 'An engine').getByRole('button', { name: 'Check Claude Code' }).click()
+  await expect(task(page, 'An engine')).toHaveCount(0)
+
+  await goTo(page, 'settings')
+  for (const name of ['Engine for new conversations', 'Engine that makes tools']) {
+    await expect(page.getByRole('combobox', { name, exact: true })).toHaveValue('claude')
+  }
+
+  await bench.flab('talk', 'Hello', '--no-wait')
+  const [made] = (await bench.flab('conversations')).conversations
+  expect(made.engine).toBe('claude')
+})
+
+test('an engine that the settings name and that is missing is left to do', async ({
+  page,
+  create,
+}) => {
+  const bench = await onlyClaude(create)
+  bench.settings({ conversation: { engine: 'opencode' }, tool_maker: { engine: 'opencode' } })
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  const engines = task(page, 'An engine')
+  await expect(engines).toContainText('New conversations are set to use OpenCode')
+  await engines.getByRole('button', { name: 'Use Claude Code for new conversations' }).click()
+  await expect.poll(() => settingsOf(bench).conversation.engine).toBe('claude')
+  await expect(engines).toContainText('Tools are set to be made with OpenCode')
+  await engines.getByRole('button', { name: 'Use Claude Code to make tools' }).click()
+  await expect.poll(() => settingsOf(bench).tool_maker.engine).toBe('claude')
+})
+
+test('a product with several repositories has one row, and Setup opens', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  bench.write(
+    'flab/products/pair/product.yaml',
+    'name: pair\nrepositories: [example.com/pair-a, example.com/pair-b]\n',
+  )
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  await expect(task(page, 'Where your products are').getByRole('combobox')).toHaveCount(2)
+  const pair = there(page, 'pair')
+  await expect(pair).toHaveCount(1)
+  await expect(pair).toContainText('example.com/pair-a')
+  await expect(pair).toContainText('example.com/pair-b')
+
+  // Both in place: a first run is offered on what Flab can run on.
+  bench.changeSettings({
+    repositories: {
+      'example.com/shop': bench.path('shop'),
+      'example.com/pair-a': bench.path('shop'),
+      'example.com/pair-b': bench.path('shop'),
+    },
+  })
+  await page.reload()
+  await there(page, 'OpenCode').getByRole('button', { name: 'Check that OpenCode answers' }).click()
+  const first = todo(page).getByRole('combobox', { name: 'Product' })
+  await expect(first.getByRole('option')).toHaveText(['shop'])
+  await expect(pair.getByRole('button', { name: 'Change pair' })).toHaveCount(1)
+  expect(errors).toEqual([])
+})
+
+test('an address leads to a product however its folder is written', async ({ page, create }) => {
+  const bench = await create()
+  symlinkSync(bench.path('shop'), bench.path('home/link'))
+  await bench.serve()
+  await bench.openToday(page)
+  for (const written of [
+    '~/link',
+    '~/link/',
+    bench.path('home/link'),
+    `${bench.path('flab')}/../shop`,
+  ]) {
+    await goTo(page, 'today')
+    await goTo(page, `setup/add-product/${encodeURIComponent(written)}`)
+    await expect(there(page, 'shop')).toBeFocused()
+    await expect(page.getByRole('combobox', { name: 'Folder of a product to add' })).toHaveCount(0)
+  }
+})
+
+test('an edit after the plan takes the plan away', async ({ page, create }) => {
+  const bench = await nobody(create)
+  const cart = project(bench)
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  const plan = page.getByRole('region', { name: 'What Flab will do' })
+  const git = task(page, 'Git’s name for you')
+  await git.getByRole('textbox', { name: 'Name' }).fill('Ana')
+  await git.getByRole('textbox', { name: 'Email' }).fill('ana@example.com')
+  await git.getByRole('button', { name: 'Show what it would write' }).click()
+  await expect(plan).toBeVisible()
+  await git.getByRole('textbox', { name: 'Name' }).fill('Bea')
+  await expect(plan).toHaveCount(0)
+  await git.getByRole('button', { name: 'Show what it would write' }).click()
+  await doIt(page)
+
+  const flab = task(page, 'Your Flab repository')
+  await flab.getByRole('button', { name: 'Show what it would do' }).click()
+  await expect(plan).toBeVisible()
+  await flab.getByRole('combobox').fill(bench.path('home/other'))
+  await expect(plan).toHaveCount(0)
+  await flab.getByRole('button', { name: 'Show what it would do' }).click()
+  await doIt(page)
+
+  const product = task(page, 'A product')
+  await product.getByRole('combobox', { name: 'Folder of a product to add' }).fill(cart)
+  await product.getByRole('button', { name: 'Look at the folder' }).click()
+  await product.getByRole('button', { name: 'Show what Flab would add' }).click()
+  await expect(plan).toBeVisible()
+  await product.getByRole('textbox', { name: 'Name of the product' }).fill('basket')
+  await expect(plan).toHaveCount(0)
+  await product.getByRole('button', { name: 'Show what Flab would add' }).click()
+  await expect(plan).toBeVisible()
+  await product.getByRole('checkbox').first().uncheck()
+  await expect(plan).toHaveCount(0)
+})
+
+test('the keyboard stays near what was just done', async ({ page, create }) => {
+  const bench = await create()
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  const shop = there(page, 'shop')
+  const change = shop.getByRole('button', { name: 'Change shop' })
+  await change.click()
+  const form = shop.getByRole('form', { name: 'Change shop' })
+  await form.getByRole('button', { name: 'Add a check' }).click()
+  await form.getByRole('textbox', { name: 'Name of check 2' }).fill('lint')
+  await form.getByRole('textbox', { name: 'Command of lint' }).fill('true')
+  await form.getByRole('button', { name: 'Remove test' }).click()
+  await expect(form.getByRole('textbox', { name: 'Name of check 1' })).toBeFocused()
+  await form.getByRole('button', { name: 'Remove lint' }).click()
+  await expect(form.getByRole('button', { name: 'Add a check' })).toBeFocused()
+
+  const show = form.getByRole('button', { name: 'Show what it would change' })
+  await show.click()
+  await page.getByRole('button', { name: 'Leave it as it is' }).click()
+  await expect(show).toBeFocused()
+  await form.getByRole('button', { name: 'Cancel' }).click()
+  await expect(change).toBeFocused()
+
+  await change.click()
+  await form.getByRole('textbox', { name: 'Command of test' }).fill('true')
+  await show.click()
+  await doIt(page)
+  await expect(shop).toBeFocused()
+})
+
+test('what is done leads on to the next thing to do', async ({ page, create }) => {
+  const bench = await nobody(create)
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  await nameAndRepository(page)
+  const check = task(page, 'An engine').getByRole('button', { name: 'Check OpenCode' })
+  await expect(check).toBeFocused()
+  await check.click()
+  await expect(task(page, 'A product').getByRole('combobox')).toBeFocused()
+})
+
+test('without a Flab repository, Factories leads to Setup', async ({ page, create }) => {
+  const bench = await create({ products: [] })
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'factories')
+  const main = page.getByRole('main')
+  await expect(main.getByText('Factories are files in your Flab repository')).toBeVisible()
+  await expect(main.locator('iframe:visible')).toHaveCount(0)
+  await main.getByRole('button', { name: 'Open Setup' }).click()
+  await expect(heading(page)).toHaveText('Setup')
+})
+
+test('a program that is missing is said once on a connection', async ({ page, create }) => {
+  const bench = await nobody(create)
+  bench.write(
+    'home/data/flab/connections/mine.yaml',
+    'uses: github\ntitle: My bugs\nsettings:\n  filter: is:open\n',
+  )
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'tools/connect')
+  const main = page.getByRole('main')
+  await expect(main.getByText('My bugs').first()).toBeVisible()
+  await expect(main.getByText('cli.github.com').first()).toBeVisible()
+  await expect(main.getByText('cli.github.com')).toHaveCount(1)
+})
+
+test('GitHub comes first among what can be connected', async ({ page, create }) => {
+  const bench = await create()
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  await expect(addNew(page).getByText(/^Set up (GitHub|Forgejo|Forkline)$/)).toHaveText([
+    'Set up GitHub',
+    'Set up Forgejo',
+    'Set up Forkline',
+  ])
 })

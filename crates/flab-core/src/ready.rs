@@ -38,6 +38,8 @@ use crate::repository::{Edits, File, Held, Repository, with_ending};
 use crate::{Core, Error, Result};
 
 /// How long an engine may take to open a session.
+/// The engines that Flab knows of by itself, the one that wins a tie first.
+const BUILT_IN: [&str; 2] = ["opencode", "claude"];
 const ENGINE_LIMIT: Duration = Duration::from_secs(30);
 const MOST_FOLDERS: usize = 40;
 /// As many names of a folder are read to find those.
@@ -828,8 +830,10 @@ impl Core {
             fine
         });
         let tried = self.tried()?;
-        let default = settings.conversation.engine.clone();
-        let default = default.unwrap_or_else(|| "opencode".to_owned());
+        let default = match &settings.conversation.engine {
+            Some(engine) => engine.clone(),
+            None => self.usual_engine(&settings)?,
+        };
         let own = read_or_none(&self.settings_path())?;
         let own = own.and_then(|text| serde_json::from_str::<Value>(&text).ok());
         let engine = |name: &str, command: &[String]| ReadyEngine {
@@ -894,10 +898,12 @@ impl Core {
             }),
             closed: self.data().join(STEPS).exists(),
         };
-        let answers = steps.talked
-            || engines
-                .iter()
-                .any(|engine| engine.tried.as_ref().is_some_and(|tried| tried.ok));
+        // The engine of new conversations is the one that has to be there.
+        let answers = engines.iter().any(|engine| {
+            engine.default
+                && engine.missing.is_none()
+                && (steps.talked || engine.tried.as_ref().is_some_and(|tried| tried.ok))
+        });
         let complete = flab.is_some()
             && git.ok
             && steps.product
@@ -983,6 +989,31 @@ impl Core {
             LazyLock::new(|| Arc::new(Semaphore::new(MOST_LOOKS)));
         let found = in_time(&GATE, LOOK_LIMIT, move || folders(&typed, MOST_ENTRIES)).await;
         Ok(found.unwrap_or_default())
+    }
+
+    /// The product that has this folder, however the folder is written: with `~`, with a `/` at the
+    /// end or through a symbolic link. Nothing else about the disk is told.
+    pub async fn product_at(&self, folder: String, by: &Asker) -> Result<Option<String>> {
+        only_a_person(by)?;
+        static GATE: LazyLock<Arc<Semaphore>> =
+            LazyLock::new(|| Arc::new(Semaphore::new(MOST_LOOKS)));
+        let settings = self.settings()?;
+        let mut known = Vec::new();
+        // Without a Flab repository there is no product.
+        for name in settings.products().unwrap_or_default() {
+            let Ok(product) = settings.product(&name) else {
+                continue;
+            };
+            let folders = product.repositories.iter();
+            let folders = folders.filter_map(|repository| settings.folder_of(repository));
+            known.extend(folders.map(|folder| (name.clone(), folder.to_owned())));
+        }
+        let found = in_time(&GATE, LOOK_LIMIT, move || {
+            let given = fs::canonicalize(full(&folder).ok()?).ok()?;
+            let same = |folder: &Path| fs::canonicalize(folder).is_ok_and(|one| one == given);
+            known.into_iter().find(|(_, folder)| same(folder))
+        });
+        Ok(found.await.flatten().map(|(name, _)| name))
     }
 
     /// What a folder that was chosen for a product is. Nothing from it runs.
@@ -1406,6 +1437,24 @@ impl Core {
             write_whole(&file.path, file.after.as_bytes())?;
         }
         Ok(())
+    }
+
+    /// The engine where the settings name none: a built-in one that is there and answered its last
+    /// check, or else one that is there, or else `OpenCode`. Of two, `OpenCode` comes first.
+    pub(crate) fn usual_engine(&self, settings: &Settings) -> Result<String> {
+        let tried = self.tried()?;
+        let there: Vec<_> = BUILT_IN
+            .iter()
+            .filter_map(|&name| Some((name, settings.engines.get(name)?)))
+            .filter(|(_, command)| missing_of(command).is_none())
+            .collect();
+        let answered = there.iter().find(|(name, command)| {
+            tried
+                .get(*name)
+                .is_some_and(|tried| tried.ok && tried.command == **command)
+        });
+        let usual = answered.or(there.first()).map(|&(name, _)| name);
+        Ok(usual.unwrap_or(BUILT_IN[0]).to_owned())
     }
 
     fn tried(&self) -> Result<BTreeMap<String, Tried>> {

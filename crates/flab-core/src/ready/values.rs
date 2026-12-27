@@ -16,8 +16,6 @@ use crate::day::{DailyFile, path_of};
 use crate::definitions::Settings;
 use crate::{Core, Error, Result};
 
-/// The engine of conversations and of making tools, unless the settings name another.
-const ENGINE: &str = "opencode";
 /// Longer than this is better said as never.
 const MOST_IDLE_MINUTES: f64 = 525_600.0;
 const LONGEST_MODEL: usize = 200;
@@ -62,16 +60,16 @@ impl Name {
     }
 
     /// What counts while the file says nothing. `null` is the engine's own model, or no file.
-    fn usual(self) -> Value {
+    fn usual(self, engine: &str) -> Value {
         match self {
-            Self::ConversationEngine | Self::ToolMakerEngine => json!(ENGINE),
+            Self::ConversationEngine | Self::ToolMakerEngine => json!(engine),
             Self::ConversationModel | Self::ToolMakerModel | Self::DailyFile => Value::Null,
             Self::IdleMinutes => json!(10),
         }
     }
 
     /// As the file has it.
-    fn value_in(self, file: &Value) -> SettingValue {
+    fn value_in(self, file: &Value, engine: &str) -> SettingValue {
         let found = self
             .path()
             .iter()
@@ -79,9 +77,9 @@ impl Name {
         // For the minutes, `null` is a value of its own: the engine stays.
         let found = found.filter(|value| !value.is_null() || self == Self::IdleMinutes);
         SettingValue {
-            value: found.cloned().unwrap_or_else(|| self.usual()),
+            value: found.cloned().unwrap_or_else(|| self.usual(engine)),
             set: found.is_some(),
-            usual: self.usual(),
+            usual: self.usual(engine),
         }
     }
 }
@@ -114,6 +112,19 @@ pub struct NewSetting {
     /// Take it out of the file, so that the usual one counts.
     #[serde(default)]
     pub usual: bool,
+    /// What the file has to say still, or nothing is written. For taking a change back.
+    pub was: Option<Was>,
+}
+
+/// A value as it was seen.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Was {
+    /// The file said it.
+    pub set: bool,
+    /// Without meaning if the file didn't say it.
+    #[serde(default)]
+    pub value: Value,
 }
 
 /// Tells `null` from a field that is missing.
@@ -205,10 +216,11 @@ impl Core {
     pub(super) fn ready_settings(&self) -> Result<ReadySettings> {
         let path = self.settings_path();
         let file = parsed(&read_or_none(&path)?.unwrap_or_default());
+        let engine = self.usual_engine(&self.settings()?)?;
         Ok(ReadySettings {
             values: Name::ALL
                 .into_iter()
-                .map(|name| (name, name.value_in(&file)))
+                .map(|name| (name, name.value_in(&file, &engine)))
                 .collect(),
             file: path,
         })
@@ -226,7 +238,16 @@ impl Core {
         let before = read_or_none(&file)?;
         let text = before.clone().unwrap_or_default();
         let name = new.name;
-        let old = name.value_in(&parsed(&text));
+        let engine = self.usual_engine(&settings)?;
+        let old = name.value_in(&parsed(&text), &engine);
+        // Checked under the lock that the write is made under.
+        if let Some(was) = new.was
+            && (was.set != old.set || was.set && was.value != old.value)
+        {
+            return Err(Error::Conflict(
+                "it was changed meanwhile, so Flab left it as it is".to_owned(),
+            ));
+        }
         let after = match (new.value, new.usual) {
             (None, true) => settings_file::remove(&text, name.path())?,
             (Some(value), false) => with(&text, name, &checked(name, value, &settings)?)?,
@@ -246,7 +267,7 @@ impl Core {
             }
             write_whole(&file, after.as_bytes())?;
         }
-        let new = name.value_in(&parsed(&after));
+        let new = name.value_in(&parsed(&after), &engine);
         Ok(SettingChange { name, old, new })
     }
 }
@@ -259,13 +280,16 @@ mod tests {
     fn what_the_file_says_counts_and_else_the_usual_one() {
         let file = json!({"idle_minutes": null, "conversation": {"engine": null, "model": "m"}});
         let of = |name: Name| {
-            let value = name.value_in(&file);
+            let value = name.value_in(&file, "opencode");
             (value.value, value.set)
         };
         assert_eq!(of(Name::IdleMinutes), (Value::Null, true));
         assert_eq!(of(Name::ConversationEngine), (json!("opencode"), false));
         assert_eq!(of(Name::ConversationModel), (json!("m"), true));
         assert_eq!(of(Name::DailyFile), (Value::Null, false));
-        assert_eq!(Name::IdleMinutes.value_in(&json!({})).value, json!(10));
+        assert_eq!(
+            Name::IdleMinutes.value_in(&json!({}), "opencode").value,
+            json!(10)
+        );
     }
 }

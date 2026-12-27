@@ -21,6 +21,7 @@ let email = $state(untrack(() => now.git.email ?? ''))
 
 <form
   class="form"
+  oninput={() => wisher.edited(id)}
   onsubmit={(event) => {
     event.preventDefault()
     void wisher.wish(id, { what: 'git_name', name, email }, onDone)
@@ -34,6 +35,6 @@ let email = $state(untrack(() => now.git.email ?? ''))
     <label for="{id}-email">Email</label>
     <input id="{id}-email" type="email" autocomplete="email" bind:value={email}>
   </div>
-  <button class={[main && wisher.asked?.at !== id && 'main']}>Show what it would write</button>
+  <button id="{id}-ask" class={[main && wisher.asked?.at !== id && 'main']}>Show what it would write</button>
   <Wished {wisher} at={id} />
 </form>

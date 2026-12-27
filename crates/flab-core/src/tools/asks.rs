@@ -61,7 +61,6 @@ const EXAMPLES: &[(&str, &str)] = &[
 ];
 /// The folder of a tool that has no name yet.
 const NEW_TOOL: &str = "new-tool";
-const ENGINE: &str = "opencode";
 /// So many times the agent may work before Flab asks whether to go on. Each time a person wants a
 /// change counts too, so this is only for an agent that never gets its tool to work.
 const ROUNDS: u64 = 20;
@@ -122,9 +121,13 @@ pub(super) struct Made {
 impl Tools {
     pub fn maker(&self) -> Result<Maker> {
         let settings = self.shared.core.settings()?;
+        let engine = match &settings.tool_maker.engine {
+            Some(engine) => engine.clone(),
+            None => self.shared.core.usual_engine(&settings)?,
+        };
         let wanted = settings.tool_maker;
         Ok(Maker {
-            engine: wanted.engine.unwrap_or_else(|| ENGINE.to_owned()),
+            engine,
             model: wanted.model,
         })
     }

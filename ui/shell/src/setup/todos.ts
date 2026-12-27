@@ -31,8 +31,37 @@ export function mainEngine(now: ReadyState): ReadyEngine | undefined {
 
 export const placed = (now: ReadyState): ReadyProduct[] => now.products.filter((one) => one.folder)
 
-export const hasEngine = (now: ReadyState) =>
-  now.missing_engines.length === 0 && (now.steps.talked || now.engines.some((one) => one.tried?.ok))
+/** An engine that settings.json names and that isn't on this computer. */
+export const missingChosen = (now: ReadyState) =>
+  (['conversation.engine', 'tool_maker.engine'] as const).flatMap((setting) => {
+    const { value, set } = now.settings.values[setting]
+    const name = String(value)
+    return set && !installed(now).some((one) => one.name === name) ? [{ setting, name }] : []
+  })
+
+/** The engine of new conversations is here, and it has answered. */
+export function hasEngine(now: ReadyState): boolean {
+  const chosen = installed(now).find((one) => one.default)
+  if (now.missing_engines.length || missingChosen(now).length || !chosen) return false
+  return now.steps.talked || !!chosen.tried?.ok
+}
+
+/** Flab gives a row for each repository of a product. These are the rows of each product. */
+export function byProduct(rows: ReadyProduct[]): [ReadyProduct, ...ReadyProduct[]][] {
+  const all = new Map<string, [ReadyProduct, ...ReadyProduct[]]>()
+  for (const row of rows) {
+    const known = all.get(row.name)
+    if (known) known.push(row)
+    else all.set(row.name, [row])
+  }
+  return [...all.values()]
+}
+
+/** The products that a run can work on: those with one repository, which is on this computer. */
+export const runnable = (now: ReadyState): ReadyProduct[] =>
+  byProduct(now.products).flatMap(([first, ...more]) =>
+    first.folder && more.length === 0 ? [first] : [],
+  )
 
 export const hasProduct = (now: ReadyState) =>
   placed(now).length > 0 && placed(now).length === now.products.length
@@ -62,11 +91,12 @@ export function toDos(now: ReadyState): ToDo[] {
       title: 'An engine',
       why: 'The program that talks to a model and changes your code, such as OpenCode or Claude Code.',
       waits: undefined,
-      press: now.missing_engines.length
-        ? 'See the engines'
-        : main
-          ? `Check ${engineTitle(main.name)}`
-          : 'Get an engine',
+      press:
+        now.missing_engines.length || missingChosen(now).length
+          ? 'See the engines'
+          : main
+            ? `Check ${engineTitle(main.name)}`
+            : 'Get an engine',
     })
   }
   if (!hasProduct(now)) {

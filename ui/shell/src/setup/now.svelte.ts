@@ -52,10 +52,24 @@ export class Wisher {
   busy = $state(false)
   readonly #ready: ReadyNow
   readonly #changed: () => void
+  readonly #settle: (wish: Wish, from: string | undefined) => void
+  /** How often each form was edited. */
+  readonly #edits: Record<string, number> = {}
 
-  constructor(ready: ReadyNow, changed: () => void) {
+  constructor(
+    ready: ReadyNow,
+    changed: () => void,
+    settle: (wish: Wish, from: string | undefined) => void,
+  ) {
     this.#ready = ready
     this.#changed = changed
+    this.#settle = settle
+  }
+
+  /** The fields of this form say something else now, so a plan made from them isn't offered. */
+  edited(at: string) {
+    this.#edits[at] = (this.#edits[at] ?? 0) + 1
+    if (this.asked?.at === at) this.asked = undefined
   }
 
   fail(at: string, error: unknown) {
@@ -71,11 +85,13 @@ export class Wisher {
   /** Shows what a wish would do. */
   async wish(at: string, wish: Wish, onDone: Asked['onDone'] = () => {}) {
     this.forget()
+    const edits = this.#edits[at]
+    const from = held()
     try {
       const answer = await this.#ready.ready.change(wish)
-      if (answer.result === 'plan')
+      if (answer.result !== 'plan') await this.#done(wish, from, answer.factory, onDone)
+      else if (this.#edits[at] === edits)
         this.asked = { at, wish, plan: answer.plan, isNew: false, onDone }
-      else await this.#done(answer.factory, onDone)
     } catch (error) {
       this.fail(at, error)
     }
@@ -85,13 +101,15 @@ export class Wisher {
     const asked = this.asked
     if (!asked || this.busy) return
     this.busy = true
+    const edits = this.#edits[asked.at]
+    const from = held()
     try {
       const answer = await this.#ready.ready.change(asked.wish, asked.plan.agree)
-      if (answer.result === 'plan') this.asked = { ...asked, plan: answer.plan, isNew: true }
-      else {
+      if (answer.result !== 'plan') {
         this.asked = undefined
-        await this.#done(answer.factory, asked.onDone)
-      }
+        await this.#done(asked.wish, from, answer.factory, asked.onDone)
+      } else if (this.#edits[asked.at] === edits)
+        this.asked = { ...asked, plan: answer.plan, isNew: true }
     } catch (error) {
       this.asked = undefined
       this.fail(asked.at, error)
@@ -101,9 +119,18 @@ export class Wisher {
     }
   }
 
-  async #done(factory: string | undefined, onDone: Asked['onDone']) {
+  async #done(
+    wish: Wish,
+    from: string | undefined,
+    factory: string | undefined,
+    onDone: Asked['onDone'],
+  ) {
     await this.#ready.read()
     this.#changed()
     onDone(factory)
+    this.#settle(wish, from)
   }
 }
+
+/** The part of the page that has the keyboard, by its id. */
+export const held = () => document.activeElement?.closest('li[id]')?.id

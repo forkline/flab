@@ -115,8 +115,13 @@ export interface SettingChange {
   new: SettingValue
 }
 
-export type NewSetting =
-  { name: SettingName; value: SettingData } | { name: SettingName; usual: true }
+export type NewSetting = (
+  | { name: SettingName; value: SettingData }
+  | { name: SettingName; usual: true }
+) & {
+  /** What the file has to say still, or nothing is written. For taking a change back. */
+  was?: { set: boolean; value: SettingData }
+}
 
 export interface ReadyState {
   flab: string | null
@@ -185,6 +190,8 @@ export interface Ready {
   state(): Promise<ReadyState>
   folders(typed: string): Promise<string[]>
   look(folder: string): Promise<FolderLook>
+  /** The product that has this folder, however it is written. */
+  productAt(folder: string): Promise<string | null>
   /** The plan of a wish, or with its `agree` the change. */
   change(wish: Wish, agree?: string): Promise<ReadyChange>
   tryEngine(name: string): Promise<unknown>

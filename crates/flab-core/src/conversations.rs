@@ -34,7 +34,6 @@ const PAGE: usize = 50;
 const LARGEST_PAGE: usize = 500;
 const LONGEST_KEY: usize = 200;
 /// Without one in the request.
-const ENGINE: &str = "opencode";
 
 /// A conversation, as shown in a list.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -570,12 +569,13 @@ impl Core {
                 about.last_mode = Some(opened.mode);
             }
         }
+        let default = match &settings.conversation.engine {
+            Some(engine) => engine.clone(),
+            None => self.usual_engine(&settings)?,
+        };
         Ok(Engines {
             engines: about.keys().cloned().collect(),
-            default: settings
-                .conversation
-                .engine
-                .unwrap_or_else(|| ENGINE.to_owned()),
+            default,
             about,
         })
     }
@@ -908,8 +908,11 @@ impl Core {
     ) -> Result<talk::Conversation> {
         let settings = self.settings()?;
         let chosen = settings.conversation.clone();
-        let default = chosen.engine.as_deref().unwrap_or(ENGINE);
-        let engine = new.engine.as_deref().unwrap_or(default);
+        let default = match chosen.engine {
+            Some(engine) => engine,
+            None => self.usual_engine(&settings)?,
+        };
+        let engine = new.engine.as_deref().unwrap_or(&default);
         let command = settings.engines.get(engine).ok_or_else(|| {
             let known: Vec<_> = settings.engines.keys().map(String::as_str).collect();
             let known = known.join(", ");

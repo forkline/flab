@@ -1,5 +1,5 @@
 /** One setting that is saved at once: it says so, takes it back, and keeps why it couldn't. */
-import { sentence } from '../api.ts'
+import { Refusal, sentence } from '../api.ts'
 
 /** Takes a change back. */
 export type Undo = () => unknown
@@ -35,6 +35,11 @@ export class Saving {
       this.#undo = undefined
     } catch (error) {
       this.problem = sentence(String(error instanceof Error ? error.message : error))
+      // Somebody changed it since, so there is nothing of this page's left to take back.
+      if (error instanceof Refusal && error.status === 409) {
+        this.saved = false
+        this.#undo = undefined
+      }
     }
     this.busy = false
   }

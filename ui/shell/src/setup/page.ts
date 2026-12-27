@@ -20,6 +20,8 @@ export interface Page {
   go(part: string): void
   check(engine: string): Promise<void>
   useEngine(engine: string): Promise<void>
+  /** For the engine that makes tools. */
+  useMaker(engine: string): Promise<void>
   undoUse(): Promise<void>
   lookAgain(): Promise<void>
 }

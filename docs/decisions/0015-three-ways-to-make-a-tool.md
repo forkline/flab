@@ -106,7 +106,7 @@ A request needs a copy to work in, a check, limits, a record, something to look 
 
 **Only a person on Flab's page can start such a run,** as for every change to the Flab repository. No tool, agent or program can. An agent that you talk to makes a tool [in its conversation](#the-agent-that-you-talk-to-can-make-one-too), and starts nothing.
 
-**The engine is `opencode`, with the model that it uses anyway.** So there is nothing to choose before the first try. `tool_maker` in `settings.json` names another engine, another model, or both. The page says which one it will be before you ask, and you can choose another one there.
+**The engine is [the usual one](0102-first-start-without-a-tour.md#settled-while-building), with the model that it uses anyway.** So there is nothing to choose before the first try. `tool_maker` in `settings.json` names another engine, another model, or both. The page says which one it will be before you ask, and you can choose another one there.
 
 **The agent may do what any agent in a run may do.** Flab has no sandbox around it ([0007](0007-acp-for-engines.md)). It may also run one command that needs no yes from anybody: the check that its prompt names, `'<this flab>' check tools/<name>`, written exactly so and in its working copy. Without that, an engine that asks before commands could never see its own mistakes, as nobody is there to answer. What it wrote is trusted no more than a tool from a stranger.
 

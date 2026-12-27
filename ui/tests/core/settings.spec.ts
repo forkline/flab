@@ -133,3 +133,29 @@ for (const colorScheme of ['light', 'dark'] as const) {
     })
   }
 }
+
+test('Undo leaves alone what somebody changed meanwhile', async ({ page, create }) => {
+  const bench = await create()
+  await open(page, bench)
+  const minutes = setting(page, 'Minutes until an idle engine ends')
+  const field = minutes.getByRole('spinbutton')
+  await field.fill('20')
+  await field.press('Tab')
+  await expect(minutes.getByRole('status')).toContainText('Saved')
+  bench.changeSettings({ idle_minutes: 30 })
+  await minutes.getByRole('button', { name: 'Undo' }).click()
+  await expect(minutes).toContainText('was changed meanwhile')
+  await expect(field).toHaveValue('30')
+  await expect(minutes.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  expect(file(bench).idle_minutes).toBe(30)
+
+  await goTo(page, 'setup')
+  const builder = page.getByRole('listitem', { name: 'builder', exact: true })
+  await builder.getByRole('button', { name: 'Use builder for new conversations' }).click()
+  await expect(builder).toContainText('Used for new conversations')
+  bench.changeSettings({ conversation: { engine: 'reviewer' } })
+  await builder.getByRole('button', { name: 'Undo' }).click()
+  await expect(builder).toContainText('was changed meanwhile')
+  await expect(builder.getByRole('button', { name: 'Undo' })).toHaveCount(0)
+  expect(file(bench).conversation.engine).toBe('reviewer')
+})
