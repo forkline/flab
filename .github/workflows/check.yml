@@ -64,6 +64,51 @@ jobs:
       - run: pnpm --dir ui install --frozen-lockfile
       - run: just test
 
+  # Flab's own window, `flab-app`, which needs WebKitGTK. Its tests show it on a screen that nobody
+  # sees. The other jobs leave it out.
+  window:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Rust and what the window needs
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy
+          rustup default "$RUST_VERSION"
+          sudo apt-get update -qq
+          sudo apt-get install -qq -y --no-install-recommends \
+            libwebkit2gtk-4.1-dev xvfb bubblewrap xdg-dbus-proxy
+      # Ubuntu 23.10 and later give user namespaces only to programs with an AppArmor profile, so
+      # WebKit's sandbox doesn't start, and Flab opens no window without it. Only for this runner,
+      # which is thrown away after the job: Flab never changes this.
+      - name: Let the sandbox start on this runner
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-user --ro-bind / / true
+      # As `just lint` and `just test` do it for flab-app.
+      - name: Lint the window
+        run: |
+          cargo clippy --locked --package flab-app --all-targets -- -D warnings
+          cargo clippy --locked --package flab-app --all-targets --features automation -- -D warnings
+      # The window's tests start `flab`. One that can't show a window leaves itself out, which must
+      # not happen here.
+      - name: Test the window
+        shell: bash
+        run: |
+          cargo build --locked --package flab
+          log=$RUNNER_TEMP/window.log
+          cargo test --locked --package flab-app --features automation --test window \
+            -- --nocapture too_much_memory another_name 2>&1 | tee "$log"
+          cargo test --locked --package flab-app -- --nocapture 2>&1 | tee -a "$log"
+          if grep -q 'left out:' "$log"; then
+            echo "a test of the window was left out" >&2
+            exit 1
+          fi
+
   ui:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
