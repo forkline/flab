@@ -5,7 +5,7 @@
 //! still there shows in what it writes. No test looks for a process.
 
 use std::fs;
-use std::io::{BufRead, BufReader};
+use std::io::{BufRead, BufReader, Read};
 use std::net::TcpStream;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::thread::sleep;
@@ -665,6 +665,20 @@ fn piece(from: &mut BufReader<TcpStream>) -> Value {
     }
 }
 
+/// Waits for a part of the answer that is only a line break. It fails if none comes.
+fn empty_line(from: &mut BufReader<TcpStream>) {
+    from.get_ref()
+        .set_read_timeout(Some(Duration::from_secs(5)))
+        .unwrap();
+    // As a chunk of HTTP: its length, and then the line break.
+    let mut seen = Vec::new();
+    let mut byte = [0];
+    while !seen.ends_with(b"1\r\n\n\r\n") {
+        from.read_exact(&mut byte).expect("an empty line");
+        seen.extend(byte);
+    }
+}
+
 #[test]
 fn a_command_that_follows_prints_as_it_goes() {
     let script = "echo one\nuntil test -e \"$HOME/go\"; do sleep 0.02; done\n\
@@ -684,6 +698,8 @@ fn a_command_that_follows_prints_as_it_goes() {
 
     let mut lines = follow(&server, "lines");
     assert_eq!(piece(&mut lines), json!({"text": "one\n"}));
+    // An empty line follows, so that WebKit doesn't hold the piece back while the command waits.
+    empty_line(&mut lines);
     bench.write("home/go", "");
     assert_eq!(piece(&mut lines), json!({"text": "two €"}));
     let ended = piece(&mut lines)["ended"].clone();

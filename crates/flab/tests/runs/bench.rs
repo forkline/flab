@@ -531,6 +531,26 @@ pub struct Event {
 }
 
 impl Events {
+    /// Whether a comment, which says nothing, arrives within this time. WebKit needs one after the
+    /// last event of a burst, or it holds that one back.
+    pub fn comment_within(&mut self, time: Duration) -> bool {
+        self.lines.get_ref().set_read_timeout(Some(time)).unwrap();
+        let start = Instant::now();
+        let mut line = String::new();
+        let found = loop {
+            line.clear();
+            match self.lines.read_line(&mut line) {
+                Ok(0) | Err(_) => break false,
+                Ok(_) if line.starts_with(':') => break true,
+                Ok(_) if start.elapsed() > time => break false,
+                Ok(_) => {}
+            }
+        };
+        let usual = Some(Duration::from_secs(30));
+        self.lines.get_ref().set_read_timeout(usual).unwrap();
+        found
+    }
+
     /// The next one of this kind.
     pub fn next_of(&mut self, kind: &str) -> Event {
         loop {

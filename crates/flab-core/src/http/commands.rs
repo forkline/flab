@@ -16,8 +16,9 @@ use futures_util::stream::{self, Stream};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::mpsc;
+use tokio::time::Instant;
 
-use super::{Json, Reply, reply};
+use super::{FLUSH, Json, Reply, reply};
 use crate::tools::{Prepared, Ran, Ready, Tools, Values, text_of};
 use crate::{Core, Error, Result};
 
@@ -79,13 +80,14 @@ async fn run(
 
 /// One JSON object on each line: `{"text": "..."}` for what the command printed, and in the end
 /// `{"ended": {...}}`, if it ends by itself. The stream owns the command, so when the client goes
-/// away, the command ends.
+/// away, the command ends. An empty line follows [`FLUSH`] after the last piece, so that it arrives
+/// in WebKit too.
 fn pieces(ready: Ready) -> impl Stream<Item = std::result::Result<String, Infallible>> {
     let (to, from) = mpsc::channel(WAITING);
     let running = Box::pin(ready.follow(to));
-    let start = Some((running, from, Vec::new()));
+    let start = Some((running, from, Vec::new(), None::<Instant>));
     stream::unfold(start, async |state| {
-        let (mut running, mut from, mut rest) = state?;
+        let (mut running, mut from, mut rest, mut flush_at) = state?;
         loop {
             let piece = tokio::select! {
                 // Everything that it printed comes before its end.
@@ -102,12 +104,19 @@ fn pieces(ready: Ready) -> impl Stream<Item = std::result::Result<String, Infall
                     last += &line_of(&json!({"ended": ran}));
                     return Some((Ok(last), None));
                 }
+                // Only after a piece, so a command that says nothing has no timer.
+                () = tokio::time::sleep_until(flush_at.unwrap_or_else(Instant::now)),
+                    if flush_at.is_some() =>
+                {
+                    return Some((Ok("\n".to_owned()), Some((running, from, rest, None))));
+                }
             };
             rest.extend(piece);
             let text = take_text(&mut rest);
             if !text.is_empty() {
                 let line = line_of(&json!({"text": text}));
-                return Some((Ok(line), Some((running, from, rest))));
+                flush_at = Some(Instant::now() + FLUSH);
+                return Some((Ok(line), Some((running, from, rest, flush_at))));
             }
         }
     })
