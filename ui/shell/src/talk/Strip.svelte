@@ -1383,8 +1383,7 @@ const givesWay = $derived(
   .waiting li {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
+    gap: 20px;
     padding: 6px 6px 6px 14px;
     border: 1px dashed var(--flab-text-quiet);
     border-radius: var(--flab-shape-item);
@@ -1392,6 +1391,7 @@ const givesWay = $derived(
 
   .waiting div {
     min-width: 0;
+    max-width: var(--flab-reading-width);
   }
 
   .waiting p {
@@ -1507,8 +1507,7 @@ const givesWay = $derived(
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 0 12px;
+    gap: 0 20px;
   }
 
   /* The two stay together, on the line of the place if there is room for both. */
@@ -1516,12 +1515,12 @@ const givesWay = $derived(
     display: flex;
     flex: 0 0 auto;
     gap: 0 4px;
-    margin-left: auto;
   }
 
   .place > span:first-child {
-    flex: 1 1 200px;
+    flex: 0 1 auto;
     min-width: 0;
+    max-width: var(--flab-reading-width);
     overflow-wrap: anywhere;
   }
 

@@ -701,14 +701,14 @@ const announced = $derived(question ? `${service} asks you something.` : '')
     display: flex;
     flex: none;
     align-items: center;
-    justify-content: space-between;
-    gap: 0 12px;
+    gap: 0 20px;
     padding: 6px var(--flab-space-frame) 0;
   }
 
   .top {
-    flex: 1 1 0;
+    flex: 0 1 auto;
     min-width: 0;
+    max-width: var(--flab-reading-width);
     overflow-wrap: anywhere;
   }
 

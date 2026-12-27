@@ -710,8 +710,7 @@ function togglePins() {
     display: flex;
     flex: none;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
+    gap: 20px;
     padding: 6px var(--flab-space-frame);
     background: var(--flab-attention-fill);
     color: var(--flab-attention-text);

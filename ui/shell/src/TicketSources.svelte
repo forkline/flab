@@ -118,14 +118,14 @@ function leftOut({ left_out, wrong = [] }: About) {
       <a class="button" href="#tools/connect">Set up a connection</a>
     </div>
   {:else if look}
-    <ul>
+    <ul class="flab-aligned">
       {#each missing as { name, off } (name)}
         <li class="line needs">
           <p>
             This asks the connection <code>{visibly(name)}</code>,
             {off ? 'which you turned off on this computer.' : 'and there is none.'}
           </p>
-          <a class="button" href={off ? '#tools/connect' : `#tools/connect/${encodeURIComponent(name)}`}>
+          <a class="button flab-act" href={off ? '#tools/connect' : `#tools/connect/${encodeURIComponent(name)}`}>
             {off ? 'Connections' : 'Set it up'}
           </a>
         </li>
@@ -149,17 +149,17 @@ function leftOut({ left_out, wrong = [] }: About) {
             {#each [...(about.notes ?? []), leftOut(about)].filter(Boolean) as note (note)}<p>{visibly(note)}</p>{/each}
           </div>
           {#if about.state === 'asks'}
-            <button aria-label="Look at the command of {visibly(about.title)}" onclick={() => lookAt(about)}>
+            <button class="flab-act" aria-label="Look at the command of {visibly(about.title)}" onclick={() => lookAt(about)}>
               Look at it
             </button>
           {:else if about.set_up}
             <a
-              class="button"
+              class="button flab-act"
               href="#tools/connect/{encodeURIComponent(about.name)}/set-up"
               aria-label="Set up {visibly(about.title)}">Set it up</a
             >
           {:else if about.state === 'broken'}
-            <a class="button" href="#tools/connect/{encodeURIComponent(about.name)}">Repair it</a>
+            <a class="button flab-act" href="#tools/connect/{encodeURIComponent(about.name)}">Repair it</a>
           {/if}
         </li>
       {/each}
@@ -186,8 +186,7 @@ function leftOut({ left_out, wrong = [] }: About) {
     flex: none;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 4px 12px;
+    gap: 4px 20px;
     min-height: 44px;
     max-height: 40%;
     padding: 2px var(--flab-space-frame);
@@ -206,8 +205,8 @@ function leftOut({ left_out, wrong = [] }: About) {
 
   ul {
     display: grid;
-    flex: 1 1 240px;
-    gap: 4px;
+    flex: 0 1 auto;
+    row-gap: 4px;
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -234,9 +233,17 @@ function leftOut({ left_out, wrong = [] }: About) {
   .line {
     display: flex;
     align-items: center;
-    justify-content: space-between;
-    gap: 10px;
+    gap: 20px;
     min-width: 0;
+  }
+
+  div.line > p {
+    max-width: var(--flab-reading-width);
+  }
+
+  /* The rows of the list share the column of their buttons. */
+  li.line {
+    display: grid;
   }
 
   .needs {

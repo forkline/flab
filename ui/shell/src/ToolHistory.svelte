@@ -39,7 +39,7 @@ const uncommitted = $derived(history.value?.uncommitted ?? false)
       commits them first.
     </p>
   {/if}
-  <ol>
+  <ol class="flab-aligned">
     {#each changes as change, at (change.commit)}
       {const isNow = $derived(at === 0 && !uncommitted)}
       <li aria-current={isNow || undefined}>
@@ -50,9 +50,10 @@ const uncommitted = $derived(history.value?.uncommitted ?? false)
           </span>
         </div>
         {#if isNow}
-          <span class="label">{change.there ? 'This is what you have' : 'It isn’t there now'}</span>
+          <span class="label flab-act">{change.there ? 'This is what you have' : 'It isn’t there now'}</span>
         {:else if change.there}
           <button
+            class="flab-act"
             aria-label="Go back to {change.commit.slice(0, 7)}, {change.message}"
             onclick={() => onGoBack(change)}
           >
@@ -78,11 +79,7 @@ const uncommitted = $derived(history.value?.uncommitted ?? false)
   }
 
   li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px 14px;
+    row-gap: 6px;
     min-height: 60px;
     padding: 8px var(--flab-space-panel);
     overflow-wrap: anywhere;
@@ -94,7 +91,6 @@ const uncommitted = $derived(history.value?.uncommitted ?? false)
 
   div {
     display: grid;
-    flex: 1 1 220px;
     min-width: 0;
   }
 
