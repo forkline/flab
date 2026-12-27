@@ -49,6 +49,10 @@ pub struct Args {
     #[arg(long, default_value_t = 7373)]
     port: u16,
 
+    /// If another program has the port, take the next free one
+    #[arg(long, hide = true)]
+    or_next_port: bool,
+
     /// Take the page and the tools from the `ui` folder of Flab's source instead of this program
     #[arg(long, value_name = "FOLDER")]
     ui: Option<PathBuf>,
@@ -75,6 +79,7 @@ impl Args {
     pub fn plain(port: u16, until_stdin_closes: bool) -> Self {
         Self {
             port,
+            or_next_port: false,
             ui: None,
             tools: Vec::new(),
             safe: false,
@@ -82,6 +87,11 @@ impl Args {
             json: false,
         }
     }
+}
+
+/// Whether this program can show anything without `--ui`.
+pub fn has_page() -> bool {
+    interface(None).has_page()
 }
 
 /// Who asked for the server.
@@ -113,7 +123,10 @@ pub async fn run(core: &Core, args: &Args, front: Front) -> anyhow::Result<()> {
     )?;
     let listeners = match Listeners::bind(args.port).await {
         Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
-            return taken(core, args, front).await;
+            match args.or_next_port && !is_own(core, args.port).await? {
+                true => next_free(args.port).await?,
+                false => return taken(core, args, front).await,
+            }
         }
         listeners => listeners.with_context(|| format!("can't use port {}", args.port))?,
     };
@@ -214,17 +227,13 @@ fn say_where(port: u16, token_file: &Path, args: &Args, has_page: bool) -> anyho
 /// Otherwise another program has it, and the person gets the command for another port.
 async fn taken(core: &Core, args: &Args, front: Front) -> anyhow::Result<()> {
     let port = args.port;
-    // A Flab that just took the port says so a moment later.
-    for _ in 0..10 {
-        if core.ports()?.contains(&port) {
-            return match front {
-                Front::Serve => bail!(
-                    "Flab is running already at http://localhost:{port}. To open it, run `flab`"
-                ),
-                Front::Person { browser } => start::running(core, port, browser),
-            };
-        }
-        tokio::time::sleep(Duration::from_millis(50)).await;
+    if is_own(core, port).await? {
+        return match front {
+            Front::Serve => {
+                bail!("Flab is running already at http://localhost:{port}. To open it, run `flab`")
+            }
+            Front::Person { browser } => start::running(core, port, browser),
+        };
     }
     let free = free_port_after(port).await;
     let command = match front {
@@ -236,6 +245,26 @@ async fn taken(core: &Core, args: &Args, front: Front) -> anyhow::Result<()> {
     bail!(
         "can't use port {port}: another program has it. Start Flab on another one with `{command}`"
     )
+}
+
+/// Whether a Flab of this data folder has the port. One that just took it says so a moment later.
+async fn is_own(core: &Core, port: u16) -> anyhow::Result<bool> {
+    for _ in 0..10 {
+        if core.ports()?.contains(&port) {
+            return Ok(true);
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    Ok(false)
+}
+
+async fn next_free(port: u16) -> io::Result<Listeners> {
+    for next in (1..=20).filter_map(|step| port.checked_add(step)) {
+        if let Ok(listeners) = Listeners::bind(next).await {
+            return Ok(listeners);
+        }
+    }
+    Listeners::bind(0).await
 }
 
 async fn free_port_after(port: u16) -> u16 {

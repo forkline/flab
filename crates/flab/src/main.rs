@@ -13,29 +13,67 @@ mod start;
 mod talk;
 mod text;
 mod tools;
+mod window;
 mod work;
 
 use std::collections::BTreeMap;
 use std::env;
+use std::ffi::OsString;
+use std::path::Path;
 use std::process::ExitCode;
 
 use anyhow::bail;
-use clap::{Parser, Subcommand};
+use clap::error::ErrorKind;
+use clap::{CommandFactory, Parser, Subcommand};
 use flab_core::Core;
 use flab_core::tools::IN_TOOL;
 use flab_runner::run::RUN_DIR;
 
-/// To begin, run just `flab`: it starts Flab and opens it in your browser
+/// To begin, run just `flab`: it starts Flab and opens it in a window
 ///
-/// Explore, build and improve software products and the factories that build them.
+/// With a folder, such as `flab .`, the window is about the product in it. Where no window can open, it
+/// is your browser. Explore, build and improve software products and the factories that build them.
 #[derive(Parser)]
 #[command(name = "flab", version, args_conflicts_with_subcommands = true)]
+#[command(override_usage = "flab [OPTIONS] [FOLDER]\n       flab <COMMAND>")]
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
     /// What `flab` takes without a command.
     #[command(flatten)]
     start: start::Args,
+}
+
+/// The same with a folder. It isn't an argument of [`Cli`], because then every mistyped command would
+/// be one.
+#[derive(Parser)]
+#[command(name = "flab")]
+struct OnFolder {
+    folder: OsString,
+    #[command(flatten)]
+    start: start::Args,
+}
+
+/// A command always wins. A folder with the name of one is reached with `./name`.
+fn parse() -> (Cli, Option<OsString>) {
+    let error = match Cli::try_parse() {
+        Ok(cli) => return (cli, None),
+        Err(error) => error,
+    };
+    if matches!(
+        error.kind(),
+        // The last one is `flab --browser ./name`, which clap takes for a command.
+        ErrorKind::InvalidSubcommand | ErrorKind::UnknownArgument | ErrorKind::ArgumentConflict
+    ) && let Ok(OnFolder { folder, start }) = OnFolder::try_parse()
+    {
+        let is_path = folder.as_encoded_bytes().contains(&b'/') || Path::new(&folder).exists();
+        let is_command = Cli::command().find_subcommand(&folder).is_some();
+        if is_path && !is_command {
+            let command = None;
+            return (Cli { command, start }, Some(folder));
+        }
+    }
+    error.exit()
 }
 
 #[derive(Subcommand)]
@@ -71,8 +109,11 @@ enum Command {
     ClaudeAcp {
         /// The program to run
         #[arg(long, default_value = "claude")]
-        claude: std::ffi::OsString,
+        claude: OsString,
     },
+    /// What Flab's own window asks before it closes
+    #[command(hide = true)]
+    Leaving,
     #[command(subcommand, hide = true)]
     Runner(runner::Command),
     #[command(hide = true)]
@@ -93,10 +134,10 @@ fn main() -> anyhow::Result<ExitCode> {
 
 #[tokio::main]
 async fn run() -> anyhow::Result<ExitCode> {
-    let cli = Cli::parse();
+    let (cli, folder) = parse();
     let Some(command) = cli.command else {
         // It signs a browser in, so it's for a person, like `flab open`.
-        start::run(&person()?, &cli.start).await?;
+        start::run(&person()?, &cli.start, folder.as_ref()).await?;
         return Ok(ExitCode::SUCCESS);
     };
     match command {
@@ -133,6 +174,7 @@ async fn run() -> anyhow::Result<ExitCode> {
         Command::Change(args) => work::change(&core()?, args)?,
         Command::Close(args) => work::close(&core()?, &args)?,
         Command::Reopen(args) => work::reopen(&core()?, &args)?,
+        Command::Leaving => eod::say_leaving(&person()?)?,
         Command::Mcp => mcp::run(open_core()?).await?,
         // Its stdin is read in a thread that nothing can stop, so the process ends here.
         Command::ClaudeAcp { claude } => {
