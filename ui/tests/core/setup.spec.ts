@@ -668,7 +668,7 @@ test('a program that is missing is said once on a connection', async ({ page, cr
   await bench.openToday(page)
   await goTo(page, 'tools/connect')
   const main = page.getByRole('main')
-  await expect(main.getByText('My bugs').first()).toBeVisible()
+  await expect(main.getByRole('heading', { name: 'My bugs' })).toBeVisible()
   await expect(main.getByText('cli.github.com').first()).toBeVisible()
   await expect(main.getByText('cli.github.com')).toHaveCount(1)
 })
