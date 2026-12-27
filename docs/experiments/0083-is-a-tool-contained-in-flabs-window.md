@@ -73,6 +73,8 @@ A missing switch can also mean that WebKit gave it another name, and then the fe
 | `LinkDNSPrefetch` | Nothing in a page: `supports` always says yes. The filter above stops it. |
 | `LinkPreconnectEarlyHints` | Nothing: the answer of a server asks for it. Without the switch there is no window. |
 
+In a bare view of WebKitGTK 2.54.5 with each switch on and then off, the answers were yes and no as in this table. WebRTC, preconnect and preload are on there unless somebody switches them off.
+
 The app asks also where it switched a feature off, because that shows that the switch works. An answer that is neither yes nor no counts as yes.
 
 ### What a page can reach of the app
