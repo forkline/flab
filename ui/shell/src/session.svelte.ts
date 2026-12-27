@@ -61,7 +61,7 @@ function keep(next: string) {
   localStorage.setItem(place, next)
 }
 
-/** Uses the link of `flab open`, if this page was opened with one. */
+/** Uses the link of `flab` or `flab open`, if this page was opened with one. */
 export async function signIn() {
   const code = /^#sign-in=(.+)$/.exec(location.hash)?.[1]
   if (code === undefined) return
@@ -72,10 +72,7 @@ export async function signIn() {
     const flab = await askFlab(code, port)
     if (flab.is === 'gone') throw new NoReply()
     if (flab.is === 'unknown')
-      throw new Refusal(
-        401,
-        'This link has expired or isn’t complete. Get a new one with `flab open`.',
-      )
+      throw new Refusal(401, 'This link has expired or isn’t complete. Get a new one with `flab`.')
     const response = await fetch('/api/sign-in', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

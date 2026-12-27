@@ -196,7 +196,7 @@ fn a_link_signs_in_one_page() {
     assert_eq!(status, 401);
     let reason = refusal["error"].as_str().unwrap();
     assert!(
-        reason.contains("used before") && reason.contains("flab open"),
+        reason.contains("used before") && reason.contains("`flab`"),
         "{reason}"
     );
     assert_eq!(runs(&server, &key), 401);

@@ -31,8 +31,8 @@
     why.setAttribute('role', 'alert')
     why.textContent =
       is === 'gone'
-        ? ' Flab isn’t answering. Start it again with flab serve, and press this again.'
-        : ' This page isn’t signed in any more. Run flab open in a terminal.'
+        ? ' Flab isn’t answering. Start it again with flab, and press this again.'
+        : ' This page isn’t signed in any more. Run flab in a terminal.'
     link.after(why)
   }
 

@@ -971,7 +971,7 @@ export interface FlabApi {
 
 /** Flab didn't answer, so nobody knows. Not the same as an answer that says no. */
 export class NoReply extends Error {
-  constructor(message = 'Flab doesn’t answer. Start it again with flab serve.') {
+  constructor(message = 'Flab doesn’t answer. Start it again with flab.') {
     super(message)
   }
   override toString() {
