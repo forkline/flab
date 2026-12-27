@@ -27,6 +27,18 @@ export async function resize(page: Page, size: { width: number; height: number }
   )
 }
 
+/**
+ * Until a press on this button of Flab counts, which is a moment after it appeared or moved. The
+ * page notices that it moved when it draws, so it draws first. On a busy computer a moment that a
+ * test waits by itself can be shorter than the page's.
+ */
+export async function untilItCounts(button: Locator) {
+  await button
+    .page()
+    .evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect(button).not.toHaveAttribute('aria-disabled', 'true')
+}
+
 export const slot = (page: Page, title: string) =>
   page.getByRole('region', { name: title, exact: true })
 

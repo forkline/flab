@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { resize, tool } from '../flab.ts'
+import { resize, tool, untilItCounts } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench, Turns } from './bench.ts'
@@ -207,7 +207,7 @@ test('the first press counts when the dialog moved after the button was ready', 
   // The dialog is in the middle, so it moves with the size of the window.
   await page.setViewportSize({ width: 1280, height: 800 })
   // A person presses after they saw it there, which takes longer than the wait.
-  await page.waitForTimeout(1_000)
+  await untilItCounts(yes)
   await yes.click()
   await expect(dialog(page)).toContainText('may write these notes and add work items')
 })

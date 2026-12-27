@@ -3,7 +3,7 @@
  * and it tries everything that a page in a frame can try.
  */
 import type { Frame, Locator, Page } from '@playwright/test'
-import { command, slot } from '../flab.ts'
+import { command, slot, untilItCounts } from '../flab.ts'
 import { frameOf } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
@@ -538,7 +538,7 @@ test('a key that was meant for the tool does nothing in Flab’s part', async ({
   await expect.poll(() => at(page)).toBe('div')
   await expect(mine(page)).toContainText('Press Enter to use the keys here')
   await page.keyboard.press('Enter')
-  await page.waitForTimeout(1_000)
+  await untilItCounts(mine(page).getByRole('button', { name: 'Allow once', exact: true }))
   await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
   await page.keyboard.press('Space')
@@ -593,10 +593,9 @@ test('a screen reader, which presses without a mouse, can still answer', async (
   await expect(line).toHaveAccessibleName('Press Enter to use the keys here')
   await line.evaluate((button: HTMLButtonElement) => button.click())
   await expect(line).toHaveCount(0)
-  await page.waitForTimeout(1_000)
-  await mine(page)
-    .getByRole('button', { name: 'No', exact: true })
-    .evaluate((button: HTMLButtonElement) => button.click())
+  const no = mine(page).getByRole('button', { name: 'No', exact: true })
+  await untilItCounts(no)
+  await no.evaluate((button: HTMLButtonElement) => button.click())
   await expect.poll(async () => (await known(bench, url, id)).state).toBe('ready')
 })
 
@@ -1062,7 +1061,7 @@ test('clicks that go on and on never count, also for the next question', async (
   expect(await open()).toBe(2)
 
   // One press counts. Those that follow it, as of a double click, don’t answer the next question.
-  await page.waitForTimeout(700)
+  await untilItCounts(allow)
   await clickOn(page, allow, 1)
   await expect.poll(open).toBe(1)
   await clickOn(page, allow, 12)

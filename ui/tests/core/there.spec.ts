@@ -1,6 +1,6 @@
 /** A person writes to a foreman that works on a fake Forkline on this computer. */
 import type { Frame, Page } from '@playwright/test'
-import { command, slot, tool } from '../flab.ts'
+import { command, slot, tool, untilItCounts } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
 import type { Bench as Options } from './bench.ts'
 import {
@@ -137,7 +137,7 @@ test('“Enter” doesn’t send where a tool had the keyboard just before', asy
   // With the mouse the person is there.
   await box(page).click()
   // What has just changed around it waits a moment.
-  await page.waitForTimeout(700)
+  await untilItCounts(button(page, 'Send to Forkline'))
   await box(page).press('Enter')
   await expect.poll(() => fake.posted.length).toBe(1)
 })
