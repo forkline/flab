@@ -3,7 +3,15 @@ import type { Product, Ref, Run } from '@forkline/flab-tool'
 import type { Theme } from '@forkline/flab-tool/protocol'
 import { untrack } from 'svelte'
 import type { Preview as Built, Edits, FlabApi, LocalTool } from './api.ts'
-import { type Chosen, commandsOf, isReady, rounds, wishWith } from './asked.ts'
+import {
+  type Chosen,
+  commandsOf,
+  type Failure,
+  isReady,
+  rounds,
+  wishWith,
+  wordsOfFailures,
+} from './asked.ts'
 import Conflict from './Conflict.svelte'
 import type { Editor } from './editor.svelte.ts'
 import Preview from './Preview.svelte'
@@ -126,10 +134,19 @@ let pointing = $state(false)
 let busy = $state(false)
 let failed = $state<string>()
 let conflict = $state.raw<{ base: string | null; diff: string }>()
+/** What fails in the preview, which only the person sees. */
+let failures = $state.raw<Failure[]>([])
+/** The round that they asked the agent to repair, so that one press sends it once. */
+let reported = $state<number>()
 
 const canKeep = $derived(
   Boolean(tool && built?.tool) && !isWorking && fresh.length === 0 && !isTaken,
 )
+/** An older preview says nothing about what the agent wrote last. */
+const isBroken = $derived(
+  !isWorking && built?.mistakes.length === 0 && fresh.length === 0 && failures.length > 0,
+)
+const canRepair = $derived(isBroken && run !== undefined && isReady(run) && reported !== round)
 
 /** Does one thing at a time, and says why it didn't work. */
 async function doing(what: () => Promise<string | undefined>) {
@@ -163,6 +180,15 @@ const change = () =>
       text = ''
       chosen = undefined
     }
+    return why
+  })
+
+const repair = () =>
+  doing(async () => {
+    const of = round
+    const words = `The preview fails. Please repair the tool.\n\n${wordsOfFailures(failures)}`
+    const why = await answer('change', words)
+    if (why === undefined) reported = of
     return why
   })
 
@@ -251,7 +277,16 @@ const status = $derived.by(() => {
           {#if isTaken}<p class="note" role="alert">You already have a tool in tools/{folder}. Choose another name.</p>{/if}
         {/if}
         <div class="buttons">
-          <button class="yes" aria-disabled={!canKeep || busy} onclick={() => canKeep && keep()}>Keep it…</button>
+          {#if canRepair}
+            <button class="yes" aria-disabled={busy} onclick={repair}>Ask the agent to fix it</button>
+          {/if}
+          <button
+            class={{ yes: !isBroken }}
+            aria-disabled={!canKeep || busy}
+            onclick={() => canKeep && keep()}
+          >
+            Keep it…
+          </button>
           {#if run?.state === 'waiting'}
             <button aria-disabled={busy} onclick={() => act('cancel')}>Throw it away</button>
           {/if}
@@ -325,6 +360,7 @@ const status = $derived.by(() => {
             pointing = false
             if (found) chosen = found
           }}
+          onFailures={(found) => (failures = found)}
         />
       {:else}
         <p class="quiet">The preview appears here when the agent has something to show.</p>
