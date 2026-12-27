@@ -637,8 +637,9 @@ impl Window {
     }
 
     pub async fn wants_to_close(self: Rc<Self>) {
-        // A second press while the page makes up its mind.
-        if self.is_closing.replace(true) {
+        // A second press while the page makes up its mind changes nothing. One while the end of the
+        // day runs closes the window now.
+        if self.is_closing.replace(true) && !self.app.end_of_day_runs() {
             return;
         }
         if !self.app.may_close(&self).await {

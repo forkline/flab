@@ -342,6 +342,10 @@ impl App {
         }
     }
 
+    pub fn end_of_day_runs(&self) -> bool {
+        self.end_of_day_runs.get()
+    }
+
     pub fn closed(self: &Rc<Self>, window: &Rc<Window>) {
         self.windows
             .borrow_mut()
