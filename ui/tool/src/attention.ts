@@ -79,6 +79,8 @@ export async function readFacts(
   const missing: string[] = []
   const asking: string[] = []
   const said: string[] = []
+  /** What a person has to get or sign in to, each only once. */
+  const why = new Set<string>()
   const names = { works: 'the work items', runs: 'the runs', conversations: 'the conversations' }
   const facts: Record<string, unknown> = {}
   async function read(kind: keyof typeof fields) {
@@ -100,6 +102,7 @@ export async function readFacts(
     for (const connection of connections) {
       const { state, title, at } = connection
       if (state === 'ready') continue
+      if (connection.why) why.add(visibly(connection.why))
       const since = at && state !== 'asking' ? ` since ${moment(at)}` : ''
       const name = `${ofConnection(title)}${since}`
       ;(state === 'asking' ? asking : missing).push(name)
@@ -128,6 +131,7 @@ export async function readFacts(
   )
   const gaps = [
     missing.length && `Flab couldn’t ask for ${inWords(missing)}, so something may be missing.`,
+    ...why,
     asking.length && `Flab is still asking for ${inWords(asking)}.`,
     ...said,
   ]

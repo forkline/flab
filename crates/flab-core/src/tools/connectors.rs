@@ -167,7 +167,7 @@ fn trouble(problem: impl Into<String>, todo: impl Into<String>) -> Trouble {
 }
 
 /// Where a program is, from the folders of `PATH` that don't depend on where one is.
-fn find(program: &str) -> Option<PathBuf> {
+pub(super) fn find(program: &str) -> Option<PathBuf> {
     use std::os::unix::fs::PermissionsExt;
 
     let path = env::var_os("PATH").unwrap_or_default();

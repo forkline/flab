@@ -85,7 +85,10 @@ pub use automations::Automations;
 pub use changes::{Answer as ChangeAnswer, NewChange, Presses};
 pub(crate) use commands::text_of;
 pub use commands::{Prepared, Question, Ran, Ready, StoppedBy, Values};
-pub use connections::{Agents, Look, Mine, Named, NewConnection, Repository, Saved, SetUp, Share};
+pub use connections::{
+    Agents, Look, Mine, Named, NewConnection, ReadyConnection, ReadyConnector, ReadyProgram,
+    Repository, Saved, SetUp, Share,
+};
 pub use edit::{Draft, Edit, Edited, Plan, Preview};
 pub use extensions::{Extensions, Installed as InstalledExtension};
 pub use factories::{Listed, NewDraft, SaveFactory, Shown};

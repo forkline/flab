@@ -1,12 +1,16 @@
 //! "Get ready": what Flab still needs from a person before it can work, and the changes that give it.
 //! See `docs/decisions/0102-first-start-without-a-tour.md`.
 //!
-//! Only a person on Flab's page can do any of this. A change is first a plan, which shows each file
-//! before and after, and it happens only with the `agree` of exactly that plan. In `settings.json`
-//! only the value that is set changes.
+//! Only a person on Flab's page can do any of this. A change of a repository, of Git's settings or
+//! of an engine's command is first a plan, which shows each file before and after, and it happens
+//! only with the `agree` of exactly that plan. One value of `settings.json` is written in one step:
+//! see [`values`]. In that file only the value that is set changes.
 
+mod engines;
 mod look;
+mod product;
 mod settings_file;
+mod values;
 
 use std::collections::BTreeMap;
 use std::env;
@@ -18,11 +22,11 @@ use std::process::{Command, Stdio};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
-use flab_factory::{Factory, Product};
+use flab_factory::Factory;
 use flab_runner::asker::{Asker, Who};
 use flab_runner::run::{RunResult, State};
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
@@ -45,12 +49,17 @@ const MOST_LOOKS: usize = 4;
 const TRIED: &str = "engine-checks.json";
 /// Held while that file is read and written.
 static TRIES: Mutex<()> = Mutex::new(());
+/// Held while `settings.json` is read and written.
+static SETTINGS: Mutex<()> = Mutex::new(());
 /// Whether the person closed "First steps".
 const STEPS: &str = "first-steps-closed";
 const README: &str =
     "# Flab\n\nProducts, factories and tools, as files. See Flab's documentation.\n";
 
 pub use look::{Found, Suggested};
+pub use values::{Name, NewSetting, ReadySettings, SettingChange, SettingValue};
+
+pub use crate::tools::{ReadyConnection, ReadyConnector, ReadyProgram};
 
 /// What Flab has, and what it still needs.
 #[derive(Debug, Serialize)]
@@ -66,6 +75,12 @@ pub struct Ready {
     pub products: Vec<ReadyProduct>,
     /// Engines that the factories ask for and that aren't here.
     pub missing_engines: Vec<String>,
+    /// Each setting that the page has, as it is.
+    pub settings: ReadySettings,
+    /// The connections that there are.
+    pub connections: Vec<ReadyConnection>,
+    /// Everything that can be connected, also what has no connection yet.
+    pub connectors: Vec<ReadyConnector>,
     pub steps: Steps,
     /// Nothing is left to do.
     pub complete: bool,
@@ -75,6 +90,9 @@ pub struct Ready {
 pub struct GitName {
     pub name: Option<String>,
     pub email: Option<String>,
+    /// The file of Git's settings that says the name. Missing if none does.
+    pub name_from: Option<PathBuf>,
+    pub email_from: Option<PathBuf>,
     /// Whether Git can make a commit.
     pub ok: bool,
 }
@@ -83,8 +101,16 @@ pub struct GitName {
 pub struct ReadyEngine {
     pub name: String,
     pub command: Vec<String>,
+    /// The program that it needs, by its name.
+    pub program: Option<String>,
+    /// Where that program is.
+    pub path: Option<PathBuf>,
     /// The program that it needs, if that isn't on this computer.
     pub missing: Option<String>,
+    /// How to get the missing one.
+    pub install: Option<String>,
+    /// `settings.json` says its command. Otherwise Flab found it or has it built in.
+    pub in_file: bool,
     /// What it may do on this computer, in words.
     pub may: &'static str,
     /// The one of a new conversation.
@@ -98,13 +124,16 @@ pub struct Tried {
     command: Vec<String>,
     pub at: Timestamp,
     pub ok: bool,
-    /// What it says it uses unless somebody chooses another.
+    /// What it last said it uses unless somebody chooses another, also before a try that failed.
     pub model: Option<String>,
     /// The session that was opened to find out is deleted again.
     #[serde(default)]
     pub deleted: bool,
-    /// Why it didn't answer.
+    /// Why it didn't answer, in one sentence.
     pub said: Option<String>,
+    /// What Flab and the engine said then, without repeated lines.
+    #[serde(default)]
+    pub details: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -114,8 +143,26 @@ pub struct ReadyProduct {
     pub repository: Option<String>,
     /// Where it is on this computer, if the settings say it and it's there.
     pub folder: Option<PathBuf>,
+    /// The names of its checks.
     pub checks: Vec<String>,
+    /// The same checks with their commands.
+    pub check_commands: Vec<NewCheck>,
+    /// The factory that runs on it unless another one is chosen.
+    pub factory: Option<ReadyFactory>,
+    /// How many automations Flab starts for it.
+    pub automations: usize,
+    /// How many that start elsewhere it names.
+    pub elsewhere: usize,
+    /// Its `product.yaml`.
+    pub file: PathBuf,
     pub problem: Option<String>,
+}
+
+/// A factory at the commit that a product names.
+#[derive(Clone, Debug, Serialize)]
+pub struct ReadyFactory {
+    pub name: String,
+    pub commit: String,
 }
 
 /// What happened, for "First steps".
@@ -151,6 +198,21 @@ pub enum Wish {
         repository: String,
         folder: String,
     },
+    /// Other checks or another default factory for a product that is there.
+    ChangeProduct {
+        product: String,
+        /// All of its checks, as they should be. Left alone if this is missing.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        checks: Option<Vec<NewCheck>>,
+        /// The name of a factory, or `name@commit`. `null` takes the default away, and it is left
+        /// alone if this is missing.
+        #[serde(
+            default,
+            deserialize_with = "given",
+            skip_serializing_if = "Option::is_none"
+        )]
+        factory: Option<Option<String>>,
+    },
     /// The engine of new conversations.
     Engine {
         engine: String,
@@ -168,6 +230,13 @@ pub enum Wish {
 pub struct NewCheck {
     pub name: String,
     pub command: String,
+}
+
+/// Tells `null` from a field that is missing.
+fn given<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Serialize)]
@@ -484,16 +553,26 @@ fn identity() -> GitName {
     // Outside every repository, so that only the person's own settings count.
     let root = Path::new("/");
     let get = |name| {
-        said(git(root, &["config", "--get", name]))
-            .ok()
-            .filter(|value| !value.is_empty())
+        let asked = ["config", "--show-origin", "-z", "--get", name];
+        let Ok(printed) = said(git(root, &asked)) else {
+            return (None, None);
+        };
+        // Where it's from, such as `file:/home/you/.gitconfig`, and then the value.
+        let (origin, value) = printed.split_once('\0').unwrap_or_default();
+        let value = value.trim_end_matches('\0');
+        let file = origin.strip_prefix("file:").map(PathBuf::from);
+        let file = file.filter(|_| !value.is_empty());
+        ((!value.is_empty()).then(|| value.to_owned()), file)
     };
     let ok = ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"]
         .into_iter()
         .all(|who| said(git(root, &["-c", "user.useConfigOnly=true", "var", who])).is_ok());
+    let ((name, name_from), (email, email_from)) = (get("user.name"), get("user.email"));
     GitName {
-        name: get("user.name"),
-        email: get("user.email"),
+        name,
+        email,
+        name_from,
+        email_from,
         ok,
     }
 }
@@ -664,13 +743,7 @@ fn product_file(name: &str, repository: &str, checks: &[NewCheck]) -> Result<Str
         }
     }
     // As Flab will read it.
-    let folder = tempfile::tempdir().map_err(at(&env::temp_dir()))?;
-    let path = folder.path().join("product.yaml");
-    fs::write(&path, &file).map_err(|e| no_room(e, &path))?;
-    Product::load(folder.path()).map_err(|problems| {
-        let said: Vec<_> = problems.iter().map(ToString::to_string).collect();
-        Error::Invalid(said.join("\n\n"))
-    })?;
+    product::load(&file)?;
     Ok(file)
 }
 
@@ -757,30 +830,39 @@ impl Core {
         let tried = self.tried()?;
         let default = settings.conversation.engine.clone();
         let default = default.unwrap_or_else(|| "opencode".to_owned());
+        let own = read_or_none(&self.settings_path())?;
+        let own = own.and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        let engine = |name: &str, command: &[String]| ReadyEngine {
+            name: name.to_owned(),
+            command: command.to_vec(),
+            program: engines::program(command),
+            path: engines::path(command),
+            missing: missing_of(command),
+            install: engines::install(command),
+            in_file: own
+                .as_ref()
+                .is_some_and(|own| own["engines"].get(name).is_some()),
+            may: may_do(command),
+            default: name == default,
+            tried: tried
+                .get(name)
+                .filter(|tried| tried.command == command)
+                .cloned(),
+        };
         let mut engines: Vec<_> = settings
             .engines
             .iter()
-            .map(|(name, command)| ReadyEngine {
-                name: name.clone(),
-                command: command.clone(),
-                missing: missing_of(command),
-                may: may_do(command),
-                default: *name == default,
-                tried: tried
-                    .get(name)
-                    .filter(|tried| tried.command == *command)
-                    .cloned(),
-            })
+            .map(|(name, command)| engine(name, command))
             .collect();
         if !settings.engines.contains_key("claude") {
             let command = vec![flab_runner::CLAUDE.to_owned()];
+            // Flab didn't find one, whatever a later look says.
             engines.push(ReadyEngine {
-                name: "claude".to_owned(),
-                may: may_do(&command),
-                command,
                 missing: Some("claude".to_owned()),
-                default: false,
-                tried: None,
+                install: engines::install(&command)
+                    .or_else(|| Some("It was found now: start Flab again to use it.".to_owned())),
+                path: None,
+                ..engine("claude", &command)
             });
         }
         let products = if flab.is_some() {
@@ -830,6 +912,10 @@ impl Core {
             engines,
             products,
             missing_engines,
+            settings: self.ready_settings()?,
+            // Those of the tools, which add them.
+            connections: Vec::new(),
+            connectors: Vec::new(),
             steps,
             complete,
         })
@@ -837,7 +923,9 @@ impl Core {
 
     fn ready_products(&self, settings: &Settings) -> Result<Vec<ReadyProduct>> {
         let mut all = Vec::new();
+        let flab = settings.flab_folder().unwrap_or_default();
         for name in settings.products()? {
+            let file = flab.join("products").join(&name).join("product.yaml");
             let product = match settings.product(&name) {
                 Ok(product) => product,
                 Err(error) => {
@@ -846,12 +934,26 @@ impl Core {
                         repository: None,
                         folder: None,
                         checks: Vec::new(),
+                        check_commands: Vec::new(),
+                        factory: None,
+                        automations: 0,
+                        elsewhere: 0,
+                        file,
                         problem: Some(error.to_string()),
                     });
                     continue;
                 }
             };
             let checks: Vec<_> = product.checks.iter().map(|c| c.name.clone()).collect();
+            let commands = product.checks.iter().map(|check| NewCheck {
+                name: check.name.clone(),
+                command: check.command.clone(),
+            });
+            let commands: Vec<_> = commands.collect();
+            let factory = product.factory.as_ref().map(|version| ReadyFactory {
+                name: version.factory.clone(),
+                commit: version.commit.clone(),
+            });
             for repository in &product.repositories {
                 let known = settings.folder_of(repository);
                 let there = known.filter(|folder| folder.is_dir());
@@ -860,6 +962,11 @@ impl Core {
                     repository: Some(repository.clone()),
                     folder: there.map(Path::to_owned),
                     checks: checks.clone(),
+                    check_commands: commands.clone(),
+                    factory: factory.clone(),
+                    automations: product.automations.len(),
+                    elsewhere: product.elsewhere.len(),
+                    file: file.clone(),
                     problem: known
                         .filter(|folder| !folder.is_dir())
                         .map(|folder| format!("there is no folder {}", folder.display())),
@@ -988,6 +1095,15 @@ impl Core {
                     &["repositories", repository],
                     &path_value(&folder)?,
                 )?;
+            }
+            Wish::ChangeProduct {
+                product,
+                checks,
+                factory,
+            } => {
+                let factory = factory.as_ref().map(Option::as_deref);
+                let checks = checks.as_deref();
+                self.plan_change_product(&mut planned, &settings, product, checks, factory)?;
             }
             Wish::Engine { engine } => {
                 let Some(command) = settings.engines.get(engine) else {
@@ -1253,6 +1369,7 @@ impl Core {
     }
 
     fn do_planned(&self, planned: Planned) -> Result<()> {
+        let _one = SETTINGS.lock().unwrap_or_else(PoisonError::into_inner);
         // Before anything happens, so that a commit isn't left without its settings.
         for file in &planned.files {
             file.is_as_it_was()?;
@@ -1313,6 +1430,9 @@ impl Core {
             .tempdir_in(self.data())
             .map_err(at(self.data()))?;
         let answer = flab_runner::try_engine(&command, folder.path(), ENGINE_LIMIT).await?;
+        // Several can be tried at the same time.
+        let _one = TRIES.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self.tried()?;
         let tried = match answer {
             Ok(answered) => Tried {
                 command,
@@ -1321,19 +1441,22 @@ impl Core {
                 model: answered.model,
                 deleted: answered.deleted,
                 said: None,
+                details: None,
             },
-            Err(said) => Tried {
+            Err(unanswered) => Tried {
+                said: Some(engines::reason(&command, &unanswered)),
+                details: Some(unanswered.details),
+                // What it last said it uses is still the best guess.
+                model: all
+                    .get(name)
+                    .filter(|before| before.command == command)
+                    .and_then(|before| before.model.clone()),
                 command,
                 at: Timestamp::now(),
                 ok: false,
-                model: None,
                 deleted: false,
-                said: Some(said),
             },
         };
-        // Several can be tried at the same time.
-        let _one = TRIES.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut all = self.tried()?;
         all.insert(name.to_owned(), tried.clone());
         let text = serde_json::to_vec(&all).expect("it is valid JSON");
         write_whole(&self.data().join(TRIED), &text)?;

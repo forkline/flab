@@ -438,7 +438,7 @@ settings:
 
 A setting that is about the person, such as their account, gets `yours: true`. Flab's page writes it only to the person's own file, never to the one in the Flab repository ([0101](decisions/0101-shared-and-yours.md)). A token's file is always like that.
 
-A setting has a `title` for the form, an example as `hint`, `optional: true` if it can be empty, and `choices` if there are only some values (the first one is the usual one). Without `optional` a connection has to fill it in. A value that goes into an address has to be checked or encoded (`encodeURIComponent`).
+A setting has a `title` for the form, an example as `hint`, `advice` on what to choose and why, `optional: true` if it can be empty, and `choices` if there are only some values (the first one is the usual one). `advice` is one line of at most 300 characters, so a sentence or two. Without `optional` a connection has to fill it in. A value that goes into an address has to be checked or encoded (`encodeURIComponent`).
 
 ## A token
 

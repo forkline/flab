@@ -173,11 +173,6 @@ function engineState(engine: ReadyState['engines'][number]) {
   return engine.tried.ok ? 'Answers' : 'Didn’t answer'
 }
 
-const install: Record<string, string> = {
-  opencode: 'Install it from https://opencode.ai, then look again.',
-  claude: 'Install it from https://claude.com/product/claude-code and sign in, then look again.',
-}
-
 /** Flab commits for what follows, which Git can't do without a name. */
 function toGitName() {
   const field = document.getElementById('ready-git-name')
@@ -264,7 +259,7 @@ function toGitName() {
           <li aria-label={engine.name}>
             <p><b>{visibly(engine.name)}</b> <span class="quiet">{engineState(engine)}</span></p>
             {#if engine.missing}
-              <p class="small quiet">{install[engine.name] ?? `Flab can’t find ${visibly(engine.missing)}.`}</p>
+              <p class="small quiet">{visibly(engine.install ?? `Flab can’t find ${engine.missing}.`)}</p>
             {:else}
               <p class="small quiet">{engine.may}</p>
               {#if engine.tried?.said}<p class="problem" role="status">{visibly(engine.tried.said)}</p>{/if}

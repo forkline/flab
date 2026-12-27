@@ -121,9 +121,7 @@ test('the connector for Forkline comes with Flab, and asks as one for agents', a
   await command(page, 'Connections')
   await main(page).getByRole('link', { name: 'Forkline', exact: true }).click()
   await main(page).getByLabel('Title').fill('Forkline')
-  await main(page)
-    .getByLabel('Token: runners:read, routines:read, runners:write to send')
-    .fill(bench.path('token'))
+  await main(page).getByLabel('File with your Forkline token').fill(bench.path('token'))
   await main(page).getByRole('button', { name: 'Save' }).click()
 
   // Nothing is asked of the real server: the person doesn't allow it.

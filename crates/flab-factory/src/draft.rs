@@ -144,6 +144,17 @@ pub fn write_yaml(before: Option<&str>, wanted: &Json) -> Option<Written> {
     Some(Written { text, lost })
 }
 
+/// As [`write_yaml`], but nothing if `before` can't be changed in place: it is never written anew.
+pub fn change_yaml(before: &str, wanted: &Json) -> Option<Written> {
+    let wanted = &texts(wanted);
+    let text = rewrite::rewrite(before, wanted)?;
+    let says = read_draft(&text).is_ok_and(|now| is_same(&now, wanted));
+    says.then(|| Written {
+        lost: lost_comments(before, &text),
+        text,
+    })
+}
+
 /// The comments of a file that aren't in the other one.
 pub fn lost_comments(before: &str, now: &str) -> Vec<String> {
     let mut lost = rewrite::comments(before);
