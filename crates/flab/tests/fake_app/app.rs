@@ -48,10 +48,11 @@ fn main() -> ExitCode {
     let mut open = BTreeSet::from([value("--folder")]);
     reply(&Reply::Opened { port: PORT });
     let gate = home.parent().unwrap().join("go");
+    let home_of_the_test = home.to_owned();
     thread::spawn(move || {
-        // Also if nobody lets it go.
+        // With its test, and also if nobody lets it go.
         for _ in 0..3000 {
-            if gate.exists() {
+            if gate.exists() || !home_of_the_test.exists() {
                 break;
             }
             thread::sleep(Duration::from_millis(20));
