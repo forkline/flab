@@ -28,6 +28,17 @@ const longest = 20_000
  */
 const anew = 10_000
 
+/**
+ * Whether what Playwright says of a press means that it reached the page. It says that it presses
+ * also where something else had come under the point by then: it holds that press back, says what
+ * was in the way, and tries again.
+ */
+function isSent(log: string) {
+  const [, ...after] = log.split(/performing \w+ action/)
+  const last = after.at(-1)
+  return last !== undefined && !last.includes('intercepts pointer events')
+}
+
 /** The test puts this on the window of a tool. */
 declare global {
   interface Window {
@@ -131,10 +142,9 @@ function change(page: Page) {
         try {
           return await press.call(this, { ...options, timeout })
         } catch (error) {
-          // What Playwright says when it has begun to press. A press is never sent again.
-          const isSent =
-            !(error instanceof errors.TimeoutError) || /performing \w+ action/.test(error.message)
-          if (isSent || Date.now() >= until) throw error
+          // A press that arrived is never sent again.
+          if (!(error instanceof errors.TimeoutError) || isSent(error.message)) throw error
+          if (Date.now() >= until) throw error
         }
       }
     }

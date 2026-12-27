@@ -75,3 +75,51 @@ test('a press finds a row that went to another group after the pointer had arriv
   await pressed
   await expect(row).toHaveAttribute('data-pressed', 'yes')
 })
+
+test('a press that was held back from what came over the row looks anew for it', async ({
+  page,
+}) => {
+  await page.setContent('<iframe></iframe>')
+  await page.locator('iframe').evaluate(
+    (frame: HTMLIFrameElement, html) => {
+      frame.srcdoc = html
+    },
+    tool.replace(/<div id="cover".*<\/div>/, ''),
+  )
+  const inside = page.frameLocator('iframe')
+  // It is covered by the last move of the press itself, after Playwright has looked what is there.
+  await inside.locator('body').evaluate(() => {
+    let pointed: EventTarget | null | undefined
+    let isAhead = false
+    Object.defineProperty(window, 'pointed', {
+      set: (target) => {
+        pointed = target
+      },
+      get: () => {
+        if (pointed && !isAhead) {
+          isAhead = true
+          const cover = () => {
+            const over = document.createElement('div')
+            over.id = 'cover'
+            over.style.cssText = 'position: fixed; inset: 0'
+            document.body.append(over)
+          }
+          addEventListener('pointermove', cover, { capture: true, once: true })
+        }
+        return pointed
+      },
+    })
+  })
+  const row = inside.getByRole('button', { name: 'Answer right' })
+  const pressed = row.click()
+  await expect(inside.locator('#cover')).toBeAttached()
+  await page.waitForTimeout(500)
+  await inside.locator('body').evaluate((body) => {
+    const by = (id: string) => body.querySelector(`#${id}`) as HTMLElement
+    by('working').hidden = true
+    by('waiting').hidden = false
+    by('cover').remove()
+  })
+  await pressed
+  await expect(row).toHaveAttribute('data-pressed', 'yes')
+})
