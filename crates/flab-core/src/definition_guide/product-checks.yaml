@@ -1,0 +1,4 @@
+name: billing
+repositories: [github.com/acme/billing]
+checks: { test: just test, lint: just lint }
+factory: feature@4f1c2ab

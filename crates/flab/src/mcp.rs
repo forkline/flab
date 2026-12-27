@@ -55,6 +55,8 @@ struct Server {
     talks: bool,
     /// In a conversation: the person chose that the agent is told about `flab` blocks.
     blocks: bool,
+    /// In a conversation: it works in the person's Flab repository.
+    flab: bool,
     /// In a run: notes of the product can be read.
     notes: bool,
 }
@@ -123,6 +125,12 @@ struct ReadEvidence {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct DefinitionGuide {
+    about: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ToolGuide {
     #[serde(default)]
     read: Option<String>,
@@ -150,6 +158,10 @@ pub async fn run(core: Core) -> anyhow::Result<()> {
             .talk_agent(&key)
             .is_ok_and(|agent| agent.offers_blocks());
     let notes = !talks && core.agent(&key).is_ok_and(|agent| agent.has_notes());
+    let flab = talks
+        && core
+            .talk_agent(&key)
+            .is_ok_and(|agent| agent.in_flab_repository());
     let ui = crate::serve::source();
     let server = Server {
         core,
@@ -159,13 +171,14 @@ pub async fn run(core: Core) -> anyhow::Result<()> {
         talks,
         blocks,
         notes,
+        flab,
     };
     let server = server.serve(stdio()).await?;
     server.waiting().await?;
     Ok(())
 }
 
-fn tools(talks: bool, blocks: bool, notes: bool) -> Vec<Tool> {
+fn tools(talks: bool, blocks: bool, notes: bool, flab: bool) -> Vec<Tool> {
     let offset = json!({
         "type": "integer",
         "minimum": 0,
@@ -201,6 +214,9 @@ fn tools(talks: bool, blocks: bool, notes: bool) -> Vec<Tool> {
         all.extend(goal_tools(&reads, &offset, schema));
         all.push(read_note(&offset, schema).with_annotations(reads.clone()));
         all.extend(making_tools(&reads, &offset, schema));
+        if flab {
+            all.push(definition_guide(schema).with_annotations(reads.clone()));
+        }
         if blocks {
             let how = Tool::new(
                 "blocks_in_answers",
@@ -236,6 +252,19 @@ fn tools(talks: bool, blocks: bool, notes: bool) -> Vec<Tool> {
     all.into_iter()
         .map(|tool| tool.with_annotations(reads.clone()))
         .collect()
+}
+
+/// Only in the Flab repository, where these files are.
+fn definition_guide(schema: impl Fn(Value, Value) -> Arc<Map<String, Value>>) -> Tool {
+    Tool::new(
+        "definition_guide",
+        "The format of the files in this Flab repository, with good practice and examples. Read the \
+         one that you need before you write a factory, a product's checks or an automation.",
+        schema(
+            json!({"about": {"type": "string", "enum": flab_core::DEFINITIONS}}),
+            json!(["about"]),
+        ),
+    )
 }
 
 /// About the notes of the product. It takes no product: that comes from the key.
@@ -496,6 +525,11 @@ impl Server {
                 let agent = self.core.talk_agent(&self.key);
                 agent.and_then(|agent| agent.add_below(&goal, &title, &text, product.as_deref()))
             }
+            "definition_guide" if self.flab => {
+                let DefinitionGuide { about } = parse(arguments)?;
+                let agent = self.core.talk_agent(&self.key);
+                agent.and_then(|agent| agent.definition_guide(&about))
+            }
             "tool_guide" if self.talks => {
                 let ToolGuide { read, offset } = parse(arguments)?;
                 let agent = self.core.talk_agent(&self.key);
@@ -574,7 +608,7 @@ impl ServerHandler for Server {
         {
             eprintln!("flab mcp: couldn't note that the engine listed the operations: {error}");
         }
-        let all = tools(self.talks, self.blocks, self.notes);
+        let all = tools(self.talks, self.blocks, self.notes, self.flab);
         Ok(ListToolsResult::with_all_items(all))
     }
 

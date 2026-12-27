@@ -1,0 +1,16 @@
+name: billing
+repositories: [github.com/acme/billing]
+checks: { test: just test, lint: just lint }
+factory: feature@4f1c2ab
+automations:
+  - factory: feature@4f1c2ab
+    when: { event: github/issue.opened, labels: [bug] }
+    overlap: queue
+  - factory: feature@4f1c2ab
+    when: { schedule: "0 6 * * 1", timezone: Europe/Madrid }
+    overlap: skip
+  # One that starts elsewhere. Flab only shows it, and never starts it.
+  - elsewhere: https://ci.example.com/schedules/dependencies
+    title: Update dependencies
+    starts: Mondays at 6
+    branches: deps/

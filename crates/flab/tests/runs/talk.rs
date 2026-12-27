@@ -113,6 +113,15 @@ fn changing(conversation: &str) -> Vec<(String, Value)> {
             format!("{own}/next"),
             json!({"make": "work", "title": "Mine", "wrote": "person", "key": "k4"}),
         ),
+        // Where it would work makes no difference to who may start it.
+        (
+            "/api/conversations".to_owned(),
+            json!({"text": "Go", "key": "k5", "place": {"type": "flab"}}),
+        ),
+        (
+            "/api/conversations".to_owned(),
+            json!({"text": "Go", "key": "k6", "product": "shop", "place": {"type": "folder"}}),
+        ),
         // It changes nothing, but what it shows is for a person.
         ("/api/along".to_owned(), json!({"things": []})),
     ]
