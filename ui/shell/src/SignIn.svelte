@@ -8,6 +8,7 @@ const { over }: { over: boolean } = $props()
 const show = (element: HTMLElement) => element.focus()
 </script>
 
+<!-- The desktop app sees by the id `sign-in` whether the page asks somebody to sign in. -->
 <main class={{ over }} tabindex="-1" aria-labelledby="sign-in" {@attach show}>
   <div>
     <h1 id="sign-in" class="page-title">Sign in to Flab</h1>

@@ -61,7 +61,10 @@ function keep(next: string) {
   localStorage.setItem(place, next)
 }
 
-/** Uses the link of `flab` or `flab open`, if this page was opened with one. */
+/**
+ * Uses the link of `flab` or `flab open`, if this page was opened with one. The desktop app writes the
+ * same address, `#sign-in=<code>`, to sign its window in.
+ */
 export async function signIn() {
   const code = /^#sign-in=(.+)$/.exec(location.hash)?.[1]
   if (code === undefined) return

@@ -255,6 +255,25 @@ test('Flab’s own window says nothing about the browser', async ({ page, create
   await expect(page.getByRole('note', { name: 'About this browser' })).toHaveCount(0)
 })
 
+test('the desktop app signs its window in by the address, and sees by an id that the page asks', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  const server = await bench.serve()
+  await page.goto(server.url)
+  // The app looks for exactly this, and writes exactly that address. See `crates/flab-app`.
+  const asks = page.locator('#sign-in')
+  await expect(asks).toHaveText('Sign in to Flab')
+  const code = new URL(await bench.link()).hash.slice('#sign-in='.length)
+  await page.evaluate((code) => {
+    location.hash = `sign-in=${code}`
+  }, code)
+  await expect(asks).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today')
+  expect(new URL(page.url()).hash).not.toContain('sign-in')
+})
+
 /** A tool of the Flab repository, with this code. */
 function writeNotes(bench: Bench, code: string) {
   bench.write('flab/tools/notes/extension.yaml', 'kind: tool\ntitle: Notes\ninputs: {}\n')
