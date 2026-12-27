@@ -1015,7 +1015,8 @@ export interface ConversationDetails {
   allowed: { answer: string; at: string; covers: Covers; request: unknown; uses: number }[]
   place:
     | { type: 'copy'; repository: string; commit: string; taken?: string[]; included?: string[] }
-    | { type: 'folder'; path: string; commit?: string; changed?: string[] }
+    /** `flab`: it is the person's Flab repository, in a conversation without a product. */
+    | { type: 'folder'; path: string; commit?: string; changed?: string[]; flab?: boolean }
     | { type: 'empty' }
   /** What runs although no turn is open: a turn that the engine began, or commands. */
   runs_on?: { by_itself: boolean; commands: string[]; since?: string }

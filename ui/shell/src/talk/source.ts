@@ -19,7 +19,7 @@ export type Carded =
   | { result: 'done'; cards: Card[]; left_out: { ref: Ref; reason: string }[] }
   | { result: 'refused' | 'unknown'; reason?: string | undefined }
 
-/** Where a conversation about a product could work. See `Where` in the core. */
+/** Where a conversation about a product could work, or in your Flab repository. See the core. */
 export interface Where {
   /** The names of all repositories of the product. */
   repositories: string[]
@@ -27,6 +27,8 @@ export interface Where {
   repository: string
   folder: string
   commit?: string
+  /** Missing if the checkout is on none. */
+  branch?: string
   changed: ChangedFile[]
   /** The ignored files that go along. */
   included: { path: string; size?: number }[]
@@ -65,6 +67,8 @@ export type NewPlace =
       included: string[]
     }
   | { type: 'folder'; repository: string }
+  /** Your Flab repository itself. Which folder that is, only Flab says. */
+  | { type: 'flab' }
   | { type: 'empty' }
 
 export interface NewTalk {
@@ -293,6 +297,8 @@ export interface Talks {
   /** Nothing for an engine that isn't Claude Code. */
   engine(name: string): Promise<EngineCheck | null>
   where(product: string, repository?: string): Promise<Where>
+  /** The same for your Flab repository, for a conversation without a product. */
+  flabPlace(): Promise<Where>
   begin(talk: NewTalk): Promise<Talked>
   /** The exact text of each thing, as it is now. Changes nothing. */
   along(things: Ref[]): Promise<Carded>
@@ -357,6 +363,7 @@ export function talksOf({ get, post, pathOf }: Core): Talks {
       const query = repository ? `?${new URLSearchParams({ repository })}` : ''
       return get(pathOf('products', product, 'place') + query) as Promise<Where>
     },
+    flabPlace: () => get('flab-place') as Promise<Where>,
     async along(things) {
       try {
         const made = (await post('along', { things })) as Omit<
@@ -447,6 +454,14 @@ export const noTalks: Talks = {
     repository,
     folder: '/home/someone/receipts',
     commit: '4f1c2ab9d0e3f5a6b7c8d9e0f1a2b3c4d5e6f7a8',
+    changed: [],
+    included: [],
+    in_folder: [],
+  }),
+  flabPlace: async () => ({
+    repositories: [],
+    repository: '',
+    folder: '/home/someone/flab',
     changed: [],
     included: [],
     in_folder: [],

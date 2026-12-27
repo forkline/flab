@@ -91,6 +91,7 @@ import { exactly } from './talk/asks.ts'
 import { Drafts } from './talk/drafts.svelte.ts'
 import { createGoalCards } from './talk/goal.ts'
 import { createNotesCard } from './talk/notes-card.svelte.ts'
+import { SET_UP, type SetUp } from './talk/set-up.ts'
 import { draftOf, isThere } from './talk/there.ts'
 import { loadTheme } from './themes.ts'
 import { act as askFlab } from './tool-commands.svelte.ts'
@@ -825,6 +826,15 @@ $effect(() => {
 })
 
 /**
+ * “Ask an agent”: the form for a new conversation in your Flab repository, with Flab's words for what
+ * to set up in the field, not sent. `product` names the one that it was pressed for.
+ */
+async function askAgent(what: SetUp, product?: string) {
+  const form = await showTalk(null)
+  form?.dispatchEvent(new CustomEvent('flab:set-up', { bubbles: true, detail: { what, product } }))
+}
+
+/**
  * The agents of the conversation that a panel shows get their map in a panel of Flab's own, directly
  * next to it. A tool can have the keyboard long after somebody used it, so this also takes a press
  * that just happened.
@@ -1337,6 +1347,11 @@ const commands = $derived<Command[]>([
   { label: 'New product note', group: 'Work', run: () => void editNote({}) },
   { label: 'New conversation', group: 'Conversation', run: () => showTalk(null) },
   { label: 'Look at this repository with me', group: 'Conversation', run: () => lookAt(product?.name) },
+  ...(Object.keys(SET_UP) as SetUp[]).map((what) => ({
+    label: SET_UP[what].command,
+    group: 'Conversation',
+    run: () => askAgent(what),
+  })),
   ...(askingTalks.value ?? []).map(({ ref, title }) => ({
     label: `Answer in “${visibly(title)}”`,
     group: 'Conversation',
@@ -2025,6 +2040,9 @@ const talk: Services['talk'] = {
   closed: new Map(),
   forms: new Set(),
   addProduct: () => void lookAt(),
+  get openSetup() {
+    return api.ready ? () => void goTo('ready') : undefined
+  },
   get adds() {
     return adds
   },
@@ -2278,7 +2296,9 @@ $effect(() => {
 {/snippet}
 
 {#snippet factoriesAbove()}
-  {#if api.ready}<NoFactory {api} onGetReady={() => goTo('ready')} />{/if}
+  {#if api.ready}
+    <NoFactory {api} onGetReady={() => goTo('ready')} onAsk={() => void askAgent('factory')} />
+  {/if}
 {/snippet}
 
 {#snippet setup()}

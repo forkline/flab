@@ -1,12 +1,16 @@
 /** Where a new conversation will work, and with which engine. Nothing happens before it is sent. */
 import { SvelteSet } from 'svelte/reactivity'
+import { FLAB } from './set-up.ts'
 import type { EngineAbout, EngineCheck, NewPlace, Talks, Where } from './source.ts'
 
 export type PlaceType = NewPlace['type']
 
 export class Wish {
   readonly #talks: Talks
-  /** Empty for none. Missing until the person chooses, and then it is the one of the page. */
+  /**
+   * What it is about: a product, empty for none, or `FLAB` for your Flab repository. Missing until
+   * the person chooses, and then it is the one of the page.
+   */
   chosen = $state<string>()
   #type = $state<PlaceType>()
   /** The files to take along. None is ticked at first. */
@@ -24,7 +28,7 @@ export class Wish {
   unlearned = $state<string>()
   /** Goes up each time that it looks. */
   #turn = 0
-  #product = ''
+  #product = $state('')
 
   constructor(talks: Talks) {
     this.#talks = talks
@@ -63,7 +67,12 @@ export class Wish {
     return this.about[this.engine]?.missing
   }
 
-  /** Looks at the folder of the product, which changes nothing in it. */
+  /** What is known now is about your Flab repository. */
+  get looksAtFlab() {
+    return this.#product === FLAB
+  }
+
+  /** Looks at the folder of the product, or your Flab repository, which changes nothing in it. */
   async look(product: string, repository?: string) {
     const mine = ++this.#turn
     // Nothing of the last one counts any more.
@@ -76,7 +85,10 @@ export class Wish {
     this.problem = undefined
     if (!product) return
     try {
-      const where = await this.#talks.where(product, repository)
+      const where =
+        product === FLAB
+          ? await this.#talks.flabPlace()
+          : await this.#talks.where(product, repository)
       if (mine !== this.#turn) return
       this.where = where
       const known = new Set(where.changed.filter(({ stays }) => !stays).map(({ path }) => path))
@@ -88,6 +100,7 @@ export class Wish {
 
   /** What is chosen. A place that isn't possible is never replaced by another one without a word. */
   type(product: string): PlaceType | undefined {
+    if (this.chosen === FLAB) return 'flab'
     if (!product) return 'empty'
     if (this.#type) return this.#type
     return this.where?.no_copy ? undefined : 'copy'
@@ -100,6 +113,8 @@ export class Wish {
   place(product: string): NewPlace | undefined {
     const type = this.type(product)
     if (type === 'empty') return { type }
+    // Only once the person can see which folder it is.
+    if (type === 'flab') return this.looksAtFlab && this.where ? { type } : undefined
     if (!this.where || !type) return
     const { repository, commit, included } = this.where
     if (type === 'folder') return { type, repository }
