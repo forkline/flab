@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Connection } from './api.ts'
+import { inApp } from './app.ts'
 
 interface Props {
   connection: Connection
@@ -28,7 +29,8 @@ const canIsolate = !!userAgentData?.brands.some(
   ({ brand, version }) => brand === 'Chromium' && Number(version) >= 152,
 )
 const browser = /Firefox\//.test(navigator.userAgent) ? 'Firefox' : 'This browser'
-let warned = $state(canIsolate || localStorage.getItem(seen) !== null)
+// The window of Flab's own keeps tools offline by itself.
+let warned = $state(canIsolate || inApp || localStorage.getItem(seen) !== null)
 
 function dismiss() {
   warned = true

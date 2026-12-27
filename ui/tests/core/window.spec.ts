@@ -141,3 +141,19 @@ test('an address with a folder that can’t be read is only the page of Work', a
   await expect(page).toHaveTitle('Work · Flab')
 })
 
+test('Flab’s own window says nothing about the browser', async ({ page, create }) => {
+  // What the app adds to the user agent. What Chromium has and WebKit doesn't is taken away too.
+  await page.addInitScript(() => {
+    const agent = `${navigator.userAgent} FlabApp/0.1.0`
+    Object.defineProperty(Navigator.prototype, 'userAgent', { get: () => agent })
+    delete (Navigator.prototype as { userAgentData?: unknown }).userAgentData
+  })
+  const bench = await create()
+  const server = await bench.serve()
+  await page.goto(server.url)
+  await expect(page.getByText('It signs you in here.')).toBeVisible()
+  await expect(page.getByText('signs this browser in')).toHaveCount(0)
+  await bench.open(page)
+  await expect(page.getByRole('note', { name: 'About this browser' })).toHaveCount(0)
+})
+

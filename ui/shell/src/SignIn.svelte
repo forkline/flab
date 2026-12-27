@@ -1,4 +1,5 @@
 <script lang="ts">
+import { inApp } from './app.ts'
 import { session } from './session.svelte.ts'
 
 /** `over` means that the page stays below, so nothing on it is lost. */
@@ -10,13 +11,17 @@ const show = (element: HTMLElement) => element.focus()
 <main class={{ over }} tabindex="-1" aria-labelledby="sign-in" {@attach show}>
   <div>
     <h1 id="sign-in" class="page-title">Sign in to Flab</h1>
-    <p>Run <code>flab</code> in a terminal. It opens this page signed in.</p>
+    <p>Run <code>flab</code> in a terminal. It {inApp ? 'signs you in here' : 'opens this page signed in'}.</p>
     {#if session.problem}
       <p class="problem" role="alert">{session.problem}</p>
     {/if}
     <p class="small quiet">
-      This page goes on by itself after that. A link works once, and signs this browser in for 30
-      days.{#if over}{' '}What you wrote stays here until then.{/if}
+      {#if inApp}
+        This window goes on by itself after that.{#if over}{' '}What you wrote stays here until then.{/if}
+      {:else}
+        This page goes on by itself after that. A link works once, and signs this browser in for 30
+        days.{#if over}{' '}What you wrote stays here until then.{/if}
+      {/if}
     </p>
   </div>
 </main>

@@ -167,8 +167,15 @@ async function check(target: Parameters<typeof sticksOut>[0]) {
   expect(await lowControls(target)).toEqual([])
 }
 
+/** The page is in a browser, not in Flab’s own window, whatever the project says it is. */
+function asBrowser() {
+  const agent = navigator.userAgent.replace(/ FlabApp\/\S+$/, '')
+  Object.defineProperty(Navigator.prototype, 'userAgent', { get: () => agent })
+}
+
 test('a browser that can’t keep tools offline says so once', async ({ page, create }) => {
   // What Firefox doesn't have. See experiment 13.
+  await page.addInitScript(asBrowser)
   await page.addInitScript(() => {
     delete (Navigator.prototype as { userAgentData?: unknown }).userAgentData
   })
@@ -194,6 +201,7 @@ for (const [version, warned] of [
     page,
     create,
   }) => {
+    await page.addInitScript(asBrowser)
     await page.addInitScript((version) => {
       const brands = [
         { brand: 'Not?A_Brand', version: '99' },

@@ -45,6 +45,7 @@ import {
   type WorkspaceOrder,
   type Yours,
 } from './api.ts'
+import { inApp } from './app.ts'
 import { arrangedLayout, forCore, inWords } from './arranged.ts'
 import { Arranger } from './arranging.svelte.ts'
 import { Board, type ForNow, type Opened, type Tool } from './board.svelte.ts'
