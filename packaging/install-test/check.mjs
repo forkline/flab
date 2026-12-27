@@ -376,7 +376,9 @@ async function opensTheBrowserInstead(why, display) {
 /** Flab's window, as installed, on a screen that nobody sees. */
 async function looksAtTheWindow() {
   env.DISPLAY = await screen()
-  const titles = () => execFileSync('xwininfo', ['-root', '-tree'], { env, encoding: 'utf8' })
+  // Without a locale of its own, a container can't print the dot in a title.
+  const titles = () =>
+    execFileSync('xwininfo', ['-root', '-tree'], { env: { ...env, LC_ALL: 'C.UTF-8' }, encoding: 'utf8' })
   const processes = () =>
     fs.readdirSync('/proc').flatMap((pid) => {
       try {
@@ -387,7 +389,8 @@ async function looksAtTheWindow() {
       }
     })
   const apps = () => processes().filter((it) => it.args[0].endsWith('/flab-app'))
-  const npx = ['npx', ['--yes', '--registry', url, wanted]]
+  // With another folder for global packages, so that npx doesn't take the one that is installed.
+  const npx = ['npx', ['--yes', `--prefix=${fs.mkdtempSync(path.join(os.tmpdir(), 'prefix-'))}`, '--registry', url, wanted]]
   for (const [how, [command, args]] of [['installed', [flab, []]], ['from npx', npx]]) {
     env.FLAB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'data-'))
     // It returns, so nothing of the window holds the terminal. Where the window fails, `flab` stays
@@ -399,7 +402,10 @@ async function looksAtTheWindow() {
     assert.equal(more.length, 0)
     assert.match(app.args[0], /flab-linux-\w+-gnu\/bin\/flab-app$/)
     assert.equal(app.args[0].includes('/_npx/'), how === 'from npx', app.args[0])
-    await until('the page, signed in', () => titles().includes('"Today · Flab"'))
+    const log = () => fs.readFileSync(path.join(env.FLAB_DATA_DIR, 'app/log'), 'utf8')
+    await until('the page, signed in', () => titles().includes('"Today · Flab"')).catch(() =>
+      assert.fail(`no page that is signed in\n${titles()}\n${log()}`),
+    )
     const pages = processes().filter((it) => it.status.startsWith('Name:\tWebKitWebProces'))
     assert(pages.length > 0)
     for (const page of pages) assert.match(page.status, /\nSeccomp:\t2\n/)
