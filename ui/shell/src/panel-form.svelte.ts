@@ -3,6 +3,7 @@ import type { CommandResult } from '@forkline/flab-tool'
 import type { ActionValues } from '@forkline/flab-tool/protocol'
 import { type QueryRow, readQuery, rowsIn } from '@forkline/flab-tool/query'
 import { untrack } from 'svelte'
+import { SvelteSet } from 'svelte/reactivity'
 import type {
   Choices,
   CommandQuestion,
@@ -93,6 +94,10 @@ export class PanelForm {
   readonly isNew: boolean
   /** The fields on the page, so that each mistake is only at one of them. */
   #places = $state<string[]>([])
+  /** The parts that somebody wrote something into. */
+  readonly #written = new SvelteSet<string>()
+  /** Save was pressed. */
+  #tried = $state(false)
   #edits: Edits
   #timer: ReturnType<typeof setTimeout> | undefined
   #turn = 0
@@ -130,6 +135,7 @@ export class PanelForm {
   /** Without a value, the part goes away. So does a map that has nothing in it any more. */
   set(path: Path, value: Part | undefined) {
     const [first, ...rest] = path
+    this.#written.add(keyOf(path))
     this.draft = change(this.draft, [first as string, ...rest], value) as Parts
     this.look()
   }
@@ -270,13 +276,26 @@ export class PanelForm {
 
   /** Those about a part and what is in it, unless something in it has a field of its own. */
   mistakesAt(key: string): Mistake[] {
-    return this.mistakes.filter((mistake) => this.#placeOf(mistake) === key)
+    return this.said.filter((mistake) => this.#placeOf(mistake) === key)
+  }
+
+  /** Save was pressed, so everything that isn't right is said, also what was never written. */
+  tried() {
+    this.#tried = true
   }
 
   readonly mistakes = $derived.by(() => this.preview?.mistakes ?? [])
+  /** Those that the page says. A new panel doesn't begin with mistakes about what is still empty. */
+  readonly said = $derived.by(() => {
+    if (!this.isNew || this.#tried) return this.mistakes
+    return this.mistakes.filter(({ path }) => {
+      const part = this.get(...path)
+      return (part !== undefined && part !== '') || this.#written.has(keyOf(path))
+    })
+  })
   /** Those without a field on the page. */
   readonly others = $derived.by(() =>
-    this.mistakes.filter((mistake) => this.#placeOf(mistake) === undefined),
+    this.said.filter((mistake) => this.#placeOf(mistake) === undefined),
   )
 
   #placeOf({ path }: Mistake) {
