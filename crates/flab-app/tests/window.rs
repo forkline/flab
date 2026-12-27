@@ -506,6 +506,25 @@ fn a_page_that_takes_too_much_memory_is_ended_while_it_loops() {
     bench.close_all();
 }
 
+/// Its first button is pressed each time: "Start this window again", and then "Open the recovery
+/// screen", for which WebKit takes another process.
+#[cfg(feature = "automation")]
+#[test]
+fn a_page_that_takes_too_much_memory_twice_leads_to_the_recovery_screen() {
+    let Some(bench) = Bench::new() else { return };
+    let _serve = bench.serve();
+    fs::create_dir_all(bench.path("home/floods")).unwrap();
+    let mut flab = bench.command(&bench.flab);
+    flab.arg("floods").env("FLAB_APP_MEMORY_MB", "200");
+    assert!(flab.env("FLAB_APP_PRESS", "1").status().unwrap().success());
+    bench.until_titled(&["Flab recovery"]);
+    // The process before it has gone by then, and the title of a page that was ended would stay.
+    sleep(Duration::from_secs(3));
+    assert_eq!(pages(&bench).len(), 1, "{}", bench.log());
+    assert_eq!(bench.log().matches("too much memory").count(), 2);
+    bench.close_all();
+}
+
 #[cfg(feature = "automation")]
 #[test]
 fn it_shows_nothing_with_a_feature_whose_switch_has_another_name() {

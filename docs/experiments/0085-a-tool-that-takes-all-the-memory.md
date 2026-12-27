@@ -52,6 +52,8 @@ The network process has the same timer, and a tool can't keep its thread busy. T
 
 "Start this window again" brought Flab back at the same place, signed in. The same tool did it once more, and the bar then offered the recovery screen first, which opened.
 
+**WebKit doesn't say which process belongs to a window,** and it takes another one for some pages: the recovery screen asks for that with `Cross-Origin-Opener-Policy`. At first the app took that for a fault and didn't open the recovery screen beside a second window. Now it looks for new processes each time a page comes up. If it still had the wrong window, the memory would go on, and then the app ends the pages of the others too.
+
 **Closing** let a page go without ending its process. WebKit gives a page ten seconds to notice that nobody is there, which is enough for 5 GB. At first we asked the page whether it still answers, and that wasn't enough: it did, right after its loop, and then grew to 3.6 GB with the messages that waited. So the window now goes to an empty page first, which takes the tools and their messages with it, and after 3 seconds in any case the app ends the process. Until then the limit holds.
 
 ### How much a page needs
