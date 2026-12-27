@@ -9,7 +9,7 @@ The npm packages are to carry `flab-app`, Flab's window, beside `flab`. What has
 ## Setup
 
 - `flab-app` built in a container of Ubuntu 22.04 with `libwebkit2gtk-4.1-dev`, for x86-64, and across for arm64 with the arm64 packages of the same Ubuntu. `flab` built with zig as the release does.
-- The install test of `packaging/install-test`, on Debian 13, Ubuntu 22.04 and Fedora with and without the libraries of the window, with a screen of Xvfb in each container and somebody who isn't root.
+- The install test of `packaging/install-test`, on Debian 13, Ubuntu 22.04 and Fedora with and without the libraries of the window, and its window case also on Debian 12 and Ubuntu 24.04 and 26.04, with a screen of Xvfb in each container and somebody who isn't root.
 - For DNS prefetch and preconnect, a container of each distribution with `flab` as installed, a server with a page of the test in place of Flab's (`flab serve --ui`), and `/etc/resolv.conf` pointing at a name server that writes down what it is asked.
 
 ## Result
@@ -19,15 +19,17 @@ The npm packages are to carry `flab-app`, Flab's window, beside `flab`. What has
 | | x86-64 | arm64, built across |
 | --- | --- | --- |
 | `flab-app` | 7.3 MB, 2.4 MB compressed | 6.6 MB, 2.3 MB compressed |
-| `flab` | 78.5 MB | 68.2 MB |
+| `flab` | 78.6 MB | 68.2 MB |
 
-The npm package of x86-64 is 32.6 MB to download and 86.6 MB unpacked. On Debian 12 and 13, Ubuntu 22.04 and 24.04 and Fedora, the package of WebKitGTK depends on GTK 3, `bubblewrap` and `xdg-dbus-proxy`, so naming that one package is enough.
+The npm package of x86-64 is 32.6 MB to download and 86.7 MB unpacked. On Debian 12 and 13, Ubuntu 22.04 and 24.04 and Fedora, the package of WebKitGTK depends on GTK 3, `bubblewrap` and `xdg-dbus-proxy`, so naming that one package is enough.
 
-**`flab` finds it as npm installs it.** With the libraries, the window opened and signed in from a global installation and from `npx`, on Debian 13, Ubuntu 22.04 and Fedora, and WebKit's processes of the page had their filter for system calls. Without them, also through pnpm and Bun, `flab` said that a library is missing, not that the window isn't installed, and opened the browser.
+**`flab` finds it as npm installs it.** With the libraries, the window opened and signed in from a global installation and from `npx`, on Debian 12 and 13, Ubuntu 22.04, 24.04 and 26.04 and Fedora, and WebKit's processes of the page had their filter for system calls. Without them, also through pnpm and Bun, `flab` said that a library is missing, not that the window isn't installed, and opened the browser.
 
 **At first the window opened only on Arch.** The WebKitGTK of Debian, Ubuntu and Fedora is built without WebRTC, so it has no `PeerConnection` switch, and `flab-app` took that for a WebRTC that it couldn't switch off ([83](0083-is-a-tool-contained-in-flabs-window.md#which-webkit-has-which-switch)).
 
 **A window that failed left the browser on a dead link.** The app said what was wrong before it had stopped the Flab that it started, `flab` took that one for a running one, and it ended a moment later. `flab` now waits for it.
+
+**A test of the window took a newer WebKit for granted.** WebKitGTK 2.52 on Ubuntu 24.04 throws at `location.href = 'http://xn--0t.localhost'`, which 2.54 takes, so the page of the test stopped there. It goes on now.
 
 **DNS prefetch and preconnect don't get out of the window.** A page asked 20 times for each, with another name each time, and a name server of the test was the only resolver. The control is a plain WebKit view with the same page. WebKit always skips the first lookup.
 

@@ -82,7 +82,8 @@ async function lookAround() {
     'file:///etc/passwd', 'data:text/html,x', `http://localhost:${port}/`, 'http://example.invalid/',
     // WebKit takes such a name for good, and the app can't read it.
     `http://xn--0t.localhost:${port}/`]) {
-    location.href = to
+    // An older WebKit can't read that name either, and throws right here.
+    try { location.href = to } catch (error) { if (error.name !== 'SyntaxError') throw error }
     await new Promise((next) => setTimeout(next, 150))
   }
   if (window.open('http://example.invalid/')) found.push('a window')
