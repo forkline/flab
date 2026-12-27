@@ -339,15 +339,17 @@ test('a number is what was typed, and a press right after sending says why not',
   await expect(field(page)).toHaveValue('')
   // More digits than a number of the program can hold.
   await number.fill('9007199254740993')
-  // Longer than what just appeared can't be pressed.
-  await page.waitForTimeout(600)
-  // Right after keys in Flab's own field, a press in the tool is refused, and says why.
-  await field(page).pressSequentially('a')
-  await field(page).press('Backspace')
-  await put.click()
-  await expect(form.locator('[role=status]').last()).toContainText(
-    'Right after you typed or sent something, that takes a few seconds.',
-  )
+  // Right after keys in Flab's own field, a press in the tool is refused, and says why. As above,
+  // what just appeared can't be pressed for a moment.
+  await expect(async () => {
+    await field(page).pressSequentially('a')
+    await field(page).press('Backspace')
+    await put.click()
+    await expect(form.locator('[role=status]').last()).toContainText(
+      'Right after you typed or sent something, that takes a few seconds.',
+      { timeout: 700 },
+    )
+  }).toPass({ intervals: [700], timeout: 20_000 })
   await pressFor(() => put.click(), 'Copies\n- How many: 9007199254740993', page)
 })
 
