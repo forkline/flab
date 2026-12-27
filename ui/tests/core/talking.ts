@@ -63,6 +63,8 @@ export async function asked(bench: Bench) {
 export async function ended(bench: Bench, turns: number) {
   const state = async () => {
     const [first] = (await bench.flab('conversations')).conversations
+    // The first one may not be made yet.
+    if (!first) return
     const { state, turn, waiting = [] } = await bench.flab('show', first.ref.id)
     return { state, turn, waiting: waiting.length }
   }
