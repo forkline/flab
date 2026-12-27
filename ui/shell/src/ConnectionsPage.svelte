@@ -193,6 +193,11 @@ async function allow(name: string, title: string) {
   }
 }
 
+/** The programs that its connector starts and that aren't on this computer. */
+const missingOf = (uses: string | undefined) =>
+  all?.connectors.find((one) => one.name === uses)?.programs.filter(({ path }) => path === null) ??
+  []
+
 async function answer(yes: 'yes' | 'no' | 'later') {
   const now = asked
   asked = undefined
@@ -200,7 +205,12 @@ async function answer(yes: 'yes' | 'no' | 'later') {
   const done = await connections.allow(now.name, now.question)
   const what = givesAgents(now.name) ? 'agents' : 'tickets'
   if (done.result === 'done') {
-    onSaid(`Tools can show the ${what} of “${visibly(now.title)}” now.`)
+    const [missing] = missingOf(all?.connections.find((one) => one.name === now.name)?.uses)
+    onSaid(
+      missing
+        ? `Allowed “${visibly(now.title)}”. It can’t show ${what} yet: \`${visibly(missing.name)}\` isn’t on this computer. ${visibly(missing.install)}`
+        : `Tools can show the ${what} of “${visibly(now.title)}” now.`,
+    )
     if (what === 'agents') given = now.name
   } else onSaid(`That didn’t work. ${('reason' in done && done.reason) || 'Flab doesn’t answer.'}`)
   api.looking?.soon()
@@ -278,6 +288,14 @@ async function withdraw(name: string) {
           {/if}
           {#if one.other}
             <p class="note">The file uses another connector than what you set, so that isn’t used.</p>
+          {/if}
+          {#if !one.off}
+            {#each missingOf(uses) as program (program.name)}
+              <p class="note">
+                It needs <code>{visibly(program.name)}</code>, which isn’t on this computer.
+                {visibly(program.install)}
+              </p>
+            {/each}
           {/if}
           {#if one.ids !== undefined}
             <p>

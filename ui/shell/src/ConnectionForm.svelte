@@ -40,6 +40,8 @@ const fields = untrack(() =>
   connector.settings.filter(({ name }) => !isSetUp || connection?.lacks?.includes(name)),
 )
 
+const missing = $derived(connector.programs.filter(({ path }) => path === null))
+
 let title = $state(untrack(() => connection?.title ?? connector.title))
 const settings = $state(
   untrack(() =>
@@ -112,6 +114,12 @@ async function save(event: Event) {
       it.
     </p>
   {/if}
+  <!-- What it needs before any field: without the program, nothing that is written helps. -->
+  {#each missing as { name, install } (name)}
+    <p class="note" role="status">
+      It needs <code>{visibly(name)}</code>, which isn’t on this computer. {visibly(install)}
+    </p>
+  {/each}
   {#if isSetUp || shared}
     <p>
       <strong>{visibly(connection?.title ?? title)}</strong>
@@ -128,8 +136,8 @@ async function save(event: Event) {
       <p id="{id}-title-hint" class="quiet small">What you see below the tools that show what it gives.</p>
     </div>
   {/if}
-  {#each fields as { name, title, hint, optional, choices, yours } (name)}
-    {const describes = $derived(`${id}-${name}-hint ${id}-${name}-from`)}
+  {#each fields as { name, title, hint, advice, optional, choices, yours } (name)}
+    {const describes = $derived(`${id}-${name}-hint ${id}-${name}-advice ${id}-${name}-from`)}
     <div class="field">
       <label id="{id}-{name}-label" for="{id}-{name}">{visibly(title)}{optional ? ' (can be empty)' : ''}</label>
       {#if choices.length > 0}
@@ -148,6 +156,7 @@ async function save(event: Event) {
         />
         {#if hint}<p id="{id}-{name}-hint" class="quiet small">Such as <code>{visibly(hint)}</code></p>{/if}
       {/if}
+      {#if advice}<p id="{id}-{name}-advice" class="quiet small">{visibly(advice)}</p>{/if}
       {#if yours && hasFile}
         <p class="quiet small">About you, so it is kept only on this computer.</p>
       {/if}
