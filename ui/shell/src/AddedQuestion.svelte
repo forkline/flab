@@ -312,7 +312,6 @@ function hear(heading: HTMLElement) {
   .buttons {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
     gap: 10px;
   }
 

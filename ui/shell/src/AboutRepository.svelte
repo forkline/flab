@@ -31,7 +31,7 @@ async function copy() {
 }
 </script>
 
-<footer>
+<footer class="flab-beside">
   {#if isListed}
     <p class="small quiet">
       {#if !known}
@@ -51,17 +51,3 @@ async function copy() {
   {/if}
   <button type="button" onclick={copy}>Copy this page as a file</button>
 </footer>
-
-<style>
-  footer {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px 16px;
-  }
-
-  p {
-    flex: 1 1 280px;
-  }
-</style>

@@ -3,7 +3,7 @@ import { defineConfig } from '@playwright/test'
 const port = Number(process.env.PORT ?? 5190)
 
 /** What has to hold for whoever serves the page and the tools: Vite here, and `flab serve`. */
-const both = /(isolation|stuck)\.spec\.ts/
+const both = /(isolation|stuck|wide)\.spec\.ts/
 
 export default defineConfig({
   testDir: 'tests',

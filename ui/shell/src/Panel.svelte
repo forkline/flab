@@ -53,21 +53,32 @@ const { title, subject, buttons, children, ...rest }: Props = $props()
   /* The title is whole before anything else gets room, and a long one of a narrow panel is cut. */
   h2 {
     flex: 0 1 auto;
-    margin-right: auto;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
-  /* It has what the title leaves. Its gap is its own, so that it takes nothing when it is gone. */
+  /* The menu and the close button are in the corner. All else stands beside the title, and what the
+     panel is about comes after it. */
+  header > :global(:is(.menu, .close)) {
+    order: 2;
+    margin-left: auto;
+  }
+
+  header > :global(.menu ~ .close) {
+    margin-left: 0;
+  }
+
+  /* It has what the title and the buttons leave. Its gap is its own, so that it takes nothing when it
+     is gone. */
   .subject {
+    order: 1;
     container-type: inline-size;
     flex: 1 1 0;
     min-width: 0;
     margin-left: -10px;
     font-size: 12.5px;
     font-weight: 700;
-    text-align: right;
   }
 
   .subject > span {

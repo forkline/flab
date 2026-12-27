@@ -175,8 +175,7 @@ async function act(event: Event, run: () => Promise<unknown>) {
     flex: none;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 8px 16px;
+    gap: 8px 20px;
     padding: 8px var(--flab-space-panel);
     border: 1px solid var(--flab-line);
     border-radius: var(--flab-shape-panel);
@@ -194,6 +193,7 @@ async function act(event: Event, run: () => Promise<unknown>) {
 
   p {
     min-width: 0;
+    max-width: var(--flab-reading-width);
     margin: 0;
     overflow-wrap: anywhere;
   }

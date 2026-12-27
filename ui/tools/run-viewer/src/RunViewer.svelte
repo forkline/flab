@@ -615,7 +615,13 @@ const megabytes = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`
     flex: none;
     flex-wrap: wrap;
     align-items: center;
-    gap: 4px 10px;
+    gap: 4px 20px;
+  }
+
+  /* As wide as its longest word about, so that the buttons after it stay where they are. */
+  .state {
+    min-width: 6.5em;
+    margin-left: -10px;
   }
 
   .link {
@@ -639,7 +645,6 @@ const megabytes = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
-    margin-left: auto;
   }
 
   [aria-disabled='true'] {

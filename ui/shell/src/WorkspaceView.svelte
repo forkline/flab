@@ -29,7 +29,7 @@ interface Props {
   phone: boolean
   /** Below the title, if there is more to say than the workspace's own note. */
   note?: string
-  /** On the right of the title. */
+  /** After the title. */
   controls?: Snippet
   /** Where this workspace is given away, if it is one of yours. */
   shareAt?: string | undefined
@@ -41,6 +41,8 @@ interface Props {
   below?: Snippet
   /** What the heading and the part above the panels say is known, or can't be. */
   isRead?: boolean
+  /** All that decides which buttons the heading has is known, or can't be. */
+  isHeadingRead?: boolean
   /** What is wrong with the file of this workspace, or with one that would be here. */
   problems?: Problem[]
   /** The person pressed “Open it” for the panel with this key. */
@@ -84,6 +86,7 @@ const {
   above,
   below,
   isRead = true,
+  isHeadingRead = true,
   problems = [],
   onOpenIt,
   onUse,
@@ -339,7 +342,7 @@ function showFollower(slot: Opened, name: string) {
 </script>
 
 <header bind:this={heading}>
-  <div>
+  <div class="named">
     <h1 class="page-title">{workspace.title}</h1>
     <p class="quiet">{note ?? workspace.note}</p>
   </div>
@@ -351,15 +354,20 @@ function showFollower(slot: Opened, name: string) {
       <Icon path="M11 5a6 6 0 100 12 6 6 0 000-12M15.500 15.500L20 20" />
     </button>
   {/if}
+  <!-- They stand after the title, so one that came late would push those after it. They are seen
+       once it's known which of them there are. -->
+  <div class={['actions', !isHeadingRead && !isLate && 'unseen']}>
+    {@render controls?.()}
+    {#if shareAt && !isArranging}
+      <a class="share" href={shareAt} aria-label="Share {workspace.title}">Share</a>
+    {/if}
+    {#if canArrange && !isArranging && !hasTabs}
+      <button class="arrange" bind:this={arrangeButton} onclick={arrange}>Arrange</button>
+    {/if}
+  </div>
+  <!-- Last, because it comes while a person is here. -->
   {#if board.changed}
     <ForNow {onKeep} {onPutBack} />
-  {/if}
-  {@render controls?.()}
-  {#if shareAt && !isArranging}
-    <a class="share" href={shareAt} aria-label="Share {workspace.title}">Share</a>
-  {/if}
-  {#if canArrange && !isArranging && !hasTabs}
-    <button class="arrange" bind:this={arrangeButton} onclick={arrange}>Arrange</button>
   {/if}
 </header>
 
@@ -635,15 +643,24 @@ function showFollower(slot: Opened, name: string) {
     gap: 12px min(12px, var(--flab-space-gap));
   }
 
-  header > div {
+  .named {
     flex: 1 1 160px;
+  }
+
+  .actions {
+    display: contents;
+  }
+
+  .actions.unseen > :global(*) {
+    visibility: hidden;
   }
 
   header p {
     margin-top: 5px;
   }
 
-  header > button {
+  header > button,
+  header .arrange {
     display: grid;
     flex: none;
     place-items: center;
@@ -806,7 +823,7 @@ function showFollower(slot: Opened, name: string) {
   }
 
   /* A word, and not one of the round buttons of a phone. */
-  header > .share {
+  header .share {
     display: inline-flex;
     flex: none;
     align-items: center;
@@ -820,9 +837,33 @@ function showFollower(slot: Opened, name: string) {
     text-decoration: none;
   }
 
-  header > .arrange {
+  header .arrange {
     width: auto;
     padding: 0 19px;
+  }
+
+  /* With room, the buttons follow the title, and what the workspace says is below both. Without,
+     they are in the corner, where the edge is near. */
+  @media (width >= 760px) {
+    .named {
+      display: contents;
+    }
+
+    h1 {
+      min-width: 0;
+      margin-right: 8px;
+    }
+
+    header p {
+      order: 1;
+      flex: 0 0 100%;
+      margin-top: -7px;
+    }
+
+    header .share,
+    header .arrange {
+      align-self: center;
+    }
   }
 
   .slot[hidden] {

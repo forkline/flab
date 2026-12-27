@@ -122,8 +122,9 @@ function dismiss() {
   }
 
   .warning p {
-    flex: 1 1 300px;
-    max-width: 900px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: var(--flab-reading-width);
     padding: 6px 0;
     text-align: left;
   }

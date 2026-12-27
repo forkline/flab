@@ -756,8 +756,8 @@ function sentence(text: string) {
 const style = `
 body { display: flex; flex-direction: column; overflow-x: hidden; }
 .flab-panel-place { display: flex; flex: 0 1 auto; flex-direction: column; min-height: 0; }
-.flab-panel-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 14px; padding-top: 6px; }
+.flab-panel-foot { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 4px 20px; padding-top: 6px; }
 .flab-panel-foot[hidden], .flab-panel-foot [hidden] { display: none; }
-.flab-panel-foot span { flex: 1 1 120px; overflow-wrap: anywhere; }
+.flab-panel-foot span { flex: 0 1 auto; min-width: 0; max-width: var(--flab-reading-width, 70ch); overflow-wrap: anywhere; }
 .flab-panel-again { flex: none; }
 `

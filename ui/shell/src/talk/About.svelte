@@ -170,7 +170,7 @@ $effect(() => {
   {#if allowed.length === 0}
     <p class="quiet">Nothing. What you allow in this conversation is listed here.</p>
   {:else}
-    <ul aria-labelledby="{id}-allowed">
+    <ul class="flab-aligned" aria-labelledby="{id}-allowed">
       {#each allowed as one (one.answer)}
         <li>
           <div>
@@ -183,7 +183,7 @@ $effect(() => {
               {one.uses === 1 ? 'Used once.' : `Used ${one.uses} times.`}
             </p>
           </div>
-          <button aria-disabled={!steady.ready} onclick={(event) => onForget(event, one.answer)}>
+          <button class="flab-act" aria-disabled={!steady.ready} onclick={(event) => onForget(event, one.answer)}>
             Ask me again
           </button>
         </li>
@@ -224,10 +224,6 @@ $effect(() => {
   }
 
   li {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px;
     padding: 8px 10px;
     border: 1px solid var(--flab-line);
     border-radius: var(--flab-shape-item);
