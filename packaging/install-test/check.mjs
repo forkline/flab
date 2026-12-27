@@ -1,9 +1,11 @@
 // Runs inside of a container: installs the packed packages as people do, and uses what was
 // installed. See run.sh.
 //
-//   node check.mjs npm|pnpm|bun
+//   node check.mjs npm|pnpm|bun|window|no-sandbox
 //
 // On a system with musl, such as Alpine, it looks only that `flab` says that there is none for it.
+// Without the libraries of Flab's window, bare `flab` has to say so and open the browser. `window` and
+// `no-sandbox` run where the libraries are, install with npm and look only at the window.
 // With FLAB_EMULATED=1 it leaves out what needs the locked process, which an emulated processor
 // can't have.
 
@@ -17,7 +19,9 @@ import path from 'node:path'
 import { createInterface } from 'node:readline'
 import { registry } from './registry.mjs'
 
-const manager = process.argv[2]
+const mode = process.argv[2]
+const window = mode === 'window' || mode === 'no-sandbox'
+const manager = window ? 'npm' : mode
 const emulated = process.env.FLAB_EMULATED === '1'
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'))
 const env = {
@@ -35,6 +39,10 @@ const bin = {
 env.PATH = `${bin}:${env.PATH}`
 const flab = path.join(bin, 'flab')
 const step = (what) => console.log(`  ok ${what}`)
+// Why bare `flab` opens the browser.
+const noLibrary =
+  /not in its own window: a library of the system is missing, lib\S+\.so\.\d+, which comes with .*Fedora.*Arch\.\n/
+const noSandbox = /not in its own window: WebKit's sandbox .*\.\n/
 
 function start(command, args, options = {}) {
   const child = spawn(command, args, { env, cwd: home, ...options })
@@ -103,7 +111,9 @@ if (!process.report.getReport().header.glibcVersionRuntime) {
   process.exit(0)
 }
 assert.deepEqual(systems, [`flab-linux-${process.arch}-gnu`])
-step(`${manager} installed it, and only the program of ${process.arch}`)
+const beside = programs.map((it) => path.join(home, path.dirname(it), 'flab-app'))
+for (const app of beside) fs.accessSync(app, fs.constants.X_OK)
+step(`${manager} installed it with its window, and only that of ${process.arch}`)
 
 assert.equal((await run(flab, ['--version'])).out, `flab ${version}\n`)
 assert.equal((await run(flab, ['--version'])).err, '')
@@ -117,6 +127,12 @@ const once = {
 }[manager]
 assert.match((await run(...once)).out, new RegExp(`flab ${version.replaceAll('.', '\\.')}\n`))
 step(`${once[0]} without installing`)
+
+if (window) {
+  await (mode === 'window' ? looksAtTheWindow() : opensTheBrowserInstead(noSandbox, await screen()))
+  packed.close()
+  process.exit(0)
+}
 
 // The message of a system that there is no build for.
 const launcher = fs.realpathSync(
@@ -210,6 +226,9 @@ const data = path.dirname(
 assert.equal(fs.readFileSync(path.join(data, 'flab.db')).subarray(0, 15).toString(), 'SQLite format 3')
 fs.writeFileSync(path.join(data, 'settings.json'), JSON.stringify({ flab_repository: repository }))
 step('a work item is written and read, with SQLite')
+
+// The libraries of the window aren't here, and no screen is either: they are missed first.
+await opensTheBrowserInstead(noLibrary, ':99')
 
 async function serve(...args) {
   const server = start(flab, ['serve', '--port', '0', ...args])
@@ -328,3 +347,65 @@ for (const [name, command] of commands) {
 forge.closeAllConnections()
 forge.close()
 packed.close()
+
+/** The number of a screen that nobody sees, which ends with the container. */
+async function screen() {
+  const xvfb = start('Xvfb', ['-displayfd', '1', '-screen', '0', '1280x800x24', '-nolisten', 'tcp'])
+  const number = await until('a screen', () => xvfb.out.includes('\n') && xvfb.out.trim())
+  env.XDG_RUNTIME_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'run-'))
+  return `:${number}`
+}
+
+/** Bare `flab` where its window can't start: it says why, and opens the browser. */
+async function opensTheBrowserInstead(why, display) {
+  const opened = path.join(home, 'opened')
+  const browser = path.join(home, 'browser')
+  fs.writeFileSync(browser, `#!/bin/sh\necho "$1" >'${opened}'\n`, { mode: 0o755 })
+  const its = { ...env, DISPLAY: display, FLAB_BROWSER: browser }
+  const flabs = start(flab, ['--port', '0'], { env: its })
+  const said = () => `no browser was opened\n${flabs.out}\n${flabs.err}`
+  const looked = () => fs.existsSync(opened) && fs.readFileSync(opened, 'utf8')
+  await until('the browser', looked).catch(() => assert.fail(said()))
+  assert.match(flabs.err, why)
+  assert.match(flabs.out, /Flab is running at .*\nOpening it in your browser/)
+  const done = await stop(flabs, 'SIGINT')
+  assert.equal(done.code, 0, done.err)
+  step(`without a window: ${done.err.trim()}`)
+}
+
+/** Flab's window, as installed, on a screen that nobody sees. */
+async function looksAtTheWindow() {
+  env.DISPLAY = await screen()
+  const titles = () => execFileSync('xwininfo', ['-root', '-tree'], { env, encoding: 'utf8' })
+  const processes = () =>
+    fs.readdirSync('/proc').flatMap((pid) => {
+      try {
+        const read = (name) => fs.readFileSync(`/proc/${pid}/${name}`, 'utf8')
+        return /^\d+$/.test(pid) ? [{ pid: Number(pid), args: read('cmdline').split('\0'), status: read('status') }] : []
+      } catch {
+        return []
+      }
+    })
+  const apps = () => processes().filter((it) => it.args[0].endsWith('/flab-app'))
+  const npx = ['npx', ['--yes', '--registry', url, wanted]]
+  for (const [how, [command, args]] of [['installed', [flab, []]], ['from npx', npx]]) {
+    env.FLAB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'data-'))
+    // It returns, so nothing of the window holds the terminal. Where the window fails, `flab` stays
+    // and serves the browser, so it is ended after a while.
+    const opened = await run(command, args, { timeout: 90_000 })
+    assert.equal(opened.out, 'Flab is open in its own window.\n', opened.err)
+    assert.equal(opened.err, '')
+    const [app, ...more] = apps()
+    assert.equal(more.length, 0)
+    assert.match(app.args[0], /flab-linux-\w+-gnu\/bin\/flab-app$/)
+    assert.equal(app.args[0].includes('/_npx/'), how === 'from npx', app.args[0])
+    await until('the page, signed in', () => titles().includes('"Today · Flab"'))
+    const pages = processes().filter((it) => it.status.startsWith('Name:\tWebKitWebProces'))
+    assert(pages.length > 0)
+    for (const page of pages) assert.match(page.status, /\nSeccomp:\t2\n/)
+    assert.match((await run(command, args)).out, /^Flab is open already\./)
+    step(`flab ${how} opens its window, signed in, with WebKit's sandbox`)
+    process.kill(app.pid, 'SIGTERM')
+    await until('the window and its Flab to end', () => !apps().length && !running().length, 20)
+  }
+}
