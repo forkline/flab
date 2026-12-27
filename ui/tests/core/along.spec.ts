@@ -206,11 +206,28 @@ test('the button names what it adds, and a tool that changes it doesn’t hold �
   await click(page, /^Add /)
   const remove = goes(page).getByRole('button', { name: /^Remove “/ })
   await expect(remove).not.toHaveAttribute('aria-disabled', 'true')
+  // What the two buttons say right when the first one names the other item. It waits only for a
+  // moment, and a busy computer can be later than that to look.
+  await goes(page).evaluate((goes) => {
+    const atOnce = new Promise((resolve) => {
+      const observer = new MutationObserver(() => {
+        const adds = goes.querySelector('button.add')
+        if (!adds?.textContent?.includes('Send the receipt')) return
+        observer.disconnect()
+        const removes = goes.querySelector('button[aria-label^="Remove “"]')
+        resolve([adds.getAttribute('aria-disabled'), removes?.getAttribute('aria-disabled')])
+      })
+      observer.observe(goes, { subtree: true, childList: true, characterData: true })
+    })
+    Object.assign(window, { atOnce })
+  })
   await choose(page, /Send the/)
   await expect(adding(page)).toHaveAccessibleName('Add Work item: Send the receipt')
   // What the button says is new, so it waits. What is on the cards isn’t.
-  expect(await adding(page).getAttribute('aria-disabled')).toBe('true')
-  expect(await remove.getAttribute('aria-disabled')).toBe('false')
+  expect(
+    await page.evaluate(() => (window as unknown as { atOnce: Promise<unknown> }).atOnce),
+  ).toEqual(['true', 'false'])
+  await expect(remove).toHaveAttribute('aria-disabled', 'false')
 })
 
 /** An own copy of the list of work items, which selects several things at once. */
