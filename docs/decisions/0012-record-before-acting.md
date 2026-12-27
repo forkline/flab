@@ -30,6 +30,7 @@ A run's folder is the truth about it. SQLite is an index of the runs and can be 
 - Before anything is read, the core compares the run folders with the index and reads the ones that changed.
 - Events say **what** changed, not how. A client then reads it again.
 - Paths of this computer are in Flab's data folder, never in the Flab repository.
+- `flab` without a command starts Flab behind its [window](0108-the-desktop-app.md), and stops it with the last one. So what runs can be seen.
 - Nothing starts by itself. A run without a runner stays as it is until someone resumes it.
 
 How this is built is in [Architecture](../architecture.md#one-core-and-many-programs).
