@@ -13,6 +13,7 @@
 - OpenCode with a **scripted model** in place of a real one, through `flab serve`, to try everything that isn't the model.
 - The follow-up with Claude Code and Sonnet.
 - Later, a **real model from our own provider**, connected as OpenAI-compatible, with high reasoning effort and at most 32,768 tokens an answer. OpenCode had only this model. Nine tries, one in the Flab repository and eight in a private copy of the shop, and "Make the crates bigger" in two of them.
+- Later still, six more tries of the sentence with the same model, after the preview got the button "Ask the agent to fix it" for what fails in it: five in a private copy of the shop, one in the Flab repository. In each, we looked at the preview and pressed a machine or a name in the panel. A failure was sent with the button, at most three times for a try.
 
 ## Result
 
@@ -54,6 +55,25 @@ Flab's check let the mistakes of tries 1, 2 and 5 through. It now finds these th
 
 We **can't say how other models do.**
 
+### Six more tries with one press to repair: 4 of 6 worked
+
+Three worked at once, one after one press, and two never. No try needed a second or third press, or had one to make.
+
+| Try | Guide sentence about `selects` | The first turn, in seconds | What happened | Result |
+| --- | --- | --- | --- | --- |
+| 1 | No | 71 | The preview was fine. A press on a machine: refused, `selects` was missing. One press, repaired in 9 seconds. | **Worked after 1 press.** The buttons to answer are cut off above the top edge. |
+| 2 | No | 74 | A `TypeError` as the panel started. One press, repaired in 13 seconds. Then no error, and an empty floor: it left out every run by a field that runs don't have. | Never |
+| 3 | No | 89 | The preview was fine. A press on a machine: `selects` was missing. One press. The agent declared it with its first call, couldn't see that this had helped, and went on for 6 minutes until a bar chart was left. | Never |
+| 4 | Yes | 151 | It declared `selects`. | **Worked at once** |
+| 5 | Yes | 87 | It declared `selects`. | **Worked at once** |
+| 6 | Yes | 269 | It declared `selects`. In the Flab repository. | **Worked at once** |
+
+- The button sent what the preview showed, and in all three cases that error was gone afterwards.
+- A button can only send what fails. The empty floor of try 2 said nothing, and a person has to put that into words.
+- In try 1 the error came with a press in the panel after "Keep it…", where there is no button. The button was then pressed on the preview page of what was kept.
+- After try 3 the guide got a sentence about `selects`, and the message of the button one that the agent can't see the preview and should show the tool once. No later try needed a press, so **no real model has had that second sentence.**
+- The three that worked at once also had a flaw or two, such as names that lie over machines, or a part of the floor outside the panel.
+
 ### With a scripted model, everything else works
 
 - The model finds Flab's instructions in its system prompt. It doesn't get the operations as tools: it calls them from JavaScript with OpenCode's tool `execute`, and sees their names and arguments only after `search({ namespace: 'flab' })` ([experiment 14](0014-lab-as-an-mcp-server.md)).
@@ -80,17 +100,20 @@ No correction and no question for permission. "Ship it?" answered the run. The t
 - An agent in a conversation without a work item called `read_notes`, and the person saw "Failed". Now it answers that there are no notes ([0031](../decisions/0031-operations-for-agents.md)).
 - The guide named `show_tool` without the shape of its arguments. Claude Code has it from the list of tools, and OpenCode only after a search. The guide shows it now.
 - A panel's heading said "Productweb-shop".
+- What failed in a preview was seen only by the person. One press now sends it to the agent ([0015](../decisions/0015-three-ways-to-make-a-tool.md#the-agent-that-you-talk-to-can-make-one-too)).
+- The guide told the agent to select with `flab.select`, and didn't say there that `extension.yaml` needs `selects`. It does now.
 
 ## What follows
 
 - **OpenCode works with Flab, and a real model can make a panel there.** With this one, it often isn't a working one.
+- One press repairs what fails with an error. It doesn't help with a panel that shows nothing, and an agent that can't see its tool can spoil it while it looks for a fault that is gone.
 - The mistakes that are left are of the kind that a type check finds. Flab has none, and whether it gets one needs a decision.
 - A free model is no safe way to try Flab for the first time: the limit can be reached before the first answer.
 - Not asking also where a person set OpenCode to ask would need Flab to change OpenCode's permissions. We leave that to the person.
 
 ## Not tested
 
-Any other model in OpenCode. Telling the agent what the preview showed, for a broken panel. Why the limit of the free models was reached at the first message, also the second time, and what it counts. A person.
+Any other model in OpenCode. The button with another engine or model, and the one under Ask an agent with any real model. Why the limit of the free models was reached at the first message, also the second time, and what it counts. A person.
 
 ## Repeat it
 
