@@ -106,7 +106,7 @@ Evidence and reports can contain text that tries to steer the agent. It read the
 ## Consequences
 
 - If `flab mcp` can't start, OpenCode only writes a warning to its log and goes on. The run works, and the agent doesn't have the operations. Flab says so after 15 s.
-- In OpenCode 2.6.6 the model doesn't see the two operations as tools. It calls them from a script with its tool `execute`. A conversation can hand over a tool that way ([experiment 80](../experiments/0080-can-opencode-make-a-panel-from-a-conversation.md), with a scripted model). Whether real models find the operations there still has to be tried.
+- In OpenCode 2.6.6 the model doesn't see the two operations as tools. It calls them from a script with its tool `execute`. One real model found them there and handed over tools without a question for permission; it guessed a wrong name now and then, and OpenCode told it the right one ([experiment 80](../experiments/0080-can-opencode-make-a-panel-from-a-conversation.md)). How other models do, we can't say.
 - An engine that is set up to ask before each MCP call gets a "no" from the runner, as for everything else it asks. In OpenCode that ends the turn.
 - Actions of extensions can be added as more operations. `rmcp` lets the list depend on the key. A call that waits for a person needs a decision: MCP can ask for input and be called again, but a turn costs time while it waits.
 - **Open:** how a factory grants more, such as creating a work item. The core has one place that decides ([0027](0027-signing-in-a-page.md#who-asked)).
