@@ -2,7 +2,7 @@ use std::ffi::OsString;
 use std::io::{self, Write};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::{env, fs};
 
 use anyhow::{Context, bail};
@@ -10,8 +10,9 @@ use flab_core::{Core, LINK_LIFE, Link};
 
 /// Open Flab in your browser
 ///
-/// Flab has to be running, with `flab serve`. The browser gets a link that signs in one page and
-/// works once. The environment variable `FLAB_BROWSER` can name another program to open it with.
+/// Flab has to be running: `flab` starts it and opens it in one step. The browser gets a link that
+/// signs in one page and works once. The environment variable `FLAB_BROWSER` can name another program
+/// to open it with.
 #[derive(clap::Args)]
 pub struct Args {
     /// Which Flab to open, if several are running
@@ -28,9 +29,12 @@ pub struct Args {
 }
 
 pub fn run(core: &Core, args: &Args) -> anyhow::Result<()> {
-    let link = core.new_link(choose(&core.ports()?, args.port)?)?;
+    let port = choose(&core.ports()?, args.port)?;
+    let link = core.new_link(port)?;
+    let desktop = has_desktop();
     if !args.no_browser
-        && let Err(error) = open(core.data(), &link)
+        && desktop
+        && let Err(error) = browser(core.data(), &link)
     {
         eprintln!("Couldn't start a browser: {error:#}");
     }
@@ -38,20 +42,62 @@ pub fn run(core: &Core, args: &Args) -> anyhow::Result<()> {
     if args.json {
         writeln!(out, "{}", serde_json::to_string(&link)?)?;
     } else {
-        let minutes = LINK_LIFE.as_mins();
-        writeln!(
-            out,
-            "This link opens Flab. It works once, within {minutes} minutes:"
-        )?;
-        writeln!(out, "{}", link.url)?;
+        say_link(&mut out, &link)?;
+        if !desktop {
+            say_more(&mut out, port)?;
+        }
     }
     Ok(())
 }
 
+/// The link, for somebody to open.
+pub fn say_link(out: &mut impl Write, link: &Link) -> io::Result<()> {
+    let minutes = LINK_LIFE.as_mins();
+    writeln!(
+        out,
+        "This link opens Flab. It works once, within {minutes} minutes:"
+    )?;
+    writeln!(out, "{}", link.url)
+}
+
+/// Where to get the next link, and how to use one from another computer.
+pub fn say_more(out: &mut impl Write, port: u16) -> io::Result<()> {
+    writeln!(out, "`flab open` makes another one.")?;
+    if !has_desktop() && set("SSH_CONNECTION") {
+        // The page only works with the same port on both sides.
+        writeln!(
+            out,
+            "You're connected over SSH. Run this on your own computer, with the name that you \
+             reach this one by, and then open the link there:"
+        )?;
+        writeln!(out, "ssh -L {port}:localhost:{port} <host>")?;
+    }
+    Ok(())
+}
+
+fn set(variable: &str) -> bool {
+    env::var_os(variable).is_some_and(|value| !value.is_empty())
+}
+
+/// Whether there is something to open a browser on. A browser that `FLAB_BROWSER` names is tried in
+/// any case, and on Windows with WSL there is the one of Windows.
+pub fn has_desktop() -> bool {
+    !cfg!(target_os = "linux")
+        || [
+            "FLAB_BROWSER",
+            "DISPLAY",
+            "WAYLAND_DISPLAY",
+            "WSL_DISTRO_NAME",
+            "WSL_INTEROP",
+        ]
+        .into_iter()
+        .any(set)
+}
+
 /// Only a port that Flab really is on. Whoever else listens there would get the code.
-fn choose(ports: &[u16], wanted: Option<u16>) -> anyhow::Result<u16> {
+pub fn choose(ports: &[u16], wanted: Option<u16>) -> anyhow::Result<u16> {
     match (wanted, ports) {
-        (_, []) => bail!("Flab isn't running. Start it with `flab serve`"),
+        (_, []) => bail!("Flab isn't running. Run `flab`, which starts it and opens it"),
         (None, [port]) => Ok(*port),
         (Some(wanted), ports) if ports.contains(&wanted) => Ok(wanted),
         (_, ports) => {
@@ -66,12 +112,12 @@ fn choose(ports: &[u16], wanted: Option<u16>) -> anyhow::Result<u16> {
 ///
 /// Every user of this computer can see the arguments of a program. So the browser gets a file that
 /// only this user can read, and the file leads to the link.
-fn open(data: &Path, link: &Link) -> anyhow::Result<()> {
+pub fn browser(data: &Path, link: &Link) -> anyhow::Result<Child> {
     let page = write_page(&data.join("opening"), &link.url)?;
     let browser = env::var_os("FLAB_BROWSER").filter(|browser| !browser.is_empty());
     let browser = browser.unwrap_or_else(|| OsString::from("xdg-open"));
     // Ctrl-C in this terminal doesn't reach a process group of its own.
-    Command::new(&browser)
+    let child = Command::new(&browser)
         .arg(page)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
@@ -79,7 +125,7 @@ fn open(data: &Path, link: &Link) -> anyhow::Result<()> {
         .process_group(0)
         .spawn()
         .with_context(|| browser.display().to_string())?;
-    Ok(())
+    Ok(child)
 }
 
 fn write_page(folder: &Path, url: &str) -> anyhow::Result<PathBuf> {

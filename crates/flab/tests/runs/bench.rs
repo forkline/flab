@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, ChildStdout, Command, Output, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -361,6 +361,25 @@ impl Server {
             address: url.strip_prefix("http://").unwrap().to_owned(),
             token: fs::read_to_string(about["token_file"].as_str().unwrap()).unwrap(),
         }
+    }
+
+    /// `flab` without a command, as `command` starts it, and what it prints. It has to be told to
+    /// stop when its stdin closes.
+    pub fn alone(bench: &Bench, mut command: Command) -> (Self, BufReader<ChildStdout>) {
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut process = command.spawn().unwrap();
+        let mut stdout = BufReader::new(process.stdout.take().unwrap());
+        let mut line = String::new();
+        stdout.read_line(&mut line).unwrap();
+        let url = line.trim_end().strip_prefix("Flab is running at http://");
+        let url = url.unwrap_or_else(|| panic!("it began with {line:?}"));
+        let token = fs::read_to_string(bench.data().join("token")).unwrap();
+        let server = Self {
+            process,
+            address: url.to_owned(),
+            token,
+        };
+        (server, stdout)
     }
 
     /// What the system knows about its process.

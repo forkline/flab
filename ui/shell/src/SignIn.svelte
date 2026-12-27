@@ -10,7 +10,7 @@ const show = (element: HTMLElement) => element.focus()
 <main class={{ over }} tabindex="-1" aria-labelledby="sign-in" {@attach show}>
   <div>
     <h1 id="sign-in" class="page-title">Sign in to Flab</h1>
-    <p>Run <code>flab open</code> in a terminal, and Flab opens here, signed in.</p>
+    <p>Run <code>flab</code> in a terminal. It opens this page signed in.</p>
     {#if session.problem}
       <p class="problem" role="alert">{session.problem}</p>
     {/if}

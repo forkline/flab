@@ -52,7 +52,7 @@ function dismiss() {
   {#if connection === 'gone'}
     <p class="attention">
       <strong>Flab isn’t answering.</strong>
-      What you see may be old. Runs go on without it. Start it again with <code>flab serve</code>,
+      What you see may be old. Runs go on without it. Start it again with <code>flab</code>,
       and this page goes on by itself.
     </p>
   {/if}

@@ -16,7 +16,7 @@ test('the page says how to sign in, and goes on once somebody did', async ({
   const server = await bench.serve()
   await page.goto(server.url)
   await expect(signInTitle(page)).toBeVisible()
-  await expect(page.getByText('Run flab open in a terminal')).toBeVisible()
+  await expect(page.getByText('Run flab in a terminal')).toBeVisible()
 
   const second = await context.newPage()
   const link = await bench.link()
@@ -36,7 +36,7 @@ test('an expired link says what to do', async ({ create, page }) => {
   bench.database('UPDATE sign_in_link SET expires = 0')
   await page.goto(link)
   await expect(page.getByRole('alert')).toContainText('This link has expired')
-  await expect(page.getByRole('alert')).toContainText('flab open')
+  await expect(page.getByRole('alert')).toContainText('Get a new one with `flab`')
   // A new one, opened in the same tab.
   await bench.open(page)
 })

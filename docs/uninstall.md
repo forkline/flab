@@ -21,6 +21,6 @@ A Flab that is older than the database refuses to open it and changes nothing. U
 
 ## Removing
 
-1. Stop `flab serve`, and wait until no run works.
+1. Stop Flab, with Ctrl+C in its terminal or by stopping its service, and wait until no run works.
 2. Delete the program, with `npm uninstall -g @forkline/flab` if you installed it so, and Flab's data folder. **This deletes your work items, conversations and runs for good**, and the private copies with whatever was never made into a branch. Copy what you want to keep first.
 3. The Flab repository is yours, and goes only if you delete it.

@@ -24,7 +24,7 @@ You need [Rust](https://rustup.rs) 1.98 or later, [Node](https://nodejs.org), [p
 git clone https://github.com/forkline/flab
 cd flab
 just build
-./target/release/flab serve
+./target/release/flab
 ```
 
 `target/release/flab` is all there is to install: put it wherever you like.

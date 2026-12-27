@@ -1,6 +1,6 @@
 # 0027. A page signs in with a link that works once, and Flab records who asked and calls a claim a claim
 
-**Accepted** on 23 December 2026
+**Accepted** on 23 December 2026. One command for starting and opening came on 27 December 2026.
 
 ## Context
 
@@ -20,17 +20,29 @@ Flab can't always know. Programs of yours can read Flab's token. A command looks
 
 ### Signing in
 
-1. **`flab open` makes a link** such as `http://localhost:7373/#sign-in=<code>`. The code is random, works once and expires after two minutes. Browsers don't send what follows `#`.
+1. **`flab` and `flab open` make a link** such as `http://localhost:7373/#sign-in=<code>`. The code is random, works once and expires after two minutes. Browsers don't send what follows `#`.
 2. **The browser gets a file, not the link.** The file is in Flab's data folder, which only you can open, and it leads to the link. The link is also printed, for when the browser can't read the file.
 3. **The page removes the code from the address** and exchanges it for a key of its own with `POST /api/sign-in`. Only a page on `http://localhost:<port>` may do that. The page keeps the key in `localStorage`, which belongs to that address and port. A key works for 30 days. The page never sends it: [see below](#before-the-page-sends-anything).
 4. **If a link is used twice, the key from the first time stops working.** One of the two may have stolen the link, and Flab can't tell which. The real user sees why, and opens Flab again.
 5. **Codes and keys are in the database**, so any process of yours can make a link, and a restart signs nobody out.
 6. **`flab serve` takes the port on both addresses**, or doesn't start. So no other program can answer for `localhost` while Flab runs.
-7. **`flab open` only opens a port that Flab really is on.** `flab serve` holds a lock on a file with its port. The system releases it however `flab serve` ends, so an old file isn't trusted.
+7. **Only a port that Flab really is on is opened.** A running Flab holds a lock on a file with its port. The system releases it however Flab ends, so an old file isn't trusted.
 
 The [recovery screen](0105-the-recovery-screen.md) has no script, so it can't read that key. It takes a link of `flab open` or a pass of the page once, and then has a key of its own.
 
 The files of the page and the tools need no key. The page has to load before it can sign in, and a tool's frame has nowhere to keep a key.
+
+### One command
+
+**`flab` without a command is all that a person types.** If no Flab of this data folder runs, it serves in the terminal, and opens the browser once it listens. If one runs, it opens that one and ends. So the link, the code and the key are something that nobody has to meet.
+
+- **`flab serve` stays without a browser,** for a service and for SSH, and `flab open` makes another link for a running Flab.
+- **Like `flab open`, it is refused in a tool's command and in a run,** because it signs a browser in.
+- **A browser that can't be started doesn't stop Flab.** Flab prints the link instead.
+- **Without a desktop no browser is tried:** on Linux, when there is neither `DISPLAY` nor `WAYLAND_DISPLAY`, it isn't WSL, and `FLAB_BROWSER` names nothing. Flab prints the link, and over SSH the command that forwards the port, with the same number on both sides ([why](#before-the-page-sends-anything)).
+- **A taken port is an error,** with the command for a free one. Flab doesn't pick one by itself, because the key of a signed-in page belongs to the port.
+
+**The link stays, also on `localhost`.** Other users of the computer can connect there, and so can a program in a container that shares the network. And the key that the page gets is how Flab tells what was done on its page from what a program or an agent did with a command or the token, as far as it can tell ([who asked](#who-asked)).
 
 ### Before the page sends anything
 
@@ -94,6 +106,9 @@ While Flab isn't running, another user of the computer can take its port, or a p
 | The SHA-256 of the key in the question | Always the same, and anybody could have Flab answer for it |
 | A key for one `flab serve` | Everybody would sign in again after each start |
 | Signing each request | Protects a little more, with a lot more that has to be right |
+| No key for a page on `localhost` | Every user of the computer and every such container could use Flab, and an agent would be taken for you |
+| `flab` starts a server in the background and ends | It hides a process from the person ([0012](0012-record-before-acting.md)) |
+| `flab` takes another port if its own is taken | Signed-in pages belong to the port, so each would have to sign in again |
 | A new host name for each start | The only way that also covers loading the page again, but no bookmark works and what the page stores is lost. Worth it if Flab is meant for computers with several users. |
 | HTTPS with a certificate of Flab's own | A warning in the browser, or a root certificate in the system |
 | **Who asked** | |

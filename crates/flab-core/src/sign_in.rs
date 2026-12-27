@@ -146,14 +146,14 @@ fn use_link(db: &mut Connection, code: &str, now: Timestamp) -> Result<Key> {
         .find(|(known, _)| secret::same(code, known));
     let result = match link {
         None => {
-            let message = "this link has expired or isn't complete. Get a new one with `flab open`";
+            let message = "this link has expired or isn't complete. Get a new one with `flab`";
             Err(Error::NotSignedIn(message.to_owned()))
         }
         Some((code, Some(key))) => {
             db.execute("DELETE FROM page_key WHERE key = ?", [key])?;
             db.execute("DELETE FROM sign_in_link WHERE code = ?", [code])?;
             let message = "this link was used before. In case someone else did that, the page that \
-                           used it is signed out too. Get a new link with `flab open`";
+                           used it is signed out too. Get a new link with `flab`";
             Err(Error::NotSignedIn(message.to_owned()))
         }
         Some((code, None)) => {

@@ -524,7 +524,7 @@ commands:
 | --- | --- |
 | `run` | The command as text, or as a list if a word has spaces: `[grep, -c, "two words", notes.txt]` |
 | `files` | More files of the tool that it uses. A file that `run` names doesn't have to be here. |
-| `environment` | Variables that it gets from the environment of `flab serve`, besides the usual ones such as `HOME` and `PATH` |
+| `environment` | Variables that it gets from the environment of the running Flab, besides the usual ones such as `HOME` and `PATH` |
 | `follows` | `true` if its output should appear while it runs. See [below](#a-command-that-follows). |
 | `seconds` | Flab ends it after this time. 30 if you don't say, and at most 600. |
 | `megabytes` | Flab ends it when it prints more. 5 if you don't say, and at most 16. |

@@ -393,7 +393,7 @@ async fn check(State(guard): State<Arc<Guard>>, mut request: Request, next: Next
             }
             Ok(Holder::Nobody) => {
                 let message = "the token is wrong, or this page isn't signed in any more. Open Flab \
-                               again with `flab open`";
+                               again with `flab`";
                 return refuse(StatusCode::UNAUTHORIZED, message);
             }
             Err(error) => return error.into_response(),

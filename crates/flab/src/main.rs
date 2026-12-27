@@ -9,6 +9,7 @@ mod runner;
 mod runs;
 mod serve;
 mod share;
+mod start;
 mod talk;
 mod text;
 mod tools;
@@ -24,12 +25,17 @@ use flab_core::Core;
 use flab_core::tools::IN_TOOL;
 use flab_runner::run::RUN_DIR;
 
+/// To begin, run just `flab`: it starts Flab and opens it in your browser
+///
 /// Explore, build and improve software products and the factories that build them.
 #[derive(Parser)]
-#[command(name = "flab", version)]
+#[command(name = "flab", version, args_conflicts_with_subcommands = true)]
 struct Cli {
     #[command(subcommand)]
-    command: Command,
+    command: Option<Command>,
+    /// What `flab` takes without a command.
+    #[command(flatten)]
+    start: start::Args,
 }
 
 #[derive(Subcommand)]
@@ -87,7 +93,13 @@ fn main() -> anyhow::Result<ExitCode> {
 
 #[tokio::main]
 async fn run() -> anyhow::Result<ExitCode> {
-    match Cli::parse().command {
+    let cli = Cli::parse();
+    let Some(command) = cli.command else {
+        // It signs a browser in, so it's for a person, like `flab open`.
+        start::run(&person()?, &cli.start).await?;
+        return Ok(ExitCode::SUCCESS);
+    };
+    match command {
         Command::Check(args) => return check::run(&args).await,
         Command::New(new::Command::Connector(args)) => {
             // Without `--in`, the one that `settings.json` names.
@@ -97,7 +109,7 @@ async fn run() -> anyhow::Result<ExitCode> {
             };
             new::run(&args, flab)?;
         }
-        Command::Serve(args) => serve::run(&core()?, &args).await?,
+        Command::Serve(args) => serve::run(&core()?, &args, serve::Front::Serve).await?,
         Command::Open(args) => open::run(&person()?, &args)?,
         Command::Run(args) => runs::start(&core()?, args).await?,
         Command::List(args) => runs::list(&core()?, args)?,
