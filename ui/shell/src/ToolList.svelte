@@ -274,10 +274,17 @@ document.body.append('It works')`
         </section>
       {/if}
       {#if local.value && !folder && mine.length === 0}
-        <p>
-          Your tools are in your Flab repository, and Flab doesn’t know where that is. Write its folder
-          as <code>flab_repository</code> into settings.json in Flab’s data folder.
-        </p>
+        {#if api.ready}
+          <p class="flab-beside">
+            <span>Your tools are in your Flab repository, and Flab has none that it can use yet.</span>
+            <a href="#setup/flab">Open Setup</a>
+          </p>
+        {:else}
+          <p>
+            Your tools are in your Flab repository, and Flab doesn’t know where that is. Write its
+            folder as <code>flab_repository</code> into settings.json in Flab’s data folder.
+          </p>
+        {/if}
       {:else if folder}
         <details open={mine.length === 0}>
           <summary>Make a tool with code</summary>

@@ -1785,11 +1785,17 @@ function mayInterrupt() {
 const tooSoon =
   'Nothing opened: a tool can open something at most twice in three seconds. Press again in a moment.'
 
+/** Where the first product is added, for what can't go on without one. */
+function toAddProduct() {
+  if (api.ready) openSetup('add-product')
+  else void goTo('runs')
+}
+
 /** The factory that a first run begins with. */
 let startWith = $state<string>()
 
 function startRun() {
-  if (!products.value?.length) return void goTo('runs')
+  if (!products.value?.length) return toAddProduct()
   if (!dialog) before = document.activeElement
   dialog = 'start'
 }
@@ -1801,7 +1807,7 @@ async function startForTool(tool: Tool, target: Ref): Promise<ActionResult> {
     return { result: 'refused', reason: 'There is no such work item.' }
   }
   if (!products.value?.length) {
-    return { result: 'refused', reason: 'There is no product yet. “Runs” says how to add one.' }
+    return { result: 'refused', reason: 'There is no product yet. Add one in Setup.' }
   }
   // Flab's own tools ask only when somebody presses the button, also soon after another question.
   if (tool.from === 'flab' ? isBusy() : !mayInterrupt()) return { result: 'declined' }
@@ -1814,7 +1820,7 @@ async function startForTool(tool: Tool, target: Ref): Promise<ActionResult> {
 }
 
 function checkHere(ticket?: Ticket, answer?: (started: boolean) => void) {
-  if (!products.value?.length) return void goTo('runs')
+  if (!products.value?.length) return toAddProduct()
   if (!dialog) before = document.activeElement
   checking = { ...(ticket && { ticket }), ...(answer && { answer }) }
   dialog = 'check'
@@ -1825,7 +1831,7 @@ async function checkForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   const pull = await pullOf(target)
   if (!pull) return { result: 'refused', reason: 'Flab can’t check this here. It isn’t an open pull request.' }
   if (!products.value?.length) {
-    return { result: 'refused', reason: 'There is no product yet. “Runs” says how to add one.' }
+    return { result: 'refused', reason: 'There is no product yet. Add one in Setup.' }
   }
   if (tool.from === 'flab' ? isBusy() : !mayInterrupt()) return { result: 'declined' }
   before = document.activeElement
