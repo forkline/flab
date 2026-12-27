@@ -37,15 +37,17 @@ Nothing in the page can stop this, because the page doesn't run. The app would h
 
 ### A stranger gets a pass
 
-A program takes Flab's port while Flab is down, answers the page's question for a proof with something else, and keeps the connection. Flab gets its port back, and the page has it prove itself over a new connection. WebKit then sent `GET /api/events` with the pass over the connection that the program had kept. The real Flab accepted that pass. The question goes without credentials, and [experiment 70](0070-a-stranger-on-labs-port.md) found that Chromium and Firefox use the connection of such a request for no others. WebKit does. **Open,** in [0027](../decisions/0027-signing-in-a-page.md#consequences).
+A program takes Flab's port while Flab is down, answers the page's question for a proof with something else, and keeps the connection. Flab gets its port back, and the page has it prove itself over a new connection. WebKit then sent `GET /api/events` with the pass over the connection that the program had kept. The real Flab accepted that pass. The question goes without credentials, and [experiment 70](0070-a-stranger-on-labs-port.md) found that Chromium and Firefox use the connection of such a request for no others. WebKit does. **Open** in Safari, in [0027](../decisions/0027-signing-in-a-page.md#consequences).
+
+**In the window of the app** the same happened: with a page that asks as Flab's does, the stranger got five requests with a pass over the connection that it had kept. With Flab's own page we saw it in none of 7 tries, because the connections had ended by then. Now the app ends all connections of its windows when Flab ends, and lets none begin until Flab is back. Then the stranger hears nothing at all, not even the page's questions.
 
 ## What follows
 
 - A test with a tool in a loop never runs in WebKit. `pnpm test:webkit` leaves those out.
 - The app needs a way to end a web process that stopped answering, or a limit for its memory, before it is the default.
-- Before the app is the default, a stranger must not get a pass in it. We know no way to do that in the page.
+- A stranger gets no pass in the window of the app. We know no way to do that in the page.
 
-**Not tested:** the window of the app for the pass, for the line about the keys and for scrolling; Safari on a Mac; a finger in WebKit; a screen reader.
+**Not tested:** the window of the app for the line about the keys and for scrolling; Safari on a Mac; a finger in WebKit; a screen reader.
 
 ## Repeat it
 

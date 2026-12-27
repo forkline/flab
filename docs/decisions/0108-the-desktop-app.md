@@ -48,7 +48,7 @@ WebKit reports that only after a key or the wheel, and not after a press of the 
 
 - **The app uses a Flab that already serves the data folder,** and leaves it running when it closes.
 - **Otherwise it starts one as its child,** with `flab serve --until-stdin-closes`. The pipe ends it also if the app crashes. The app stops only this child.
-- **If Flab ends unexpectedly,** the window says so and offers to start it again.
+- **If Flab ends unexpectedly,** the window says so and offers to start it again. Until then it reaches nothing, not even Flab's port, because another program can have taken it ([0027](0027-signing-in-a-page.md#consequences)). This holds also for a Flab that somebody else started.
 - **The port is the one of the last time,** or 7373. If another program has it, it is the next free one, which is then kept, because a signed-in page belongs to its port.
 - **Closing the last window** first runs the question about the end of the day, where one is due ([0021](0021-triggers-in-products.md)). Then the app stops its own Flab. Runs and conversations go on, because each has a process of its own ([0008](0008-one-runner-per-run.md)). While the end of the day runs, closing the window again closes it at once. If the page wants to ask first, as a browser's tab can, its question comes up. Today it does that for what Flab hasn't taken yet, and not for a message that you typed and didn't send.
 
