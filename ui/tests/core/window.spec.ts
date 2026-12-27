@@ -4,9 +4,9 @@
  */
 import type { Page } from '@playwright/test'
 import { command, slot, tool } from '../flab.ts'
-import { type Bench, expect, test } from './base.ts'
-import { goTo } from './forms.ts'
-import { strip } from './talking.ts'
+import { type Bench, expect, saved, test } from './base.ts'
+import { form, goTo } from './forms.ts'
+import { field, openTalk, strip } from './talking.ts'
 import { add, itemTitle, row } from './work.ts'
 
 const openFolder = (page: Page, folder: string) =>
@@ -197,6 +197,46 @@ document.body.innerHTML = '<a href="#more">More</a><div style="height: 3000px"><
   await page.waitForTimeout(3_000)
   await expect(page.locator('iframe[title="Notes"]')).toHaveCount(1)
   await expect(slot(page, 'Notes').getByRole('alert')).toHaveCount(0)
+})
+
+test('what was typed and not sent is still there after the window was closed', async ({
+  page,
+  context,
+  create,
+}) => {
+  const bench = await create({ talk: [['answered']], maker: [['answered']] })
+  await bench.serve()
+  const texts = async (window: Page) => {
+    await command(window, 'New work item')
+    const work = dialog(window).getByLabel('What is to be done?')
+    await expect(work).toBeVisible()
+    return [work, () => window.keyboard.press('Escape')] as const
+  }
+  await openTalk(page, bench)
+  await field(page).fill('A message')
+  const [work, closeWork] = await texts(page)
+  await work.fill('A work item')
+  await closeWork()
+  await command(page, 'Start a run')
+  await dialog(page).getByLabel('What to do').fill('A run')
+  await page.keyboard.press('Escape')
+  await goTo(page, 'tools/ask')
+  await form(page).getByLabel('What are you missing?').fill('A tool')
+  // Nothing would be lost, so nothing asks before the window closes.
+  await saved(page)
+  await page.close()
+
+  const again = await context.newPage()
+  await openTalk(again, bench)
+  await expect(field(again)).toHaveValue('A message')
+  const [workAgain, closeAgain] = await texts(again)
+  await expect(workAgain).toHaveValue('A work item')
+  await closeAgain()
+  await command(again, 'Start a run')
+  await expect(dialog(again).getByLabel('What to do')).toHaveValue('A run')
+  await again.keyboard.press('Escape')
+  await goTo(again, 'tools/ask')
+  await expect(form(again).getByLabel('What are you missing?')).toHaveValue('A tool')
 })
 
 test('Flab’s own window says nothing about the browser', async ({ page, create }) => {

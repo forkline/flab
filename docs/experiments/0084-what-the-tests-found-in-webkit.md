@@ -10,13 +10,14 @@
 
 ## Setup
 
-The `core` tests in Playwright's WebKit, with a user agent that says it is the app (`ui/playwright.config.ts`). For the window: the prototype of experiment 81, driven with WebKitWebDriver and `xdotool`, on an X server of its own and in a namespace of its own.
+The `core` tests in Playwright's WebKit, with a user agent that says it is the app (`ui/playwright.config.ts`). For the window: the prototype of experiment 81, driven with WebKitWebDriver and `xdotool`, and for closing and opening it again the app itself, `flab-app`, driven with `xdotool`, each on an X server of its own and in a namespace of its own.
 
 ## Result
 
 | What was seen | Why | Now |
 | --- | --- | --- |
 | A change shows after 15 seconds | WebKit holds back the end of a burst of chunks | The core sends a comment 20 ms after each burst. In the window, a run that began to wait then showed within 0.2 s |
+| Closing the window drops what you hadn't sent | Not for a message: in the window of the app, it was there again, also when the window was closed 50 ms after the last key. What was typed for a new work item, a run or an agent was lost, in every browser | Those are kept too |
 | A press on a conversation does nothing while the keyboard is in a field of Flab | Not the page. The measurement had first switched WebDriver into the frame of the tool, after which WebKit takes the tool to have the keyboard although the page says that the field has. With presses alone, the conversation opens | Nothing to fix |
 | A press in a tool right after writing does nothing | The line "Press Enter to use the keys here" came as soon as the press began, and made the tool lower before it ended. Also in Chromium | The line takes its room a second later |
 | A press on a button that was just scrolled to does nothing, although it looks ready | The wait of a button began again only at the press. Also in Chromium | It begins again while you scroll |

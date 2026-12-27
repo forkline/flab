@@ -101,6 +101,7 @@ import { draftOf, isThere } from './talk/there.ts'
 import { loadTheme } from './themes.ts'
 import { act as askFlab } from './tool-commands.svelte.ts'
 import { folderOf, isAdded, nameIn } from './tools.ts'
+import { keepUnsent, unsent } from './unsent.ts'
 import { visibly } from './visibly.ts'
 import Where from './Where.svelte'
 import WorkspaceFile from './WorkspaceFile.svelte'
@@ -1407,10 +1408,12 @@ type NotesShow = 'text' | 'writers' | 'versions'
 let workOnNext = $state.raw<Work>()
 /** A tool wants to start a run from this. `answer` hears whether the person did. */
 let startFrom = $state.raw<{ work: Work; answer(started: boolean): void }>()
-/** What the person wrote for a new work item before they closed the field. */
-let unfinished = $state('')
+/** What the person wrote for a new work item before they closed the field, or the window. */
+let unfinished = $state(unsent('unsent work', ''))
+$effect(() => keepUnsent('unsent work', unfinished, ''))
 /** The same for a run that wasn't started. */
-let unstarted = $state(nothingUnstarted())
+let unstarted = $state(unsent('unsent run', nothingUnstarted()))
+$effect(() => keepUnsent('unsent run', unstarted, nothingUnstarted()))
 let asking = $state.raw<Asking>()
 /** An action whose command the person has to allow first. */
 let allowing = $state.raw<ActionAsks & { answer(yes: boolean): void }>()

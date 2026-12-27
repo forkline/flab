@@ -8,6 +8,7 @@ import Preview from './Preview.svelte'
 import type { Services } from './Slot.svelte'
 import type { Adds } from './shared.ts'
 import { Steady } from './talk/steady.svelte.ts'
+import { keepUnsent, unsent } from './unsent.ts'
 import { visibly } from './visibly.ts'
 import WishForm from './WishForm.svelte'
 
@@ -29,7 +30,7 @@ interface Props {
 const { api, edits, services, theme, adds, product, name, tool, live, onAsked }: Props = $props()
 
 const place = untrack(() => `ask ${name}`)
-let text = $state(sessionStorage.getItem(place) ?? '')
+let text = $state(unsent(place, ''))
 let chosen = $state.raw<Chosen>()
 let pointing = $state(false)
 let busy = $state(false)
@@ -44,7 +45,7 @@ const engine = $derived(picked || maker?.engine || '')
 /** The same one while the wish is the same, so that asking again can't start a second run. */
 let last = { wish: '', key: '' }
 
-$effect(() => sessionStorage.setItem(place, text))
+$effect(() => keepUnsent(place, text, ''))
 // Which engine and model it starts, and what that engine does. Nothing is asked for with a choice
 // that the person couldn't see.
 
@@ -93,7 +94,7 @@ async function send() {
   })
   busy = false
   if (answer.result === 'done') {
-    sessionStorage.removeItem(place)
+    localStorage.removeItem(place)
     return onAsked(answer.run.id)
   }
   const why = 'reason' in answer ? answer.reason : undefined
