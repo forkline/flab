@@ -1,11 +1,13 @@
 /** "Setup" and "First steps": from nothing to an accepted run by following the screen. */
-import { readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { command, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
+import { makes } from './asking.ts'
 import { type Bench, expect, test, viewer } from './base.ts'
-import { goTo } from './forms.ts'
+import type { Turns } from './bench.ts'
+import { askFor, goTo } from './forms.ts'
 import { field } from './talking.ts'
 
 const engine = join(import.meta.dirname, '../../../target/debug/examples/fake-engine')
@@ -683,4 +685,121 @@ test('GitHub comes first among what can be connected', async ({ page, create }) 
     'Set up Forgejo',
     'Set up Forkline',
   ])
+})
+
+test('a model without an engine stays with OpenCode, whatever else answers', async ({
+  page,
+  create,
+}) => {
+  const bench = await onlyClaude(create)
+  const script = JSON.stringify([[{ say: 'Hello.' }]])
+  bench.program('opencode', `exec '${engine}' '${bench.path('opencode.json')}' '${script}'\n`)
+  bench.settings({
+    conversation: { model: 'fake/m' },
+    tool_maker: { model: 'fake/m' },
+    // The engine ends soon, so that no test waits for it.
+    idle_minutes: 0.005,
+  })
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  await there(page, 'Claude Code')
+    .getByRole('button', { name: 'Check that Claude Code answers' })
+    .click()
+  await expect(there(page, 'Claude Code')).toContainText('Ready')
+  await expect(there(page, 'OpenCode')).toContainText('Used for new conversations')
+  await goTo(page, 'settings')
+  for (const name of ['Engine for new conversations', 'Engine that makes tools']) {
+    await expect(page.getByRole('combobox', { name, exact: true })).toHaveValue('opencode')
+  }
+  await bench.flab('talk', 'Hello', '--no-wait')
+  const [made] = (await bench.flab('conversations')).conversations
+  expect([made.engine, made.model]).toEqual(['opencode', 'fake/m'])
+})
+
+test('a model without an engine and without OpenCode is left to do, and undone as one', async ({
+  page,
+  create,
+}) => {
+  const bench = await onlyClaude(create)
+  const before = { conversation: { model: 'some/large' }, tool_maker: { model: 'some/small' } }
+  bench.settings(before)
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  const engines = task(page, 'An engine')
+  await expect(engines).toContainText(
+    'The model “some/large” for new conversations has no engine of its own',
+  )
+  await expect(engines).toContainText('The model “some/small” for making tools has no engine')
+
+  await engines.getByRole('button', { name: 'Use Claude Code for new conversations' }).click()
+  await expect.poll(() => settingsOf(bench).conversation).toEqual({ engine: 'claude' })
+  const claude = there(page, 'Claude Code')
+  await expect(claude).toContainText('New conversations now use Claude Code')
+  await expect(claude).toContainText('The model “some/large” is cleared')
+  await claude.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => settingsOf(bench).conversation).toEqual(before.conversation)
+  await expect(engines).toContainText('“some/large”')
+
+  await engines.getByRole('button', { name: 'Use Claude Code to make tools' }).click()
+  await expect.poll(() => settingsOf(bench).tool_maker).toEqual({ engine: 'claude' })
+  await expect(claude).toContainText('The model “some/small” is cleared')
+  await claude.getByRole('button', { name: 'Undo' }).click()
+  await expect.poll(() => settingsOf(bench).tool_maker).toEqual(before.tool_maker)
+})
+
+/** With a Flab repository and a product, and Claude Code as the only engine. */
+async function claudeAlone(create: (options?: object) => Promise<Bench>, turns: Turns) {
+  const bench = await create()
+  const programs = bench.path('programs')
+  mkdirSync(programs, { recursive: true })
+  for (const name of ['git', 'sh', 'bash', 'grep', 'cat', 'echo', 'mkdir']) {
+    const found = (process.env.PATH ?? '')
+      .split(delimiter)
+      .map((folder) => join(folder, name))
+      .find((path) => bench.exists(path))
+    if (found) symlinkSync(found, join(programs, name))
+  }
+  bench.write('claude/script.json', JSON.stringify({ turns }))
+  bench.variables.PATH = programs
+  bench.variables.FAKE_CLAUDE = bench.path('claude')
+  bench.variables.FLAB_CLAUDE = join(engine, '../fake-claude')
+  const { flab_repository, repositories } = settingsOf(bench)
+  // An engine ends soon, so that no test waits for it.
+  bench.settings({ flab_repository, repositories, idle_minutes: 0.005 })
+  return bench
+}
+
+test('with only Claude Code, it makes a tool', async ({ page, create }) => {
+  const cost =
+    'kind: tool\ntitle: Cost by factory\nquery: { from: flab/run, group: factory }\nshow: bars\n'
+  const bench = await claudeAlone(create, [
+    [...makes('new-tool', { 'extension.yaml': cost }), { say: 'Made.' }],
+  ])
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  const run = await askFor(page, 'What does each factory cost?')
+  await expect(page.getByText('An agent wrote this tool')).toBeVisible()
+  const record = JSON.parse(readFileSync(join(bench.data, `runs/${run}/run.json`), 'utf8'))
+  expect(JSON.stringify(record)).toContain('"claude"')
+})
+
+test('with only Claude Code, the end of the day starts with it', async ({ page, create }) => {
+  const bench = await claudeAlone(create, [[{ say: 'Summed up.' }]])
+  await bench.serve(undefined, [])
+  await bench.openToday(page)
+  await page.getByRole('button', { name: 'Use my own', exact: true }).click()
+  const form = page.getByRole('dialog', { name: 'Your end of the day' })
+  await form.getByRole('textbox', { name: 'Message' }).fill('Sum up my day.')
+  await form.getByRole('button', { name: 'Save' }).click()
+  await expect(form).toBeHidden()
+  // The start, as a press on "eod" in the commands.
+  await page.keyboard.press('Control+k')
+  await page.getByRole('combobox', { name: 'Find a command' }).fill('eod')
+  await page.keyboard.press('Enter')
+  const day = page.getByRole('dialog', { name: 'End of the day' })
+  await expect(day).toContainText('Done. You can close your laptop.')
+  const [made] = (await bench.flab('conversations')).conversations
+  expect(made.engine).toBe('claude')
 })

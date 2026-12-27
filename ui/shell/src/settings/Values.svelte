@@ -1,7 +1,7 @@
 <script lang="ts">
 /** The values of `settings.json` that a person may want to change. Each is written in one step. */
-import type { ReadyState, SettingData, SettingName } from '../ready.ts'
-import type { ReadyNow } from '../setup/now.svelte.ts'
+import type { ReadyState, SettingChange, SettingData, SettingName } from '../ready.ts'
+import { type ReadyNow, takingBack } from '../setup/now.svelte.ts'
 import { engineTitle, installed } from '../setup/todos.ts'
 import { visibly } from '../visibly.ts'
 import Setting from './Setting.svelte'
@@ -24,21 +24,26 @@ const saving = Object.fromEntries(names.map((name) => [name, new Saving()])) as 
 >
 const values = $derived(now.settings.values)
 
+/** What else a change did, with the model or the engine that goes with it. */
+function besides({ name, old, also }: SettingChange): string | undefined {
+  if (!also) return
+  if (name.endsWith('.engine'))
+    return `The model “${String(also.old.value)}” is cleared: it was written for ${engineTitle(String(old.value))}.`
+  return `${engineTitle(String(also.new.value))} is written as its engine, which the model is written for.`
+}
+
 /** Writes one value, or takes it out of the file, and reads all of it again. */
 function save(name: SettingName, value: SettingData | undefined) {
-  void saving[name].save(async () => {
+  return saving[name].save(async () => {
     const change = await ready.ready.set(
       value === undefined ? { name, usual: true } : { name, value },
     )
-    const { old } = change
+    saving[name].note = besides(change)
     await ready.read()
     return async () => {
       // Only if it still is what was saved here. Either way, what is there now is shown.
-      const was = { set: change.new.set, value: change.new.value }
       try {
-        await ready.ready.set(
-          old.set ? { name, value: old.value, was } : { name, usual: true, was },
-        )
+        await ready.ready.set(takingBack(change))
       } finally {
         await ready.read()
       }

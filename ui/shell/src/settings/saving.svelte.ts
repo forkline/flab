@@ -6,41 +6,61 @@ export type Undo = () => unknown
 
 export class Saving {
   saved = $state(false)
+  /** What else the change did, in a sentence. */
+  note = $state<string>()
   problem = $state<string>()
-  busy = $state(false)
+  /** How many changes wait or are being written. */
+  #waiting = $state(0)
   #undo: Undo | undefined
+  /** One after another, so that nothing that was chosen meanwhile is dropped. */
+  #last: Promise<void> = Promise.resolve()
 
-  async save(change: () => Undo | Promise<Undo>) {
-    if (this.busy) return
-    this.busy = true
-    this.saved = false
-    this.problem = undefined
-    try {
-      this.#undo = await change()
-      this.saved = true
-    } catch (error) {
-      this.problem = sentence(String(error instanceof Error ? error.message : error))
-    }
-    this.busy = false
+  save(change: () => Undo | Promise<Undo>) {
+    return this.#after(async () => {
+      this.saved = false
+      this.note = undefined
+      this.problem = undefined
+      try {
+        this.#undo = await change()
+        this.saved = true
+      } catch (error) {
+        this.problem = sentence(String(error instanceof Error ? error.message : error))
+      }
+    })
   }
 
-  async undo() {
-    const undo = this.#undo
-    if (this.busy || !undo) return
-    this.busy = true
-    this.problem = undefined
-    try {
-      await undo()
-      this.saved = false
-      this.#undo = undefined
-    } catch (error) {
-      this.problem = sentence(String(error instanceof Error ? error.message : error))
-      // Somebody changed it since, so there is nothing of this page's left to take back.
-      if (error instanceof Refusal && error.status === 409) {
+  undo() {
+    return this.#after(async () => {
+      const undo = this.#undo
+      if (!undo) return
+      this.problem = undefined
+      try {
+        await undo()
         this.saved = false
+        this.note = undefined
         this.#undo = undefined
+      } catch (error) {
+        this.problem = sentence(String(error instanceof Error ? error.message : error))
+        // Somebody changed it since, so there is nothing of this page's left to take back.
+        if (error instanceof Refusal && error.status === 409) {
+          this.saved = false
+          this.note = undefined
+          this.#undo = undefined
+        }
       }
-    }
-    this.busy = false
+    })
+  }
+
+  get busy() {
+    return this.#waiting > 0
+  }
+
+  /** Each step catches its own failure, so one never stops the next. */
+  #after(step: () => Promise<void>) {
+    this.#waiting += 1
+    this.#last = this.#last.then(step).then(() => {
+      this.#waiting -= 1
+    })
+    return this.#last
   }
 }

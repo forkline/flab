@@ -1,6 +1,14 @@
 /** What Flab has and needs, read once for all of the page, and the changes that it asks for. */
 import { sentence } from '../api.ts'
-import type { Ready, ReadyPlan, ReadyState, Wish } from '../ready.ts'
+import type {
+  NewSetting,
+  Ready,
+  ReadyPlan,
+  ReadyState,
+  SettingChange,
+  SettingTo,
+  Wish,
+} from '../ready.ts'
 
 export class ReadyNow {
   now = $state.raw<ReadyState>()
@@ -134,3 +142,13 @@ export class Wisher {
 
 /** The part of the page that has the keyboard, by its id. */
 export const held = () => document.activeElement?.closest('li[id]')?.id
+
+/** Takes a change of a setting back, with what was changed beside it, unless either changed since. */
+export function takingBack(change: SettingChange): NewSetting {
+  const back = ({ old, new: now }: SettingChange): SettingTo => ({
+    ...(old.set ? { value: old.value } : { usual: true }),
+    was: { set: now.set, value: now.value },
+  })
+  const { name, also } = change
+  return { name, ...back(change), ...(also && { also: back(also) }) }
+}

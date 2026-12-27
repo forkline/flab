@@ -37,12 +37,23 @@ export function mainEngine(now: ReadyState): ReadyEngine | undefined {
 
 export const placed = (now: ReadyState): ReadyProduct[] => now.products.filter((one) => one.folder)
 
-/** An engine that settings.json names and that isn't on this computer. */
+/**
+ * An engine that isn't on this computer, and that settings.json names, or that a model in it goes to
+ * because no engine is named.
+ */
 export const missingChosen = (now: ReadyState) =>
-  (['conversation.engine', 'tool_maker.engine'] as const).flatMap((setting) => {
+  (
+    [
+      ['conversation.engine', 'conversation.model'],
+      ['tool_maker.engine', 'tool_maker.model'],
+    ] as const
+  ).flatMap(([setting, its]) => {
     const { value, set } = now.settings.values[setting]
+    const written = now.settings.values[its]
+    const model = written.set ? String(written.value) : undefined
     const name = String(value)
-    return set && !installed(now).some((one) => one.name === name) ? [{ setting, name }] : []
+    if (!set && model === undefined) return []
+    return installed(now).some((one) => one.name === name) ? [] : [{ setting, name, set, model }]
   })
 
 /** The engine of new conversations is here, and it has answered. */

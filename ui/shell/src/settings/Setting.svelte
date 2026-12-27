@@ -35,7 +35,7 @@ const id = $props.id()
   {/if}
   <p class="saved" role="status">
     {#if saving.saved}
-      Saved
+      Saved{saving.note ? `. ${visibly(saving.note)}` : ''}
       <button aria-label="Undo the change of {title}" onclick={() => void saving.undo()}>Undo</button>
     {/if}
   </p>

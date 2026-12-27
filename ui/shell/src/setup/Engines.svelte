@@ -134,8 +134,14 @@ function use(name: string) {
           <p class="note" role="alert">{visibly(page.wisher.refused.words)}</p>
         {/if}
         {#if page.used?.name === engine.name}
+          {const { change } = $derived(page.used)}
           <p role="status" class="saved">
-            New conversations now use {visibly(title)}.
+            {change.name === 'conversation.engine' ? 'New conversations now use' : 'Tools are now made with'}
+            {visibly(title)}.
+            {#if change.also}
+              The model “{visibly(String(change.also.old.value))}” is cleared: it was written for
+              {visibly(engineTitle(String(change.old.value)))}.
+            {/if}
             <button onclick={() => void page.undoUse()}>Undo</button>
           </p>
         {/if}

@@ -567,10 +567,7 @@ impl Core {
                 about.last_mode = Some(opened.mode);
             }
         }
-        let default = match &settings.conversation.engine {
-            Some(engine) => engine.clone(),
-            None => self.usual_engine(&settings)?,
-        };
+        let default = self.engine_for(&settings, &settings.conversation)?;
         Ok(Engines {
             engines: about.keys().cloned().collect(),
             default,
@@ -906,10 +903,7 @@ impl Core {
     ) -> Result<talk::Conversation> {
         let settings = self.settings()?;
         let chosen = settings.conversation.clone();
-        let default = match chosen.engine {
-            Some(engine) => engine,
-            None => self.usual_engine(&settings)?,
-        };
+        let default = self.engine_for(&settings, &chosen)?;
         let engine = new.engine.as_deref().unwrap_or(&default);
         let command = settings.engines.get(engine).ok_or_else(|| {
             let known: Vec<_> = settings.engines.keys().map(String::as_str).collect();

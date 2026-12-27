@@ -7,7 +7,7 @@ interface Props {
   value: string
   placeholder?: string
   type?: 'text' | 'number'
-  onSave(text: string): void
+  onSave(text: string): Promise<void>
 }
 
 const { name, about, value, placeholder, type = 'text', onSave }: Props = $props()
@@ -15,8 +15,15 @@ const { name, about, value, placeholder, type = 'text', onSave }: Props = $props
 const saved = $derived(value)
 let typed = $derived(saved)
 
-function save() {
-  if (typed.trim() !== saved) onSave(typed.trim())
+/** What is being written now. Enter and "Save" also end a change, so both come twice. */
+let writing: string | undefined
+
+async function save() {
+  const text = typed.trim()
+  if (text === saved || text === writing) return
+  writing = text
+  await onSave(text)
+  if (writing === text) writing = undefined
 }
 </script>
 
@@ -24,7 +31,7 @@ function save() {
   class="value"
   onsubmit={(event) => {
     event.preventDefault()
-    save()
+    void save()
   }}
 >
   <input
@@ -38,7 +45,7 @@ function save() {
     autocapitalize="off"
     {placeholder}
     bind:value={() => typed, (text) => (typed = String(text ?? ''))}
-    onchange={save}
+    onchange={() => void save()}
   >
   <button aria-describedby={name}>Save</button>
 </form>

@@ -16,6 +16,8 @@ use crate::day::{DailyFile, path_of};
 use crate::definitions::Settings;
 use crate::{Core, Error, Result};
 
+const OPENCODE: &str = "opencode";
+
 /// Longer than this is better said as never.
 const MOST_IDLE_MINUTES: f64 = 525_600.0;
 const LONGEST_MODEL: usize = 200;
@@ -47,6 +49,22 @@ impl Name {
         Self::DailyFile,
     ];
 
+    /// The model that goes with an engine, and the engine that goes with a model. A model is
+    /// written for one engine, so the two are kept together.
+    fn partner(self) -> Option<Self> {
+        match self {
+            Self::ConversationEngine => Some(Self::ConversationModel),
+            Self::ConversationModel => Some(Self::ConversationEngine),
+            Self::ToolMakerEngine => Some(Self::ToolMakerModel),
+            Self::ToolMakerModel => Some(Self::ToolMakerEngine),
+            Self::IdleMinutes | Self::DailyFile => None,
+        }
+    }
+
+    fn is_engine(self) -> bool {
+        matches!(self, Self::ConversationEngine | Self::ToolMakerEngine)
+    }
+
     /// Where it is in the file.
     fn path(self) -> &'static [&'static str] {
         match self {
@@ -68,14 +86,28 @@ impl Name {
         }
     }
 
-    /// As the file has it.
-    fn value_in(self, file: &Value, engine: &str) -> SettingValue {
+    /// What the file says of it, if it says anything.
+    fn found(self, file: &Value) -> Option<&Value> {
         let found = self
             .path()
             .iter()
             .try_fold(file, |value, key| value.get(key));
         // For the minutes, `null` is a value of its own: the engine stays.
-        let found = found.filter(|value| !value.is_null() || self == Self::IdleMinutes);
+        found.filter(|value| !value.is_null() || self == Self::IdleMinutes)
+    }
+
+    /// As the file has it. `engine` is the usual one.
+    fn value_in(self, file: &Value, engine: &str) -> SettingValue {
+        let found = self.found(file);
+        // An engine that isn't named, next to a model that is, is OpenCode, which it was written
+        // for.
+        let model = self.partner().filter(|_| self.is_engine());
+        let model = model.is_some_and(|model| model.found(file).is_some());
+        let engine = if model && found.is_none_or(|found| found == OPENCODE) {
+            OPENCODE
+        } else {
+            engine
+        };
         SettingValue {
             value: found.cloned().unwrap_or_else(|| self.usual(engine)),
             set: found.is_some(),
@@ -114,6 +146,20 @@ pub struct NewSetting {
     pub usual: bool,
     /// What the file has to say still, or nothing is written. For taking a change back.
     pub was: Option<Was>,
+    /// The other one of an engine and its model, to take a change of both back. Without it, Flab
+    /// sees to the other one itself.
+    pub also: Option<Other>,
+}
+
+/// What the other one of an engine and its model should be.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Other {
+    #[serde(default, deserialize_with = "given")]
+    pub value: Option<Value>,
+    #[serde(default)]
+    pub usual: bool,
+    pub was: Option<Was>,
 }
 
 /// A value as it was seen.
@@ -140,11 +186,41 @@ pub struct SettingChange {
     pub name: Name,
     pub old: SettingValue,
     pub new: SettingValue,
+    /// The model or engine that was changed with it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub also: Option<Box<SettingChange>>,
 }
 
 fn parsed(text: &str) -> Value {
     // Only what `settings_file` took is parsed here, and a file that is empty says nothing.
     serde_json::from_str(text).unwrap_or_else(|_| json!({}))
+}
+
+/// Refuses to write over a value that isn't the one that was seen.
+fn unchanged(was: Option<&Was>, now: &SettingValue) -> Result<()> {
+    match was {
+        Some(was) if was.set != now.set || was.set && was.value != now.value => Err(
+            Error::Conflict("it was changed meanwhile, so Flab left it as it is".to_owned()),
+        ),
+        _ => Ok(()),
+    }
+}
+
+/// The text with a setting at a `value`, or at the usual one.
+fn changed(
+    text: &str,
+    name: Name,
+    value: Option<Value>,
+    usual: bool,
+    settings: &Settings,
+) -> Result<String> {
+    match (value, usual) {
+        (None, true) => settings_file::remove(text, name.path()),
+        (Some(value), false) => with(text, name, &checked(name, value, settings)?),
+        _ => Err(Error::Invalid(
+            "say a `value`, or `\"usual\": true` for the usual one".to_owned(),
+        )),
+    }
 }
 
 /// The value as it goes into the file, or why it can't.
@@ -239,24 +315,38 @@ impl Core {
         let text = before.clone().unwrap_or_default();
         let name = new.name;
         let engine = self.usual_engine(&settings)?;
-        let old = name.value_in(&parsed(&text), &engine);
+        let before_values = parsed(&text);
+        let old = name.value_in(&before_values, &engine);
+        let partner = name.partner();
+        let other = partner.map(|partner| (partner, partner.value_in(&before_values, &engine)));
         // Checked under the lock that the write is made under.
-        if let Some(was) = new.was
-            && (was.set != old.set || was.set && was.value != old.value)
-        {
-            return Err(Error::Conflict(
-                "it was changed meanwhile, so Flab left it as it is".to_owned(),
-            ));
-        }
-        let after = match (new.value, new.usual) {
-            (None, true) => settings_file::remove(&text, name.path())?,
-            (Some(value), false) => with(&text, name, &checked(name, value, &settings)?)?,
-            _ => {
+        unchanged(new.was.as_ref(), &old)?;
+        let mut after = changed(&text, name, new.value, new.usual, &settings)?;
+        match (new.also, &other) {
+            // Taking back a change of both: each as it was.
+            (Some(also), Some((partner, other))) => {
+                unchanged(also.was.as_ref(), other)?;
+                after = changed(&after, *partner, also.value, also.usual, &settings)?;
+            }
+            (Some(_), None) => {
                 return Err(Error::Invalid(
-                    "say a `value`, or `\"usual\": true` for the usual one".to_owned(),
+                    "only an engine and its model change together".to_owned(),
                 ));
             }
-        };
+            (None, Some((partner, other))) if name.is_engine() && other.set => {
+                // The model was written for the engine that was in effect.
+                if name.value_in(&parsed(&after), &engine).value != old.value {
+                    after = settings_file::remove(&after, partner.path())?;
+                }
+            }
+            (None, Some((partner, other))) if !name.is_engine() && !other.set => {
+                // With a model, the engine that it is written for is written too.
+                if name.found(&parsed(&after)).is_some() {
+                    after = with(&after, *partner, &other.value)?;
+                }
+            }
+            (None, _) => {}
+        }
         if after != text {
             // What somebody wrote meanwhile isn't written over.
             if read_or_none(&file)? != before {
@@ -267,8 +357,26 @@ impl Core {
             }
             write_whole(&file, after.as_bytes())?;
         }
-        let new = name.value_in(&parsed(&after), &engine);
-        Ok(SettingChange { name, old, new })
+        let after = parsed(&after);
+        let also = other.and_then(|(name, old)| {
+            let new = name.value_in(&after, &engine);
+            let same = (new.set, &new.value) == (old.set, &old.value);
+            (!same).then(|| {
+                Box::new(SettingChange {
+                    name,
+                    old,
+                    new,
+                    also: None,
+                })
+            })
+        });
+        let new = name.value_in(&after, &engine);
+        Ok(SettingChange {
+            name,
+            old,
+            new,
+            also,
+        })
     }
 }
 
@@ -291,5 +399,13 @@ mod tests {
             Name::IdleMinutes.value_in(&json!({}), "opencode").value,
             json!(10)
         );
+    }
+
+    #[test]
+    fn a_model_without_an_engine_stays_with_opencode() {
+        let file = json!({"conversation": {"model": "m"}});
+        let engine = |name: Name| name.value_in(&file, "claude").value;
+        assert_eq!(engine(Name::ConversationEngine), json!("opencode"));
+        assert_eq!(engine(Name::ToolMakerEngine), json!("claude"));
     }
 }

@@ -113,14 +113,19 @@ export interface SettingChange {
   name: SettingName
   old: SettingValue
   new: SettingValue
+  /** The model or engine that was changed with it. */
+  also?: SettingChange
 }
 
-export type NewSetting = (
-  | { name: SettingName; value: SettingData }
-  | { name: SettingName; usual: true }
-) & {
+export type SettingTo = ({ value: SettingData } | { usual: true }) & {
   /** What the file has to say still, or nothing is written. For taking a change back. */
   was?: { set: boolean; value: SettingData }
+}
+
+export type NewSetting = SettingTo & {
+  name: SettingName
+  /** For an engine and its model: the other one, to take a change of both back. */
+  also?: SettingTo
 }
 
 export interface ReadyState {

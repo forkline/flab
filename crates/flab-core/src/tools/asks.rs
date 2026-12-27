@@ -121,10 +121,10 @@ pub(super) struct Made {
 impl Tools {
     pub fn maker(&self) -> Result<Maker> {
         let settings = self.shared.core.settings()?;
-        let engine = match &settings.tool_maker.engine {
-            Some(engine) => engine.clone(),
-            None => self.shared.core.usual_engine(&settings)?,
-        };
+        let engine = self
+            .shared
+            .core
+            .engine_for(&settings, &settings.tool_maker)?;
         let wanted = settings.tool_maker;
         Ok(Maker {
             engine,

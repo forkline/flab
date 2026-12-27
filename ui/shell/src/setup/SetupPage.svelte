@@ -6,12 +6,12 @@
 import { tick, untrack } from 'svelte'
 import type { FlabApi } from '../api.ts'
 import Icon from '../Icon.svelte'
-import type { Wish } from '../ready.ts'
+import type { SettingChange, Wish } from '../ready.ts'
 import { visibly } from '../visibly.ts'
 import AddNew from './AddNew.svelte'
 import type { Actions } from './actions.ts'
 import Computer from './Computer.svelte'
-import { held, type ReadyNow, Wisher } from './now.svelte.ts'
+import { held, type ReadyNow, takingBack, Wisher } from './now.svelte.ts'
 import type { Page } from './page.ts'
 import ToDos from './ToDos.svelte'
 import { byProduct, toDos } from './todos.ts'
@@ -41,8 +41,8 @@ let open = $state<string>()
 /** The folder that an address gave for a new product. */
 let folder = $state('')
 let trying = $state<string>()
-/** The engine that was just chosen, with what it was before. */
-let used = $state.raw<{ name: string; before: string | undefined }>()
+/** The engine that was just chosen, with what that changed. */
+let used = $state.raw<{ name: string; change: SettingChange }>()
 
 /** Where the element of a part is. */
 async function show(target: string, typing: boolean) {
@@ -165,13 +165,14 @@ async function check(engine: string) {
   await settle(from, () => `engine-${engine}`)
 }
 
-async function useEngine(engine: string) {
+/** One of the engines of `settings.json`, with what can be taken back. */
+async function use(name: 'conversation.engine' | 'tool_maker.engine', engine: string) {
   wisher.forget()
   used = undefined
   const from = held()
   try {
-    const { old } = await ready.ready.set({ name: 'conversation.engine', value: engine })
-    used = { name: engine, before: old.set ? String(old.value) : undefined }
+    const change = await ready.ready.set({ name, value: engine })
+    used = { name: engine, change }
   } catch (error) {
     wisher.fail(`engine:${engine}`, error)
   }
@@ -180,31 +181,13 @@ async function useEngine(engine: string) {
   await settle(from, () => `engine-${engine}`)
 }
 
-/** The engine that makes tools, in place of one that isn't there. */
-async function useMaker(engine: string) {
-  wisher.forget()
-  const from = held()
-  try {
-    await ready.ready.set({ name: 'tool_maker.engine', value: engine })
-  } catch (error) {
-    wisher.fail(`engine:${engine}`, error)
-  }
-  await ready.read()
-  await settle(from, () => `engine-${engine}`)
-}
-
 async function undoUse() {
   const last = used
   if (!last) return
   used = undefined
-  // Only if it is still the one that was chosen here.
-  const was = { set: true, value: last.name }
   try {
-    await ready.ready.set(
-      last.before === undefined
-        ? { name: 'conversation.engine', usual: true, was }
-        : { name: 'conversation.engine', value: last.before, was },
-    )
+    // Only if it is still what was chosen here.
+    await ready.ready.set(takingBack(last.change))
   } catch (error) {
     wisher.fail(`engine:${last.name}`, error)
   }
@@ -242,8 +225,8 @@ const page: Page = {
   },
   go,
   check,
-  useEngine,
-  useMaker,
+  useEngine: (engine) => use('conversation.engine', engine),
+  useMaker: (engine) => use('tool_maker.engine', engine),
   undoUse,
   async lookAgain() {
     await ready.read()

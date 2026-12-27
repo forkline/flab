@@ -32,7 +32,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 
 use crate::conversations::{kind_of, missing_of};
-use crate::definitions::{Settings, is_name};
+use crate::definitions::{Settings, ToolMaker, is_name};
 use crate::error::at;
 use crate::repository::{Edits, File, Held, Repository, with_ending};
 use crate::{Core, Error, Result};
@@ -830,10 +830,7 @@ impl Core {
             fine
         });
         let tried = self.tried()?;
-        let default = match &settings.conversation.engine {
-            Some(engine) => engine.clone(),
-            None => self.usual_engine(&settings)?,
-        };
+        let default = self.engine_for(&settings, &settings.conversation)?;
         let own = read_or_none(&self.settings_path())?;
         let own = own.and_then(|text| serde_json::from_str::<Value>(&text).ok());
         let engine = |name: &str, command: &[String]| ReadyEngine {
@@ -1437,6 +1434,16 @@ impl Core {
             write_whole(&file.path, file.after.as_bytes())?;
         }
         Ok(())
+    }
+
+    /// The engine that `chosen` comes to: the one that it names, or else `OpenCode` if it names a
+    /// model, which was written for it, or else the usual one.
+    pub(crate) fn engine_for(&self, settings: &Settings, chosen: &ToolMaker) -> Result<String> {
+        match (&chosen.engine, &chosen.model) {
+            (Some(engine), _) => Ok(engine.clone()),
+            (None, Some(_)) => Ok(BUILT_IN[0].to_owned()),
+            (None, None) => self.usual_engine(settings),
+        }
     }
 
     /// The engine where the settings name none: a built-in one that is there and answered its last

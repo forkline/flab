@@ -73,9 +73,19 @@ const showsRun = $derived(canRun && (!now.steps.ran || wantsRun))
             {#each missingChosen(now) as one (one.setting)}
               {const talks = $derived(one.setting === 'conversation.engine')}
               <p class="note" role="status">
-                {talks ? 'New conversations are set to use' : 'Tools are set to be made with'}
-                {visibly(engineTitle(one.name))} in {visibly(now.settings.file)}, and it isn’t on this
-                computer.
+                {#if one.set}
+                  {talks ? 'New conversations are set to use' : 'Tools are set to be made with'}
+                  {visibly(engineTitle(one.name))} in {visibly(now.settings.file)}, and it isn’t on this
+                  computer.
+                {:else}
+                  The model “{visibly(one.model ?? '')}” for
+                  {talks ? 'new conversations' : 'making tools'} has no engine of its own in
+                  {visibly(now.settings.file)}, so it goes to {engineTitle(one.name)}, which isn’t on
+                  this computer.
+                {/if}
+                {#if one.model !== undefined}
+                  Using another engine also clears {one.set ? `the model “${visibly(one.model)}”` : 'that model'}.
+                {/if}
               </p>
               {#if engine}
                 <button

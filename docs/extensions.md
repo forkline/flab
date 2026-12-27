@@ -408,7 +408,7 @@ This is a run, and not a conversation. It doesn't end before the check passes, a
 - **A new tool gets its folder when you look at it.** Flab proposes one from the title.
 - **The agent writes a panel if that is enough.** It's the same file as from the form, so you can go on there.
 
-Flab uses OpenCode, or Claude Code if that is the one that you have, with the model that it uses anyway. To change that, open Settings under “Making tools”, or write `tool_maker` into `settings.json` in Flab’s data folder. `conversation` is the same for the conversations that you begin, and an installed `claude` is an engine without any setting. Each of these can be left out:
+Flab uses OpenCode, or Claude Code if that is the one that you have, with the model that it uses anyway. To change that, open Settings under “Making tools”, or write `tool_maker` into `settings.json` in Flab’s data folder. `conversation` is the same for the conversations that you begin, and an installed `claude` is an engine without any setting. A model is written for one engine, so while there is a `model` without an `engine`, the engine is OpenCode. Each of these can be left out:
 
 ```json
 { "tool_maker": { "engine": "opencode", "model": "provider/model" },

@@ -1,5 +1,5 @@
 /** What the parts of Setup share. */
-import type { Ready, ReadyState } from '../ready.ts'
+import type { Ready, ReadyState, SettingChange } from '../ready.ts'
 import type { Wisher } from './now.svelte.ts'
 
 export interface Page {
@@ -13,7 +13,7 @@ export interface Page {
   /** The engine that is being checked. */
   readonly trying: string | undefined
   /** The engine that was just chosen for new conversations, which can be undone. */
-  readonly used: { name: string } | undefined
+  readonly used: { name: string; change: SettingChange } | undefined
   toggle(key: string): void
   close(): void
   /** Leads to a part of this page: what is to do there, or else its row. */

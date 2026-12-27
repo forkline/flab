@@ -8,7 +8,7 @@
 //! | `POST /api/ready/look` | What the `folder` is that was chosen for a product: [`crate::ready::FolderLook`]. Nothing in it runs |
 //! | `POST /api/ready/change` | The plan of a `wish`, and with its `agree` the change: [`crate::ready::Change`] |
 //! | `POST /api/ready/engine` | Starts the engine `name`, has it open a session and ends it |
-//! | `POST /api/ready/setting` | Sets one value of `settings.json`, with `{"name", "value"}`, or takes it out with `{"name", "usual": true}`. With `was: {"set", "value"}` nothing is written if the file says something else by then. One step, and the answer has `old` and `new` for Undo: [`crate::ready::SettingChange`] |
+//! | `POST /api/ready/setting` | Sets one value of `settings.json`, with `{"name", "value"}`, or takes it out with `{"name", "usual": true}`. With `was: {"set", "value"}` nothing is written if the file says something else by then. A model and its engine are kept together: the answer has in `also` what changed with it, and `also: {"value" or "usual", "was"}` in a request takes that back with it. One step, and the answer has `old` and `new` for Undo: [`crate::ready::SettingChange`] |
 //! | `POST /api/ready/close-steps` | "First steps" isn't shown any more |
 //!
 //! The names of the settings are those of [`crate::ready::Name`]: `conversation.engine`,

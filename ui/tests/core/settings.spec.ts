@@ -39,7 +39,7 @@ test('engines and models are saved, taken back and made usual', async ({ page, c
   expect(file(bench).conversation?.model).toBeUndefined()
   await name.press('Tab')
   await expect(model.getByRole('status')).toContainText('Saved')
-  expect(file(bench).conversation).toEqual({ model: 'some/model' })
+  expect(file(bench).conversation).toEqual({ engine: 'opencode', model: 'some/model' })
   await model.getByRole('button', { name: /^Use the usual one/ }).click()
   await expect(name).toHaveValue('')
   await expect.poll(() => file(bench).conversation?.model).toBeUndefined()
@@ -158,4 +158,66 @@ test('Undo leaves alone what somebody changed meanwhile', async ({ page, create 
   await expect(builder).toContainText('was changed meanwhile')
   await expect(builder.getByRole('button', { name: 'Undo' })).toHaveCount(0)
   expect(file(bench).conversation.engine).toBe('reviewer')
+})
+
+test('a model and its engine are written, cleared and taken back together', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await open(page, bench)
+  for (const [group, engineName, modelName] of [
+    ['conversation', 'Engine for new conversations', 'Model for new conversations'],
+    ['tool_maker', 'Engine that makes tools', 'Model that makes tools'],
+  ] as const) {
+    bench.changeSettings({ [group]: undefined })
+    await page.reload()
+    const engine = setting(page, engineName)
+    const model = setting(page, modelName)
+    const name = model.getByRole('textbox')
+    const save = async (typed: string) => {
+      await name.fill(typed)
+      await name.press('Tab')
+      await expect(model.getByRole('status')).toContainText('Saved')
+    }
+    // The model is written for the engine in effect, which is written with it.
+    await save('some/model')
+    await expect(model).toContainText('OpenCode is written as its engine')
+    expect(file(bench)[group]).toEqual({ engine: 'opencode', model: 'some/model' })
+    await model.getByRole('button', { name: 'Undo' }).click()
+    await expect.poll(() => file(bench)[group] ?? {}).toEqual({})
+    await expect(name).toHaveValue('')
+
+    await save('some/model')
+    await engine.getByRole('combobox').selectOption('builder')
+    await expect(engine).toContainText('The model “some/model” is cleared')
+    await expect(name).toHaveValue('')
+    expect(file(bench)[group]).toEqual({ engine: 'builder' })
+    await engine.getByRole('button', { name: 'Undo' }).click()
+    await expect(name).toHaveValue('some/model')
+    expect(file(bench)[group]).toEqual({ engine: 'opencode', model: 'some/model' })
+  }
+})
+
+test('a choice made while the one before is still being written isn’t dropped', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await open(page, bench)
+  let release = () => {}
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  let writes = 0
+  await page.route('**/api/ready/setting', async (route) => {
+    if (writes++ === 0) await held
+    await route.continue()
+  })
+  const engine = setting(page, 'Engine for new conversations').getByRole('combobox')
+  await engine.selectOption('builder')
+  await expect.poll(() => writes).toBe(1)
+  await engine.selectOption('reviewer')
+  release()
+  await expect.poll(() => file(bench).conversation?.engine).toBe('reviewer')
 })
