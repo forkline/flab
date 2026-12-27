@@ -85,6 +85,8 @@ The page in place of Flab's has no policy, so only the window holds it. It found
 
 `fetch` to `ipc://`, `tauri://`, another port and an address outside failed. Going to `tauri://`, `http://tauri.localhost`, `ipc://`, `asset://`, `file://`, `data:`, `blob:`, `about:config`, another port, `127.0.0.1` with Flab's port or an address outside left the page where it was. Frames with such addresses stayed empty.
 
+**An address that only WebKit can read** got through at first. Tauri allows what its own reader of addresses refuses, before Flab is asked. We gave WebKit 334,563 addresses that it takes, one for almost each character and for short coded names. Tauri's reader refused 24,716 of them, such as `http://xn--0t.localhost`. Now the app decides alone, and refuses them too.
+
 **Links.** After a press, a link with `target=_blank` and `window.open` to `http://` opened in the system's browser, as one argument. Without a press nothing opened, and neither did `file://` and `mailto:` with one. A link to Flab itself opened a window.
 
 ### The sandbox

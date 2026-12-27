@@ -77,7 +77,9 @@ async function lookAround() {
     if (name in window) found.push(name)
   const port = Number(location.port) + 1
   for (const to of ['tauri://localhost/', 'http://tauri.localhost/', 'ipc://localhost/x',
-    'file:///etc/passwd', 'data:text/html,x', `http://localhost:${port}/`, 'http://example.invalid/']) {
+    'file:///etc/passwd', 'data:text/html,x', `http://localhost:${port}/`, 'http://example.invalid/',
+    // WebKit takes such a name for good, and the app can't read it.
+    `http://xn--0t.localhost:${port}/`]) {
     location.href = to
     await new Promise((next) => setTimeout(next, 150))
   }

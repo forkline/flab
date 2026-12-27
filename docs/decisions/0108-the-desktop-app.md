@@ -25,7 +25,7 @@ It shows Flab's page, and that is all. No command, plugin, capability or address
 | Setting | What it is for |
 | --- | --- |
 | **Tauri's message handler and scripts are taken out** | WebKit gives the handler to every frame, so a tool would have it too |
-| **Only Flab's own addresses load,** in the window and in its frames | A page that leaves could be anybody's, or one of Tauri's |
+| **Only Flab's own addresses load,** in the window and in its frames. One that the app can't read is refused. | A page that leaves could be anybody's, or one of Tauri's |
 | **A link to elsewhere opens in the system's browser,** and only on a real press | A tool could send something out in an address |
 | **A proxy that leads nowhere,** for all but Flab's own port | Preconnect and the like ignore the page's policy |
 | **WebRTC, WebTransport, preconnect, preload and prefetch are off** | The same |

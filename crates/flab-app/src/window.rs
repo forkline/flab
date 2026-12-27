@@ -22,7 +22,7 @@ use webkit2gtk::{
 
 use crate::app::{App, aside, spawn};
 use crate::memory::Process;
-use crate::{engine, guard, notice};
+use crate::{engine, features, guard, notice};
 
 /// For a page of this computer. WebKit has to start its processes first.
 const TO_LOAD: Duration = Duration::from_secs(20);
@@ -152,7 +152,6 @@ impl Window {
         let turn = app.turn().await;
         let name = app.next_name();
         let blank = Url::parse("about:blank").map_err(|error| error.to_string())?;
-        let guarded = app.engine.port();
         let tauri = WebviewWindowBuilder::new(&app.tauri, name, WebviewUrl::External(blank))
             .title("Flab")
             .inner_size(1360.0, 860.0)
@@ -162,7 +161,6 @@ impl Window {
             // of its own.
             .data_directory(app.flab.place.storage())
             .incognito(!cfg!(feature = "automation"))
-            .on_navigation(move |url| guard::may_load(url, guarded.get()))
             // The page's own dragging needs what Tauri would take for itself.
             .disable_drag_drop_handler()
             .devtools(false)
@@ -253,20 +251,32 @@ impl Window {
             true
         });
 
-        // A link with `target=_blank` asks here, and `window.open` below. None gets a window that it
-        // could write into.
+        // It is asked for the page and for each frame. A link with `target=_blank` asks here too, and
+        // `window.open` below. None gets a window that it could write into.
         let it = Rc::downgrade(self);
+        let port = self.app.engine.port();
+        features::forget_policy(&self.view);
         self.view.connect_decide_policy(move |_, decision, kind| {
-            if kind != PolicyDecisionType::NewWindowAction {
-                return false;
-            }
             let action = decision
                 .dynamic_cast_ref::<NavigationPolicyDecision>()
                 .and_then(|decision| decision.navigation_action());
-            if let (Some(it), Some(action)) = (it.upgrade(), action) {
-                it.wants_window(&action);
+            match kind {
+                PolicyDecisionType::NavigationAction => {
+                    let address = action.and_then(|action| action.request()?.uri());
+                    if guard::may_load_address(address.as_deref(), port.get()) {
+                        decision.use_();
+                    } else {
+                        decision.ignore();
+                    }
+                }
+                PolicyDecisionType::NewWindowAction => {
+                    if let (Some(it), Some(action)) = (it.upgrade(), action) {
+                        it.wants_window(&action);
+                    }
+                    decision.ignore();
+                }
+                _ => return false,
             }
-            decision.ignore();
             true
         });
         let it = Rc::downgrade(self);

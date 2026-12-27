@@ -20,6 +20,12 @@ pub fn may_load(url: &Url, port: u16) -> bool {
         || matches!(url.as_str(), "about:blank" | "about:srcdoc")
 }
 
+/// The same for an address as WebKit gives it. One that can't be read is refused.
+pub fn may_load_address(address: Option<&str>, port: u16) -> bool {
+    let url = address.and_then(|address| Url::parse(address).ok());
+    url.is_some_and(|url| may_load(&url, port))
+}
+
 /// What the system's browser may open.
 pub fn is_outside(url: &Url, port: u16) -> bool {
     matches!(url.scheme(), "http" | "https") && !may_load(url, port)
@@ -75,6 +81,21 @@ mod tests {
             "about:config",
         ] {
             assert_eq!(all(nowhere), (false, false, false), "{nowhere}");
+        }
+    }
+
+    #[test]
+    fn an_address_that_cannot_be_read_does_not_load() {
+        let page = Some("http://localhost:7373/");
+        assert!(may_load_address(page, 7373));
+        for address in [
+            None,
+            Some(""),
+            Some("http://"),
+            // WebKit reads this one.
+            Some("http://xn--0t.localhost:7373/"),
+        ] {
+            assert!(!may_load_address(address, 7373), "{address:?}");
         }
     }
 }
