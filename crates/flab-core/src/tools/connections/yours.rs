@@ -333,6 +333,11 @@ impl Tools {
             return Ok(about);
         }
         about["can_share"] = json!(flab.is_some() && can_share(&about, &merged, connectors));
+        // Said also while something of the person's is lacking.
+        let connector = connectors.get(&one.uses);
+        let connector = connector.and_then(|found| found.connector.as_ref().ok());
+        let program = connector.and_then(|one| super::ready::missing_programs(&one.runs));
+        about["warnings"] = json!(program.iter().collect::<Vec<_>>());
         if !one.lacks.is_empty() {
             return Ok(about);
         }
@@ -350,9 +355,7 @@ impl Tools {
             ) if self.may(name, asked) => talk.warnings(),
             _ => Vec::new(),
         };
-        let connector = connectors.get(&one.uses);
-        let connector = connector.and_then(|found| found.connector.as_ref().ok());
-        warnings.extend(connector.and_then(|one| super::ready::missing_programs(&one.runs)));
+        warnings.extend(program);
         about["warnings"] = json!(warnings);
         if let Ok(asked) = &current
             && let Some(ids) = self.ids_of(name, asked).said()

@@ -289,14 +289,6 @@ async function withdraw(name: string) {
           {#if one.other}
             <p class="note">The file uses another connector than what you set, so that isn’t used.</p>
           {/if}
-          {#if !one.off}
-            {#each missingOf(uses) as program (program.name)}
-              <p class="note">
-                It needs <code>{visibly(program.name)}</code>, which isn’t on this computer.
-                {visibly(program.install)}
-              </p>
-            {/each}
-          {/if}
           {#if one.ids !== undefined}
             <p>
               It gets the ids of tasks that
