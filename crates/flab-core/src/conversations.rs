@@ -464,7 +464,7 @@ pub(crate) fn kind_of(command: &[String]) -> Option<&'static str> {
 }
 
 /// The program that has to be there for an engine to start.
-fn program_of(command: &[String]) -> Option<String> {
+pub(crate) fn program_of(command: &[String]) -> Option<String> {
     let program = if command
         .first()
         .is_some_and(|one| one == flab_runner::CLAUDE)

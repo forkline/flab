@@ -2,12 +2,19 @@
 //!
 //! | Request | Result |
 //! | --- | --- |
-//! | `GET /api/ready` | What Flab has and needs: [`crate::ready::Ready`] |
+//! | `GET /api/ready` | What Flab has and needs, and how it is set up: [`crate::ready::Ready`]. It starts no engine and no program of a connector |
 //! | `POST /api/ready/folders` | The folders whose paths begin with `typed`, only their names |
 //! | `POST /api/ready/look` | What the `folder` is that was chosen for a product: [`crate::ready::FolderLook`]. Nothing in it runs |
 //! | `POST /api/ready/change` | The plan of a `wish`, and with its `agree` the change: [`crate::ready::Change`] |
 //! | `POST /api/ready/engine` | Starts the engine `name`, has it open a session and ends it |
+//! | `POST /api/ready/setting` | Sets one value of `settings.json`, with `{"name", "value"}`, or takes it out with `{"name", "usual": true}`. One step, and the answer has `old` and `new` for Undo: [`crate::ready::SettingChange`] |
 //! | `POST /api/ready/close-steps` | "First steps" isn't shown any more |
+//!
+//! The names of the settings are those of [`crate::ready::Name`]: `conversation.engine`,
+//! `conversation.model`, `tool_maker.engine`, `tool_maker.model`, `idle_minutes` (`null` is never)
+//! and `daily_file`. A wish of `change` can also be `{"what": "change_product", "product",
+//! "checks"?, "factory"?}`: all the checks as they should be, and the name of the default factory,
+//! or `null` for none. What is left out stays.
 
 use axum::extract::State;
 use axum::routing::{get, post};
@@ -18,7 +25,8 @@ use serde_json::json;
 
 use super::{Json, Reply, reading, reply};
 use crate::Core;
-use crate::ready::Wish;
+use crate::ready::{NewSetting, Wish};
+use crate::tools::Tools;
 
 pub fn routes() -> Router<Core> {
     Router::new()
@@ -27,11 +35,12 @@ pub fn routes() -> Router<Core> {
         .route("/api/ready/look", post(look))
         .route("/api/ready/change", post(change))
         .route("/api/ready/engine", post(engine))
+        .route("/api/ready/setting", post(setting))
         .route("/api/ready/close-steps", post(close_steps))
 }
 
-async fn ready(State(core): State<Core>, Extension(by): Extension<Asker>) -> Reply {
-    reply(reading(core, move |core| core.ready(&by)).await?)
+async fn ready(Extension(tools): Extension<Tools>, Extension(by): Extension<Asker>) -> Reply {
+    reply(tools.ready_state(&by).await?)
 }
 
 #[derive(Deserialize)]
@@ -89,6 +98,14 @@ async fn engine(
     Json(Named { name }): Json<Named>,
 ) -> Reply {
     reply(core.try_engine(&name, &by).await?)
+}
+
+async fn setting(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Json(new): Json<NewSetting>,
+) -> Reply {
+    reply(reading(core, move |core| core.set_one_setting(new, &by)).await?)
 }
 
 async fn close_steps(State(core): State<Core>, Extension(by): Extension<Asker>) -> Reply {

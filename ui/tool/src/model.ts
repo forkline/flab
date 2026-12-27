@@ -534,6 +534,11 @@ export interface TicketConnection {
   wait_until?: string
   /** It gives pull requests, and only open ones, so merged and closed ones are never seen. */
   only_open?: boolean
+  /**
+   * A program that its connector starts is missing or not signed in, and how to get it, in the
+   * connector's words. Nothing else of an error is said to a tool.
+   */
+  why?: string
 }
 
 /**

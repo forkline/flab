@@ -39,11 +39,13 @@ use crate::tickets::{Of, Printed, Trouble, Wrong, clean};
 use crate::{Error, Extension, Result, may_change};
 
 mod ids;
+mod ready;
 mod repositories;
 mod yours;
 
 use ids::Ids;
 pub use ids::IdsAsk;
+pub use ready::{ReadyConnection, ReadyConnector, ReadyProgram};
 pub use repositories::Repository;
 pub use yours::{Mine, NewConnection, Saved, SetUp, Share};
 
@@ -280,6 +282,8 @@ struct Known {
     mcp_server: String,
     /// It gives pull requests, and only open ones.
     only_open: bool,
+    /// The programs that its connector starts, with how to get each.
+    runs: Vec<(String, String)>,
     state: Can,
 }
 
@@ -388,6 +392,9 @@ pub struct About {
     /// Something of the person's own is missing, or could help: the page offers to set it up.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub set_up: bool,
+    /// A program of its connector is missing or not signed in, in the connector's words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub why: Option<String>,
     #[serde(flatten, skip_serializing_if = "Option::is_none")]
     pub trouble: Option<Trouble>,
     /// The conversation that was looked at names tasks that only go to it after a yes.
@@ -414,6 +421,10 @@ impl About {
         }
         if self.only_open {
             about["only_open"] = json!(true);
+        }
+        // No word of an error: only what the connector says about its program.
+        if let Some(why) = &self.why {
+            about["why"] = json!(why);
         }
         about
     }
@@ -749,6 +760,7 @@ impl Tools {
             changes,
             mcp_server,
             only_open,
+            runs,
             state: can,
         } in known
         {
@@ -781,6 +793,7 @@ impl Tools {
                 only_open,
                 back_days: None,
                 set_up: false,
+                why: None,
                 trouble: None,
                 ids: None,
             };
@@ -869,6 +882,7 @@ impl Tools {
                     held.tell(&mut about);
                 }
             }
+            about.why = ready::why_of(&runs, about.trouble.as_ref());
             connections.push(about);
         }
         Ok((connections, off))
@@ -1180,6 +1194,7 @@ impl Tools {
                 named.unwrap_or(&one.uses).clone()
             });
             let only_open = read.is_some_and(|one| gives_only_open_pulls(&one.uses, &one.settings));
+            let runs = provider.map_or_else(Vec::new, |one| one.runs.clone());
             let state = match found.merged {
                 Err(problems) => Can::Broken(problems),
                 Ok(_) if place >= MOST => Can::Broken(vec![Problem {
@@ -1212,6 +1227,7 @@ impl Tools {
                 changes: changes.unwrap_or_default(),
                 mcp_server: mcp_server.unwrap_or_default(),
                 only_open,
+                runs,
                 state,
             }
         });
@@ -1693,6 +1709,7 @@ fn reference(connection: &str, id: &str) -> Ref {
 }
 
 fn describe(name: &str, found: &FoundConnector) -> Value {
+    let programs = found.connector.as_ref().map(ready::programs_of);
     let of = |connector: &Connector| {
         let settings = connector.settings.iter().map(|(name, one)| {
             let mut setting = json!(one);
@@ -1716,6 +1733,7 @@ fn describe(name: &str, found: &FoundConnector) -> Value {
         "folder": found.folder,
         "kinds": kinds,
         "settings": settings,
+        "programs": programs.unwrap_or_default(),
         "problems": found.connector.as_ref().err().cloned().unwrap_or_default(),
     })
 }

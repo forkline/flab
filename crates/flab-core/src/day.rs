@@ -48,6 +48,16 @@ pub struct Named {
     tasks: String,
 }
 
+impl DailyFile {
+    /// The path, with `{year}` and the like in it.
+    pub(crate) fn pattern(&self) -> &str {
+        match self {
+            Self::Path(path) => path,
+            Self::Named(named) => &named.path,
+        }
+    }
+}
+
 fn agenda() -> String {
     "Agenda".to_owned()
 }
@@ -254,7 +264,11 @@ impl Core {
 }
 
 /// The path of a day. It is a full one, and says itself where it goes.
-fn path_of(pattern: &str, date: Date, home: Option<&Path>) -> std::result::Result<PathBuf, String> {
+pub(crate) fn path_of(
+    pattern: &str,
+    date: Date,
+    home: Option<&Path>,
+) -> std::result::Result<PathBuf, String> {
     let example = "Write it like `~/notes/{year}/{month}/{day}.md`";
     let filled = pattern
         .replace("{year}", &format!("{:04}", date.year()))

@@ -577,6 +577,7 @@ export function coreSource(access: Access): Source {
       look: (folder) => post('ready/look', { folder }, null),
       change: (wish, agree) => post('ready/change', { wish, agree }, null),
       tryEngine: (name) => post('ready/engine', { name }, null),
+      set: (setting) => post('ready/setting', setting, null),
       closeSteps: async () => {
         await post('ready/close-steps', {}, null)
       },

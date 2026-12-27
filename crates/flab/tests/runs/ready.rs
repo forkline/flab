@@ -220,7 +220,8 @@ fn only_a_person_on_flabs_page() {
     let server = bench.serve();
     let page = Page::open(&bench, &server);
     let wish = json!({"wish": {"what": "git_name", "name": "a", "email": "b"}});
-    let asks: [(&str, &str, Option<&Value>); 6] = [
+    let before = settings(&bench);
+    let asks: [(&str, &str, Option<&Value>); 7] = [
         ("GET", "/api/ready", None),
         ("POST", "/api/ready/folders", Some(&json!({"typed": "/"}))),
         ("POST", "/api/ready/look", Some(&json!({"folder": "/"}))),
@@ -231,6 +232,11 @@ fn only_a_person_on_flabs_page() {
             Some(&json!({"name": "opencode"})),
         ),
         ("POST", "/api/ready/close-steps", Some(&json!({}))),
+        (
+            "POST",
+            "/api/ready/setting",
+            Some(&json!({"name": "idle_minutes", "value": 1})),
+        ),
     ];
     for (method, path, body) in asks {
         // With the token, and as a tool.
@@ -242,6 +248,7 @@ fn only_a_person_on_flabs_page() {
         };
         assert_eq!(status, 403, "{path}: {answer}");
     }
+    assert_eq!(settings(&bench), before);
 }
 
 #[test]
@@ -280,8 +287,10 @@ fn a_mistake_says_what_to_do() {
     });
     let (status, tried) = page.post("/api/ready/engine", None, &json!({"name": "broken"}));
     assert_eq!((status, &tried["ok"]), (200, &json!(false)), "{tried}");
+    let said = "It isn’t signed in, or its sign-in has run out.";
+    assert_eq!(tried["said"], said, "{tried}");
     assert!(
-        tried["said"].as_str().unwrap().contains("not signed in"),
+        tried["details"].as_str().unwrap().contains("not signed in"),
         "{tried}"
     );
 
@@ -538,4 +547,448 @@ fn engines_that_are_tried_at_once_both_count() {
         assert!(folder.starts_with(bench.data()), "{}", folder.display());
         assert!(!folder.exists(), "nothing is left");
     }
+}
+
+/// A connector in the Flab repository that starts `program`, and whose code is `main`.
+fn program_connector(bench: &Bench, name: &str, program: &str, main: &str) {
+    let text = format!(
+        "kind: connector\ntitle: The {name}\nprovides:\n  flab/ticket: main.ts\nruns:\n  {program}: \
+         Get it from https://example.com/{program}, and sign in.\nsettings:\n  filter:\n    title: \
+         Filter\n    advice: Start with what is yours.\n    optional: true\n"
+    );
+    bench.write(&format!("flab/connectors/{name}/extension.yaml"), &text);
+    bench.write(&format!("flab/connectors/{name}/main.ts"), main);
+    let connection = format!("uses: {name}\ntitle: My {name}\n");
+    bench.write(&format!("flab/connections/{name}.yaml"), &connection);
+}
+
+const SIGNED_OUT: &str = "import { connector, Problem } from '@forkline/flab-connector'\n\
+     export default connector(async function* () {\n  throw new Problem('“git” isn’t signed in.', \
+     'Log in.')\n})\n";
+
+fn named<'a>(all: &'a Value, name: &str) -> &'a Value {
+    let all = all.as_array().unwrap();
+    let found = all.iter().find(|one| one["name"] == name);
+    found.unwrap_or_else(|| panic!("no {name}: {all:?}"))
+}
+
+#[test]
+fn ready_says_how_everything_is_set_up() {
+    let bench = Bench::simple();
+    bench.write("home/gitconfig", "[user]\n\tname = Ana\n");
+    program_connector(&bench, "gone", "flab-no-such-program", SIGNED_OUT);
+    bench.write("flab/connections/work.yaml", "uses: github\ntitle: Work\n");
+    bench.write(
+        "flab/products/shop/product.yaml",
+        "name: shop\nrepositories: [example.com/shop]\nchecks:\n  test: just test\nfactory: \
+         fix@1234567\nautomations:\n  - { elsewhere: \"https://example.com/a\", title: A, starts: \
+         daily }\n",
+    );
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let now = ready(&page);
+
+    let engine = named(&now["engines"], "builder");
+    assert_eq!(engine["in_file"], true, "{engine}");
+    assert!(engine["path"].as_str().unwrap().ends_with("fake-engine"));
+    assert_eq!(engine["program"], "fake-engine");
+    assert_eq!(engine["install"], Value::Null);
+    let opencode = named(&now["engines"], "opencode");
+    assert_eq!(opencode["in_file"], false);
+    assert_eq!(opencode["default"], true);
+    let claude = named(&now["engines"], "claude");
+    assert_eq!(claude["path"], Value::Null);
+    assert!(claude["install"].as_str().unwrap().contains("claude-code"));
+
+    assert_eq!(now["git"]["name"], "Ana");
+    assert_eq!(now["git"]["name_from"], json!(bench.path("home/gitconfig")));
+    assert_eq!(now["git"]["email_from"], Value::Null);
+
+    let product = &now["products"][0];
+    assert_eq!(product["checks"], json!(["test"]));
+    let commands = json!([{"name": "test", "command": "just test"}]);
+    assert_eq!(product["check_commands"], commands);
+    assert_eq!(
+        product["factory"],
+        json!({"name": "fix", "commit": "1234567"})
+    );
+    assert_eq!(
+        (&product["automations"], &product["elsewhere"]),
+        (&json!(0), &json!(1))
+    );
+    let file = bench.path("flab/products/shop/product.yaml");
+    assert_eq!(product["file"], json!(file));
+
+    let gone = named(&now["connections"], "gone");
+    assert_eq!(
+        (&gone["uses"], &gone["title"]),
+        (&json!("gone"), &json!("My gone"))
+    );
+    assert_eq!(gone["waits_for_yes"], true, "{gone}");
+    let work = named(&now["connections"], "work");
+    assert_eq!(
+        work["lacks"],
+        json!(["Filter, in the words of GitHub"]),
+        "{work}"
+    );
+    assert_eq!(work["waits_for_yes"], false);
+    let connector = named(&now["connectors"], "gone");
+    assert_eq!(connector["builtin"], false);
+    assert_eq!(connector["programs"][0]["path"], Value::Null);
+    let install = "Get it from https://example.com/flab-no-such-program, and sign in.";
+    assert_eq!(connector["programs"][0]["install"], install);
+    // Those that come with Flab are there without a connection, with their programs.
+    let forgejo = named(&now["connectors"], "forgejo");
+    assert_eq!(
+        (&forgejo["builtin"], &forgejo["programs"]),
+        (&json!(true), &json!([]))
+    );
+    let github = named(&now["connectors"], "github");
+    assert_eq!(github["programs"][0]["name"], "gh");
+
+    // The tool and the connections page hear of the program, also before a yes.
+    let why = format!("“flab-no-such-program” isn’t installed. {install}");
+    let query = json!({"query": {"from": "flab/ticket"}});
+    let tickets = server.post("/api/query", &query);
+    assert_eq!(
+        named(&tickets["connections"], "gone")["why"],
+        why,
+        "{tickets}"
+    );
+    let set_up = server.get("/api/connections");
+    let known = named(&set_up["connections"], "gone");
+    assert_eq!(known["warnings"], json!([why]), "{known}");
+    let listed = named(&set_up["connectors"], "gone");
+    assert_eq!(listed["settings"][0]["advice"], "Start with what is yours.");
+
+    let settings = &now["settings"];
+    assert_eq!(settings["file"], json!(bench.data().join("settings.json")));
+    let value = |name: &str| settings["values"][name].clone();
+    assert_eq!(
+        value("conversation.engine"),
+        json!({"value": "opencode", "set": false, "usual": "opencode"})
+    );
+    assert_eq!(
+        value("idle_minutes"),
+        json!({"value": 10, "set": false, "usual": 10})
+    );
+    assert_eq!(value("daily_file")["value"], Value::Null);
+    assert_eq!(value("tool_maker.model")["set"], false);
+}
+
+#[test]
+fn a_program_that_is_not_signed_in_is_named_to_a_tool() {
+    let bench = Bench::simple();
+    program_connector(&bench, "mine", "git", SIGNED_OUT);
+    let server = bench.serve();
+    crate::connections::allowed(&bench, &server, &["mine"]);
+    let now = crate::connections::wait_for(&server, "mine", "failed");
+    assert_eq!(now["problem"], "“git” isn’t signed in.", "{now}");
+    let why = "“git” isn’t signed in. Get it from https://example.com/git, and sign in.";
+    assert_eq!(now["why"], why);
+    let query = json!({"query": {"from": "flab/ticket"}});
+    let tickets = server.post("/api/query", &query);
+    let told = named(&tickets["connections"], "mine");
+    assert_eq!(told["why"], why, "{tickets}");
+    // Nothing else of the error goes to a tool.
+    assert_eq!(told.get("problem"), None);
+}
+
+fn set(page: &Page, body: &Value) -> (u16, Value) {
+    page.post("/api/ready/setting", None, body)
+}
+
+fn done(page: &Page, body: &Value) -> Value {
+    let (status, answer) = set(page, body);
+    assert_eq!(status, 200, "{body}: {answer}");
+    answer
+}
+
+#[test]
+fn one_setting_is_written_in_one_step_and_can_be_undone() {
+    let bench = Bench::simple();
+    let by_hand = format!("{}\n", settings(&bench));
+    fs::write(bench.data().join("settings.json"), &by_hand).unwrap();
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+
+    let changed = done(&page, &json!({"name": "idle_minutes", "value": 2.5}));
+    assert_eq!(
+        changed,
+        json!({
+            "name": "idle_minutes",
+            "old": {"value": 10, "set": false, "usual": 10},
+            "new": {"value": 2.5, "set": true, "usual": 10},
+        })
+    );
+    // `null` is never, and it isn't the usual one.
+    let never = done(&page, &json!({"name": "idle_minutes", "value": null}));
+    assert_eq!(
+        never["new"],
+        json!({"value": null, "set": true, "usual": 10})
+    );
+    done(&page, &json!({"name": "idle_minutes", "usual": true}));
+    assert_eq!(settings(&bench), by_hand, "nothing else moved");
+
+    for body in [
+        json!({"name": "conversation.engine", "value": "builder"}),
+        json!({"name": "conversation.model", "value": " fake/m "}),
+        json!({"name": "tool_maker.engine", "value": "reviewer"}),
+        json!({"name": "tool_maker.model", "value": "fake/n"}),
+        json!({"name": "daily_file", "value": "~/notes/{year}/{day}.md"}),
+    ] {
+        done(&page, &body);
+    }
+    let now = ready(&page)["settings"]["values"].clone();
+    assert_eq!(now["conversation.model"]["value"], "fake/m");
+    assert_eq!(now["daily_file"]["set"], true);
+    for name in [
+        "conversation.engine",
+        "conversation.model",
+        "tool_maker.engine",
+        "tool_maker.model",
+        "daily_file",
+    ] {
+        done(&page, &json!({"name": name, "usual": true}));
+    }
+    assert_eq!(settings(&bench), by_hand);
+
+    for (body, words) in [
+        (
+            json!({"name": "conversation.engine", "value": "nobody"}),
+            "there is no engine `nobody`",
+        ),
+        (
+            json!({"name": "tool_maker.model", "value": "  "}),
+            "write the model",
+        ),
+        (json!({"name": "idle_minutes", "value": -1}), "from 0"),
+        (json!({"name": "idle_minutes", "value": "soon"}), "from 0"),
+        (
+            json!({"name": "daily_file", "value": "notes.md"}),
+            "begin with `/` or `~/`",
+        ),
+        (
+            json!({"name": "daily_file", "value": "~/{week}.md"}),
+            "nothing else in braces",
+        ),
+        (json!({"name": "daily_file", "value": 3}), "write the path"),
+        (json!({"name": "idle_minutes"}), "say a `value`"),
+        (
+            json!({"name": "idle_minutes", "value": 1, "usual": true}),
+            "say a `value`",
+        ),
+    ] {
+        let (status, answer) = set(&page, &body);
+        assert_eq!(status, 400, "{body}: {answer}");
+        let said = answer["error"].as_str().unwrap();
+        assert!(said.contains(words), "{body}: {said}");
+    }
+    let (status, _) = set(&page, &json!({"name": "engines", "value": {}}));
+    assert_eq!(status, 400, "only these names");
+    assert_eq!(settings(&bench), by_hand);
+
+    // Headings of the person's own stay when only the path changes.
+    let named = json!({"path": "/a/{day}.md", "agenda": "Plan"});
+    done(&page, &json!({"name": "daily_file", "value": named}));
+    let moved = done(
+        &page,
+        &json!({"name": "daily_file", "value": "/b/{day}.md"}),
+    );
+    assert_eq!(
+        moved["new"]["value"],
+        json!({"path": "/b/{day}.md", "agenda": "Plan"})
+    );
+    assert_eq!(moved["old"]["value"], named);
+}
+
+#[test]
+fn a_setting_is_written_only_into_a_file_that_may_be() {
+    let bench = Bench::simple();
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let body = json!({"name": "idle_minutes", "value": 3});
+    let file = bench.data().join("settings.json");
+    let elsewhere = bench.path("home/settings");
+    fs::rename(&file, &elsewhere).unwrap();
+    symlink(&elsewhere, &file).unwrap();
+    let by_hand = settings(&bench);
+    fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o400)).unwrap();
+    let (status, answer) = set(&page, &body);
+    assert_eq!(status, 400, "{answer}");
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("may not be written")
+    );
+    assert_eq!(settings(&bench), by_hand);
+
+    fs::set_permissions(&elsewhere, fs::Permissions::from_mode(0o600)).unwrap();
+    done(&page, &body);
+    assert!(file.is_symlink(), "a link stays one");
+    let written: Value = serde_json::from_str(&settings(&bench)).unwrap();
+    assert_eq!(written["idle_minutes"], 3);
+
+    fs::write(&file, "{ // mine\n}").unwrap();
+    let (status, answer) = set(&page, &body);
+    assert_eq!(status, 400, "{answer}");
+    assert!(answer["error"].as_str().unwrap().contains("settings.json"));
+    assert_eq!(settings(&bench), "{ // mine\n}");
+
+    fs::remove_file(&elsewhere).unwrap();
+    let (status, answer) = set(&page, &body);
+    assert_eq!(status, 400, "{answer}");
+    assert!(
+        answer["error"]
+            .as_str()
+            .unwrap()
+            .contains("leads to nothing")
+    );
+}
+
+#[test]
+fn a_failed_check_is_short_and_stays_when_another_engine_answers() {
+    let bench = Bench::simple();
+    let session = bench.path("session.json");
+    bench.change_settings(|settings| {
+        let script = "for i in 1 2 3; do echo warming up >&2; done; echo Error: not logged in >&2; \
+                      exit 3";
+        settings["engines"]["broken"] = json!(["sh", "-c", script]);
+        settings["engines"]["works"] = Bench::engine_command(&session, &json!([]));
+    });
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let tried = |name: &str| {
+        let (status, tried) = page.post("/api/ready/engine", None, &json!({"name": name}));
+        assert_eq!(status, 200, "{tried}");
+        tried
+    };
+    let failed = tried("broken");
+    let said = "It isn’t signed in, or its sign-in has run out.";
+    assert_eq!(failed["said"], said, "{failed}");
+    let details = failed["details"].as_str().unwrap();
+    assert_eq!(details.matches("warming up").count(), 1, "{details}");
+    assert!(details.contains("not logged in"), "{details}");
+
+    assert_eq!(tried("works")["ok"], true);
+    let now = ready(&page);
+    let broken = &named(&now["engines"], "broken")["tried"];
+    assert_eq!(
+        (&broken["said"], &broken["details"]),
+        (&failed["said"], &failed["details"])
+    );
+    assert!(broken["at"].is_string());
+    assert_eq!(named(&now["engines"], "works")["tried"]["ok"], true);
+}
+
+const PRODUCT: &str = "# The shop.\nname: shop\nrepositories:\n  - example.com/shop # the only one\n\
+checks:\n  test: just test # all of them\n  lint: just lint # slow\n# What starts elsewhere.\n\
+automations:\n  - { elsewhere: \"https://example.com/a\", title: A, starts: daily }\n";
+
+fn change_product(rest: Value) -> Value {
+    let mut wish = json!({"what": "change_product", "product": "shop"});
+    let rest = rest.as_object().unwrap().clone();
+    wish.as_object_mut().unwrap().extend(rest);
+    wish
+}
+
+#[test]
+fn a_product_gets_other_checks_and_another_factory() {
+    let bench = Bench::simple();
+    bench.write("flab/products/shop/product.yaml", PRODUCT);
+    bench.commit("flab");
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let file = || fs::read_to_string(bench.path("flab/products/shop/product.yaml")).unwrap();
+
+    let wish = change_product(json!({"checks": [
+        {"name": "test", "command": "just test-all"},
+        {"name": "fmt", "command": "just fmt: check"},
+    ]}));
+    let shown = plan(&page, &wish);
+    assert_eq!(file(), PRODUCT, "a plan changes nothing");
+    let says = shown["says"].to_string();
+    assert!(says.contains("Change the product shop"), "{says}");
+    assert!(
+        says.contains("comments go with what is removed: # slow"),
+        "{says}"
+    );
+    agree(&page, &wish);
+    let changed = file();
+    for kept in [
+        "# The shop.",
+        "# the only one",
+        "# all of them",
+        "# What starts elsewhere.",
+    ] {
+        assert!(changed.contains(kept), "{kept}: {changed}");
+    }
+    let now = ready(&page);
+    let commands = json!([
+        {"name": "test", "command": "just test-all"},
+        {"name": "fmt", "command": "just fmt: check"},
+    ]);
+    assert_eq!(now["products"][0]["check_commands"], commands, "{changed}");
+    assert_eq!(bench.git("flab", &["status", "--porcelain"]), "");
+    // It is so already.
+    let (status, again) = change(&page, &wish, None);
+    assert_eq!((status, &again["result"]), (200, &json!("done")), "{again}");
+
+    let head = bench.git("flab", &["rev-parse", "--short", "HEAD"]);
+    let chosen = change_product(json!({"factory": "feature"}));
+    agree(&page, &chosen);
+    let now = ready(&page);
+    let factory = json!({"name": "feature", "commit": head});
+    assert_eq!(now["products"][0]["factory"], factory, "{}", file());
+    // Left alone by a change of something else, and taken away with `null`.
+    let none = change_product(json!({"checks": []}));
+    let says = plan(&page, &none)["says"].to_string();
+    assert!(says.contains("asks for the check"), "{says}");
+    agree(&page, &none);
+    assert_eq!(ready(&page)["products"][0]["factory"], factory);
+    assert!(!file().contains("checks"), "{}", file());
+    agree(&page, &change_product(json!({"factory": null})));
+    assert_eq!(ready(&page)["products"][0]["factory"], Value::Null);
+
+    for (wish, words) in [
+        (
+            change_product(json!({"factory": "nope"})),
+            "no committed factory",
+        ),
+        (
+            change_product(json!({"factory": "feature@0000000"})),
+            "at the commit",
+        ),
+        (
+            change_product(json!({"checks": [{"name": "a b", "command": "x"}]})),
+            "name of a check",
+        ),
+        (
+            change_product(json!({"checks": [{"name": "a", "command": " "}]})),
+            "on one line",
+        ),
+        (
+            change_product(json!({"checks": [
+                {"name": "a", "command": "x"}, {"name": "a", "command": "y"}
+            ]})),
+            "two checks",
+        ),
+    ] {
+        assert!(refused(&page, &wish).contains(words), "{wish}");
+    }
+
+    // What can't be changed safely is left alone, and says why.
+    let one = change_product(json!({"checks": [{"name": "test", "command": "x"}]}));
+    let path = bench.path("flab/products/shop/product.yaml");
+    let before = file();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    assert!(refused(&page, &one).contains("may not be written"));
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+    fs::rename(&path, bench.path("home/product.yaml")).unwrap();
+    symlink(bench.path("home/product.yaml"), &path).unwrap();
+    assert!(refused(&page, &one).contains("is a link"));
+    fs::remove_file(&path).unwrap();
+    fs::write(&path, format!("{before}nonsense: 1\n")).unwrap();
+    assert!(refused(&page, &one).contains("nonsense"));
 }

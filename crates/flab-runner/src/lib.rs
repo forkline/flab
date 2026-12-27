@@ -37,7 +37,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 pub use engine::{CLAUDE, installed_claude};
-pub use probe::{Answered, try_engine};
+pub use probe::{Answered, Unanswered, Why, try_engine};
 pub use process::leave_no_core_dumps;
 pub use record::{
     CheckResult, Cost, Event, Mode, Opened, Outcome, Report, Settled, State, Stopped, Tokens, Usage,
