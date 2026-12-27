@@ -16,6 +16,8 @@ use crate::{
 /// The file that describes a tool.
 pub const TOOL_FILE: &str = "extension.yaml";
 const LONGEST_TITLE: usize = 60;
+/// Room for one or two sentences on what to choose.
+pub(crate) const LONGEST_ADVICE: usize = 300;
 pub(crate) const LONGEST_NAME: usize = 50;
 
 /// Flab's own kinds. Extensions can add more, see [`crate::Registry`]. The same ones as in `ui/tool/src/model.ts`.
@@ -443,22 +445,32 @@ fn read_kind(node: Node, report: &mut Reporter) -> Option<()> {
 }
 
 pub(crate) fn read_title(node: Node, report: &mut Reporter) -> Option<String> {
+    read_shown(node, "`title`", LONGEST_TITLE, report)
+}
+
+/// What to choose and why, beside a setting.
+pub(crate) fn read_advice(node: Node, report: &mut Reporter) -> Option<String> {
+    read_shown(node, "`advice`", LONGEST_ADVICE, report)
+}
+
+/// A text that Flab shows as it is: one line, plain and not too long.
+fn read_shown(node: Node, what: &str, longest: usize, report: &mut Reporter) -> Option<String> {
     let line = node.line;
-    let title = text(node, "`title`", report)?;
+    let title = text(node, what, report)?;
     let title = title.trim();
     if title.contains(hides_text) {
         report.add(
             line,
-            "`title` has a line break or a character that nobody can see.",
+            format!("{what} has a line break or a character that nobody can see."),
             "Write it on one line, with plain characters.",
         );
     }
     let length = title.chars().count();
-    if length > LONGEST_TITLE {
+    if length > longest {
         report.add(
             line,
-            format!("`title` has {length} characters."),
-            format!("Use at most {LONGEST_TITLE}."),
+            format!("{what} has {length} characters."),
+            format!("Use at most {longest}."),
         );
     }
     Some(title.to_owned())

@@ -16,7 +16,7 @@ use crate::{
     fields::{Fields, check_name, read_file, some_texts, text},
     problem::{Problem, Reporter, closest, quoted, suggest},
     rewrite,
-    tool::{LONGEST_NAME, TOOL_FILE, hides_text, read_title},
+    tool::{LONGEST_NAME, TOOL_FILE, hides_text, read_advice, read_title},
     yaml::{self, Entry, Node, Value},
 };
 
@@ -25,7 +25,9 @@ pub const PROVIDED: [&str; 3] = ["flab/ticket", "flab/agent", "flab/automation"]
 const FIELDS: [&str; 9] = [
     "kind", "title", "provides", "settings", "talks-to", "runs", "changes", "writes", "contract",
 ];
-const SETTING: [&str; 6] = ["title", "hint", "optional", "choices", "secret", "yours"];
+const SETTING: [&str; 7] = [
+    "title", "hint", "advice", "optional", "choices", "secret", "yours",
+];
 const SECRET: [&str; 4] = ["server", "header", "form", "for"];
 const WRITE: [&str; 2] = ["send", "with"];
 /// What a request that changes something can be. One that only reads isn't among them.
@@ -217,6 +219,9 @@ pub struct Setting {
     pub title: String,
     /// An example.
     pub hint: Option<String>,
+    /// What to choose and why, in a sentence or two.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub advice: Option<String>,
     /// It can be empty.
     pub optional: bool,
     /// The only values. The first is the usual one.
@@ -1025,6 +1030,8 @@ fn read_settings(node: Node, report: &mut Reporter) -> Vec<(String, Setting)> {
         let title = title.and_then(|node| read_title(node, report));
         let hint = fields.take("hint");
         let hint = hint.and_then(|node| text(node, "`hint`", report));
+        let advice = fields.take("advice");
+        let advice = advice.and_then(|node| read_advice(node, report));
         let optional = fields.take("optional");
         let optional = optional.is_some_and(|node| read_yes_or_no(node, "`optional`", report));
         let choices = fields.take("choices");
@@ -1037,6 +1044,7 @@ fn read_settings(node: Node, report: &mut Reporter) -> Vec<(String, Setting)> {
         let setting = Setting {
             title: title.unwrap_or_default(),
             hint,
+            advice,
             optional,
             choices: choices.map(|(choice, _)| choice).collect(),
             secret,

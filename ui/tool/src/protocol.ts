@@ -37,6 +37,8 @@ export interface SettingDefinition {
   title: string
   /** An example. */
   hint?: string
+  /** What to choose and why, in a sentence or two. */
+  advice?: string
   /** It can be empty. */
   optional?: boolean
   choices?: string[]

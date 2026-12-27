@@ -112,3 +112,49 @@ fn check_looks_at_the_values_against_the_tool() {
         "{noted:?}"
     );
 }
+
+#[test]
+fn advice_is_one_short_line_on_a_tool_and_on_a_connector() {
+    let tool =
+        |advice: &str| LATELY.replace("hint: fix,", &format!("hint: fix, advice: {advice},"));
+    let parsed = Tool::parse(
+        &tool("\"Leave it empty for all.\""),
+        Path::new("extension.yaml"),
+    );
+    let (_, factory) = &parsed.unwrap().settings[0];
+    assert_eq!(factory.advice.as_deref(), Some("Leave it empty for all."));
+
+    let connector = |advice: &str| {
+        let folder = tempfile::tempdir().unwrap();
+        let about = format!(
+            "kind: connector\ntitle: A\nprovides:\n  flab/ticket: {{ run: [x, \"from={{from}}\"] }}\nsettings:\n  \
+             from: {{ title: From, advice: {advice}, optional: true }}\n"
+        );
+        fs::write(folder.path().join("extension.yaml"), about).unwrap();
+        flab_factory::Connector::load(folder.path())
+            .map(|connector| connector.settings[0].1.advice.clone())
+            .map_err(|problems| {
+                let said: Vec<_> = problems.iter().map(|one| one.message.clone()).collect();
+                said.join("\n")
+            })
+    };
+    assert_eq!(
+        connector("Choose one.").unwrap().as_deref(),
+        Some("Choose one.")
+    );
+    // As strict as a title, with more room.
+    for (advice, said) in [
+        ("\"a\\nb\"".to_owned(), "a character that nobody can see"),
+        (
+            format!("\"{}\"", "a".repeat(301)),
+            "`advice` has 301 characters",
+        ),
+        ("[a]".to_owned(), "should be a single value"),
+    ] {
+        let tool = mistakes(&tool(&advice)).join("\n");
+        let connector = connector(&advice).unwrap_err();
+        for found in [tool, connector] {
+            assert!(found.contains(said), "{said}: {found}");
+        }
+    }
+}

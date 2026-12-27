@@ -329,7 +329,7 @@ query: { from: flab/run, where: { factory: "{factory}" }, since: "{period}" }
 show: list
 ```
 
-- **A setting is one line of text, or one of some `choices`,** of which the first is the usual one. The other words are `title`, `hint` (an example) and `optional`. No numbers, no lists, no secrets.
+- **A setting is one line of text, or one of some `choices`,** of which the first is the usual one. The other words are `title`, `hint` (an example), `advice` (what to choose and why, at most 300 characters) and `optional`. No numbers, no lists, no secrets.
 - **The file of a workspace can give a value, for everybody:** `- { id: lately, tool: local/lately, settings: { period: 30d } }`. A panel without code says it where it declares it: `period: { title: From the last, choices: [7d, 30d], value: 30d }`.
 - **You set your own in the page,** under `⋯` and "Settings". It counts for that panel in that workspace, on this computer. It doesn't change the file and isn't part of what you arranged. A panel that is only open for now has nowhere to keep it: press "Keep" first.
 - **Each value for itself:** yours, else the file's, else the first choice. Where the form shows two, it says so: "Only here. In the file it's “30d”", with "Back to the file".
