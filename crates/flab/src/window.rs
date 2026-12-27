@@ -234,10 +234,14 @@ fn why_it_ended(said: &str) -> String {
             .split_whitespace()
             .find(|word| word.contains(".so"))
             .map(|word| word.trim_end_matches(':'));
-        return match missing {
-            Some(missing) => format!("a library of the system is missing, {missing}"),
-            None => "a library of the system is missing".to_owned(),
-        };
+        let missing = missing
+            .map(|missing| format!(", {missing}"))
+            .unwrap_or_default();
+        // It brings GTK and the sandbox with it, so this is enough for any of them.
+        return format!(
+            "a library of the system is missing{missing}, which comes with libwebkit2gtk-4.1-0 on \
+             Debian and Ubuntu, webkit2gtk4.1 on Fedora and webkit2gtk-4.1 on Arch"
+        );
     }
     if has(&["undefined symbol", "symbol lookup error", "version `GLIBC"]) {
         return "the WebKitGTK or the C library of this system is too old for it".to_owned();
@@ -280,7 +284,9 @@ mod tests {
             (
                 "flab-app: error while loading shared libraries: libwebkit2gtk-4.1.so.0: cannot \
                  open shared object file: No such file or directory\n",
-                "a library of the system is missing, libwebkit2gtk-4.1.so.0",
+                "a library of the system is missing, libwebkit2gtk-4.1.so.0, which comes with \
+                 libwebkit2gtk-4.1-0 on Debian and Ubuntu, webkit2gtk4.1 on Fedora and \
+                 webkit2gtk-4.1 on Arch",
             ),
             (
                 "flab-app: symbol lookup error: undefined symbol: webkit_settings_get_all_features",
