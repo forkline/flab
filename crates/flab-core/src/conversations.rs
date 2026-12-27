@@ -33,8 +33,6 @@ use crate::{Core, Error, Result, along, new_id, runner, works_on};
 const PAGE: usize = 50;
 const LARGEST_PAGE: usize = 500;
 const LONGEST_KEY: usize = 200;
-/// Without one in the request.
-
 /// A conversation, as shown in a list.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ConversationSummary {
