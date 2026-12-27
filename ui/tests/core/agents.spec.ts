@@ -72,6 +72,25 @@ const line = (page: Page) => talk(page).getByRole('button', { name: /\d agents?/
  */
 const reads = (page: Page) => page.waitForTimeout(5_500)
 
+test('a press that takes the keys from Flab’s field still does what it was on', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const bench = await create({ talk: [threeAgents] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Move the callers')
+  await expect(line(page)).toHaveText('4 agents · 2 work · 1 asks you')
+  await expect(line(page)).toBeInViewport({ ratio: 1 })
+  await field(page).click()
+  // Sooner after a press in the field, Flab takes it for one that was meant for the field.
+  await page.waitForTimeout(700)
+  // A person holds the button for a moment, and what they press stays under the pointer meanwhile.
+  await line(page).click({ delay: 200 })
+  await expect(agents(page).getByRole('treeitem')).toHaveCount(5)
+})
+
 test('the folded line opens the map next to the conversation, and closing leads back', async ({
   page,
   create,
@@ -88,7 +107,8 @@ test('the folded line opens the map next to the conversation, and closing leads 
   await expect(talk(page).getByRole('tree')).toHaveCount(0)
 
   await reads(page)
-  await line(page).click()
+  // A person holds the button for a moment, and what they press stays under the pointer meanwhile.
+  await line(page).click({ delay: 200 })
   await expect(agents(page).getByRole('treeitem')).toHaveCount(5)
   const open = await panels(page)
   expect(open.indexOf('Agents')).toBe(open.indexOf('Conversation') + 1)

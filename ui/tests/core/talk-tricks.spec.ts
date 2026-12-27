@@ -671,7 +671,8 @@ test('a tool that takes the keyboard in the middle of a press gets no key', asyn
   await expect.poll(() => at(page)).not.toBe('iframe')
   await page.keyboard.type('abc')
   expect(await frame.locator('input').inputValue()).toBe('')
-  expect(['asking', 'ready']).toContain((await known(bench, url, id)).state)
+  // The press stays on “No”, so it says that and nothing else.
+  await expect.poll(async () => (await known(bench, url, id)).state).toBe('ready')
   expect(await given(bench, url, id)).not.toContain('allow')
 })
 
