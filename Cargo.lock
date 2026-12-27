@@ -1149,6 +1149,7 @@ dependencies = [
  "flab-claude",
  "flab-extension",
  "flab-factory",
+ "flab-local",
  "flab-runner",
  "futures-util",
  "getrandom 0.4.4",
@@ -1217,6 +1218,16 @@ dependencies = [
  "axum",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "flab-local"
+version = "0.1.0-rc.2"
+dependencies = [
+ "rustix",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

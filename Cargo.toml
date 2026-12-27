@@ -16,6 +16,7 @@ flab-claude = { path = "crates/flab-claude" }
 flab-core = { path = "crates/flab-core" }
 flab-extension = { path = "crates/flab-extension" }
 flab-factory = { path = "crates/flab-factory" }
+flab-local = { path = "crates/flab-local" }
 flab-runner = { path = "crates/flab-runner" }
 anyhow = "1"
 axum = "0.8"
