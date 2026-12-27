@@ -10,11 +10,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
 
 use webkit2gtk::{
-    NetworkProxyMode, NetworkProxySettings, SettingsExt, UserContentManagerExt, WebContext,
-    WebContextExt, WebView, WebViewExt, WebsiteDataManager, WebsiteDataManagerExt,
+    MemoryPressureSettings, NetworkProxyMode, NetworkProxySettings, SettingsExt,
+    UserContentManagerExt, WebContext, WebContextExt, WebView, WebViewExt, WebsiteDataManager,
+    WebsiteDataManagerExt,
 };
 
-use crate::{download, features};
+use crate::memory::{Process, started};
+use crate::{download, features, memory};
 
 /// All of them are in WebKitGTK 2.42 and later.
 const HAS_TO_BE_OFF: [&str; 4] = [
@@ -30,6 +32,10 @@ const OFF_WHERE_IT_IS: [&str; 4] = [
     "SpeculationRulesPrefetch",
     "WebTransport",
 ];
+
+/// WebKit's network process ends when it has more than this, and a new one takes its place. Every
+/// second WebKit looks.
+const NETWORK_MB: u32 = 1024;
 
 pub struct Engine {
     context: WebContext,
@@ -53,6 +59,11 @@ impl Engine {
         let mut private = DirBuilder::new();
         let made = private.recursive(true).mode(0o700).create(storage);
         made.map_err(|error| format!("{}: {error}", storage.display()))?;
+        let mut memory = MemoryPressureSettings::new();
+        memory.set_memory_limit(network_mb());
+        memory.set_kill_threshold(1.0);
+        memory.set_poll_interval(1.0);
+        WebsiteDataManager::set_memory_pressure_settings(&mut memory);
         let storage = storage.to_string_lossy();
         let manager = WebsiteDataManager::builder()
             .base_data_directory(&*storage)
@@ -149,9 +160,16 @@ impl Engine {
     }
 }
 
-/// Whether every process that runs a page of this app is in WebKit's sandbox. In some containers
-/// WebKit leaves it out without a word, so this looks at the processes themselves.
-pub fn is_sandboxed() -> Result<(), String> {
+fn network_mb() -> u32 {
+    let given = memory::given("FLAB_APP_NETWORK_MB");
+    given
+        .and_then(|limit| limit.try_into().ok())
+        .unwrap_or(NETWORK_MB)
+}
+
+/// Every process that runs a page of this app. It is an error if one isn't in WebKit's sandbox. In
+/// some containers WebKit leaves it out without a word, so this looks at the processes themselves.
+pub fn pages() -> Result<Vec<Process>, String> {
     let missing = "WebKit's sandbox doesn't work here";
     let read = |pid: u32, name: &str| fs::read_to_string(format!("/proc/{pid}/{name}")).ok();
     let files = |pid: u32| fs::read_link(format!("/proc/{pid}/ns/mnt")).ok();
@@ -166,29 +184,38 @@ pub fn is_sandboxed() -> Result<(), String> {
             continue;
         };
         let parent = rest.split(' ').nth(1).and_then(|pid| pid.parse().ok());
-        all.push((pid, parent.unwrap_or(0), start.contains("(WebKitWebProces")));
+        let is_page = start.contains("(WebKitWebProces");
+        all.push((
+            pid,
+            parent.unwrap_or(0),
+            is_page,
+            started(&stat).unwrap_or(0),
+        ));
     }
     let own: Option<PathBuf> = files(std::process::id());
     let is_mine = |mut pid: u32| {
         // As many steps as there are processes, in case the list changed while it was read.
         for _ in 0..all.len() {
             match all.iter().find(|(one, ..)| *one == pid) {
-                Some((_, parent, _)) if *parent == std::process::id() => return true,
-                Some((_, parent, _)) => pid = *parent,
+                Some((_, parent, ..)) if *parent == std::process::id() => return true,
+                Some((_, parent, ..)) => pid = *parent,
                 None => return false,
             }
         }
         false
     };
-    let mut pages = 0;
-    for (pid, ..) in all
+    let mut pages = Vec::new();
+    for (pid, .., started) in all
         .iter()
-        .filter(|(pid, _, is_page)| *is_page && is_mine(*pid))
+        .filter(|(pid, _, is_page, _)| *is_page && is_mine(*pid))
     {
         let Some(status) = read(*pid, "status") else {
             // It ended meanwhile.
             continue;
         };
+        if status.contains("\nState:\tZ") {
+            continue;
+        }
         let has_filter = status
             .lines()
             .any(|line| line.split_whitespace().eq(["Seccomp:", "2"]));
@@ -196,12 +223,15 @@ pub fn is_sandboxed() -> Result<(), String> {
         if !has_filter || !own_files {
             return Err(missing.to_owned());
         }
-        pages += 1;
+        pages.push(Process {
+            pid: *pid,
+            started: *started,
+        });
     }
-    if pages == 0 {
+    if pages.is_empty() {
         return Err(format!("{missing}: its process isn't there"));
     }
-    Ok(())
+    Ok(pages)
 }
 
 /// For the checks of what a tool can send out. See the feature in `Cargo.toml`.

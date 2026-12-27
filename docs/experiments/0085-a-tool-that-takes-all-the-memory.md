@@ -1,0 +1,76 @@
+# 85. Can the app keep a tool from taking all the memory?
+
+27 December 2026 · `flab` and `flab-app` 0.1.0-rc.2 as release builds, WebKitGTK 2.54.5 (GTK 3), Linux 6.18, X11 without a graphics card · For [0108](../decisions/0108-the-desktop-app.md) and [0014](../decisions/0014-isolated-tools.md)
+
+## Question
+
+[Experiment 84](0084-what-the-tests-found-in-webkit.md#a-tool-in-a-loop-can-take-all-the-memory) found that a tool can take all the memory of the computer with messages in a loop. Can WebKit's own limit stop that, or does the app have to? What else grows?
+
+**Short answer:** WebKit's limit can't, because the thread that would look at it is the one that the tool keeps busy. The app looks from outside, ten times a second, and ends the page at 2 GB. A tool can also fill the app itself, and WebKit's network process, so those have limits too.
+
+## Setup
+
+- A tool in Flab's real page that does one thing a fixed number of times and then stops, in the namespace of [experiment 81](0081-can-flab-be-a-desktop-app-with-tauri.md#repeat-it) and under a limit of 4 GB for all of it. **Never without an end, and never without such a limit.**
+- Every 0.1 seconds, from `/proc`, what a process has for itself: `RssAnon`, `RssShmem` and `VmSwap`.
+- For low limits a build with the feature `automation`, which no release has. The real limit once, in the release build, with messages of 3 GB at most.
+- The source of WebKitGTK 2.42 to 2.54.5.
+- A conversation of 5,000 messages, as in [experiment 77](0077-the-real-conversation-tool-with-a-long-conversation.md), with 20 more edits of 16,000 lines each.
+
+## Result
+
+### What grows
+
+In MB, before and at the most, without the limits:
+
+| The tool did | Process of the page | Network process | The app |
+| --- | --- | --- | --- |
+| 300,000 messages to the page, in one go | 155 → 482 | 24 | 70 |
+| 2,000 messages of 200 kB | 146 → 931 | 23 | 64 |
+| 1 GB of arrays | 159 → 1,225 | 24 | 70 |
+| 30,000 images from its own address | 155 → 355 | **24 → 1,041** | 80 |
+| 400 blobs of 1 MB | 137 → 442 | **14 → 398** | 54 |
+| 100,000 changes of its own address (`location.hash`) | 159 → 319 | 26 | **69 → 593** |
+| 5,000 entries for "back", 20,000 errors, 2,000 windows, 500 frames | up to 176 | 25 | 70 |
+
+WebKit tells the app about each change of an address, faster than the app can take note of it.
+
+### Why WebKit's own limit isn't enough
+
+WebKitGTK has `WebKitMemoryPressureSettings`. In a page's process a timer of the main thread compares the size with the limit, every 30 seconds unless told otherwise. A tool runs on that thread. As long as it loops, the timer doesn't fire. We read that in the source and didn't try it.
+
+The network process has the same timer, and a tool can't keep its thread busy. There the limit works: with one of 200 MB, WebKit ended the process at 451 and 410 MB and started another, and the page went on. The images and blobs that weren't done were lost. The proxy that keeps tools offline is set for the new one too.
+
+### With the limits
+
+| | Before | After |
+| --- | --- | --- |
+| Messages in a loop, limit 400 MB | Grows until they stop | Ended at 390 to 451 MB, and the bar was there |
+| The same with the release build and its 2 GB | 3.5 GB in 8 seconds, in experiment 84 | Ended at 2,051 MB, and the second time at 2,036 |
+| Changes of the address, limit 200 MB for the app | 593 MB | Page ended, with the app at 245 MB |
+| A second window beside it | | Went on, with the same process |
+| Closing the window while a tool floods | The window was gone at once, and the process went on: from 0.7 to 1.9 GB, until the messages stopped | The window and the process were gone together, 1.8 seconds later, when the loop had ended |
+
+"Start this window again" brought Flab back at the same place, signed in. The same tool did it once more, and the bar then offered the recovery screen first, which opened.
+
+**Closing** let a page go without ending its process. WebKit gives a page ten seconds to notice that nobody is there, which is enough for 5 GB. At first we asked the page whether it still answers, and that wasn't enough: it did, right after its loop, and then grew to 3.6 GB with the messages that waited. So the window now goes to an empty page first, which takes the tools and their messages with it, and after 3 seconds in any case the app ends the process. Until then the limit holds.
+
+### How much a page needs
+
+| | Process of the page |
+| --- | --- |
+| Flab, just opened | 150 to 220 MB |
+| The conversation with 5,000 messages and 20 large edits, 37 MB of record | 547 MB |
+| One of the large edits opened, and all of it scrolled up and down | 712 MB at the most |
+
+## What follows
+
+- **2 GB for the page of each window,** and a quarter of the memory on a computer with less than 8 GB, but never below 1 GB. That is almost three times the longest conversation that we have, and still above it on a small computer.
+- **1 GB for the app and for the network process each.** They need 80 and 30 MB.
+- The app ends the page through WebKit, never with a signal.
+- The app can't tell which tool it was. It says "a tool", and the recovery screen has the list.
+
+**Not tested:** WebKit's own limit during a loop; other ways to fill the app; many windows that each stay below their limit, which can still fill a small computer; memory that a graphics card shares; a page that needs more than 2 GB for something useful.
+
+## Repeat it
+
+`just test` has the flood of the page, with a limit of 200 MB, and closing a window that is at work. For the rest, a tool with one of the loops above and an end, in a namespace, under `systemd-run --user --scope -p MemoryMax=4G -p MemorySwapMax=0`. `FLAB_APP_MEMORY_MB`, `FLAB_APP_OWN_MB` and `FLAB_APP_NETWORK_MB` set the limits of a build with `--features automation`.

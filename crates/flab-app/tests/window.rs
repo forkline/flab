@@ -23,6 +23,10 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 
+/// The same `flab` with the page of the tests. A script that a test wrote would be busy for as long as
+/// another test starts a program.
+const WITH_PAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/flab-with-page.sh");
+
 /// It signs in as far as the app can see, and shows where it is.
 const PAGE: &str = r"
 const say = () => { document.title = `${count} at ${location.hash || 'home'}` }
@@ -42,6 +46,7 @@ if (location.port) setTimeout(async () => {
   }
   if (location.hash.endsWith('stranger')) await meetStranger()
   if (location.hash.endsWith('loops')) for (const end = Date.now() + 9000; Date.now() < end; );
+  if (location.hash.endsWith('floods')) for (let i = 0; i < 400_000; i++) postMessage('x'.repeat(200) + i)
   if (location.hash.endsWith('looks-around')) document.title = await lookAround()
 }, 1000)
 // As Flab's page: it asks whoever has the port, without anything secret, and sends a pass only once
@@ -137,17 +142,11 @@ impl Bench {
                 "<!doctype html><title>x</title><body style=background:#0f0><script src=page.js></script>",
             ),
             ("ui/shell/dist/page.js", PAGE),
-            // For the app, the same `flab` with the page of the tests.
-            (
-                "flab",
-                "#!/bin/sh\nif [ \"$1\" = serve ]; then set -- \"$@\" --ui=\"$FLAB_TEST_UI\"; fi\nexec \"$FLAB_TEST_REAL\" \"$@\"\n",
-            ),
         ] {
             let path = bench.path(name);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, text).unwrap();
         }
-        fs::set_permissions(bench.path("flab"), PermissionsExt::from_mode(0o755)).unwrap();
         for name in ["home", "running", "data"] {
             let mut private = fs::DirBuilder::new();
             private.mode(0o700).create(bench.path(name)).unwrap();
@@ -198,7 +197,7 @@ impl Bench {
     /// The app itself, with the Flab of its own.
     fn app(&self) -> Command {
         let mut command = self.command(Path::new(env!("CARGO_BIN_EXE_flab-app")));
-        command.arg("--flab").arg(self.path("flab"));
+        command.arg("--flab").arg(WITH_PAGE);
         command.arg("--data").arg(self.path("data"));
         command.env("XDG_CACHE_HOME", self.path("data/app/cache"));
         command.stdout(Stdio::piped()).stderr(Stdio::null());
@@ -210,7 +209,7 @@ impl Bench {
     }
 
     fn serve_on(&self, port: u16) -> Serve {
-        let mut command = self.command(&self.path("flab"));
+        let mut command = self.command(Path::new(WITH_PAGE));
         command.args(["serve", "--until-stdin-closes", "--json"]);
         command.arg(format!("--port={port}"));
         let serve = command.stdin(Stdio::piped()).stdout(Stdio::piped());
@@ -468,6 +467,42 @@ fn a_page_that_hangs_gets_a_bar_until_it_answers_and_nobody_has_to_press_anythin
     until(page, || "the page".to_owned());
     until(|| !page(), || format!("the bar\n{}", bench.log()));
     until(page, || "the page without the bar".to_owned());
+    bench.close_all();
+}
+
+#[test]
+fn closing_a_window_ends_a_page_that_is_at_work() {
+    // One loops from the first second to the tenth. The other one has many messages to read.
+    for name in ["loops", "floods"] {
+        let Some(bench) = Bench::new() else { return };
+        let _serve = bench.serve();
+        fs::create_dir_all(bench.path(&format!("home/{name}"))).unwrap();
+        bench.flab(&[name]);
+        until(|| bench.page_is_at_the_top(), || "the page".to_owned());
+        sleep(Duration::from_millis(1500));
+        bench.close_all();
+        sleep(Duration::from_millis(500));
+        assert!(pages(&bench).is_empty(), "{name}");
+    }
+}
+
+/// The messages stop by themselves, and take far less than the limit of a build for others.
+#[cfg(feature = "automation")]
+#[test]
+fn a_page_that_takes_too_much_memory_is_ended_while_it_loops() {
+    let Some(bench) = Bench::new() else { return };
+    let _serve = bench.serve();
+    fs::create_dir_all(bench.path("home/floods")).unwrap();
+    let mut flab = bench.command(&bench.flab);
+    flab.arg("floods").env("FLAB_APP_MEMORY_MB", "200");
+    assert!(flab.status().unwrap().success());
+    until(|| bench.page_is_at_the_top(), || "the page".to_owned());
+    until(
+        || pages(&bench).is_empty(),
+        || format!("the end of the page\n{}", bench.log()),
+    );
+    until(|| !bench.page_is_at_the_top(), || "the bar".to_owned());
+    assert!(bench.log().contains("too much memory"), "{}", bench.log());
     bench.close_all();
 }
 

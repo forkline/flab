@@ -5,16 +5,20 @@ default:
 webkit := `pkg-config --atleast-version=2.42 webkit2gtk-4.1 2>/dev/null && echo here || echo missing`
 no_webkit := "WebKitGTK 4.1, 2.42 or later, isn't here, so flab-app is left out: Flab without its own window"
 
+# What a window does at a limit, with one that is lower than in a build for others. The usual build
+# comes after it and takes its place.
+limits := "cargo test --package flab-app --features automation --test window -- too_much_memory"
+
 # Run all tests
 test:
     cargo test --workspace --exclude flab-app
-    @{{ if webkit == "here" { "cargo test --package flab-app" } else { "echo " + quote(no_webkit) } }}
+    @{{ if webkit == "here" { limits + " && cargo test --package flab-app" } else { "echo " + quote(no_webkit) } }}
 
 # Check formatting and lints
 lint: old-name
     cargo fmt --all --check
     cargo clippy --workspace --exclude flab-app --all-targets -- -D warnings
-    @{{ if webkit == "here" { "cargo clippy --package flab-app --all-targets -- -D warnings" } else { "echo " + quote(no_webkit) } }}
+    @{{ if webkit == "here" { "cargo clippy --package flab-app --all-targets -- -D warnings && cargo clippy --package flab-app --all-targets --features automation -- -D warnings" } else { "echo " + quote(no_webkit) } }}
 
 # The name before Flab doesn't come back into tracked files. These may still have it:
 # - docs/experiments, docs/research and docs/design/prototypes, which say what was true then,

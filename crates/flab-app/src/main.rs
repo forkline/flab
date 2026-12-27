@@ -11,6 +11,7 @@ mod engine;
 mod features;
 mod guard;
 mod log;
+mod memory;
 mod notice;
 mod server;
 mod window;

@@ -10,10 +10,11 @@ use std::time::Duration;
 use flab_local::app::{Claim, Reply, Wish};
 use flab_local::serving;
 use gtk::gio;
-use gtk::glib::{self, MainContext};
+use gtk::glib::{self, MainContext, Priority};
 use tauri::AppHandle;
 
-use crate::engine::Engine;
+use crate::engine::{self, Engine};
+use crate::memory::{self, Process};
 use crate::server::{Flab, Server};
 use crate::window::{Shows, Window};
 use crate::{notice, report};
@@ -28,6 +29,10 @@ pub struct App {
     pub engine: Engine,
     server: RefCell<Server>,
     windows: RefCell<Vec<Rc<Window>>>,
+    /// The processes that belong to a window, or did.
+    processes: RefCell<Vec<Process>>,
+    /// Whether WebKit is starting a process for a window.
+    begins: Cell<bool>,
     claim: Arc<Claim>,
     /// How many windows there were, for their names.
     opened: Cell<usize>,
@@ -44,6 +49,29 @@ thread_local!(static APP: RefCell<Option<Rc<App>>> = const { RefCell::new(None) 
 
 fn app() -> Option<Rc<App>> {
     APP.with_borrow(Clone::clone)
+}
+
+/// See [`App::turn`].
+pub struct Turn(Rc<App>);
+
+impl Turn {
+    pub fn new_process(&self) -> Result<Process, String> {
+        let running = engine::pages()?;
+        let mut known = self.0.processes.borrow_mut();
+        known.retain(|one| running.contains(one));
+        let mut new = running.into_iter().filter(|one| !known.contains(one));
+        let (Some(process), None) = (new.next(), new.next()) else {
+            return Err("WebKit's process of this window can't be told from others".to_owned());
+        };
+        known.push(process);
+        Ok(process)
+    }
+}
+
+impl Drop for Turn {
+    fn drop(&mut self) {
+        self.0.begins.set(false);
+    }
 }
 
 pub fn spawn(work: impl Future<Output = ()> + 'static) {
@@ -73,6 +101,8 @@ impl App {
             engine,
             server: RefCell::new(server),
             windows: RefCell::default(),
+            processes: RefCell::default(),
+            begins: Cell::new(false),
             claim,
             opened: Cell::new(0),
             is_gone: Cell::new(false),
@@ -82,6 +112,7 @@ impl App {
         });
         APP.set(Some(app.clone()));
         app.watch_server();
+        memory::watch_app(|| engine::pages().unwrap_or_default(), Self::took_too_much);
         spawn(async move {
             match app.open(folder.map_or(Shows::Plain, Shows::Folder)).await {
                 Ok(_) => {
@@ -136,7 +167,28 @@ impl App {
     async fn open(self: &Rc<Self>, shows: Shows) -> Result<Rc<Window>, String> {
         let window = Window::open(self, shows).await?;
         self.windows.borrow_mut().push(window.clone());
+        window.watch_memory();
         Ok(window)
+    }
+
+    /// WebKit doesn't say which process belongs to a window. So the windows start theirs one after
+    /// the other, and a new process is that of the window that has the turn.
+    pub async fn turn(self: &Rc<Self>) -> Turn {
+        while self.begins.replace(true) {
+            glib::timeout_future(Duration::from_millis(10)).await;
+        }
+        Turn(self.clone())
+    }
+
+    /// The page of this process takes too much memory. From any thread.
+    pub fn took_too_much(process: Process) {
+        // Before what WebKit has to tell, because that may be what takes the memory.
+        MainContext::default().invoke_with_priority(Priority::HIGH, move || {
+            let windows = app().map(|app| app.windows.borrow().clone());
+            for window in windows.into_iter().flatten() {
+                window.took_too_much(process);
+            }
+        });
     }
 
     /// For an address of Flab that a page opens in a new window.

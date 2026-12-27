@@ -6,7 +6,7 @@
 
 [Experiment 81](0081-can-flab-be-a-desktop-app-with-tauri.md) left faults of the page in WebKit, the engine of the app's window, and failing browser tests that nobody had traced. Where do they come from?
 
-**Short answer:** most failures came from the notice "This browser can't keep a tool completely offline", which takes room above everything and which the app doesn't have. Behind others were faults of the page, now fixed. Two things stay open: WebKit can send a pass to a stranger, and a tool in a loop can take all the memory of the computer.
+**Short answer:** most failures came from the notice "This browser can't keep a tool completely offline", which takes room above everything and which the app doesn't have. Behind others were faults of the page, now fixed. Two things a page can't solve: WebKit can send a pass to a stranger, and a tool in a loop can take all the memory of the computer. The app now stops both.
 
 ## Setup
 
@@ -33,7 +33,7 @@ The `core` tests in Playwright's WebKit, with a user agent that says it is the a
 
 WebKit runs a page and all its tools in one process. A tool that only loops freezes the window. A tool that also sends messages in the loop fills memory, because the page never gets to take them: a test with `for (;;) window.port.postMessage(…)` grew the process from 66 MB to 3.5 GB in 8 seconds, about 540 MB each second, until a limit of 4 GB ended it. Without a limit, it took about 39 GB and the computer ran out of memory. In Chromium the tool has a process of its own, and closing it ends it.
 
-Nothing in the page can stop this, because the page doesn't run. The app would have to end the web process, or limit its memory. **Open.**
+Nothing in the page can stop this, because the page doesn't run. The app does: it watches the process from outside and ends it at a limit ([experiment 85](0085-a-tool-that-takes-all-the-memory.md)).
 
 ### A stranger gets a pass
 
@@ -44,8 +44,7 @@ A program takes Flab's port while Flab is down, answers the page's question for 
 ## What follows
 
 - A test with a tool in a loop never runs in WebKit. `pnpm test:webkit` leaves those out.
-- The app needs a way to end a web process that stopped answering, or a limit for its memory, before it is the default.
-- A stranger gets no pass in the window of the app. We know no way to do that in the page.
+- The app has a limit for the memory of a page, and a stranger gets no pass in it. We know no way to do either in the page.
 
 **Not tested:** the window of the app for the line about the keys and for scrolling; Safari on a Mac; a finger in WebKit; a screen reader.
 

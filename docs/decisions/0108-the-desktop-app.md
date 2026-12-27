@@ -44,13 +44,23 @@ In WebKit all tools of a window share one process with Flab's page, so **a tool 
 
 WebKit reports that only after a key or the wheel, and not after a press of the mouse. So the app asks the page every two seconds whether it still answers. After three seconds without an answer, a bar of the app, not of the page, says that a tool keeps Flab busy, with "Wait" and "Start this window again". If that happens again within five minutes, the bar first offers the [recovery screen](0105-the-recovery-screen.md), where the tool can be turned off, because it would freeze the window again. The app never starts the window again unasked, because that drops what you typed.
 
+### A tool that takes too much memory
+
+A tool that sends messages in a loop makes its process grow by half a gigabyte each second, because the page never gets to read them. Within a minute that is all the memory of the computer, and other programs end. WebKit's own limit doesn't help: the thread that would check it is the one that the tool keeps busy.
+
+So the app looks ten times a second how large the process of each page is, and ends it, through WebKit, at **2 GB**. On a computer with less than 8 GB it is a quarter of the memory, but never less than 1 GB. The longest conversation that we have, 5,000 messages with large edits, needs 0.7 GB. The window then says that a tool used too much memory, with "Start this window again", and the second time within five minutes with the recovery screen first. This is the one time that the app ends a page unasked: waiting would cost more than what you typed.
+
+A tool can also make the app itself and WebKit's network process grow. Both have a limit of 1 GB. At the first, the app ends the page that is at work most. At the second, WebKit starts its process again.
+
+Several windows can each stay below their limit and still fill a small computer. The numbers are in [experiment 85](../experiments/0085-a-tool-that-takes-all-the-memory.md).
+
 ### Flab behind the window
 
 - **The app uses a Flab that already serves the data folder,** and leaves it running when it closes.
 - **Otherwise it starts one as its child,** with `flab serve --until-stdin-closes`. The pipe ends it also if the app crashes. The app stops only this child.
 - **If Flab ends unexpectedly,** the window says so and offers to start it again. Until then it reaches nothing, not even Flab's port, because another program can have taken it ([0027](0027-signing-in-a-page.md#consequences)). This holds also for a Flab that somebody else started.
 - **The port is the one of the last time,** or 7373. If another program has it, it is the next free one, which is then kept, because a signed-in page belongs to its port.
-- **Closing the last window** first runs the question about the end of the day, where one is due ([0021](0021-triggers-in-products.md)). Then the app stops its own Flab. Runs and conversations go on, because each has a process of its own ([0008](0008-one-runner-per-run.md)). While the end of the day runs, closing the window again closes it at once. If the page wants to ask first, as a browser's tab can, its question comes up. Today it does that for what Flab hasn't taken yet, and not for a message that you typed and didn't send.
+- **Closing the last window** first runs the question about the end of the day, where one is due ([0021](0021-triggers-in-products.md)). The window first goes to an empty page, and after three seconds in any case its process is ended: WebKit would let it work for ten more without a window. Then the app stops its own Flab. Runs and conversations go on, because each has a process of its own ([0008](0008-one-runner-per-run.md)). While the end of the day runs, closing the window again closes it at once. If the page wants to ask first, as a browser's tab can, its question comes up. Today it does that for what Flab hasn't taken yet, and not for a message that you typed and didn't send.
 
 ### Signing in
 
@@ -83,7 +93,7 @@ A socket in the data folder reaches the running app. It takes one message, "show
 ## Consequences
 
 - [Experiment 83](../experiments/0083-is-a-tool-contained-in-flabs-window.md) measured each of these settings in the program as built.
-- **Isolation is as good as in Chromium for the network, and worse for a tool that loops.** The browser stays: `flab --browser`.
+- **Isolation is as good as in Chromium for the network, and worse for a tool that loops:** it freezes the window, and one that takes much memory costs you the page. In Chromium only the tool ends. The browser stays: `flab --browser`.
 - **The part of WebKit that talks to the network has no sandbox.** That is how WebKitGTK is made. A tool's code doesn't run in it.
 - **On X11 every program can see the keys and windows of the others,** also the process of a page. The sandbox doesn't change that, and Wayland does.
 - **Ubuntu 23.10 and later give a sandbox only to programs with an AppArmor profile.** WebKit starts its sandbox with `bwrap`, for which Ubuntu may have one. **Not tried.**
