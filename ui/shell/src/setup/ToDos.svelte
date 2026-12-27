@@ -44,6 +44,7 @@ const showsRun = $derived(canRun && (!now.steps.ran || wantsRun))
       </section>
     {/if}
   {:else}
+    {#if wantsRun}<p role="status">A first run comes after these.</p>{/if}
     <ol class="todos">
       {#each todos as todo (todo.part)}
         <li id="setup-todo-{todo.part}" tabindex="-1" aria-labelledby="todo-{todo.part}">

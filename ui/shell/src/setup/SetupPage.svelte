@@ -54,8 +54,11 @@ async function show(target: string, typing: boolean) {
 function go(name: string) {
   const now = ready.now
   if (!now) return
-  const todo = toDos(now).some((one) => one.part === name)
-  if (todo) return void show(`todo-${name}`, true)
+  const todos = toDos(now)
+  if (todos.some((one) => one.part === name)) return void show(`todo-${name}`, true)
+  // A first run comes after all that is still to do.
+  const [first] = todos
+  if (name === 'first-run' && first) return void show(`todo-${first.part}`, true)
   if (name === 'add-product') {
     if (toDos(now).some((one) => one.part === 'product')) return go('product')
     open = 'add-product'

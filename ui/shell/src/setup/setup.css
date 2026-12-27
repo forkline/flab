@@ -375,3 +375,21 @@
 .flab-setup .form > fieldset {
   justify-self: stretch;
 }
+
+/* What is there: its buttons beside its name, and all else below. */
+.flab-setup .things > .thing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.flab-setup .thing > .facts,
+.flab-setup .thing > .below {
+  flex-basis: 100%;
+}
+
+.flab-setup .thing > .facts:empty,
+.flab-setup .thing > .below:empty {
+  display: none;
+}

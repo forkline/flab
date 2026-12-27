@@ -705,9 +705,10 @@ const needsSetup = $derived(
 let bandRead = $state(false)
 const isKnown = (one: { value: unknown; problem: unknown } | undefined) =>
   !one || one.value !== undefined || one.problem !== undefined
+const setupIsRead = $derived(!readyNow || readyNow.now !== undefined || readyNow.problem !== undefined)
 /** All that the heading of Today and what is above its panels wait for. */
 const todayIsRead = $derived(
-  (!readyNow || readyNow.now !== undefined || readyNow.problem !== undefined) &&
+  setupIsRead &&
     (bandRead || !api.endOfDay) &&
     (!adding || adding.list !== undefined || adding.problem !== undefined) &&
     isKnown(products) &&
@@ -2441,7 +2442,9 @@ $effect(() => {
                 : { today: todaysNote, runs: runsNote }[workspace.id]}
             above={{ today: todayAbove, factories: factoriesAbove }[workspace.id]}
             isRead={workspace.id !== 'today' || todayIsRead}
-            isHeadingRead={headingIsRead}
+            isHeadingRead={headingIsRead &&
+              // On a phone, Today's heading also has the link to Setup, with how much is missing.
+              (workspace.id !== 'today' || !phone.current || setupIsRead)}
             below={isPage && shownRepository ? aboutRepository : undefined}
             controls={workspace.file && !isFlabs(workspace.id)
               ? board.follows('product') || board.follows('repository')

@@ -33,7 +33,7 @@ test('visual answers are on until you untick them, and stay as you left them', a
   await settings
     .getByRole('button', { name: 'Copy the instruction for a foreman elsewhere' })
     .click()
-  await expect(settings.getByRole('status')).toHaveText('Copied.')
+  await expect(settings.getByRole('status').filter({ hasText: 'Copied.' })).toBeVisible()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(short)
 
   await box.uncheck()
@@ -61,11 +61,11 @@ test('on a phone, Settings can be left from wherever you are in it', async ({ pa
   const agents = page.getByRole('region', { name: 'Agents' })
   await agents.getByText('More', { exact: true }).click()
   // The navigation stays where it is, however far down you are.
-  const commands = page.getByRole('button', { name: 'Commands' })
+  const today = page.getByRole('link', { name: 'Today', exact: true })
   for (const top of [0, 300, 100_000]) {
     await page.locator('main').evaluate((main, top) => main.scrollTo(0, top), top)
-    await expect(commands).toBeInViewport({ ratio: 1 })
+    await expect(today).toBeInViewport({ ratio: 1 })
   }
-  await page.getByRole('button', { name: 'Today', exact: true }).click()
+  await today.click()
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today')
 })

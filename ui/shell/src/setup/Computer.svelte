@@ -40,7 +40,7 @@ const from = $derived(
   </div>
 
   <h3>Git and your Flab repository</h3>
-  <ul class="rows flab-aligned">
+  <ul class="rows things">
     <Thing key="git" name="Git’s name for you" state={git.ok ? 'Ready' : 'Needs a value'} tone={git.ok ? 'good' : 'attention'}>
       {#if git.name || git.email}
         <p>{visibly(git.name ?? 'No name')} &lt;{visibly(git.email ?? 'no email')}&gt;</p>

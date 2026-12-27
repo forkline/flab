@@ -252,7 +252,7 @@ test('a copy is yours alone, ordered, hidden, removed and brought back', async (
   // Said when Flab has it.
   await expect(dialog(page)).toContainText('My runs is now 1 of 5.')
   await button(dialog(page), 'Close').click()
-  await expect(nav(page).getByRole('link').first()).toHaveText(/My runs/)
+  await expect(nav(page).getByRole('list').getByRole('link').first()).toHaveText(/My runs/)
   await page.goto(new URL('/', page.url()).href)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('My runs')
 
@@ -266,7 +266,11 @@ test('a copy is yours alone, ordered, hidden, removed and brought back', async (
   await expect(dialog(page)).toContainText('One workspace has to stay')
   await button(dialog(page), 'Show Today').click()
   await button(dialog(page), 'Close').click()
-  await expect(nav(page).getByRole('link')).toHaveText([/My runs/, /Today/, /Tools/])
+  await expect(nav(page).getByRole('list').getByRole('link')).toHaveText([
+    /My runs/,
+    /Today/,
+    /Tools/,
+  ])
   // A hidden one is still in the commands.
   await command(page, 'Go to Work')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Work')
@@ -275,10 +279,14 @@ test('a copy is yours alone, ordered, hidden, removed and brought back', async (
   await command(page, 'Go to My runs')
   await button(nav(page), 'Workspaces').click()
   await button(dialog(page), 'Remove My runs').click()
-  await expect(nav(page).getByRole('link')).toHaveText([/Today/, /Tools/])
+  await expect(nav(page).getByRole('list').getByRole('link')).toHaveText([/Today/, /Tools/])
   await button(dialog(page), 'Bring back My runs').click()
   await button(dialog(page), 'Close').click()
-  await expect(nav(page).getByRole('link')).toHaveText([/My runs/, /Today/, /Tools/])
+  await expect(nav(page).getByRole('list').getByRole('link')).toHaveText([
+    /My runs/,
+    /Today/,
+    /Tools/,
+  ])
 })
 
 test('a panel with a command becomes a tool, and another tab and a git pull are heard', async ({

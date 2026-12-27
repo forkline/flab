@@ -342,6 +342,14 @@ document.body.append('It works')`
 </div>
 
 <style>
+  .flab-beside a {
+    display: inline-block;
+    min-height: 44px;
+    align-content: center;
+    color: var(--flab-selected-text);
+    font-weight: 600;
+  }
+
   .lists {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));

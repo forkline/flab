@@ -60,7 +60,7 @@ function use(name: string) {
 
 <h3 id="setup-engine" tabindex="-1">Engines</h3>
 <p class="small quiet">The programs that talk to a model and change your code.</p>
-<ul class="rows flab-aligned">
+<ul class="rows things">
   {#each engines as engine (engine.name)}
     {const state = $derived(stateOf(engine))}
     {const title = $derived(engineTitle(engine.name))}

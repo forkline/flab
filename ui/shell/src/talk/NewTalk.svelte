@@ -299,6 +299,8 @@ const others = $derived(where?.in_folder ?? [])
 
   a {
     display: inline-block;
+    min-height: 44px;
+    align-content: center;
     color: var(--flab-selected-text);
   }
 

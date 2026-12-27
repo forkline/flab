@@ -28,7 +28,7 @@ const automations = ({ automations, elsewhere }: ReadyProduct) =>
 
 <h3 id="setup-products" tabindex="-1">Products</h3>
 <p class="small quiet">What you build: its repository and the checks that must pass.</p>
-<ul class="rows flab-aligned">
+<ul class="rows things">
   {#if products.length === 0}
     <Thing key="product" name="No product yet" state="Not set up" tone="attention">
       <p class="small quiet">

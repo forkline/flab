@@ -6,7 +6,7 @@
 import { untrack } from 'svelte'
 import type { FlabApi } from './api.ts'
 import type { ReadyNow } from './setup/now.svelte.ts'
-import { toDos } from './setup/todos.ts'
+import { placed } from './setup/todos.ts'
 import { type Watched, watched } from './watched.svelte.ts'
 
 interface Props {
@@ -21,13 +21,14 @@ const { api, ready, onSetUp, onAsk }: Props = $props()
 const factories: Watched<unknown[]> = untrack(() =>
   watched(api, (reader) => reader.list('flab/factory', null) as Promise<never>),
 )
-const isSetUp = $derived(!!ready.now && toDos(ready.now).length === 0)
+/** Without a product there is nothing for a factory to work on. */
+const hasProduct = $derived(!!ready.now && placed(ready.now).length > 0)
 </script>
 
 {#if factories.value && ready.now}
-  {#if factories.value.length === 0 && !isSetUp}
+  {#if factories.value.length === 0 && !hasProduct}
     <p class="flab-beside">
-      <span>A factory says how work gets done. Flab has one to begin with, once Setup is done.</span>
+      <span>A factory says how work on a product gets done. Flab has one to begin with, once you have a product.</span>
       <button onclick={() => onSetUp('')}>Open Setup</button>
     </p>
   {:else}

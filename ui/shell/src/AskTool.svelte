@@ -189,6 +189,9 @@ async function send() {
   }
 
   a {
+    display: inline-block;
+    min-height: 44px;
+    align-content: center;
     color: var(--flab-selected-text);
   }
 

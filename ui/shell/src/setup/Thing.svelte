@@ -25,15 +25,14 @@ const { key, name, state, tone, also, children, actions, below }: Props = $props
 const id = $props.id()
 </script>
 
-<li id="setup-{key}" tabindex="-1" aria-labelledby="{id}-name">
-  <div class="facts">
-    <p class="name">
-      <b id="{id}-name">{visibly(name)}</b>
-      <span class={['label', tone]}>{state}</span>
-      {#if also}<span class="label">{also}</span>{/if}
-    </p>
-    {@render children?.()}
-  </div>
+<li class="thing" id="setup-{key}" tabindex="-1" aria-labelledby="{id}-name">
+  <p class="name">
+    <b id="{id}-name">{visibly(name)}</b>
+    <span class={['label', tone]}>{state}</span>
+    {#if also}<span class="label">{also}</span>{/if}
+  </p>
+  <!-- Beside the name and its state, so that no long line below pushes it away from them. -->
   {#if actions}<div class="flab-act buttons">{@render actions()}</div>{/if}
+  <div class="facts">{@render children?.()}</div>
   {#if below}<div class="below">{@render below()}</div>{/if}
 </li>

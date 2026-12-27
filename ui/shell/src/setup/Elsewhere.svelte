@@ -46,7 +46,7 @@ const to = (name: string, more = '') => `#tools/connect/${encodeURIComponent(nam
 {#if api.connections}
   <h3 id="setup-connections" tabindex="-1">Connections</h3>
   <p class="small quiet">Tickets from a tracker, and agents that work elsewhere. All optional.</p>
-  <ul class="rows flab-aligned">
+  <ul class="rows things">
     {#if connections.length === 0}
       <Thing key="connection" name="No connection yet" state="Optional" tone="quiet">
         <p class="small quiet">GitHub and Forgejo give issues and pull requests, and Forkline gives agents.</p>
@@ -88,7 +88,7 @@ const to = (name: string, more = '') => `#tools/connect/${encodeURIComponent(nam
 
 {#if programs.length}
   <h3 id="setup-programs" tabindex="-1">Programs that connectors start</h3>
-  <ul class="rows flab-aligned">
+  <ul class="rows things">
     {#each programs as program (program.name)}
       <Thing
         key="program-{program.name}"
