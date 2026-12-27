@@ -27,7 +27,7 @@ const connectorAbout: Record<string, string> = {
   github:
     'Issues and pull requests of GitHub, on your pages and in conversations. Worth it if your work is written down there.',
   forgejo:
-    'The same for a Forgejo server, such as Codeberg. Public repositories need no sign-in.',
+    'Issues and pull requests of a Forgejo server, such as Codeberg. Public repositories need no sign-in.',
   forkline:
     'The agents that work on Forkline, seen and answered from here. Worth it if you have some there.',
 }
