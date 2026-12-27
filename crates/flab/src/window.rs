@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail};
 use flab_core::{Core, DATA_DIR};
@@ -22,6 +22,9 @@ use flab_local::app::{CACHE, Place, Reply, TO_ANSWER, Wish, place_of};
 /// The variable that names the program of the window. Empty means that there is none, and then `flab`
 /// always opens the browser.
 const APP: &str = "FLAB_APP";
+
+/// How long the app gives the Flab that it started to end.
+const TO_END_ITS_FLAB: Duration = Duration::from_secs(10);
 
 /// What became of it.
 pub enum Shown {
@@ -55,13 +58,31 @@ pub fn show(core: &Core, port: Option<u16>, folder: Option<&Path>) -> anyhow::Re
     };
     let reply = match place.ask(&wish)? {
         Some(reply) => reply,
-        None => start(core, &program, &place, port, &wish)?,
+        None => {
+            let none_ran = core.ports()?.is_empty();
+            let reply = start(core, &program, &place, port, &wish)?;
+            // An app that fails can say so before the Flab that it started has ended. That one
+            // would be taken for a running one, and would end under the browser.
+            if none_ran && matches!(reply, Reply::Problem(_)) {
+                until_none_runs(core)?;
+            }
+            reply
+        }
     };
     Ok(match reply {
         Reply::Opened { port } => Shown::Opened { port },
         Reply::Focused { port } => Shown::Focused { port },
         Reply::Problem(why) => Shown::Not(Some(why)),
     })
+}
+
+/// Waits until no Flab serves the data folder, but not for long: one that stays is somebody else's.
+fn until_none_runs(core: &Core) -> anyhow::Result<()> {
+    let since = Instant::now();
+    while !core.ports()?.is_empty() && since.elapsed() < TO_END_ITS_FLAB {
+        thread::sleep(Duration::from_millis(20));
+    }
+    Ok(())
 }
 
 /// The folder that stands for this one, as an address can name it.
