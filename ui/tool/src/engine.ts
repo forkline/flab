@@ -7,6 +7,9 @@
  * which nothing is used.
  */
 export function fillIn() {
+  // Tests load the library where there is no page, and nothing is missing there.
+  if (typeof Element === 'undefined') return
+
   // Since 2.44. Before it, the browser skips nothing, so what has a box can be seen.
   Element.prototype.checkVisibility ??= function (this: Element) {
     return this.getClientRects().length > 0
