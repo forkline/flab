@@ -23,10 +23,16 @@ export const engineTitle = (name: string) =>
 export const installed = (now: ReadyState): ReadyEngine[] =>
   now.engines.filter((one) => !one.missing)
 
-/** The one to start with: the default, or else one that answered, or else the first. */
+/** The one to start with: the default, or else one that answered, or else one that Flab knows. */
 export function mainEngine(now: ReadyState): ReadyEngine | undefined {
   const usable = installed(now)
-  return usable.find((one) => one.default) ?? usable.find((one) => one.tried?.ok) ?? usable[0]
+  return (
+    usable.find((one) => one.default) ??
+    usable.find((one) => one.tried?.ok) ??
+    usable.find((one) => one.name === 'opencode') ??
+    usable.find((one) => one.name === 'claude') ??
+    usable[0]
+  )
 }
 
 export const placed = (now: ReadyState): ReadyProduct[] => now.products.filter((one) => one.folder)
