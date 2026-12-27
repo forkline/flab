@@ -7,7 +7,7 @@ no_webkit := "WebKitGTK 4.1, 2.42 or later, isn't here, so flab-app is left out:
 
 # What a window does at a limit, with one that is lower than in a build for others. The usual build
 # comes after it and takes its place.
-limits := "cargo test --package flab-app --features automation --test window -- too_much_memory"
+limits := "cargo test --package flab-app --features automation --test window -- too_much_memory another_name"
 
 # Run all tests
 test:

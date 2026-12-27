@@ -28,11 +28,14 @@ It shows Flab's page, and that is all. No command, plugin, capability or address
 | **Only Flab's own addresses load,** in the window and in its frames | A page that leaves could be anybody's, or one of Tauri's |
 | **A link to elsewhere opens in the system's browser,** and only on a real press | A tool could send something out in an address |
 | **A proxy that leads nowhere,** for all but Flab's own port | Preconnect and the like ignore the page's policy |
-| **WebRTC, preconnect, preload and DNS prefetch are off** | The same |
+| **WebRTC, WebTransport, preconnect, preload and prefetch are off** | The same |
+| **A filter stops DNS prefetch,** and all pings with it | WebKit 2.54 has no switch for it, and looks names up past the proxy. A name can carry data. |
 | **WebKit's sandbox is on** | A fault in WebKit that a tool makes use of would have all your files |
 | **The app has a cache folder of its own** | WebKit's sandbox lets a page's process change all of `~/.cache`, where other programs keep what they later run |
 | **A process for each window** | A tool that loops stops its own window and no other |
 | **No camera, microphone, place or notifications** | Flab asks for none of them |
+
+**A switch alone is no proof.** Which switches WebKit has depends on its version and on who built it: most distributions leave WebRTC out, and then there is none for it. A switch that is missing could also have a new name. So before Flab loads, the app asks an empty page in the same window whether the feature is there, also when it has switched it off. If it is there, or nobody can tell, there is no window. Which question shows what, and which system has which switch, is in [experiment 83](../experiments/0083-is-a-tool-contained-in-flabs-window.md#which-webkit-has-which-switch).
 
 **The sandbox is checked, not only asked for.** WebKit leaves it out in some containers without a word. So the app looks at the processes themselves: each one that shows a page needs a filter for system calls and its own view of the files. It looks before Flab's page loads, and again whenever another page is shown.
 
@@ -94,6 +97,7 @@ A socket in the data folder reaches the running app. It takes one message, "show
 
 - [Experiment 83](../experiments/0083-is-a-tool-contained-in-flabs-window.md) measured each of these settings in the program as built.
 - **Isolation is as good as in Chromium for the network, and worse for a tool that loops:** it freezes the window, and one that takes much memory costs you the page. In Chromium only the tool ends. The browser stays: `flab --browser`.
+- **What a tool can send out was measured with WebKitGTK 2.54.5 on an Arch system.** Elsewhere the app only checks its settings, as above.
 - **The part of WebKit that talks to the network has no sandbox.** That is how WebKitGTK is made. A tool's code doesn't run in it.
 - **On X11 every program can see the keys and windows of the others,** also the process of a page. The sandbox doesn't change that, and Wayland does.
 - **Ubuntu 23.10 and later give a sandbox only to programs with an AppArmor profile.** WebKit starts its sandbox with `bwrap`, for which Ubuntu may have one. **Not tried.**

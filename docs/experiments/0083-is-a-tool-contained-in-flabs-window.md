@@ -6,7 +6,7 @@
 
 [Experiment 81](0081-can-flab-be-a-desktop-app-with-tauri.md) found with a prototype which settings keep a tool in. Do they hold in the window that Flab now has? What does the process of a page still see, and what happens when a tool loops or Flab ends?
 
-**Short answer:** yes. No packet and no name lookup left the computer, nothing of Tauri could be reached, and the process of each page was in WebKit's sandbox or there was no window. Three things came up on the way and are fixed: the sandbox had all of the person's cache folder in it, a page that hung was noticed only after a key, and a window couldn't be closed while the end of the day ran.
+**Short answer:** yes, since a fix of the same day. At first **a tool could send data out in host names** on WebKitGTK 2.54, which this record had missed ([below](#host-names-got-out)). No other packet or name lookup left the computer, nothing of Tauri could be reached, and the process of each page was in WebKit's sandbox or there was no window. Three things came up on the way and are fixed: the sandbox had all of the person's cache folder in it, a page that hung was noticed only after a key, and a window couldn't be closed while the end of the day ran.
 
 ## Setup
 
@@ -29,9 +29,51 @@
 | 9 ways to another page, from a script | Nothing. The window stayed where it was, and no other opened. |
 | The same after a press | Nothing |
 
-The driven build gave the same. Its control, an ordinary page without the settings, reached 35 of the 44 ways, and WebRTC sent packets out and to this computer. The other 9, `webtransport`, `prefetch`, `dns-prefetch` and `popup` among them, say nothing about WebKit.
+The driven build gave the same. Its control, an ordinary page without the settings, reached 35 of the 44 ways, and WebRTC sent packets out and to this computer. The other 9, `webtransport`, `prefetch`, `dns-prefetch` and `popup` among them, say nothing about WebKit. For `dns-prefetch`, that hid a way out.
+
+#### Host names got out
+
+`<link rel="dns-prefetch" href="//secret.example.com">` makes WebKit look the name up, so whoever runs the name server of `example.com` reads what the tool wrote into it. WebKit leaves that out when the system has a proxy. It doesn't look at the proxy of the window. The first request always waits for the answer to that question, and each check had asked once, also the control.
+
+A tool that asked 20 times, every half second:
+
+| | Names that were looked up |
+| --- | --- |
+| The window as first built | **19 of 20** |
+| With the filter | 0 |
+
+WebKitGTK 2.48 to 2.52 has a switch for it, `LinkDNSPrefetch`, and older ones a setting. 2.54 has neither. But it asks the content filter of a page first, and takes such a lookup for a ping. So the app gives each window a filter that stops all pings, and Flab has no use for them. Without the filter there is no window.
 
 There is no `RTCPeerConnection`, no `WebTransport` and no `navigator.mediaDevices`.
+
+### Which WebKit has which switch
+
+Read in containers from the list that WebKit itself gives, on 27 December 2026:
+
+| | WebKitGTK | `PeerConnection` (WebRTC) | `LinkDNSPrefetch` | `SpeculationRulesPrefetch` |
+| --- | --- | --- | --- | --- |
+| Arch and its relatives | 2.54.5 | Yes | No | Yes |
+| Debian 13, Fedora | 2.54.5 | No | No | Yes |
+| Ubuntu 24.04 | 2.52.6 | No | Yes | Yes |
+| Debian 12 | 2.50.6 | No | Yes | No |
+| Ubuntu 22.04 | 2.50.4 | No | Yes | No |
+
+All of them have `LinkPreconnect`, `LinkPreconnectEarlyHints`, `LinkPreload`, `LinkPrefetch` and `WebTransport`.
+
+**Most WebKits are built without WebRTC,** so they have no switch for it. `RTCPeerConnection` was missing there also with WebRTC switched on. At first the app took a missing switch for a danger and opened no window on any of them.
+
+A missing switch can also mean that WebKit gave it another name, and then the feature would be on. So the app now asks the page itself, in the window that Flab will load in, with the same settings and Flab's address, and before anything is loaded:
+
+| Feature | What shows that it is off |
+| --- | --- |
+| `PeerConnection` | No `RTCPeerConnection`, `webkitRTCPeerConnection` or `RTCDataChannel` |
+| `WebTransport` | No `WebTransport`, in a page that counts as secure |
+| `LinkPreconnect`, `LinkPreload`, `LinkPrefetch` | `link.relList.supports(…)` says no. WebKit's loader goes by the same setting. |
+| `SpeculationRulesPrefetch` | Without a switch: `HTMLScriptElement.supports('speculationrules')` says no. With a switch, WebKit says yes also when it is off, so there only the switch counts. |
+| `LinkDNSPrefetch` | Nothing in a page: `supports` always says yes. The filter above stops it. |
+| `LinkPreconnectEarlyHints` | Nothing: the answer of a server asks for it. Without the switch there is no window. |
+
+The app asks also where it switched a feature off, because that shows that the switch works. An answer that is neither yes nor no counts as yes.
 
 ### What a page can reach of the app
 
@@ -68,6 +110,8 @@ A sign-in code was in the environment of none.
 
 ### A tool that loops
 
+**This was too kind.** The tool here only looped. One that also sends messages in its loop took all the memory of the computer within a minute, and nobody can press a bar that fast ([experiment 84](0084-what-the-tests-found-in-webkit.md#a-tool-in-a-loop-can-take-all-the-memory)). Since then the app ends such a page by itself, as [experiment 85](0085-a-tool-that-takes-all-the-memory.md) measured.
+
 - **WebKit's own report isn't enough.** It came 3 seconds after a key or the wheel, and never after a press or a move of the mouse. So the app asks the page itself. The bar then came 5 to 6 seconds after the loop began, with nothing pressed.
 - "Wait" takes the bar away, and the page went on when the loop ended. If the page answers by itself, the bar goes too.
 - "Start this window again" ended the one process, and Flab was back, signed in, at the same place.
@@ -90,9 +134,10 @@ A sign-in code was in the environment of none.
 - The settings are in [0108](../decisions/0108-the-desktop-app.md#what-the-window-can-do), which each start makes or refuses.
 - The tests of `flab-app` repeat what works on any computer: the sandbox, the messages, the addresses, signing in, the bar, and starting and ending. The packets and the killed Flab need a namespace, so they stay here.
 - **A message that you typed and didn't send is lost when you close the window,** without a question, as in a browser's tab. The page would have to ask.
-- When WebKitGTK gets a new major version, this is to be done again: its sandbox decides what it shows, and that isn't written down.
+- When WebKitGTK gets a new major version, this is to be done again: its sandbox decides what it shows, and that isn't written down. A new version can also bring a new way out without a new switch, as 2.54 did.
+- **A way that the control doesn't reach is not measured.** It needs another try, or the source.
 
-**Not tried:** a real fault of WebKit, the ways out on Wayland, GNOME and KDE, other distributions and older versions of WebKitGTK, and Ubuntu's AppArmor profiles. On a computer with X11, the process of a page can still see what other programs show.
+**Not tried:** a real fault of WebKit, the ways out on Wayland, GNOME and KDE, and on any WebKitGTK but the 2.54.5 of an Arch system, and Ubuntu's AppArmor profiles. On a computer with X11, the process of a page can still see what other programs show.
 
 ## Repeat it
 

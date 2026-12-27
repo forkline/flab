@@ -172,7 +172,7 @@ impl Window {
             let given = tauri.with_webview(|webview| GIVEN.set(Some(webview.inner())));
             given.map_err(|error| error.to_string())?;
             let view = GIVEN.take().ok_or("Tauri has no view of WebKit")?;
-            app.engine.harden(&view)?;
+            let questions = app.engine.harden(&view)?;
             let window = Rc::new(Self {
                 app: app.clone(),
                 shows,
@@ -196,7 +196,8 @@ impl Window {
             });
             window.connect();
             // The process that will run Flab's page, with nothing in it yet.
-            window.load_now("about:blank").await?;
+            window.load_empty(port).await?;
+            questions.ask(&window.view).await?;
             window.process.set(Some(turn.new_process()?));
             drop(turn);
             let _ = window.tauri.show();
@@ -370,9 +371,20 @@ impl Window {
     }
 
     async fn load_now(&self, address: &str) -> Result<(), String> {
+        self.loaded(|| self.view.load_uri(address)).await
+    }
+
+    /// A page of Flab's address that nothing was asked for. What WebKit has can depend on the address.
+    async fn load_empty(&self, port: u16) -> Result<(), String> {
+        let address = format!("http://localhost:{port}/empty");
+        self.loaded(|| self.view.load_html("", Some(&address)))
+            .await
+    }
+
+    async fn loaded(&self, load: impl FnOnce()) -> Result<(), String> {
         let (sender, loaded) = oneshot::channel();
         self.loading.replace(Some(sender));
-        self.view.load_uri(address);
+        load();
         match glib::future_with_timeout(TO_LOAD, loaded).await {
             Ok(Ok(loaded)) => loaded,
             Ok(Err(_)) => Err("another page was loaded".to_owned()),

@@ -25,7 +25,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use flab_local::app::{Place, Reply};
-use gtk::glib;
+use gtk::glib::{self, MainContext};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit, setsid};
 use tauri::RunEvent;
 
@@ -101,7 +101,9 @@ fn run() -> Result<(), String> {
         cache: given.cache,
     };
     let server = flab.find_or_start(given.port)?;
-    let engine = Engine::new(&place.storage(), server.port)?;
+    let storage = place.storage();
+    let engine = Engine::new(&storage, server.port);
+    let engine = MainContext::default().block_on(engine)?;
     let tauri = tauri::Builder::default()
         .build(tauri::generate_context!())
         .map_err(|error| error.to_string())?;

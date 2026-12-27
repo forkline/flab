@@ -506,6 +506,18 @@ fn a_page_that_takes_too_much_memory_is_ended_while_it_loops() {
     bench.close_all();
 }
 
+#[cfg(feature = "automation")]
+#[test]
+fn it_shows_nothing_with_a_feature_whose_switch_has_another_name() {
+    let Some(bench) = Bench::new() else { return };
+    let _serve = bench.serve();
+    let mut app = bench.app().env("FLAB_APP_RENAMED", "1").spawn().unwrap();
+    let said = first_line(&mut app);
+    assert!(said.contains("this WebKit has Renamed"), "{said}");
+    assert!(!app.wait().unwrap().success());
+    assert!(bench.windows().is_empty());
+}
+
 #[test]
 fn a_stranger_who_had_the_port_and_kept_a_connection_gets_no_pass() {
     let Some(bench) = Bench::new() else { return };

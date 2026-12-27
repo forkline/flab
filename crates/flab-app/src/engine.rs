@@ -9,29 +9,99 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU16, Ordering};
 
+use javascriptcore::ValueExt;
 use webkit2gtk::{
     MemoryPressureSettings, NetworkProxyMode, NetworkProxySettings, SettingsExt,
     UserContentManagerExt, WebContext, WebContextExt, WebView, WebViewExt, WebsiteDataManager,
     WebsiteDataManagerExt,
 };
 
+use crate::features::Filter;
 use crate::memory::{Process, started};
 use crate::{download, features, memory};
 
-/// All of them are in WebKitGTK 2.42 and later.
-const HAS_TO_BE_OFF: [&str; 4] = [
-    "PeerConnection",
-    "LinkPreconnect",
-    "LinkPreconnectEarlyHints",
-    "LinkPreload",
+/// Something of WebKit that a tool could send data out with, past the page's policy.
+struct Feature {
+    /// Of its switch. Not every version has it, and the next one can have another name for it.
+    name: &'static str,
+    proof: Proof,
+}
+
+/// How the app knows that a feature is off where it has no switch.
+#[derive(Clone, Copy)]
+enum Proof {
+    /// This is true in a page that has it, and never when it is switched off. So it is asked with a
+    /// switch too, and shows that the switch works.
+    Page(&'static str),
+    /// The same, but some versions say that they have it also when it is switched off.
+    PageWithoutSwitch(&'static str),
+    /// No page can tell, but the filter stops it in the versions without a switch.
+    Filter,
+    /// Nothing tells. So without a switch there is no window.
+    Nothing,
+}
+
+/// Which versions have which switch is in
+/// `docs/experiments/0083-is-a-tool-contained-in-flabs-window.md`.
+const FEATURES: &[Feature] = &[
+    Feature {
+        // Most distributions build WebKit without it, and then it has no switch either.
+        name: "PeerConnection",
+        proof: Proof::Page(
+            "'RTCPeerConnection' in self || 'webkitRTCPeerConnection' in self || 'RTCDataChannel' in self",
+        ),
+    },
+    Feature {
+        name: "LinkPreconnect",
+        proof: Proof::Page("document.createElement('link').relList.supports('preconnect')"),
+    },
+    Feature {
+        // The answer of a server asks for it, so no page can see it.
+        name: "LinkPreconnectEarlyHints",
+        proof: Proof::Nothing,
+    },
+    Feature {
+        name: "LinkPreload",
+        proof: Proof::Page("document.createElement('link').relList.supports('preload')"),
+    },
+    Feature {
+        name: "LinkPrefetch",
+        proof: Proof::Page("document.createElement('link').relList.supports('prefetch')"),
+    },
+    Feature {
+        name: "LinkDNSPrefetch",
+        proof: Proof::Filter,
+    },
+    Feature {
+        name: "SpeculationRulesPrefetch",
+        proof: Proof::PageWithoutSwitch("HTMLScriptElement.supports('speculationrules')"),
+    },
+    Feature {
+        name: "WebTransport",
+        proof: Proof::Page("'WebTransport' in self"),
+    },
 ];
-/// Some versions have these.
-const OFF_WHERE_IT_IS: [&str; 4] = [
-    "LinkPrefetch",
-    "LinkDNSPrefetch",
-    "SpeculationRulesPrefetch",
-    "WebTransport",
-];
+
+/// A thing that every page has, under a name that no switch has: as if WebKit had renamed one.
+#[cfg(feature = "automation")]
+const RENAMED: Feature = Feature {
+    name: "Renamed",
+    proof: Proof::Page("'fetch' in self"),
+};
+
+fn features() -> impl Iterator<Item = &'static Feature> {
+    #[cfg(feature = "automation")]
+    let renamed = std::env::var_os("FLAB_APP_RENAMED").map(|_| &RENAMED);
+    #[cfg(not(feature = "automation"))]
+    let renamed = None;
+    FEATURES.iter().chain(renamed)
+}
+
+/// WebKit looks a name up for a link with `rel=dns-prefetch`, whatever proxy a window has. For its
+/// filter that is a ping, and no page or tool of Flab needs one.
+const NO_PINGS: &str = r#"[
+  {"trigger": {"url-filter": ".*", "resource-type": ["ping"]}, "action": {"type": "block"}}
+]"#;
 
 /// WebKit's network process ends when it has more than this, and a new one takes its place. Every
 /// second WebKit looks.
@@ -39,6 +109,7 @@ const NETWORK_MB: u32 = 1024;
 
 pub struct Engine {
     context: WebContext,
+    filter: Filter,
     manager: WebsiteDataManager,
     port: SharedPort,
 }
@@ -55,10 +126,11 @@ impl SharedPort {
 
 impl Engine {
     /// `storage` is where WebKit keeps the key of the page. Only this user can look into it.
-    pub fn new(storage: &Path, port: u16) -> Result<Self, String> {
+    pub async fn new(storage: &Path, port: u16) -> Result<Self, String> {
         let mut private = DirBuilder::new();
         let made = private.recursive(true).mode(0o700).create(storage);
         made.map_err(|error| format!("{}: {error}", storage.display()))?;
+        let filter = Filter::new(&storage.join("filter"), NO_PINGS).await?;
         let mut memory = MemoryPressureSettings::new();
         memory.set_memory_limit(network_mb());
         memory.set_kill_threshold(1.0);
@@ -79,6 +151,7 @@ impl Engine {
         download::ask_where(&context);
         let engine = Self {
             context,
+            filter,
             manager,
             port: SharedPort(Arc::new(AtomicU16::new(port))),
         };
@@ -122,7 +195,7 @@ impl Engine {
     }
 
     /// Makes the settings of one window, before it shows anything.
-    pub fn harden(&self, view: &WebView) -> Result<(), String> {
+    pub fn harden(&self, view: &WebView) -> Result<Questions, String> {
         let context = view.context();
         if context.as_ref() != Some(&self.context) {
             return Err("the window has another WebKit context".to_owned());
@@ -140,15 +213,10 @@ impl Engine {
         if settings.enables_webrtc() || settings.enables_media_stream() {
             return Err("this WebKit doesn't switch WebRTC off".to_owned());
         }
-        for name in HAS_TO_BE_OFF {
-            if features::switch_off(&settings, name) != Some(true) {
-                return Err(format!("this WebKit has no switch to turn {name} off"));
-            }
-        }
-        for name in OFF_WHERE_IT_IS {
-            if features::switch_off(&settings, name) == Some(false) {
-                return Err(format!("this WebKit doesn't switch {name} off"));
-            }
+        let mut questions = Vec::new();
+        for feature in features() {
+            let is_off = features::switch_off(&settings, feature.name);
+            questions.extend(question(feature, is_off)?.map(|question| (feature, question)));
         }
         // Tauri's way from a page to its commands. WebKit gives the handler to every frame, so a tool
         // would have it too. The page needs no script of Tauri.
@@ -156,7 +224,46 @@ impl Engine {
         let manager = manager.ok_or("WebKit has no content manager")?;
         manager.unregister_script_message_handler("ipc");
         manager.remove_all_scripts();
+        self.filter.add_to(&manager);
+        Ok(Questions(questions))
+    }
+}
+
+/// What a page of the window has to say no to, before anything of Flab is in it.
+pub struct Questions(Vec<(&'static Feature, &'static str)>);
+
+impl Questions {
+    /// `view` shows a page of Flab's address with nothing in it.
+    pub async fn ask(self, view: &WebView) -> Result<(), String> {
+        for (feature, question) in self.0 {
+            let name = feature.name;
+            // Only a page that counts as secure has some of them.
+            let question = format!("return isSecureContext ? {question} : null");
+            let answer = view.call_async_javascript_function_future(&question, None, None, None);
+            let answer = answer.await.map_err(|error| format!("{name}: {error}"))?;
+            if !answer.is_boolean() {
+                return Err(format!("nobody knows whether this WebKit has {name}"));
+            }
+            if answer.to_boolean() {
+                return Err(format!(
+                    "this WebKit has {name}, and it can't be turned off"
+                ));
+            }
+        }
         Ok(())
+    }
+}
+
+/// What to ask a page about a feature, if anything. `is_off` is what its switch says, if it has one.
+fn question(feature: &Feature, is_off: Option<bool>) -> Result<Option<&'static str>, String> {
+    let name = feature.name;
+    match (is_off, feature.proof) {
+        (Some(false), _) => Err(format!("this WebKit doesn't switch {name} off")),
+        (_, Proof::Page(question)) | (None, Proof::PageWithoutSwitch(question)) => {
+            Ok(Some(question))
+        }
+        (Some(true), _) | (None, Proof::Filter) => Ok(None),
+        (None, Proof::Nothing) => Err(format!("this WebKit has no switch to turn {name} off")),
     }
 }
 
@@ -235,6 +342,28 @@ pub fn pages() -> Result<Vec<Process>, String> {
 }
 
 /// For the checks of what a tool can send out. See the feature in `Cargo.toml`.
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_feature_without_a_switch_needs_a_proof_that_it_is_not_there() {
+        let of = |proof| Feature { name: "It", proof };
+        let page = of(Proof::Page("is it there"));
+        let only = of(Proof::PageWithoutSwitch("is it there"));
+        assert_eq!(question(&page, Some(true)), Ok(Some("is it there")));
+        assert_eq!(question(&page, None), Ok(Some("is it there")));
+        assert_eq!(question(&only, Some(true)), Ok(None));
+        assert_eq!(question(&only, None), Ok(Some("is it there")));
+        assert_eq!(question(&of(Proof::Filter), None), Ok(None));
+        assert_eq!(question(&of(Proof::Nothing), Some(true)), Ok(None));
+        assert!(question(&of(Proof::Nothing), None).is_err());
+        for proof in [page.proof, only.proof, Proof::Filter, Proof::Nothing] {
+            assert!(question(&of(proof), Some(false)).is_err());
+        }
+    }
+}
+
 #[cfg(feature = "automation")]
 pub mod automation {
     use std::cell::RefCell;
