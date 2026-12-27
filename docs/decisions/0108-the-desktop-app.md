@@ -104,7 +104,7 @@ A socket in the data folder reaches the running app. It takes one message, "show
 - Raising an open window works on X11. On Wayland the desktop decides, and a terminal usually has nothing that allows it. So `flab` says that the window is open already.
 - WebKitGTK is fixed with the system's updates, without a release of Flab. A system without them has an old WebKit.
 - Installing it isn't settled: `npm install` brings only `flab` today, and the desktop entry and the icon are in the repository without anybody who installs them.
-- **Not tried:** GNOME, KDE, a real graphics card, input methods, a screen reader, the WebKitGTK of Ubuntu 24.04 and Debian 12, macOS and Windows.
+- **Not tried:** GNOME, KDE, a real graphics card, input methods, a screen reader, macOS and Windows.
 
 ## See also
 
