@@ -40,16 +40,12 @@ The two workers are Markdown files with a prompt. `flab check` reads all three a
 
 ```sh
 npm install -g @forkline/flab
-flab serve
+flab
 ```
 
-Then, in another terminal:
+Your browser opens, signed in, and “Get ready” takes you from there to a first run. For that you need Git, and OpenCode or Claude Code with your own sign-in. pnpm and Bun work too, and `npx @forkline/flab` runs it without installing.
 
-```sh
-flab open
-```
-
-Your browser opens, and “Get ready” takes you from there to a first run. For that you need Git, and OpenCode or Claude Code with your own sign-in. pnpm and Bun work too, and `npx @forkline/flab serve` runs it without installing.
+On a server or over SSH, `flab serve` runs it without a browser, and `flab open` prints a link to open it with.
 
 It runs on Linux for now, with x86-64 or arm64 and glibc, such as Debian, Ubuntu or Fedora, and installing needs Node 22.15 or newer. Alpine and macOS don’t work yet. On Windows you can try it in WSL. A program that manages Flab, such as systemd, should start `flab` itself: `npx` doesn’t pass a signal on to it.
 

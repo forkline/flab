@@ -1,8 +1,8 @@
 use std::io::{self, Write};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use anyhow::Context;
+use anyhow::{Context, bail};
 use flab_core::Core;
 use flab_core::http::{self, Listeners};
 use flab_core::interface::{BuiltIn, Interface};
@@ -12,7 +12,7 @@ use serde_json::json;
 use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 
-use crate::{eod, tools};
+use crate::{eod, start, tools};
 
 /// The page and the tools, in release builds. See `build.rs`.
 const BUILT_IN: &[BuiltIn] = include!(concat!(env!("OUT_DIR"), "/interface.rs"));
@@ -38,10 +38,11 @@ pub fn interface(ui: Option<&std::path::Path>) -> Interface {
     }
 }
 
-/// Offer Flab to your browser and to other programs on this machine
+/// Offer Flab to your browser and to other programs on this machine, without opening a browser
 ///
-/// Open it with `flab open`. Stopping it doesn't stop any run. If you press Ctrl+C on a day on which
-/// your end of the day hasn't run, it asks first. A second Ctrl+C stops it at once.
+/// For a service, or a computer that you reach over SSH. At your own computer, run just `flab`.
+/// `flab open` opens what this serves. Stopping it doesn't stop any run. If you press Ctrl+C on a day
+/// on which your end of the day hasn't run, it asks first. A second Ctrl+C stops it at once.
 #[derive(clap::Args)]
 pub struct Args {
     /// 0 takes any free port
@@ -69,7 +70,30 @@ pub struct Args {
     json: bool,
 }
 
-pub async fn run(core: &Core, args: &Args) -> anyhow::Result<()> {
+impl Args {
+    /// What `flab` without a command serves with.
+    pub fn plain(port: u16, until_stdin_closes: bool) -> Self {
+        Self {
+            port,
+            ui: None,
+            tools: Vec::new(),
+            safe: false,
+            until_stdin_closes,
+            json: false,
+        }
+    }
+}
+
+/// Who asked for the server.
+#[derive(Clone, Copy)]
+pub enum Front {
+    /// `flab serve`: a program, a service, or somebody who opens the page themselves.
+    Serve,
+    /// `flab` alone: a person, who gets the page as soon as Flab listens.
+    Person { browser: bool },
+}
+
+pub async fn run(core: &Core, args: &Args, front: Front) -> anyhow::Result<()> {
     // The tokens of connections go through here.
     flab_extension::keep_memory_private()?;
     let interface = match &args.ui {
@@ -87,38 +111,20 @@ pub async fn run(core: &Core, args: &Args) -> anyhow::Result<()> {
         token.clone(),
         args.safe,
     )?;
-    let listeners = Listeners::bind(args.port).await;
-    let listeners = listeners.with_context(|| format!("can't use port {}", args.port))?;
+    let listeners = match Listeners::bind(args.port).await {
+        Err(error) if error.kind() == io::ErrorKind::AddrInUse => {
+            return taken(core, args, front).await;
+        }
+        listeners => listeners.with_context(|| format!("can't use port {}", args.port))?,
+    };
     let port = listeners.port();
     let _serving = core.announce(port)?;
-    let url = format!("http://127.0.0.1:{port}");
     // Before anything is printed, so that a Ctrl+C from then on is heard.
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
-    let mut out = io::stdout();
-    if args.json {
-        writeln!(out, "{}", json!({"url": url, "token_file": token_file}))?;
-    } else {
-        writeln!(out, "Flab is listening on {url}")?;
-        if interface.has_page() {
-            writeln!(out, "Open it in your browser with: flab open")?;
-        } else {
-            writeln!(
-                out,
-                "This build has no page for your browser. Choose one with --ui"
-            )?;
-        }
-        writeln!(
-            out,
-            "If the page doesn't work: http://localhost:{port}/recovery"
-        )?;
-        if args.safe {
-            writeln!(
-                out,
-                "With --safe: only Flab's own tools, connectors, themes and workspaces"
-            )?;
-        }
-        writeln!(out, "Programs need the token in {}", token_file.display())?;
+    match front {
+        Front::Serve => say_where(port, &token_file, args, interface.has_page())?,
+        Front::Person { browser } => start::welcome(core, port, browser, interface.has_page())?,
     }
 
     // What somebody decided to remove while Flab wasn't running to do all of it.
@@ -171,6 +177,74 @@ pub async fn run(core: &Core, args: &Args) -> anyhow::Result<()> {
         }
     }
     Ok(())
+}
+
+/// What `flab serve` says once it listens.
+fn say_where(port: u16, token_file: &Path, args: &Args, has_page: bool) -> anyhow::Result<()> {
+    let url = format!("http://127.0.0.1:{port}");
+    let mut out = io::stdout();
+    if args.json {
+        writeln!(out, "{}", json!({"url": url, "token_file": token_file}))?;
+        return Ok(());
+    }
+    writeln!(out, "Flab is listening on {url}")?;
+    if has_page {
+        writeln!(out, "Open it in your browser with: flab open")?;
+    } else {
+        writeln!(
+            out,
+            "This build has no page for your browser. Choose one with --ui"
+        )?;
+    }
+    writeln!(
+        out,
+        "If the page doesn't work: http://localhost:{port}/recovery"
+    )?;
+    if args.safe {
+        writeln!(
+            out,
+            "With --safe: only Flab's own tools, connectors, themes and workspaces"
+        )?;
+    }
+    writeln!(out, "Programs need the token in {}", token_file.display())?;
+    Ok(())
+}
+
+/// Somebody has the port. If it's a Flab of this data folder, that is the one that was wanted.
+/// Otherwise another program has it, and the person gets the command for another port.
+async fn taken(core: &Core, args: &Args, front: Front) -> anyhow::Result<()> {
+    let port = args.port;
+    // A Flab that just took the port says so a moment later.
+    for _ in 0..10 {
+        if core.ports()?.contains(&port) {
+            return match front {
+                Front::Serve => bail!(
+                    "Flab is running already at http://localhost:{port}. To open it, run `flab`"
+                ),
+                Front::Person { browser } => start::running(core, port, browser),
+            };
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    let free = free_port_after(port).await;
+    let command = match front {
+        Front::Serve if args.safe => format!("flab serve --safe --port {free}"),
+        Front::Serve => format!("flab serve --port {free}"),
+        Front::Person { browser: true } => format!("flab --port {free}"),
+        Front::Person { browser: false } => format!("flab --no-browser --port {free}"),
+    };
+    bail!(
+        "can't use port {port}: another program has it. Start Flab on another one with `{command}`"
+    )
+}
+
+async fn free_port_after(port: u16) -> u16 {
+    for next in (1..=20).filter_map(|step| port.checked_add(step)) {
+        if Listeners::bind(next).await.is_ok() {
+            return next;
+        }
+    }
+    port.wrapping_sub(1)
 }
 
 async fn stdin_closed() {

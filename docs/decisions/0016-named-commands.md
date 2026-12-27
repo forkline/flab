@@ -61,10 +61,10 @@ How a command is written, with every field and number, is in [Extending Flab](..
 ### A command runs in a new folder and ends when nobody waits
 
 - **A new folder for each start.** It is in Flab's data folder, has a copy of the files that you allowed and nothing else, and is removed afterwards. So a script that uses a file which you didn't see doesn't find it, instead of running it. The folder and the copies cost about 3 ms ([experiment 20](../experiments/0020-ending-a-command-with-its-request.md)).
-- **A command gets a short list of variables,** and not everything that Flab has: the usual ones such as `HOME` and `PATH`, and those that it names in `environment`, whose names the question shows. `flab serve` often starts in a terminal that has keys for other services, and a command shouldn't get them without anyone noticing. This is no protection against a command that means harm, because it can read your files, Flab's token included.
-- **A command knows that a tool started it.** With `FLAB_IN_TOOL`, which is always set, `flab` doesn't do what only a person may do, such as writing in a conversation.
+- **A command gets a short list of variables,** and not everything that Flab has: the usual ones such as `HOME` and `PATH`, and those that it names in `environment`, whose names the question shows. Flab often starts in a terminal that has keys for other services, and a command shouldn't get them without anyone noticing. This is no protection against a command that means harm, because it can read your files, Flab's token included.
+- **A command knows that a tool started it.** With `FLAB_IN_TOOL`, which is always set, `flab` doesn't do what only a person may do, such as writing in a conversation, or signing a browser in with `flab open` or with `flab` alone ([0027](0027-signing-in-a-page.md#one-command)).
 - **A command has limits for its time and for what it prints.** It can raise them, up to a ceiling. Runs have no limits unless you set some. A tool's command does, because a panel waits for it, and nobody looks at what it does in the background. Work that takes longer belongs into a factory.
-- **The request is the leash.** The page asks with one HTTP request, which stays open until the command ends. Flab ends the command when a limit is reached, when `flab serve` ends, and when the request is gone: the tool was closed or loaded again, it gave up, you pressed "Stop", or the page was closed. There is no list of running commands, no id and no second request that could get lost. In experiment 20 the command had ended 60 ms later at most.
+- **The request is the leash.** The page asks with one HTTP request, which stays open until the command ends. Flab ends the command when a limit is reached, when Flab ends, and when the request is gone: the tool was closed or loaded again, it gave up, you pressed "Stop", or the page was closed. There is no list of running commands, no id and no second request that could get lost. In experiment 20 the command had ended 60 ms later at most.
 - **Flab ends exactly one process:** the one it started, through its handle, and at once. It never looks for others.
 - **A page runs three commands at the same time,** and the others wait. A browser opens only six connections to one address, and Flab needs some for itself.
 - **The answer says how it ended.** `unknown` means that Flab stopped answering, so nobody knows how far the command came.
@@ -128,14 +128,14 @@ How a command is written, with every field and number, is in [Extending Flab](..
 **What Flab can't end**
 
 - **A process that a command started can go on after Flab ended the command.** Often it ends by itself, when it writes to an output that nobody reads any more. In experiment 20 it went on for 1.7 seconds. In a script, start the last program with `exec`, and it is the one that Flab ends.
-- If `flab serve` itself is killed, its command goes on until it ends by itself. One that follows ends when it prints the next time, because nobody reads that, and a silent one stays. This is not tested, because no test here kills `flab serve`. When Flab ends normally, it ends the command first.
+- If Flab itself is killed, its command goes on until it ends by itself. One that follows ends when it prints the next time, because nobody reads that, and a silent one stays. This is not tested, because no test here kills Flab. When Flab ends normally, it ends the command first.
 - A command can't tidy up when it's ended.
 
 **What a command has to live with**
 
 - Saving a script makes a new version of the tool, so its panel loads again. Moving your Flab repository asks for every command again.
 - A command that keeps a file for the next time has to use a place outside its folder.
-- There is no input and no terminal for questions. A program that asks for a password on the terminal asks in the one where `flab serve` runs.
+- There is no input and no terminal for questions. A program that asks for a password on the terminal asks in the one where Flab runs, whether `flab` or `flab serve` started it.
 - The result comes at the end, unless the command follows. After a reload, a log starts again with what the command prints first.
 - A program that waits for the reader can get behind. `kubectl` then shows older lines for a while. What a program keeps to itself before it prints is not in Flab's hands.
 - Tools that come with Flab can't name commands yet. None of them needs one.

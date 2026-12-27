@@ -43,7 +43,7 @@
 
 The core keeps no state in memory. See [0012](decisions/0012-record-before-acting.md#the-core-keeps-no-state-in-memory).
 
-- **Every operation is a function of `flab-core`.** HTTP, the commands and `flab mcp` are thin layers over the same functions. The commands call them directly, so they work without `flab serve`.
+- **Every operation is a function of `flab-core`.** HTTP, the commands and `flab mcp` are thin layers over the same functions. The commands call them directly, so they work without a running Flab.
 - **A run's folder is the truth about it.** Before anything is read, the core compares the run folders with SQLite and reads the ones that changed. While a client listens, it looks every 200 ms.
 - **A client can send a `key` when it starts a run.** Asking again with the same key returns the same run, and a different request with that key is refused.
 - **Events say what changed, not how.** A client then reads it again. An unknown cursor gets `reset`, which means "read everything again".
@@ -85,7 +85,7 @@ The runner, the API, the commands, the page and what goes along are built. The w
 - **Flab records who asked, as far as it knows.** The way in decides that, never the request itself. A command counts as "your account", because Flab can't tell you from a script. It is stored with the run: in `origin.json` for the start, and in the runner's events for answers, for resuming and for the end of a cancelled run. The file `cancel` carries it to the runner. See [0027](decisions/0027-signing-in-a-page.md#who-asked).
 - **Flab's API is for you alone.** It listens only on this computer, checks the `Host` and `Origin` of every request, and asks for a token that only your user account can read. Without that, any web page you visit could talk to it.
 - **The recovery screen counts as much as the page.** Its forms are taken only from Flab's own origin, its key is its own and goes only in the body of a form, and no tool can send it anything. See [0105](decisions/0105-the-recovery-screen.md).
-- **Flab's page signs in with a link that works once.** `flab open` makes the link, and the page exchanges it for a key of its own. The page never sends that key. It sends nothing before Flab proved that it knows the key too, because another program can have the port while Flab isn't running. See [0027](decisions/0027-signing-in-a-page.md).
+- **Flab's page signs in with a link that works once.** `flab` and `flab open` make the link, and the page exchanges it for a key of its own. The page never sends that key. It sends nothing before Flab proved that it knows the key too, because another program can have the port while Flab isn't running. See [0027](decisions/0027-signing-in-a-page.md).
 - **The page and the tools have different hosts.** `localhost` serves the page and the API, and `<random>.localhost` serves the files of one opened tool and nothing else. The files of Flab's own tools need no key, because they hold nothing of yours. A tool from your Flab repository has one in its host name, which only a signed-in page knows. See [0035](decisions/0035-one-file-for-a-tool.md#flab-reads-tools-as-you-save-them).
 - **Where the core found a tool decides what it is.** Flab's own tools come from inside `flab`, and all others are yours. A tool can't say it is one of Flab's.
 - **A connection is yours to allow.** Neither a tool nor an agent can add, change or allow one. A tool that reads `flab/ticket` sees the tickets, and not the command that got them.

@@ -518,7 +518,7 @@ In TypeScript, `console.log` writes to what `flab check` shows when a case fails
 ## Connect it
 
 1. Commit the folder. "Save to the file" makes a commit, so your Flab repository has to be a Git repository.
-2. Start Flab with `flab serve`, and open it with `flab open`.
+2. Run `flab`, which starts Flab if it isn't running and opens it.
 3. In **Tools**, choose **Connections**, then your connector's title, fill in the fields and save. This is only yours, in `connections/` of Flab's data folder. **Save to the file** puts what you tick into `connections/` of your Flab repository.
 
 Or write `connections/work.yaml` in your Flab repository yourself:
