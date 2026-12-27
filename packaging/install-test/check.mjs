@@ -20,8 +20,8 @@ import { createInterface } from 'node:readline'
 import { registry } from './registry.mjs'
 
 const mode = process.argv[2]
-const window = mode === 'window' || mode === 'no-sandbox'
-const manager = window ? 'npm' : mode
+const onlyWindow = mode === 'window' || mode === 'no-sandbox'
+const manager = onlyWindow ? 'npm' : mode
 const emulated = process.env.FLAB_EMULATED === '1'
 const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'))
 const env = {
@@ -128,7 +128,7 @@ const once = {
 assert.match((await run(...once)).out, new RegExp(`flab ${version.replaceAll('.', '\\.')}\n`))
 step(`${once[0]} without installing`)
 
-if (window) {
+if (onlyWindow) {
   await (mode === 'window' ? looksAtTheWindow() : opensTheBrowserInstead(noSandbox, await screen()))
   packed.close()
   process.exit(0)
@@ -383,14 +383,16 @@ async function looksAtTheWindow() {
     fs.readdirSync('/proc').flatMap((pid) => {
       try {
         const read = (name) => fs.readFileSync(`/proc/${pid}/${name}`, 'utf8')
-        return /^\d+$/.test(pid) ? [{ pid: Number(pid), args: read('cmdline').split('\0'), status: read('status') }] : []
+        if (!/^\d+$/.test(pid)) return []
+        return [{ pid: Number(pid), args: read('cmdline').split('\0'), status: read('status') }]
       } catch {
         return []
       }
     })
   const apps = () => processes().filter((it) => it.args[0].endsWith('/flab-app'))
   // With another folder for global packages, so that npx doesn't take the one that is installed.
-  const npx = ['npx', ['--yes', `--prefix=${fs.mkdtempSync(path.join(os.tmpdir(), 'prefix-'))}`, '--registry', url, wanted]]
+  const prefix = fs.mkdtempSync(path.join(os.tmpdir(), 'prefix-'))
+  const npx = ['npx', ['--yes', `--prefix=${prefix}`, '--registry', url, wanted]]
   for (const [how, [command, args]] of [['installed', [flab, []]], ['from npx', npx]]) {
     env.FLAB_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'data-'))
     // It returns, so nothing of the window holds the terminal. Where the window fails, `flab` stays
