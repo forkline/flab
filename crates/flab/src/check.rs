@@ -1,4 +1,5 @@
 mod compare;
+mod only_in_page;
 mod printed;
 mod recorded;
 mod stale;
@@ -116,23 +117,38 @@ pub async fn problems_of(folder: &Path, library: Option<&Path>) -> anyhow::Resul
     Ok(report.problems)
 }
 
-/// Builds each tool and throws the result away, to find the mistakes in its code.
+/// Builds each tool and throws the result away, to find the mistakes in its code. Also looks for what
+/// only the page would refuse.
 async fn check_code(report: &mut Report, library: Option<&Path>) -> anyhow::Result<()> {
     let builder = crate::tools::builder(library)?;
     for folder in &report.valid_tools {
+        let tool = Tool::load(folder);
         // A panel has no code.
-        if Tool::load(folder).is_ok_and(|tool| tool.panel.is_some()) {
+        if tool.as_ref().is_ok_and(|tool| tool.panel.is_some()) {
             continue;
+        }
+        if let Ok(tool) = &tool {
+            report.problems.extend(
+                only_in_page::problems(folder, tool)
+                    .into_iter()
+                    .map(shortened),
+            );
         }
         let problems = builder.build(folder, "", None).await.err();
         for mut problem in problems.unwrap_or_default() {
-            // `./main.ts` reads better as `main.ts`.
-            let file = folder.join(&problem.file);
-            problem.file = file.strip_prefix(".").unwrap_or(&file).to_owned();
-            report.problems.push(problem);
+            problem.file = folder.join(&problem.file);
+            report.problems.push(shortened(problem));
         }
     }
     Ok(())
+}
+
+/// `./main.ts` reads better as `main.ts`.
+fn shortened(mut problem: Problem) -> Problem {
+    if let Ok(file) = problem.file.strip_prefix(".") {
+        problem.file = file.to_owned();
+    }
+    problem
 }
 
 fn summary(report: &Report) -> String {

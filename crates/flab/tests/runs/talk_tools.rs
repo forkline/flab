@@ -120,6 +120,24 @@ fn the_agent_gets_the_guide_and_can_look_things_up() {
 }
 
 #[test]
+fn a_tool_that_reads_more_than_it_says_is_not_shown() {
+    let talk = Talk::begin(&[]);
+    // What a model wrote: it may select runs and answer them, and thought that it may read them.
+    let manifest =
+        "kind: tool\ntitle: Floor\nselects: { run: flab/run }\nrequests: [flab/run.answer]\n";
+    let code = "import { connect } from '@forkline/flab-tool'\n\nconst flab = await connect()\n\
+                flab.watch((_, view) => view.query({ from: 'flab/run' }))\n";
+    let files = json!({"extension.yaml": manifest, "main.ts": code});
+    let said = talk.call("show_tool", json!({"name": "floor", "files": files}));
+    let said = said.unwrap_err();
+    assert!(said.contains("main.ts:4: This reads `flab/run`"), "{said}");
+    assert_eq!(talk.tools(), Value::Null);
+
+    let reads = format!("{manifest}reads: [flab/run]\n");
+    talk.show("floor", &reads).unwrap();
+}
+
+#[test]
 fn only_a_tool_without_mistakes_is_shown_and_only_the_person_keeps_it() {
     let talk = Talk::begin(&[]);
     assert_eq!(talk.tools(), Value::Null);

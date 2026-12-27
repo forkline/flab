@@ -19,7 +19,7 @@ A tool is a folder with an `extension.yaml`. It's shown in a panel, next to othe
 | `inputs` | What it follows, each with a name and a kind: `{ run: flab/run }` |
 | `selects` | What other tools can follow, in the same way |
 | `talks` | The input with the conversation that it shows. Then Flab puts the field to write in and the questions of the agents below the tool, so never make your own. Not for a panel. |
-| `reads` | Other kinds that the code reads. It can always read those in `inputs` and `writes`. A panel doesn’t need it, except `reads: [flab/work]` for what was noted on the work of its tickets. |
+| `reads` | Other kinds that the code reads. It can always read those in `inputs` and `writes`, and no others: not those of `selects` or `requests`. A panel doesn’t need it, except `reads: [flab/work]` for what was noted on the work of its tickets. |
 | `writes` | Kinds that it saves. Never one of Flab's own. |
 | `requests` | Actions that it asks for |
 | `kinds` | Kinds that it adds: `acme/note: { title: Note, row: [text] }`. `row` has the fields for a list. |
@@ -161,7 +161,7 @@ If the person names a picture, such as a map, a clock or a street, they want to 
 - **Colours come from the theme.** `--flab-groups-a` to `--flab-groups-f` tell things apart, and a thing keeps its colour. `--flab-accent-fill`, `--flab-good-text`, `--flab-bad-text` and `--flab-attention-text` say how it is. Mix them for lighter and darker sides, as in `color-mix(in oklab, var(--flab-groups-a), black 25%)`. A picture has more than thin outlines in grey.
 - **The names are in it.** Write the title of each thing that is at work or waits next to it, so that nobody has to press to know what it is. As HTML over the picture, a name keeps its 12 or 13 pixels when the picture gets smaller. It is a small label above its thing: `base.css` makes each `button` 44 pixels high with 19 at its sides, so set `min-height: 26px; padding: 2px 9px` for these, and let a press on the thing itself count too. Before you place one, look whether it would lie on another, and move it up if so.
 - **What changes, moves.** Keep one element for each thing in a `Map` by its `ref.id`, and change it when `watch` runs again. Drawn anew, nothing can move from its old place to its new one. What is at work is seen working, all the time: it turns, glows or shakes a little. What stands still is still. With `matchMedia('(prefers-reduced-motion: reduce)')`, nothing moves by itself.
-- **It answers.** Each thing is a `button`, or has one, with its name for a screen reader. A press selects it with `flab.select`, which other panels follow, or goes to it with `flab.show(ref)`. What waits for the person is the brightest thing in the picture, with its question next to it. It is answered right there.
+- **It answers.** Each thing is a `button`, or has one, with its name for a screen reader. A press selects it with `flab.select`, which other panels follow, or goes to it with `flab.show(ref)`. For `flab.select('run', run.ref)`, `extension.yaml` needs `selects: { run: flab/run }`, or the press fails. What waits for the person is the brightest thing in the picture, with its question next to it. It is answered right there.
 - **Names overlap easily.** Count on ten things in one place, and on titles of 60 letters: shorten them with `text-overflow: ellipsis`, show what doesn't fit as “+4”, and give the whole title in `title`.
 - **With nothing to show, the scene is there and says why it's empty.** The same for what is missing: a thing whose place isn't known is somewhere, and says so.
 

@@ -3,7 +3,7 @@ import type { Product, Ref, RunSummary, SharedRecord, Work } from '@forkline/fla
 import type { Theme } from '@forkline/flab-tool/protocol'
 import { untrack } from 'svelte'
 import type { Commands, FlabApi } from './api.ts'
-import type { Chosen } from './asked.ts'
+import type { Chosen, Failure } from './asked.ts'
 import type { Tool } from './board.svelte.ts'
 import Slot, { type Services } from './Slot.svelte'
 import { type Adds, rowOf, titleOfKind } from './shared.ts'
@@ -23,6 +23,8 @@ interface Props {
   /** The person is choosing a part of the tool. */
   pointing?: boolean
   onPointed?(chosen: Chosen | undefined): void
+  /** What fails in it now. */
+  onFailures?(failures: Failure[]): void
   services: Services
   theme: Theme
   adds: Adds
@@ -37,6 +39,7 @@ const {
   commands,
   pointing = false,
   onPointed,
+  onFailures,
   services,
   theme,
   adds,
@@ -142,6 +145,7 @@ const selected = $derived(
           onReload={() => load++}
           {pointing}
           {onPointed}
+          {onFailures}
         />
       {/key}
     </div>

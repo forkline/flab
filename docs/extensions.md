@@ -383,7 +383,7 @@ Write it where you are, such as "Show my runs as a factory floor". It doesn't ma
 
 - **Say what should change** next to the preview, or in the conversation. That is the same. The preview follows, and new rights are listed first. This also works after you kept it.
 - **A tool that you have can be changed this way too.** Name it.
-- **The agent can't see its tool.** If a label overlaps or something fails, tell it.
+- **The agent can't see its tool.** If something fails in the preview, press "Ask the agent to fix it": the error goes into the conversation, and only when you press. For the rest, such as a label that overlaps, tell it.
 - **If the agent draws something into its answer instead,** say that you want a tool.
 
 See [0015](decisions/0015-three-ways-to-make-a-tool.md#the-agent-that-you-talk-to-can-make-one-too).
@@ -404,6 +404,7 @@ This is a run, and not a conversation. It doesn't end before the check passes, a
 - **If you removed the tool meanwhile,** nothing is put together, and you can have all of the agent's files.
 - **After 20 rounds Flab asks whether to go on.** Your own changes count too.
 - **The preview follows the agent's rounds.** Each time the agent finishes, Flab builds what is there. If that has a mistake, you see it, and the last preview that worked.
+- **If something fails in the preview,** "Ask the agent to fix it" sends the error to the agent. It can't see the tool itself.
 - **A new tool gets its folder when you look at it.** Flab proposes one from the title.
 - **The agent writes a panel if that is enough.** It's the same file as from the form, so you can go on there.
 

@@ -3,7 +3,7 @@ import type { Conversation, Product, Ref } from '@forkline/flab-tool'
 import type { Theme } from '@forkline/flab-tool/protocol'
 import { untrack } from 'svelte'
 import type { Preview as Built, Edits, FlabApi, LocalTool, MadePanel } from './api.ts'
-import { type Chosen, commandsOf, wishWith } from './asked.ts'
+import { type Chosen, commandsOf, type Failure, wishWith, wordsOfFailures } from './asked.ts'
 import Conflict from './Conflict.svelte'
 import type { Editor } from './editor.svelte.ts'
 import { noteSeen, seenOf, toolIn } from './made-in-talk.ts'
@@ -111,10 +111,17 @@ let pointing = $state(false)
 let busy = $state(false)
 let failed = $state<string>()
 let conflict = $state.raw<{ base: string | null; diff: string }>()
+/** What fails in the preview, which only the person sees. */
+let failures = $state.raw<Failure[]>([])
+/** The revision that they asked the agent to repair, so that one press sends it once. */
+let reported = $state<number>()
 
 const isWorking = $derived(talk !== undefined && works(talk))
 const isNewest = $derived(built?.revision === revision && Boolean(built?.made.tool))
 const canKeep = $derived(isNewest && fresh.length === 0 && shown?.decided !== 'kept')
+/** An older preview, or one that waits to be looked at, says nothing about the newest tool. */
+const isBroken = $derived(isNewest && fresh.length === 0 && failures.length > 0)
+const canRepair = $derived(isBroken && reported !== built?.revision)
 
 /** Does one thing at a time, and says why it didn't work. */
 async function doing(what: () => Promise<string | undefined>) {
@@ -164,14 +171,31 @@ const putAway = () =>
   })
 
 /** The person sends this, as from the field of the conversation. */
+async function say(words: string) {
+  const answer = await api.talks.write(id, `About the tool ${name}: ${words}`, crypto.randomUUID())
+  if (answer.result === 'done') return undefined
+  return answer.reason ?? 'Flab didn’t answer, so nobody knows whether the agent got this.'
+}
+
 const ask = () =>
   doing(async () => {
-    const about = `About the tool ${name}: ${wishWith(text, chosen)}`
-    const answer = await api.talks.write(id, about, crypto.randomUUID())
-    if (answer.result !== 'done')
-      return answer.reason ?? 'Flab didn’t answer, so nobody knows whether the agent got this.'
+    const why = await say(wishWith(text, chosen))
+    if (why) return why
     text = ''
     chosen = undefined
+  })
+
+const repair = () =>
+  doing(async () => {
+    const of = built?.revision
+    if (of === undefined) return
+    const words = [
+      `revision ${of} fails in its preview. Please repair it and show it again with show_tool.`,
+      'You can’t see the preview, so show it once and say what you changed. I’ll look.',
+    ].join(' ')
+    const why = await say(`${words}\n\n${wordsOfFailures(failures)}`)
+    if (why) return why
+    reported = of
   })
 
 const status = $derived.by(() => {
@@ -222,6 +246,7 @@ const status = $derived.by(() => {
             pointing = false
             if (found) chosen = found
           }}
+          onFailures={(found) => (failures = found)}
         />
       {:else if !problem}
         <p class="quiet">Flab is building the preview.</p>
@@ -241,15 +266,31 @@ const status = $derived.by(() => {
           onOverwrite={() => keep(conflict?.base)}
         />
       {/if}
-      {#if shown.decided !== 'kept'}
+      {#if canRepair || shown.decided !== 'kept'}
         <div class="buttons">
-          <button class="yes" aria-disabled={!canKeep || busy} onclick={() => canKeep && keep()}>
-            Keep it…
-          </button>
+          {#if canRepair}
+            <button class="yes" aria-disabled={busy} onclick={repair}>Ask the agent to fix it</button>
+          {/if}
+          {#if shown.decided !== 'kept'}
+            <button
+              class={{ yes: !isBroken }}
+              aria-disabled={!canKeep || busy}
+              onclick={() => canKeep && keep()}
+            >
+              Keep it…
+            </button>
+          {/if}
           {#if !shown.decided}
             <button aria-disabled={busy} onclick={putAway}>Put it away</button>
           {/if}
         </div>
+      {/if}
+      {#if canRepair}
+        <p class="quiet small">The error goes into the conversation, and only when you press.</p>
+      {:else if isBroken}
+        <p class="quiet small" role="status">The error is in the conversation now.</p>
+      {/if}
+      {#if shown.decided !== 'kept'}
         <p class="quiet small">
           {#if fresh.length > 0}
             Look at what it may do first.

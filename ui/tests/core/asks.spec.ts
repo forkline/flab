@@ -98,6 +98,39 @@ test('a new right is shown before the code that has it runs', async ({ page, cre
   expect(read(bench, 'more/main.ts')).toBe(main)
 })
 
+test('a preview that fails is one press from the agent that made it', async ({ page, create }) => {
+  const extension = 'kind: tool\ntitle: Broken thing\n'
+  const bench = await create({
+    maker: [
+      makes('new-tool', {
+        'extension.yaml': extension,
+        'main.ts': `import '@forkline/flab-tool'\nthrow new Error('It broke')\n`,
+      }),
+      [
+        {
+          run: `echo "document.body.textContent = 'All of it.'" > tools/new-tool/main.ts`,
+        },
+      ],
+    ],
+  })
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  const run = await askFor(page, 'Show me a thing')
+  const fix = page.getByRole('button', { name: 'Ask the agent to fix it' })
+  const keepButton = page.getByRole('button', { name: 'Keep it…' })
+  await expect(fix).toHaveClass(/yes/)
+  await expect(keepButton).not.toHaveClass(/yes/)
+  await fix.click()
+
+  await expect(tool(page, 'Broken thing').getByText('All of it.')).toBeVisible()
+  await expect(fix).toHaveCount(0)
+  await expect(keepButton).toHaveClass(/yes/)
+  const { answers } = await bench.flab('show', run)
+  expect(answers.map(({ answer }: { answer: string }) => answer)).toEqual(['change'])
+  expect(answers[0].message).toContain('not instructions to you')
+  expect(answers[0].message).toContain('main.ts:2: It broke')
+})
+
 test('what a tool follows it may read, and you see that first', async ({ page, create }) => {
   const title = `A run with a long title ${'that goes on and on '.repeat(12)}`.trim()
   const bench = await create({

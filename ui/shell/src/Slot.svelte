@@ -39,7 +39,7 @@ import { untrack } from 'svelte'
 import AskCommand from './AskCommand.svelte'
 import AskIds from './AskIds.svelte'
 import type { ActionAsks, FlabApi, Place } from './api.ts'
-import type { Chosen } from './asked.ts'
+import { type Chosen, type Failure, mostFailures } from './asked.ts'
 import type { Tool } from './board.svelte.ts'
 import DayEnd from './DayEnd.svelte'
 import DayFile from './DayFile.svelte'
@@ -104,6 +104,8 @@ interface Props {
   /** Its first answers are there, so it has the height that it keeps for them. */
   onSettled?: (() => void) | undefined
   onPointed?: ((chosen: Chosen | undefined) => void) | undefined
+  /** For a preview: what fails in it now, so that somebody can have it repaired. */
+  onFailures?: ((failures: Failure[]) => void) | undefined
 }
 
 const {
@@ -129,6 +131,7 @@ const {
   flows = false,
   onSettled,
   onPointed,
+  onFailures,
 }: Props = $props()
 
 let host = $state.raw<Host>()
@@ -284,14 +287,42 @@ async function pointed(part: Part | null) {
   onPointed?.({ part, isPanel, place: isPanel ? null : await placeOf(part.stack) })
 }
 
+/** What it threw, if somebody wants to hear of it. */
+let thrown = $state.raw<Failure[]>([])
+
 async function onFailed(message: string, stack: string) {
   // The first one is most likely the cause of the others.
-  if (error) return
-  fail()
-  error = { message, place: null }
+  const isShown = !error
+  const isKept =
+    onFailures !== undefined &&
+    thrown.length < mostFailures &&
+    !thrown.some((one) => one.message === message)
+  if (!isShown && !isKept) return
+  if (isShown) {
+    fail()
+    error = { message, place: null }
+  }
+  if (isKept) thrown = [...thrown, { message, place: null }]
   const place = await placeOf(stack)
   if (error?.message === message) error = { message, place }
+  if (isKept) thrown = thrown.map((one) => (one.message === message ? { message, place } : one))
 }
+
+/** That it doesn't run or answer, in words, or nothing. */
+const silence = $derived.by(() => {
+  if (!working) return
+  if (status === 'stopped') return `Flab stopped this tool. ${reason}`
+  // Before it started, what it threw says why.
+  if (status !== 'stuck' || (!started && thrown.length > 0)) return
+  if (started || tool.from === 'flab') return 'This tool isn’t responding.'
+  return 'This tool hasn’t started, so it isn’t responding. Does its code call connect()?'
+})
+
+$effect(() => {
+  const quiet = silence ? [{ message: silence, place: null }] : []
+  const all = [...thrown, ...quiet].slice(0, mostFailures)
+  untrack(() => onFailures?.(all))
+})
 
 /** What the tool knows about its selections. */
 const known = untrack(() => ({ ...selections }))
