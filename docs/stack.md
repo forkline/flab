@@ -71,7 +71,7 @@ Flab's tests use a small fake model that gives scripted answers. Factories, cras
 
 One test reads the documents instead: every relative link in `docs/`, `README.md` and `AGENTS.md` has to lead to a file and a heading that exist, and so has every `docs/` path that the sources name. It is `crates/flab-factory/tests/links.rs`, and runs with `just test`.
 
-The tests of Flab's window show it on a screen of its own with Xvfb, never on yours. They are left out, with a message, where Xvfb or WebKitGTK is missing. `cargo test` without a name leaves out `flab-app`, and `just test`, `just lint` and `just build` include it where WebKitGTK is.
+The tests of Flab's window show it on a screen of its own with Xvfb, never on yours. They are left out, with a message, where Xvfb or WebKitGTK is missing. In CI a job of its own has both, and fails at a test that was left out. `cargo test` without a name leaves out `flab-app`, and `just test`, `just lint` and `just build` include it where WebKitGTK is.
 
 ## Risks to check early
 

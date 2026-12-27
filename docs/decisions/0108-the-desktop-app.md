@@ -18,6 +18,8 @@ A window shows tools that others wrote, signs itself in and starts Flab. So it m
 
 `flab` looks for `flab-app` beside itself and then in `PATH`. `FLAB_APP` names another one, and empty means none: then it is always the browser.
 
+The npm packages of Flab [have both](0107-distribution-name-and-licence.md), beside each other. If a library of the window is missing, the sentence also names the package that brings WebKitGTK, and with it GTK and the sandbox's programs, on Debian and Ubuntu, Fedora and Arch.
+
 ### What the window can do
 
 It shows Flab's page, and that is all. No command, plugin, capability or address of Tauri can be reached from the page. If one of these settings can't be made, there is no window.
@@ -86,11 +88,12 @@ A socket in the data folder reaches the running app. It takes one message, "show
 - **Isolation is as good as in Chromium for the network, and worse for a tool that loops.** The browser stays: `flab --browser`.
 - **The part of WebKit that talks to the network has no sandbox.** That is how WebKitGTK is made. A tool's code doesn't run in it.
 - **On X11 every program can see the keys and windows of the others,** also the process of a page. The sandbox doesn't change that, and Wayland does.
-- **Ubuntu 23.10 and later give a sandbox only to programs with an AppArmor profile.** WebKit starts its sandbox with `bwrap`, for which Ubuntu may have one. **Not tried.**
+- **Ubuntu 23.10 and later give a sandbox only to programs with an AppArmor profile.** WebKit starts its sandbox with `bwrap`. The `apparmor` package of Ubuntu 26.04 has a profile for it, that of 24.04 has none ([86](../experiments/0086-does-the-window-come-with-npm-install.md)), so we expect no window there until somebody adds one as root. Flab doesn't, and opens the browser. **Not tried on either desktop.**
 - Raising an open window works on X11. On Wayland the desktop decides, and a terminal usually has nothing that allows it. So `flab` says that the window is open already.
 - WebKitGTK is fixed with the system's updates, without a release of Flab. A system without them has an old WebKit.
-- Installing it isn't settled: `npm install` brings only `flab` today, and the desktop entry and the icon are in the repository without anybody who installs them.
-- **Not tried:** GNOME, KDE, a real graphics card, input methods, a screen reader, the older WebKitGTK of Ubuntu 22.04 and Debian 12, macOS and Windows.
+- `npm install` brings the window, but not the libraries of the system, which npm can't. The desktop entry and the icon are in the repository without anybody who installs them.
+- In a container that Docker makes as usual, the sandbox can't start, so there is no window there.
+- **Not tried:** GNOME, KDE, a real graphics card, input methods, a screen reader, macOS and Windows. The older WebKitGTK of Ubuntu 22.04 opened the window and signed in ([86](../experiments/0086-does-the-window-come-with-npm-install.md)), and nothing more was tried with it.
 
 ## See also
 
