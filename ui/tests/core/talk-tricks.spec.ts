@@ -787,6 +787,8 @@ test('after typing, a click in the tool works, and the keyboard stays for a few 
   const bench = await make({ talk: [[{ say: 'One.' }]] })
   await create(bench)
   const id = await bench.talk()
+  // The page's clock, which the test sets, so that a slow computer doesn't let five seconds pass.
+  await page.clock.install()
   const { frame, point } = await openTricks(page, bench)
   await point(id)
   await frame.evaluate(() => {
@@ -798,20 +800,30 @@ test('after typing, a click in the tool works, and the keyboard stays for a few 
     document.body.append(button)
   })
   const button = frame.locator('button')
+  // From here, time only passes when the test says so.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000))
   await myField(page).click()
   await page.keyboard.type('x')
   // Somebody who reads there while they write gets what they press, again and again.
   for (const clicks of ['1', '2', '3', '4']) {
-    await page.waitForTimeout(500)
+    await page.clock.runFor(500)
     await button.click()
     await expect(button).toHaveText(clicks)
-    await expect.poll(() => at(page)).toBe('div')
+    // Flab takes the keyboard back right after.
+    await expect
+      .poll(async () => {
+        await page.clock.runFor(10)
+        return at(page)
+      })
+      .toBe('div')
   }
   await expect(slot(page, 'Trickster')).not.toContainText('took the keyboard')
   // Five seconds after the last key, however often it was clicked since, the keyboard goes there.
-  await page.waitForTimeout(3_500)
+  await page.clock.runFor(3_500)
   await button.click()
-  await page.waitForTimeout(500)
+  await expect.poll(() => at(page)).toBe('iframe')
+  // Had Flab wanted it back, it would have it by now.
+  await page.clock.runFor(500)
   expect(await at(page)).toBe('iframe')
 
   // With the keyboard it is meant at once.
@@ -819,7 +831,8 @@ test('after typing, a click in the tool works, and the keyboard stays for a few 
   await page.keyboard.type('x')
   await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Shift+Tab')
-  await page.waitForTimeout(500)
+  await expect.poll(() => at(page)).toBe('iframe')
+  await page.clock.runFor(500)
   expect(await at(page)).toBe('iframe')
 })
 
@@ -880,6 +893,7 @@ test('who writes and then goes elsewhere in Flab has the keyboard in the tool th
   await page.getByRole('link', { name: 'Runs', exact: true }).click()
   await page.waitForTimeout(700)
   await slot(page, 'Chooser').locator('iframe').click()
+  await expect.poll(() => at(page)).toBe('iframe')
   // It isn't taken away a moment later either.
   await page.waitForTimeout(500)
   expect(await at(page)).toBe('iframe')

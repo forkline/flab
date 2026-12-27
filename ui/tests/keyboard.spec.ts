@@ -133,6 +133,8 @@ test('the palette says when nothing matches', async ({ page }) => {
 })
 
 test('a tool cannot take the keyboard or keep the palette open', async ({ page }) => {
+  // The page's clock, which the test sets further down.
+  await page.clock.install()
   await openRuns(page)
   const raw = await openRaw(page)
   await page.getByRole('link', { name: 'Runs' }).focus()
@@ -142,14 +144,23 @@ test('a tool cannot take the keyboard or keep the palette open', async ({ page }
   await page.waitForTimeout(500)
   await expect(page.getByRole('dialog')).toHaveCount(0)
 
-  // Once you are in the tool it can ask, but you have time to close it.
+  // Once you are in the tool it can ask, but you have time to close it. It gets two questions in
+  // three seconds, so from here time only passes when the test says so, however slow the computer.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000))
   await tool(page, 'Raw').getByText('Raw tool').click()
   for (let n = 0; n < 2; n++) {
-    await expect(page.getByRole('dialog')).toBeVisible()
+    // Flab waits a moment before it opens what a tool asks for, and the clock has to pass it.
+    await expect
+      .poll(async () => {
+        await page.clock.runFor(10)
+        return page.getByRole('dialog').isVisible()
+      })
+      .toBe(true)
     await page.keyboard.press('Escape')
   }
-  await slot(page, 'Raw').getByRole('button', { name: 'Close Raw' }).click({ timeout: 900 })
+  await page.clock.runFor(50)
+  await slot(page, 'Raw').getByRole('button', { name: 'Close Raw' }).click()
   await expect(slot(page, 'Raw')).toHaveCount(0)
-  await page.waitForTimeout(3_200)
+  await page.clock.runFor(3_200)
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
