@@ -679,6 +679,10 @@ const todayIsRead = $derived(
     isKnown(runs) &&
     isKnown(repositories),
 )
+/** All that decides which buttons the heading of a workspace has. */
+const headingIsRead = $derived(
+  isKnown(files) && isKnown(products) && isKnown(runs) && isKnown(repositories),
+)
 
 const runsNote = $derived.by(() => {
   const shown = (runs.value ?? []).filter((run) => !product || run.product === product.name)
@@ -2344,6 +2348,7 @@ $effect(() => {
                 : { today: todaysNote, runs: runsNote }[workspace.id]}
             above={{ today: todayAbove, factories: factoriesAbove }[workspace.id]}
             isRead={workspace.id !== 'today' || todayIsRead}
+            isHeadingRead={headingIsRead}
             below={isPage && shownRepository ? aboutRepository : undefined}
             controls={workspace.file && !isFlabs(workspace.id)
               ? board.follows('product') || board.follows('repository')
