@@ -161,6 +161,8 @@ let lookSaid = $state('')
 const hearsLook = (element: HTMLElement) => {
   const hear = (event: Event) => {
     const name = (event as CustomEvent<string | undefined>).detail
+    // Where the person's words would go only changes with what the field says.
+    if (name && name !== product && hasTheirWords()) return leaveTheirWords()
     if (name) wish.chosen = name
     look()
   }
@@ -193,6 +195,7 @@ const hearsSetUp = (element: HTMLElement) => {
     const { what, product } = (event as CustomEvent<NonNullable<typeof settingUp>>).detail
     lookSaid = ''
     looking = false
+    if (hasTheirWords()) return leaveTheirWords()
     wish.chosen = FLAB
     services.dropWorkOn()
     settingUp = { what, product }
@@ -222,15 +225,26 @@ async function seeOwnFiles() {
   above?.querySelector('[data-own-files]')?.scrollIntoView({ block: 'nearest' })
 }
 
+/** The words in the field, if they are one of Flab's own that nobody changed. Those give way. */
+function ownWords() {
+  const draft = drafts.of(newOne)
+  if (draft?.from !== 'Flab') return
+  return titleOf(draft.text) || draft.text === lookPrompt.trim() ? draft.text : undefined
+}
+
+const hasTheirWords = () => !!drafts.of(newOne)?.text && ownWords() === undefined
+
+function leaveTheirWords() {
+  lookSaid =
+    'There are words in the field already, so Flab left them, and where they go. Send or empty them, and press it again.'
+  opened = true
+  focusField()
+}
+
 /** Puts Flab’s words into the field, if it has none of the person’s. Nothing is sent. */
 function suggest(words: string) {
-  const draft = drafts.of(newOne)
-  // One of Flab's own that nobody changed gives way.
-  const isOurs = draft?.text && (titleOf(draft.text) || draft.text === lookPrompt.trim())
-  const before = isOurs ? draft.text : words
-  if (!drafts.suggest(newOne, words, 'Flab', before)) {
-    lookSaid =
-      'There are words in the field already, so Flab left them. Send or empty them, and press it again.'
+  if (!drafts.suggest(newOne, words, 'Flab', ownWords() ?? words)) {
+    leaveTheirWords()
     return false
   }
   opened = true

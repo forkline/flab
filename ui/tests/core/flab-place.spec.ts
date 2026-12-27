@@ -84,6 +84,23 @@ test('one of Flab’s prompts gives way to another, and your words don’t', asy
   expect(await conversations(bench)).toEqual([])
 })
 
+test('“Ask an agent” leaves your words and where they would work', async ({ page, create }) => {
+  const bench = await create({ talk: [] })
+  await bench.serve()
+  await bench.open(page)
+  await command(page, 'New conversation')
+  await expect(about(page)).toHaveValue('shop')
+  await field(page).fill('About the shop')
+  await command(page, 'Make a factory with an agent')
+  await expect(strip(page)).toContainText('There are words in the field already')
+  await expect(field(page)).toHaveValue('About the shop')
+  await expect(about(page)).toHaveValue('shop')
+  await field(page).fill('')
+  await command(page, 'Make a factory with an agent')
+  await expect(about(page)).toHaveValue(':flab')
+  await expect(field(page)).toHaveValue(/Help me make a factory/)
+})
+
 test('without a Flab repository it says so, and leads to Setup', async ({ page, create }) => {
   const bench = await create({ products: [] })
   bench.settings({ engines: { opencode: bench.engine('talk', []) } })
