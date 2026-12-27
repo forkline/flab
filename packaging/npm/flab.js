@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 'use strict'
 
-// Becomes the program of this system, which comes in a package of its own. No second process stays,
+// Becomes the program of this system, which comes in a package of its own, with its window beside it. No second process stays,
 // so signals, the terminal and the exit code are those of `flab` itself.
 
 const fs = require('node:fs')

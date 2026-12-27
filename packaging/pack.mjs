@@ -1,6 +1,6 @@
 // Makes the npm packages from built programs, and packs them.
 //
-//   node packaging/pack.mjs --out <folder> x64=<program>:<licences> [arm64=<program>:<licences>]
+//   node packaging/pack.mjs --out <folder> x64=<flab>:<flab-app>:<licences> [arm64=...]
 //
 // The version is the one of the Cargo workspace.
 
@@ -16,9 +16,9 @@ const { values, positionals } = parseArgs({
   options: { out: { type: 'string' } },
   allowPositionals: true,
 })
-const given = positionals.map((it) => it.match(/^(\w+)=([^:]+):(.+)$/))
+const given = positionals.map((it) => it.match(/^(\w+)=([^:]+):([^:]+):(.+)$/))
 if (!values.out || !given.length || given.some((it) => !it || !ARCHES.includes(it[1]))) {
-  throw new Error('usage: node packaging/pack.mjs --out <folder> x64=<program>:<licences> ...')
+  throw new Error('usage: node packaging/pack.mjs --out <folder> x64=<flab>:<flab-app>:<licences> ...')
 }
 const out = path.resolve(values.out)
 fs.rmSync(out, { recursive: true, force: true })
@@ -53,12 +53,12 @@ function pack(folder, manifest, files) {
   console.log(`${name}: ${size(small)} packed, ${size(unpackedSize)} unpacked`)
 }
 
-for (const [, arch, program, licences] of given) {
+for (const [, arch, program, window, licences] of given) {
   pack(
     `flab-linux-${arch}-gnu`,
     {
       name: `@forkline/flab-linux-${arch}-gnu`,
-      description: `The program of @forkline/flab for Linux with glibc on ${arch}`,
+      description: `The programs of @forkline/flab for Linux with glibc on ${arch}`,
       ...common,
       os: ['linux'],
       cpu: [arch],
@@ -68,6 +68,8 @@ for (const [, arch, program, licences] of given) {
     },
     [
       ['bin/flab', program, 0o755],
+      // Flab's window. `flab` looks for it beside itself, and does without it where it can't start.
+      ['bin/flab-app', window, 0o755],
       ['LICENSE', path.join(root, 'LICENSE')],
       ['THIRD-PARTY-LICENSES.txt', licences],
     ],
