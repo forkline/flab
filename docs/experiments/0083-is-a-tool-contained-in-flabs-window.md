@@ -82,6 +82,7 @@ A sign-in code was in the environment of none.
 - When its Flab was killed, the window said so, and "Start it again" brought it back on the same port. After the key of the page was deleted from the database, the page was signed in again without a word.
 - No code was in an argument, the log or a title. The folders are `0700`, and the socket and the log `0600`.
 - "Run it first" started the end of the day. Closing the window once more ended the app after 0.5 seconds, and the conversation went on to its end without it.
+- `flab` for a folder that has a window brought it to the front on X11, with the window manager of Xfce. On Wayland, with a sway that had no screen, a new window opened, in the sandbox and in front, and an open one stayed where it was.
 - The first window was there after 0.5 seconds, another one after 0.3.
 
 ## What follows
@@ -91,7 +92,7 @@ A sign-in code was in the environment of none.
 - **A message that you typed and didn't send is lost when you close the window,** without a question, as in a browser's tab. The page would have to ask.
 - When WebKitGTK gets a new major version, this is to be done again: its sandbox decides what it shows, and that isn't written down.
 
-**Not tried:** a real fault of WebKit, Wayland with this build, other distributions and older versions of WebKitGTK, Ubuntu's AppArmor profiles, and a window manager. On a computer with X11, the process of a page can still see what other programs show.
+**Not tried:** a real fault of WebKit, the ways out on Wayland, GNOME and KDE, other distributions and older versions of WebKitGTK, and Ubuntu's AppArmor profiles. On a computer with X11, the process of a page can still see what other programs show.
 
 ## Repeat it
 
