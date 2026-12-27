@@ -6,7 +6,7 @@
 
 Flab is to get a window of its own, built with Tauri: `flab` opens it and gives the terminal back, `flab <folder>` opens it on that folder or gives the window of that folder the focus, and `flab serve` stays as it is. Before we build it: is a tool as isolated in that window as in a browser, does the page work in WebKitGTK, and how do windows, starting and installing work?
 
-**Short answer:** with a few settings a tool can send nothing out, as in Chromium. It is still isolated **worse than in Chromium and in Firefox**: a tool that loops freezes the whole page, and the process that runs the tools has no sandbox unless wry switches it on. The page works, with faults to fix first.
+**Short answer:** with a few settings a tool can send nothing out, as in Chromium. It is still isolated **worse than in Chromium and in Firefox**: a tool that loops freezes the whole page, and the process that runs the tools has no sandbox as Tauri sets it up. The page works, with faults to fix first. [Experiment 82](0082-does-the-window-hold-with-chromium.md) found a way to switch the sandbox on, and tried Chromium in place of WebKit.
 
 ## Setup
 
@@ -61,7 +61,7 @@ Chromium and Firefox keep a tool with a host of its own apart ([2](0002-frames-t
 
 ### The process that runs the tools has no sandbox
 
-WebKitGTK 4.1 leaves its sandbox off, and wry doesn't switch it on. The web process had no system call filter and saw all files. Switched on before the first page, in a small GTK program without Tauri, it ran in bubblewrap with a filter and its own view of the files, and Flab loaded. From Tauri's `with_webview` it is too late: WebKit ends the program with "Sandboxing cannot be changed after subprocesses were spawned". The environment variable `WEBKIT_FORCE_SANDBOX=1` did nothing. So **wry needs a way to switch it on**, or we change wry. Until then, a fault in WebKit that a tool makes use of has all your files. Chromium and Firefox have such a sandbox on by themselves; we didn't measure theirs.
+WebKitGTK 4.1 leaves its sandbox off, and wry doesn't switch it on. The web process had no system call filter and saw all files. Switched on before the first page, in a small GTK program without Tauri, it ran in bubblewrap with a filter and its own view of the files, and Flab loaded. From Tauri's `with_webview` it is too late: WebKit ends the program with "Sandboxing cannot be changed after subprocesses were spawned". The environment variable `WEBKIT_FORCE_SANDBOX=1` did nothing. Without the sandbox, a fault in WebKit that a tool makes use of has all your files. [82](0082-does-the-window-hold-with-chromium.md) switches it on from the app, with a view of a context of its own, and wry unchanged. Chromium and Firefox have such a sandbox on by themselves; we didn't measure theirs.
 
 ### Tauri's commands
 
@@ -139,9 +139,9 @@ What we would build:
 - [0027](../decisions/0027-signing-in-a-page.md) turned down a server that `flab` starts in the background and leaves behind. Here what runs has a window, and ends with it.
 - **Before it is the default:** the sandbox, and the first four faults in the table.
 
-The riskiest unknowns: whether wry takes the sandbox switch; whether a frozen page with a button to end it is good enough, when anybody's tool can cause it; Wayland focus on GNOME and KDE; and graphics drivers, which none of this touched.
+The riskiest unknowns: whether a frozen page with a button to end it is good enough, when anybody's tool can cause it; Wayland focus on GNOME and KDE; and graphics drivers, which none of this touched.
 
-**Not tested:** a real graphics card, GNOME, KDE, input methods, screen readers, touch, Paper and switching themes in the webview, the older WebKitGTK of Ubuntu 22.04 and Debian 12 (the feature names may differ), WebKit's storage inside Flab's data folder, the clipboard and the tools with the sandbox on, macOS and Windows.
+**Not tested:** a real graphics card, GNOME, KDE, input methods, screen readers, touch, Paper and switching themes in the webview, the older WebKitGTK of Ubuntu 22.04 and Debian 12 (the feature names may differ), WebKit's storage inside Flab's data folder, macOS and Windows.
 
 ## Repeat it
 
