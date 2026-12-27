@@ -60,7 +60,7 @@ Read in containers from the list that WebKit itself gives, on 27 December 2026:
 
 All of them have `LinkPreconnect`, `LinkPreconnectEarlyHints`, `LinkPreload`, `LinkPrefetch` and `WebTransport`.
 
-**Most WebKits are built without WebRTC,** so they have no switch for it. `RTCPeerConnection` was missing there also with WebRTC switched on. At first the app took a missing switch for a danger and opened no window on any of them.
+**Most WebKits are built without WebRTC,** so they have no switch for it. `RTCPeerConnection` was missing there also with WebRTC switched on. At first the app took a missing switch for a danger and opened no window on any of them. Now it opens and signs in on Debian 13, Fedora and Ubuntu 22.04, in containers, with the sandbox on. Debian 12 and Ubuntu 24.04 weren't tried yet.
 
 A missing switch can also mean that WebKit gave it another name, and then the feature would be on. So the app now asks the page itself, in the window that Flab will load in, with the same settings and Flab's address, and before anything is loaded:
 
@@ -139,7 +139,7 @@ A sign-in code was in the environment of none.
 - When WebKitGTK gets a new major version, this is to be done again: its sandbox decides what it shows, and that isn't written down. A new version can also bring a new way out without a new switch, as 2.54 did.
 - **A way that the control doesn't reach is not measured.** It needs another try, or the source.
 
-**Not tried:** a real fault of WebKit, the ways out on Wayland, GNOME and KDE, and on any WebKitGTK but the 2.54.5 of an Arch system, and Ubuntu's AppArmor profiles. On a computer with X11, the process of a page can still see what other programs show.
+**Not tried:** a real fault of WebKit, the ways out on Wayland, GNOME and KDE, and with any WebKitGTK but the 2.54.5 of an Arch system, and Ubuntu's AppArmor profiles. On a computer with X11, the process of a page can still see what other programs show.
 
 ## Repeat it
 
