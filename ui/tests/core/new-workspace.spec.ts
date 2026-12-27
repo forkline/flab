@@ -441,9 +441,15 @@ test('on a phone, everything of it is in the commands and fits', async ({ page, 
   expect(await sticksOut(page)).toEqual(fits)
   expect(await lowControls(page)).toEqual([])
   await button(form(page), 'Put it into the workspace').click()
-  await expect(slot(page, 'By state')).toBeVisible()
+  // Flab arranges again once the panel is there, and on a phone that shows the list instead of them.
+  await expect(
+    main(page).getByRole('list', { name: 'Panels, in the order on a phone' }),
+  ).toContainText('By state')
   expect(await sticksOut(page)).toEqual(fits)
   await button(main(page), 'Done').click()
+  await button(main(page).getByRole('group', { name: 'Panels' }), 'By state').click()
+  await expect(slot(page, 'By state')).toBeVisible()
+  expect(await sticksOut(page)).toEqual(fits)
   await command(page, 'Workspaces')
   await expectReadable(page)
   expect(await sticksOut(page)).toEqual(fits)

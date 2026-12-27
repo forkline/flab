@@ -22,28 +22,55 @@ test('the viewer follows the run list until it is pinned', async ({ page }) => {
   await expect(heading).toHaveText('Update dependencies')
 })
 
+/** What the test below puts on the page: the answers of the sample data that it keeps back. */
+type Holding = typeof globalThis & { holds?: boolean; held: (() => void)[] }
+
 test('answers for an old binding are dropped', async ({ page }) => {
+  // While the test says so, a slow answer of the sample data waits until the test lets it go.
+  await page.addInitScript(() => {
+    const own = globalThis as Holding
+    const later = own.setTimeout.bind(own)
+    own.held = []
+    own.setTimeout = ((done: () => void, time?: number, ...rest: unknown[]) =>
+      own.holds && time === 300
+        ? own.held.push(done)
+        : later(done, time, ...rest)) as typeof setTimeout
+  })
   await openRuns(page, '?delay=300')
   await expect(tool(page, 'Runs').getByRole('button')).toHaveCount(3)
   const frame = await openRaw(page)
   await expect(tool(page, 'Raw').getByText('Raw tool')).toBeVisible()
+  await page.evaluate(() => {
+    ;(globalThis as Holding).holds = true
+  })
   const old = await frame.evaluate((ref) => {
     const binding = window.start.inputs.run?.binding
     window.port.postMessage({ type: 'read', id: 900, binding, ref })
     return binding
   }, run('dependencies'))
+  await expect.poll(() => page.evaluate(() => (globalThis as Holding).held.length)).toBe(1)
+  await page.evaluate(() => {
+    ;(globalThis as Holding).holds = false
+  })
   await selectRun(page, /Split the currency/)
-  await expect
-    .poll(() => frame.evaluate(() => window.received.map(({ type }) => type)))
-    .toEqual(['input'])
+  const received = () =>
+    frame.evaluate(() => window.received.map(({ type, id }) => (id ? `${type} ${id}` : type)))
+  await expect.poll(received).toEqual(['input'])
 
-  // A read for the old binding that is sent after the change gets nothing either.
+  // The answer comes now, after the change. A read for the old binding that is sent after the
+  // change gets nothing either. The answer to one for the new binding comes after both.
+  await page.evaluate(() => {
+    for (const answer of (globalThis as Holding).held.splice(0)) answer()
+  })
   await frame.evaluate(
-    ([binding, ref]) => window.port.postMessage({ type: 'read', id: 901, binding, ref }),
+    ([old, ref]) => {
+      const bound = window.received[0] as unknown as { bound: { binding: number } }
+      window.port.postMessage({ type: 'read', id: 901, binding: old, ref })
+      window.port.postMessage({ type: 'read', id: 902, binding: bound.bound.binding, ref })
+    },
     [old, run('dependencies')] as const,
   )
-  await page.waitForTimeout(700)
-  expect(await frame.evaluate(() => window.received.map(({ type }) => type))).toEqual(['input'])
+  await expect.poll(received).toEqual(['input', 'reply 902'])
 })
 
 test('switching quickly ends on the last run', async ({ page }) => {

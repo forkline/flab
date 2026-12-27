@@ -61,10 +61,14 @@ test('a tool in an endless loop freezes nothing else and can be closed', async (
   // Closing ends the process. Otherwise the loop would keep a processor core busy.
   await slot(page, 'Raw').first().getByRole('button', { name: 'Close Raw' }).click()
   await expect(slot(page, 'Raw')).toHaveCount(1)
-  await page.waitForTimeout(500)
-  const before = await busy(browser)
-  await page.waitForTimeout(1_000)
-  expect((await busy(browser)) - before).toBeLessThan(50)
+  // The browser ends it a moment later, and on a busy computer that moment is long.
+  await expect
+    .poll(async () => {
+      const before = await busy(browser)
+      await page.waitForTimeout(1_000)
+      return (await busy(browser)) - before
+    })
+    .toBeLessThan(50)
 })
 
 test('a stuck tool can be reloaded', async ({ page }) => {

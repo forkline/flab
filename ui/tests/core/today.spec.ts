@@ -1,7 +1,7 @@
 /** The first screen of the day, with a real core. */
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { command, pressUntil, slot, title } from '../flab.ts'
+import { command, pressToOpen, pressUntil, slot, title } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import { approve, write } from './bench.ts'
@@ -435,12 +435,12 @@ test('you say what you are on, and it stays until you say so', async ({ page, cr
   const now = part(page, 'now')
   const could = rows(page, 'now', 'What you could go on with')
   await expect(could).toHaveCount(2)
-  await expect(async () => {
-    await could.filter({ hasText: 'Measure' }).click({ timeout: 1_000 })
-    await expect(now.getByRole('heading')).toHaveText('Measure the list of orders', {
-      timeout: 500,
-    })
-  }).toPass()
+  // The row goes away with the press that counts.
+  await pressToOpen(
+    could.filter({ hasText: 'Measure' }),
+    now.getByRole('heading', { name: 'Measure the list of orders' }),
+  )
+  await expect(now.getByRole('heading')).toHaveText('Measure the list of orders')
   await expect(now.locator('body')).toContainText('Next step: Copy the real orders')
   await expect(now.getByRole('button', { name: 'Open it' })).toBeFocused()
   await page.reload()

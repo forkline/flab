@@ -1,7 +1,7 @@
 /** “Next step”: from a conversation to a work item, a branch or a run, on the page. */
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { command } from '../flab.ts'
+import { command, untilItCounts } from '../flab.ts'
 import { fits, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import { Bench } from './bench.ts'
@@ -307,7 +307,7 @@ test('the first press on “Next step” counts when the tool’s frame came aft
   release()
   await expect(talk(page).getByRole('main')).toBeVisible()
   // A person presses after they saw it there, which takes longer than the wait.
-  await page.waitForTimeout(1_000)
+  await untilItCounts(button)
   await button.click()
   await expect(title(page)).toBeVisible()
 })
@@ -557,8 +557,10 @@ test('a run from “Next step” shows the notes that go along, and starts with 
   await form(page).getByLabel('words').uncheck()
   await expect(form(page).getByText('Notes that go along: none')).toBeVisible()
   await expect(async () => {
-    // Flab says a moment later which ones there are now.
-    await push(page, 'Start the run')
+    // Flab says a moment later which ones there are now. A form that is only late in closing has
+    // no button any more that could be pressed.
+    const start = form(page).getByRole('button', { name: 'Start the run', exact: true })
+    if (await start.isVisible()) await start.click({ timeout: 5_000 })
     await expect(form(page)).toHaveCount(0, { timeout: 2_000 })
   }).toPass()
   const { runs } = (await bench.flab('list')) as { runs: { ref: { id: string } }[] }

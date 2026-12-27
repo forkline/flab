@@ -27,6 +27,18 @@ export async function resize(page: Page, size: { width: number; height: number }
   )
 }
 
+/**
+ * Until a press on this button of Flab counts, which is a moment after it appeared or moved. The
+ * page notices that it moved when it draws, so it draws first. On a busy computer a moment that a
+ * test waits by itself can be shorter than the page's.
+ */
+export async function untilItCounts(button: Locator) {
+  await button
+    .page()
+    .evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  await expect(button).not.toHaveAttribute('aria-disabled', 'true')
+}
+
 export const slot = (page: Page, title: string) =>
   page.getByRole('region', { name: title, exact: true })
 
@@ -60,6 +72,18 @@ export async function pressUntil(button: Locator, happened: () => Promise<unknow
     }
     await happened()
   }).toPass()
+}
+
+/**
+ * Presses until what the press opens is there, for where a press may not count. Once it is there, or
+ * if the last press is only late, it isn't pressed again: what has opened can lie over the button or
+ * take it away, and a press without a time of its own would wait for it until the test ends.
+ */
+export async function pressToOpen(button: Locator, opened: Locator, within?: { timeout: number }) {
+  await expect(async () => {
+    if (!(await opened.isVisible())) await button.click({ timeout: 5_000 })
+    await expect(opened).toBeVisible({ timeout: 2_000 })
+  }).toPass(within)
 }
 
 /** Runs a command from the palette. */

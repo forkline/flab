@@ -262,6 +262,9 @@ export class Board {
    * frame and its place in the page, whatever else changes.
    */
   apply(file: FileWorkspace, tools: readonly Tool[], { flab = false, quiet = false } = {}) {
+    const talking = this.talking()
+    const talked = talking && this.talk(talking)
+    const had = new Set(this.slots.map(({ id }) => id))
     if (file.revision !== this.#revision) {
       this.#closed.clear()
       for (const slot of this.slots) delete slot.was
@@ -289,6 +292,12 @@ export class Board {
     for (const slot of this.slots) this.#wire(slot)
     // What the file doesn't name, after what it does, so that it can't go round in a circle.
     this.#connectTheRest()
+    // The panel that a person talks in can have another name here, and then it is a new one. The
+    // conversation goes with them. One that was there already keeps what it shows.
+    const next = this.talking()
+    const replaced = talking && !this.slots.some(({ id }) => id === talking.id)
+    if (replaced && talked && next && !had.has(next.id) && !this.talk(next))
+      this.setTalk(next, talked)
   }
 
   /** Whether the tool of a panel that stays out while empty has something to show. */

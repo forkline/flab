@@ -85,3 +85,14 @@ jobs:
       - run: pnpm --dir ui install --frozen-lockfile
       - run: pnpm --dir ui exec playwright install --with-deps chromium
       - run: pnpm --dir ui test
+      # What a failed test saw. All of it is from the tests, with the fake model and temporary homes.
+      # The browser profile that one of them keeps there helps nobody.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: ui-test-results-${{ github.run_attempt }}
+          path: |
+            ui/test-results
+            !ui/test-results/**/profile
+          if-no-files-found: ignore
+          retention-days: 7

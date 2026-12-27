@@ -518,9 +518,12 @@ const button = document.createElement('button')
 button.textContent = 'Let go'
 button.onclick = () => {
   answer.textContent = ''
-  setTimeout(async () => {
-    answer.textContent = (await flab.choose('talk', null)) ? 'let go' : 'refused'
-  }, 6_000)
+  // Not by itself: the test says when, once what it is about is on the screen.
+  Object.assign(window, {
+    letGo: async () => {
+      answer.textContent = (await flab.choose('talk', null)) ? 'let go' : 'refused'
+    },
+  })
 }
 document.body.append(button, answer)
 flab.watch('talk', () => {})
@@ -543,6 +546,11 @@ test('a tool switches no conversation below a form of Flab', async ({ page, crea
   await click(page, 'Next step')
   const form = page.getByRole('dialog')
   await expect(form).toBeVisible()
+  const letGo = () =>
+    frame.locator('body').evaluate(() => void (window as unknown as { letGo(): void }).letGo())
+  // By then, only the form is in the way, and not that somebody has just pressed in Flab's part.
+  await reads(page)
+  await letGo()
   await expect(frame.locator('output')).toHaveText('refused', { timeout: 10_000 })
   await expect(form).toBeVisible()
   await page.keyboard.press('Escape')
@@ -551,6 +559,7 @@ test('a tool switches no conversation below a form of Flab', async ({ page, crea
   // Without the form the same call does switch, so it was the form that stopped it.
   await reads(page)
   await frame.getByRole('button', { name: 'Let go' }).click()
+  await letGo()
   await expect(frame.locator('output')).toHaveText('let go', { timeout: 10_000 })
   await expect(talk(page).locator('header')).toBeHidden()
 })

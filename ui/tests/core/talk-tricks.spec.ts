@@ -3,7 +3,7 @@
  * and it tries everything that a page in a frame can try.
  */
 import type { Frame, Locator, Page } from '@playwright/test'
-import { command, slot } from '../flab.ts'
+import { command, slot, untilItCounts } from '../flab.ts'
 import { frameOf } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
@@ -538,7 +538,7 @@ test('a key that was meant for the tool does nothing in Flab’s part', async ({
   await expect.poll(() => at(page)).toBe('div')
   await expect(mine(page)).toContainText('Press Enter to use the keys here')
   await page.keyboard.press('Enter')
-  await page.waitForTimeout(1_000)
+  await untilItCounts(mine(page).getByRole('button', { name: 'Allow once', exact: true }))
   await page.keyboard.press('Tab')
   await page.keyboard.press('Tab')
   await page.keyboard.press('Space')
@@ -593,10 +593,9 @@ test('a screen reader, which presses without a mouse, can still answer', async (
   await expect(line).toHaveAccessibleName('Press Enter to use the keys here')
   await line.evaluate((button: HTMLButtonElement) => button.click())
   await expect(line).toHaveCount(0)
-  await page.waitForTimeout(1_000)
-  await mine(page)
-    .getByRole('button', { name: 'No', exact: true })
-    .evaluate((button: HTMLButtonElement) => button.click())
+  const no = mine(page).getByRole('button', { name: 'No', exact: true })
+  await untilItCounts(no)
+  await no.evaluate((button: HTMLButtonElement) => button.click())
   await expect.poll(async () => (await known(bench, url, id)).state).toBe('ready')
 })
 
@@ -760,9 +759,14 @@ test('what somebody types for a tool right after sending is never sent', async (
   const filter = frame.getByLabel('Filter')
   await myField(page).click()
   await page.keyboard.type('Go on')
-  await page.waitForTimeout(700)
+  await untilItCounts(mine(page).getByRole('button', { name: 'Send', exact: true }))
   await page.keyboard.press('Enter')
+  // No hand is faster than this from a key to the tool.
   await page.waitForTimeout(700)
+  // It waits behind the turn that runs. Before Flab has it, what is known would still change.
+  await expect
+    .poll(async () => JSON.stringify((await known(bench, url, id)).waiting))
+    .toContain('Go on')
   const before = await known(bench, url, id)
   await filter.click()
   await page.waitForTimeout(100)
@@ -787,6 +791,8 @@ test('after typing, a click in the tool works, and the keyboard stays for a few 
   const bench = await make({ talk: [[{ say: 'One.' }]] })
   await create(bench)
   const id = await bench.talk()
+  // The page's clock, which the test sets, so that a slow computer doesn't let five seconds pass.
+  await page.clock.install()
   const { frame, point } = await openTricks(page, bench)
   await point(id)
   await frame.evaluate(() => {
@@ -798,20 +804,30 @@ test('after typing, a click in the tool works, and the keyboard stays for a few 
     document.body.append(button)
   })
   const button = frame.locator('button')
+  // From here, time only passes when the test says so.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000))
   await myField(page).click()
   await page.keyboard.type('x')
   // Somebody who reads there while they write gets what they press, again and again.
   for (const clicks of ['1', '2', '3', '4']) {
-    await page.waitForTimeout(500)
+    await page.clock.runFor(500)
     await button.click()
     await expect(button).toHaveText(clicks)
-    await expect.poll(() => at(page)).toBe('div')
+    // Flab takes the keyboard back right after.
+    await expect
+      .poll(async () => {
+        await page.clock.runFor(10)
+        return at(page)
+      })
+      .toBe('div')
   }
   await expect(slot(page, 'Trickster')).not.toContainText('took the keyboard')
   // Five seconds after the last key, however often it was clicked since, the keyboard goes there.
-  await page.waitForTimeout(3_500)
+  await page.clock.runFor(3_500)
   await button.click()
-  await page.waitForTimeout(500)
+  await expect.poll(() => at(page)).toBe('iframe')
+  // Had Flab wanted it back, it would have it by now.
+  await page.clock.runFor(500)
   expect(await at(page)).toBe('iframe')
 
   // With the keyboard it is meant at once.
@@ -819,7 +835,8 @@ test('after typing, a click in the tool works, and the keyboard stays for a few 
   await page.keyboard.type('x')
   await page.keyboard.press('Shift+Tab')
   await page.keyboard.press('Shift+Tab')
-  await page.waitForTimeout(500)
+  await expect.poll(() => at(page)).toBe('iframe')
+  await page.clock.runFor(500)
   expect(await at(page)).toBe('iframe')
 })
 
@@ -880,6 +897,7 @@ test('who writes and then goes elsewhere in Flab has the keyboard in the tool th
   await page.getByRole('link', { name: 'Runs', exact: true }).click()
   await page.waitForTimeout(700)
   await slot(page, 'Chooser').locator('iframe').click()
+  await expect.poll(() => at(page)).toBe('iframe')
   // It isn't taken away a moment later either.
   await page.waitForTimeout(500)
   expect(await at(page)).toBe('iframe')
@@ -1048,7 +1066,7 @@ test('clicks that go on and on never count, also for the next question', async (
   expect(await open()).toBe(2)
 
   // One press counts. Those that follow it, as of a double click, don’t answer the next question.
-  await page.waitForTimeout(700)
+  await untilItCounts(allow)
   await clickOn(page, allow, 1)
   await expect.poll(open).toBe(1)
   await clickOn(page, allow, 12)

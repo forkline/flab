@@ -571,14 +571,23 @@ test('a log follows its end until you scroll up, and forgets the oldest lines', 
   await add(900, 50)
   await expect(log.getByText('line 949', { exact: true })).toBeInViewport()
   await log.focus()
-  await page.keyboard.press('PageUp')
-  await page.keyboard.press('PageUp')
+  // A key scrolls little by little, and on a busy computer that can take long.
+  for (let n = 0; n < 2; n++) {
+    await log.evaluate((element) => {
+      Object.assign(window, {
+        scrolled: new Promise((resolve) =>
+          element.addEventListener('scrollend', resolve, { once: true }),
+        ),
+      })
+    })
+    await page.keyboard.press('PageUp')
+    await frame.evaluate(() => (window as unknown as { scrolled: Promise<unknown> }).scrolled)
+  }
   const top = () =>
     log.evaluate((element) => {
       const { left, top } = element.getBoundingClientRect()
       return document.elementFromPoint(left + 40, top + 40)?.textContent
     })
-  await page.waitForTimeout(300)
   const before = await top()
   // 200 more, of which 150 push out the oldest.
   await add(950, 200)

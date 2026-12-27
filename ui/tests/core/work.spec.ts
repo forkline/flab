@@ -1,6 +1,6 @@
 /** Work items: the field that makes one, the Work workspace, and what a tool can do to one. */
 import type { Page } from '@playwright/test'
-import { chooseProduct, command, resize, slot, tool } from '../flab.ts'
+import { chooseProduct, command, pressToOpen, resize, slot, tool } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, question, runsOf, state, test, viewer } from './base.ts'
 import { approve, type Turns, write } from './bench.ts'
@@ -643,7 +643,8 @@ document.body.append(said)
   await bench.open(page)
   await command(page, 'Open Changer')
   const changer = tool(page, 'Changer')
-  const click = (name: string) => changer.getByRole('button', { name, exact: true }).click()
+  const button = (name: string) => changer.getByRole('button', { name, exact: true })
+  const click = (name: string) => button(name).click()
   await click('Next')
   await expect(dialog(page)).toContainText('Change: “Fix the rounding”?')
   await expect(dialog(page)).toContainText('tools/changer')
@@ -654,10 +655,7 @@ document.body.append(said)
 
   // No more than two questions in three seconds, so each step here takes its time.
   const agree = async (press: string, yes: string) => {
-    await expect(async () => {
-      await click(press)
-      await expect(dialog(page)).toBeVisible({ timeout: 700 })
-    }).toPass()
+    await pressToOpen(button(press), dialog(page))
     await dialog(page).getByRole('button', { name: yes, exact: true }).click()
   }
   await agree('Bad date', 'Change it')

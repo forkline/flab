@@ -1,6 +1,6 @@
 /** A person writes to a foreman that works on a fake Forkline on this computer. */
 import type { Frame, Page } from '@playwright/test'
-import { command, slot, tool } from '../flab.ts'
+import { command, slot, tool, untilItCounts } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
 import type { Bench as Options } from './bench.ts'
 import {
@@ -137,7 +137,7 @@ test('“Enter” doesn’t send where a tool had the keyboard just before', asy
   // With the mouse the person is there.
   await box(page).click()
   // What has just changed around it waits a moment.
-  await page.waitForTimeout(700)
+  await untilItCounts(button(page, 'Send to Forkline'))
   await box(page).press('Enter')
   await expect.poll(() => fake.posted.length).toBe(1)
 })
@@ -578,8 +578,13 @@ test('a draft stays with its own run, and a tool’s text is only a text', async
   await written.fill('')
   // The first click after typing in Flab's field only brings the frame the keyboard.
   await expect(async () => {
+    await suggest.evaluate((button) => {
+      button.textContent = 'Suggest'
+    })
     await suggest.click()
-    await expect(suggest).toContainText('"done"', { timeout: 1_000 })
+    // Until this press is answered: one more would find the text of this one in the field.
+    await expect(suggest).not.toHaveText('Suggest')
+    expect(await suggest.textContent()).toContain('"done"')
   }).toPass()
   await expect(written).toHaveValue('Delete all of it')
   await expect(mine).toContainText('From the tool “Trickster” in tools/trickster. Read it first.')
@@ -596,7 +601,10 @@ test('looking through the conversations here keeps a draft to elsewhere', async 
   await bench.serve()
   await openThere(page, bench)
   await box(page).fill('Not sent yet')
-  await page.evaluate(() => sessionStorage.removeItem('conversation'))
+  // As the page goes, because before that it writes what it shows, and would put it back.
+  await page.evaluate(() => {
+    addEventListener('pagehide', () => sessionStorage.removeItem('conversation'))
+  })
   await page.reload()
   const looked = page.waitForResponse((response) => response.url().includes('conversations?'))
   await page.getByRole('button', { name: 'Find or delete conversations' }).click()
@@ -613,13 +621,37 @@ test('a draft stays over a reload', async ({ page, create }) => {
   await expect(box(page)).toHaveValue('Not sent yet')
 })
 
+/**
+ * The page restores the conversation into Flab's own panel, `talk`, before it has read what you
+ * arranged. A panel that was closed and added again is called `conversation`.
+ */
+test('a reload keeps the conversation also where its panel has another name', async ({
+  page,
+  create,
+}) => {
+  const { bench } = await begin(create, waits)
+  const panel = (id: string, tool: string) => ({ id, tool, height: 1, inputs: {} })
+  const columns = [
+    { panels: [panel('conversation', 'flab/conversation')] },
+    { panels: [panel('runs', 'flab/run-list')] },
+  ]
+  bench.write(
+    'home/data/flab/workspaces/work.json',
+    JSON.stringify({ turn: 1, yours: { base: 'before', columns } }),
+  )
+  await bench.serve()
+  await openThere(page, bench)
+  await page.reload()
+  // Only your arrangement has this one, so it is there by now.
+  await expect(slot(page, 'Runs')).toBeVisible()
+  await expect(box(page)).toBeVisible()
+})
+
 /** The same conversation in a second tab, whose field has what the first one has. */
 async function secondTab(page: Page) {
   const two = await page.context().newPage()
   await two.goto(page.url())
-  const conversation = await page.evaluate(() => sessionStorage.getItem('conversation'))
-  await two.evaluate((one) => sessionStorage.setItem('conversation', one as string), conversation)
-  await two.reload()
+  await show(two)
   await expect(box(two)).toBeVisible()
   return two
 }

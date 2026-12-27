@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import { command, resize } from '../flab.ts'
+import { command, resize, untilItCounts } from '../flab.ts'
 import { expect, runsOf, test } from './base.ts'
 import { Bench, type Step } from './bench.ts'
 import {
@@ -506,7 +506,7 @@ test('after a tool, what Flab opens takes keys, and a mouse counts at once', asy
   await expect(field(page)).toBeFocused()
   await page.waitForTimeout(1_000)
   await field(page).fill('Hello')
-  await page.waitForTimeout(700)
+  await untilItCounts(press(page, 'Send'))
   await field(page).press('Enter')
   await expect(field(page)).toHaveValue('')
 
@@ -598,8 +598,7 @@ for (const [width, height] of [
     await above.evaluate((above) => {
       above.scrollTop = 0
     })
-    await expect(no(cards.first())).not.toHaveAttribute('aria-disabled', 'true')
-    await page.waitForTimeout(600)
+    await untilItCounts(no(cards.first()))
     await no(cards.first()).click()
     await expect(cards).toHaveCount(1)
     await expect(cards.getByRole('heading')).toBeInViewport({ ratio: 1 })
