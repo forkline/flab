@@ -72,6 +72,7 @@ import NoteForm from './NoteForm.svelte'
 import NotesForm from './NotesForm.svelte'
 import Notices from './Notices.svelte'
 import { type NoteWish, noteForm, writeNote } from './notes.svelte.ts'
+import { openedFolder, readFolder, type Wanted } from './opened-folder.svelte.ts'
 import PanelMenu, { type Thing } from './PanelMenu.svelte'
 import { newPanelPlace, panelFrom, seedPanel } from './panel-seed.ts'
 import type { Services } from './Slot.svelte'
@@ -162,14 +163,7 @@ const isPage = (id: string) => id === 'setup' || id === 'settings'
  */
 function partInAddress() {
   const [, name = '', ...rest] = placeInAddress()
-  let folder = ''
-  try {
-    folder = decodeURIComponent(rest.join('/'))
-  } catch {
-    // Not an address that says a folder.
-  }
-  const isPath = folder.length <= 4096 && !/\p{Cc}/u.test(folder)
-  return { name, folder: isPath ? folder : '' }
+  return { name, folder: readFolder(rest.join('/')) }
 }
 const openedAt = location.hash
 let current = $state<WorkspaceId>(findWorkspace())
@@ -316,12 +310,27 @@ const repositories = untrack(() =>
 const severalRepositories = $derived((repositories.value?.length ?? 0) > 1)
 const known = (address: string) =>
   repositories.value?.find((one) => isSameAddress(one.repository, address))
+/**
+ * What this window chose. It stays over a reload, and another window doesn't change it. A window
+ * that has chosen nothing yet begins with what was chosen last in any.
+ */
+function chosenHere(what: 'product' | 'repository') {
+  const chosen = sessionStorage.getItem(what) ?? localStorage.getItem(what) ?? ''
+  sessionStorage.setItem(what, chosen)
+  return chosen
+}
+
+function chooseHere(what: 'product' | 'repository', chosen: string) {
+  sessionStorage.setItem(what, chosen)
+  localStorage.setItem(what, chosen)
+}
+
 /** The one that the workspaces of the files follow. Empty for none. */
-let chosenRepository = $state(localStorage.getItem('repository') ?? '')
+let chosenRepository = $state(chosenHere('repository'))
 
 function chooseRepositoryFile(address: string) {
   chosenRepository = address
-  localStorage.setItem('repository', address)
+  chooseHere('repository', address)
 }
 
 /** The page of one, as it is written where Flab knows it. */
@@ -342,6 +351,7 @@ function setSubjects(all: Room[]) {
 
 /** A choice at the top. A page from a file that follows it stays. Otherwise Flab shows its page. */
 function toRepository(address: string) {
+  openedFolder.settled()
   const open = rooms.find(({ workspace }) => workspace.id === current)
   if (open?.workspace.file && open.board.follows('repository')) {
     chooseRepositoryFile(address)
@@ -350,6 +360,7 @@ function toRepository(address: string) {
 }
 
 function toProduct(name: string) {
+  openedFolder.settled()
   chooseProduct(name)
   chooseRepositoryFile('')
   if (current === 'repository') void goTo(hasTools(cameFrom) ? cameFrom : 'work')
@@ -669,11 +680,14 @@ $effect(() => {
           ? 'Settings'
           : workspaces.find(({ id }) => id === current)?.title
   const all = waiting + waitingTalks
-  document.title = `${all ? `(${all}) ` : ''}${title} · Flab`
+  // A window that was opened on a folder says which product it is about, to tell windows apart.
+  const about = openedFolder.isAbout && !openedFolder.wanted && current !== 'repository'
+  const shown = about && product ? visibly(product.name) : title
+  document.title = `${all ? `(${all}) ` : ''}${shown} · Flab`
 })
 
 /** The name of the product that the runs are about. Empty for all of them. */
-let chosen = $state(localStorage.getItem('product') ?? '')
+let chosen = $state(chosenHere('product'))
 // A product that is gone still has runs, and they are only visible among all of them.
 const several = $derived.by(() => {
   const [only, ...others] = products.value ?? []
@@ -686,7 +700,31 @@ const product = $derived(
 
 function chooseProduct(name: string) {
   chosen = name
-  localStorage.setItem('product', name)
+  chooseHere('product', name)
+}
+
+/**
+ * A window that was opened on a folder is about its product, from when there is one. Until then,
+ * Setup is opened once, with the folder filled in.
+ */
+$effect(() => {
+  const wanted = openedFolder.wanted
+  // Looked at again when a product may have been added.
+  void [products.value, readyNow?.now, connection.now]
+  if (wanted) untrack(() => void settleFolder(wanted))
+})
+
+async function settleFolder(wanted: Wanted) {
+  const name = await api.ready?.productAt(wanted.path).catch(() => undefined)
+  // Flab didn't answer, or the window was opened on another one or chose meanwhile.
+  if (name === undefined || openedFolder.wanted !== wanted) return
+  if (name !== null) {
+    // Not before it is listed, or the page would take it for a product that is gone.
+    if (products.value?.some((one) => one.name === name)) toProduct(name)
+  } else if (!wanted.led) {
+    openedFolder.led(wanted)
+    openSetup(`add-product/${encodeURIComponent(wanted.path)}`)
+  }
 }
 
 $effect(() => setSubjects(rooms))
@@ -2286,7 +2324,10 @@ $effect(() => {
   {:else if several}
     <label class="product">
       <span class="quiet">Product</span>
-      <select value={product?.name ?? ''} onchange={(event) => chooseProduct(event.currentTarget.value)}>
+      <select value={product?.name ?? ''} onchange={(event) => {
+        openedFolder.settled()
+        chooseProduct(event.currentTarget.value)
+      }}>
         <option value="">All</option>
         {#each products.value ?? [] as { name } (name)}
           <option value={name}>{name}</option>

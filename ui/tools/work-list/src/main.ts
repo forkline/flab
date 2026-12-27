@@ -102,6 +102,8 @@ let filter: Filter = 'open'
 let selected: string | undefined
 /** Flab selected it, such as one that was just made. The list can be a moment behind. */
 let isByFlab = false
+/** What was taken from what this tool keeps. Another window may have chosen it last. */
+let taken: string | undefined
 
 const buttons = Object.entries(filters).map(([name, words]) => {
   const button = document.createElement('button')
@@ -145,12 +147,14 @@ async function load(view: View) {
       const kept = await flab.store.get<string>('filter')
       if (kept && Object.hasOwn(filters, kept)) filter = kept as Filter
       // It can be from another browser, which has this list open too.
-      selected ??= await flab.store.get<string>('selected')
+      if (selected === undefined) selected = taken = await flab.store.get<string>('selected')
     }
     const rows = draw()
     // An update never moves you to another item, and an item stays when it leaves the list.
     if (nothingYet || !view.isUpdate) {
-      const known = works.find(({ ref }) => ref.id === selected)
+      let known = works.find(({ ref }) => ref.id === selected)
+      // What may be another window's choice isn't taken into one that is about another product.
+      if (known && selected === taken && !isHere(known)) known = undefined
       if (known || !isByFlab) select((known ?? rows[0])?.ref ?? null)
     }
   } catch (error) {
@@ -163,10 +167,12 @@ setInterval(() => {
   if (works.length > 0) draw()
 }, 30_000)
 
+/** One without a product is always there, so that nobody forgets it. */
+const isHere = (work: Work) => !product || !work.product || work.product === product
+
 function draw() {
   const now = Date.now()
-  // One without a product is always there, so that nobody forgets it.
-  const mine = works.filter((work) => !product || !work.product || work.product === product)
+  const mine = works.filter(isHere)
   const left = works.length - mine.length
   others.textContent = left
     ? `${left} more ${left === 1 ? 'belongs' : 'belong'} to other products.`

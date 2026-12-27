@@ -992,3 +992,39 @@ fn a_product_gets_other_checks_and_another_factory() {
     fs::write(&path, format!("{before}nonsense: 1\n")).unwrap();
     assert!(refused(&page, &one).contains("nonsense"));
 }
+
+#[test]
+fn a_folder_belongs_to_the_product_of_the_nearest_folder_above_it() {
+    let bench = Bench::simple();
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let inside = project(&bench, "inside");
+    bench.write("shop/deep/er/file", "");
+    symlink(bench.path("shop/deep"), bench.path("home/short")).unwrap();
+    let at = |folder: &str| {
+        let body = json!({"folder": folder});
+        let (status, answer) = page.post("/api/ready/product-at", None, &body);
+        assert_eq!(status, 200, "{answer}");
+        answer["product"].clone()
+    };
+    let shop = bench.path("shop").to_str().unwrap().to_owned();
+    for folder in [
+        shop.clone(),
+        format!("{shop}/"),
+        format!("{shop}/deep/er"),
+        "~/short/er".to_owned(),
+    ] {
+        assert_eq!(at(&folder), "shop", "{folder}");
+    }
+    // Not the one above, not one whose name only begins like it, and not one that isn't there.
+    let above = bench.path("shop").parent().unwrap().to_owned();
+    for folder in [
+        above.to_str().unwrap().to_owned(),
+        format!("{shop}-two"),
+        format!("{shop}/none"),
+        inside,
+        "shop".to_owned(),
+    ] {
+        assert_eq!(at(&folder), Value::Null, "{folder}");
+    }
+}

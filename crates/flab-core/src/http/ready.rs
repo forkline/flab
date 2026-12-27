@@ -4,7 +4,7 @@
 //! | --- | --- |
 //! | `GET /api/ready` | What Flab has and needs, and how it is set up: [`crate::ready::Ready`]. It starts no engine and no program of a connector |
 //! | `POST /api/ready/folders` | The folders whose paths begin with `typed`, only their names |
-//! | `POST /api/ready/product-at` | The name of the `product` that has this `folder`, however it is written, or `null`. Nothing else about the disk |
+//! | `POST /api/ready/product-at` | The name of the `product` that has this `folder`, or a folder above it, however it is written, or `null`. Of several, the nearest one. Nothing else about the disk |
 //! | `POST /api/ready/look` | What the `folder` is that was chosen for a product: [`crate::ready::FolderLook`]. Nothing in it runs |
 //! | `POST /api/ready/change` | The plan of a `wish`, and with its `agree` the change: [`crate::ready::Change`] |
 //! | `POST /api/ready/engine` | Starts the engine `name`, has it open a session and ends it |

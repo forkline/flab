@@ -988,8 +988,9 @@ impl Core {
         Ok(found.unwrap_or_default())
     }
 
-    /// The product that has this folder, however the folder is written: with `~`, with a `/` at the
-    /// end or through a symbolic link. Nothing else about the disk is told.
+    /// The product that has this folder or one above it, however the folder is written: with `~`,
+    /// with a `/` at the end or through a symbolic link. The nearest one counts. Nothing else about
+    /// the disk is told.
     pub async fn product_at(&self, folder: String, by: &Asker) -> Result<Option<String>> {
         only_a_person(by)?;
         static GATE: LazyLock<Arc<Semaphore>> =
@@ -1007,10 +1008,17 @@ impl Core {
         }
         let found = in_time(&GATE, LOOK_LIMIT, move || {
             let given = fs::canonicalize(full(&folder).ok()?).ok()?;
-            let same = |folder: &Path| fs::canonicalize(folder).is_ok_and(|one| one == given);
-            known.into_iter().find(|(_, folder)| same(folder))
+            let known = known.into_iter();
+            let known =
+                known.filter_map(|(name, folder)| Some((name, fs::canonicalize(folder).ok()?)));
+            let known: Vec<_> = known.collect();
+            // The folder itself, or else the nearest one above it.
+            given.ancestors().find_map(|above| {
+                let found = known.iter().find(|(_, folder)| folder == above);
+                found.map(|(name, _)| name.clone())
+            })
         });
-        Ok(found.await.flatten().map(|(name, _)| name))
+        Ok(found.await.flatten())
     }
 
     /// What a folder that was chosen for a product is. Nothing from it runs.

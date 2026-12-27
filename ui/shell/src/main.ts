@@ -4,6 +4,8 @@ import { applyTheme } from '@forkline/flab-tool/theme'
 import { mount } from 'svelte'
 import type { Source } from './api.ts'
 import { createData } from './data.ts'
+// Also before anything else: it takes a folder out of the address.
+import './opened-folder.svelte.ts'
 import { access, signIn } from './session.svelte.ts'
 import { chosenTheme } from './settings.svelte.ts'
 import { loadTheme } from './themes.ts'
