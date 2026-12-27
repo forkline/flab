@@ -4,7 +4,7 @@
 //! | --- | --- |
 //! | `GET /api/ready` | What Flab has and needs, and how it is set up: [`crate::ready::Ready`]. It starts no engine and no program of a connector |
 //! | `POST /api/ready/folders` | The folders whose paths begin with `typed`, only their names |
-//! | `POST /api/ready/product-at` | The name of the `product` that has this `folder`, or a folder above it, however it is written, or `null`. Of several, the nearest one. Nothing else about the disk |
+//! | `POST /api/ready/product-at` | The name of the `product` that has this `folder`, or a folder above it, or `null`. Of several, the nearest one. The folder is compared as text, and nothing at it is touched. Only with `resolve`, for a path that a person typed or sent with a press, its links are followed. Nothing else about the disk |
 //! | `POST /api/ready/look` | What the `folder` is that was chosen for a product: [`crate::ready::FolderLook`]. Nothing in it runs |
 //! | `POST /api/ready/change` | The plan of a `wish`, and with its `agree` the change: [`crate::ready::Change`] |
 //! | `POST /api/ready/engine` | Starts the engine `name`, has it open a session and ends it |
@@ -66,12 +66,21 @@ struct Chosen {
     folder: String,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct At {
+    folder: String,
+    /// Left out, nothing at the folder is touched. See [`Core::product_at`].
+    #[serde(default)]
+    resolve: bool,
+}
+
 async fn product_at(
     State(core): State<Core>,
     Extension(by): Extension<Asker>,
-    Json(Chosen { folder }): Json<Chosen>,
+    Json(At { folder, resolve }): Json<At>,
 ) -> Reply {
-    let product = core.product_at(folder, &by).await?;
+    let product = core.product_at(folder, resolve, &by).await?;
     reply(json!({"product": product}))
 }
 

@@ -549,21 +549,26 @@ test('a product with several repositories has one row, and Setup opens', async (
   expect(errors).toEqual([])
 })
 
-test('an address leads to a product however its folder is written', async ({ page, create }) => {
+test('an address leads to a product however its folder is written, and follows no link', async ({
+  page,
+  create,
+}) => {
   const bench = await create()
   symlinkSync(bench.path('shop'), bench.path('home/link'))
   await bench.serve()
   await bench.openToday(page)
-  for (const written of [
-    '~/link',
-    '~/link/',
-    bench.path('home/link'),
-    `${bench.path('flab')}/../shop`,
-  ]) {
+  const field = page.getByRole('combobox', { name: 'Folder of a product to add' })
+  for (const written of [bench.path('shop'), '~/../shop/', `${bench.path('flab')}/../shop`]) {
     await goTo(page, 'today')
     await goTo(page, `setup/add-product/${encodeURIComponent(written)}`)
     await expect(there(page, 'shop')).toBeFocused()
-    await expect(page.getByRole('combobox', { name: 'Folder of a product to add' })).toHaveCount(0)
+    await expect(field).toHaveCount(0)
+  }
+  // Anybody can write an address, so where a link in it leads isn't looked at.
+  for (const written of ['~/link', bench.path('home/link')]) {
+    await goTo(page, 'today')
+    await goTo(page, `setup/add-product/${encodeURIComponent(written)}`)
+    await expect(field).toHaveValue(written)
   }
 })
 

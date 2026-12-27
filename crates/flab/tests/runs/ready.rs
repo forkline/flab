@@ -1001,30 +1001,79 @@ fn a_folder_belongs_to_the_product_of_the_nearest_folder_above_it() {
     let inside = project(&bench, "inside");
     bench.write("shop/deep/er/file", "");
     symlink(bench.path("shop/deep"), bench.path("home/short")).unwrap();
-    let at = |folder: &str| {
-        let body = json!({"folder": folder});
+    symlink(bench.path("shop"), bench.path("home/whole")).unwrap();
+    let ask = |body: Value| {
         let (status, answer) = page.post("/api/ready/product-at", None, &body);
         assert_eq!(status, 200, "{answer}");
         answer["product"].clone()
     };
+    // What an address names, and what a person typed and sent with a press.
+    let named = |folder: &str| ask(json!({"folder": folder}));
+    let typed = |folder: &str| ask(json!({"folder": folder, "resolve": true}));
     let shop = bench.path("shop").to_str().unwrap().to_owned();
+    let above = bench.path("shop").parent().unwrap().to_owned();
+    let above = above.to_str().unwrap().to_owned();
+
+    // A link that leads into a product is only followed for what a person typed: an address can
+    // come from anybody, and following a link can reach another computer.
+    for link in ["~/short", "~/short/er", "~/whole", "~/whole/deep"] {
+        assert_eq!(named(link), Value::Null, "{link}");
+        assert_eq!(typed(link), "shop", "{link}");
+    }
     for folder in [
         shop.clone(),
         format!("{shop}/"),
         format!("{shop}/deep/er"),
-        "~/short/er".to_owned(),
+        format!("{shop}/./deep//er/."),
+        format!("{shop}/deep/er/../.."),
+        format!("{above}/elsewhere/../shop"),
+        "~/../shop".to_owned(),
     ] {
-        assert_eq!(at(&folder), "shop", "{folder}");
+        // The home folder of the bench is beside `shop`.
+        assert_eq!(named(&folder), "shop", "{folder}");
     }
-    // Not the one above, not one whose name only begins like it, and not one that isn't there.
-    let above = bench.path("shop").parent().unwrap().to_owned();
+    for folder in [shop.clone(), format!("{shop}/deep/er")] {
+        assert_eq!(typed(&folder), "shop", "{folder}");
+    }
+    // Compared as text, a folder needn't be there.
+    assert_eq!(named(&format!("{shop}/none")), "shop");
+    assert_eq!(typed(&format!("{shop}/none")), Value::Null);
+    // Not the one above, not one whose name only begins like it, and not one that leads out again.
     for folder in [
-        above.to_str().unwrap().to_owned(),
+        above.clone(),
         format!("{shop}-two"),
-        format!("{shop}/none"),
+        format!("{shop}/.."),
+        format!("{shop}/deep/../../other"),
         inside,
         "shop".to_owned(),
+        "~other".to_owned(),
     ] {
-        assert_eq!(at(&folder), Value::Null, "{folder}");
+        assert_eq!(named(&folder), Value::Null, "{folder}");
+        assert_eq!(typed(&folder), Value::Null, "{folder}");
+    }
+}
+
+#[test]
+fn a_folder_of_a_product_is_recognised_as_written_and_as_it_resolves() {
+    let bench = Bench::simple();
+    // The settings name the folder through a link.
+    symlink(bench.path("shop"), bench.path("home/linked")).unwrap();
+    bench.change_settings(|settings| {
+        settings["repositories"]["example.com/shop"] = json!(bench.path("home/linked"));
+    });
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let linked = bench.path("home/linked").to_str().unwrap().to_owned();
+    let shop = bench.path("shop").to_str().unwrap().to_owned();
+    for folder in [
+        shop,
+        format!("{linked}/deep"),
+        linked,
+        "~/linked".to_owned(),
+    ] {
+        let body = json!({"folder": folder});
+        let (status, answer) = page.post("/api/ready/product-at", None, &body);
+        assert_eq!(status, 200, "{answer}");
+        assert_eq!(answer["product"], "shop", "{folder}");
     }
 }

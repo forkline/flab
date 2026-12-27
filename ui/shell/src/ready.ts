@@ -195,7 +195,10 @@ export interface Ready {
   state(): Promise<ReadyState>
   folders(typed: string): Promise<string[]>
   look(folder: string): Promise<FolderLook>
-  /** The product that has this folder, however it is written. */
+  /**
+   * The product that has this folder, or one above it, for a folder that an address named. Flab
+   * only compares it as text, so nothing at it is read.
+   */
   productAt(folder: string): Promise<string | null>
   /** The plan of a wish, or with its `agree` the change. */
   change(wish: Wish, agree?: string): Promise<ReadyChange>

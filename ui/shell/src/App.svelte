@@ -322,17 +322,21 @@ function chosenHere(what: 'product' | 'repository') {
   return chosen
 }
 
-function chooseHere(what: 'product' | 'repository', chosen: string) {
+/**
+ * Only what a person chose is what a new window begins with. What an address chose stays in its own
+ * window, because anybody can write an address.
+ */
+function chooseHere(what: 'product' | 'repository', chosen: string, byPerson = true) {
   sessionStorage.setItem(what, chosen)
-  localStorage.setItem(what, chosen)
+  if (byPerson) localStorage.setItem(what, chosen)
 }
 
 /** The one that the workspaces of the files follow. Empty for none. */
 let chosenRepository = $state(chosenHere('repository'))
 
-function chooseRepositoryFile(address: string) {
+function chooseRepositoryFile(address: string, byPerson = true) {
   chosenRepository = address
-  chooseHere('repository', address)
+  chooseHere('repository', address, byPerson)
 }
 
 /** The page of one, as it is written where Flab knows it. */
@@ -361,10 +365,10 @@ function toRepository(address: string) {
   } else void goTo(placeOf(address))
 }
 
-function toProduct(name: string) {
+function toProduct(name: string, byPerson = true) {
   openedFolder.settled()
-  chooseProduct(name)
-  chooseRepositoryFile('')
+  chooseProduct(name, byPerson)
+  chooseRepositoryFile('', byPerson)
   if (current === 'repository') void goTo(hasTools(cameFrom) ? cameFrom : 'work')
 }
 
@@ -700,9 +704,9 @@ const product = $derived(
   products.value?.find(({ name }) => !several || name === chosen),
 )
 
-function chooseProduct(name: string) {
+function chooseProduct(name: string, byPerson = true) {
   chosen = name
-  chooseHere('product', name)
+  chooseHere('product', name, byPerson)
 }
 
 /**
@@ -722,7 +726,7 @@ async function settleFolder(wanted: Wanted) {
   if (name === undefined || openedFolder.wanted !== wanted) return
   if (name !== null) {
     // Not before it is listed, or the page would take it for a product that is gone.
-    if (products.value?.some((one) => one.name === name)) toProduct(name)
+    if (products.value?.some((one) => one.name === name)) toProduct(name, false)
   } else if (!wanted.led) {
     openedFolder.led(wanted)
     openSetup(`add-product/${encodeURIComponent(wanted.path)}`)
