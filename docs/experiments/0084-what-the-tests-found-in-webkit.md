@@ -6,7 +6,7 @@
 
 [Experiment 81](0081-can-flab-be-a-desktop-app-with-tauri.md) left faults of the page in WebKit, the engine of the app's window, and failing browser tests that nobody had traced. Where do they come from?
 
-**Short answer:** most failures came from the notice "This browser can't keep a tool completely offline", which takes room above everything and which the app doesn't have. Behind others were faults of the page, now fixed. Two things stay open: WebKit can send a pass to a stranger, and a tool in a loop can take all the memory of the computer.
+**Short answer:** most failures came from the notice "This browser can't keep a tool completely offline", which takes room above everything and which the app doesn't have. Behind others were faults of the page, now fixed. Two things a page can't solve: WebKit can send a pass to a stranger, and a tool in a loop can take all the memory of the computer. The app now stops both.
 
 ## Setup
 
@@ -33,19 +33,20 @@ The `core` tests in Playwright's WebKit, with a user agent that says it is the a
 
 WebKit runs a page and all its tools in one process. A tool that only loops freezes the window. A tool that also sends messages in the loop fills memory, because the page never gets to take them: a test with `for (;;) window.port.postMessage(…)` grew the process from 66 MB to 3.5 GB in 8 seconds, about 540 MB each second, until a limit of 4 GB ended it. Without a limit, it took about 39 GB and the computer ran out of memory. In Chromium the tool has a process of its own, and closing it ends it.
 
-Nothing in the page can stop this, because the page doesn't run. The app would have to end the web process, or limit its memory. **Open.**
+Nothing in the page can stop this, because the page doesn't run. The app does: it watches the process from outside and ends it at a limit ([experiment 85](0085-a-tool-that-takes-all-the-memory.md)).
 
 ### A stranger gets a pass
 
-A program takes Flab's port while Flab is down, answers the page's question for a proof with something else, and keeps the connection. Flab gets its port back, and the page has it prove itself over a new connection. WebKit then sent `GET /api/events` with the pass over the connection that the program had kept. The real Flab accepted that pass. The question goes without credentials, and [experiment 70](0070-a-stranger-on-labs-port.md) found that Chromium and Firefox use the connection of such a request for no others. WebKit does. **Open,** in [0027](../decisions/0027-signing-in-a-page.md#consequences).
+A program takes Flab's port while Flab is down, answers the page's question for a proof with something else, and keeps the connection. Flab gets its port back, and the page has it prove itself over a new connection. WebKit then sent `GET /api/events` with the pass over the connection that the program had kept. The real Flab accepted that pass. The question goes without credentials, and [experiment 70](0070-a-stranger-on-labs-port.md) found that Chromium and Firefox use the connection of such a request for no others. WebKit does. **Open** in Safari, in [0027](../decisions/0027-signing-in-a-page.md#consequences).
+
+**In the window of the app** the same happened: with a page that asks as Flab's does, the stranger got five requests with a pass over the connection that it had kept. With Flab's own page we saw it in none of 7 tries, because the connections had ended by then. Now the app ends all connections of its windows when Flab ends, and lets none begin until Flab is back. Then the stranger hears nothing at all, not even the page's questions.
 
 ## What follows
 
 - A test with a tool in a loop never runs in WebKit. `pnpm test:webkit` leaves those out.
-- The app needs a way to end a web process that stopped answering, or a limit for its memory, before it is the default.
-- Before the app is the default, a stranger must not get a pass in it. We know no way to do that in the page.
+- The app has a limit for the memory of a page, and a stranger gets no pass in it. We know no way to do either in the page.
 
-**Not tested:** the window of the app for the pass, for the line about the keys and for scrolling; Safari on a Mac; a finger in WebKit; a screen reader.
+**Not tested:** the window of the app for the line about the keys and for scrolling; Safari on a Mac; a finger in WebKit; a screen reader.
 
 ## Repeat it
 

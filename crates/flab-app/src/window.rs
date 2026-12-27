@@ -21,6 +21,7 @@ use webkit2gtk::{
 };
 
 use crate::app::{App, aside, spawn};
+use crate::memory::{self, Process};
 use crate::{engine, guard, notice};
 
 /// For a page of this computer. WebKit has to start its processes first.
@@ -38,6 +39,8 @@ const TO_WAIT: Duration = Duration::from_secs(20);
 const IN_A_ROW: Duration = Duration::from_secs(300);
 /// Signing in more often than this within a minute doesn't help.
 const SIGN_INS: usize = 3;
+const IN_RECOVERY: &str =
+    "The same tool would probably do it once more. In the recovery screen you can turn it off.";
 
 /// The scripts of the app run in a world of their own: the page doesn't see them, and no tool's frame
 /// has them. The words are those of `ui/shell/src/SignIn.svelte` and `session.svelte.ts`.
@@ -118,14 +121,18 @@ pub struct Window {
     hangs: Cell<bool>,
     /// The bar is about that, and nothing else was said since.
     is_said: Cell<bool>,
-    /// When the page was started again because it hung.
+    /// When the page was started again because of a tool.
     restarted: Cell<Option<Instant>>,
+    /// The one that runs the page.
+    process: Cell<Option<Process>>,
     signed_in: RefCell<Vec<Instant>>,
     /// The page asks something in a dialog of WebKit, and answers nothing until that is closed.
     has_dialog: Cell<bool>,
     /// It is the question whether to stay.
     asks_to_stay: Cell<bool>,
     is_closing: Cell<bool>,
+    /// An empty page comes next, and then the end.
+    is_leaving: Cell<bool>,
     is_closed: Cell<bool>,
 }
 
@@ -141,6 +148,7 @@ impl Window {
     pub async fn open(app: &Rc<App>, shows: Shows) -> Result<Rc<Self>, String> {
         let port = app.port();
         let code = code(app).await?;
+        let turn = app.turn().await;
         let name = app.next_name();
         let blank = Url::parse("about:blank").map_err(|error| error.to_string())?;
         let guarded = app.engine.port();
@@ -164,7 +172,7 @@ impl Window {
             let given = tauri.with_webview(|webview| GIVEN.set(Some(webview.inner())));
             given.map_err(|error| error.to_string())?;
             let view = GIVEN.take().ok_or("Tauri has no view of WebKit")?;
-            app.engine.harden(&view)?;
+            let questions = app.engine.harden(&view)?;
             let window = Rc::new(Self {
                 app: app.clone(),
                 shows,
@@ -178,16 +186,20 @@ impl Window {
                 hangs: Cell::default(),
                 is_said: Cell::default(),
                 restarted: Cell::default(),
+                process: Cell::default(),
                 signed_in: RefCell::default(),
                 has_dialog: Cell::default(),
                 asks_to_stay: Cell::default(),
                 is_closing: Cell::default(),
+                is_leaving: Cell::default(),
                 is_closed: Cell::default(),
             });
             window.connect();
             // The process that will run Flab's page, with nothing in it yet.
-            window.load("about:blank").await?;
-            engine::is_sandboxed()?;
+            window.load_empty(port).await?;
+            questions.ask(&window.view).await?;
+            window.process.set(Some(turn.new_process()?));
+            drop(turn);
             let _ = window.tauri.show();
             window
                 .load(&format!("http://localhost:{port}/#sign-in={code}"))
@@ -265,10 +277,13 @@ impl Window {
         let it = Rc::downgrade(self);
         self.view.connect_web_process_terminated(move |_, why| {
             let Some(it) = it.upgrade() else { return };
-            // The app itself ends it for one that hangs, and loads the next one.
-            if why != WebProcessTerminationReason::TerminatedByApi {
-                it.has_crashed();
+            match why {
+                // The app itself ends it for one that hangs, and loads the next one.
+                WebProcessTerminationReason::TerminatedByApi => return,
+                WebProcessTerminationReason::ExceededMemoryLimit => it.say_that_it_took_too_much(),
+                _ => it.has_crashed(),
             }
+            it.process.set(None);
         });
 
         let it = Rc::downgrade(self);
@@ -304,6 +319,9 @@ impl Window {
         let is_blank = address
             .as_ref()
             .is_some_and(|it| it.as_str() == "about:blank");
+        if is_blank && self.is_leaving.get() {
+            return self.close_ended();
+        }
         let is_page = address.is_some_and(|it| guard::is_page(&it, self.app.port()));
         let status = view
             .main_resource()
@@ -314,7 +332,7 @@ impl Window {
         } else if status == 404 {
             Some("this Flab has no page inside".to_owned())
         } else {
-            engine::is_sandboxed().err()
+            engine::pages().err()
         };
         if let Some(loading) = self.loading.take() {
             let _ = loading.send(problem.map_or(Ok(()), Err));
@@ -332,10 +350,41 @@ impl Window {
         }
     }
 
-    async fn load(&self, address: &str) -> Result<(), String> {
+    /// In a new process, if the last one was ended.
+    async fn load(self: &Rc<Self>, address: &str) -> Result<(), String> {
+        if self.process.get().is_some() {
+            return self.load_now(address).await;
+        }
+        let turn = self.app.turn().await;
+        self.load_now(address).await?;
+        match turn.new_process() {
+            Ok(process) => {
+                self.process.set(Some(process));
+                self.watch_memory();
+                Ok(())
+            }
+            Err(problem) => {
+                self.end_the_page();
+                Err(problem)
+            }
+        }
+    }
+
+    async fn load_now(&self, address: &str) -> Result<(), String> {
+        self.loaded(|| self.view.load_uri(address)).await
+    }
+
+    /// A page of Flab's address that nothing was asked for. What WebKit has can depend on the address.
+    async fn load_empty(&self, port: u16) -> Result<(), String> {
+        let address = format!("http://localhost:{port}/empty");
+        self.loaded(|| self.view.load_html("", Some(&address)))
+            .await
+    }
+
+    async fn loaded(&self, load: impl FnOnce()) -> Result<(), String> {
         let (sender, loaded) = oneshot::channel();
         self.loading.replace(Some(sender));
-        self.view.load_uri(address);
+        load();
         match glib::future_with_timeout(TO_LOAD, loaded).await {
             Ok(Ok(loaded)) => loaded,
             Ok(Err(_)) => Err("another page was loaded".to_owned()),
@@ -515,16 +564,74 @@ impl Window {
     fn end_the_page(&self) {
         self.question.set(self.question.get() + 1);
         self.forget_the_silence();
+        self.process.set(None);
         self.view.terminate_web_process();
     }
 
-    fn say_that_it_hangs(self: &Rc<Self>) {
+    /// Ends the page if a tool takes all the memory.
+    pub fn watch_memory(&self) {
+        let Some(process) = self.process.get() else {
+            return;
+        };
+        memory::watch(process, move || App::took_too_much(process));
+    }
+
+    pub fn took_too_much(self: &Rc<Self>, process: Process) {
+        if self.process.get() == Some(process) {
+            self.end_the_page();
+            self.say_that_it_took_too_much();
+        }
+    }
+
+    fn say_that_it_took_too_much(self: &Rc<Self>) {
+        self.app.flab.log.say("a page took too much memory");
+        let (text, buttons) = if self.is_again() {
+            (
+                format!(
+                    "A tool used too much memory again, so Flab stopped this page. {IN_RECOVERY}"
+                ),
+                &["Open the recovery screen", "Start this window again"][..],
+            )
+        } else {
+            (
+                "A tool used too much memory, so Flab stopped this page before your computer ran \
+                 out of it. What the agents do goes on."
+                    .to_owned(),
+                &["Start this window again"][..],
+            )
+        };
+        let it = self.clone();
+        self.say(&text, buttons, move |pressed| {
+            it.say_nothing();
+            if buttons.len() == 2 && pressed == 0 {
+                it.recover();
+            } else {
+                it.end_and_start_again();
+            }
+        });
+    }
+
+    /// Whether the page was started again a short time ago.
+    fn is_again(&self) -> bool {
         let recently = |then: Instant| then.elapsed() < IN_A_ROW;
-        let is_again = self.restarted.get().is_some_and(recently);
+        self.restarted.get().is_some_and(recently)
+    }
+
+    fn end_and_start_again(self: &Rc<Self>) {
+        self.restarted.set(Some(Instant::now()));
+        let place = self.here();
+        self.end_the_page();
+        let it = self.clone();
+        spawn(async move { it.load_again(&place).await });
+    }
+
+    fn say_that_it_hangs(self: &Rc<Self>) {
+        let is_again = self.is_again();
         let (text, buttons) = if is_again {
             (
-                "A tool keeps Flab busy again, so this window doesn’t answer. The same tool would \
-                 probably do it once more. In the recovery screen you can turn it off.",
+                format!(
+                    "A tool keeps Flab busy again, so this window doesn’t answer. {IN_RECOVERY}"
+                ),
                 &[
                     "Open the recovery screen",
                     "Wait",
@@ -534,12 +641,13 @@ impl Window {
         } else {
             (
                 "A tool keeps Flab busy, so this window doesn’t answer. What the agents do goes \
-                 on. Starting the window again drops what you typed and didn’t send.",
+                 on. Starting the window again drops what you typed and didn’t send."
+                    .to_owned(),
                 &["Wait", "Start this window again"][..],
             )
         };
         let it = self.clone();
-        self.say(text, buttons, move |pressed| {
+        self.say(&text, buttons, move |pressed| {
             it.say_nothing();
             match pressed + usize::from(!is_again) {
                 0 => it.recover(),
@@ -553,13 +661,7 @@ impl Window {
                         }
                     });
                 }
-                _ => {
-                    it.restarted.set(Some(Instant::now()));
-                    let place = it.here();
-                    it.end_the_page();
-                    let it = it.clone();
-                    spawn(async move { it.load_again(&place).await });
-                }
+                _ => it.end_and_start_again(),
             }
         });
         self.is_said.set(true);
@@ -646,16 +748,26 @@ impl Window {
             self.is_closing.set(false);
             return;
         }
-        if self.hangs.get() {
-            return self.close_now();
+        if self.hangs.get() || self.process.get().is_none() {
+            return self.close_ended();
         }
         self.asks_to_stay.set(false);
+        self.is_leaving.set(true);
         // The page asks first if there is something that wasn't sent.
-        self.view.try_close();
+        self.view.load_uri("about:blank");
         glib::timeout_future(TO_LET_GO).await;
         if self.asks_to_stay.get() {
             self.is_closing.set(false);
         } else {
+            self.close_ended();
+        }
+    }
+
+    /// Ends the process of the page first. WebKit would let one that is still at work go on for ten
+    /// seconds, and nobody would see how much memory it takes.
+    fn close_ended(self: &Rc<Self>) {
+        if !self.is_closed.get() {
+            self.end_the_page();
             self.close_now();
         }
     }
