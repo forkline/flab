@@ -1,4 +1,4 @@
-/** "Get ready": what Flab still needs from a person. See `docs/decisions/0102`. */
+/** Setup: what Flab still needs from a person. See `docs/decisions/0102`. */
 import type { Program } from './connections.ts'
 
 export interface ReadyEngine {

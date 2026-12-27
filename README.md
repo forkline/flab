@@ -43,7 +43,7 @@ npm install -g @forkline/flab
 flab
 ```
 
-Your browser opens, signed in, and “Get ready” takes you from there to a first run. For that you need Git, and OpenCode or Claude Code with your own sign-in. pnpm and Bun work too, and `npx @forkline/flab` runs it without installing.
+Your browser opens, signed in, and “First steps” on Today take you from there to a first run. “Setup” shows what Flab found and what you can add. For that you need Git, and OpenCode or Claude Code with your own sign-in. pnpm and Bun work too, and `npx @forkline/flab` runs it without installing.
 
 On a server or over SSH, `flab serve` runs it without a browser, and `flab open` prints a link to open it with.
 

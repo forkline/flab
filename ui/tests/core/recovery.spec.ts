@@ -256,7 +256,7 @@ test('with `--safe`, the page offers nothing that Flab would refuse for a worksp
     page.getByText('The workspaces can’t be arranged, changed or added to'),
   ).toBeVisible()
   const nav = page.getByRole('navigation', { name: 'Workspaces' })
-  await expect(nav.getByRole('button', { name: 'Settings' })).toBeVisible()
+  await expect(nav.getByRole('link', { name: 'Settings' })).toBeVisible()
   await expect(nav.getByRole('button', { name: 'Workspaces' })).toHaveCount(0)
   await expect(page.getByRole('button', { name: 'Arrange', exact: true })).toHaveCount(0)
 

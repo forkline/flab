@@ -157,7 +157,7 @@ Where the navigation sits is a setting of its own: side, top, narrow bar or dock
 | --- | --- |
 | 1000 px or more | Nothing |
 | 760 to 999 px | The side navigation becomes the narrow bar |
-| Below 760 px | Navigation at the bottom with Today, Work and Runs. One tool at a time. Selecting something opens the tool that shows it. Factories, Tools and the settings are in the commands. |
+| Below 760 px | Navigation at the bottom with Today, Work and Runs. One tool at a time. Selecting something opens the tool that shows it. Factories, Tools, Setup and Settings are in the commands, and Today has a link to Setup. |
 
 ## Rules
 

@@ -277,7 +277,7 @@ fn an_agent_can_not_reach_another_run() {
         ("GET", own.clone()),
         ("POST", format!("{own}/cancel")),
         ("POST", format!("/api/runs/{finished}/cancel")),
-        // The key of an agent gets nothing of "Get ready", which also sets up this computer.
+        // The key of an agent gets nothing of Setup, which also sets up this computer.
         ("GET", "/api/ready".to_owned()),
         ("POST", "/api/ready/change".to_owned()),
         ("POST", "/api/ready/setting".to_owned()),

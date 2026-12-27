@@ -20,7 +20,7 @@ test('visual answers are on until you untick them, and stay as you left them', a
   await bench.serve()
   await bench.open(page)
   await command(page, 'Settings')
-  const settings = page.getByRole('dialog', { name: 'Settings' })
+  const settings = page.getByRole('region', { name: 'Agents' })
   const box = settings.getByRole('checkbox', { name: 'Visual answers' })
   await expect(box).toBeChecked()
   await expect(box).toHaveAccessibleDescription('Agents can answer with charts, plans and forms.')
@@ -52,20 +52,20 @@ test('visual answers are on until you untick them, and stay as you left them', a
   await expect(box).toBeChecked()
 })
 
-test('on a phone, Settings can be closed from wherever you are in it', async ({ page, create }) => {
+test('on a phone, Settings can be left from wherever you are in it', async ({ page, create }) => {
   const bench = await create()
   await bench.serve()
   await page.setViewportSize({ width: 390, height: 700 })
   await bench.open(page)
   await command(page, 'Settings')
-  const settings = page.getByRole('dialog', { name: 'Settings' })
-  const close = settings.getByRole('button', { name: 'Close' })
-  await settings.getByText('More', { exact: true }).click()
+  const agents = page.getByRole('region', { name: 'Agents' })
+  await agents.getByText('More', { exact: true }).click()
+  // The navigation stays where it is, however far down you are.
+  const commands = page.getByRole('button', { name: 'Commands' })
   for (const top of [0, 300, 100_000]) {
-    await settings.evaluate((dialog, top) => dialog.scrollTo(0, top), top)
-    await expect(close).toBeInViewport({ ratio: 1 })
+    await page.locator('main').evaluate((main, top) => main.scrollTo(0, top), top)
+    await expect(commands).toBeInViewport({ ratio: 1 })
   }
-  await settings.evaluate((dialog) => dialog.scrollTo(0, 0))
-  await close.click()
-  await expect(settings).toBeHidden()
+  await page.getByRole('button', { name: 'Today', exact: true }).click()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today')
 })

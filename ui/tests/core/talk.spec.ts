@@ -1414,7 +1414,9 @@ test('an installed Claude Code can be chosen, and says how it was the last time'
   await openTalk(page, bench)
   const form = strip(page)
   await form.getByLabel('Engine', { exact: true }).selectOption('claude')
-  await expect(form).toContainText('Shown once it starts · Claude Code 2.1.358 · signed in')
+  await expect(form).toContainText(
+    'What it asks first: shown once it starts · Claude Code 2.1.358 · signed in',
+  )
   await form.getByText('How Claude Code differs').click()
   await expect(form.getByText(/hooks and MCP servers of a repository run/)).toBeVisible()
   await form.getByText('How Claude Code differs').click()

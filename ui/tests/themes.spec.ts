@@ -162,8 +162,8 @@ for (const theme of themes) {
       await expectReadable(page)
     }
     await command(page, 'Settings')
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible()
     await expectReadable(page)
-    await page.keyboard.press('Escape')
     await page.keyboard.press('Control+k')
     await expectReadable(page)
   })

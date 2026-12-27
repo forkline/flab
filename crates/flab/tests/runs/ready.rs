@@ -1,4 +1,4 @@
-//! "Get ready": from nothing to a finished run, and what stands in the way. See
+//! Setup: from nothing to a finished run, and what stands in the way. See
 //! `docs/decisions/0102-first-start-without-a-tour.md`.
 
 use std::fs;

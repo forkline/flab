@@ -16,7 +16,7 @@ A Flab that is older than the database refuses to open it and changes nothing. U
 | Which theme and where the navigation is, the key of a signed-in page | The storage of your browser for `localhost` and Flab's port |
 | Branches that Flab made for you from a conversation or a run | In your own repositories, named `flab/...` |
 | What your engines keep of their sessions | In the engine's own folders, such as OpenCode's or Claude Code's |
-| Git's name for you, if you gave it on "Get ready" | Your Git configuration, usually `~/.gitconfig` |
+| Git's name for you, if you gave it on "Setup" | Your Git configuration, usually `~/.gitconfig` |
 | Token files that you made for connections | Where you wrote them |
 
 ## Removing

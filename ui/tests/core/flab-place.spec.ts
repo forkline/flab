@@ -93,7 +93,7 @@ test('without a Flab repository it says so, and leads to Setup', async ({ page, 
   await expect(strip(page)).toContainText('Flab can’t use your Flab repository')
   await expect(field(page)).toHaveValue('')
   await press(page, 'Open Setup').click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get ready')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Setup')
 })
 
 test.describe('on a phone', () => {

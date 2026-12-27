@@ -1,4 +1,5 @@
 <script lang="ts">
+import type { Snippet } from 'svelte'
 import { type Chosen, nameOf } from './asked.ts'
 import type { Steady } from './talk/steady.svelte.ts'
 import { visibly } from './visibly.ts'
@@ -21,6 +22,8 @@ interface Props {
   /** For a button that becomes available by itself. See `talk/steady.svelte.ts`. */
   steady?: Steady
   onSend(): Promise<void>
+  /** What the person should see or choose before the button. */
+  before?: Snippet
 }
 
 let {
@@ -35,6 +38,7 @@ let {
   unseen = false,
   steady,
   onSend,
+  before,
 }: Props = $props()
 
 const id = $props.id()
@@ -86,6 +90,7 @@ function onkeydown(event: KeyboardEvent) {
       {/if}
     </div>
   {/if}
+  {@render before?.()}
   <button
     class="yes"
     aria-disabled={busy || isEmpty || unseen || steady?.ready === false}

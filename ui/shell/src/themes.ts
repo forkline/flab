@@ -8,6 +8,9 @@ import { loadTypefaces } from './typefaces.ts'
 const themes = { paper, night, ink, blueprint }
 export type ThemeId = keyof typeof themes
 
+/** The values of a theme, for a small picture of it. */
+export const variablesOf = (id: ThemeId): Record<string, string> => themes[id].variables
+
 const loaded = new Map<ThemeId, Promise<Theme>>()
 
 export function loadTheme(id: ThemeId): Promise<Theme> {

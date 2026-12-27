@@ -1,4 +1,4 @@
-//! What "Get ready" says about connections: which there are, what each still needs, and which
+//! What Setup says about connections: which there are, what each still needs, and which
 //! programs their connectors start. It reads files and looks for programs on `PATH`, and starts
 //! nothing.
 
@@ -123,7 +123,7 @@ fn connector_of(name: &str, found: &FoundConnector) -> ReadyConnector {
 }
 
 impl Tools {
-    /// Everything of "Get ready", for a person on Flab's page.
+    /// Everything of Setup, for a person on Flab's page.
     pub async fn ready_state(&self, by: &Asker) -> Result<Ready> {
         let by = by.clone();
         self.blocking("", move |tools, _| {

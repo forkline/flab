@@ -27,6 +27,8 @@ One person, on Linux, in the browser, on their own computer, with OpenCode and C
 
 **Changed on 25 December 2026:** your own automations at a time are in V1, such as your end of the day at half past five. They start a conversation on your computer. Automations of a product, on a schedule or an event, stay in V3. Other people's extensions are in V1 too, with step 24. Goals, repositories and what came out elsewhere are new, as steps 28 and 29.
 
+**Changed on 27 December 2026:** "Get ready" became "Setup", which also shows what Flab found and all that you can add, and Settings became a page ([0102](decisions/0102-first-start-without-a-tour.md#setup-was-get-ready)).
+
 **V1 is done when**
 - We have built Flab in Flab for a week, and listed every time we had to leave it.
 - You have made three tools of your own: Pods, Logs and an incident timeline. Together they use selection, shared data, actions and events.

@@ -1,0 +1,377 @@
+/* Setup and Settings, which are pages of forms and of rows with what can be done about them. */
+
+.flab-setup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--flab-space-gap);
+  width: 100%;
+  padding-bottom: var(--flab-space-panel);
+  container-type: inline-size;
+  overflow-wrap: anywhere;
+}
+
+/* Lines stay short enough to read. */
+.flab-setup p {
+  max-width: var(--flab-reading-width);
+}
+
+.flab-setup .title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.flab-setup header p {
+  margin-top: 5px;
+}
+
+.flab-setup .parts {
+  display: grid;
+  grid-template-columns: minmax(0, 820px);
+  align-items: start;
+  gap: var(--flab-space-gap);
+}
+
+/* On a wide screen, what can be added is beside what is there. */
+@container (width >= 1500px) {
+  .flab-setup .parts {
+    grid-template-columns: repeat(2, minmax(0, 760px));
+  }
+}
+
+.flab-setup .column {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--flab-space-gap);
+  min-width: 0;
+}
+
+.flab-setup .card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  padding: var(--flab-space-panel);
+  border: var(--flab-shape-border) solid var(--flab-line);
+  border-radius: var(--flab-shape-panel);
+  background: var(--flab-panel);
+}
+
+.flab-setup h3 {
+  margin: 12px 0 0;
+  font-size: inherit;
+  font-weight: 700;
+}
+
+.flab-setup h4 {
+  margin: 0;
+  font-size: inherit;
+  font-weight: 600;
+}
+
+/* What is led to is not below the edge of the page, and shows where it is. */
+.flab-setup [tabindex="-1"] {
+  scroll-margin-top: 12px;
+}
+
+/* Round only around what was led to: a line above a round corner bends. */
+.flab-setup li[tabindex="-1"]:focus {
+  border-radius: var(--flab-shape-item);
+  outline: 2px solid var(--flab-selected-text);
+  outline-offset: 2px;
+}
+
+.flab-setup .rows {
+  row-gap: 0;
+}
+
+.flab-setup .rows > li {
+  align-items: start;
+  row-gap: 8px;
+  padding: 12px 0;
+  border-top: 1px solid var(--flab-line);
+}
+
+.flab-setup .facts {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 3px;
+}
+
+.flab-setup .name {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.flab-setup .label.good {
+  background: var(--flab-good-fill);
+  color: var(--flab-good-text);
+}
+
+.flab-setup .label.attention {
+  background: var(--flab-attention-fill);
+  color: var(--flab-attention-text);
+}
+
+.flab-setup .label.bad {
+  background: var(--flab-bad-fill);
+  color: var(--flab-bad-text);
+}
+
+.flab-setup .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.flab-setup a.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 19px;
+  border-radius: var(--flab-shape-button);
+  background: var(--flab-quiet);
+  color: var(--flab-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.flab-setup a.button:hover {
+  box-shadow: inset 0 0 0 1px var(--flab-text-quiet);
+}
+
+.flab-setup a:not(.button) {
+  color: var(--flab-selected-text);
+}
+
+.flab-setup button.main {
+  background: var(--flab-accent-fill);
+  color: var(--flab-accent-text);
+}
+
+.flab-setup [aria-disabled="true"] {
+  opacity: 0.6;
+}
+
+.flab-setup .todos {
+  display: grid;
+  gap: 0;
+  counter-reset: todo;
+}
+
+.flab-setup .todos > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 8px;
+  padding: 14px 0 14px 34px;
+  border-top: 1px solid var(--flab-line);
+  counter-increment: todo;
+  position: relative;
+}
+
+.flab-setup .todos > li::before {
+  content: counter(todo);
+  position: absolute;
+  top: 14px;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--flab-attention-fill);
+  color: var(--flab-attention-text);
+  font-size: var(--flab-type-size-small);
+  font-weight: 700;
+}
+
+.flab-setup .todos h3 {
+  margin: 0;
+}
+
+.flab-setup .install {
+  display: grid;
+  gap: 6px;
+}
+
+.flab-setup .checks li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 10px;
+}
+
+.flab-setup .note {
+  padding: 8px 14px;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-attention-fill);
+  color: var(--flab-attention-text);
+}
+
+.flab-setup .note a {
+  color: inherit;
+}
+
+.flab-setup .saved {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.flab-setup code {
+  font: var(--flab-type-size-code) var(--flab-type-code);
+}
+
+.flab-setup pre {
+  max-height: 240px;
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-code);
+  white-space: pre-wrap;
+}
+
+.flab-setup summary {
+  min-height: 44px;
+  align-content: center;
+  cursor: pointer;
+  color: var(--flab-text-quiet);
+}
+
+/* Forms, as Flab's other forms. */
+
+.flab-setup .form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 10px;
+  width: 100%;
+}
+
+.flab-setup .field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  width: 100%;
+  max-width: 420px;
+}
+
+.flab-setup .field > label,
+.flab-setup label.field,
+.flab-setup legend {
+  padding: 0;
+  font-weight: 600;
+}
+
+.flab-setup legend {
+  margin-bottom: 6px;
+}
+
+.flab-setup .row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.flab-setup .row > .field {
+  flex: 1 1 200px;
+  max-width: 260px;
+}
+
+.flab-setup input:not([type="checkbox"], [type="radio"]),
+.flab-setup select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--flab-text-quiet);
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-panel);
+  color: inherit;
+  font: inherit;
+}
+
+.flab-setup input[type="checkbox"],
+.flab-setup input[type="radio"] {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--flab-selected-text);
+}
+
+.flab-setup fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.flab-setup .check {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+}
+
+.flab-setup .check input.name {
+  flex: 1 1 100px;
+  max-width: 160px;
+}
+
+.flab-setup .check input.command {
+  flex: 3 1 180px;
+  width: auto;
+  font: var(--flab-type-size-code) var(--flab-type-code);
+}
+
+.flab-setup .with-advice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 16px;
+  width: 100%;
+}
+
+.flab-setup .with-advice > :first-child {
+  flex: 3 1 340px;
+  min-width: 0;
+}
+
+.flab-setup .advice {
+  flex: 1 1 220px;
+  padding: 12px 14px;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-code);
+}
+
+.flab-setup .advice ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  list-style: disc;
+  font-size: var(--flab-type-size-small);
+}
+
+.flab-setup .advice li + li {
+  margin-top: 4px;
+}
+
+/* A form's groups are as wide as the form. */
+.flab-setup .form > .with-advice,
+.flab-setup .form > .form,
+.flab-setup .form > .row,
+.flab-setup .form > fieldset {
+  justify-self: stretch;
+}

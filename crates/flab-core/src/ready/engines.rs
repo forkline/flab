@@ -1,4 +1,4 @@
-//! What "Get ready" says about an engine: its program, how to get it, and why it didn't answer.
+//! What Setup says about an engine: its program, how to get it, and why it didn't answer.
 
 use std::env;
 use std::path::{Path, PathBuf};

@@ -277,7 +277,7 @@ fn a_title_is_one_line_of_at_most_60() {
 
 #[test]
 fn names_that_no_file_can_have() {
-    for name in ["tools", "repository", "my dash", &"a".repeat(51)] {
+    for name in ["tools", "repository", "setup", "settings", "ready", "my dash", &"a".repeat(51)] {
         assert!(
             check_workspace_name(name, Path::new("x")).is_some(),
             "{name}"

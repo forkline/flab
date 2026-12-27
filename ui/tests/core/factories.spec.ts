@@ -282,5 +282,5 @@ test('without any factory, a button leads to the one that comes with Flab', asyn
   await bench.open(page)
   await page.goto(new URL('/#factories', page.url()).href)
   await page.getByRole('button', { name: 'Use Flab’s first factory' }).click()
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Get ready')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Setup')
 })

@@ -241,7 +241,7 @@ impl Core {
         let folder = self.flab_folder()?.ok_or_else(|| {
             Error::Conflict(
                 "the person has no Flab repository yet, and a tool is kept in there. They choose \
-                 one on Flab's page, under “Get ready”"
+                 one on Flab's page, under “Setup”"
                     .to_owned(),
             )
         })?;

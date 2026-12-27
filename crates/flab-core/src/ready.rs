@@ -1,4 +1,4 @@
-//! "Get ready": what Flab still needs from a person before it can work, and the changes that give it.
+//! Setup: what Flab still needs from a person before it can work, and the changes that give it.
 //! See `docs/decisions/0102-first-start-without-a-tour.md`.
 //!
 //! Only a person on Flab's page can do any of this. A change of a repository, of Git's settings or

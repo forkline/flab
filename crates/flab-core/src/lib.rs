@@ -4,7 +4,7 @@
 //! so several processes can use the same data folder at once, such as `flab serve` and `flab run`:
 //!
 //! ```text
-//! settings.json     where things are on this machine, written by you. "Get ready" sets single
+//! settings.json     where things are on this machine, written by you. The Setup page sets single
 //!                   values after you saw the difference. See [`ready`]
 //! flab.db            an index of the work items and the runs, and before an upgrade a copy of it
 //! token             what a program needs to use the API

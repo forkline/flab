@@ -91,6 +91,7 @@ const others = $derived(where?.in_folder ?? [])
       “{visibly(wish.engine)}”. Install it, or put another command for the engine into
       <code>engines</code> in settings.json. Then reload this page.
     </p>
+    {#if onSetUp}<p><button type="button" onclick={onSetUp}>Open Setup</button></p>{/if}
   {/if}
   {#if about?.kind === 'claude' && check?.signed_in === false}
     <p class="attention" role="status">
@@ -155,7 +156,7 @@ const others = $derived(where?.in_folder ?? [])
           {lastModeOf(about.last_mode)}</span
         >
       {:else}
-        Shown once it starts
+        What it asks first: shown once it starts
       {/if}
       {#if about.kind === 'claude' && check}
         · {checkOf(check)}
@@ -268,7 +269,14 @@ const others = $derived(where?.in_folder ?? [])
       <p>{engineWords('claude')}</p>
     </details>
   {:else}
-    <p class="small quiet">{engineWords(about?.kind)}</p>
+    <p class="small quiet">
+      {engineWords(about?.kind)}
+      {#if about?.kind === 'opencode'}
+        <a href="https://opencode.ai/docs/permissions" target="_blank" rel="noreferrer">
+          How to set what it asks first
+        </a>
+      {/if}
+    </p>
   {/if}
 </section>
 
@@ -287,6 +295,11 @@ const others = $derived(where?.in_folder ?? [])
     background: var(--flab-attention-fill);
     color: var(--flab-attention-text);
     font-weight: 700;
+  }
+
+  a {
+    display: inline-block;
+    color: var(--flab-selected-text);
   }
 
   summary {

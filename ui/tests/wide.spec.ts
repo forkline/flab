@@ -20,9 +20,7 @@ function far(near: number) {
     const box = element.getBoundingClientRect()
     return box.width > 1 && box.height > 1 && getComputedStyle(element).visibility === 'visible'
   }
-  // First steps isn't of the shared rows yet.
-  const exempt =
-    'nav, dialog, fieldset, table, [role=listbox], .close, .menu, [aria-labelledby=first-steps]'
+  const exempt = 'nav, dialog, fieldset, table, [role=listbox], .close, .menu'
   const controls = 'button, a.button, header a, input, select, textarea, summary, label'
   const found: { words: string; gap: number; column: string }[] = []
   const lists = new Map<Element, number>()
@@ -110,6 +108,13 @@ const places: [string, (page: Page) => Promise<void>][] = [
     'tools',
     async (page) => expect(page.getByRole('button', { name: 'Open Agenda' })).toBeVisible(),
   ],
+  ['settings', async (page) => expect(page.getByRole('radio', { name: 'Paper' })).toBeVisible()],
+]
+
+/** Only a real Flab has something to set up. */
+const setup: (typeof places)[number] = [
+  'setup',
+  async (page) => expect(page.getByRole('heading', { name: 'On this computer' })).toBeVisible(),
 ]
 
 /** The run that asks something has the most buttons. */
@@ -127,7 +132,7 @@ test('buttons are next to what they act on', async ({ page }) => {
   await visit(page, 'today')
   for (const width of [1920, 2560]) {
     await resize(page, { width, height: 1080 })
-    for (const [id, ready] of places) {
+    for (const [id, ready] of test.info().project.metadata.core ? [...places, setup] : places) {
       await visit(page, id)
       await ready(page)
       await expect.poll(() => farButtons(page), `${id} at ${width}`).toEqual([])
@@ -152,7 +157,8 @@ test('nothing scrolls sideways on a phone', async ({ browser, enter, baseURL }) 
   await enter(page)
   const overflow = () =>
     page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
-  for (const id of ['today', 'work', 'runs', 'factories', 'tools']) {
+  const pages = ['today', 'work', 'runs', 'factories', 'tools', 'settings']
+  for (const id of test.info().project.metadata.core ? [...pages, 'setup'] : pages) {
     await page.goto(`/#${id}`)
     await expect(page.locator('main .workspace:visible h1')).toBeVisible()
     await expect.poll(overflow, id).toBe(0)

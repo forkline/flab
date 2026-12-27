@@ -1,4 +1,4 @@
-//! "Get ready": see [`crate::ready`]. Only a person on Flab's page gets an answer.
+//! Setup: see [`crate::ready`]. Only a person on Flab's page gets an answer.
 //!
 //! | Request | Result |
 //! | --- | --- |

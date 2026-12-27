@@ -738,7 +738,7 @@ export interface Source {
   edits?: Edits
   /** The same. */
   connections?: Connections
-  /** "Get ready", which only Flab's own page can ask. Missing with sample data. */
+  /** Setup, which only Flab's own page can ask. Missing with sample data. */
   ready?: Ready
   /** Extensions of others, which only Flab's own page can ask about. Missing with sample data. */
   added?: Added

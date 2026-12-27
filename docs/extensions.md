@@ -408,7 +408,7 @@ This is a run, and not a conversation. It doesn't end before the check passes, a
 - **A new tool gets its folder when you look at it.** Flab proposes one from the title.
 - **The agent writes a panel if that is enough.** It's the same file as from the form, so you can go on there.
 
-Flab uses `opencode` with the model that it uses anyway. To change that, write `tool_maker` into `settings.json` in Flab’s data folder. `conversation` is the same for the conversations that you begin, and an installed `claude` is an engine without any setting. Each of these can be left out:
+Flab uses `opencode` with the model that it uses anyway. To change that, open Settings under “Making tools”, or write `tool_maker` into `settings.json` in Flab’s data folder. `conversation` is the same for the conversations that you begin, and an installed `claude` is an engine without any setting. Each of these can be left out:
 
 ```json
 { "tool_maker": { "engine": "opencode", "model": "provider/model" },
@@ -1048,7 +1048,7 @@ layout:
 phone: [requests, runs, run, pods]
 ```
 
-The name of the file is the name of the workspace and its address: `#requests`. It follows the rules for the folder of a tool, and `tools` and `repository` are taken.
+The name of the file is the name of the workspace and its address: `#requests`. It follows the rules for the folder of a tool, and `tools`, `repository`, `setup`, `settings` and `ready` are taken.
 
 **Flab's own** are files of the same kind: `today`, `work`, `runs` and `factories`, in [`crates/flab-core/src/workspaces`](../crates/flab-core/src/workspaces). Copy one of them into your `workspaces/` to change it. A file with such a name takes the place of Flab's only after you pressed "Use the file" there, on this computer, and "Show Flab's own" goes back.
 
@@ -1289,7 +1289,7 @@ If you made your own copy of **Finished**, it stays as it is, with runs only. Th
 
 ### The daily file
 
-If you keep a Markdown file for each day, Flab can show its agenda and its tasks. Write one line in `settings.json`, which is in Flab's data folder:
+If you keep a Markdown file for each day, Flab can show its agenda and its tasks. Choose the file in Settings under “Your day”, or write one line in `settings.json`, which is in Flab's data folder:
 
 ```json
 { "daily_file": "~/notes/{year}/{month}/{day}.md" }

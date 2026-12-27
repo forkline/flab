@@ -1,4 +1,4 @@
-# 0102. A first start has no tour: empty places, one page to get ready, and a conversation that you start
+# 0102. A first start has no tour: empty places, a page to set up, and a conversation that you start
 
 **Accepted** on 25 December 2026. For [step 20](../plans/wave-5-living-in-it.md#step-20-first-start).
 
@@ -12,30 +12,36 @@ Tours that are pushed at people are skipped and don't make tasks better, help th
 
 1. **No tour over the page,** no cards, no video in Flab.
 2. **Every empty place says what belongs there and has one button** that fills it.
-3. **One page, "Get ready",** without a model: engines, a folder, Git's name for you. Its rows check themselves, and a row has a button and a reason only if there is something to do. It can be left at any time, and is found again with the commands.
+3. **One page, "Setup",** without a model, in three parts: what is left to do, each with why; what Flab found on this computer and what is configured, each with its state and where it is from; and everything that can be added, each with what it is for and a button. It is in the navigation, with how many things are still to do, and can be left at any time.
 4. **A conversation is offered,** never started by itself, because the person may want something else first. Its button says what it will do, and puts a prompt of Flab's into the field, where you read it and send it. It reads first, asks once with choices from the repository, does one small thing in a private copy, and stops. Sent as written, the conversation is called "A look at" and the product's name; with other words, after its first words like any conversation. In the same way, setting something up can be asked of an agent: a new factory, a product's checks or something that starts by itself. That conversation works in your [Flab repository](0055-where-a-conversation-works.md#your-flab-repository).
 5. **"First steps" on Today** are three or four rows that are ticked by what happened, and closed with one press.
 
 ## Settled while building
 
-- **"Get ready" changes a repository, Git's settings and the command of an engine only in two steps.** First it shows each file before and after, then it does exactly that. A change made meanwhile gives a new difference. One value of Flab's own `settings.json` is [written in one step](#settings-in-one-step). In that file only the value that is set changes; every other byte stays, and a file that Flab can't read is left alone.
+- **Setup changes a repository, Git's settings and the command of an engine only in two steps.** First it shows each file before and after, then it does exactly that. A change made meanwhile gives a new difference. One value of Flab's own `settings.json` is [written in one step](#settings-in-one-step). In that file only the value that is set changes; every other byte stays, and a file that Flab can't read is left alone.
 - **A product that is there is changed the same way:** its checks and its default factory. Comments and other fields of `product.yaml` stay. Flab refuses a file that it could only change by writing it anew, a link and one that may not be written.
 - **A link is followed before the plan,** so the plan names the file that really changes. A file that may not be written, and a link that leads to nothing, are refused. For Git's file, Flab holds the same lock as Git while it writes.
 - **Only a person on Flab's page** asks for any of it. A program with the token and a tool get no.
 - **A page can't open a folder dialog,** so there is a field for a path, and the core suggests folder names, and nothing else from the disk. A folder that doesn't answer in three seconds suggests nothing.
-- **Git's name is the first row,** folded if Git has one. Until then, what would commit says so and leads there, so nobody meets that refusal.
+- **Git's name is the first thing to do** if Git has none. Until then, what would commit says so and leads there, so nobody meets that refusal.
 - **Flab makes a Flab repository only in an empty or a new folder,** with one commit in your name. A folder with a commit is used as it is.
 - **For a product, Flab reads** `justfile`, `Makefile`, `package.json`, `Cargo.toml` and the files of a CI as a hint, and suggests checks. Nothing from the folder runs, and Git fetches nothing that is missing there. If the folder's own Git settings name programs, such as a filter, the plan shows each command, because Git can run it once Flab works there. A folder without Git or without a commit gets the words for what to run.
 - **Whether an engine answers** is tried only on a press: it starts, opens one session and ends. It works in an empty folder in Flab's data, because engines also read settings in the folders above, and anybody can write into the one for temporary files. The session is deleted again if the engine offers that over ACP. No model is asked, so it says nothing about a sign-in that has run out, and the row says so. A failed try says why in one sentence, and keeps what Flab and the engine said, each line once, for who looks into it.
 - **What Flab found is said with where it is from:** the path of each engine's program and whether `settings.json` names its command, the file of Git's settings, the files of a product and of a connection, and the programs that connectors start. Saying it starts nothing but Git.
 - **The factory that comes with Flab** is written into your Flab repository, in a commit that you see first: one worker with your product's checks, and then you accept or send back. It is called `first`, or `first-<product>` if `first` does something else.
-- **"Get ready" never comes to the front by itself.** "First steps" on Today lead there, as do Runs without a product, Settings and the commands.
-- **"First steps"** have three rows: a product, a conversation and a run that succeeded. Closing them, or ticking them all, is kept in Flab's data folder, so it holds in every browser.
+- **Setup never comes to the front by itself.** The navigation, "First steps" and, on a phone, a link on Today lead there, as do Runs and Factories without a product, Settings and the commands. Its old address, and its old name in the commands, still do.
+- **"First steps"** say in two sentences what Flab does, and name what it found. Their rows are what is still to set up, a look in a conversation and a run that succeeded. Only the step that can be done now has a button; the others say what they wait for. They end once there are a product, a conversation and a successful run, or when you close them. That is kept in Flab's data folder, so it holds in every browser.
+- **An address can name a folder to add,** `#setup/add-product/<folder>` with the folder percent-encoded. Setup only fills it into the form for a new product, and reads and writes nothing until you press, because anybody can write an address. A folder that is a product already leads to that product.
+- **Only what Flab does is offered.** Nothing under "Add something new" adds an automation of a product, because Flab doesn't start one yet ([0021](0021-triggers-in-products.md)); the end of your day is offered, which it does.
 - **What is stored** is only yours ([0101](0101-shared-and-yours.md)): what each engine said last, and that "First steps" are closed.
+
+## Setup was "Get ready"
+
+The first page was a row for each thing to get ready. A row that was fine stayed folded, so nobody saw what Flab had found, and nothing said what else can be set up: a product's checks, a connection, something that starts by itself. Settings were a dialog for the look, while the values of `settings.json` sat among the rows. So one page is now for what is there and what can be added, and Settings is a page of its own for how Flab behaves. Both have an address.
 
 ## Settings in one step
 
-The page changes the engine and model of your conversations and of making tools, after how many minutes an engine ends, and your daily file. Each press writes at once, and the answer has the value before and after, so the page can offer Undo. "Back to usual" takes the value out of the file.
+Settings changes the engine and model of your conversations and of making tools, after how many minutes an engine ends, and your daily file. Setup changes the engine of new conversations too. Each change writes at once, and the answer has the value before and after, so the page can offer Undo. "Use the usual one" takes the value out of the file. A value that is written freely is saved with its button or on leaving the field, never letter by letter. A recommendation stands at a setting only where something was measured ([0061](0061-a-conversation.md)). The theme and the place of the navigation are on the same page, and stay in the browser.
 
 These need no before and after first, because each is one value of one file that is only Flab's and only yours ([0101](0101-shared-and-yours.md)): the page shows the value itself, nothing is committed, no program changes, and Undo restores it. What goes into a repository, into Git's settings or into `engines` stays in two steps: others get it, another program reads it, or it decides what runs on your computer. So there is no one-step way to set an engine's command.
 

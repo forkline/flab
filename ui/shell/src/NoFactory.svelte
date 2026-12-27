@@ -5,26 +5,37 @@
  */
 import { untrack } from 'svelte'
 import type { FlabApi } from './api.ts'
+import type { ReadyNow } from './setup/now.svelte.ts'
+import { toDos } from './setup/todos.ts'
 import { type Watched, watched } from './watched.svelte.ts'
 
 interface Props {
   api: FlabApi
-  onGetReady(): void
+  ready: ReadyNow
+  onSetUp(part: string): void
   onAsk(): void
 }
 
-const { api, onGetReady, onAsk }: Props = $props()
+const { api, ready, onSetUp, onAsk }: Props = $props()
 
 const factories: Watched<unknown[]> = untrack(() =>
   watched(api, (reader) => reader.list('flab/factory', null) as Promise<never>),
 )
+const isSetUp = $derived(!!ready.now && toDos(ready.now).length === 0)
 </script>
 
-{#if factories.value}
-  <p>
-    {#if factories.value.length === 0}
-      <button onclick={onGetReady}>Use Flab’s first factory</button>
-    {/if}
-    <button onclick={onAsk}>Make a factory with an agent</button>
-  </p>
+{#if factories.value && ready.now}
+  {#if factories.value.length === 0 && !isSetUp}
+    <p class="flab-beside">
+      <span>A factory says how work gets done. Flab has one to begin with, once Setup is done.</span>
+      <button onclick={() => onSetUp('')}>Open Setup</button>
+    </p>
+  {:else}
+    <p>
+      {#if factories.value.length === 0}
+        <button onclick={() => onSetUp('first-run')}>Use Flab’s first factory</button>
+      {/if}
+      <button onclick={onAsk}>Make a factory with an agent</button>
+    </p>
+  {/if}
 {/if}

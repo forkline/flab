@@ -238,7 +238,7 @@ test('the daily file is read as it is, whatever happens to it', async ({ page, c
   await bench.serve(undefined, [])
   await bench.openToday(page)
   const body = part(page, 'agenda').locator('body')
-  await expect(fileOf(page)).toContainText('To show yours')
+  await expect(fileOf(page).getByRole('link', { name: 'Choose your file' })).toBeVisible()
   // All of it is seen, without scrolling inside the panel.
   const hidden = () => fileOf(page).evaluate((one) => one.scrollHeight - one.clientHeight)
   await expect.poll(hidden).toBeLessThanOrEqual(0)

@@ -27,7 +27,12 @@ const example = '"daily_file": "~/notes/{year}/{month}/{day}.md"'
 
 {#if file}
   <section aria-label="Your daily file" class={{ needs: file.state === 'unreadable', whole }}>
-    {#if file.state === 'unset'}
+    {#if file.state === 'unset' && api.ready}
+      <p class="flab-beside">
+        <span>Flab only reads the file.</span>
+        <a href="#settings/daily-file">Choose your file</a>
+      </p>
+    {:else if file.state === 'unset'}
       <p>
         To show yours, write a line like <code>{example}</code> in
         <code>{visibly(file.settings)}</code>. Flab only reads the file.
@@ -63,6 +68,14 @@ const example = '"daily_file": "~/notes/{year}/{month}/{day}.md"'
   .needs {
     background: var(--flab-attention-fill);
     color: var(--flab-attention-text);
+  }
+
+  a {
+    display: inline-block;
+    min-height: 44px;
+    align-content: center;
+    color: var(--flab-selected-text);
+    font-weight: 600;
   }
 
   code {

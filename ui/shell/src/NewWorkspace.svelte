@@ -39,7 +39,7 @@ let problem = $state<string>()
 let offered = ''
 let busy = $state(false)
 
-const taken = $derived(new Set([...places.map(({ id }) => id), 'tools', 'repository', 'ready']))
+const taken = $derived(new Set([...places.map(({ id }) => id), 'tools', 'repository', 'setup', 'settings', 'ready']))
 const example = $derived(examples.find((one) => one.from === from))
 
 /** An example brings its name, unless the person wrote one. */
