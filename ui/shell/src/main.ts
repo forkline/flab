@@ -1,4 +1,5 @@
 import '@forkline/flab-tool/base.css'
+import { fillIn } from '@forkline/flab-tool/engine'
 import type { Manifest } from '@forkline/flab-tool/protocol'
 import { applyTheme } from '@forkline/flab-tool/theme'
 import { mount } from 'svelte'
@@ -9,6 +10,8 @@ import './opened-folder.svelte.ts'
 import { access, signIn } from './session.svelte.ts'
 import { chosenTheme } from './settings.svelte.ts'
 import { loadTheme } from './themes.ts'
+
+fillIn()
 
 // Before anything else, because the address holds a secret until then.
 const signingIn = signIn()
