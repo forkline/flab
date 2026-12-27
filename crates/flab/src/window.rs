@@ -7,7 +7,7 @@
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, Read};
+use std::io::{self, BufRead, BufReader, Read};
 use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use anyhow::{anyhow, bail};
 use flab_core::{Core, DATA_DIR};
-use flab_local::app::{CACHE, Place, Reply, TO_ANSWER, Wish, place_of};
+use flab_local::app::{CACHE, Place, Reply, TO_START, Wish, place_of};
 
 /// The variable that names the program of the window. Empty means that there is none, and then `flab`
 /// always opens the browser.
@@ -49,19 +49,28 @@ pub fn show(core: &Core, port: Option<u16>, folder: Option<&Path>) -> anyhow::Re
     };
     let place = Place::new(core.data())?;
     // Two that start at the same moment take turns, and the second one finds the app of the first.
-    let Some(_alone) = place.start_alone(TO_ANSWER * 2)? else {
+    let Some(_alone) = place.start_alone(TO_START * 2)? else {
         let why = "another `flab` is still opening the window";
         return Ok(Shown::Not(Some(why.to_owned())));
     };
-    let reply = match place.ask(&wish)? {
-        Some(reply) => reply,
-        None => start(core, &program, &place, port, &wish)?,
+    let reply = match place.ask(&wish) {
+        Ok(Some(reply)) => reply,
+        Ok(None) => start(core, &program, &place, port, &wish)?,
+        Err(error) => return Ok(Shown::Not(Some(why_no_answer(&error)))),
     };
     Ok(match reply {
         Reply::Opened { port } => Shown::Opened { port },
         Reply::Focused { port } => Shown::Focused { port },
         Reply::Problem(why) => Shown::Not(Some(why)),
     })
+}
+
+/// The app runs, so this doesn't start another one.
+fn why_no_answer(error: &io::Error) -> String {
+    match error.kind() {
+        io::ErrorKind::TimedOut => "the window that is open doesn't answer".to_owned(),
+        _ => format!("the app of the window can't be asked: {error}"),
+    }
 }
 
 /// The folder that stands for this one, as an address can name it.
@@ -207,7 +216,7 @@ fn first_word(child: &mut Child) -> Option<Reply> {
         let read = BufReader::new(stdout.take(64 * 1024)).read_line(&mut line);
         let _ = sender.send(read.ok().and_then(|_| serde_json::from_str(&line).ok()));
     });
-    match said.recv_timeout(TO_ANSWER) {
+    match said.recv_timeout(TO_START) {
         Ok(Some(reply)) => Some(reply),
         Ok(None) => {
             // Its end is a moment away.

@@ -16,6 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{JoinHandle, sleep, spawn};
 use std::time::{Duration, Instant};
 
+use flab_local::app::Place;
 use tempfile::TempDir;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
@@ -535,6 +536,28 @@ fn it_shows_nothing_with_a_feature_whose_switch_has_another_name() {
     assert!(said.contains("this WebKit has Renamed"), "{said}");
     assert!(!app.wait().unwrap().success());
     assert!(bench.windows().is_empty());
+}
+
+#[test]
+fn an_app_that_does_not_answer_leads_to_the_browser() {
+    let Some(bench) = Bench::new() else { return };
+    let _serve = bench.serve();
+    let place = Place::new(&bench.path("data")).unwrap();
+    // It has the socket of the app, and never says anything.
+    let _app = place.claim(Duration::ZERO).unwrap().unwrap();
+    fs::create_dir_all(bench.path("home/a")).unwrap();
+    let start = Instant::now();
+    let output = bench.command(&bench.flab).arg("a").output().unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    let why = "Flab opens in your browser, not in its own window: the window that is open doesn't \
+               answer.";
+    assert!(said.contains(why), "{said}");
+    assert!(output.status.success(), "{said}");
+    assert!(
+        start.elapsed() < Duration::from_secs(30),
+        "{:?}",
+        start.elapsed()
+    );
 }
 
 #[test]

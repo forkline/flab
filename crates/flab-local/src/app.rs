@@ -15,10 +15,12 @@ use serde::{Deserialize, Serialize};
 
 /// Longer than any path that the system takes, with every character escaped.
 const LONGEST: u64 = 64 * 1024;
-/// For the message of whoever connected. It is written at once.
+/// For all of the message of whoever connected. It is written at once.
 const TO_SAY: Duration = Duration::from_secs(2);
-/// For the answer. A new window may have to be opened for it.
-pub const TO_ANSWER: Duration = Duration::from_secs(40);
+/// For an app that has to start first.
+pub const TO_START: Duration = Duration::from_secs(40);
+/// For all of the answer of one that runs. It may have to open a window.
+const TO_ANSWER: Duration = Duration::from_secs(15);
 
 /// What the app is asked for.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
@@ -136,8 +138,13 @@ impl Place {
         }))
     }
 
-    /// Asks the running app. Gives back nothing if there is none, or if it is just ending.
+    /// Asks the running app. Gives back nothing if there is none, or if it is just ending. It is an
+    /// error of the kind `TimedOut` if it doesn't answer.
     pub fn ask(&self, wish: &Wish) -> io::Result<Option<Reply>> {
+        self.ask_within(wish, TO_ANSWER)
+    }
+
+    fn ask_within(&self, wish: &Wish, patience: Duration) -> io::Result<Option<Reply>> {
         use io::ErrorKind::{BrokenPipe, ConnectionRefused, ConnectionReset, NotFound};
         let gone = |error: &io::Error| {
             matches!(
@@ -145,14 +152,13 @@ impl Place {
                 NotFound | ConnectionRefused | BrokenPipe | ConnectionReset
             )
         };
-        let mut stream = match self.with_short_path(|path| UnixStream::connect(path)) {
+        let stream = match self.with_short_path(|path| UnixStream::connect(path)) {
             Err(error) if gone(&error) => return Ok(None),
             stream => stream?,
         };
         only_this_user(&stream)?;
-        stream.set_write_timeout(Some(TO_SAY))?;
-        stream.set_read_timeout(Some(TO_ANSWER))?;
-        match write_line(&mut stream, wish).and_then(|()| read_line(&stream)) {
+        let said = write_line(&mut Until::new(&stream, TO_SAY), wish);
+        match said.and_then(|()| read_line(&mut Until::new(&stream, patience))) {
             Err(error) if gone(&error) => Ok(None),
             answer => answer,
         }
@@ -207,17 +213,15 @@ impl Drop for Claim {
 pub struct Asked(UnixStream);
 
 impl Asked {
-    pub fn answer(mut self, reply: &Reply) {
+    pub fn answer(self, reply: &Reply) {
         // Whoever asked may be gone.
-        let _ = write_line(&mut self.0, reply);
+        let _ = write_line(&mut Until::new(&self.0, TO_SAY), reply);
     }
 }
 
 fn hear(stream: UnixStream) -> Option<(Wish, Asked)> {
     only_this_user(&stream).ok()?;
-    stream.set_read_timeout(Some(TO_SAY)).ok()?;
-    stream.set_write_timeout(Some(TO_SAY)).ok()?;
-    match read_line(&stream) {
+    match read_line(&mut Until::new(&stream, TO_SAY)) {
         Ok(Some(wish)) => Some((wish, Asked(stream))),
         Ok(None) => None,
         Err(error) => {
@@ -241,14 +245,66 @@ fn only_this_user(stream: &UnixStream) -> io::Result<()> {
     Ok(())
 }
 
-fn write_line(stream: &mut UnixStream, message: &impl Serialize) -> io::Result<()> {
+/// A connection with one moment by which all has to be said. A time limit of the socket itself is
+/// for one read, so whoever sends a byte now and then would never reach it.
+struct Until<'a> {
+    stream: &'a UnixStream,
+    end: Instant,
+}
+
+impl<'a> Until<'a> {
+    fn new(stream: &'a UnixStream, patience: Duration) -> Self {
+        let end = Instant::now() + patience;
+        Self { stream, end }
+    }
+
+    fn left(&self) -> io::Result<Option<Duration>> {
+        let left = self.end.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(late());
+        }
+        Ok(Some(left))
+    }
+}
+
+fn late() -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, "the other end took too long")
+}
+
+/// The system calls it something else when a socket's time is over.
+fn in_time<T>(done: io::Result<T>) -> io::Result<T> {
+    done.map_err(|error| match error.kind() {
+        io::ErrorKind::WouldBlock => late(),
+        _ => error,
+    })
+}
+
+impl Read for Until<'_> {
+    fn read(&mut self, into: &mut [u8]) -> io::Result<usize> {
+        self.stream.set_read_timeout(self.left()?)?;
+        in_time(self.stream.read(into))
+    }
+}
+
+impl Write for Until<'_> {
+    fn write(&mut self, from: &[u8]) -> io::Result<usize> {
+        self.stream.set_write_timeout(self.left()?)?;
+        in_time(self.stream.write(from))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+fn write_line(stream: &mut impl Write, message: &impl Serialize) -> io::Result<()> {
     let mut line = serde_json::to_vec(message)?;
     line.push(b'\n');
     stream.write_all(&line)
 }
 
 /// Nothing if the other end went away without a word.
-fn read_line<T: for<'a> Deserialize<'a>>(stream: &UnixStream) -> io::Result<Option<T>> {
+fn read_line<T: for<'a> Deserialize<'a>>(stream: &mut impl Read) -> io::Result<Option<T>> {
     let mut line = Vec::new();
     BufReader::new(stream.take(LONGEST)).read_until(b'\n', &mut line)?;
     if line.is_empty() {
@@ -380,6 +436,44 @@ mod tests {
         write_line(&mut stream, &wish("/b")).unwrap();
         assert_eq!(app.join().unwrap(), wish("/b"));
         drop(silent);
+    }
+
+    /// Sends a byte, again and again, for `long`.
+    fn dribble(mut stream: UnixStream, long: Duration) {
+        let start = Instant::now();
+        while start.elapsed() < long && stream.write_all(b"{").is_ok() {
+            sleep(Duration::from_millis(200));
+        }
+    }
+
+    #[test]
+    fn one_who_writes_slowly_holds_nobody_up_for_long() {
+        let (_dir, place) = place();
+        let claim = place.claim(Duration::ZERO).unwrap().unwrap();
+        let app =
+            thread::spawn(move || claim.next().unwrap().1.answer(&Reply::Focused { port: 1 }));
+        let slow = place.with_short_path(|path| UnixStream::connect(path));
+        let slow = thread::spawn(move || dribble(slow.unwrap(), Duration::from_secs(8)));
+        let start = Instant::now();
+        assert!(place.ask(&wish("/a")).unwrap().is_some());
+        assert!(start.elapsed() < TO_SAY * 2, "{:?}", start.elapsed());
+        app.join().unwrap();
+        slow.join().unwrap();
+    }
+
+    #[test]
+    fn an_app_that_does_not_finish_its_answer_is_given_up() {
+        let (_dir, place) = place();
+        let claim = place.claim(Duration::ZERO).unwrap().unwrap();
+        let app = thread::spawn(move || {
+            let (_, Asked(stream)) = claim.next().unwrap();
+            dribble(stream, Duration::from_secs(4));
+        });
+        let start = Instant::now();
+        let answer = place.ask_within(&wish("/a"), Duration::from_secs(1));
+        assert_eq!(answer.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        assert!(start.elapsed() < Duration::from_secs(2));
+        app.join().unwrap();
     }
 
     #[test]

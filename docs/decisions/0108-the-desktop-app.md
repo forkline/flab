@@ -71,7 +71,7 @@ It stays as [0027](0027-signing-in-a-page.md) has it. The app asks `flab open` f
 
 ### One app for each data folder
 
-A socket in the data folder reaches the running app. It takes one message, "show this folder", with what the desktop gave to bring a window to the front. There is no secret in it and nothing else to ask for. The folder and the socket are only for you, the app checks who is on the other end, and a message has a largest size and a time limit. A lock decides who the app is, so a socket that a crash left behind is nobody. Two `flab` at the same moment take turns.
+A socket in the data folder reaches the running app. It takes one message, "show this folder", with what the desktop gave to bring a window to the front. There is no secret in it and nothing else to ask for. The folder and the socket are only for you, the app checks who is on the other end, and a message has a largest size and one time limit for all of it. If the app runs and doesn't answer within 15 seconds, `flab` opens the browser and says why. A lock decides who the app is, so a socket that a crash left behind is nobody. Two `flab` at the same moment take turns.
 
 **One window for each folder,** and one without. The folders of a product count as one, however they are written, and so does a repository that is no product yet. The window opens `#folder/<folder>`, and the page does the rest.
 
