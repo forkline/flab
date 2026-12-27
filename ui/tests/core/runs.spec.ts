@@ -36,9 +36,14 @@ test('a run from start to finish, with a failed check and a rejected change', as
   await expect(page).toHaveTitle('(1) Runs · Flab')
   await expect(page.getByRole('link', { name: 'Runs 1 needs you' })).toBeVisible()
   await expect(viewer(page).getByText('Reject goes back to build.')).toBeVisible()
+  // It is still there in a new frame, once Flab has kept it.
+  const kept = page.waitForResponse(
+    (answer) =>
+      answer.url().includes('/api/stored/') &&
+      !!answer.request().postData()?.includes('Say it twice'),
+  )
   await viewer(page).getByLabel('Message for the next worker').fill('Say it twice')
-  // It is still there in a new frame.
-  await page.waitForTimeout(500)
+  await kept
   await page.reload()
   await expect(viewer(page).getByLabel('Message for the next worker')).toHaveValue('Say it twice')
   await press(page, 'Reject')
