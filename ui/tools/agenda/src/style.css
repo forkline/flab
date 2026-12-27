@@ -50,3 +50,11 @@ h2 {
 .flab-list button.flab-item {
   grid-template-columns: minmax(0, 1fr) auto auto;
 }
+
+/* With room, the sign comes right after the words. */
+@container (width >= 480px) {
+  .flab-list button.flab-item {
+    grid-template-columns: minmax(0, max-content) auto auto;
+    justify-content: start;
+  }
+}

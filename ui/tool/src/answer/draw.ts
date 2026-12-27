@@ -379,11 +379,11 @@ const style = `
   background: var(--flab-attention-fill); color: var(--flab-attention-text);
 }
 .flab-answered .flab-why code { background: none; color: inherit; padding: 0; }
-.flab-answered .flab-from { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; column-gap: 14px; }
+.flab-answered .flab-from { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 20px; }
 .flab-answered .flab-from details { min-width: 0; margin: 0; }
 .flab-answered[data-live] :is(.flab-state, .flab-notes)[hidden], .flab-answered .flab-now[hidden] { display: none; }
 .flab-answered .flab-asks { overflow-wrap: anywhere; }
-.flab-answered .flab-from > span { flex: 1 1 200px; min-width: 0; }
+.flab-answered .flab-from > span { flex: 0 1 auto; min-width: 0; max-width: var(--flab-reading-width, 70ch); }
 .flab-answered .flab-keep {
   border: 0; padding: 0; background: none; color: inherit; font: inherit; min-height: 24px;
   text-decoration: underline; text-underline-offset: 3px; cursor: pointer;

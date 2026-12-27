@@ -243,11 +243,11 @@ const shared = `
 [data-state=loading] > .flab-message { animation: flab-wait 150ms step-end; }
 @keyframes flab-wait { from { opacity: 0; } }
 .flab-problem {
-  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 14px;
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px;
   margin-bottom: 8px; padding: 10px 14px; border-radius: var(--flab-shape-item);
   background: var(--flab-attention-fill); color: var(--flab-attention-text);
 }
-.flab-problem p { flex: 1 1 200px; }
+.flab-problem p { flex: 0 1 auto; min-width: 0; max-width: var(--flab-reading-width, 70ch); }
 .flab-problem .flab-button { background: var(--flab-panel); }
 /* Blocks that scroll by themselves. They're never taller than the tool, and shrink in a flex box. */
 .flab-block:has(> .flab-scrolls) { flex: 0 1 auto; min-height: 0; max-height: 100%; }

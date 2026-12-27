@@ -31,7 +31,8 @@ const save = button('Save…', () => saveIt())
 save.className = 'main'
 const discard = button('Throw away draft', () => throwAway())
 const back = button('Bring back what was thrown away', () => bringBack())
-header.append(about, back, discard, save)
+// Those that come and go are after Save, which so stays where it is.
+header.append(about, save, discard, back)
 const notice = make('div', '', 'notice')
 notice.setAttribute('role', 'alert')
 const status = make('p', '', 'status')
