@@ -66,10 +66,13 @@ const allowed = $derived(
 let others = $state.raw<string[]>([])
 $effect(() => {
   others = []
-  if (place?.type !== 'folder' || !talk.product) return
-  const { id } = talk.ref
+  if (place?.type !== 'folder') return
+  const { product, ref } = talk
+  const where = place.flab ? talks.flabPlace() : product ? talks.where(product) : undefined
+  if (!where) return
+  const { id } = ref
   let isOver = false
-  void talks.where(talk.product).then(
+  void where.then(
     ({ in_folder }) => {
       if (isOver) return
       others = in_folder.filter(({ ref }) => ref.id !== id).map(({ title }) => visibly(title))
@@ -144,8 +147,8 @@ $effect(() => {
     {/each}
   {:else if place?.type === 'folder'}
     <p>
-      Your own folder, {visibly(place.path)}. Flab made no copy and can’t take anything back. It can’t
-      tell your changes from those of the engine.
+      {place.flab ? 'Your Flab repository' : 'Your own folder'}, {visibly(place.path)}. Flab made no
+      copy and can’t take anything back. It can’t tell your changes from those of the engine.
       {#if place.changed?.length}
         When this began, {place.changed.length}
         {place.changed.length === 1 ? 'file wasn’t' : 'files weren’t'} committed.

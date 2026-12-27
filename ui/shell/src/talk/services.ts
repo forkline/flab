@@ -30,6 +30,8 @@ export interface TalkServices {
   readonly notesLoading: boolean
   /** Takes the person to where a product is added, and then goes on to look at it with them. */
   addProduct(): void
+  /** Takes the person to where Flab is set up, if there is such a page. */
+  readonly openSetup: (() => void) | undefined
   /** Whether `products` is what Flab has. Before that it's empty because nothing was read. */
   readonly productsRead: boolean
   /** Why they couldn't be read, until they are. */

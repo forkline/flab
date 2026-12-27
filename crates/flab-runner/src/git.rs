@@ -45,6 +45,14 @@ pub async fn resolve(repository: &Path, commit: &str) -> Result<String> {
     Ok(hash.trim().to_owned())
 }
 
+/// The name of the branch that the checkout of this folder is on. None if it is on no branch.
+pub async fn branch_of(repository: &Path) -> Option<String> {
+    let mut command = git(repository, repository);
+    command.args(["symbolic-ref", "--quiet", "--short", "HEAD"]);
+    let name = output(command).await.ok()?;
+    Some(name.trim().to_owned()).filter(|name| !name.is_empty())
+}
+
 /// The names in a folder of a commit, written `<commit>:./<path>`. The path counts from `repository`,
 /// which may be a folder inside one.
 pub async fn list(repository: &Path, folder: &str) -> Result<Vec<String>> {

@@ -76,6 +76,9 @@ pub enum Place {
         commit: Option<String>,
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         changed: Vec<String>,
+        /// It is the person's Flab repository, chosen as such, in a conversation without a product.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        flab: bool,
     },
     /// A new folder inside the conversation's own.
     Empty,

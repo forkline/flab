@@ -53,6 +53,10 @@ Accepted on 26 December 2026. **A conversation can show the person a tool that i
 - OpenCode as it comes doesn't ask either. A person who set it to ask before everything is asked for these too. Flab leaves that setting alone.
 - An agent in a run has neither.
 
+### The formats of definitions
+
+**A conversation in your Flab repository also has `definition_guide`** ([0055](0055-where-a-conversation-works.md#your-flab-repository)). With `factory`, `checks` or `automation` it gives the format of those files, good practice and examples, and how to run `flab check`. It only reads words that are part of Flab, so the engine doesn't ask. Other conversations don't get it, because a long list of operations makes agents worse, and runs don't either.
+
 ### The key
 
 **A key for each turn.**

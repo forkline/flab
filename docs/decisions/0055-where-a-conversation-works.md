@@ -10,7 +10,7 @@ An engine can ask before it does something, and offers "once" and "always". In O
 
 ## Decision
 
-### Three places
+### The places
 
 You choose one when you start, and it stays the same, because an engine ties a session to its folder.
 
@@ -19,8 +19,21 @@ You choose one when you start, and it stays the same, because an engine ties a s
 | **A private copy** | A copy of the repository as runs have it, at the commit that your checkout is on | The default for a product |
 | **My folder** | Your checkout itself | Only if you choose it for this conversation. The next one starts with the default again. |
 | **An empty folder** | A new folder inside the conversation's own | The default without a product |
+| **Your Flab repository** | [That folder itself](#your-flab-repository) | Only without a product, and only if you choose it for this conversation |
 
 The place is always on the screen, next to the field where you write. "My folder" is in the colour for warnings and shows the path. The copy is made with the first message, not when you open the form: opening something never does work.
+
+### Your Flab repository
+
+So that you can ask an agent to write a factory, a product's checks or an automation, a conversation without a product can work in your Flab repository itself. It is "my folder" for that one folder, and everything that holds there holds here: who may start it, what you see before and in it, that two can work there and say so, resuming, listing and removing, which takes nothing of the folder.
+
+- **Flab names the folder, never a request.** It is the one in the settings. A request with a path is refused. Without a Flab repository, or if its folder is gone, nothing starts, and the form leads to "Setup".
+- **It isn't a copy,** because a product is read as it is now, without a commit, and a tool or a factory draft is shown from the folder. What you would change in a copy, Flab wouldn't see.
+- **The formats come from Flab.** The agent there has one more operation, `definition_guide`, with the format of a factory, of a product's checks and of an automation, good practice and examples that pass `flab check` ([0031](0031-operations-for-agents.md#the-formats-of-definitions)). No other conversation has it.
+- **Flab's words are a start, not an order.** "Make a factory with an agent" on the Factories page and three commands put a prompt into the field, which you read and send ([0102](0102-first-start-without-a-tour.md#decision)). It asks once, makes one small thing, runs `flab check`, and commits, installs and pushes nothing.
+- **Nothing else changes.** No operation writes settings or definitions. The agent changes files with its own tools, as in any folder, and "only a person on Flab's page" ([0102](0102-first-start-without-a-tour.md#settled-while-building)) stays for what Flab itself writes.
+
+The record says that it is your Flab repository (`flab` in its place), so an older Flab reads it as "my folder".
 
 ### What gets into a copy
 
@@ -125,6 +138,8 @@ All of it: the whole command or path, with hidden characters made visible, and t
 | Commands in the product that prepare a copy, as Cursor has | Useful, also for runs. It needs a decision for both, because a run records everything that affects its result. |
 | Move a conversation between your folder and a copy, as Codex can | ACP ties a session to its folder. Starting a new one with a summary gives the same. |
 | Refuse a second conversation in "my folder" | Flab would forbid what it can't prevent in your editor or terminal |
+| A copy of your Flab repository, and a branch of it | Flab reads products, tools and drafts from the folder, so nothing would show until you merge |
+| Let the agent write definitions through Flab's operations | More operations, and it can write the files already. `flab check` says what is wrong. |
 | **What is allowed** | |
 | Pass on the engine's "always" | In OpenCode it allowed another command too, in every later session |
 | Patterns, such as "all `git` commands" | `git` can run any program. A pattern looks narrow and isn't. |

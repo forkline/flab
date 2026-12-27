@@ -10,5 +10,6 @@ The first release.
 - One program, `flab`, with the page, its tools and the connectors for GitHub, Forgejo and Forkline inside.
 - `flab` starts Flab and opens it in your browser, signed in. `flab serve` runs it without a browser, for a service or SSH, and `flab open` makes a new link.
 - Conversations with OpenCode and Claude Code, factories that run stages and checks, work items and tools of your own.
+- A conversation can work in your Flab repository, so that an agent can make a factory, set up a product's checks or prepare what starts by itself.
 - Ask the agent that you talk to for a panel or another tool. Before you keep it in your workspace, you see what it made, what it may do and a preview. If it fails there, one press asks the agent to fix it.
 - When an engine answers with an error, such as a reached limit, you get its own sentence, and how long to wait if it says so.

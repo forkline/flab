@@ -41,6 +41,7 @@ pub mod blocks;
 mod branches;
 mod conversations;
 mod day;
+mod definition_guide;
 mod definitions;
 pub mod elsewhere;
 mod end_of_day;
@@ -109,6 +110,7 @@ pub use conversations::{
     Stop, Stopping, Waiting, Where, may_talk, state_name,
 };
 pub use day::{Day, DayFile};
+pub use definition_guide::DEFINITIONS;
 pub use end_of_day::{
     EndOfDay, Finish, FinishState, Own, OwnDay, OwnPlace, OwnTime, Press, SetOwn, Start,
 };
@@ -690,6 +692,14 @@ impl Core {
     /// This program itself, for a check that needs it.
     fn program(&self) -> Option<&Path> {
         self.shared.runner.first().map(Path::new)
+    }
+
+    /// This program as a command for a shell, or its name if Flab doesn't know where it is.
+    pub(crate) fn program_in_shell(&self) -> String {
+        match self.program().and_then(Path::to_str) {
+            Some(program) => format!("'{}'", program.replace('\'', r"'\''")),
+            None => "flab".to_owned(),
+        }
     }
 
     /// The run that an earlier request with the same key started.

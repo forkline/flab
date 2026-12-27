@@ -23,6 +23,7 @@ import NextStep from './NextStep.svelte'
 import ShownTools from './ShownTools.svelte'
 import StartsLine from './StartsLine.svelte'
 import type { TalkServices } from './services.ts'
+import { FLAB, type SetUp, titleOf, wordsFor } from './set-up.ts'
 import type { Answer, Card, How, TakenBack, Talked } from './source.ts'
 import WorkOnForm from './WorkOnForm.svelte'
 import { Wish } from './wish.svelte.ts'
@@ -109,22 +110,26 @@ const product = $derived.by(() => {
   const name = wish.chosen ?? services.product ?? (products.length === 1 ? products[0]?.name : '')
   return products.some((one) => one.name === name) ? (name ?? '') : ''
 })
+/** It is to work in your Flab repository, without a product. */
+const inFlab = $derived(wish.chosen === FLAB)
 $effect(() => {
   if (conversation || !live) return
-  const name = product
+  const name = inFlab ? FLAB : product
+  // A Flab repository that was just set up comes with other products.
+  if (inFlab) void [services.products, services.productsRead]
   untrack(() => void wish.look(name))
 })
 
 /** What isn't committed changes while the person writes in their editor. */
 function lookAgain() {
-  if (!conversation && product && document.visibilityState === 'visible')
-    void wish.look(product, wish.where?.repository)
+  if (!conversation && (product || inFlab) && document.visibilityState === 'visible')
+    void wish.look(inFlab ? FLAB : product, wish.where?.repository || undefined)
 }
 
 /** What the new one would start by itself, as the form says it. Nothing if it has none. */
 const starts = $derived.by(() => {
   if (conversation || wish.about[wish.engine]?.kind !== 'claude') return
-  if (!product || wish.type(product) === 'empty') return
+  if ((!product && !inFlab) || wish.type(product) === 'empty') return
   if (wish.problem) return 'failed'
   if (!wish.where) return 'looking'
   return wish.where.claude_starts?.length ? wish.where.claude_starts : undefined
@@ -178,6 +183,62 @@ $effect(() => {
   })
 })
 
+// “Ask an agent” to set something up in your Flab repository
+
+/** It was pressed, and waits for what Flab finds in that folder. */
+let settingUp = $state<{ what: SetUp; product: string | undefined }>()
+/** Another page, such as the factories, asks for it. */
+const hearsSetUp = (element: HTMLElement) => {
+  const hear = (event: Event) => {
+    const { what, product } = (event as CustomEvent<NonNullable<typeof settingUp>>).detail
+    lookSaid = ''
+    looking = false
+    wish.chosen = FLAB
+    services.dropWorkOn()
+    settingUp = { what, product }
+    // Also if it was chosen before and something changed since.
+    void wish.look(FLAB)
+  }
+  element.addEventListener('flab:set-up', hear)
+  return () => element.removeEventListener('flab:set-up', hear)
+}
+
+$effect(() => {
+  if (!settingUp || conversation) return
+  // Without the folder, the form says why, and leads to Setup.
+  const found = wish.where
+  if (wish.problem) settingUp = undefined
+  if (!found || !wish.looksAtFlab) return
+  const { what, product } = settingUp as NonNullable<typeof settingUp>
+  untrack(() => {
+    settingUp = undefined
+    if (suggest(wordsFor(what, product))) void seeOwnFiles()
+  })
+})
+
+/** The words make the field tall. What they would change stays in sight above it. */
+async function seeOwnFiles() {
+  await tick()
+  above?.querySelector('[data-own-files]')?.scrollIntoView({ block: 'nearest' })
+}
+
+/** Puts Flab’s words into the field, if it has none of the person’s. Nothing is sent. */
+function suggest(words: string) {
+  const draft = drafts.of(newOne)
+  // One of Flab's own that nobody changed gives way.
+  const isOurs = draft?.text && (titleOf(draft.text) || draft.text === lookPrompt.trim())
+  const before = isOurs ? draft.text : words
+  if (!drafts.suggest(newOne, words, 'Flab', before)) {
+    lookSaid =
+      'There are words in the field already, so Flab left them. Send or empty them, and press it again.'
+    return false
+  }
+  opened = true
+  sends.touch()
+  focusField()
+  return true
+}
+
 /** A command asks for the form that puts this conversation on a work item. */
 const hearsWorkOn = (element: HTMLElement) => {
   const hear = () => {
@@ -194,14 +255,8 @@ function prepare() {
     lookSaid = `Flab can’t look at the folder of this product: ${visibly(wish.problem)}`
   } else if (wish.where?.no_copy !== undefined) {
     lookSaid = `This works in a private copy, and one isn’t possible here: ${visibly(wish.where.no_copy)}`
-  } else if (!drafts.suggest(newOne, words, 'Flab', words)) {
-    lookSaid =
-      'There are words in the field already, so Flab left them. Send or empty them, and press it again.'
-  } else {
+  } else if (suggest(words)) {
     wish.choose('copy')
-    opened = true
-    sends.touch()
-    focusField()
   }
 }
 
@@ -229,6 +284,7 @@ $effect(() => {
 $effect(() => {
   void which
   looking = false
+  settingUp = undefined
   lookSaid = ''
 })
 
@@ -543,8 +599,12 @@ function send(event: Event) {
       newOne,
       wish.where?.no_copy
         ? 'Choose where it works first. A private copy isn’t possible here.'
-        : wish.problem
-          ? 'Flab can’t look at the folder of this product. Choose an empty folder, or no product.'
+        : inFlab
+          ? wish.problem
+            ? 'Flab can’t use your Flab repository. Set it up, or choose something else under “About”.'
+            : 'Flab is still looking at your Flab repository. Send it again in a moment.'
+          : wish.problem
+            ? 'Flab can’t look at the folder of this product. Choose an empty folder, or no product.'
           : 'Flab is still looking at the folder of this product. Send it again in a moment.',
     )
     return
@@ -559,6 +619,7 @@ function send(event: Event) {
     ...(product && { product }),
     // Flab’s own words, as they were put in, would make a long name that says little.
     ...(product && text === lookPrompt.trim() && { title: `A look at ${product}` }),
+    ...(inFlab && titleOf(text) && { title: titleOf(text) }),
     ...(engine && { engine }),
     ...(work && { works_on: work }),
   }
@@ -599,6 +660,8 @@ async function deliver() {
       return
     }
     wish.done()
+    // The next conversation begins with the default again, as after “My folder”.
+    if (inFlab) wish.chosen = undefined
     services.notesSent()
     services.dropWorkOn()
     const hadKeyboard = root?.contains(document.activeElement)
@@ -876,6 +939,7 @@ const givesWay = $derived(
   onfocusin={guard.cameIn}
   {@attach guard.listen}
   {@attach hearsLook}
+  {@attach hearsSetUp}
   {@attach hearsWorkOn}
 >
   <p class="words" role="status">{said}</p>
@@ -949,6 +1013,7 @@ const givesWay = $derived(
             lookSaid = ''
           }}
           onLook={look}
+          onSetUp={services.openSetup}
           looked={looking && !product && services.productsRead
             ? 'Choose under “About” which product, and Flab goes on.'
             : looking && !services.productsRead
@@ -1195,7 +1260,8 @@ const givesWay = $derived(
             {:else if talk.place.type === 'copy'}
               Works in a private copy{talk.product ? ` of ${visibly(talk.product)}` : ''}
             {:else if talk.place.type === 'folder'}
-              Works in your own folder {visibly(talk.place.path)}
+              {talk.place.flab ? 'Works in your Flab repository' : 'Works in your own folder'}
+              {visibly(talk.place.path)}
             {:else}
               Works in an empty folder
             {/if}

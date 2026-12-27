@@ -57,7 +57,7 @@ Nobody is there to look into a check that didn't end by itself. So if one reache
 
 ## In Flab
 
-Factories shows your factories, the drawing of one and its `factory.yaml`. Selecting a stage marks its lines, and the other way round. Mistakes show while you type, from the same checker as `flab check`, and the drawing follows. What you type is kept as a draft until you save it, which is a commit that you see first, or throw it away. In the drawing you can choose one of the last runs, and see where it is and how often it was at each stage. A new factory, and its workers, you still make in your editor. See [0004](decisions/0004-factories-in-yaml.md#a-tool-keeps-a-draft-and-only-you-save-it) and [0004](decisions/0004-factories-in-yaml.md#the-editor-is-a-plain-text-field).
+Factories shows your factories, the drawing of one and its `factory.yaml`. Selecting a stage marks its lines, and the other way round. Mistakes show while you type, from the same checker as `flab check`, and the drawing follows. What you type is kept as a draft until you save it, which is a commit that you see first, or throw it away. In the drawing you can choose one of the last runs, and see where it is and how often it was at each stage. A new factory, and its workers, you make in your editor, or with an agent: "Make a factory with an agent" starts a [conversation in your Flab repository](decisions/0055-where-a-conversation-works.md#your-flab-repository). See [0004](decisions/0004-factories-in-yaml.md#a-tool-keeps-a-draft-and-only-you-save-it) and [0004](decisions/0004-factories-in-yaml.md#the-editor-is-a-plain-text-field).
 
 The text is in a plain text field of the browser, with line numbers and the marked lines drawn behind it:
 

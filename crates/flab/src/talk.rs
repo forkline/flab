@@ -36,6 +36,10 @@ pub struct Talk {
     /// Let the engine work in your own checkout, and not in a copy. Flab can't take anything back there
     #[arg(long, requires = "product")]
     in_my_folder: bool,
+    /// Let the engine work in your Flab repository itself, to change your factories, products and
+    /// connections. Flab can't take anything back there
+    #[arg(long, conflicts_with_all = ["product", "in_my_folder", "take"])]
+    in_flab_repository: bool,
     /// Take along this file, which isn't committed. Can be given several times
     #[arg(
         long,
@@ -129,8 +133,15 @@ pub async fn talk(core: &Core, args: Talk) -> anyhow::Result<()> {
     let mut words = args.words.into_iter();
     let (first, second) = (words.next().unwrap_or_default(), words.next());
     if let Some(text) = second {
-        if args.product.is_some() || args.engine.is_some() || args.model.is_some() {
-            bail!("the product, the engine and the model are chosen when a conversation begins");
+        if args.product.is_some()
+            || args.in_flab_repository
+            || args.engine.is_some()
+            || args.model.is_some()
+        {
+            bail!(
+                "the product, the place, the engine and the model are chosen when a conversation \
+                 begins"
+            );
         }
         let seen = end(core, &first)?;
         let new = NewMessage {
@@ -143,7 +154,9 @@ pub async fn talk(core: &Core, args: Talk) -> anyhow::Result<()> {
     if core.conversation(&first).is_ok() {
         bail!("what do you want to say? flab talk {first} \"<your message>\"");
     }
-    let place = if args.in_my_folder {
+    let place = if args.in_flab_repository {
+        Some(NewPlace::Flab {})
+    } else if args.in_my_folder {
         Some(NewPlace::Folder { repository: None })
     } else if args.take.is_empty() {
         None
@@ -155,9 +168,15 @@ pub async fn talk(core: &Core, args: Talk) -> anyhow::Result<()> {
             included: None,
         })
     };
-    if let Some(product) = args.product.as_ref().filter(|_| !args.after.json) {
-        let about = core.place_of(product, None).await?;
-        print(&text::place(&about, args.in_my_folder, &args.take))?;
+    let about = match &args.product {
+        _ if args.after.json => None,
+        Some(product) => Some(core.place_of(product, None).await?),
+        None if args.in_flab_repository => Some(core.flab_place().await?),
+        None => None,
+    };
+    if let Some(about) = about {
+        let own = args.in_my_folder || args.in_flab_repository;
+        print(&text::place(&about, own, &args.take))?;
         let engines = core.engines()?;
         let engine = args.engine.as_ref().unwrap_or(&engines.default);
         if engines.about.get(engine).and_then(|about| about.kind) == Some("claude") {
