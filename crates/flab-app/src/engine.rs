@@ -367,8 +367,10 @@ mod tests {
 #[cfg(feature = "automation")]
 pub mod automation {
     use std::cell::RefCell;
+    use std::rc::Rc;
+    use std::time::Duration;
 
-    use gtk::glib::MainContext;
+    use gtk::glib::{self, MainContext};
     use webkit2gtk::{ApplicationInfo, AutomationSessionExt, WebContext, WebContextExt, WebView};
 
     thread_local!(static VIEW: RefCell<Option<WebView>> = const { RefCell::new(None) });
@@ -394,6 +396,17 @@ pub mod automation {
             .web_context(context)
             .is_controlled_by_automation(true)
             .build()
+    }
+
+    /// For the tests, which can't know where a button is: the first one of each bar is pressed after a
+    /// second.
+    pub fn press(buttons: usize, pressed: impl Fn(usize) + 'static) -> impl Fn(usize) {
+        let pressed = Rc::new(pressed);
+        if buttons > 0 && std::env::var_os("FLAB_APP_PRESS").is_some() {
+            let pressed = pressed.clone();
+            glib::timeout_add_local_once(Duration::from_secs(1), move || pressed(0));
+        }
+        move |button| pressed(button)
     }
 
     pub fn steer(view: &WebView) {

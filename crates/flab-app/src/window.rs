@@ -21,7 +21,7 @@ use webkit2gtk::{
 };
 
 use crate::app::{App, aside, spawn};
-use crate::memory::{self, Process};
+use crate::memory::Process;
 use crate::{engine, guard, notice};
 
 /// For a page of this computer. WebKit has to start its processes first.
@@ -123,8 +123,9 @@ pub struct Window {
     is_said: Cell<bool>,
     /// When the page was started again because of a tool.
     restarted: Cell<Option<Instant>>,
-    /// The one that runs the page.
-    process: Cell<Option<Process>>,
+    /// Usually the one that runs the page. WebKit takes another one for some pages, such as the
+    /// recovery screen, and keeps the last one for a while. None if the page was ended.
+    processes: RefCell<Vec<Process>>,
     signed_in: RefCell<Vec<Instant>>,
     /// The page asks something in a dialog of WebKit, and answers nothing until that is closed.
     has_dialog: Cell<bool>,
@@ -186,7 +187,7 @@ impl Window {
                 hangs: Cell::default(),
                 is_said: Cell::default(),
                 restarted: Cell::default(),
-                process: Cell::default(),
+                processes: RefCell::default(),
                 signed_in: RefCell::default(),
                 has_dialog: Cell::default(),
                 asks_to_stay: Cell::default(),
@@ -198,7 +199,9 @@ impl Window {
             // The process that will run Flab's page, with nothing in it yet.
             window.load_empty(port).await?;
             questions.ask(&window.view).await?;
-            window.process.set(Some(turn.new_process()?));
+            if window.is_ended() {
+                return Err("WebKit's process of this window can't be found".to_owned());
+            }
             drop(turn);
             let _ = window.tauri.show();
             window
@@ -283,7 +286,7 @@ impl Window {
                 WebProcessTerminationReason::ExceededMemoryLimit => it.say_that_it_took_too_much(),
                 _ => it.has_crashed(),
             }
-            it.process.set(None);
+            it.processes.take();
         });
 
         let it = Rc::downgrade(self);
@@ -332,7 +335,15 @@ impl Window {
         } else if status == 404 {
             Some("this Flab has no page inside".to_owned())
         } else {
-            engine::pages().err()
+            match engine::pages() {
+                Ok(running) => {
+                    let mut its = self.processes.borrow_mut();
+                    its.retain(|one| running.contains(one));
+                    its.extend(self.app.take_new(&running));
+                    None
+                }
+                Err(problem) => Some(problem),
+            }
         };
         if let Some(loading) = self.loading.take() {
             let _ = loading.send(problem.map_or(Ok(()), Err));
@@ -350,24 +361,9 @@ impl Window {
         }
     }
 
-    /// In a new process, if the last one was ended.
-    async fn load(self: &Rc<Self>, address: &str) -> Result<(), String> {
-        if self.process.get().is_some() {
-            return self.load_now(address).await;
-        }
-        let turn = self.app.turn().await;
-        self.load_now(address).await?;
-        match turn.new_process() {
-            Ok(process) => {
-                self.process.set(Some(process));
-                self.watch_memory();
-                Ok(())
-            }
-            Err(problem) => {
-                self.end_the_page();
-                Err(problem)
-            }
-        }
+    async fn load(&self, address: &str) -> Result<(), String> {
+        let _turn = self.app.turn().await;
+        self.load_now(address).await
     }
 
     async fn load_now(&self, address: &str) -> Result<(), String> {
@@ -564,20 +560,21 @@ impl Window {
     fn end_the_page(&self) {
         self.question.set(self.question.get() + 1);
         self.forget_the_silence();
-        self.process.set(None);
+        self.processes.take();
         self.view.terminate_web_process();
     }
 
-    /// Ends the page if a tool takes all the memory.
-    pub fn watch_memory(&self) {
-        let Some(process) = self.process.get() else {
-            return;
-        };
-        memory::watch(process, move || App::took_too_much(process));
+    fn is_ended(&self) -> bool {
+        self.processes.borrow().is_empty()
     }
 
-    pub fn took_too_much(self: &Rc<Self>, process: Process) {
-        if self.process.get() == Some(process) {
+    pub fn has(&self, process: Process) -> bool {
+        self.processes.borrow().contains(&process)
+    }
+
+    /// Ends the page, because it takes too much memory.
+    pub fn took_too_much(self: &Rc<Self>) {
+        if !self.is_ended() {
             self.end_the_page();
             self.say_that_it_took_too_much();
         }
@@ -705,6 +702,8 @@ impl Window {
     /// Says something at the top of the window, in place of what was said there before.
     pub fn say(&self, text: &str, buttons: &[&str], pressed: impl Fn(usize) + 'static) {
         self.say_nothing();
+        #[cfg(feature = "automation")]
+        let pressed = engine::automation::press(buttons.len(), pressed);
         let bar = notice::bar(&self.shell, text, buttons, pressed);
         self.bar.replace(Some(bar));
     }
@@ -748,7 +747,7 @@ impl Window {
             self.is_closing.set(false);
             return;
         }
-        if self.hangs.get() || self.process.get().is_none() {
+        if self.hangs.get() || self.is_ended() {
             return self.close_ended();
         }
         self.asks_to_stay.set(false);

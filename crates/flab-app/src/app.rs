@@ -22,6 +22,8 @@ use crate::{notice, report};
 /// A Flab that somebody else runs, such as a service, can start again by itself.
 const GRACE: Duration = Duration::from_secs(2);
 const LOOK: Duration = Duration::from_secs(1);
+/// For a process with gigabytes.
+const TO_END: Duration = Duration::from_secs(2);
 
 pub struct App {
     pub tauri: AppHandle,
@@ -29,7 +31,7 @@ pub struct App {
     pub engine: Engine,
     server: RefCell<Server>,
     windows: RefCell<Vec<Rc<Window>>>,
-    /// The processes that belong to a window, or did.
+    /// The processes of pages that a window has taken for its own.
     processes: RefCell<Vec<Process>>,
     /// Whether WebKit is starting a process for a window.
     begins: Cell<bool>,
@@ -51,22 +53,8 @@ fn app() -> Option<Rc<App>> {
     APP.with_borrow(Clone::clone)
 }
 
-/// See [`App::turn`].
+/// See [`App::turn`]. It ends when this goes.
 pub struct Turn(Rc<App>);
-
-impl Turn {
-    pub fn new_process(&self) -> Result<Process, String> {
-        let running = engine::pages()?;
-        let mut known = self.0.processes.borrow_mut();
-        known.retain(|one| running.contains(one));
-        let mut new = running.into_iter().filter(|one| !known.contains(one));
-        let (Some(process), None) = (new.next(), new.next()) else {
-            return Err("WebKit's process of this window can't be told from others".to_owned());
-        };
-        known.push(process);
-        Ok(process)
-    }
-}
 
 impl Drop for Turn {
     fn drop(&mut self) {
@@ -167,12 +155,11 @@ impl App {
     async fn open(self: &Rc<Self>, shows: Shows) -> Result<Rc<Window>, String> {
         let window = Window::open(self, shows).await?;
         self.windows.borrow_mut().push(window.clone());
-        window.watch_memory();
         Ok(window)
     }
 
-    /// WebKit doesn't say which process belongs to a window. So the windows start theirs one after
-    /// the other, and a new process is that of the window that has the turn.
+    /// WebKit doesn't say which process belongs to a window. So the windows load their pages one after
+    /// the other, and a new process is that of the window whose page comes up.
     pub async fn turn(self: &Rc<Self>) -> Turn {
         while self.begins.replace(true) {
             glib::timeout_future(Duration::from_millis(10)).await;
@@ -180,14 +167,41 @@ impl App {
         Turn(self.clone())
     }
 
+    /// Those of all the `running` processes that no window has yet. From now on they are watched.
+    pub fn take_new(&self, running: &[Process]) -> Vec<Process> {
+        let mut known = self.processes.borrow_mut();
+        known.retain(|one| running.contains(one));
+        let new = running.iter().filter(|one| !known.contains(one)).copied();
+        let new: Vec<_> = new.collect();
+        for process in &new {
+            let process = *process;
+            memory::watch(process, move || Self::took_too_much(process));
+        }
+        known.extend(&new);
+        new
+    }
+
     /// The page of this process takes too much memory. From any thread.
-    pub fn took_too_much(process: Process) {
+    fn took_too_much(process: Process) {
         // Before what WebKit has to tell, because that may be what takes the memory.
         MainContext::default().invoke_with_priority(Priority::HIGH, move || {
-            let windows = app().map(|app| app.windows.borrow().clone());
-            for window in windows.into_iter().flatten() {
-                window.took_too_much(process);
+            let Some(app) = app() else { return };
+            let windows = app.windows.borrow().clone();
+            let (its, others): (Vec<_>, Vec<_>) =
+                windows.into_iter().partition(|window| window.has(process));
+            for window in &its {
+                window.took_too_much();
             }
+            // A page can move to another process while a window opens, and then the wrong window can
+            // have it. The memory goes first.
+            spawn(async move {
+                if !its.is_empty() {
+                    glib::timeout_future(TO_END).await;
+                }
+                if process.runs() {
+                    others.iter().for_each(Window::took_too_much);
+                }
+            });
         });
     }
 

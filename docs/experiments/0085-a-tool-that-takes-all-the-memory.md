@@ -14,7 +14,7 @@
 - Every 0.1 seconds, from `/proc`, what a process has for itself: `RssAnon`, `RssShmem` and `VmSwap`.
 - For low limits a build with the feature `automation`, which no release has. The real limit once, in the release build, with messages of 3 GB at most.
 - The source of WebKitGTK 2.42 to 2.54.5.
-- A conversation of 5,000 messages, as in [experiment 77](0077-the-real-conversation-tool-with-a-long-conversation.md), with 20 more edits of 16,000 lines each.
+- A conversation of 5,000 messages, as in [experiment 77](0077-the-real-conversation-tool-with-a-long-conversation.md), with 20 more edits of 16,000 lines each. The tool calls `requestIdleCallback`, which WebKit doesn't have, so for this we replaced that call.
 
 ## Result
 
@@ -52,6 +52,8 @@ The network process has the same timer, and a tool can't keep its thread busy. T
 
 "Start this window again" brought Flab back at the same place, signed in. The same tool did it once more, and the bar then offered the recovery screen first, which opened.
 
+**WebKit doesn't say which process belongs to a window,** and it takes another one for some pages: the recovery screen asks for that with `Cross-Origin-Opener-Policy`. At first the app took that for a fault and didn't open the recovery screen beside a second window. Now it looks for new processes each time a page comes up. If it still had the wrong window, the memory would go on, and then the app ends the pages of the others too.
+
 **Closing** let a page go without ending its process. WebKit gives a page ten seconds to notice that nobody is there, which is enough for 5 GB. At first we asked the page whether it still answers, and that wasn't enough: it did, right after its loop, and then grew to 3.6 GB with the messages that waited. So the window now goes to an empty page first, which takes the tools and their messages with it, and after 3 seconds in any case the app ends the process. Until then the limit holds.
 
 ### How much a page needs
@@ -67,6 +69,7 @@ The network process has the same timer, and a tool can't keep its thread busy. T
 - **2 GB for the page of each window,** and a quarter of the memory on a computer with less than 8 GB, but never below 1 GB. That is almost three times the longest conversation that we have, and still above it on a small computer.
 - **1 GB for the app and for the network process each.** They need 80 and 30 MB.
 - The app ends the page through WebKit, never with a signal.
+- **Open:** without `requestIdleCallback`, each long conversation shows an error in the window, and its entries aren't drawn ahead of time.
 - The app can't tell which tool it was. It says "a tool", and the recovery screen has the list.
 
 **Not tested:** WebKit's own limit during a loop; other ways to fill the app; many windows that each stay below their limit, which can still fill a small computer; memory that a graphics card shares; a page that needs more than 2 GB for something useful.

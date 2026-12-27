@@ -96,6 +96,10 @@ fn busiest(pages: &[Process]) -> Option<Process> {
 }
 
 impl Process {
+    pub fn runs(self) -> bool {
+        self.size().is_some()
+    }
+
     /// For how long it has been at work, in hundredths of a second.
     fn worked(self) -> Option<u64> {
         let stat = fs::read_to_string(format!("/proc/{}/stat", self.pid)).ok()?;
