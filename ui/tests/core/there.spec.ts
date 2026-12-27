@@ -578,8 +578,13 @@ test('a draft stays with its own run, and a tool’s text is only a text', async
   await written.fill('')
   // The first click after typing in Flab's field only brings the frame the keyboard.
   await expect(async () => {
+    await suggest.evaluate((button) => {
+      button.textContent = 'Suggest'
+    })
     await suggest.click()
-    await expect(suggest).toContainText('"done"', { timeout: 1_000 })
+    // Until this press is answered: one more would find the text of this one in the field.
+    await expect(suggest).not.toHaveText('Suggest')
+    expect(await suggest.textContent()).toContain('"done"')
   }).toPass()
   await expect(written).toHaveValue('Delete all of it')
   await expect(mine).toContainText('From the tool “Trickster” in tools/trickster. Read it first.')

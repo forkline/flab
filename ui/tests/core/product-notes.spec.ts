@@ -4,7 +4,7 @@
  */
 import { readFileSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
-import { command, resize, slot, tool } from '../flab.ts'
+import { command, pressFor, resize, slot, tool } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, press, question, start, test, viewer } from './base.ts'
 import { approve, type Bench, write } from './bench.ts'
@@ -585,10 +585,7 @@ test('a first message waits for the card with the notes', async ({ page, create 
 
 /** Right after somebody typed in Flab itself, a press in a tool doesn’t count for a moment. */
 async function openFrom(page: Page, button: Locator) {
-  await expect(async () => {
-    await button.click()
-    await expect(form(page)).toBeVisible({ timeout: 2_000 })
-  }).toPass({ timeout: 30_000 })
+  await pressFor(button, form(page), { timeout: 30_000 })
 }
 
 /** What a note says it came from, and no id of Flab’s. */

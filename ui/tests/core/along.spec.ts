@@ -347,7 +347,9 @@ test('a card that doesn’t come back is named, and the newer one stays', async 
   await click(page, /^Add /)
   await expect(goes(page).getByRole('listitem')).toHaveCount(1)
   await expect(async () => {
-    await click(page, /^Take back/)
+    // Taking back may only be late, and then there is no button for a second press.
+    const take = press(page, /^Take back/)
+    if ((await take.count()) > 0) await take.click({ timeout: 5_000 })
     await expect(field(page)).toHaveValue('Second', { timeout: 2_000 })
   }).toPass()
   await expect(strip(page)).toContainText('Not put back, because a newer card is there')
@@ -370,7 +372,7 @@ test('a card that doesn’t come back is named, and the newer one stays', async 
   // A press on something that still moves doesn't count.
   const take = strip(page).getByRole('button', { name: /^Take back/ })
   await expect(async () => {
-    if ((await take.count()) > 0) await click(page, /^Take back/)
+    if ((await take.count()) > 0) await take.click({ timeout: 5_000 })
     const said = 'at most 10 cards go with a message: “Work item:'
     await expect(strip(page)).toContainText(said, { timeout: 2_000 })
   }).toPass()

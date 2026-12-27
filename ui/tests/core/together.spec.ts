@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { rename } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
-import { command, selectRun, slot, title, tool } from '../flab.ts'
+import { command, pressFor, selectRun, slot, title, tool } from '../flab.ts'
 import { expectReadable, fits, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import { sharingTool } from './docs.ts'
@@ -10,8 +10,9 @@ import { sent, writeTool } from './together.ts'
 
 const writer = (page: Page) => tool(page, 'Writer')
 const reader = (page: Page) => tool(page, 'Reader')
-const press = (page: Page, name: string, of = writer) =>
-  of(page).getByRole('button', { name, exact: true }).click()
+const button = (page: Page, name: string, of = writer) =>
+  of(page).getByRole('button', { name, exact: true })
+const press = (page: Page, name: string, of = writer) => button(page, name, of).click()
 const said = (page: Page) => writer(page).locator('p')
 const more = (page: Page, name: string) =>
   slot(page, name)
@@ -80,20 +81,17 @@ test('two tools share things, a selection, events and an action', async ({ page,
   await dialog.getByRole('button', { name: 'Don’t allow' }).click()
   await expect(reader(page).locator('.said')).toHaveText('declined')
   expect(existsSync(bench.path(sent))).toBe(false)
-  await again(async () => {
-    await press(page, 'Pass on', reader)
-    await expect(dialog).toContainText('Pass on: “', { timeout: 500 })
-  })
+  // Tools get no more than two questions in three seconds, so it can take another try.
+  await pressFor(button(page, 'Pass on', reader), dialog)
+  await expect(dialog).toContainText('Pass on: “')
   await dialog.getByRole('button', { name: 'Pass on' }).click()
   await dialog.getByRole('button', { name: 'Allow', exact: true }).click()
   await expect(reader(page).locator('.said')).toHaveText('done')
   expect(readFileSync(bench.path(sent), 'utf8')).toBe('[kim][Traffic tripled]\n')
 
   // Its own needs only the command, once.
-  await again(async () => {
-    await press(page, 'Send')
-    await expect(dialog).toHaveAccessibleName('Allow “send”?', { timeout: 500 })
-  })
+  await pressFor(button(page, 'Send'), dialog)
+  await expect(dialog).toHaveAccessibleName('Allow “send”?')
   await dialog.getByRole('button', { name: 'Allow', exact: true }).click()
   await expect(said(page)).toHaveText('done')
   await press(page, 'Finish')
@@ -103,16 +101,11 @@ test('two tools share things, a selection, events and an action', async ({ page,
     .poll(() => readFileSync(bench.path(sent), 'utf8').match(/\[Traffic tripled\]/g))
     .toHaveLength(3)
   // One with `confirm` always asks.
-  await again(async () => {
-    await press(page, 'Burn')
-    await expect(dialog).toContainText('Burn: “Traffic tripled”?', { timeout: 500 })
-  })
+  await pressFor(button(page, 'Burn'), dialog)
+  await expect(dialog).toContainText('Burn: “Traffic tripled”?')
   await dialog.getByRole('button', { name: 'Don’t do it' }).click()
   await expect(said(page)).toHaveText('declined')
 })
-
-/** Tools get no more than two questions in three seconds, so it can take another try. */
-const again = (what: () => Promise<void>) => expect(what).toPass()
 
 test('what a tool didn’t declare is refused', async ({ page, create }) => {
   const bench = await create()

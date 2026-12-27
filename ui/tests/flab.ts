@@ -62,6 +62,18 @@ export async function pressUntil(button: Locator, happened: () => Promise<unknow
   }).toPass()
 }
 
+/**
+ * Presses until what the press opens is there, for where a press may not count. Once it is there, or
+ * if the last press is only late, it isn't pressed again: what has opened can lie over the button or
+ * take it away, and a press without a time of its own would wait for it until the test ends.
+ */
+export async function pressFor(button: Locator, opened: Locator, within?: { timeout: number }) {
+  await expect(async () => {
+    if (!(await opened.isVisible())) await button.click({ timeout: 5_000 })
+    await expect(opened).toBeVisible({ timeout: 2_000 })
+  }).toPass(within)
+}
+
 /** Runs a command from the palette. */
 export async function command(page: Page, name: string) {
   await page.getByRole('button', { name: 'Commands' }).click()

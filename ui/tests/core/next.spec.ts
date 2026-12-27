@@ -557,8 +557,10 @@ test('a run from “Next step” shows the notes that go along, and starts with 
   await form(page).getByLabel('words').uncheck()
   await expect(form(page).getByText('Notes that go along: none')).toBeVisible()
   await expect(async () => {
-    // Flab says a moment later which ones there are now.
-    await push(page, 'Start the run')
+    // Flab says a moment later which ones there are now. A form that is only late in closing has
+    // no button any more that could be pressed.
+    const start = form(page).getByRole('button', { name: 'Start the run', exact: true })
+    if (await start.isVisible()) await start.click({ timeout: 5_000 })
     await expect(form(page)).toHaveCount(0, { timeout: 2_000 })
   }).toPass()
   const { runs } = (await bench.flab('list')) as { runs: { ref: { id: string } }[] }
