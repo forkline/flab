@@ -1,12 +1,37 @@
 /** Another program takes the port of a Flab that stopped, while Flab's page is still open. */
 import { connect, createServer, type Server, type Socket } from 'node:net'
-import type { Page } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 import { command, goToRuns, selectRun, slot, title } from '../flab.ts'
 import { expect, list, press, question, state, test, viewer } from './base.ts'
 
 const gone = (page: Page) => page.getByText('Flab isn’t answering.')
 const signInTitle = (page: Page) => page.getByRole('heading', { name: 'Sign in to Flab' })
 const keyOf = (page: Page) => page.evaluate(() => localStorage.getItem('key') as string)
+
+/**
+ * Waits until these pages have all that they asked for, apart from the stream of events, which stays
+ * open. The browser asks once more for what had no answer when Flab ended, of whoever has the port
+ * then (experiment 70), and a stranger should hear only what the page asks them. Call it before the
+ * pages load.
+ */
+function answered(...pages: Page[]) {
+  const open = new Set<Request>()
+  for (const page of pages) {
+    page.on('request', (request) => {
+      if (!/\/api\/events(\?|$)/.test(request.url())) open.add(request)
+    })
+    page.on('requestfinished', (request) => open.delete(request))
+    page.on('requestfailed', (request) => open.delete(request))
+  }
+  return () => expect.poll(() => [...open].map((request) => request.url())).toEqual([])
+}
+
+/** The page of the runs, with both of its tools there and nothing on its way. */
+async function loaded(page: Page, quiet: () => Promise<void>) {
+  await expect(list(page).getByText('No runs yet')).toBeVisible()
+  await expect(viewer(page).getByText('Select a run to see what happened.')).toBeVisible()
+  await quiet()
+}
 
 interface Heard {
   first: string
@@ -107,6 +132,7 @@ for (const [what, answer] of Object.entries<Answer>({
   }) => {
     const bench = await create()
     const server = await bench.serve()
+    const pageHasAll = answered(page)
     await bench.open(page)
     const run = await bench.start()
     await bench.waitFor(run, 'waiting')
@@ -114,6 +140,7 @@ for (const [what, answer] of Object.entries<Answer>({
     await expect(question(page)).toBeVisible()
     await viewer(page).getByLabel('Message for the next worker').fill('Typed before')
     const second = await context.newPage()
+    const secondHasAll = answered(second)
     await second.goto(page.url())
     await expect(list(second).getByRole('button', { name: /Answer right/ })).toBeVisible()
     // Its tools have loaded. What a tool that is still loading does is another test.
@@ -125,6 +152,7 @@ for (const [what, answer] of Object.entries<Answer>({
     await expect(startIt).toBeEnabled()
     // Another one is opened only when Flab is gone.
     const third = await context.newPage()
+    const thirdHasAll = answered(third)
     await third.goto(page.url())
     await expect(question(third)).toBeVisible()
     for (const one of [page, second])
@@ -132,6 +160,7 @@ for (const [what, answer] of Object.entries<Answer>({
     const key = await keyOf(page)
 
     const stranger = new Stranger(answer)
+    for (const hasAll of [pageHasAll, secondHasAll, thirdHasAll]) await hasAll()
     await server.stop()
     await stranger.listen(server.port)
     try {
@@ -240,8 +269,10 @@ test('an answer of Flab from before is worth nothing', async ({ create, page }) 
     const answer = await response.text().catch(() => undefined)
     if (answer !== undefined) answers.push(answer)
   })
+  const quiet = answered(page)
   await bench.open(page)
   await expect.poll(() => answers.length).toBeGreaterThan(1)
+  await loaded(page, quiet)
   const stranger = new Stranger(() => ({ body: answers.at(-1) as string }))
   await server.stop()
   await stranger.listen(server.port)
@@ -258,7 +289,9 @@ test('an answer of Flab from before is worth nothing', async ({ create, page }) 
 test('a program that says it doesn’t know the key signs nobody out', async ({ create, page }) => {
   const bench = await create()
   const server = await bench.serve()
+  const quiet = answered(page)
   await bench.open(page)
+  await loaded(page, quiet)
   const key = await keyOf(page)
   const stranger = new Stranger(() => json({ known: false }, 401))
   await server.stop()
@@ -284,12 +317,14 @@ test('a program that keeps its connection and passes questions on hears nothing 
 }) => {
   const bench = await create()
   const server = await bench.serve()
+  const quiet = answered(page)
   await bench.open(page)
   await bench.start()
   await selectRun(page, /Answer right/)
   await expect(question(page)).toBeVisible()
   const key = await keyOf(page)
   const stranger = new Stranger(() => json({}))
+  await quiet()
   await server.stop()
   await stranger.listen(server.port)
   let passedOn = 0
@@ -334,6 +369,7 @@ function askElsewhere(port: string, text: string) {
 test('the way to the recovery screen waits for Flab too', async ({ create, page }) => {
   const bench = await create()
   const server = await bench.serve()
+  const quiet = answered(page)
   await bench.openToday(page)
   const key = await keyOf(page)
   // The bundle doesn't arrive any more, so the page can't start.
@@ -342,6 +378,7 @@ test('the way to the recovery screen waits for Flab too', async ({ create, page 
   const link = page.getByRole('link', { name: 'Open the recovery screen' })
   await expect(link).toBeVisible({ timeout: 15_000 })
   const stranger = new Stranger(() => json({}))
+  await quiet()
   await server.stop()
   await stranger.listen(server.port)
   try {
