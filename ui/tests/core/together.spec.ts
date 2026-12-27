@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { rename } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
-import { command, pressFor, selectRun, slot, title, tool } from '../flab.ts'
+import { command, pressToOpen, selectRun, slot, title, tool } from '../flab.ts'
 import { expectReadable, fits, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import { sharingTool } from './docs.ts'
@@ -82,7 +82,7 @@ test('two tools share things, a selection, events and an action', async ({ page,
   await expect(reader(page).locator('.said')).toHaveText('declined')
   expect(existsSync(bench.path(sent))).toBe(false)
   // Tools get no more than two questions in three seconds, so it can take another try.
-  await pressFor(button(page, 'Pass on', reader), dialog)
+  await pressToOpen(button(page, 'Pass on', reader), dialog)
   await expect(dialog).toContainText('Pass on: “')
   await dialog.getByRole('button', { name: 'Pass on' }).click()
   await dialog.getByRole('button', { name: 'Allow', exact: true }).click()
@@ -90,7 +90,7 @@ test('two tools share things, a selection, events and an action', async ({ page,
   expect(readFileSync(bench.path(sent), 'utf8')).toBe('[kim][Traffic tripled]\n')
 
   // Its own needs only the command, once.
-  await pressFor(button(page, 'Send'), dialog)
+  await pressToOpen(button(page, 'Send'), dialog)
   await expect(dialog).toHaveAccessibleName('Allow “send”?')
   await dialog.getByRole('button', { name: 'Allow', exact: true }).click()
   await expect(said(page)).toHaveText('done')
@@ -101,7 +101,7 @@ test('two tools share things, a selection, events and an action', async ({ page,
     .poll(() => readFileSync(bench.path(sent), 'utf8').match(/\[Traffic tripled\]/g))
     .toHaveLength(3)
   // One with `confirm` always asks.
-  await pressFor(button(page, 'Burn'), dialog)
+  await pressToOpen(button(page, 'Burn'), dialog)
   await expect(dialog).toContainText('Burn: “Traffic tripled”?')
   await dialog.getByRole('button', { name: 'Don’t do it' }).click()
   await expect(said(page)).toHaveText('declined')

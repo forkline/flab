@@ -3,7 +3,7 @@
  * itself, and the agent gets none of it. The engine follows a script.
  */
 import type { Locator, Page } from '@playwright/test'
-import { pressFor } from '../flab.ts'
+import { pressToOpen } from '../flab.ts'
 import { expectReadable } from '../look.ts'
 import { fence } from './answers.ts'
 import { expect, test } from './base.ts'
@@ -140,7 +140,7 @@ test('it asks only once it is in sight, and an old answer only after a press', a
   await expect(block).toContainText('older than the last 20')
   expect(asked.length).toBe(count)
   // The button is gone while the block asks.
-  await pressFor(press, block.getByRole('table'), { timeout: 20_000 })
+  await pressToOpen(press, block.getByRole('table'), { timeout: 20_000 })
   await expect(block.getByRole('table')).toContainText('Fix the sign-in')
 })
 
@@ -151,7 +151,7 @@ test('a panel can be made of it, and only you save it', async ({ page, create })
   const block = drawn(page, 'Work by state')
   await expect(block.getByRole('list')).toContainText('open')
   const keep = block.getByRole('button', { name: 'Make a panel of it' })
-  await pressFor(keep, page.getByRole('heading', { name: 'Make a panel' }), { timeout: 20_000 })
+  await pressToOpen(keep, page.getByRole('heading', { name: 'Make a panel' }), { timeout: 20_000 })
   await expect(page.getByRole('textbox', { name: 'Title' })).toHaveValue('Work by state')
   await expect(page.getByRole('combobox', { name: 'Show', exact: true })).toHaveValue('flab/work')
   await expect(page.getByRole('combobox', { name: 'Group by' })).toHaveValue('state')

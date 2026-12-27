@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { command, pressFor, slot, tool } from '../flab.ts'
+import { command, pressToOpen, slot, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { addExamples, counter, kubectlWithLogs, makes } from './asking.ts'
 import { type Bench, expect, test } from './base.ts'
@@ -467,7 +467,7 @@ test('Pods, Logs and the incident timeline work together', async ({ page, create
   await dialog(page).getByRole('button', { name: 'Don’t make it' }).click()
   await expect(dialog(page)).toHaveCount(0)
   expect((await bench.flab('work')).work).toEqual([])
-  await pressFor(entries.last().getByRole('button', { name: 'Make a work item' }), dialog(page))
+  await pressToOpen(entries.last().getByRole('button', { name: 'Make a work item' }), dialog(page))
   await dialog(page).getByRole('button', { name: 'Make the work item' }).click()
   await expect(entries.last()).toContainText('Work item')
   const [item, ...others] = (await bench.flab('work')).work

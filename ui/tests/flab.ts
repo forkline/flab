@@ -67,7 +67,7 @@ export async function pressUntil(button: Locator, happened: () => Promise<unknow
  * if the last press is only late, it isn't pressed again: what has opened can lie over the button or
  * take it away, and a press without a time of its own would wait for it until the test ends.
  */
-export async function pressFor(button: Locator, opened: Locator, within?: { timeout: number }) {
+export async function pressToOpen(button: Locator, opened: Locator, within?: { timeout: number }) {
   await expect(async () => {
     if (!(await opened.isVisible())) await button.click({ timeout: 5_000 })
     await expect(opened).toBeVisible({ timeout: 2_000 })

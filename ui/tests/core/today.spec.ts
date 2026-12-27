@@ -1,7 +1,7 @@
 /** The first screen of the day, with a real core. */
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { command, pressFor, pressUntil, slot, title } from '../flab.ts'
+import { command, pressToOpen, pressUntil, slot, title } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import { approve, write } from './bench.ts'
@@ -436,7 +436,7 @@ test('you say what you are on, and it stays until you say so', async ({ page, cr
   const could = rows(page, 'now', 'What you could go on with')
   await expect(could).toHaveCount(2)
   // The row goes away with the press that counts.
-  await pressFor(
+  await pressToOpen(
     could.filter({ hasText: 'Measure' }),
     now.getByRole('heading', { name: 'Measure the list of orders' }),
   )
