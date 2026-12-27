@@ -514,7 +514,7 @@ function togglePins() {
   </div>
 
   {#if error}
-    <div class="note" role="alert">
+    <div class="note" role="alert" data-tool={tool.name} data-from={tool.from}>
       <div class="error">
         <strong>Error in this tool{error.place ? ':' : ''}</strong>
         {#if error.place}<code>{error.place.file}:{error.place.line}</code>{/if}

@@ -72,6 +72,28 @@ test('two windows on two products don’t change each other', async ({ page, con
   await isAbout(other, 'cart')
 })
 
+test('an address with a folder doesn’t change what a new window begins with', async ({
+  page,
+  context,
+  create,
+}) => {
+  const bench = await create({ products: ['cart', 'shop'] })
+  await bench.serve()
+  await bench.open(page)
+  await page.locator('button.where:visible').click()
+  await dialog(page).getByRole('button', { name: 'cart', exact: true }).click()
+  await isChosenAtTop(page, 'cart')
+
+  const linked = await context.newPage()
+  await bench.open(linked)
+  await openFolder(linked, bench.path('shop'))
+  await expect(linked).toHaveTitle('shop · Flab')
+
+  const next = await context.newPage()
+  await bench.open(next)
+  await isChosenAtTop(next, 'cart')
+})
+
 test('the work item of one window doesn’t follow into one about another product', async ({
   page,
   context,

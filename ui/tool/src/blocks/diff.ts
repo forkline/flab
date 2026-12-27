@@ -228,7 +228,7 @@ const style = `
 .flab-diff .flab-rows { contain: strict; }
 .flab-diff .row { display: flex; height: ${rowHeight}px; margin: 0; padding: 0; white-space: pre; }
 .flab-diff .row > * { font: inherit; }
-.flab-diff .flab-line-number { flex: 0 0 48px; padding-right: 8px; color: var(--flab-text-quiet); text-align: right; user-select: none; }
+.flab-diff .flab-line-number { flex: 0 0 48px; padding-right: 8px; color: var(--flab-text-quiet); text-align: right; -webkit-user-select: none; user-select: none; }
 .flab-diff .text::before { display: inline-block; width: 2ch; content: ''; }
 .flab-diff .row.added { background: var(--flab-added-fill); color: var(--flab-added-text); }
 .flab-diff .row.added .text::before { content: '+'; }

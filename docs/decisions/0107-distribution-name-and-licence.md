@@ -20,7 +20,7 @@
 
 **Linux with glibc first.** `flab` is linked against glibc 2.28, the oldest that Node runs on. A static build with musl would also run on Alpine, but there `raise` and `abort` use a system call that [the lock](0075-where-typescript-runs.md) of an extension refuses. A limit then ends the process without its reason, and four tests of the lock fail ([experiment 78](../experiments/0078-flab-linked-statically-with-musl.md)). macOS and Windows come later. On Windows, WSL works as Linux does.
 
-**The window is built on Ubuntu 22.04,** the oldest Ubuntu with the WebKitGTK that it links to, which zig can't stand in for. It needs glibc 2.34 or newer, and the build fails if it needs more than the 2.35 of that system ([experiment 86](../experiments/0086-does-the-window-come-with-npm-install.md)).
+**The window is built on Ubuntu 22.04,** the oldest Ubuntu with the WebKitGTK that it links to, which zig can't stand in for. It needs glibc 2.34 or newer, and the build fails if it needs more than the 2.35 of that system ([experiment 87](../experiments/0087-does-the-window-come-with-npm-install.md)).
 
 **Publishing.** GitHub Actions builds each processor on its own machine, installs the packed packages in clean containers and uses them, and only then publishes, from a tag `v<version>`. It signs in to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers), so there is no token, and npm records where each package was built. A GitHub release has the programs as archives, with checksums. The version is in one place, the Cargo workspace. A prerelease goes to the npm tag `next`, any other version to `latest`.
 

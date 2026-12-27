@@ -62,7 +62,7 @@ All of them have `LinkPreconnect`, `LinkPreconnectEarlyHints`, `LinkPreload`, `L
 
 **Most WebKits are built without WebRTC,** so they have no switch for it. `RTCPeerConnection` was missing there also with WebRTC switched on. At first the app took a missing switch for a danger and opened no window on any of them. Now it opens on all of them, in containers.
 
-There, Flab's page asked for DNS prefetch and preconnect 20 times each, with another name each time. In a plain WebKit view 19 names were looked up and 20 connections made, on each of the five systems. In Flab's window it was none. The page asked for that itself, not a tool, and the other ways out weren't tried there. [Experiment 86](0086-does-the-window-come-with-npm-install.md) has the numbers.
+There, Flab's page asked for DNS prefetch and preconnect 20 times each, with another name each time. In a plain WebKit view 19 names were looked up and 20 connections made, on each of the five systems. In Flab's window it was none. The page asked for that itself, not a tool, and the other ways out weren't tried there. [Experiment 87](0087-does-the-window-come-with-npm-install.md) has the numbers.
 
 A missing switch can also mean that WebKit gave it another name, and then the feature would be on. So the app now asks the page itself, in the window that Flab will load in, with the same settings and Flab's address, and before anything is loaded:
 
@@ -70,12 +70,14 @@ A missing switch can also mean that WebKit gave it another name, and then the fe
 | --- | --- |
 | `PeerConnection` | No `RTCPeerConnection`, `webkitRTCPeerConnection` or `RTCDataChannel` |
 | `WebTransport` | No `WebTransport`, in a page that counts as secure |
+| WebGL | No context of the kind `webgl` or `webgl2`. It has a setting of its own instead of a switch. |
+| WebGPU | No `navigator.gpu` |
 | `LinkPreconnect`, `LinkPreload`, `LinkPrefetch` | `link.relList.supports(…)` says no. WebKit's loader goes by the same setting. |
 | `SpeculationRulesPrefetch` | Without a switch: `HTMLScriptElement.supports('speculationrules')` says no. With a switch, WebKit says yes also when it is off, so there only the switch counts. |
 | `LinkDNSPrefetch` | Nothing in a page: `supports` always says yes. The filter above stops it. |
 | `LinkPreconnectEarlyHints` | Nothing: the answer of a server asks for it. Without the switch there is no window. |
 
-In a bare view of WebKitGTK 2.54.5 with each switch on and then off, the answers were yes and no as in this table. WebRTC, preconnect and preload are on there unless somebody switches them off.
+In a bare view of WebKitGTK 2.54.5 with each switch on and then off, the answers were yes and no as in this table. WebRTC, WebGL, preconnect and preload are on there unless somebody switches them off. WebGPU is missing either way.
 
 The app asks also where it switched a feature off, because that shows that the switch works. An answer that is neither yes nor no counts as yes.
 
@@ -84,6 +86,8 @@ The app asks also where it switched a feature off, because that shows that the s
 The page in place of Flab's has no policy, so only the window holds it. It found no `window.webkit`, `window.ipc`, `__TAURI__` or `__TAURI_INTERNALS__`, and neither did a tool. 20,000 messages to Tauri's handler: none was sent, and the log stayed as it was.
 
 `fetch` to `ipc://`, `tauri://`, another port and an address outside failed. Going to `tauri://`, `http://tauri.localhost`, `ipc://`, `asset://`, `file://`, `data:`, `blob:`, `about:config`, another port, `127.0.0.1` with Flab's port or an address outside left the page where it was. Frames with such addresses stayed empty.
+
+**An address that only WebKit can read** got through at first. Tauri allows what its own reader of addresses refuses, before Flab is asked. We gave WebKit 334,563 addresses that it takes, one for almost each character and for short coded names. Tauri's reader refused 24,716 of them, such as `http://xn--0t.localhost`. Now the app decides alone, and refuses them too.
 
 **Links.** After a press, a link with `target=_blank` and `window.open` to `http://` opened in the system's browser, as one argument. Without a press nothing opened, and neither did `file://` and `mailto:` with one. A link to Flab itself opened a window.
 

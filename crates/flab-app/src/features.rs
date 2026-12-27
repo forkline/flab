@@ -11,10 +11,14 @@ use std::ptr;
 use futures_channel::oneshot;
 use gtk::gio::ffi::{GAsyncReadyCallback, GAsyncResult, GCancellable};
 use gtk::glib::ffi::{GBytes, GError};
-use gtk::glib::gobject_ffi::{GObject, g_object_unref};
-use gtk::glib::translate::{ToGlibPtr, from_glib_full};
+use gtk::glib::gobject_ffi::{
+    G_SIGNAL_MATCH_ID, GObject, g_object_unref, g_signal_handlers_disconnect_matched,
+    g_signal_lookup,
+};
+use gtk::glib::prelude::*;
+use gtk::glib::translate::{IntoGlib, ToGlibPtr, from_glib_full};
 use gtk::glib::{Bytes, Error};
-use webkit2gtk::{Settings, UserContentManager};
+use webkit2gtk::{Settings, UserContentManager, WebView};
 
 unsafe extern "C" {
     fn webkit_settings_get_all_features() -> *mut c_void;
@@ -110,6 +114,29 @@ impl Drop for Filter {
             // SAFETY: it was given to us, and this is the one time that it is given back.
             unsafe { webkit_user_content_filter_unref(self.0) }
         }
+    }
+}
+
+/// Takes away whoever decides so far where the view goes. Tauri's own handler lets every address
+/// through that it can't read, and because it was there first, no other one would be asked.
+pub fn forget_policy(view: &WebView) {
+    let view: *mut webkit2gtk::ffi::WebKitWebView = view.to_glib_none().0;
+    // SAFETY: the view lives as long as this call, its class has a signal of this name, and only the
+    // signal is compared, so the pointers that stay empty aren't used.
+    unsafe {
+        let signal = g_signal_lookup(
+            c"decide-policy".as_ptr(),
+            WebView::static_type().into_glib(),
+        );
+        g_signal_handlers_disconnect_matched(
+            view.cast(),
+            G_SIGNAL_MATCH_ID,
+            signal,
+            0,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            ptr::null_mut(),
+        );
     }
 }
 

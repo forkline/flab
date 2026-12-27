@@ -14,7 +14,8 @@
  * pressed. Playwright holds on to the element that it found first. A row that goes to another group of its list, such as a run that now
  * waits, stays behind in the page, hidden, so Playwright would wait for it until the time is over.
  */
-import { test as base, errors, type Frame, type Locator, type Page } from '@playwright/test'
+import { test as base, errors, expect, type Frame, type Locator, type Page } from '@playwright/test'
+import { asOldest } from './oldest.ts'
 
 type Options = Parameters<Locator['click']>[0]
 
@@ -151,7 +152,42 @@ function change(page: Page) {
   }
 }
 
+declare global {
+  interface Window {
+    /** The test hears from it that a tool of Flab's own shows an error. */
+    toolFailed?: (what: string) => Promise<void>
+  }
+}
+
+/** Runs in Flab's page, and tells the test each error that one of its own tools shows. */
+function watchTools() {
+  if (window !== window.top) return
+  const told = new Set<string>()
+  new MutationObserver(() => {
+    for (const note of document.querySelectorAll<HTMLElement>('.note[data-from="flab"]')) {
+      const error = note.querySelector('.error p')?.textContent
+      if (!error) continue
+      const what = `${note.dataset.tool}: ${error}`
+      if (told.has(what)) continue
+      told.add(what)
+      void window.toolFailed?.(what)
+    }
+  }).observe(document, { subtree: true, childList: true, characterData: true })
+}
+
+/**
+ * A test fails if a tool of Flab's own shows an error, whatever the test is about. In the project
+ * `webkit`, the browser also lacks what the oldest WebKitGTK of the app lacks.
+ */
 export const test = base.extend({
+  context: async ({ context }, use, info) => {
+    const errors: string[] = []
+    await context.exposeBinding('toolFailed', (_, what: string) => void errors.push(what))
+    await context.addInitScript(watchTools)
+    if (info.project.name === 'webkit') await context.addInitScript(asOldest)
+    await use(context)
+    expect(errors, 'Tools of Flab’s own that showed an error').toEqual([])
+  },
   page: async ({ page }, use) => {
     change(page)
     await use(page)

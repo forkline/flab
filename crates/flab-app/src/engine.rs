@@ -80,6 +80,19 @@ const FEATURES: &[Feature] = &[
         name: "WebTransport",
         proof: Proof::Page("'WebTransport' in self"),
     },
+    // What a tool keeps on a graphics card isn't in the size of its process, and not every driver
+    // tells how much it is.
+    Feature {
+        // This one has a setting of its own instead.
+        name: "WebGL",
+        proof: Proof::Page(
+            "['webgl', 'webgl2'].some((kind) => document.createElement('canvas').getContext(kind))",
+        ),
+    },
+    Feature {
+        name: "WebGPU",
+        proof: Proof::Page("'gpu' in navigator"),
+    },
 ];
 
 /// A thing that every page has, under a name that no switch has: as if WebKit had renamed one.
@@ -203,6 +216,7 @@ impl Engine {
         let settings = WebViewExt::settings(view).ok_or("WebKit has no settings")?;
         settings.set_enable_webrtc(false);
         settings.set_enable_media_stream(false);
+        settings.set_enable_webgl(false);
         #[allow(deprecated)]
         settings.set_enable_dns_prefetching(false);
         settings.set_enable_developer_extras(false);

@@ -1,4 +1,4 @@
-# 86. Does the window come with `npm install`?
+# 87. Does the window come with `npm install`?
 
 27 December 2026 · Flab 0.1.0-rc.2, Tauri 2.13.1, Rust 1.100.0, Docker 29.10 on x86-64 · For [0107](../decisions/0107-distribution-name-and-licence.md) and [0108](../decisions/0108-the-desktop-app.md)
 

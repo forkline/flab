@@ -27,11 +27,12 @@ It shows Flab's page, and that is all. No command, plugin, capability or address
 | Setting | What it is for |
 | --- | --- |
 | **Tauri's message handler and scripts are taken out** | WebKit gives the handler to every frame, so a tool would have it too |
-| **Only Flab's own addresses load,** in the window and in its frames | A page that leaves could be anybody's, or one of Tauri's |
+| **Only Flab's own addresses load,** in the window and in its frames. One that the app can't read is refused. | A page that leaves could be anybody's, or one of Tauri's |
 | **A link to elsewhere opens in the system's browser,** and only on a real press | A tool could send something out in an address |
 | **A proxy that leads nowhere,** for all but Flab's own port | Preconnect and the like ignore the page's policy |
 | **WebRTC, WebTransport, preconnect, preload and prefetch are off** | The same |
 | **A filter stops DNS prefetch,** and all pings with it | WebKit 2.54 has no switch for it, and looks names up past the proxy. A name can carry data. |
+| **WebGL and WebGPU are off** | What they keep on a graphics card isn't in the size of a process, so [the limit](#a-tool-that-takes-too-much-memory) wouldn't hold |
 | **WebKit's sandbox is on** | A fault in WebKit that a tool makes use of would have all your files |
 | **The app has a cache folder of its own** | WebKit's sandbox lets a page's process change all of `~/.cache`, where other programs keep what they later run |
 | **A process for each window** | A tool that loops stops its own window and no other |
@@ -57,6 +58,10 @@ So the app looks ten times a second how large the process of each page is, and e
 
 A tool can also make the app itself and WebKit's network process grow. Both have a limit of 1 GB. At the first, the app ends the page that is at work most. At the second, WebKit starts its process again.
 
+**Memory of the graphics driver is in no size of a process,** and a chip without memory of its own takes it from the computer's. The app adds what the driver tells about it. NVIDIA's own driver tells nothing, and we had no other card to try it with. So a tool in the window has no WebGL, where it could take the most. **A canvas and the layers of a page can be on the card too.** Where the driver tells nothing, they remain uncounted.
+
+If the app can't read the size of a process for five seconds, it ends the page as well.
+
 Several windows can each stay below their limit and still fill a small computer. The numbers are in [experiment 85](../experiments/0085-a-tool-that-takes-all-the-memory.md).
 
 ### Flab behind the window
@@ -73,7 +78,7 @@ It stays as [0027](0027-signing-in-a-page.md) has it. The app asks `flab open` f
 
 ### One app for each data folder
 
-A socket in the data folder reaches the running app. It takes one message, "show this folder", with what the desktop gave to bring a window to the front. There is no secret in it and nothing else to ask for. The folder and the socket are only for you, the app checks who is on the other end, and a message has a largest size and a time limit. A lock decides who the app is, so a socket that a crash left behind is nobody. Two `flab` at the same moment take turns.
+A socket in the data folder reaches the running app. It takes one message, "show this folder", with what the desktop gave to bring a window to the front. There is no secret in it and nothing else to ask for. The folder and the socket are only for you, the app checks who is on the other end, and a message has a largest size and one time limit for all of it. If the app runs and doesn't answer within 15 seconds, `flab` opens the browser and says why. A lock decides who the app is, so a socket that a crash left behind is nobody. Two `flab` at the same moment take turns.
 
 **One window for each folder,** and one without. The folders of a product count as one, however they are written, and so does a repository that is no product yet. The window opens `#folder/<folder>`, and the page does the rest.
 
@@ -99,14 +104,16 @@ A socket in the data folder reaches the running app. It takes one message, "show
 
 - [Experiment 83](../experiments/0083-is-a-tool-contained-in-flabs-window.md) measured each of these settings in the program as built.
 - **Isolation is as good as in Chromium for the network, and worse for a tool that loops:** it freezes the window, and one that takes much memory costs you the page. In Chromium only the tool ends. The browser stays: `flab --browser`.
-- **What a tool can send out was measured with WebKitGTK 2.54.5 on an Arch system.** Elsewhere the app checks its settings, as above, and only DNS prefetch and preconnect were measured, on Debian 12 and 13, Ubuntu 22.04 and 24.04 and Fedora ([86](../experiments/0086-does-the-window-come-with-npm-install.md)).
+- **A tool that draws with WebGL works in the browser and not in the window.** There it gets no such context. None of Flab's own tools needs one.
+- **What a tool can send out was measured with WebKitGTK 2.54.5 on an Arch system.** Elsewhere the app checks its settings, as above, and only DNS prefetch and preconnect were measured, on Debian 12 and 13, Ubuntu 22.04 and 24.04 and Fedora ([87](../experiments/0087-does-the-window-come-with-npm-install.md)).
 - **The part of WebKit that talks to the network has no sandbox.** That is how WebKitGTK is made. A tool's code doesn't run in it.
 - **On X11 every program can see the keys and windows of the others,** also the process of a page. The sandbox doesn't change that, and Wayland does.
-- **Ubuntu 23.10 and later give a sandbox only to programs with an AppArmor profile.** WebKit starts its sandbox with `bwrap`. The `apparmor` package of Ubuntu 26.04 has a profile for it, that of 24.04 has none ([86](../experiments/0086-does-the-window-come-with-npm-install.md)), so we expect no window there until somebody adds one as root. Flab doesn't, and opens the browser. **Not tried on either desktop.**
+- **Ubuntu 23.10 and later give a sandbox only to programs with an AppArmor profile.** WebKit starts its sandbox with `bwrap`. The `apparmor` package of Ubuntu 26.04 has a profile for it, that of 24.04 has none ([87](../experiments/0087-does-the-window-come-with-npm-install.md)), so we expect no window there until somebody adds one as root. Flab doesn't, and opens the browser. **Not tried on either desktop.**
 - Raising an open window works on X11. On Wayland the desktop decides, and a terminal usually has nothing that allows it. So `flab` says that the window is open already.
 - WebKitGTK is fixed with the system's updates, without a release of Flab. A system without them has an old WebKit.
 - `npm install` brings the window, but not the libraries of the system, which npm can't. The desktop entry and the icon are in the repository without anybody who installs them.
 - In a container that Docker makes as usual, the sandbox can't start, so there is no window there.
+- The page and the tools have to work with WebKitGTK 2.42, which lacks some of what newer browsers have. The tool library fills that in, and the tests in WebKit take the same away ([experiment 86](../experiments/0086-what-the-oldest-webkitgtk-lacks.md)).
 - **Not tried:** GNOME, KDE, a real graphics card, input methods, a screen reader, the window on arm64, macOS and Windows.
 
 ## See also

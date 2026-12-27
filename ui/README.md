@@ -251,6 +251,8 @@ The desktop app's window is WebKit, not Chromium ([experiment 81](../docs/experi
 
 The project is only there with `FLAB_WEBKIT` set, so `pnpm test` doesn't run it. It runs two tests at a time.
 
+Playwright's WebKit is newer than any that a system has. So in this project the page and the tools lack what WebKitGTK 2.42 lacks (`tests/oldest.ts`), and `tool/src/engine.ts` fills it in ([experiment 86](../docs/experiments/0086-what-the-oldest-webkitgtk-lacks.md)). In every project, a test fails if a tool of Flab's own shows an error.
+
 **A test with a tool in a loop must not run in WebKit.** There the page and all its tools share one process, so nothing ends the loop, and what the tool sends piles up, about 500 MB each second ([experiment 84](../docs/experiments/0084-what-the-tests-found-in-webkit.md)). Skip it with `oneProcess` from `flab.ts`.
 
 | Left out                                                                         | Why                                                                                |

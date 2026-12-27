@@ -1,3 +1,4 @@
+import { fillIn } from './engine.ts'
 import type {
   ActionResult,
   Actions,
@@ -263,6 +264,8 @@ export interface Flab<C extends Contract> {
   }
 }
 
+fillIn()
+
 // Listens from the moment the module loads, because the shell sends this only once.
 const started = new Promise<{ start: Start; port: MessagePort }>((resolve) => {
   addEventListener('message', function listen(event) {
@@ -290,9 +293,11 @@ function report(error: unknown) {
 }
 
 addEventListener('error', ({ error, message }) => {
-  // The browser's own complaints, such as about a ResizeObserver, come without an error.
+  // The browser's own complaints, such as about a ResizeObserver, come without an error. WebKit
+  // doesn't even name them here: this page has no origin, so it says only "Script error.". What a
+  // callback of the tool throws is told all the same, by `reportFromCallbacks`.
   if (error !== undefined && error !== null) report(error)
-  else if (!message.startsWith('ResizeObserver')) report(message)
+  else if (!/^(ResizeObserver|Script error)/.test(message)) report(message)
 })
 addEventListener('unhandledrejection', ({ reason }) => report(reason))
 

@@ -33,7 +33,8 @@ function watchPlaces() {
     for (const element of document.querySelectorAll(all)) {
       const { x, y, width, height } = element.getBoundingClientRect()
       const asSeen = { opacityProperty: true, visibilityProperty: true }
-      if (width === 0 || !element.checkVisibility(asSeen)) continue
+      const sees = window.visibleToTests ?? element.checkVisibility
+      if (width === 0 || !sees.call(element, asSeen)) continue
       const isPanel = element.matches('.slot')
       const title = element.querySelector('iframe, h2')
       const name = isPanel

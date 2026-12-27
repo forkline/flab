@@ -17,7 +17,7 @@ use std::env;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write as _};
 use std::os::unix::fs::DirBuilderExt;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
@@ -375,6 +375,22 @@ fn full(typed: &str) -> Result<PathBuf> {
     }
     // Without a `/` at the end, so that the same folder is written the same way.
     Ok(path.components().collect())
+}
+
+/// A full path without `.` and `..`, worked out from its text alone.
+fn as_text(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            // Above `/` there is nothing, and it stays.
+            Component::ParentDir => {
+                plain.pop();
+            }
+            part => plain.push(part),
+        }
+    }
+    plain
 }
 
 /// Says what to do when a write fails because there is no room.
@@ -988,10 +1004,19 @@ impl Core {
         Ok(found.unwrap_or_default())
     }
 
-    /// The product that has this folder or one above it, however the folder is written: with `~`,
-    /// with a `/` at the end or through a symbolic link. The nearest one counts. Nothing else about
-    /// the disk is told.
-    pub async fn product_at(&self, folder: String, by: &Asker) -> Result<Option<String>> {
+    /// The product that has this folder or one above it, written also with `~`, `.`, `..` or a `/`
+    /// at the end. The nearest one counts. Nothing else about the disk is told.
+    ///
+    /// Without `resolve` the folder is only compared as text, and nothing at it is touched: an
+    /// address names it, anybody can write an address, and even to look where a path leads can reach
+    /// another computer. With `resolve`, which is for a path that a person typed or sent with a
+    /// press, its symbolic links are followed.
+    pub async fn product_at(
+        &self,
+        folder: String,
+        resolve: bool,
+        by: &Asker,
+    ) -> Result<Option<String>> {
         only_a_person(by)?;
         static GATE: LazyLock<Arc<Semaphore>> =
             LazyLock::new(|| Arc::new(Semaphore::new(MOST_LOOKS)));
@@ -1007,10 +1032,21 @@ impl Core {
             known.extend(folders.map(|folder| (name.clone(), folder.to_owned())));
         }
         let found = in_time(&GATE, LOOK_LIMIT, move || {
-            let given = fs::canonicalize(full(&folder).ok()?).ok()?;
-            let known = known.into_iter();
-            let known =
-                known.filter_map(|(name, folder)| Some((name, fs::canonicalize(folder).ok()?)));
+            let given = full(&folder).ok()?;
+            let given = if resolve {
+                fs::canonicalize(given).ok()?
+            } else {
+                as_text(&given)
+            };
+            // The products' folders are the person's own. So where they lead may be looked at, and
+            // a text can name them as the settings write them or as that.
+            let known = known.into_iter().flat_map(|(name, folder)| {
+                let written = (!resolve).then(|| as_text(&folder));
+                let folders = [written, fs::canonicalize(folder).ok()]
+                    .into_iter()
+                    .flatten();
+                folders.map(move |folder| (name.clone(), folder))
+            });
             let known: Vec<_> = known.collect();
             // The folder itself, or else the nearest one above it.
             given.ancestors().find_map(|above| {
