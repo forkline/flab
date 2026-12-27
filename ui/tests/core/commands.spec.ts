@@ -47,9 +47,23 @@ function writeTasks(bench: Bench, files: Record<string, string> = {}) {
   }
 }
 
+const ready = (page: Page) => expect(tool(page, 'Tasks').getByText('Ready')).toBeVisible()
+
 async function openTasks(page: Page) {
   await command(page, 'Open Tasks')
-  await expect(tool(page, 'Tasks').getByText('Ready')).toBeVisible()
+  await ready(page)
+}
+
+/**
+ * Writes other files for the open tool and waits until the page has loaded it anew. Flab answers for
+ * the new version before the page hears of it, so the page from before can get a question about it,
+ * which goes away with that page.
+ */
+async function rewriteTasks(page: Page, bench: Bench, files: Record<string, string>) {
+  const before = await frameOf(page, 'Tasks')
+  writeTasks(bench, files)
+  await expect.poll(() => before.isDetached()).toBe(true)
+  await ready(page)
 }
 
 /** Asks for a command and doesn't wait. The answers come in the order in which they are there. */
@@ -179,12 +193,9 @@ test('a changed script asks again and shows the difference', async ({ page, crea
   await expect.poll(() => answers(page)).toHaveLength(1)
 
   // The second line looks as if it did something else.
-  writeTasks(bench, { 'say.sh': `${say}echo more\necho \u202etxt.live\n` })
-  await expect(async () => {
-    await expect(tool(page, 'Tasks').getByText('Ready')).toBeVisible()
-    await ask(page, 'say', { text: 'b' })
-    await expect(status(page)).toContainText('has changed since you allowed it', { timeout: 500 })
-  }).toPass()
+  await rewriteTasks(page, bench, { 'say.sh': `${say}echo more\necho \u202etxt.live\n` })
+  await ask(page, 'say', { text: 'b' })
+  await expect(status(page)).toContainText('has changed since you allowed it')
   await status(page).getByRole('button', { name: 'See the change' }).click()
   await expect(dialog(page)).toHaveAccessibleName('“say” has changed. Allow it again?')
   const changes = dialog(page).getByRole('region', { name: 'What changed' })
@@ -209,11 +220,9 @@ test('the difference shows characters that draw nothing', async ({ page, create 
   // A space without width, a tag, a variation selector, and the line end of another system.
   const hidden = ['200B', 'E0041', 'E0100', '000D']
   const lines = hidden.map((code) => `# x${String.fromCodePoint(Number.parseInt(code, 16))}`)
-  writeTasks(bench, { 'say.sh': `${say}${lines.join('\n')}\n` })
-  await expect(async () => {
-    await ask(page, 'say', { text: 'b' })
-    await expect(status(page)).toContainText('has changed', { timeout: 500 })
-  }).toPass()
+  await rewriteTasks(page, bench, { 'say.sh': `${say}${lines.join('\n')}\n` })
+  await ask(page, 'say', { text: 'b' })
+  await expect(status(page)).toContainText('has changed')
   await status(page).getByRole('button', { name: 'See the change' }).click()
   const changes = dialog(page).getByRole('region', { name: 'What changed' })
   await expect(changes.locator('.row.file')).toHaveText('say.sh')
@@ -395,11 +404,9 @@ for (const theme of ['paper', 'night']) {
       await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
       await expect.poll(() => answers(page)).toHaveLength(1)
 
-      writeTasks(bench, { 'say.sh': `${long}echo more\n` })
-      await expect(async () => {
-        await ask(page, 'say', { text: 'x' })
-        await expect(status(page)).toContainText('has changed', { timeout: 500 })
-      }).toPass()
+      await rewriteTasks(page, bench, { 'say.sh': `${long}echo more\n` })
+      await ask(page, 'say', { text: 'x' })
+      await expect(status(page)).toContainText('has changed')
       await status(page).getByRole('button', { name: 'See the change' }).click()
       await expect(dialog(page).locator('.row.added')).toHaveCount(1)
       await check()
