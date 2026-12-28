@@ -313,6 +313,9 @@ test('with the keyboard alone, on a phone, and with a long name', async ({ page,
   const show = press(page, /^Open .* large$/)
   // Also while the agent goes on talking.
   await expect(show).toBeVisible()
+  // It is there while Flab builds the tool. What the card says then moves it, and it waits again.
+  await expect(strip(page).getByText('New tool.')).toBeVisible()
+  await expect(tool(page, title).locator('body')).toBeVisible()
   await expect(show).not.toHaveAttribute('aria-disabled', 'true')
   await page.screenshot({ path: 'test-results/talk-tools-phone.png' })
   expect(await sticksOut(page)).toEqual(fits)
