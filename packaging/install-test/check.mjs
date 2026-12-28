@@ -350,7 +350,9 @@ packed.close()
 
 /** The number of a screen that nobody sees, which ends with the container. */
 async function screen() {
-  const xvfb = start('Xvfb', ['-displayfd', '1', '-screen', '0', '1280x800x24', '-nolisten', 'tcp'])
+  // Without -noreset it resets when its last client goes, and whoever connects just then is cut off.
+  const args = ['-noreset', '-displayfd', '1', '-screen', '0', '1280x800x24', '-nolisten', 'tcp']
+  const xvfb = start('Xvfb', args)
   const number = await until('a screen', () => xvfb.out.includes('\n') && xvfb.out.trim())
   env.XDG_RUNTIME_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'run-'))
   return `:${number}`
