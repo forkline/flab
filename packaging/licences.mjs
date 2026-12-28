@@ -1,5 +1,6 @@
-// Writes the licences of what is inside of `flab` into one file, and fails at a licence that isn't
-// known to fit a program under the MIT licence.
+// Writes the licences of what is inside of `flab` and `flab-app`, its window, into one file, and fails
+// at a licence that isn't known to fit a program under the MIT licence. The libraries of the system
+// that they use, such as WebKitGTK, don't come with them.
 //
 //   node packaging/licences.mjs <rust target> <file>
 //
@@ -32,6 +33,10 @@ const FITS = new Set([
   'Unlicense',
   'Zlib',
 ])
+
+// Crates under a licence that asks more than those, looked at one by one. MPL-2.0 is about its own
+// files: they stay under it, and whoever gets the program is told where their source is.
+const EXCEPTIONS = new Map([['option-ext', 'MPL-2.0']])
 
 /** Whether an SPDX expression, such as `(MIT OR Apache-2.0) AND Unicode-3.0`, can be followed. */
 function fits(expression) {
@@ -83,28 +88,35 @@ function licenceFiles(folder, depth = 0) {
 
 const read = (file) => fs.readFileSync(file, 'utf8').replaceAll('\r\n', '\n').trim()
 
-/** `{ name, licence, texts, from }` for each crate that is linked into the program. */
+/** `{ name, licence, texts }` for each crate that is linked into one of the programs. */
 function crates() {
+  const cargo = (...args) =>
+    execFileSync('cargo', [...args, '--locked'], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 })
   const metadata = JSON.parse(
-    execFileSync(
-      'cargo',
-      ['metadata', '--format-version=1', '--locked', `--filter-platform=${target}`],
-      { cwd: root, encoding: 'utf8', maxBuffer: 1 << 28 },
-    ),
+    cargo('metadata', '--format-version=1', `--filter-platform=${target}`),
   )
-  const packages = new Map(metadata.packages.map((it) => [it.id, it]))
-  const nodes = new Map(metadata.resolve.nodes.map((it) => [it.id, it]))
-  // `flab-connector` is in the program too, as the WebAssembly of its template.
-  const next = metadata.packages.filter((it) => ['flab', 'flab-connector'].includes(it.name))
-  const linked = new Set(next.map((it) => it.id))
-  for (const id of linked) {
-    for (const dependency of nodes.get(id).deps) {
-      // Not what only builds or tests it.
-      if (dependency.dep_kinds.some((it) => it.kind === null)) linked.add(dependency.pkg)
-    }
-  }
+  // `flab-connector` is in `flab` too, as the WebAssembly of its template.
+  const roots = ['flab', 'flab-app', 'flab-connector'].flatMap((it) => ['--package', it])
+  // Not what only builds or tests them, and not macros: those run in the compiler. Cargo's tree says
+  // this more exactly than its metadata, which has one set of features for both.
+  const tree = cargo(
+    'tree',
+    ...roots,
+    `--target=${target}`,
+    '--edges=normal,no-proc-macro',
+    '--prefix=none',
+    '--format={p}',
+  )
+  const linked = new Set(
+    tree
+      .split('\n')
+      .filter(Boolean)
+      .map((line) => line.split(' ', 2).join(' ')),
+  )
   const members = new Set(metadata.workspace_members)
-  const others = [...linked].filter((id) => !members.has(id)).map((id) => packages.get(id))
+  const others = metadata.packages.filter(
+    (it) => !members.has(it.id) && linked.has(`${it.name} v${it.version}`),
+  )
   const texts = new Map(
     others.map((it) => [it, licenceFiles(path.dirname(it.manifest_path)).map(read)]),
   )
@@ -114,9 +126,14 @@ function crates() {
     if (it.repository && found.length) ofRepository.set(it.repository, found)
   }
   return others.map((it) => {
-    const found = texts.get(it).length ? texts.get(it) : ofRepository.get(it.repository)
+    let found = texts.get(it).length ? texts.get(it) : ofRepository.get(it.repository)
+    if (EXCEPTIONS.has(it.name)) {
+      const source = `https://crates.io/crates/${it.name}/${it.version}`
+      found = found && [...found, `The source of ${it.name} ${it.version}, unchanged: ${source}`]
+    }
     const by = it.authors.length ? it.authors.join(', ') : `the authors of ${it.name}`
     return {
+      crate: it.name,
       name: `${it.name} ${it.version}`,
       licence: it.license ?? 'unknown',
       texts: found ?? [
@@ -196,7 +213,8 @@ const standard = [
 ]
 
 const all = [...crates(), ...(await page()), ...vendored(), ...standard]
-const wrong = all.filter((it) => !fits(it.licence) || !it.texts.length)
+const looked = (it) => fits(it.licence) || (it.crate && EXCEPTIONS.get(it.crate) === it.licence)
+const wrong = all.filter((it) => !looked(it) || !it.texts.length)
 if (wrong.length) {
   for (const it of wrong) console.error(`${it.name}: ${it.licence}`)
   throw new Error('these have a licence that nobody has looked at, or none of its text')
@@ -221,7 +239,7 @@ const parts = [...texts].map(([text, names]) => `For ${[...new Set(names)].join(
 fs.mkdirSync(path.dirname(out), { recursive: true })
 fs.writeFileSync(
   out,
-  'Flab is under the MIT licence, see LICENSE. Inside of the program are these parts of others,\n' +
+  'Flab is under the MIT licence, see LICENSE. Inside of its programs are these parts of others,\n' +
     `each under its own licence. Their texts follow.\n\n${list}\n` +
     [...shared, ...parts].map((it) => `${line}${it}\n`).join(''),
 )

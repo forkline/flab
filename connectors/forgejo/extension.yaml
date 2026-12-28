@@ -7,17 +7,42 @@ provides:
   flab/ticket: { main: main.ts, seconds: 180, minutes: 5 }
 talks-to: ["{server}"]
 settings:
-  server: { title: Server, hint: "https://codeberg.org" }
-  from: { title: Repository or owner, hint: acme/shop }
-  give: { title: What it gives, choices: [issues, pull requests, both] }
-  state: { title: Which ones, choices: [open, closed, all] }
-  labels: { title: "With one of these labels", hint: "bug, security", optional: true }
-  person: { title: "Who has it, in one repository", hint: ana, optional: true }
+  server:
+    title: Server
+    advice: The address of your Forgejo server, without a path.
+    hint: "https://codeberg.org"
+  from:
+    title: Repository or owner
+    advice: Write “owner/repository” for one project, or only the owner for everything of theirs.
+    hint: acme/shop
+  give:
+    title: What it gives
+    advice: Start with “issues”. Of the pull requests, only the first 100 show their branch, reviews and checks.
+    choices: [issues, pull requests, both]
+  state:
+    title: Open or closed
+    advice: Keep “open” unless you want to see what is done, because each ticket costs the server one more request.
+    choices: [open, closed, all]
+  labels:
+    title: "With one of these labels"
+    advice: Leave it empty for every ticket. With several labels, a ticket needs one of them.
+    hint: "bug, security"
+    optional: true
+  person:
+    title: "Who has it, in one repository"
+    advice: Only tickets assigned to this account. It works only if “Repository or owner” names one repository.
+    hint: ana
+    optional: true
   # Forgejo doesn't say who belongs to a repository. Without a token, put your own name here too.
-  team: { title: Your team, hint: "kim, noor", optional: true }
+  team:
+    title: Your team
+    advice: Forgejo doesn’t say who belongs to a repository, so name your colleagues. Without a token, add your own name too.
+    hint: "kim, noor"
+    optional: true
   # Flab reads the file and adds the token to requests for `server`. The code never sees it.
   token:
     title: "File with a read-only token, outside of this repository"
+    advice: "For private repositories: put a read-only token that may also read your user into a file, and run “chmod 600” on it. Without reading the user, Flab can’t tell which pull requests are yours."
     hint: ~/.config/flab/forgejo-token
     optional: true
     secret: { server: "{server}", header: authorization, form: "token {}" }

@@ -738,7 +738,7 @@ export interface Source {
   edits?: Edits
   /** The same. */
   connections?: Connections
-  /** "Get ready", which only Flab's own page can ask. Missing with sample data. */
+  /** Setup, which only Flab's own page can ask. Missing with sample data. */
   ready?: Ready
   /** Extensions of others, which only Flab's own page can ask about. Missing with sample data. */
   added?: Added
@@ -971,7 +971,7 @@ export interface FlabApi {
 
 /** Flab didn't answer, so nobody knows. Not the same as an answer that says no. */
 export class NoReply extends Error {
-  constructor(message = 'Flab doesn’t answer. Start it again with flab serve.') {
+  constructor(message = 'Flab doesn’t answer. Start it again with flab.') {
     super(message)
   }
   override toString() {

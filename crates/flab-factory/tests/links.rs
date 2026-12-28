@@ -464,6 +464,13 @@ fn relative(root: &Path, file: &Path) -> String {
         .into_owned()
 }
 
+/// What a program leaves behind when it crashes, as `.gitignore` names it. It can have many
+/// gigabytes.
+fn is_core_dump(name: &str) -> bool {
+    let number = name.strip_prefix("core.");
+    number.is_some_and(|number| number.starts_with(|first: char| first.is_ascii_digit()))
+}
+
 /// All files below a folder, in the order of their names. Links to other places aren't followed.
 fn walk(folder: &Path, files: &mut Vec<PathBuf>) {
     let Ok(entries) = fs::read_dir(folder) else {
@@ -481,7 +488,7 @@ fn walk(folder: &Path, files: &mut Vec<PathBuf>) {
             if !name.starts_with('.') && !NOT_OURS.contains(&name.as_ref()) {
                 walk(&entry.path(), files);
             }
-        } else if kind.is_file() {
+        } else if kind.is_file() && !is_core_dump(&name) {
             files.push(entry.path());
         }
     }

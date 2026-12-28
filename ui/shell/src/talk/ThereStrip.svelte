@@ -409,7 +409,7 @@ const announced = $derived(question ? `${service} asks you something.` : '')
         {/if}
       </p>
       {#if guard.fromTool}
-        <p class={['small', 'keys', guard.movedAt === undefined && 'idle']}>
+        <p class={['small', 'keys', guard.movedAt === undefined && 'idle', !givesWay && 'later']}>
           {#if guard.movedAt !== undefined}
             <span class="aside">Keys are here, not in the tool.</span>
           {/if}
@@ -701,14 +701,14 @@ const announced = $derived(question ? `${service} asks you something.` : '')
     display: flex;
     flex: none;
     align-items: center;
-    justify-content: space-between;
-    gap: 0 12px;
+    gap: 0 20px;
     padding: 6px var(--flab-space-frame) 0;
   }
 
   .top {
-    flex: 1 1 0;
+    flex: 0 1 auto;
     min-width: 0;
+    max-width: var(--flab-reading-width);
     overflow-wrap: anywhere;
   }
 
@@ -967,6 +967,24 @@ const announced = $derived(question ? `${service} asks you something.` : '')
     padding: 6px 12px;
     border: 1px solid var(--flab-line);
     border-radius: var(--flab-shape-item);
+  }
+
+  /*
+   * A press in a tool takes the keyboard from here as soon as it begins. A line that comes with that
+   * would make the tool lower, and what is pressed would move away before the press ends. So such a
+   * line takes its room a moment later. One that stands where another stood takes none.
+   */
+  .keys.later {
+    animation: after-the-press 0s 1s backwards;
+  }
+
+  @keyframes after-the-press {
+    from {
+      max-height: 0;
+      margin: 0;
+      overflow: hidden;
+      visibility: hidden;
+    }
   }
 
   /* On a phone the line with the keys has room for one thing, and a screen reader gets both. */

@@ -27,6 +27,8 @@ One person, on Linux, in the browser, on their own computer, with OpenCode and C
 
 **Changed on 25 December 2026:** your own automations at a time are in V1, such as your end of the day at half past five. They start a conversation on your computer. Automations of a product, on a schedule or an event, stay in V3. Other people's extensions are in V1 too, with step 24. Goals, repositories and what came out elsewhere are new, as steps 28 and 29.
 
+**Changed on 27 December 2026:** "Get ready" became "Setup", which also shows what Flab found and all that you can add, and Settings became a page ([0102](decisions/0102-first-start-without-a-tour.md#setup-was-get-ready)). A window of its own on Linux, which was meant for later, is in V1 too ([0108](decisions/0108-the-desktop-app.md)).
+
 **V1 is done when**
 - We have built Flab in Flab for a week, and listed every time we had to leave it.
 - You have made three tools of your own: Pods, Logs and an incident timeline. Together they use selection, shared data, actions and events.
@@ -188,13 +190,14 @@ On 25 December 2026. Each step's page in [plans](plans/README.md) says what is b
 | **Built** | Waves 1 to 3. In wave 4, steps [13 to 17](plans/wave-4-the-working-day.md), with [product notes](decisions/0106-notes-of-a-product.md) that reach agents, [18](plans/wave-4-the-working-day.md#step-18-arranging), which nobody new has tried yet, [22](plans/wave-4-the-working-day.md#step-22-tickets), 23, [23b](decisions/0084-forkline-on-the-map.md), [26](plans/wave-4-the-working-day.md#step-26-blocks-in-answers), and [27](plans/wave-4-the-working-day.md#step-27-claude-code) but the rest of part 9, trying it by hand |
 | | [Work everywhere](plans/wave-4-work-everywhere.md): 28, and 29 but part 4, Claude’s cloud workers on the map |
 | | [Living in it](plans/wave-5-living-in-it.md): 19, 20, where installing through npm is [built](decisions/0107-distribution-name-and-licence.md) for Linux and waits for its first release, [24](plans/wave-5-living-in-it.md#step-24-sharing) but part 8, trying it with a real Git host, and 25 |
+| | [Flab's own window](decisions/0108-the-desktop-app.md), which the npm packages bring along, and which waits for its first release as they do |
 | **Next** | Step 24 part 8, then step 21, a week in Flab |
 | **Still to be decided** | Whether a foreman may start a run of one of Flab's fixed factories by itself, which [0081](decisions/0081-every-way-of-working.md) suggests, and what [0031](decisions/0031-operations-for-agents.md) and [0057](decisions/0057-the-field-is-flabs.md#next-step-makes-work) (only your press starts one) then have to say. What is still open about agents elsewhere ([0081](decisions/0081-every-way-of-working.md#still-open)) and about [extensions](decisions/0072-what-an-extension-is-made-of.md#still-open). A run's branch keeps the worker's commits ([0008](decisions/0008-one-runner-per-run.md#a-private-copy-and-a-branch-as-the-result)), so it can also carry a file that was committed and later removed |
 | **Not tested yet** | On a real Forkline: a foreman run, its conversation and every press, the map of agents in a long session with a real engine, tickets with a real sign-in or a private repository, a real phone, a real screen reader, macOS, a long conversation over a day of use in a visible browser |
 
 # Later
 
-Talking to foremen of other factories, runners elsewhere for Flab's factories ([0081](decisions/0081-every-way-of-working.md#every-agent-is-a-flabagent-wherever-it-is)), moving tickets on the board, watching a session live that runs in a terminal, more connectors, a whole setup as one link, and trying a tool on its web page ([0072](decisions/0072-what-an-extension-is-made-of.md#adding)), macOS (where Flab's own Git settings for a copy need `core.ignorecase` and `core.precomposeunicode`, see [0057](decisions/0057-the-field-is-flabs.md#only-a-persons-press-what-they-saw-and-once)), a desktop app, and importers for the Open Factory Spec and Forkline routines.
+Talking to foremen of other factories, runners elsewhere for Flab's factories ([0081](decisions/0081-every-way-of-working.md#every-agent-is-a-flabagent-wherever-it-is)), moving tickets on the board, watching a session live that runs in a terminal, more connectors, a whole setup as one link, and trying a tool on its web page ([0072](decisions/0072-what-an-extension-is-made-of.md#adding)), macOS (where Flab's own Git settings for a copy need `core.ignorecase` and `core.precomposeunicode`, see [0057](decisions/0057-the-field-is-flabs.md#only-a-persons-press-what-they-saw-and-once)), and importers for the Open Factory Spec and Forkline routines.
 
 # Working assumptions
 

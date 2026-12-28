@@ -3,6 +3,7 @@
 //! | Request | Result |
 //! | --- | --- |
 //! | `GET /api/products/{name}/place?repository=` | Where a conversation about it could work, what isn't committed, and what is going on there: [`crate::Where`] |
+//! | `GET /api/flab-place` | The same for your Flab repository, in which a conversation without a product can work |
 //! | `GET /api/engines` | The names of the engines, which one is the default, and what is known about each, also if its program isn't there: [`crate::Engines`] |
 //! | `GET /api/engines/{name}` | For Claude Code, its version and whether it is signed in. `null` for others |
 //! | `GET /api/agent-blocks` | Whether agents are told about blocks in answers, and what to copy: [`crate::blocks::AgentBlocks`] |
@@ -55,6 +56,7 @@ pub fn routes() -> Router<Core> {
         .route("/api/engines", get(engines))
         .route("/api/engines/{name}", get(engine_check))
         .route("/api/along", post(along))
+        .route("/api/flab-place", get(flab_place))
         .route("/api/agent-blocks", get(agent_blocks).post(tell_blocks))
         .route(
             "/api/conversations",
@@ -93,6 +95,10 @@ async fn place(
     Query(wanted): Query<Repository>,
 ) -> Answer {
     reply(core.place_of(&name, wanted.repository.as_deref()).await?)
+}
+
+async fn flab_place(State(core): State<Core>) -> Answer {
+    reply(core.flab_place().await?)
 }
 
 async fn engine_check(

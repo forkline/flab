@@ -115,13 +115,11 @@ document.body.append('It works')`
 </script>
 
 {#snippet list(tools: Tool[])}
-  <ul>
+  <ul class="flab-aligned">
     {#each tools as tool (tool.name)}
       <li>
-        <div class="title">
-          <h3>{tool.title}</h3>
-          <button aria-label="Open {tool.title}" onclick={() => onOpen(tool)}>Open</button>
-        </div>
+        <h3>{tool.title}</h3>
+        <button class="flab-act" aria-label="Open {tool.title}" onclick={() => onOpen(tool)}>Open</button>
         <dl>
           {#if tool.from === 'added'}
             <dt>From</dt>
@@ -250,11 +248,11 @@ document.body.append('It works')`
         {#if open.length > 0}
           <section aria-label="What you asked for">
             <h3>What you asked for</h3>
-            <ul class="removed">
+            <ul class="removed flab-aligned">
               {#each open as { ref, title, state } (ref.id)}
                 <li>
                   <a href="#tools/ask/{ref.id}">{visibly(title)}</a>
-                  <span class="quiet">{states[state] ?? 'An agent works on it'}</span>
+                  <span class="quiet flab-act">{states[state] ?? 'An agent works on it'}</span>
                 </li>
               {/each}
             </ul>
@@ -265,21 +263,28 @@ document.body.append('It works')`
       {#if removed?.tools.length}
         <section aria-label="Removed tools">
           <h3>Removed</h3>
-          <ul class="removed">
+          <ul class="removed flab-aligned">
             {#each removed.tools as name (name)}
               <li>
                 <code>tools/{visibly(name)}</code>
-                <a href="#tools/history/{encodeURIComponent(name)}" aria-label="History of {name}">History</a>
+                <a class="flab-act" href="#tools/history/{encodeURIComponent(name)}" aria-label="History of {name}">History</a>
               </li>
             {/each}
           </ul>
         </section>
       {/if}
       {#if local.value && !folder && mine.length === 0}
-        <p>
-          Your tools are in your Flab repository, and Flab doesn’t know where that is. Write its folder
-          as <code>flab_repository</code> into settings.json in Flab’s data folder.
-        </p>
+        {#if api.ready}
+          <p class="flab-beside">
+            <span>Your tools are in your Flab repository, and Flab has none that it can use yet.</span>
+            <a href="#setup/flab">Open Setup</a>
+          </p>
+        {:else}
+          <p>
+            Your tools are in your Flab repository, and Flab doesn’t know where that is. Write its
+            folder as <code>flab_repository</code> into settings.json in Flab’s data folder.
+          </p>
+        {/if}
       {:else if folder}
         <details open={mine.length === 0}>
           <summary>Make a tool with code</summary>
@@ -304,11 +309,11 @@ document.body.append('It works')`
         <p><a class="button" href="#tools/connect">Connections</a></p>
         {#if connectors.length > 0}
           <h3>Your connectors</h3>
-          <ul class="removed">
+          <ul class="removed flab-aligned">
             {#each connectors as { what, title } (what)}
               <li>
                 <span>{visibly(title)} <code>{visibly(what)}</code></span>
-                <a href="#tools/share/{what}" aria-label="Share {visibly(title)}">Share</a>
+                <a class="flab-act" href="#tools/share/{what}" aria-label="Share {visibly(title)}">Share</a>
               </li>
             {/each}
           </ul>
@@ -337,6 +342,14 @@ document.body.append('It works')`
 </div>
 
 <style>
+  .flab-beside a {
+    display: inline-block;
+    min-height: 44px;
+    align-content: center;
+    color: var(--flab-selected-text);
+    font-weight: 600;
+  }
+
   .lists {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
@@ -364,7 +377,7 @@ document.body.append('It works')`
 
   ul {
     display: grid;
-    gap: 14px;
+    row-gap: 14px;
     margin: 0;
     padding: 0;
     list-style: none;
@@ -372,7 +385,7 @@ document.body.append('It works')`
 
   li {
     display: grid;
-    gap: 6px;
+    row-gap: 6px;
     min-width: 0;
   }
 
@@ -414,14 +427,10 @@ document.body.append('It works')`
   }
 
   .removed {
-    gap: 0;
+    row-gap: 0;
   }
 
   .removed li {
-    gap: 12px;
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
     min-height: 44px;
     padding: 0;
     border: 0;
@@ -432,13 +441,6 @@ document.body.append('It works')`
     align-items: center;
     min-height: 44px;
     color: inherit;
-  }
-
-  .title {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
   }
 
   h3,

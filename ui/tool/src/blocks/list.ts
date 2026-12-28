@@ -45,6 +45,7 @@ export function list<Row extends object>(
       const rows = left > 1 ? given.slice(0, now.first) : given
       others.hidden = left <= 1
       setText(others, `Show ${left} more`)
+      all.classList.toggle('flab-columns', rows.length <= MOST_IN_COLUMNS)
       const keys = keysOf(rows, now.id)
       const places = [...items.keys()]
       const place = places.findIndex((key) =>
@@ -89,6 +90,13 @@ export function list<Row extends object>(
   return block
 }
 
+/**
+ * Up to here the buttons of all rows stand in one column. A longer list keeps each row’s buttons after
+ * its text, so that the rows out of sight are left undrawn: laying them out together takes about three
+ * times as long for hundreds of rows.
+ */
+const MOST_IN_COLUMNS = 100
+
 const style = `
 .flab-list li { display: flex; align-items: center; gap: 8px; margin: 0 -10px; content-visibility: auto; contain-intrinsic-height: auto 56px; }
 .flab-list li + li::before {
@@ -97,7 +105,7 @@ const style = `
 .flab-list li { position: relative; }
 .flab-list .flab-item {
   display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) auto; align-content: center; gap: 0 12px;
-  min-width: 0; min-height: 44px; padding: 6px 10px; border-radius: var(--flab-shape-item); line-height: 1.35;
+  min-width: 0; max-width: var(--flab-reading-width, 70ch); min-height: 44px; padding: 6px 10px; border-radius: var(--flab-shape-item); line-height: 1.35;
 }
 .flab-list .flab-title { grid-column: 1; font-weight: 600; unicode-bidi: isolate; }
 .flab-list .flab-note { grid-column: 1; color: var(--flab-text-quiet); font-size: var(--flab-type-size-small); unicode-bidi: isolate; }
@@ -107,6 +115,12 @@ const style = `
 .flab-list .flab-others { margin-top: 8px; }
 .flab-list button.flab-item:hover { background: var(--flab-quiet); }
 .flab-list button.flab-item[aria-current] { background: var(--flab-selected-fill); }
+/* The buttons of all rows stand in one column, right after the widest text. A row that is a subgrid
+   has to be drawn with the others, so these lists leave none undrawn. Long lists don’t do this. */
+@container (width >= 480px) {
+  .flab-list ul.flab-columns:has(.flab-actions:not([hidden])) { display: grid; grid-template-columns: fit-content(var(--flab-reading-width, 70ch)) auto minmax(0, 1fr); }
+  .flab-list ul.flab-columns:has(.flab-actions:not([hidden])) > li { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; content-visibility: visible; }
+}
 .flab-list li:has([aria-current])::before, .flab-list li:has([aria-current]) + li::before { border-color: transparent; }
 /* Without room next to the words, the state becomes a coloured word below them. */
 @container (width < 290px) {

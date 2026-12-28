@@ -8,6 +8,7 @@ import Preview from './Preview.svelte'
 import type { Services } from './Slot.svelte'
 import type { Adds } from './shared.ts'
 import { Steady } from './talk/steady.svelte.ts'
+import { keepUnsent, unsent } from './unsent.ts'
 import { visibly } from './visibly.ts'
 import WishForm from './WishForm.svelte'
 
@@ -29,7 +30,7 @@ interface Props {
 const { api, edits, services, theme, adds, product, name, tool, live, onAsked }: Props = $props()
 
 const place = untrack(() => `ask ${name}`)
-let text = $state(sessionStorage.getItem(place) ?? '')
+let text = $state(unsent(place, ''))
 let chosen = $state.raw<Chosen>()
 let pointing = $state(false)
 let busy = $state(false)
@@ -44,7 +45,7 @@ const engine = $derived(picked || maker?.engine || '')
 /** The same one while the wish is the same, so that asking again can't start a second run. */
 let last = { wish: '', key: '' }
 
-$effect(() => sessionStorage.setItem(place, text))
+$effect(() => keepUnsent(place, text, ''))
 // Which engine and model it starts, and what that engine does. Nothing is asked for with a choice
 // that the person couldn't see.
 
@@ -93,7 +94,7 @@ async function send() {
   })
   busy = false
   if (answer.result === 'done') {
-    sessionStorage.removeItem(place)
+    localStorage.removeItem(place)
     return onAsked(answer.run.id)
   }
   const why = 'reason' in answer ? answer.reason : undefined
@@ -117,7 +118,20 @@ async function send() {
       unseen={!isShown}
       steady={asks}
       onSend={send}
-    />
+    >
+      {#snippet before()}
+        {#if engines && engines.length > 1 && maker}
+          <label class="engine">
+            Engine
+            <select value={engine} onchange={(event) => (picked = event.currentTarget.value)}>
+              {#each engines as name (name)}
+                <option value={name}>{visibly(name)}</option>
+              {/each}
+            </select>
+          </label>
+        {/if}
+      {/snippet}
+    </WishForm>
     {#if problem}<p class="note" role="alert">{visibly(problem)}</p>{/if}
     {#if !isShown && unshown}
       <p class="note" role="alert">
@@ -130,23 +144,15 @@ async function send() {
       </p>
     {/if}
     {#if maker && engines}
-      {#if engines.length > 1}
-        <p class="small">
-          <label>
-            Engine
-            <select value={engine} onchange={(event) => (picked = event.currentTarget.value)}>
-              {#each engines as name (name)}
-                <option value={name}>{visibly(name)}</option>
-              {/each}
-            </select>
-          </label>
-        </p>
-      {/if}
       <p class="quiet small">
         This starts {visibly(engine)} with {maker.model && engine === maker.engine ? `the model ${visibly(maker.model)}` : 'the model that it uses anyway'}.
         It works in a copy, and gets your request, the tool, and what your other tools say about themselves.
-        To use another one, write <code>{'"tool_maker": { "engine": "…", "model": "…" }'}</code> into
-        settings.json in Flab’s data folder.
+        {#if api.ready}
+          <a href="#settings/tool-maker">Change the usual one in Settings</a>
+        {:else}
+          To use another one, write <code>{'"tool_maker": { "engine": "…", "model": "…" }'}</code> into
+          settings.json in Flab’s data folder.
+        {/if}
       </p>
       {#if claude.includes(engine)}
         <p class="quiet small">
@@ -177,6 +183,19 @@ async function send() {
 </div>
 
 <style>
+  .engine {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+
+  a {
+    display: inline-block;
+    min-height: 44px;
+    align-content: center;
+    color: var(--flab-selected-text);
+  }
+
   select {
     min-height: 44px;
     padding: 0 10px;

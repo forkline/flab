@@ -67,8 +67,10 @@ async function save(event: Event) {
 
 <form onsubmit={save}>
   {#each rows as row (row.name)}
-    {const { name, title, hint, optional, choices = [], mistake, base } = $derived(row)}
-    {const describes = $derived(`${id}-${name}-hint ${id}-${name}-from ${id}-${name}-wrong`)}
+    {const { name, title, hint, advice, optional, choices = [], mistake, base } = $derived(row)}
+    {const describes = $derived(
+      `${id}-${name}-hint ${id}-${name}-advice ${id}-${name}-from ${id}-${name}-wrong`,
+    )}
     <div class="field">
       <label id="{id}-{name}-label" for="{id}-{name}">
         {visibly(title)}{optional ? ' (can be empty)' : ''}
@@ -90,6 +92,7 @@ async function save(event: Event) {
           <p id="{id}-{name}-hint" class="quiet small">Such as <code>{visibly(hint)}</code></p>
         {/if}
       {/if}
+      {#if advice}<p id="{id}-{name}-advice" class="quiet small">{visibly(advice)}</p>{/if}
       {#if mistake}
         <p id="{id}-{name}-wrong" class="note">{mistake}</p>
       {/if}

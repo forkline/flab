@@ -6,7 +6,7 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, Output, Stdio};
+use std::process::{Child, ChildStdout, Command, Output, Stdio};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
@@ -223,6 +223,8 @@ impl Bench {
             .env("HOME", self.path("home"))
             // No test ever opens a real browser. There is no program with this name.
             .env("FLAB_BROWSER", self.path("no-browser"))
+            // Nor a window, unless a test names a stand-in for its program.
+            .env("FLAB_APP", "")
             // Nor a real Claude Code.
             .env("FLAB_CLAUDE", "")
             // Empty, unless a test writes it.
@@ -361,6 +363,25 @@ impl Server {
             address: url.strip_prefix("http://").unwrap().to_owned(),
             token: fs::read_to_string(about["token_file"].as_str().unwrap()).unwrap(),
         }
+    }
+
+    /// `flab` without a command, as `command` starts it, and what it prints. It has to be told to
+    /// stop when its stdin closes.
+    pub fn alone(bench: &Bench, mut command: Command) -> (Self, BufReader<ChildStdout>) {
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut process = command.spawn().unwrap();
+        let mut stdout = BufReader::new(process.stdout.take().unwrap());
+        let mut line = String::new();
+        stdout.read_line(&mut line).unwrap();
+        let url = line.trim_end().strip_prefix("Flab is running at http://");
+        let url = url.unwrap_or_else(|| panic!("it began with {line:?}"));
+        let token = fs::read_to_string(bench.data().join("token")).unwrap();
+        let server = Self {
+            process,
+            address: url.to_owned(),
+            token,
+        };
+        (server, stdout)
     }
 
     /// What the system knows about its process.
@@ -512,6 +533,26 @@ pub struct Event {
 }
 
 impl Events {
+    /// Whether a comment, which says nothing, arrives within this time. WebKit needs one after the
+    /// last event of a burst, or it holds that one back.
+    pub fn comment_within(&mut self, time: Duration) -> bool {
+        self.lines.get_ref().set_read_timeout(Some(time)).unwrap();
+        let start = Instant::now();
+        let mut line = String::new();
+        let found = loop {
+            line.clear();
+            match self.lines.read_line(&mut line) {
+                Ok(0) | Err(_) => break false,
+                Ok(_) if line.starts_with(':') => break true,
+                Ok(_) if start.elapsed() > time => break false,
+                Ok(_) => {}
+            }
+        };
+        let usual = Some(Duration::from_secs(30));
+        self.lines.get_ref().set_read_timeout(usual).unwrap();
+        found
+    }
+
     /// The next one of this kind.
     pub fn next_of(&mut self, kind: &str) -> Event {
         loop {

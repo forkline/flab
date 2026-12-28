@@ -618,6 +618,9 @@ impl Writer<'_> {
             Place::Copy { repository, .. } => {
                 format!("In a private copy of {}", repository.display())
             }
+            Place::Folder {
+                path, flab: true, ..
+            } => format!("In your Flab repository {}", path.display()),
             Place::Folder { path, .. } => format!("In your own folder {}", path.display()),
             Place::Empty => "In an empty folder of its own".to_owned(),
         };

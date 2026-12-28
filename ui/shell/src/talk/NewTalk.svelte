@@ -2,6 +2,7 @@
 import type { Product, Work } from '@forkline/flab-tool'
 import { visibly } from '../visibly.ts'
 import Starts from './Starts.svelte'
+import { FLAB } from './set-up.ts'
 import type { PlaceType, Wish } from './wish.svelte.ts'
 import { checkOf, engineWords, lastModeOf, sizeOf } from './words.ts'
 
@@ -15,16 +16,31 @@ interface Props {
   onLook(): void
   /** What Flab has to say about that, if it couldn’t do it. */
   looked: string
+  /** To where Flab is set up, if it has such a page. */
+  onSetUp: (() => void) | undefined
   /** The work item that it will work on. */
   workOn: Work | undefined
   onDropWorkOn(): void
 }
 
-const { id, wish, products, product, onProduct, onLook, looked, workOn, onDropWorkOn }: Props =
-  $props()
+const {
+  id,
+  wish,
+  products,
+  product,
+  onProduct,
+  onLook,
+  looked,
+  onSetUp,
+  workOn,
+  onDropWorkOn,
+}: Props = $props()
 
 const where = $derived(wish.where)
 const type = $derived(wish.type(product))
+const inFlab = $derived(wish.chosen === FLAB)
+/** What is known of the Flab repository, and not of the product before. */
+const flab = $derived(inFlab && wish.looksAtFlab ? where : undefined)
 const engines = $derived(wish.engines)
 const about = $derived(wish.about[wish.engine])
 const check = $derived(wish.checks[wish.engine])
@@ -54,6 +70,13 @@ const count = $derived(where?.changed.length ?? 0)
 const others = $derived(where?.in_folder ?? [])
 </script>
 
+{#snippet shared()}
+  <p class="attention" role="status">
+    {others.length === 1 ? 'Another conversation works' : 'Other conversations work'} in this folder
+    already: {others.map(({ title }) => `“${visibly(title)}”`).join(', ')}. Flab can’t keep them apart.
+  </p>
+{/snippet}
+
 <section aria-labelledby="{id}-title">
   <h3 id="{id}-title">New conversation</h3>
   {#if workOn}
@@ -68,6 +91,7 @@ const others = $derived(where?.in_folder ?? [])
       “{visibly(wish.engine)}”. Install it, or put another command for the engine into
       <code>engines</code> in settings.json. Then reload this page.
     </p>
+    {#if onSetUp}<p><button type="button" onclick={onSetUp}>Open Setup</button></p>{/if}
   {/if}
   {#if about?.kind === 'claude' && check?.signed_in === false}
     <p class="attention" role="status">
@@ -89,10 +113,11 @@ const others = $derived(where?.in_folder ?? [])
       <label for="{id}-product">About</label>
       <select
         id="{id}-product"
-        value={product}
+        value={inFlab ? FLAB : product}
         onchange={(event) => onProduct(event.currentTarget.value)}
       >
         <option value="">No product</option>
+        <option value={FLAB}>Your Flab repository</option>
         {#each products as { name } (name)}
           <option value={name}>{name}</option>
         {/each}
@@ -131,14 +156,34 @@ const others = $derived(where?.in_folder ?? [])
           {lastModeOf(about.last_mode)}</span
         >
       {:else}
-        Shown once it starts
+        What it asks first: shown once it starts
       {/if}
       {#if about.kind === 'claude' && check}
         · {checkOf(check)}
       {/if}
     </p>
   {/if}
-  {#if product}
+  {#if inFlab}
+    <p class="small">Change your factories, products and connections with an agent.</p>
+    {#if wish.problem}
+      <p class="attention" role="status">
+        Flab can’t use your Flab repository: {visibly(wish.problem)}
+      </p>
+      {#if onSetUp}<p><button type="button" onclick={onSetUp}>Open Setup</button></p>{/if}
+    {:else if flab}
+      <p class="small attention" data-own-files>
+        The engine changes your own files in {visibly(flab.folder)}{flab.branch
+          ? `, on the branch ${visibly(flab.branch)}`
+          : ''}. {count === 0
+          ? 'Nothing there is uncommitted.'
+          : count === 1
+            ? 'A file there isn’t committed.'
+            : `${count} files there aren’t committed.`} Flab can’t take anything back.
+      </p>
+      {#if others.length > 0}{@render shared()}{/if}
+      {#if about?.kind === 'claude'}<Starts starts={flab.claude_starts} who="Claude Code" />{/if}
+    {/if}
+  {:else if product}
     {#if wish.problem}
       <p class="attention" role="status">
         Flab can’t look at the folder of this product: {visibly(wish.problem)}
@@ -167,13 +212,7 @@ const others = $derived(where?.in_folder ?? [])
         </label>
       {/each}
     </fieldset>
-    {#if type === 'folder' && others.length > 0}
-      <p class="attention" role="status">
-        {others.length === 1 ? 'Another conversation works' : 'Other conversations work'} in this
-        folder already: {others.map(({ title }) => `“${visibly(title)}”`).join(', ')}. Flab can’t keep
-        them apart.
-      </p>
-    {/if}
+    {#if type === 'folder' && others.length > 0}{@render shared()}{/if}
     {#if type === 'copy' && where && count > 0}
       <fieldset class="files">
         <legend>
@@ -230,7 +269,14 @@ const others = $derived(where?.in_folder ?? [])
       <p>{engineWords('claude')}</p>
     </details>
   {:else}
-    <p class="small quiet">{engineWords(about?.kind)}</p>
+    <p class="small quiet">
+      {engineWords(about?.kind)}
+      {#if about?.kind === 'opencode'}
+        <a href="https://opencode.ai/docs/permissions" target="_blank" rel="noreferrer">
+          How to set what it asks first
+        </a>
+      {/if}
+    </p>
   {/if}
 </section>
 
@@ -249,6 +295,13 @@ const others = $derived(where?.in_folder ?? [])
     background: var(--flab-attention-fill);
     color: var(--flab-attention-text);
     font-weight: 700;
+  }
+
+  a {
+    display: inline-block;
+    min-height: 44px;
+    align-content: center;
+    color: var(--flab-selected-text);
   }
 
   summary {

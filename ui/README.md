@@ -15,6 +15,7 @@ pnpm exec playwright install chromium   # once
 pnpm dev          # http://localhost:5180 with your running Flab, reloads a tool when its files change
 pnpm dev:sample   # the same with sample data, without Flab
 pnpm test         # PORT=... to use another port than 5190. Builds everything first, Rust included.
+pnpm test:webkit  # the core tests in WebKit, as in the desktop app. See below.
 pnpm lint
 pnpm typecheck
 pnpm bench        # about 30 seconds, Linux only
@@ -243,3 +244,21 @@ The address says which workspace is open, such as `#runs`, and which page of it,
 - `pnpm measure-blocks` asks real models the ten tasks of [step 26](../docs/plans/wave-4-the-working-day.md#step-26-blocks-in-answers), told nothing, the few lines or all about `flab` blocks. Without `--start` it only says what it would send. `--fake` tries it with a scripted engine.
 
 Run `pnpm build:tests` before these.
+
+## Tests in WebKit
+
+The desktop app's window is WebKit, not Chromium ([experiment 81](../docs/experiments/0081-can-flab-be-a-desktop-app-with-tauri.md)). `pnpm test:webkit` runs the `core` tests in Playwright's WebKit, which says that it is the app. Once before that: `pnpm exec playwright install webkit`. It isn't the WebKit of your system, and the window isn't tried by it.
+
+The project is only there with `FLAB_WEBKIT` set, so `pnpm test` doesn't run it. It runs two tests at a time.
+
+Playwright's WebKit is newer than any that a system has. So in this project the page and the tools lack what WebKitGTK 2.42 lacks (`tests/oldest.ts`), and `tool/src/engine.ts` fills it in ([experiment 86](../docs/experiments/0086-what-the-oldest-webkitgtk-lacks.md)). In every project, a test fails if a tool of Flab's own shows an error.
+
+**A test with a tool in a loop must not run in WebKit.** There the page and all its tools share one process, so nothing ends the loop, and what the tool sends piles up, about 500 MB each second ([experiment 84](../docs/experiments/0084-what-the-tests-found-in-webkit.md)). Skip it with `oneProcess` from `flab.ts`.
+
+| Left out                                                                         | Why                                                                                |
+| -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `stuck.spec.ts`, and one test each in `adding.spec.ts` and `talk-tricks.spec.ts` | A tool in a loop                                                                   |
+| `isolation.spec.ts`: nothing a tool does reaches the network                     | It starts a Chromium of its own, and reads its net log                             |
+| `isolation.spec.ts`: WebRTC cannot send anything                                 | WebKit lets a tool send through WebRTC. The app's window switches that off itself. |
+| `arranging-drag.spec.ts`: with a finger                                          | The finger is moved with the DevTools protocol of Chromium                         |
+| `stranger.spec.ts`: a program that keeps its connection                          | An open fault ([0027](../docs/decisions/0027-signing-in-a-page.md#consequences))   |

@@ -81,7 +81,7 @@
 //! | Shared records, actions, published events and what tools store | See [`shared`] |
 //! | `GET /recovery`, `POST /recovery` | The recovery screen, plain HTML with its own key and no header. See [`recovery`] |
 //! | `/api/end-of-day...` | Your own end of the day: see the module `end_of_day` |
-//! | `GET /api/events?after=` | What changes from now on, or after a cursor. `notes.changed` names the work item, for a new text and for the right to write one. `conversation.grew` has no cursor: it comes for a conversation that somebody [follows](Core::news) |
+//! | `GET /api/events?after=` | What changes from now on, or after a cursor. `notes.changed` names the work item, for a new text and for the right to write one. `conversation.grew` has no cursor: it comes for a conversation that somebody [follows](Core::news). A comment follows 20 ms after the last event of a burst, so that it arrives in WebKit |
 //!
 //! Every request needs the header `Authorization: Bearer <secret>`, except the one to sign in. The
 //! secret is the token of this data folder, or the key of a page. Errors are `{"error": "..."}`.
@@ -158,6 +158,10 @@ const PART: u64 = 4 * MIB;
 const LARGEST_PART: u64 = 16 * MIB;
 /// How often to look for changes while a client listens. Nothing happens without one.
 const POLL: Duration = Duration::from_millis(200);
+/// How long after the last of what a stream sends something else follows. WebKit's `fetch` holds
+/// the end of a burst back until more data comes, and would otherwise wait for the next thing that
+/// happens, or for the keep-alive. See `docs/experiments/0081-can-flab-be-a-desktop-app-with-tauri.md`.
+const FLUSH: Duration = Duration::from_millis(20);
 /// As many lines of the stack of an error as are looked up.
 const MOST_PLACES: usize = 20;
 
@@ -393,7 +397,7 @@ async fn check(State(guard): State<Arc<Guard>>, mut request: Request, next: Next
             }
             Ok(Holder::Nobody) => {
                 let message = "the token is wrong, or this page isn't signed in any more. Open Flab \
-                               again with `flab open`";
+                               again with `flab`";
                 return refuse(StatusCode::UNAUTHORIZED, message);
             }
             Err(error) => return error.into_response(),
@@ -808,6 +812,7 @@ async fn events(
         look_again: Instant::now(),
         sizes: HashMap::new(),
         waiting: VecDeque::new(),
+        flush_at: None,
     };
     let events = stream::try_unfold(listener, async |mut listener| {
         let event = listener.next().await?;
@@ -827,13 +832,21 @@ struct Listener {
     /// How long the records of followed conversations were when it last said that they grew.
     sizes: HashMap<String, u64>,
     waiting: VecDeque<Event>,
+    /// When a comment follows the last event, so that it arrives. Missing while nothing was sent
+    /// since the last one, so there is no timer while nothing happens.
+    flush_at: Option<Instant>,
 }
 
 impl Listener {
     async fn next(&mut self) -> Result<Event> {
         loop {
             if let Some(event) = self.waiting.pop_front() {
+                self.flush_at = Some(Instant::now() + FLUSH);
                 return Ok(event);
+            }
+            if self.flush_at.is_some_and(|at| at <= Instant::now()) {
+                self.flush_at = None;
+                return Ok(Event::default().comment(""));
             }
             if self.look_again <= Instant::now() {
                 self.tools.want();
@@ -851,11 +864,14 @@ impl Listener {
             }
             let grown = self.core.grown();
             // Nobody follows, so there is nothing to do before the next look at everything.
-            let until = if grown.is_empty() {
+            let mut until = if grown.is_empty() {
                 self.look_again
             } else {
                 self.look_again.min(Instant::now() + LOOK)
             };
+            if let Some(flush_at) = self.flush_at {
+                until = until.min(flush_at);
+            }
             self.sizes
                 .retain(|id, _| grown.iter().any(|(reference, _)| reference.id == *id));
             for (reference, size) in grown {

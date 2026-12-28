@@ -70,6 +70,8 @@ const changed = $derived(yours?.columns && yours.base !== workspace.base?.revisi
   }
 
   p {
-    flex: 1 1 200px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: var(--flab-reading-width);
   }
 </style>

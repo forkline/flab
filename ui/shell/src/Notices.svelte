@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Connection } from './api.ts'
+import { inApp } from './app.ts'
 
 interface Props {
   connection: Connection
@@ -28,7 +29,8 @@ const canIsolate = !!userAgentData?.brands.some(
   ({ brand, version }) => brand === 'Chromium' && Number(version) >= 152,
 )
 const browser = /Firefox\//.test(navigator.userAgent) ? 'Firefox' : 'This browser'
-let warned = $state(canIsolate || localStorage.getItem(seen) !== null)
+// The window of Flab's own keeps tools offline by itself.
+let warned = $state(canIsolate || inApp || localStorage.getItem(seen) !== null)
 
 function dismiss() {
   warned = true
@@ -52,7 +54,7 @@ function dismiss() {
   {#if connection === 'gone'}
     <p class="attention">
       <strong>Flab isn’t answering.</strong>
-      What you see may be old. Runs go on without it. Start it again with <code>flab serve</code>,
+      What you see may be old. Runs go on without it. Start it again with <code>flab</code>,
       and this page goes on by itself.
     </p>
   {/if}
@@ -122,8 +124,9 @@ function dismiss() {
   }
 
   .warning p {
-    flex: 1 1 300px;
-    max-width: 900px;
+    flex: 0 1 auto;
+    min-width: 0;
+    max-width: var(--flab-reading-width);
     padding: 6px 0;
     text-align: left;
   }

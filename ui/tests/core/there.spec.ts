@@ -1,6 +1,6 @@
 /** A person writes to a foreman that works on a fake Forkline on this computer. */
 import type { Frame, Page } from '@playwright/test'
-import { command, slot, tool, untilItCounts } from '../flab.ts'
+import { allowClipboard, command, slot, tool, untilItCounts } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
 import type { Bench as Options } from './bench.ts'
 import {
@@ -78,7 +78,7 @@ test('the instruction about blocks for the foreman is copied from below its conv
   create,
   context,
 }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await allowClipboard(context)
   const { fake } = await open(page, create)
   const copy = button(page, 'Copy the instruction about blocks')
   await expect(copy).toBeHidden()

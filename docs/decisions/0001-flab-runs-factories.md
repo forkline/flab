@@ -25,7 +25,7 @@ Tests with a real model are slow, cost money and never give the same result twic
 
 - Core and runner: Rust, one binary.
 - Storage: SQLite, plus files. Work items and runs are files now, and SQLite is an index of them ([0032](0032-work-items-in-files.md)).
-- API: HTTP and JSON, with server-sent events. The same operations are offered to agents over MCP.
+- API: HTTP and JSON, with server-sent events. 20 ms after the last of a burst follows an empty comment, because WebKit holds back the end of a burst until more arrives ([experiment 84](../experiments/0084-what-the-tests-found-in-webkit.md)). The same operations are offered to agents over MCP.
 - UI: Svelte 5 and TypeScript, served by the core and opened in any browser.
 - Linux first, then macOS. A desktop app can come later.
 

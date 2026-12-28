@@ -41,6 +41,8 @@ export interface Setting {
   name: string
   title: string
   hint: string | null
+  /** What to choose and why, in a sentence or two. */
+  advice?: string
   optional: boolean
   /** The only values. The first is the usual one. */
   choices: string[]
@@ -66,7 +68,18 @@ export interface Connector {
   settings: Setting[]
   /** What it can give, such as `flab/ticket`. */
   kinds: string[]
+  /** Those that it starts. */
+  programs: Program[]
   problems: Problem[]
+}
+
+/** A program that a connector starts, as `runs` in its `extension.yaml` names it. */
+export interface Program {
+  name: string
+  /** Where it is. `null` if it isn't on this computer. */
+  path: string | null
+  /** The connector's words on how to get it and sign in. */
+  install: string
 }
 
 /** A connection, with both of its files. */

@@ -9,7 +9,8 @@ import { leaks, navigations, webrtc } from './leaks.ts'
 
 const all = { ...leaks, ...navigations }
 
-test('nothing a tool does reaches the network', async ({ baseURL, enter }, info) => {
+test('nothing a tool does reaches the network', async ({ baseURL, enter, browserName }, info) => {
+  test.skip(browserName === 'webkit', 'It starts a Chromium of its own, and reads its net log')
   // It tries one way after the other, and opens the page again for each that leaves it.
   test.slow()
   const attempt = async (frame: Frame, name: string, place: string) => {
@@ -62,7 +63,9 @@ test('nothing a tool does reaches the network', async ({ baseURL, enter }, info)
   expect(reached('tool')).toEqual([])
 })
 
-test('WebRTC cannot send anything', async ({ page }) => {
+test('WebRTC cannot send anything', async ({ page, browserName }) => {
+  // The app's window switches it off itself (experiment 81).
+  test.skip(browserName === 'webkit', 'WebKit lets a tool send through WebRTC')
   const socket = createSocket('udp4')
   await new Promise<void>((resolve) => socket.bind(0, '127.0.0.1', resolve))
   const { port } = socket.address()

@@ -151,7 +151,7 @@ From part 5:
 From the rest of part 6:
 
 - **An installed `claude` is an engine without any setting.** Flab looks for it on `PATH`, when it starts. `FLAB_CLAUDE` names another one, and none if it is empty. An engine `claude` in `settings.json` wins.
-- **Which engine and model you talk to is only yours** ([0101](0101-shared-and-yours.md)): `"conversation": { "engine": "claude" }` in `settings.json`, next to `tool_maker`. Without it, OpenCode. The page lets you choose for each new conversation and for each tool that an agent makes. A maker that is Claude Code gets `acceptEdits`.
+- **Which engine and model you talk to is only yours** ([0101](0101-shared-and-yours.md)): `"conversation": { "engine": "claude" }` in `settings.json`, next to `tool_maker`. Without it, [the usual engine](0102-first-start-without-a-tour.md#settled-while-building). The page lets you choose for each new conversation and for each tool that an agent makes. A maker that is Claude Code gets `acceptEdits`.
 - **Where you choose, Flab says** how the engine was the last time it opened a session on this computer ("Last time: Never asks", or "Shown once it starts"), and what differs about it. For Claude Code it also says the version, and whether it is signed in, from `claude --version` and the exit code of `claude auth status`. Flab reads nothing else of it, and holds nothing back: how an agent asks is up to its harness.
 
 ### What changes something in Flab

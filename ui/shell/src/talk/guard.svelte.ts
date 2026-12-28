@@ -34,6 +34,14 @@ export function createGuard(
     for (const steady of all) steady.touch()
   }
 
+  // Scrolling moves what is here too, and no size changes with it.
+  $effect(() => {
+    const look = () => {
+      for (const steady of all) steady.look()
+    }
+    return on(window, 'scroll', look, { capture: true, passive: true })
+  })
+
   const keyboard = createKeyboardGuard(top)
   // Otherwise the keyboard would come out of a tool for somebody who went to it by another button,
   // also to a strip that isn't on the screen any more.

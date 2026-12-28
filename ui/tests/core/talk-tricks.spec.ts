@@ -3,7 +3,7 @@
  * and it tries everything that a page in a frame can try.
  */
 import type { Frame, Locator, Page } from '@playwright/test'
-import { command, slot, untilItCounts } from '../flab.ts'
+import { command, oneProcess, slot, untilItCounts } from '../flab.ts'
 import { frameOf } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
@@ -451,7 +451,9 @@ test('a press counts for what was there, and not for what just appeared', async 
 test('while the tool hangs, a person can write, stop and answer', async ({
   page,
   create: make,
+  browserName,
 }) => {
+  test.skip(browserName === 'webkit', oneProcess)
   const bench = await make({ talk: [['until_cancelled'], [{ say: 'Two.' }]] })
   const { url } = await create(bench)
   const id = await bench.talk()
@@ -671,7 +673,8 @@ test('a tool that takes the keyboard in the middle of a press gets no key', asyn
   await expect.poll(() => at(page)).not.toBe('iframe')
   await page.keyboard.type('abc')
   expect(await frame.locator('input').inputValue()).toBe('')
-  expect(['asking', 'ready']).toContain((await known(bench, url, id)).state)
+  // The press stays on “No”, so it says that and nothing else.
+  await expect.poll(async () => (await known(bench, url, id)).state).toBe('ready')
   expect(await given(bench, url, id)).not.toContain('allow')
 })
 

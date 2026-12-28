@@ -182,6 +182,11 @@ async function openDiffs(
   }
   place.addEventListener('scroll', onScroll, { passive: true, signal })
   const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time))
+  /** Until nothing else happens. WebKitGTK can't say when that is, so there it's a short wait. */
+  const idle = () =>
+    'requestIdleCallback' in window
+      ? new Promise((resolve) => requestIdleCallback(resolve, { timeout: 1_000 }))
+      : pause(20)
 
   /**
    * What somebody reads doesn't move. At the end, the last line stays where it is, and what the
@@ -200,7 +205,7 @@ async function openDiffs(
       await pause(300)
       continue
     }
-    await new Promise((resolve) => requestIdleCallback(resolve, { timeout: 1_000 }))
+    await idle()
     if (!mayGrow(drawn.element)) continue
     await drawn.prepare?.()
     scroll.stay()

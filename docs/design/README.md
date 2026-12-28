@@ -157,7 +157,7 @@ Where the navigation sits is a setting of its own: side, top, narrow bar or dock
 | --- | --- |
 | 1000 px or more | Nothing |
 | 760 to 999 px | The side navigation becomes the narrow bar |
-| Below 760 px | Navigation at the bottom with Today, Work and Runs. One tool at a time. Selecting something opens the tool that shows it. Factories, Tools and the settings are in the commands. |
+| Below 760 px | Navigation at the bottom with Today, Work and Runs. One tool at a time. Selecting something opens the tool that shows it. Factories, Tools, Setup and Settings are in the commands, and Today has a link to Setup. |
 
 ## Rules
 
@@ -169,6 +169,10 @@ Where the navigation sits is a setting of its own: side, top, narrow bar or dock
 - No sideways scrolling at 390 px. Code and tables scroll inside their own panel.
 - A bar for a limit shows its share of the limit.
 - Text says what happened and what you can do, in plain words.
+- A button stands after the text that it acts on, about 20 px from it, or directly below it, however wide the screen is. Where several rows have the same action, their buttons stand in one column, right after the widest text. A list of the tool library with more than 100 rows keeps each row’s buttons after its own text instead, because one column means drawing every row. The title of a page has its buttons beside it. [Why](../decisions/0018-layouts-and-themes.md#where-a-button-stands).
+  - Not meant: what closes a panel or a dialog or opens its menu, which is in the corner; numbers and dates in the columns of a table; dialogs, and anything narrower than about 760 px, where the edge is near.
+  - Text to read and forms are no wider than about 70 characters. Code, maps, tables, terminals and conversations may use the whole width.
+  - In CSS, from `@forkline/flab-tool/base.css`, which the shell and the tools share: `.flab-beside` for a text and what acts on it, `.flab-aligned` for a list of rows with `.flab-act` in each, and `--flab-reading-width`.
 
 ## Arranging a workspace
 

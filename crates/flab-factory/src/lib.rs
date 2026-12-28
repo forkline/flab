@@ -46,7 +46,7 @@ pub use connector::{
     check_connection_name, is_compiled,
 };
 pub use draft::{
-    Mistake, Written, check_draft, lost_comments, read_draft, write_draft, write_yaml,
+    Mistake, Written, change_yaml, check_draft, lost_comments, read_draft, write_draft, write_yaml,
 };
 pub use factory::{
     FAILED, FINISHED, Factory, PASSED, Route, Stage, Target, Work, check_factory_text, workers_of,

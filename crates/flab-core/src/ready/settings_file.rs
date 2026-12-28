@@ -11,6 +11,24 @@ pub fn set(text: &str, path: &[&str], value: &Value) -> Result<String> {
     if text.trim().is_empty() {
         return Ok(format!("{}\n", nested(path, value, "", "  ")));
     }
+    check(text)?;
+    let start = skip_space(text.as_bytes(), 0);
+    set_in(text, start, path, value, "")
+}
+
+/// The text without the value at `path`, and without an object that this leaves empty. The rest
+/// stays as it is, as with [`set`].
+pub fn remove(text: &str, path: &[&str]) -> Result<String> {
+    if text.trim().is_empty() {
+        return Ok(text.to_owned());
+    }
+    check(text)?;
+    let start = skip_space(text.as_bytes(), 0);
+    Ok(remove_in(text, start, path))
+}
+
+/// Fails unless it is a JSON object, which is all that the rest here reads.
+fn check(text: &str) -> Result<()> {
     let broken = |reason: String| {
         Error::Invalid(format!(
             "settings.json isn't JSON that Flab can read ({reason}), so it wasn't changed. Repair \
@@ -21,8 +39,37 @@ pub fn set(text: &str, path: &[&str], value: &Value) -> Result<String> {
     if !parsed.is_object() {
         return Err(broken("it has to be an object".to_owned()));
     }
-    let start = skip_space(text.as_bytes(), 0);
-    set_in(text, start, path, value, "")
+    Ok(())
+}
+
+fn remove_in(text: &str, open: usize, path: &[&str]) -> String {
+    let [key, rest @ ..] = path else {
+        return text.to_owned();
+    };
+    let all = members(text, open);
+    let Some(at) = all.iter().rposition(|member| member.key == *key) else {
+        return text.to_owned();
+    };
+    if !rest.is_empty() {
+        let start = all[at].start;
+        if !text[start..].starts_with('{') {
+            return text.to_owned();
+        }
+        let without = remove_in(text, start, rest);
+        if without == text || !members(&without, start).is_empty() {
+            return without;
+        }
+        return remove_in(&without, open, &[key]);
+    }
+    let without = match (all.len(), all.get(at + 1)) {
+        (1, _) => replace(text, open + 1, matching(text.as_bytes(), open), ""),
+        // Up to where the next one begins, which takes its place.
+        (_, Some(next)) => replace(text, all[at].key_at, next.key_at, ""),
+        // The comma before the last one goes with it.
+        (_, None) => replace(text, all[at - 1].end, all[at].end, ""),
+    };
+    // An earlier one of the same name would count from now on.
+    remove_in(&without, open, path)
 }
 
 fn set_in(text: &str, open: usize, path: &[&str], value: &Value, indent: &str) -> Result<String> {
@@ -211,6 +258,34 @@ mod tests {
             set(by_hand, &["repositories", "x/y"], &json!("/a")).unwrap(),
             by_hand
         );
+    }
+
+    #[test]
+    fn a_value_goes_as_it_came() {
+        let by_hand = "{\n    \"daily_file\":  \"~/n/{year}.md\",\n    \"engines\": { \"mine\": [\"a\", \"}\"] }\n}\n";
+        for path in [&["idle_minutes"][..], &["conversation", "engine"]] {
+            let with = set(by_hand, path, &json!(1)).unwrap();
+            assert_eq!(remove(&with, path).unwrap(), by_hand, "{path:?}");
+        }
+        assert_eq!(
+            remove("{\"a\": 1, \"b\": 2}", &["a"]).unwrap(),
+            "{\"b\": 2}"
+        );
+        assert_eq!(
+            remove("{\"a\": 1, \"b\": 2}", &["b"]).unwrap(),
+            "{\"a\": 1}"
+        );
+        assert_eq!(remove("{\n  \"a\": 1\n}\n", &["a"]).unwrap(), "{}\n");
+        assert_eq!(remove("{\"a\": 1, \"a\": 2}", &["a"]).unwrap(), "{}");
+        let two = "{\"c\": {\"engine\": \"x\", \"model\": \"y\"}}";
+        assert_eq!(
+            remove(two, &["c", "model"]).unwrap(),
+            "{\"c\": {\"engine\": \"x\"}}"
+        );
+        for untouched in [&["x"][..], &["a", "b"]] {
+            assert_eq!(remove("{\"a\": null}", untouched).unwrap(), "{\"a\": null}");
+        }
+        assert!(remove("{", &["a"]).is_err());
     }
 
     #[test]

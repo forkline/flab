@@ -1,14 +1,24 @@
 default:
     @just --list
 
+# What `flab-app`, the program of Flab's window, is built with. Everything else builds without it.
+webkit := `pkg-config --atleast-version=2.42 webkit2gtk-4.1 2>/dev/null && echo here || echo missing`
+no_webkit := "WebKitGTK 4.1, 2.42 or later, isn't here, so flab-app is left out: Flab without its own window"
+
+# What a window does at a limit, with one that is lower than in a build for others. The usual build
+# comes after it and takes its place.
+limits := "cargo test --package flab-app --features automation --test window -- too_much_memory another_name"
+
 # Run all tests
 test:
-    cargo test --workspace
+    cargo test --workspace --exclude flab-app
+    @{{ if webkit == "here" { limits + " && cargo test --package flab-app" } else { "echo " + quote(no_webkit) } }}
 
 # Check formatting and lints
 lint: old-name
     cargo fmt --all --check
-    cargo clippy --workspace --all-targets -- -D warnings
+    cargo clippy --workspace --exclude flab-app --all-targets -- -D warnings
+    @{{ if webkit == "here" { "cargo clippy --package flab-app --all-targets -- -D warnings && cargo clippy --package flab-app --all-targets --features automation -- -D warnings" } else { "echo " + quote(no_webkit) } }}
 
 # The name before Flab doesn't come back into tracked files. These may still have it:
 # - docs/experiments, docs/research and docs/design/prototypes, which say what was true then,
@@ -25,11 +35,12 @@ old := '(?<![A-Za-z])l[a]b(?=s?(?![a-z]))|(?<![A-Z])(?<!Git)(?<!Jupyter)L[a]b(?=
 today := "':!docs/experiments' ':!docs/research' ':!docs/design/prototypes' ':!*LICENSE*'"
 kept := 's~(experiments|research|prototypes)/[A-Za-z0-9._#-]*~~g; s~[Ff]actory l[a]b~~g; s~the l[a]b where you build~~g; s~integrity: sha[0-9]+-[^}]*~~g'
 
-# Build `flab` with the page and the tools inside. Needs Node and pnpm
+# Build `flab` with the page and the tools inside, and `flab-app`, its window. Needs Node and pnpm
 build:
     pnpm --dir ui install --frozen-lockfile
     pnpm --dir ui build
     FLAB_REQUIRE_PAGE=1 cargo build --release --package flab
+    @{{ if webkit == "here" { "cargo build --release --package flab-app" } else { "echo " + quote(no_webkit) } }}
 
 # Serve Flab with the page and the tools from the `ui` folder, which has to be built first
 serve *args:

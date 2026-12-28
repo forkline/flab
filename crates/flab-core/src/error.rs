@@ -21,7 +21,7 @@ pub enum Error {
     /// Whoever asks has no right to this.
     #[error("{0}")]
     NotAllowed(String),
-    /// The page has to be opened again with `flab open`.
+    /// The page has to be opened again with `flab` or `flab open`.
     #[error("{0}")]
     NotSignedIn(String),
     /// Flab couldn't do its job.

@@ -35,7 +35,11 @@ const total = { show: 'numbers', label: 'All work', query: { from: 'flab/work', 
  */
 async function see(block: Locator, shows: () => Promise<unknown>) {
   await expect(async () => {
-    await block.evaluate((element) => element.scrollIntoView({ block: 'center' }))
+    await block.evaluate((element) => {
+      // WebKit doesn't scroll to what is inside of content that it skips, so to its entry first.
+      element.closest('article')?.scrollIntoView()
+      element.scrollIntoView({ block: 'center' })
+    })
     await shows()
   }).toPass()
 }

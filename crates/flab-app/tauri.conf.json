@@ -1,0 +1,6 @@
+{
+  "productName": "Flab",
+  "identifier": "sh.flab.app",
+  "app": { "windows": [], "withGlobalTauri": false, "security": { "capabilities": [] } },
+  "bundle": { "active": false, "icon": ["icons/flab.png"] }
+}

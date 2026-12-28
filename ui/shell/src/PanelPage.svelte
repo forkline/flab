@@ -274,6 +274,8 @@ async function save(event?: Event, base = form.base) {
     return
   }
   if (form.mistakes.length > 0) {
+    form.tried()
+    await tick()
     problem = 'Something isn’t right yet, so nothing was saved.'
     return document.querySelector<HTMLElement>('form [aria-invalid]')?.focus()
   }
@@ -621,9 +623,9 @@ function onDoneWith(words: string) {
         {#each form.others as { message, fix } (message + fix)}
           <p class="note">{visibly(message)} {visibly(fix)}</p>
         {/each}
-        {#if form.mistakes.length > form.others.length}
+        {#if form.said.length > form.others.length}
           <p class="note">
-            {form.mistakes.length === 1 ? 'One thing is' : `${form.mistakes.length} things are`} not
+            {form.said.length === 1 ? 'One thing is' : `${form.said.length} things are`} not
             right yet. You see it at the field.
           </p>
         {/if}
@@ -650,7 +652,7 @@ function onDoneWith(words: string) {
     </div>
     <!-- The form is long, so this stays in sight. -->
     <div class="buttons">
-      <button type="submit" class="main" aria-disabled={form.mistakes.length > 0}>
+      <button type="submit" class="main" aria-disabled={form.said.length > 0}>
         {inFile ? 'Put it into the workspace' : 'Save'}
       </button>
       {#if !form.isNew}
@@ -777,8 +779,7 @@ function onDoneWith(words: string) {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    justify-content: space-between;
-    gap: 6px 12px;
+    gap: 6px 20px;
   }
 
   .note button {

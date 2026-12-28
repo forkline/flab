@@ -4,13 +4,14 @@
 //! so several processes can use the same data folder at once, such as `flab serve` and `flab run`:
 //!
 //! ```text
-//! settings.json     where things are on this machine, written by you. "Get ready" sets single
+//! settings.json     where things are on this machine, written by you. The Setup page sets single
 //!                   values after you saw the difference. See [`ready`]
 //! flab.db            an index of the work items and the runs, and before an upgrade a copy of it
 //! token             what a program needs to use the API
 //! engine-checks.json  what each engine said when somebody had Flab try it. See [`ready`]
 //! engine-check-*/     where an engine works while it is tried, and gone afterwards
 //! first-steps-closed  there if the person doesn't want "First steps" any more
+//! app/              what Flab's own window keeps. See `docs/decisions/0108-the-desktop-app.md`
 //! serving/          the ports that Flab is served on
 //! work/<id>.jsonl   everything about one work item, a line for each change
 //! notes/<id>.jsonl  the notes of a goal, with every version. See [`notes`]
@@ -41,6 +42,7 @@ pub mod blocks;
 mod branches;
 mod conversations;
 mod day;
+mod definition_guide;
 mod definitions;
 pub mod elsewhere;
 mod end_of_day;
@@ -109,6 +111,7 @@ pub use conversations::{
     Stop, Stopping, Waiting, Where, may_talk, state_name,
 };
 pub use day::{Day, DayFile};
+pub use definition_guide::DEFINITIONS;
 pub use end_of_day::{
     EndOfDay, Finish, FinishState, Own, OwnDay, OwnPlace, OwnTime, Press, SetOwn, Start,
 };
@@ -690,6 +693,14 @@ impl Core {
     /// This program itself, for a check that needs it.
     fn program(&self) -> Option<&Path> {
         self.shared.runner.first().map(Path::new)
+    }
+
+    /// This program as a command for a shell, or its name if Flab doesn't know where it is.
+    pub(crate) fn program_in_shell(&self) -> String {
+        match self.program().and_then(Path::to_str) {
+            Some(program) => format!("'{}'", program.replace('\'', r"'\''")),
+            None => "flab".to_owned(),
+        }
     }
 
     /// The run that an earlier request with the same key started.

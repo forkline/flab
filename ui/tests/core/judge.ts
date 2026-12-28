@@ -282,7 +282,10 @@ function whatIsWrong(body: Element, { rows, inOrder, without = [] }: Look): stri
     return (text ?? '').replace(/\s+/g, ' ')
   }
   const everything = [body, ...body.querySelectorAll('*:not(script, style)')]
-    .filter((element) => element.checkVisibility({ visibilityProperty: true }))
+    .filter((element) => {
+      const sees = window.visibleToTests ?? element.checkVisibility
+      return sees.call(element, { visibilityProperty: true })
+    })
     .map((element) => ({ element, text: textOf(element) }))
   const whole = textOf(body)
   for (const word of without) {

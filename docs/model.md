@@ -87,7 +87,7 @@ The loop: a **work item** gets a **run**, which leaves **evidence**. If you had 
 - A conversation is `working`, `asking`, `ready` or `interrupted`. It can be about any number of things, or about nothing.
 - An answer in it is Markdown, and can have [blocks](blocks-in-answers.md) that Flab draws. They are what the agent says, and never a state of Flab's.
 - It has one main agent, which can have others below it. It is `working` as long as one of them is, also when the main one has answered.
-- It works in a private copy, in your own folder if you choose that, or in an empty one.
+- It works in a private copy, in your own folder if you choose that, or in an empty one. Without a product, it can also work in your Flab repository itself, so that an agent can change your definitions there.
 - A work item, a run or a branch can come from it, only when you ask. They link back to it.
 - It stays until you delete it. Then Flab's folder with its text is really gone. The engine is asked to delete its part too.
 

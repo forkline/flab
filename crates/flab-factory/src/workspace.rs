@@ -27,7 +27,7 @@ pub const WORKSPACES: &str = "workspaces";
 /// person said so on this computer.
 pub const OWN_WORKSPACES: [&str; 4] = ["today", "work", "runs", "factories"];
 /// Pages of Flab that aren't made of panels, or not from a file.
-const TAKEN: [&str; 2] = ["tools", "repository"];
+const TAKEN: [&str; 5] = ["tools", "repository", "setup", "settings", "ready"];
 /// The tools whose panel can stay out while there is nothing to show. The page has to know how to
 /// tell, so it is only these.
 const CAN_BE_EMPTY: [&str; 2] = ["flab/automations", "flab/notes"];

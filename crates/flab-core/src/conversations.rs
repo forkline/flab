@@ -33,9 +33,6 @@ use crate::{Core, Error, Result, along, new_id, runner, works_on};
 const PAGE: usize = 50;
 const LARGEST_PAGE: usize = 500;
 const LONGEST_KEY: usize = 200;
-/// Without one in the request.
-const ENGINE: &str = "opencode";
-
 /// A conversation, as shown in a list.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ConversationSummary {
@@ -285,21 +282,28 @@ pub enum NewPlace {
         #[serde(default)]
         repository: Option<String>,
     },
+    /// The person's Flab repository itself, only without a product. It takes no path: the folder is
+    /// the one that the settings name.
+    Flab {},
     Empty {},
 }
 
-/// Where a conversation about a product could work.
+/// Where a conversation about a product could work, or without one in the Flab repository.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Where {
-    /// The names of all repositories of the product, as it writes them.
+    /// The names of all repositories of the product, as it writes them. None for the Flab
+    /// repository.
     pub repositories: Vec<String>,
-    /// The one that the rest is about.
+    /// The one that the rest is about. Empty for the Flab repository.
     pub repository: String,
     /// Where it is on this machine.
     pub folder: PathBuf,
     /// The commit that the checkout is on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub commit: Option<String>,
+    /// The branch that the checkout is on, if it is on one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub branch: Option<String>,
     /// The files that aren't committed.
     pub changed: Vec<Changed>,
     /// The ignored files that go along. They can be secrets.
@@ -464,7 +468,7 @@ pub(crate) fn kind_of(command: &[String]) -> Option<&'static str> {
 }
 
 /// The program that has to be there for an engine to start.
-fn program_of(command: &[String]) -> Option<String> {
+pub(crate) fn program_of(command: &[String]) -> Option<String> {
     let program = if command
         .first()
         .is_some_and(|one| one == flab_runner::CLAUDE)
@@ -563,12 +567,10 @@ impl Core {
                 about.last_mode = Some(opened.mode);
             }
         }
+        let default = self.engine_for(&settings, &settings.conversation)?;
         Ok(Engines {
             engines: about.keys().cloned().collect(),
-            default: settings
-                .conversation
-                .engine
-                .unwrap_or_else(|| ENGINE.to_owned()),
+            default,
             about,
         })
     }
@@ -767,12 +769,8 @@ impl Core {
             Ok(checkout) => (Some(checkout), None),
             Err(error) => (None, Some(error.to_string())),
         };
-        let own = folder.canonicalize().ok();
-        let mut in_folder = self.index()?.conversations()?;
-        in_folder.retain(|one| {
-            // It is still there if the engine is, which can go on by itself.
-            one.folder.is_some() && one.folder == own && one.runner
-        });
+        let branch = git::branch_of(&folder).await;
+        let in_folder = self.working_in(&folder)?;
         let (commit, changed, included) = match checkout {
             Some(checkout) => (Some(checkout.commit), checkout.changed, checkout.included),
             None => (None, Vec::new(), Vec::new()),
@@ -784,10 +782,43 @@ impl Core {
             repositories: product.repositories.clone(),
             folder,
             commit,
+            branch,
             changed,
             included,
             no_copy,
             in_folder,
+        })
+    }
+
+    /// The conversations that work in this folder itself, or can at any moment.
+    fn working_in(&self, folder: &Path) -> Result<Vec<ConversationSummary>> {
+        let own = folder.canonicalize().ok();
+        let mut all = self.index()?.conversations()?;
+        all.retain(|one| {
+            // It is still there if the engine is, which can go on by itself.
+            one.folder.is_some() && one.folder == own && one.runner
+        });
+        Ok(all)
+    }
+
+    /// Where a conversation in the person's Flab repository works, as [`Self::place_of`] says it for
+    /// a product.
+    pub async fn flab_place(&self) -> Result<Where> {
+        let folder = flab_folder_of(&self.settings()?)?;
+        let checkout = talk::checkout(&folder).await.ok();
+        let (commit, changed) = checkout.map(|one| (one.commit, one.changed)).unzip();
+        let claude_starts = claude_starts_of(&folder, commit.as_deref()).await;
+        Ok(Where {
+            claude_starts,
+            repositories: Vec::new(),
+            repository: String::new(),
+            branch: git::branch_of(&folder).await,
+            in_folder: self.working_in(&folder)?,
+            folder,
+            commit,
+            changed: changed.unwrap_or_default(),
+            included: Vec::new(),
+            no_copy: None,
         })
     }
 
@@ -872,8 +903,8 @@ impl Core {
     ) -> Result<talk::Conversation> {
         let settings = self.settings()?;
         let chosen = settings.conversation.clone();
-        let default = chosen.engine.as_deref().unwrap_or(ENGINE);
-        let engine = new.engine.as_deref().unwrap_or(default);
+        let default = self.engine_for(&settings, &chosen)?;
+        let engine = new.engine.as_deref().unwrap_or(&default);
         let command = settings.engines.get(engine).ok_or_else(|| {
             let known: Vec<_> = settings.engines.keys().map(String::as_str).collect();
             let known = known.join(", ");
@@ -902,8 +933,11 @@ impl Core {
         let Some(product) = &new.product else {
             return match new.place {
                 None | Some(NewPlace::Empty {}) => Ok(Place::Empty),
+                Some(NewPlace::Flab {}) => own_folder(flab_folder_of(settings)?, true).await,
                 Some(_) => Err(Error::Invalid(
-                    "without a `product`, a conversation works in an empty folder".to_owned(),
+                    "without a `product`, a conversation works in an empty folder or in your Flab \
+                     repository"
+                        .to_owned(),
                 )),
             };
         };
@@ -916,18 +950,14 @@ impl Core {
         };
         let (repository, commit, taken, included) = match new.place.clone().unwrap_or(copy) {
             NewPlace::Empty {} => return Ok(Place::Empty),
+            NewPlace::Flab {} => {
+                let message = "your Flab repository is chosen without a `product`";
+                return Err(Error::Invalid(message.to_owned()));
+            }
             NewPlace::Folder { repository } => {
                 let (_, folder) = settings.one_repository_of(&product, repository.as_deref())?;
                 let path = folder.canonicalize().map_err(at(folder))?;
-                // It doesn't have to be a repository.
-                let checkout = talk::checkout(&path).await.ok();
-                let (commit, changed) = checkout.map(|one| (one.commit, one.changed)).unzip();
-                let changed = changed.unwrap_or_default().into_iter();
-                return Ok(Place::Folder {
-                    path,
-                    commit,
-                    changed: changed.map(|one| one.path).collect(),
-                });
+                return own_folder(path, false).await;
             }
             NewPlace::Copy {
                 repository,
@@ -1148,6 +1178,36 @@ impl Core {
         // If another one is faster, this one leaves it alone and ends.
         runner::launch(&self.shared.runner, &dir, &["talk", "--idle", &idle], "").await
     }
+}
+
+/// The Flab repository as a full path without links, if it is there.
+fn flab_folder_of(settings: &Settings) -> Result<PathBuf> {
+    let folder = settings.flab_folder().ok_or_else(|| {
+        let message = "Flab doesn't know your Flab repository yet. Choose one on Flab's page, or \
+                       write `flab_repository` into settings.json";
+        Error::Conflict(message.to_owned())
+    })?;
+    match folder.canonicalize() {
+        Ok(path) if path.is_dir() => Ok(path),
+        _ => Err(Error::Conflict(format!(
+            "your Flab repository isn't there: there is no folder {}",
+            folder.display()
+        ))),
+    }
+}
+
+/// A folder of the person's own, in which an engine works.
+async fn own_folder(path: PathBuf, flab: bool) -> Result<Place> {
+    // It doesn't have to be a repository.
+    let checkout = talk::checkout(&path).await.ok();
+    let (commit, changed) = checkout.map(|one| (one.commit, one.changed)).unzip();
+    let changed = changed.unwrap_or_default().into_iter();
+    Ok(Place::Folder {
+        path,
+        commit,
+        changed: changed.map(|one| one.path).collect(),
+        flab,
+    })
 }
 
 fn waiting_of(said: Said) -> Option<Waiting> {

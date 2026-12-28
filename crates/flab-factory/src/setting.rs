@@ -8,7 +8,7 @@ use crate::{
     fields::{Fields, check_name, some_texts, text},
     note::looks_secret,
     problem::Reporter,
-    tool::{hides_text, read_title},
+    tool::{hides_text, read_advice, read_title},
     yaml::{Entry, Node, Value},
 };
 
@@ -16,7 +16,7 @@ use crate::{
 pub const LONGEST_SETTING_VALUE: usize = 1_000;
 /// Settings of one tool.
 pub const MOST_TOOL_SETTINGS: usize = 20;
-const FIELDS: [&str; 4] = ["title", "hint", "optional", "choices"];
+const FIELDS: [&str; 5] = ["title", "hint", "advice", "optional", "choices"];
 
 /// One line of text, or one of some choices. Said with the words that connectors have.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -26,6 +26,9 @@ pub struct ToolSetting {
     /// An example.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
+    /// What to choose and why, in a sentence or two.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub advice: Option<String>,
     /// It can be empty.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub optional: bool,
@@ -89,6 +92,8 @@ pub(crate) fn read_tool_settings(node: Node, report: &mut Reporter) -> Vec<(Stri
         let title = title.and_then(|node| read_title(node, report));
         let hint = fields.take("hint");
         let hint = hint.and_then(|node| text(node, "`hint`", report));
+        let advice = fields.take("advice");
+        let advice = advice.and_then(|node| read_advice(node, report));
         let optional = fields.take("optional");
         let optional = optional.is_some_and(|node| read_yes_or_no(node, "`optional`", report));
         let choices = fields.take("choices");
@@ -110,6 +115,7 @@ pub(crate) fn read_tool_settings(node: Node, report: &mut Reporter) -> Vec<(Stri
             ToolSetting {
                 title: title.unwrap_or_default(),
                 hint,
+                advice,
                 optional,
                 choices: kept,
             },

@@ -329,7 +329,7 @@ query: { from: flab/run, where: { factory: "{factory}" }, since: "{period}" }
 show: list
 ```
 
-- **A setting is one line of text, or one of some `choices`,** of which the first is the usual one. The other words are `title`, `hint` (an example) and `optional`. No numbers, no lists, no secrets.
+- **A setting is one line of text, or one of some `choices`,** of which the first is the usual one. The other words are `title`, `hint` (an example), `advice` (what to choose and why, at most 300 characters) and `optional`. No numbers, no lists, no secrets.
 - **The file of a workspace can give a value, for everybody:** `- { id: lately, tool: local/lately, settings: { period: 30d } }`. A panel without code says it where it declares it: `period: { title: From the last, choices: [7d, 30d], value: 30d }`.
 - **You set your own in the page,** under `⋯` and "Settings". It counts for that panel in that workspace, on this computer. It doesn't change the file and isn't part of what you arranged. A panel that is only open for now has nowhere to keep it: press "Keep" first.
 - **Each value for itself:** yours, else the file's, else the first choice. Where the form shows two, it says so: "Only here. In the file it's “30d”", with "Back to the file".
@@ -408,7 +408,7 @@ This is a run, and not a conversation. It doesn't end before the check passes, a
 - **A new tool gets its folder when you look at it.** Flab proposes one from the title.
 - **The agent writes a panel if that is enough.** It's the same file as from the form, so you can go on there.
 
-Flab uses `opencode` with the model that it uses anyway. To change that, write `tool_maker` into `settings.json` in Flab’s data folder. `conversation` is the same for the conversations that you begin, and an installed `claude` is an engine without any setting. Each of these can be left out:
+Flab uses OpenCode, or Claude Code if that is the one that you have, with the model that it uses anyway. To change that, open Settings under “Making tools”, or write `tool_maker` into `settings.json` in Flab’s data folder. `conversation` is the same for the conversations that you begin, and an installed `claude` is an engine without any setting. A model is written for one engine, so while there is a `model` without an `engine`, the engine is OpenCode. Each of these can be left out:
 
 ```json
 { "tool_maker": { "engine": "opencode", "model": "provider/model" },
@@ -524,7 +524,7 @@ commands:
 | --- | --- |
 | `run` | The command as text, or as a list if a word has spaces: `[grep, -c, "two words", notes.txt]` |
 | `files` | More files of the tool that it uses. A file that `run` names doesn't have to be here. |
-| `environment` | Variables that it gets from the environment of `flab serve`, besides the usual ones such as `HOME` and `PATH` |
+| `environment` | Variables that it gets from the environment of the running Flab, besides the usual ones such as `HOME` and `PATH` |
 | `follows` | `true` if its output should appear while it runs. See [below](#a-command-that-follows). |
 | `seconds` | Flab ends it after this time. 30 if you don't say, and at most 600. |
 | `megabytes` | Flab ends it when it prints more. 5 if you don't say, and at most 16. |
@@ -1048,7 +1048,7 @@ layout:
 phone: [requests, runs, run, pods]
 ```
 
-The name of the file is the name of the workspace and its address: `#requests`. It follows the rules for the folder of a tool, and `tools` and `repository` are taken.
+The name of the file is the name of the workspace and its address: `#requests`. It follows the rules for the folder of a tool, and `tools`, `repository`, `setup`, `settings` and `ready` are taken.
 
 **Flab's own** are files of the same kind: `today`, `work`, `runs` and `factories`, in [`crates/flab-core/src/workspaces`](../crates/flab-core/src/workspaces). Copy one of them into your `workspaces/` to change it. A file with such a name takes the place of Flab's only after you pressed "Use the file" there, on this computer, and "Show Flab's own" goes back.
 
@@ -1289,7 +1289,7 @@ If you made your own copy of **Finished**, it stays as it is, with runs only. Th
 
 ### The daily file
 
-If you keep a Markdown file for each day, Flab can show its agenda and its tasks. Write one line in `settings.json`, which is in Flab's data folder:
+If you keep a Markdown file for each day, Flab can show its agenda and its tasks. Choose the file in Settings under “Your day”, or write one line in `settings.json`, which is in Flab's data folder:
 
 ```json
 { "daily_file": "~/notes/{year}/{month}/{day}.md" }

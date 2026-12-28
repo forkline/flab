@@ -278,6 +278,13 @@ impl Fake {
                 "say" => self.say(text),
                 // What a tool of its own would write in its folder.
                 "write" => fs::write("answer", text).unwrap(),
+                "run" => assert!(
+                    Command::new("sh")
+                        .args(["-c", text])
+                        .status()
+                        .unwrap()
+                        .success()
+                ),
                 // A request for a yes. It waits for the answer, unless the step says not to.
                 "ask" => {
                     let mut request = value.clone();

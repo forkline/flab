@@ -395,6 +395,28 @@ const inSight = (card: Locator, selector: string) =>
     }
   }, selector)
 
+test('a button that was scrolled to counts at the next press', async ({ page, create }) => {
+  // With the notice about a browser above everything, a small phone has to scroll to “Send”.
+  await page.addInitScript(() => {
+    const agent = navigator.userAgent.replace(/ FlabApp\/\S+$/, '')
+    Object.defineProperty(Navigator.prototype, 'userAgent', { get: () => agent })
+    delete (Navigator.prototype as { userAgentData?: unknown }).userAgentData
+  })
+  await page.setViewportSize({ width: 360, height: 640 })
+  const bench = await create({ talk: [['answered']] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await field(page).fill('Run it')
+  const send = strip(page).getByRole('button', { name: 'Send', exact: true })
+  await expect(send).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(send).not.toBeInViewport({ ratio: 1 })
+  await send.scrollIntoViewIfNeeded()
+  // Longer than any button waits.
+  await page.waitForTimeout(1_000)
+  await send.click()
+  await expect(field(page)).toHaveValue('')
+})
+
 for (const [width, height] of [
   [390, 844],
   [360, 640],
@@ -1414,7 +1436,9 @@ test('an installed Claude Code can be chosen, and says how it was the last time'
   await openTalk(page, bench)
   const form = strip(page)
   await form.getByLabel('Engine', { exact: true }).selectOption('claude')
-  await expect(form).toContainText('Shown once it starts · Claude Code 2.1.358 · signed in')
+  await expect(form).toContainText(
+    'What it asks first: shown once it starts · Claude Code 2.1.358 · signed in',
+  )
   await form.getByText('How Claude Code differs').click()
   await expect(form.getByText(/hooks and MCP servers of a repository run/)).toBeVisible()
   await form.getByText('How Claude Code differs').click()

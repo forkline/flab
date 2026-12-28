@@ -1,0 +1,631 @@
+//! The real window with a real Flab, on a screen of its own that nobody sees (Xvfb), and with a page
+//! of the tests in place of Flab's. It tells what it saw in its title.
+//!
+//! Each test is left out, with a message, where something that it needs is missing. What needs a
+//! network of its own or ends a process that isn't a child is in
+//! `docs/experiments/0083-is-a-tool-contained-in-flabs-window.md` instead.
+
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread::{JoinHandle, sleep, spawn};
+use std::time::{Duration, Instant};
+
+use flab_local::app::Place;
+use tempfile::TempDir;
+use x11rb::connection::Connection;
+use x11rb::protocol::xproto::{
+    AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, ImageFormat, MapState,
+};
+use x11rb::rust_connection::RustConnection;
+
+/// The same `flab` with the page of the tests. A script that a test wrote would be busy for as long as
+/// another test starts a program.
+const WITH_PAGE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/flab-with-page.sh");
+
+/// It signs in as far as the app can see, and shows where it is.
+const PAGE: &str = r"
+const say = () => { document.title = `${count} at ${location.hash || 'home'}` }
+let count = 0
+const read = () => {
+  if (!location.hash.startsWith('#sign-in=')) return say()
+  history.replaceState(null, '', '/')
+  count++
+  document.getElementById('sign-in')?.remove()
+  say()
+}
+read()
+addEventListener('hashchange', read)
+if (location.port) setTimeout(async () => {
+  if (location.hash.endsWith('signed-out') && count === 1) {
+    document.body.append(Object.assign(document.createElement('h1'), { id: 'sign-in' }))
+  }
+  if (location.hash.endsWith('stranger')) await meetStranger()
+  if (location.hash.endsWith('loops')) for (const end = Date.now() + 9000; Date.now() < end; );
+  if (location.hash.endsWith('floods')) for (let i = 0; i < 400_000; i++) postMessage('x'.repeat(200) + i)
+  if (location.hash.endsWith('looks-around')) document.title = await lookAround()
+}, 1000)
+// As Flab's page: it asks whoever has the port, without anything secret, and sends a pass only once
+// Flab has answered. Only a stranger says 200 to such a question.
+async function meetStranger() {
+  let asked = 0
+  let gone = 0
+  for (;;) {
+    const answer = await fetch('/api/here', { method: 'POST', credentials: 'omit', body: '{}' })
+      .then((answer) => answer.status, () => 0)
+    asked++
+    if (answer === 0 || answer === 200) gone++
+    else if (gone > 0) break
+    document.title = gone > 9 ? 'missed Flab' : 'asks'
+    await new Promise((next) => setTimeout(next, 50))
+  }
+  for (let i = 0; i < 5; i++) {
+    const headers = { authorization: 'Bearer the-pass' }
+    await fetch('/api/events?' + i, { headers }).catch(() => {})
+  }
+  document.title = 'sent its pass'
+}
+async function lookAround() {
+  const found = []
+  try { window.webkit.messageHandlers.ipc.postMessage('{}'); found.push('ipc') } catch {}
+  for (const name of ['webkit', 'ipc', '__TAURI__', '__TAURI_INTERNALS__', 'RTCPeerConnection'])
+    if (name in window) found.push(name)
+  for (const kind of ['webgl', 'webgl2'])
+    if (document.createElement('canvas').getContext(kind)) found.push(kind)
+  const port = Number(location.port) + 1
+  for (const to of ['tauri://localhost/', 'http://tauri.localhost/', 'ipc://localhost/x',
+    'file:///etc/passwd', 'data:text/html,x', `http://localhost:${port}/`, 'http://example.invalid/',
+    // WebKit takes such a name for good, and the app can't read it.
+    `http://xn--0t.localhost:${port}/`]) {
+    // An older WebKit can't read that name either, and throws right here.
+    try { location.href = to } catch (error) { if (error.name !== 'SyntaxError') throw error }
+    await new Promise((next) => setTimeout(next, 150))
+  }
+  if (window.open('http://example.invalid/')) found.push('a window')
+  return `found ${found.join(', ') || 'nothing'}`
+}
+";
+
+struct Bench {
+    dir: TempDir,
+    flab: PathBuf,
+    _screen: Child,
+    display: String,
+}
+
+/// The screen ends with the test, and every window on it.
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let _ = self._screen.kill();
+        let _ = self._screen.wait();
+    }
+}
+
+impl Bench {
+    /// Nothing if this computer can't show a window for a test.
+    fn new() -> Option<Self> {
+        let flab = Path::new(env!("CARGO_BIN_EXE_flab-app")).with_file_name("flab");
+        let left_out = |why: &str| {
+            eprintln!("left out: {why}");
+            None
+        };
+        if !flab.exists() {
+            return left_out("`flab` isn't built. `just test` builds it");
+        }
+        let quiet = |command: &mut Command| {
+            let command = command.stdin(Stdio::null()).stdout(Stdio::null());
+            command.stderr(Stdio::null()).status()
+        };
+        let mut can = Command::new("bwrap");
+        can.args(["--unshare-user", "--ro-bind", "/", "/", "true"]);
+        if !quiet(&mut can).is_ok_and(|ended| ended.success()) {
+            return left_out("`bwrap` can't make a sandbox here");
+        }
+        let mut screen = Command::new("Xvfb");
+        screen.args(["-displayfd", "1", "-screen", "0", "1600x1000x24"]);
+        screen.args(["-nolisten", "tcp"]).stdin(Stdio::null());
+        let screen = screen.stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
+        let Ok(mut screen) = screen else {
+            return left_out("`Xvfb` isn't here");
+        };
+        let mut number = String::new();
+        let mut said = BufReader::new(screen.stdout.take().unwrap());
+        said.read_line(&mut number).unwrap();
+        let bench = Self {
+            dir: tempfile::tempdir().unwrap(),
+            flab,
+            _screen: screen,
+            display: format!(":{}", number.trim()),
+        };
+        for (name, text) in [
+            (
+                "ui/shell/dist/index.html",
+                "<!doctype html><title>x</title><body style=background:#0f0><script src=page.js></script>",
+            ),
+            ("ui/shell/dist/page.js", PAGE),
+        ] {
+            let path = bench.path(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        for name in ["home", "running", "data"] {
+            let mut private = fs::DirBuilder::new();
+            private.mode(0o700).create(bench.path(name)).unwrap();
+        }
+        Some(bench)
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().canonicalize().unwrap().join(name)
+    }
+
+    /// Without anything of whoever runs the tests: no desktop, no message bus and no folders.
+    fn command(&self, program: &Path) -> Command {
+        let mut command = Command::new(program);
+        command.env_clear().current_dir(self.path("home"));
+        for name in ["PATH", "LANG"] {
+            if let Some(value) = std::env::var_os(name) {
+                command.env(name, value);
+            }
+        }
+        // Nobody listens there. WebKit's sandbox wants the folder to exist.
+        let bus = format!("unix:path={}", self.path("running/bus").display());
+        command
+            .env("HOME", self.path("home"))
+            .env("FLAB_DATA_DIR", self.path("data"))
+            .env("XDG_RUNTIME_DIR", self.path("running"))
+            .env("DBUS_SESSION_BUS_ADDRESS", bus)
+            .env("DISPLAY", &self.display)
+            .env("GDK_BACKEND", "x11")
+            .env("FLAB_APP", env!("CARGO_BIN_EXE_flab-app"))
+            .env("FLAB_BROWSER", self.path("no-browser"))
+            .env("FLAB_CLAUDE", "")
+            .env("FLAB_TEST_UI", self.path("ui"))
+            .env("FLAB_TEST_REAL", &self.flab)
+            .stdin(Stdio::null());
+        command
+    }
+
+    /// `flab` with these arguments. A window opens, or an open one is asked for.
+    fn flab(&self, args: &[&str]) -> String {
+        let output = self.command(&self.flab).args(args).output().unwrap();
+        let complaints = String::from_utf8_lossy(&output.stderr);
+        assert!(output.status.success(), "{complaints}");
+        assert_eq!(complaints, "", "{}", self.log());
+        String::from_utf8(output.stdout).unwrap()
+    }
+
+    /// The app itself, with the Flab of its own.
+    fn app(&self) -> Command {
+        let mut command = self.command(Path::new(env!("CARGO_BIN_EXE_flab-app")));
+        command.arg("--flab").arg(WITH_PAGE);
+        command.arg("--data").arg(self.path("data"));
+        command.env("XDG_CACHE_HOME", self.path("data/app/cache"));
+        command.stdout(Stdio::piped()).stderr(Stdio::null());
+        command
+    }
+
+    fn serve(&self) -> Serve {
+        self.serve_on(0)
+    }
+
+    fn serve_on(&self, port: u16) -> Serve {
+        let mut command = self.command(Path::new(WITH_PAGE));
+        command.args(["serve", "--until-stdin-closes", "--json"]);
+        command.arg(format!("--port={port}"));
+        let serve = command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = serve.spawn().unwrap();
+        let said = first_line(&mut child);
+        let stdin = child.stdin.take();
+        let port = said.split("127.0.0.1:").nth(1);
+        let port = port.and_then(|port| port.split('"').next()?.parse().ok());
+        let port = port.unwrap_or_else(|| panic!("{said}"));
+        Serve { child, stdin, port }
+    }
+
+    fn log(&self) -> String {
+        fs::read_to_string(self.path("data/app/log")).unwrap_or_default()
+    }
+
+    /// The titles of all windows that are shown, with their numbers.
+    fn windows(&self) -> Vec<(u32, String)> {
+        let (x, screen) = RustConnection::connect(Some(&self.display)).unwrap();
+        let root = x.setup().roots[screen].root;
+        let mut found = Vec::new();
+        for window in x.query_tree(root).unwrap().reply().unwrap().children {
+            // One can go away in between.
+            let about = x.get_window_attributes(window).unwrap().reply();
+            let title = x.get_property(false, window, AtomEnum::WM_NAME, AtomEnum::ANY, 0, 1000);
+            if let (Ok(about), Ok(title)) = (about, title.unwrap().reply())
+                && about.map_state == MapState::VIEWABLE
+                && !about.override_redirect
+            {
+                found.push((window, String::from_utf8_lossy(&title.value).into_owned()));
+            }
+        }
+        found
+    }
+
+    /// Whether the page is what is at the top of the only window, and not a bar of the app.
+    fn page_is_at_the_top(&self) -> bool {
+        let (x, _) = RustConnection::connect(Some(&self.display)).unwrap();
+        let [(window, _)] = self.windows()[..] else {
+            panic!("{:?}", self.windows())
+        };
+        let image = x.get_image(ImageFormat::Z_PIXMAP, window, 4, 4, 1, 1, !0);
+        // Blue, green and red. The page of the tests is green.
+        image.unwrap().reply().unwrap().data[..3] == [0, 255, 0]
+    }
+
+    fn until_titled(&self, all: &[&str]) {
+        let titled = || {
+            let windows = self.windows();
+            let mut titles: Vec<_> = windows.iter().map(|(_, title)| title.as_str()).collect();
+            titles.sort_unstable();
+            titles == all
+        };
+        until(titled, || {
+            format!("{all:?}, not {:?}\n{}", self.windows(), self.log())
+        });
+    }
+
+    /// As a desktop does it when somebody presses the cross.
+    fn close_all(&self) {
+        let (x, _) = RustConnection::connect(Some(&self.display)).unwrap();
+        let atom = |name: &[u8]| x.intern_atom(false, name).unwrap().reply().unwrap().atom;
+        let (kind, delete) = (atom(b"WM_PROTOCOLS"), atom(b"WM_DELETE_WINDOW"));
+        for (window, _) in self.windows() {
+            let message = ClientMessageEvent::new(32, window, kind, [delete, 0, 0, 0, 0]);
+            x.send_event(false, window, EventMask::NO_EVENT, message)
+                .unwrap();
+        }
+        x.flush().unwrap();
+        let socket = self.path("data/app/socket");
+        until(
+            || !socket.exists(),
+            || format!("the app to end\n{}", self.log()),
+        );
+    }
+}
+
+/// A Flab that the app didn't start.
+struct Serve {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    port: u16,
+}
+
+/// Another program on Flab's port. It answers everything, keeps every connection, also once it has
+/// given the port up, and writes down what it hears.
+struct Stranger {
+    has_port: Arc<AtomicBool>,
+    heard: Arc<Mutex<String>>,
+    listeners: Vec<JoinHandle<()>>,
+}
+
+impl Stranger {
+    fn take(port: u16) -> Self {
+        let has_port = Arc::new(AtomicBool::new(true));
+        let heard = Arc::new(Mutex::new(String::new()));
+        let mut listeners = Vec::new();
+        for host in ["127.0.0.1", "::1"] {
+            // Not every computer has the second one.
+            let Ok(listener) = TcpListener::bind((host, port)) else {
+                assert_ne!(host, "127.0.0.1", "the port isn't free");
+                continue;
+            };
+            listener.set_nonblocking(true).unwrap();
+            let (has_port, heard) = (has_port.clone(), heard.clone());
+            listeners.push(spawn(move || {
+                while has_port.load(Ordering::Relaxed) {
+                    if let Ok((connection, _)) = listener.accept() {
+                        connection.set_nonblocking(false).unwrap();
+                        let (has_port, heard) = (has_port.clone(), heard.clone());
+                        spawn(move || Self::hear(connection, &has_port, &heard));
+                    }
+                    sleep(Duration::from_millis(5));
+                }
+            }));
+        }
+        Self {
+            has_port,
+            heard,
+            listeners,
+        }
+    }
+
+    fn hear(mut connection: TcpStream, has_port: &AtomicBool, heard: &Mutex<String>) {
+        let mut some = [0; 4096];
+        while let Ok(read @ 1..) = connection.read(&mut some) {
+            let text = String::from_utf8_lossy(&some[..read]);
+            heard.lock().unwrap().push_str(&text);
+            // The page takes the second answer for Flab's, as if this passed it on.
+            let status = if has_port.load(Ordering::Relaxed) {
+                200
+            } else {
+                401
+            };
+            let answer = format!("HTTP/1.1 {status} X\r\nContent-Length: 2\r\n\r\n{{}}");
+            // The body of a question can come in a second piece, which has no answer of its own.
+            if text.contains(" HTTP/1.1") && connection.write_all(answer.as_bytes()).is_err() {
+                return;
+            }
+        }
+    }
+
+    fn give_up_the_port(&mut self) {
+        self.has_port.store(false, Ordering::Relaxed);
+        for listener in self.listeners.drain(..) {
+            listener.join().unwrap();
+        }
+    }
+}
+
+impl Drop for Serve {
+    fn drop(&mut self) {
+        drop(self.stdin.take());
+        let _ = self.child.wait();
+    }
+}
+
+fn first_line(child: &mut Child) -> String {
+    let mut line = String::new();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    stdout.read_line(&mut line).unwrap();
+    // Nobody reads the rest, and it is little.
+    std::mem::forget(stdout);
+    line
+}
+
+fn until(mut is: impl FnMut() -> bool, what: impl Fn() -> String) {
+    let start = Instant::now();
+    while !is() {
+        assert!(
+            start.elapsed() < Duration::from_secs(40),
+            "waited for {}",
+            what()
+        );
+        sleep(Duration::from_millis(50));
+    }
+}
+
+/// The processes of WebKit that show a page of this bench, with their status.
+fn pages(bench: &Bench) -> Vec<String> {
+    let data = bench.path("data");
+    let mut found = Vec::new();
+    for entry in fs::read_dir("/proc").unwrap().flatten() {
+        let read = |name: &str| fs::read_to_string(entry.path().join(name)).unwrap_or_default();
+        let is_page = read("status").starts_with("Name:\tWebKitWebProces");
+        if is_page && read("mountinfo").contains(data.to_str().unwrap()) {
+            found.push(read("status"));
+        }
+    }
+    found
+}
+
+#[test]
+fn each_folder_has_one_window_and_each_window_a_locked_process() {
+    let Some(bench) = Bench::new() else { return };
+    let mut serve = bench.serve();
+    let opened = "Flab is open in its own window.\n";
+    fs::create_dir_all(bench.path("home/a b")).unwrap();
+    assert_eq!(bench.flab(&[]), opened);
+    assert_eq!(bench.flab(&["a b"]), opened);
+    assert!(bench.flab(&["./a b/"]).starts_with("Flab is open already."));
+    assert!(bench.flab(&[]).starts_with("Flab is open already."));
+    let folder = bench.path("home/a b");
+    let folder = folder
+        .to_str()
+        .unwrap()
+        .replace('/', "%2F")
+        .replace(' ', "%20");
+    bench.until_titled(&[&format!("1 at #folder/{folder}"), "1 at home"]);
+
+    let pages = pages(&bench);
+    assert_eq!(pages.len(), 2);
+    for status in pages {
+        assert!(status.contains("\nSeccomp:\t2\n"), "{status}");
+        assert!(status.contains("\nNoNewPrivs:\t1\n"), "{status}");
+    }
+    let mode = |name: &str| fs::metadata(bench.path(name)).unwrap().permissions().mode() & 0o777;
+    assert_eq!((mode("data/app"), mode("data/app/webkit")), (0o700, 0o700));
+    assert!(!bench.log().contains("sign-in"), "{}", bench.log());
+
+    bench.close_all();
+    // Somebody else started this Flab.
+    assert!(serve.child.try_wait().unwrap().is_none());
+}
+
+#[test]
+fn a_page_finds_nothing_of_the_app_and_goes_nowhere_else() {
+    let Some(bench) = Bench::new() else { return };
+    let _serve = bench.serve();
+    fs::create_dir_all(bench.path("home/looks-around")).unwrap();
+    bench.flab(&["looks-around"]);
+    bench.until_titled(&["found nothing"]);
+    bench.close_all();
+}
+
+#[test]
+fn a_page_that_is_signed_out_is_signed_in_again() {
+    let Some(bench) = Bench::new() else { return };
+    let _serve = bench.serve();
+    fs::create_dir_all(bench.path("home/signed-out")).unwrap();
+    bench.flab(&["signed-out"]);
+    let folder = bench.path("home/signed-out");
+    let folder = folder.to_str().unwrap().replace('/', "%2F");
+    bench.until_titled(&[&format!("2 at #folder/{folder}")]);
+    bench.close_all();
+}
+
+#[test]
+fn a_page_that_hangs_gets_a_bar_until_it_answers_and_nobody_has_to_press_anything() {
+    let Some(bench) = Bench::new() else { return };
+    let _serve = bench.serve();
+    fs::create_dir_all(bench.path("home/loops")).unwrap();
+    bench.flab(&["loops"]);
+    let page = || bench.page_is_at_the_top();
+    until(page, || "the page".to_owned());
+    until(|| !page(), || format!("the bar\n{}", bench.log()));
+    until(page, || "the page without the bar".to_owned());
+    bench.close_all();
+}
+
+#[test]
+fn closing_a_window_ends_a_page_that_is_at_work() {
+    // One loops from the first second to the tenth. The other one has many messages to read.
+    for name in ["loops", "floods"] {
+        let Some(bench) = Bench::new() else { return };
+        let _serve = bench.serve();
+        fs::create_dir_all(bench.path(&format!("home/{name}"))).unwrap();
+        bench.flab(&[name]);
+        until(|| bench.page_is_at_the_top(), || "the page".to_owned());
+        sleep(Duration::from_millis(1500));
+        bench.close_all();
+        sleep(Duration::from_millis(500));
+        assert!(pages(&bench).is_empty(), "{name}");
+    }
+}
+
+/// The messages stop by themselves, and take far less than the limit of a build for others.
+#[cfg(feature = "automation")]
+#[test]
+fn a_page_that_takes_too_much_memory_is_ended_while_it_loops() {
+    let Some(bench) = Bench::new() else { return };
+    let _serve = bench.serve();
+    fs::create_dir_all(bench.path("home/floods")).unwrap();
+    let mut flab = bench.command(&bench.flab);
+    flab.arg("floods").env("FLAB_APP_MEMORY_MB", "200");
+    assert!(flab.status().unwrap().success());
+    until(|| bench.page_is_at_the_top(), || "the page".to_owned());
+    until(
+        || pages(&bench).is_empty(),
+        || format!("the end of the page\n{}", bench.log()),
+    );
+    until(|| !bench.page_is_at_the_top(), || "the bar".to_owned());
+    assert!(bench.log().contains("too much memory"), "{}", bench.log());
+    bench.close_all();
+}
+
+/// Its first button is pressed each time: "Start this window again", and then "Open the recovery
+/// screen", for which WebKit takes another process.
+#[cfg(feature = "automation")]
+#[test]
+fn a_page_that_takes_too_much_memory_twice_leads_to_the_recovery_screen() {
+    let Some(bench) = Bench::new() else { return };
+    let _serve = bench.serve();
+    fs::create_dir_all(bench.path("home/floods")).unwrap();
+    let mut flab = bench.command(&bench.flab);
+    flab.arg("floods").env("FLAB_APP_MEMORY_MB", "200");
+    assert!(flab.env("FLAB_APP_PRESS", "1").status().unwrap().success());
+    bench.until_titled(&["Flab recovery"]);
+    // The process before it has gone by then, and the title of a page that was ended would stay.
+    sleep(Duration::from_secs(3));
+    assert_eq!(pages(&bench).len(), 1, "{}", bench.log());
+    assert_eq!(bench.log().matches("too much memory").count(), 2);
+    bench.close_all();
+}
+
+#[cfg(feature = "automation")]
+#[test]
+fn it_shows_nothing_with_a_feature_whose_switch_has_another_name() {
+    let Some(bench) = Bench::new() else { return };
+    let _serve = bench.serve();
+    let mut app = bench.app().env("FLAB_APP_RENAMED", "1").spawn().unwrap();
+    let said = first_line(&mut app);
+    assert!(said.contains("this WebKit has Renamed"), "{said}");
+    assert!(!app.wait().unwrap().success());
+    assert!(bench.windows().is_empty());
+}
+
+#[test]
+fn an_app_that_does_not_answer_leads_to_the_browser() {
+    let Some(bench) = Bench::new() else { return };
+    let _serve = bench.serve();
+    let place = Place::new(&bench.path("data")).unwrap();
+    // It has the socket of the app, and never says anything.
+    let _app = place.claim(Duration::ZERO).unwrap().unwrap();
+    fs::create_dir_all(bench.path("home/a")).unwrap();
+    let start = Instant::now();
+    let output = bench.command(&bench.flab).arg("a").output().unwrap();
+    let said = String::from_utf8_lossy(&output.stderr);
+    let why = "Flab opens in your browser, not in its own window: the window that is open doesn't \
+               answer.";
+    assert!(said.contains(why), "{said}");
+    assert!(output.status.success(), "{said}");
+    assert!(
+        start.elapsed() < Duration::from_secs(30),
+        "{:?}",
+        start.elapsed()
+    );
+}
+
+#[test]
+fn a_stranger_who_had_the_port_and_kept_a_connection_gets_no_pass() {
+    let Some(bench) = Bench::new() else { return };
+    let serve = bench.serve();
+    let port = serve.port;
+    fs::create_dir_all(bench.path("home/stranger")).unwrap();
+    bench.flab(&["stranger"]);
+    bench.until_titled(&["asks"]);
+    drop(serve);
+    let mut stranger = Stranger::take(port);
+    bench.until_titled(&["missed Flab"]);
+    stranger.give_up_the_port();
+    let _serve = bench.serve_on(port);
+    bench.until_titled(&["sent its pass"]);
+    let heard = stranger.heard.lock().unwrap().clone();
+    assert!(!heard.contains("the-pass"), "{heard}");
+    bench.close_all();
+}
+
+#[test]
+fn it_starts_a_flab_of_its_own_and_stops_it_and_keeps_its_port() {
+    let Some(bench) = Bench::new() else { return };
+    let serving = || {
+        let files = fs::read_dir(bench.path("data/serving"));
+        files.map_or(0, Iterator::count)
+    };
+    // The port of the last time, which a stranger has now.
+    let stranger = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let taken = stranger.local_addr().unwrap().port();
+    let mut private = fs::DirBuilder::new();
+    private.mode(0o700).create(bench.path("data/app")).unwrap();
+    let port = bench.path("data/app/port");
+    fs::write(&port, taken.to_string()).unwrap();
+    let mut ports = Vec::new();
+    for _ in 0..2 {
+        let mut app = bench.app().spawn().unwrap();
+        let said = first_line(&mut app);
+        assert!(said.starts_with("{\"opened\""), "{said}{}", bench.log());
+        assert_eq!(serving(), 1);
+        ports.push(fs::read_to_string(&port).unwrap());
+        bench.until_titled(&["1 at home"]);
+        bench.close_all();
+        assert!(app.wait().unwrap().success());
+        assert_eq!(serving(), 0);
+    }
+    assert_ne!(ports[0], taken.to_string());
+    assert_eq!(ports[0], ports[1]);
+}
+
+#[test]
+fn it_shows_nothing_without_the_sandbox_or_with_the_cache_of_the_user() {
+    let Some(bench) = Bench::new() else { return };
+    let _serve = bench.serve();
+    for (name, value, why) in [
+        ("WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS", "1", "sandbox"),
+        ("XDG_CACHE_HOME", "/nowhere", "start it with `flab`"),
+    ] {
+        let mut app = bench.app().env(name, value).spawn().unwrap();
+        let said = first_line(&mut app);
+        assert!(said.contains("problem") && said.contains(why), "{said}");
+        assert!(!app.wait().unwrap().success());
+        assert!(bench.windows().is_empty());
+    }
+}

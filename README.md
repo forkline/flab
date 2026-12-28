@@ -40,16 +40,14 @@ The two workers are Markdown files with a prompt. `flab check` reads all three a
 
 ```sh
 npm install -g @forkline/flab
-flab serve
+flab
 ```
 
-Then, in another terminal:
+Flab opens in a window of its own, signed in. “First steps” on Today take you from there to a first run. `flab .` in a project opens a window about that project. “Setup” shows what Flab found and what you can add. For that you need Git, and OpenCode or Claude Code with your own sign-in. pnpm and Bun work too, and `npx @forkline/flab` runs it without installing.
 
-```sh
-flab open
-```
+The window uses your system’s WebKitGTK 4.1, 2.42 or later, which is in the package `libwebkit2gtk-4.1-0` on Debian and Ubuntu, `webkit2gtk4.1` on Fedora and `webkit2gtk-4.1` on Arch. Where it can’t start, and with `flab --browser`, Flab opens in your browser instead and says why. Some Ubuntu releases, such as 24.04, may not let its sandbox start, and then it is the browser too ([why](docs/decisions/0108-the-desktop-app.md#consequences)).
 
-Your browser opens, and “Get ready” takes you from there to a first run. For that you need Git, and OpenCode or Claude Code with your own sign-in. pnpm and Bun work too, and `npx @forkline/flab serve` runs it without installing.
+On a server or over SSH, `flab serve` runs it without a browser, and `flab open` prints a link to open it with.
 
 It runs on Linux for now, with x86-64 or arm64 and glibc, such as Debian, Ubuntu or Fedora, and installing needs Node 22.15 or newer. Alpine and macOS don’t work yet. On Windows you can try it in WSL. A program that manages Flab, such as systemd, should start `flab` itself: `npx` doesn’t pass a signal on to it.
 

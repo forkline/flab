@@ -1,7 +1,7 @@
 /** The first screen of the day, with a real core. */
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { command, pressToOpen, pressUntil, slot, title } from '../flab.ts'
+import { allowClipboard, command, pressToOpen, pressUntil, slot, title } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import { approve, write } from './bench.ts'
@@ -55,8 +55,7 @@ test('a day with nothing to do says so, and Flab opens on it', async ({ page, cr
   await expect(part(page, 'agenda').locator('body')).toHaveText(
     /Flab can show the agenda and the tasks from your own daily file\./,
   )
-  await expect(fileOf(page)).toContainText('daily_file')
-  await expect(fileOf(page)).toContainText('settings.json')
+  await expect(fileOf(page).getByRole('link', { name: 'Choose your file' })).toBeVisible()
   await expect(part(page, 'now').locator('body')).toContainText('Nothing to go on with.')
   await expect(part(page, 'again').locator('body')).toHaveText(
     'Nothing else to look at again today.',
@@ -238,7 +237,7 @@ test('the daily file is read as it is, whatever happens to it', async ({ page, c
   await bench.serve(undefined, [])
   await bench.openToday(page)
   const body = part(page, 'agenda').locator('body')
-  await expect(fileOf(page)).toContainText('To show yours')
+  await expect(fileOf(page).getByRole('link', { name: 'Choose your file' })).toBeVisible()
   // All of it is seen, without scrolling inside the panel.
   const hidden = () => fileOf(page).evaluate((one) => one.scrollHeight - one.clientHeight)
   await expect.poll(hidden).toBeLessThanOrEqual(0)
@@ -455,7 +454,7 @@ test('the draft of the day is yours once you change it', async ({ page, create, 
   const bench = await create()
   await bench.serve(undefined, [])
   // Only for looking at it below. The tool needs none.
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await allowClipboard(context)
   const id = await add(bench, 'Round to the nearest cent')
   await bench.flab('close', id)
   await bench.openToday(page)

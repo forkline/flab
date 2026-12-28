@@ -10,7 +10,7 @@ A tag `v<version>` builds, tries and publishes Flab with [the release workflow](
 
 A version such as `0.2.0-rc.1` goes to the npm tag `next`, so only who asks for it gets it: `npm install -g @forkline/flab@next`. Any other version goes to `latest`.
 
-The workflow stops if the tag and `Cargo.toml` differ. It builds on x86-64 and arm64, packs, runs the install test on both, publishes the two packages with the program and then `@forkline/flab`, and makes the release on GitHub with the archives and `SHA256SUMS`.
+The workflow stops if the tag and `Cargo.toml` differ. It builds on x86-64 and arm64, `flab` with zig and its window `flab-app` on Ubuntu 22.04 (`packaging/build-app.sh`), packs, runs the install test on both, publishes the two packages with the program and then `@forkline/flab`, and makes the release on GitHub with the archives and `SHA256SUMS`.
 
 **If it stops half-way,** choose "Re-run failed jobs". A package that is there already is left. A version that is on npm can't be published again, so a mistake in one needs the next version.
 
@@ -18,30 +18,33 @@ The workflow stops if the tag and `Cargo.toml` differ. It builds on x86-64 and a
 
 ## Build it yourself
 
-You need [Rust](https://rustup.rs) 1.98 or later, [Node](https://nodejs.org), [pnpm](https://pnpm.io) and [just](https://just.systems).
+You need [Rust](https://rustup.rs) 1.98 or later, [Node](https://nodejs.org), [pnpm](https://pnpm.io) and [just](https://just.systems). For Flab's own window also WebKitGTK 4.1, 2.42 or later, with its headers: `libwebkit2gtk-4.1-dev` on Debian and Ubuntu, `webkit2gtk4.1-devel` on Fedora, `webkit2gtk-4.1` on Arch.
 
 ```sh
 git clone https://github.com/forkline/flab
 cd flab
 just build
-./target/release/flab serve
+./target/release/flab
 ```
 
-`target/release/flab` is all there is to install: put it wherever you like.
+`target/release/flab` is all that Flab needs: put it wherever you like. `target/release/flab-app` is its window, and `flab` finds it in the same folder or in `PATH`. Without WebKitGTK, `just build` leaves it out and says so, and Flab opens in your browser.
+
+For an icon among your programs, copy `crates/flab-app/desktop/flab-app.desktop` to `~/.local/share/applications/`, without another name, and `flab.svg` beside it to `~/.local/share/icons/hicolor/scalable/apps/`. `flab` then has to be in `PATH`.
 
 ## Try the packages on your computer
 
-It needs Node, pnpm, Docker, and `pip install cargo-zigbuild==0.24.0 ziglang==0.17.1` in a virtual environment.
+It needs Node, pnpm, Docker, `pip install cargo-zigbuild==0.24.0 ziglang==0.17.1` in a virtual environment, and for the window Ubuntu 22.04 with Rust, a compiler and `libwebkit2gtk-4.1-dev`. On another system, run `packaging/build-app.sh` in a container of it. It stops if the program that it built needs a newer glibc than that system has.
 
 ```sh
 pnpm --dir ui install --frozen-lockfile && pnpm --dir ui build
 sh packaging/build.sh x86_64
+sh packaging/build-app.sh x86_64   # on Ubuntu 22.04
 node packaging/licences.mjs x86_64-unknown-linux-gnu target/npm-licences.txt
-node packaging/pack.mjs --out target/npm x64=target/x86_64-unknown-linux-gnu/release/flab:target/npm-licences.txt
+node packaging/pack.mjs --out target/npm x64=target/x86_64-unknown-linux-gnu/release/flab:target/x86_64-unknown-linux-gnu/release/flab-app:target/npm-licences.txt
 sh packaging/install-test/run.sh target/npm
 ```
 
-The test installs the packed files as people do, from a registry of its own inside each container. For arm64 on an x86-64 computer with emulation, run `rustup target add aarch64-unknown-linux-gnu`, build with `aarch64`, give `arm64=...` to `pack.mjs`, and set `FLAB_PLATFORM=linux/arm64`. An emulated processor can't have the lock of an extension, so those checks are left out.
+The test installs the packed files as people do, from a registry of its own inside each container. Most containers have no libraries of the window, so there `flab` says so and opens a browser. Others have them and a screen that nobody sees, and `flab` opens its window there. For those, Docker lifts its system call filter, its AppArmor profile and what it hides of `/proc`, because WebKit's sandbox makes namespaces of its own; `packaging/install-test/run.sh` says why. On Ubuntu 23.10 and later the computer also has to allow these: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`, which lasts until the next start. For arm64 on an x86-64 computer with emulation, run `rustup target add aarch64-unknown-linux-gnu`, build with `aarch64` (the window in an arm64 container, or across with the arm64 headers of WebKitGTK), give `arm64=...` to `pack.mjs`, and set `FLAB_PLATFORM=linux/arm64`. An emulated processor can't have the lock of an extension, so those checks are left out, and so is the window.
 
 ## Once: set up npm and GitHub
 

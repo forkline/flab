@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./engine": "./src/engine.ts",
     "./answer": "./src/answer/draw.ts",
     "./made": "./src/made.ts",
     "./panel": "./src/panel.ts",

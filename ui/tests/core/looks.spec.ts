@@ -5,14 +5,18 @@ import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.t
 import { expect, list, question, start, state, test, viewer } from './base.ts'
 import { approve, Bench, write } from './bench.ts'
 
-test('without settings, the page says what to write and where', async ({ page, create }) => {
+test('without settings, the page leads to Setup and goes on once they are', async ({
+  page,
+  create,
+}) => {
   const bench = await create({ products: [] })
   await bench.serve()
   await bench.open(page)
-  await expect(
-    page.getByRole('heading', { name: 'Flab can’t read your products yet' }),
-  ).toBeVisible()
-  await expect(page.getByText('settings.json', { exact: false }).first()).toContainText(bench.data)
+  await expect(page.getByRole('heading', { name: 'There is no product yet' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Open Setup' })).toBeVisible()
+  await expect(page.getByText('products/shop/product.yaml')).toBeHidden()
+  await page.getByText('Or write the files yourself').click()
+  await expect(page.getByText('products/shop/product.yaml')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Start a run' })).toHaveCount(0)
 
   // Now somebody writes them, and comes back to the page.
@@ -163,8 +167,15 @@ async function check(target: Parameters<typeof sticksOut>[0]) {
   expect(await lowControls(target)).toEqual([])
 }
 
+/** The page is in a browser, not in Flab’s own window, whatever the project says it is. */
+function asBrowser() {
+  const agent = navigator.userAgent.replace(/ FlabApp\/\S+$/, '')
+  Object.defineProperty(Navigator.prototype, 'userAgent', { get: () => agent })
+}
+
 test('a browser that can’t keep tools offline says so once', async ({ page, create }) => {
   // What Firefox doesn't have. See experiment 13.
+  await page.addInitScript(asBrowser)
   await page.addInitScript(() => {
     delete (Navigator.prototype as { userAgentData?: unknown }).userAgentData
   })
@@ -190,6 +201,7 @@ for (const [version, warned] of [
     page,
     create,
   }) => {
+    await page.addInitScript(asBrowser)
     await page.addInitScript((version) => {
       const brands = [
         { brand: 'Not?A_Brand', version: '99' },

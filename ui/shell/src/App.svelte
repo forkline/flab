@@ -35,6 +35,7 @@ import {
   type ActionAsks,
   type AddedAction,
   type Arranging,
+  type EndOfDay,
   type FilePanel,
   type FileWorkspace,
   type FlabApi,
@@ -44,6 +45,7 @@ import {
   type WorkspaceOrder,
   type Yours,
 } from './api.ts'
+import { inApp } from './app.ts'
 import { arrangedLayout, forCore, inWords } from './arranged.ts'
 import { Arranger } from './arranging.svelte.ts'
 import { Board, type ForNow, type Opened, type Tool } from './board.svelte.ts'
@@ -56,7 +58,6 @@ import DayEndRun from './DayEndRun.svelte'
 import { eodChanges } from './eod.svelte.ts'
 import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
-import GetReady from './GetReady.svelte'
 import type { Consent } from './host.ts'
 import LinksForm, { type LinkWords } from './LinksForm.svelte'
 import { latePanels } from './late-automations.svelte.ts'
@@ -67,16 +68,17 @@ import Navigation from './Navigation.svelte'
 import NewWork from './NewWork.svelte'
 import NewWorkspace from './NewWorkspace.svelte'
 import NoFactory from './NoFactory.svelte'
+import NoProduct from './NoProduct.svelte'
 import NoteForm from './NoteForm.svelte'
 import NotesForm from './NotesForm.svelte'
 import Notices from './Notices.svelte'
 import { type NoteWish, noteForm, writeNote } from './notes.svelte.ts'
+import { openedFolder, readFolder, type Wanted } from './opened-folder.svelte.ts'
 import PanelMenu, { type Thing } from './PanelMenu.svelte'
 import { newPanelPlace, panelFrom, seedPanel } from './panel-seed.ts'
-import Settings from './Settings.svelte'
-import Setup from './Setup.svelte'
 import type { Services } from './Slot.svelte'
 import StartRun, { nothingUnstarted } from './StartRun.svelte'
+import SettingsPage from './settings/SettingsPage.svelte'
 import {
   chosenTheme,
   navigation,
@@ -84,6 +86,9 @@ import {
   themeChoices,
   theme as themeSetting,
 } from './settings.svelte.ts'
+import { ReadyNow } from './setup/now.svelte.ts'
+import SetupPage from './setup/SetupPage.svelte'
+import { toDos } from './setup/todos.ts'
 import { type Adds, actionsOn, isSameRef, rowOf, titleOfKind } from './shared.ts'
 import ThingView from './ThingView.svelte'
 import ToolsRoom from './ToolsRoom.svelte'
@@ -91,10 +96,12 @@ import { exactly } from './talk/asks.ts'
 import { Drafts } from './talk/drafts.svelte.ts'
 import { createGoalCards } from './talk/goal.ts'
 import { createNotesCard } from './talk/notes-card.svelte.ts'
+import { SET_UP, type SetUp } from './talk/set-up.ts'
 import { draftOf, isThere } from './talk/there.ts'
 import { loadTheme } from './themes.ts'
 import { act as askFlab } from './tool-commands.svelte.ts'
 import { folderOf, isAdded, nameIn } from './tools.ts'
+import { keepUnsent, unsent } from './unsent.ts'
 import { visibly } from './visibly.ts'
 import Where from './Where.svelte'
 import WorkspaceFile from './WorkspaceFile.svelte'
@@ -143,12 +150,30 @@ $effect(() => applyTheme(theme))
 const placeInAddress = () => location.hash.slice(1).split('/')
 /** One from a file is only known once Flab has said which there are. */
 /** With no place in the address, Flab opens on the first one, as it was the last time. */
-const findWorkspace = () => placeInAddress()[0] || localStorage.getItem('opens-on') || 'today'
+const findWorkspace = () => {
+  const first = placeInAddress()[0]
+  // Setup was called "Get ready", and its old address leads there.
+  if (first === 'ready') return 'setup'
+  return first || localStorage.getItem('opens-on') || 'today'
+}
+/** Setup and Settings are pages of their own, and their address can name a part. */
+const isPage = (id: string) => id === 'setup' || id === 'settings'
+/**
+ * The part of Setup or Settings that the address names, and the folder of a product to add in
+ * `#setup/add-product/<folder>`. Anybody can write an address, so the folder is only ever put into
+ * its field: nothing reads it before the person presses.
+ */
+function partInAddress() {
+  const [, name = '', ...rest] = placeInAddress()
+  return { name, folder: readFolder(rest.join('/')) }
+}
 const openedAt = location.hash
 let current = $state<WorkspaceId>(findWorkspace())
 const visited = $state<WorkspaceId[]>([findWorkspace()])
 /** Where the Tools workspace is. It stays there while you look at another one. */
 let toolsPath = $state.raw<string[]>(pathInTools())
+/** The part that the address of Setup or Settings names. Another `turn` leads there again. */
+let inPart = $state.raw({ ...partInAddress(), turn: 0 })
 
 function pathInTools() {
   const [, ...rest] = findWorkspace() === 'tools' ? placeInAddress() : []
@@ -238,8 +263,12 @@ function onhashchange() {
   inAddress = addressed()
   current = findWorkspace()
   if (current === 'tools') toolsPath = pathInTools()
+  if (isPage(current)) inPart = { ...partInAddress(), turn: inPart.turn + 1 }
   if (!visited.includes(current)) visited.push(current)
 }
+
+/** What Flab has and still needs, which only Flab's own page can ask. */
+const readyNow = untrack(() => (api.ready ? new ReadyNow(api.ready) : undefined))
 
 // What Flab has: products, runs and whether it answers
 
@@ -283,12 +312,31 @@ const repositories = untrack(() =>
 const severalRepositories = $derived((repositories.value?.length ?? 0) > 1)
 const known = (address: string) =>
   repositories.value?.find((one) => isSameAddress(one.repository, address))
-/** The one that the workspaces of the files follow. Empty for none. */
-let chosenRepository = $state(localStorage.getItem('repository') ?? '')
+/**
+ * What this window chose. It stays over a reload, and another window doesn't change it. A window
+ * that has chosen nothing yet begins with what was chosen last in any.
+ */
+function chosenHere(what: 'product' | 'repository') {
+  const chosen = sessionStorage.getItem(what) ?? localStorage.getItem(what) ?? ''
+  sessionStorage.setItem(what, chosen)
+  return chosen
+}
 
-function chooseRepositoryFile(address: string) {
+/**
+ * Only what a person chose is what a new window begins with. What an address chose stays in its own
+ * window, because anybody can write an address.
+ */
+function chooseHere(what: 'product' | 'repository', chosen: string, byPerson = true) {
+  sessionStorage.setItem(what, chosen)
+  if (byPerson) localStorage.setItem(what, chosen)
+}
+
+/** The one that the workspaces of the files follow. Empty for none. */
+let chosenRepository = $state(chosenHere('repository'))
+
+function chooseRepositoryFile(address: string, byPerson = true) {
   chosenRepository = address
-  localStorage.setItem('repository', address)
+  chooseHere('repository', address, byPerson)
 }
 
 /** The page of one, as it is written where Flab knows it. */
@@ -309,6 +357,7 @@ function setSubjects(all: Room[]) {
 
 /** A choice at the top. A page from a file that follows it stays. Otherwise Flab shows its page. */
 function toRepository(address: string) {
+  openedFolder.settled()
   const open = rooms.find(({ workspace }) => workspace.id === current)
   if (open?.workspace.file && open.board.follows('repository')) {
     chooseRepositoryFile(address)
@@ -316,9 +365,10 @@ function toRepository(address: string) {
   } else void goTo(placeOf(address))
 }
 
-function toProduct(name: string) {
-  chooseProduct(name)
-  chooseRepositoryFile('')
+function toProduct(name: string, byPerson = true) {
+  openedFolder.settled()
+  chooseProduct(name, byPerson)
+  chooseRepositoryFile('', byPerson)
   if (current === 'repository') void goTo(hasTools(cameFrom) ? cameFrom : 'work')
 }
 
@@ -577,7 +627,8 @@ $effect(() => {
   if (!taken && !files.problem && !local.problem) return
   const isThere = workspaces.some(({ id }) => id === current)
   if (isThere && current === coming) coming = undefined
-  if (current !== 'ready' && current !== coming && !isThere) {
+  const isOwnPage = current === 'settings' || (current === 'setup' && !!api.ready)
+  if (!isOwnPage && current !== coming && !isThere) {
     said = `There is no workspace “${visibly(current)}”.`
     history.replaceState(null, '', '#today')
     current = 'today'
@@ -629,15 +680,20 @@ $effect(() => {
   const title =
     current === 'repository' && shownRepository
       ? partsOf(shownRepository).path
-      : current === 'ready'
-        ? 'Get ready'
-        : workspaces.find(({ id }) => id === current)?.title
+      : current === 'setup'
+        ? 'Setup'
+        : current === 'settings'
+          ? 'Settings'
+          : workspaces.find(({ id }) => id === current)?.title
   const all = waiting + waitingTalks
-  document.title = `${all ? `(${all}) ` : ''}${title} · Flab`
+  // A window that was opened on a folder says which product it is about, to tell windows apart.
+  const about = openedFolder.isAbout && !openedFolder.wanted && current !== 'repository'
+  const shown = about && product ? visibly(product.name) : title
+  document.title = `${all ? `(${all}) ` : ''}${shown} · Flab`
 })
 
 /** The name of the product that the runs are about. Empty for all of them. */
-let chosen = $state(localStorage.getItem('product') ?? '')
+let chosen = $state(chosenHere('product'))
 // A product that is gone still has runs, and they are only visible among all of them.
 const several = $derived.by(() => {
   const [only, ...others] = products.value ?? []
@@ -648,9 +704,33 @@ const product = $derived(
   products.value?.find(({ name }) => !several || name === chosen),
 )
 
-function chooseProduct(name: string) {
+function chooseProduct(name: string, byPerson = true) {
   chosen = name
-  localStorage.setItem('product', name)
+  chooseHere('product', name, byPerson)
+}
+
+/**
+ * A window that was opened on a folder is about its product, from when there is one. Until then,
+ * Setup is opened once, with the folder filled in.
+ */
+$effect(() => {
+  const wanted = openedFolder.wanted
+  // Looked at again when a product may have been added.
+  void [products.value, readyNow?.now, connection.now]
+  if (wanted) untrack(() => void settleFolder(wanted))
+})
+
+async function settleFolder(wanted: Wanted) {
+  const name = await api.ready?.productAt(wanted.path).catch(() => undefined)
+  // Flab didn't answer, or the window was opened on another one or chose meanwhile.
+  if (name === undefined || openedFolder.wanted !== wanted) return
+  if (name !== null) {
+    // Not before it is listed, or the page would take it for a product that is gone.
+    if (products.value?.some((one) => one.name === name)) toProduct(name, false)
+  } else if (!wanted.led) {
+    openedFolder.led(wanted)
+    openSetup(`add-product/${encodeURIComponent(wanted.path)}`)
+  }
 }
 
 $effect(() => setSubjects(rooms))
@@ -666,18 +746,26 @@ const needsSetup = $derived(
     (products.problem instanceof Refusal || products.value?.length === 0),
 )
 
-let stepsRead = $state(false)
 let bandRead = $state(false)
 const isKnown = (one: { value: unknown; problem: unknown } | undefined) =>
   !one || one.value !== undefined || one.problem !== undefined
+const setupIsRead = $derived(!readyNow || readyNow.now !== undefined || readyNow.problem !== undefined)
 /** All that the heading of Today and what is above its panels wait for. */
 const todayIsRead = $derived(
-  (stepsRead || !api.ready) &&
+  setupIsRead &&
     (bandRead || !api.endOfDay) &&
     (!adding || adding.list !== undefined || adding.problem !== undefined) &&
     isKnown(products) &&
     isKnown(runs) &&
     isKnown(repositories),
+)
+/** This computer has no Flab repository at all, so there is nothing that could be read. */
+const noRepository = $derived(
+  !!readyNow?.now && !readyNow.now.flab && !readyNow.now.flab_problem,
+)
+/** All that decides which buttons the heading of a workspace has. */
+const headingIsRead = $derived(
+  isKnown(files) && isKnown(products) && isKnown(runs) && isKnown(repositories),
 )
 
 const runsNote = $derived.by(() => {
@@ -707,15 +795,23 @@ function dateNow() {
   return new Intl.DateTimeFormat('en-GB', day).format(Date.now())
 }
 
-const todaysNote = $derived(
-  needsSetup ? `${date}. There is no product yet: “Runs” says how to add one.` : date,
-)
+const todaysNote = $derived(needsSetup ? `${date}. There is no product yet.` : date)
+
+// Read again whenever something that Flab found or needs may be another.
+const finished = $derived(runs.value?.filter(({ state }) => state === 'finished').length)
+$effect(() => {
+  void [current, products.value?.length, finished, connection.now]
+  untrack(() => void readyNow?.read())
+})
+/** How much of what Flab needs is missing. */
+const toDo = $derived(readyNow?.now ? toDos(readyNow.now).length : 0)
 
 /** Flab sends no events for products and some mistakes in tools, because you change their files with your own editor. */
 function lookAgain() {
   date = dateNow()
   if (document.visibilityState !== 'visible') return
   api.lookAgain()
+  void readyNow?.read()
   // Such as after a `git pull` that only changed the list.
   void adding?.read()
 }
@@ -804,10 +900,11 @@ async function lookAt(product?: string) {
   // While they aren't read, the form waits for them.
   const hasNone = products.value ? products.value.length === 0 : products.problem !== undefined
   if (hasNone) {
-    await goTo('runs')
+    if (api.ready) openSetup('add-product')
+    else await goTo('runs')
     lookLater = true
     // With runs from before, the page to add a product isn’t shown.
-    if (!needsSetup) said = 'There is no product yet. Add one, and Flab goes on.'
+    if (!api.ready && !needsSetup) said = 'There is no product yet. Add one, and Flab goes on.'
     return
   }
   const form = await showTalk(null)
@@ -817,12 +914,21 @@ async function lookAt(product?: string) {
 $effect(() => {
   if (!lookLater) return
   // Whoever went somewhere else meanwhile isn’t taken back.
-  if (current !== 'runs') lookLater = false
+  if (current !== (api.ready ? 'setup' : 'runs')) lookLater = false
   else if (products.value?.length) {
     lookLater = false
     untrack(() => void lookAt())
   }
 })
+
+/**
+ * “Ask an agent”: the form for a new conversation in your Flab repository, with Flab's words for what
+ * to set up in the field, not sent. `product` names the one that it was pressed for.
+ */
+async function askAgent(what: SetUp, product?: string) {
+  const form = await showTalk(null)
+  form?.dispatchEvent(new CustomEvent('flab:set-up', { bubbles: true, detail: { what, product } }))
+}
 
 /**
  * The agents of the conversation that a panel shows get their map in a panel of Flab's own, directly
@@ -861,6 +967,14 @@ async function goTo(id: WorkspaceId) {
   onhashchange()
   await tick()
   main?.focus()
+}
+
+/** Opens Setup, and leads to one part of it if that is named. */
+function openSetup(part = '') {
+  if (!part) return void goTo('setup')
+  // The page itself takes the keyboard there.
+  location.hash = `setup/${part}`
+  onhashchange()
 }
 
 /** Beside what you look at, if there are tools. Otherwise in Runs. */
@@ -1267,7 +1381,6 @@ async function putPanel(id: string, made: MadePanel) {
 
 let dialog = $state<
   | 'commands'
-  | 'settings'
   | 'start'
   | 'check'
   | 'new-work'
@@ -1282,6 +1395,8 @@ let dialog = $state<
 >()
 /** The pull request to check here, or a branch that the person names. `answer` as in `startFrom`. */
 let checking = $state.raw<{ ticket?: Ticket; answer?: (started: boolean) => void }>({})
+/** What the form for the end of the day begins with. */
+let eodOwn = $state.raw<EndOfDay['own']>()
 /** The work item that the new one of the field is below. */
 let newBelow = $state.raw<Work>()
 /** The work item whose links are open. `answer` hears whether they were changed. */
@@ -1297,10 +1412,12 @@ type NotesShow = 'text' | 'writers' | 'versions'
 let workOnNext = $state.raw<Work>()
 /** A tool wants to start a run from this. `answer` hears whether the person did. */
 let startFrom = $state.raw<{ work: Work; answer(started: boolean): void }>()
-/** What the person wrote for a new work item before they closed the field. */
-let unfinished = $state('')
+/** What the person wrote for a new work item before they closed the field, or the window. */
+let unfinished = $state(unsent('unsent work', ''))
+$effect(() => keepUnsent('unsent work', unfinished, ''))
 /** The same for a run that wasn't started. */
-let unstarted = $state(nothingUnstarted())
+let unstarted = $state(unsent('unsent run', nothingUnstarted()))
+$effect(() => keepUnsent('unsent run', unstarted, nothingUnstarted()))
 let asking = $state.raw<Asking>()
 /** An action whose command the person has to allow first. */
 let allowing = $state.raw<ActionAsks & { answer(yes: boolean): void }>()
@@ -1334,9 +1451,17 @@ const talkInFront = $derived.by(() => {
 
 const commands = $derived<Command[]>([
   { label: 'New work item', group: 'Work', run: () => newWork() },
+  ...(api.ready
+    ? [{ label: 'Setup', group: 'Flab', words: 'get ready', run: () => goTo('setup') }]
+    : []),
   { label: 'New product note', group: 'Work', run: () => void editNote({}) },
   { label: 'New conversation', group: 'Conversation', run: () => showTalk(null) },
   { label: 'Look at this repository with me', group: 'Conversation', run: () => lookAt(product?.name) },
+  ...(Object.keys(SET_UP) as SetUp[]).map((what) => ({
+    label: SET_UP[what].command,
+    group: 'Conversation',
+    run: () => askAgent(what),
+  })),
   ...(askingTalks.value ?? []).map(({ ref, title }) => ({
     label: `Answer in “${visibly(title)}”`,
     group: 'Conversation',
@@ -1465,14 +1590,7 @@ const commands = $derived<Command[]>([
     },
   })),
   ...(api.endOfDay ? [{ label: 'eod', group: 'End of the day', run: runEod }] : []),
-  ...(api.ready ? [{ label: 'Get ready', group: 'Flab', run: () => goTo('ready') }] : []),
-  {
-    label: 'Settings',
-    group: 'Flab',
-    run() {
-      dialog = 'settings'
-    },
-  },
+  { label: 'Settings', group: 'Flab', run: () => goTo('settings') },
 ])
 
 /** Without one of your own, it opens the form. */
@@ -1485,6 +1603,14 @@ async function runEod() {
 async function forWork(ref: Ref, then: (work: Work) => unknown) {
   const work = (await readOnce(ref).catch(() => undefined)) as Work | undefined
   if (work) await then(work)
+}
+
+/** Opens the form for the end of the day, with yours if you have one. */
+async function setUpEod() {
+  const found = await api.endOfDay?.read().catch(() => undefined)
+  if (dialog) return
+  eodOwn = found?.own
+  dialog = 'eod-form'
 }
 
 /** What had the keyboard before a dialog opened. */
@@ -1710,11 +1836,17 @@ function mayInterrupt() {
 const tooSoon =
   'Nothing opened: a tool can open something at most twice in three seconds. Press again in a moment.'
 
+/** Where the first product is added, for what can't go on without one. */
+function toAddProduct() {
+  if (api.ready) openSetup('add-product')
+  else void goTo('runs')
+}
+
 /** The factory that a first run begins with. */
 let startWith = $state<string>()
 
 function startRun() {
-  if (!products.value?.length) return void goTo('runs')
+  if (!products.value?.length) return toAddProduct()
   if (!dialog) before = document.activeElement
   dialog = 'start'
 }
@@ -1726,7 +1858,7 @@ async function startForTool(tool: Tool, target: Ref): Promise<ActionResult> {
     return { result: 'refused', reason: 'There is no such work item.' }
   }
   if (!products.value?.length) {
-    return { result: 'refused', reason: 'There is no product yet. “Runs” says how to add one.' }
+    return { result: 'refused', reason: 'There is no product yet. Add one in Setup.' }
   }
   // Flab's own tools ask only when somebody presses the button, also soon after another question.
   if (tool.from === 'flab' ? isBusy() : !mayInterrupt()) return { result: 'declined' }
@@ -1739,7 +1871,7 @@ async function startForTool(tool: Tool, target: Ref): Promise<ActionResult> {
 }
 
 function checkHere(ticket?: Ticket, answer?: (started: boolean) => void) {
-  if (!products.value?.length) return void goTo('runs')
+  if (!products.value?.length) return toAddProduct()
   if (!dialog) before = document.activeElement
   checking = { ...(ticket && { ticket }), ...(answer && { answer }) }
   dialog = 'check'
@@ -1750,7 +1882,7 @@ async function checkForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   const pull = await pullOf(target)
   if (!pull) return { result: 'refused', reason: 'Flab can’t check this here. It isn’t an open pull request.' }
   if (!products.value?.length) {
-    return { result: 'refused', reason: 'There is no product yet. “Runs” says how to add one.' }
+    return { result: 'refused', reason: 'There is no product yet. Add one in Setup.' }
   }
   if (tool.from === 'flab' ? isBusy() : !mayInterrupt()) return { result: 'declined' }
   before = document.activeElement
@@ -2025,6 +2157,9 @@ const talk: Services['talk'] = {
   closed: new Map(),
   forms: new Set(),
   addProduct: () => void lookAt(),
+  get openSetup() {
+    return api.ready ? () => openSetup() : undefined
+  },
   get adds() {
     return adds
   },
@@ -2104,12 +2239,13 @@ const services: Services = {
     }
     const agreed = await ask({
       title: `Open ${url.host}?`,
-      text: `The tool “${visibly(tool.title)}” wants to open this address in a new tab. Whoever is there can read all of it.`,
+      text: `The tool “${visibly(tool.title)}” wants to open this address in ${inApp ? 'your browser' : 'a new tab'}. Whoever is there can read all of it.`,
       exactly: url.href,
       yes: 'Open it',
+      // From the press itself: WebKit opens nothing once the dialog has closed.
+      press: () => window.open(url.href, '_blank', 'noopener,noreferrer'),
       no: 'Don’t open it',
     })
-    if (agreed) window.open(url.href, '_blank', 'noopener,noreferrer')
     return agreed
   },
 }
@@ -2133,8 +2269,13 @@ function closed(which: typeof dialog) {
 function giveBack() {
   // The browser gives the keyboard back to a button, but not to a frame. It goes to the window in the
   // frame: after `before.focus()`, Chromium goes on naming this frame when you click in another one.
-  if (before instanceof HTMLIFrameElement && document.activeElement === document.body)
-    before.contentWindow?.focus()
+  const frame = before
+  if (!(frame instanceof HTMLIFrameElement)) return
+  // Once the dialog is gone: until then, the keyboard can still be on its button, as in WebKit.
+  void tick().then(() => {
+    const at = document.activeElement
+    if (at === document.body || at?.closest('dialog:not([open])')) frame.contentWindow?.focus()
+  })
 }
 
 function onkeydown(event: KeyboardEvent) {
@@ -2197,7 +2338,10 @@ $effect(() => {
   {:else if several}
     <label class="product">
       <span class="quiet">Product</span>
-      <select value={product?.name ?? ''} onchange={(event) => chooseProduct(event.currentTarget.value)}>
+      <select value={product?.name ?? ''} onchange={(event) => {
+        openedFolder.settled()
+        chooseProduct(event.currentTarget.value)
+      }}>
         <option value="">All</option>
         {#each products.value ?? [] as { name } (name)}
           <option value={name}>{name}</option>
@@ -2214,14 +2358,8 @@ $effect(() => {
 
 <!-- Today is about everything, so it only leads to one repository. -->
 {#snippet todayAbove()}
-  {#if api.ready}
-    <FirstSteps
-      ready={api.ready}
-      stamp={`${current} ${products.value?.length} ${runs.value?.filter(({ state }) => state === 'finished').length}`}
-      onLook={() => lookAt(product?.name)}
-      onGetReady={() => goTo('ready')}
-      onRead={() => (stepsRead = true)}
-    />
+  {#if readyNow}
+    <FirstSteps ready={readyNow} onLook={() => lookAt(product?.name)} onSetUp={openSetup} />
   {/if}
   {#if api.endOfDay}<DayEndBand {api} onRead={() => (bandRead = true)} />{/if}
   <AddedWaiting />
@@ -2230,6 +2368,10 @@ $effect(() => {
 {#snippet todayControls()}
   {#if severalRepositories}
     {@render where(false)}
+  {/if}
+  <!-- On a phone, the navigation has no room for it. -->
+  {#if phone.current && api.ready}
+    <a class="setup" href="#setup">Setup{#if toDo}<span class="to-do">{toDo} to do</span>{/if}</a>
   {/if}
 {/snippet}
 
@@ -2277,15 +2419,24 @@ $effect(() => {
   />
 {/snippet}
 
+{#snippet factoriesNeedRepository()}
+  <p class="flab-beside">
+    <span>Factories are files in your Flab repository, and Flab has none yet.</span>
+    <button onclick={() => openSetup('flab')}>Open Setup</button>
+  </p>
+{/snippet}
+
 {#snippet factoriesAbove()}
-  {#if api.ready}<NoFactory {api} onGetReady={() => goTo('ready')} />{/if}
+  {#if readyNow && !noRepository}
+    <NoFactory {api} ready={readyNow} onSetUp={openSetup} onAsk={() => void askAgent('factory')} />
+  {/if}
 {/snippet}
 
 {#snippet setup()}
-  <Setup
+  <NoProduct
     problem={products.problem === undefined ? undefined : String(products.problem)}
-    thenLook={lookLater}
-    onGetReady={api.ready ? () => goTo('ready') : undefined}
+    onSetUp={api.ready ? () => openSetup('product') : undefined}
+    {noRepository}
     onLookAgain={() => api.lookAgain()}
   />
 {/snippet}
@@ -2301,15 +2452,24 @@ $effect(() => {
     waiting={{ runs: waiting - waitingTools, tools: waitingTools, work: waitingTalks }}
     onNewWork={() => newWork()}
     onCommands={openCommands}
-    onSettings={() => (dialog = 'settings')}
+    setUp={api.ready ? toDo : undefined}
     onWorkspaces={!safe && api.newWorkspace ? () => (dialog = 'workspaces') : undefined}
   />
   <main bind:this={main} tabindex="-1">
-    {#if current === 'ready' && api.ready}
+    {#if current === 'setup' && readyNow}
       <div class="workspace">
-        <GetReady
+        <SetupPage
           {api}
-          ready={api.ready}
+          ready={readyNow}
+          part={inPart}
+          thenLook={lookLater}
+          onCommands={phone.current ? openCommands : undefined}
+          actions={{
+            goTo: (id) => void goTo(id),
+            askAgent: (what, product) => void askAgent(what, product),
+            newWorkspace: !safe && api.newWorkspace ? () => newWorkspace() : undefined,
+            endOfDay: api.endOfDay ? () => void setUpEod() : undefined,
+          }}
           onChanged={() => api.lookAgain()}
           onStartRun={(name, factory) => {
             chooseProduct(name)
@@ -2318,6 +2478,10 @@ $effect(() => {
             startRun()
           }}
         />
+      </div>
+    {:else if current === 'settings'}
+      <div class="workspace">
+        <SettingsPage {api} ready={readyNow} part={inPart} onCommands={phone.current ? openCommands : undefined} />
       </div>
     {/if}
     {#each rooms as { workspace, board } (workspace.id)}
@@ -2344,6 +2508,9 @@ $effect(() => {
                 : { today: todaysNote, runs: runsNote }[workspace.id]}
             above={{ today: todayAbove, factories: factoriesAbove }[workspace.id]}
             isRead={workspace.id !== 'today' || todayIsRead}
+            isHeadingRead={headingIsRead &&
+              // On a phone, Today's heading also has the link to Setup, with how much is missing.
+              (workspace.id !== 'today' || !phone.current || setupIsRead)}
             below={isPage && shownRepository ? aboutRepository : undefined}
             controls={workspace.file && !isFlabs(workspace.id)
               ? board.follows('product') || board.follows('repository')
@@ -2372,7 +2539,9 @@ $effect(() => {
               ? toolList
               : workspace.id === 'runs' && needsSetup
                 ? setup
-                : undefined}
+                : workspace.id === 'factories' && noRepository
+                  ? factoriesNeedRepository
+                  : undefined}
             onNewWork={() => newWork()}
             onCommands={openCommands}
             onMake={!safe && api.edits && api.arrange ? (spot) => makePanel(workspace.id, spot) : undefined}
@@ -2426,16 +2595,15 @@ $effect(() => {
       onClose={() => closed('workspace-file')}
     />
   {/if}
-{:else if dialog === 'settings'}
-  <Settings {api} onClose={() => closed('settings')} />
 {:else if dialog === 'eod'}
   <DayEndRun {api} onShow={(conversation) => void showTalk(conversation)} onClose={() => closed('eod')} />
 {:else if dialog === 'eod-form'}
   <DayEndForm
     {api}
-    own={undefined}
+    own={eodOwn}
     products={products.value ?? []}
     onClose={() => {
+      eodOwn = undefined
       eodChanges.count += 1
       closed('eod-form')
     }}
@@ -2632,6 +2800,27 @@ $effect(() => {
   .start {
     background: var(--flab-accent-fill);
     color: var(--flab-accent-text);
+  }
+
+  .setup {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    padding: 0 16px;
+    border-radius: var(--flab-shape-button);
+    background: var(--flab-quiet);
+    color: var(--flab-text);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
+  .to-do {
+    padding: 0 8px;
+    border-radius: 999px;
+    background: var(--flab-attention-fill);
+    color: var(--flab-attention-text);
+    font-size: var(--flab-type-size-small);
   }
 
   .top,

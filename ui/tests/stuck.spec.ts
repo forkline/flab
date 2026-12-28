@@ -1,7 +1,10 @@
 import { readFile } from 'node:fs/promises'
 import { type Browser, expect, type Frame } from '@playwright/test'
 import { test } from './base.ts'
-import { openRaw, openRuns, selectRun, slot, title, tool } from './flab.ts'
+import { oneProcess, openRaw, openRuns, selectRun, slot, title, tool } from './flab.ts'
+
+// Every test here has a tool that loops, or counts what it takes of the processor, as Chromium says it.
+test.skip(({ browserName }) => browserName === 'webkit', oneProcess)
 
 const loop = () => {
   for (;;);

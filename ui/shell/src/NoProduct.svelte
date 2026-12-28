@@ -3,14 +3,16 @@
 interface Props {
   /** What Flab said when it looked for products, with the file it needs. */
   problem?: string
-  /** The person wants to look at a repository, which goes on once there is a product. */
-  thenLook?: boolean
-  /** Opens "Get ready". Missing with sample data. */
-  onGetReady?: (() => void) | undefined
+  /** Opens Setup, which adds one. Missing with sample data. */
+  onSetUp?: (() => void) | undefined
+  /** There is no Flab repository yet, which Setup makes, so what Flab said of that isn't needed. */
+  noRepository?: boolean
   onLookAgain(): void
 }
 
-const { problem, thenLook = false, onGetReady, onLookAgain }: Props = $props()
+const { problem, onSetUp, noRepository = false, onLookAgain }: Props = $props()
+/** What the page can't put right, such as a mistake in a file. */
+const said = $derived(noRepository ? undefined : problem)
 
 const settings = `{
   "flab_repository": "/home/you/flab",
@@ -41,60 +43,53 @@ model: provider/model
 Implement the work item. Add a test that fails without your change.`
 </script>
 
-<section aria-labelledby="setup">
-  <h2 id="setup" class="panel-title">
-    {problem ? 'Flab can’t read your products yet' : 'There is no product yet'}
+<section aria-labelledby="no-product">
+  <h2 id="no-product" class="panel-title">
+    {said ? 'Flab can’t read your products yet' : 'There is no product yet'}
   </h2>
-  {#if problem}
-    <p class="problem" role="status">{problem}</p>
-  {/if}
-  {#if thenLook}
-    <p role="status">
-      To look at a repository with you, Flab needs the first two below, committed. Once it sees the
-      product, it goes on to the conversation.
-    </p>
+  {#if said}
+    <p class="problem" role="status">{said}</p>
   {/if}
   <p>
-    A product is something you build. A factory says how work on it gets done. Both are files in a
-    Git folder of yours, your Flab repository.
+    A product is something you build, and a factory says how work on it gets done.{onSetUp
+      ? ' Setup adds your first product.'
+      : ''}
   </p>
-  {#if onGetReady}<button class="ready" onclick={onGetReady}>Get ready</button>{/if}
-  <details open={!onGetReady}>
+  {#if onSetUp}<button class="open" onclick={onSetUp}>Open Setup</button>{/if}
+  <details open={!onSetUp}>
     <summary>Or write the files yourself</summary>
-  <ol>
-    <li>
-      <h3>Where things are on this computer</h3>
-      <p class="small quiet">
-        {problem
-          ? 'In the file settings.json that the message above names.'
-          : 'In settings.json in Flab’s data folder. You have this one already.'}
-      </p>
-      <pre>{settings}</pre>
-    </li>
-    <li>
-      <h3>A product</h3>
-      <p class="small quiet">In products/shop/product.yaml in your Flab repository.</p>
-      <pre>{product}</pre>
-    </li>
-    <li>
-      <h3>A factory</h3>
-      <p class="small quiet">In factories/feature/factory.yaml in your Flab repository.</p>
-      <pre>{factory}</pre>
-    </li>
-    <li>
-      <h3>Its worker</h3>
-      <p class="small quiet">
-        In factories/feature/workers/builder.md. Put a model there that your engine knows.
-      </p>
-      <pre>{worker}</pre>
-    </li>
-  </ol>
-  <p>
-    Commit your Flab repository, because Flab reads factories from its latest commit. Then run
-    <code>flab check</code> in it, which finds mistakes in these files.
-  </p>
+    <ol>
+      {#if !onSetUp}
+        <li>
+          <h3>Where things are on this computer</h3>
+          <p class="small quiet">In settings.json in Flab’s data folder.</p>
+          <pre>{settings}</pre>
+        </li>
+      {/if}
+      <li>
+        <h3>A product</h3>
+        <p class="small quiet">In products/shop/product.yaml in your Flab repository.</p>
+        <pre>{product}</pre>
+      </li>
+      <li>
+        <h3>A factory</h3>
+        <p class="small quiet">In factories/feature/factory.yaml in your Flab repository.</p>
+        <pre>{factory}</pre>
+      </li>
+      <li>
+        <h3>Its worker</h3>
+        <p class="small quiet">
+          In factories/feature/workers/builder.md. Put a model there that your engine knows.
+        </p>
+        <pre>{worker}</pre>
+      </li>
+    </ol>
+    <p>
+      Commit your Flab repository, because Flab reads factories from its latest commit. Then run
+      <code>flab check</code> in it, which finds mistakes in these files.
+    </p>
+    <button onclick={onLookAgain}>Look again</button>
   </details>
-  <button onclick={onLookAgain}>Look again</button>
 </section>
 
 <style>
@@ -123,7 +118,7 @@ Implement the work item. Add a test that fails without your change.`
     cursor: pointer;
   }
 
-  .ready {
+  .open {
     background: var(--flab-accent-fill);
     color: var(--flab-accent-text);
   }

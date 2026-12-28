@@ -22,6 +22,8 @@ Isolation leaves three things to settle:
 - **A tool talks to Flab through one message port.** Flab checks each message against what the tool declared.
 - **A heartbeat finds a stuck tool,** and Flab offers to reload or close it.
 - **A tool can't draw outside its frame.** Flab draws the command palette, notifications, approvals and anything dragged between tools.
+- **A tool that goes to another page is stopped.** WebKit says that a frame loaded also after a link to a heading in the same page, so the shell asks the page that it knows whether it is still there, and stops the tool if it doesn't answer.
+- **An error names its file and line.** WebKit hides both for what a timer or an event throws in a page without an origin, so there the library runs those inside a `try`.
 
 The parts are in [Flab UI](../../ui/README.md#how-isolation-works).
 
@@ -39,7 +41,7 @@ The parts are in [Flab UI](../../ui/README.md#how-isolation-works).
 | A tool asks for | The shell shows |
 | --- | --- |
 | `flab/run.cancel` | The title of the run as Flab knows it, and that it can't be undone |
-| Opening a link | The full address. Only `http` and `https`. It opens in a new tab that doesn't know where it came from. |
+| Opening a link | The full address. Only `http` and `https`. It opens from your press on the dialog's button, because WebKit opens nothing later, in a new tab that doesn't know where it came from. |
 
 - **Only while the tool has the keyboard,** which means that you just did something in it. Otherwise the answer is no.
 - **At most twice in three seconds,** together with the command palette. It may have been your press that was one too many, so the page says that nothing opened and that you can press again.
@@ -85,7 +87,8 @@ What the agent gets exactly is in [Extending Flab](../extensions.md#ask-an-agent
 ## Consequences
 
 - **Isolation costs time and memory.** Opening a viewer takes about 50 ms instead of 12, and eight viewers use about 150 MB instead of 20 ([experiment 3](../experiments/0003-frames-speed-and-network.md)).
-- **Full protection needs Chromium 152 or later.** In Firefox a tool can still send data out through host names and WebRTC, and the page says so once ([experiment 13](../experiments/0013-tools-in-firefox.md)). In a Chromium older than 152, and in browsers that don't say which Chromium they are made from, the page warns once too. Other browsers haven't been tested.
+- **Full protection needs Chromium 152 or later.** In Firefox a tool can still send data out through host names and WebRTC, and the page says so once ([experiment 13](../experiments/0013-tools-in-firefox.md)). In a Chromium older than 152, and in browsers that don't say which Chromium they are made from, the page warns once too. Flab's desktop app keeps tools offline by itself ([experiment 81](../experiments/0081-can-flab-be-a-desktop-app-with-tauri.md)), and there the page doesn't warn: it knows the window by `FlabApp/<version>` at the end of its user agent. That changes only words. Nothing trusts it, and the server never reads it. Other browsers haven't been tested.
+- **In WebKit all tools share the process of the page,** in Safari and in Flab's window. A tool that loops freezes Flab, and one that also sends messages takes gigabytes within seconds. Flab's window ends such a page at a limit ([0108](0108-the-desktop-app.md#a-tool-that-takes-too-much-memory)). Because of that limit a tool in the window has no WebGL, and in a browser it does. In Safari nothing of ours can.
 - **The conversation stays an isolated tool like any other.** On a computer that is four times slower it doesn't keep the limit for late frames reliably (experiments [24](../experiments/0024-a-long-conversation-in-its-frame.md) and [40](../experiments/0040-the-conversation-tool-on-a-slow-computer.md)). [Measured again](../experiments/0077-the-real-conversation-tool-with-a-long-conversation.md), 500 messages keep it, and longer ones don't reliably.
 - Menus and pop-ups inside a tool are limited to its panel.
 - Flab keeps Ctrl+K for itself, and a tool can't use it. Another shortcut goes the same way, with its own message and the same check.

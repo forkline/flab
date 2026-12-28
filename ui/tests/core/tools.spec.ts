@@ -237,7 +237,7 @@ for (const attempt of tries) {
     'Error: Refused: “reads” in extension.yaml doesn’t have flab/product.',
     'Error: Refused: “requests” in extension.yaml doesn’t have flab/run.cancel.',
     'Error: Refused: “selects” in extension.yaml doesn’t have run.',
-    /Failed to fetch/,
+    /Failed to fetch|Load failed/,
   ])
 })
 

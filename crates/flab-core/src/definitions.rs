@@ -37,7 +37,7 @@ pub struct Settings {
     file: PathBuf,
 }
 
-/// Without any of this, it is OpenCode with the model that it uses anyway.
+/// Without any of this, it is the usual engine with the model that it uses anyway.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ToolMaker {

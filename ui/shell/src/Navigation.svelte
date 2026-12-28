@@ -10,12 +10,13 @@ interface Props {
   waiting: Partial<Record<WorkspaceId, number>>
   onNewWork(): void
   onCommands(): void
-  onSettings(): void
+  /** How much is left to set up. Missing where nothing can be, such as with sample data. */
+  setUp?: number | undefined
   /** Missing where none can be made or ordered. */
   onWorkspaces?: (() => void) | undefined
 }
 
-const { position, workspaces, current, waiting, onNewWork, onCommands, onSettings, onWorkspaces }: Props = $props()
+const { position, workspaces, current, waiting, onNewWork, onCommands, setUp, onWorkspaces }: Props = $props()
 </script>
 
 <nav class={position} aria-label="Workspaces">
@@ -58,10 +59,19 @@ const { position, workspaces, current, waiting, onNewWork, onCommands, onSetting
           Workspaces
         </button>
       {/if}
-      <button class="item" onclick={onSettings}>
+      {#if setUp !== undefined}
+        <a class="item" href="#setup" aria-current={current === 'setup' ? 'page' : undefined}>
+          <Icon path="M9 11l3 3 8-8M20 12v7a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1h11" />
+          Setup
+          {#if setUp}
+            <span class="waiting">{setUp}<span class="words">{' '}to do</span></span>
+          {/if}
+        </a>
+      {/if}
+      <a class="item" href="#settings" aria-current={current === 'settings' ? 'page' : undefined}>
         <Icon path="M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4" />
         Settings
-      </button>
+      </a>
     </div>
   {/if}
 </nav>

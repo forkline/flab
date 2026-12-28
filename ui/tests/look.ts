@@ -30,7 +30,8 @@ export const painted = (target: Page | Frame) =>
         .map((node) => node.textContent?.trim())
         .join(' ')
         .trim()
-      if (!words || !element.checkVisibility({ opacityProperty: true })) continue
+      const sees = window.visibleToTests ?? element.checkVisibility
+      if (!words || !sees.call(element, { opacityProperty: true })) continue
       if (['STYLE', 'SCRIPT'].includes(element.tagName)) continue
       const layers = []
       for (let at: Element | null = element; at; at = at.parentElement) {
@@ -85,7 +86,10 @@ export const fits = { page: 0, main: 0, wide: [] }
 export const lowControls = (target: Page | Frame) =>
   target.evaluate(() =>
     [...document.querySelectorAll('a, button, input, summary, [role=option]')]
-      .filter((element) => element.checkVisibility({ opacityProperty: true }))
+      .filter((element) => {
+        const sees = window.visibleToTests ?? element.checkVisibility
+        return sees.call(element, { opacityProperty: true })
+      })
       // A round button is as easy to hit as the line it is on.
       .map((element) => {
         const tick = element.matches('[type=checkbox]') && (element as HTMLInputElement).labels?.[0]

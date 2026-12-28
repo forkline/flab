@@ -253,7 +253,7 @@ const blocked = $derived.by(() => {
   }
   if (make === 'run') {
     if (!services.productsRead) return loadingProducts
-    if (!products.length) return 'There is no product yet. “Runs” says how to add one.'
+    if (!products.length) return 'There is no product yet. Add one in Setup.'
     if (!product) return 'Choose a product first.'
     if (product.problems.length) return `${product.name} can’t start a run yet. ${product.problems.join(' ')}`
     if (!product.factory && !factory) return 'Choose a factory first. This product doesn’t name one.'

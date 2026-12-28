@@ -1,4 +1,9 @@
 /* The base that the shell and Flab's own tools share. The values come from the theme. */
+:root {
+  /* As wide as a line of text gets, about 70 characters. `--flab-measure` is a colour of the theme. */
+  --flab-reading-width: 70ch;
+}
+
 *,
 ::before,
 ::after {
@@ -75,6 +80,59 @@ kbd {
   font-family: var(--flab-type-code);
   font-size: var(--flab-type-size-code);
   font-variant-ligatures: none;
+}
+
+/* What acts on a text stands after it or below it, never at the far edge of what is wide. */
+
+/* A text and what acts on it. The text takes the width that it needs, up to the measure. */
+.flab-beside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+}
+
+.flab-beside > :first-child {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: var(--flab-reading-width);
+}
+
+/* Rows whose buttons stand in one column, right after the widest text. In a row the first element is
+   the text, `.flab-act` is what acts on it, and all else is as wide as the row. */
+.flab-aligned {
+  display: grid;
+  grid-template-columns: fit-content(var(--flab-reading-width)) auto minmax(0, 1fr);
+  column-gap: 20px;
+}
+
+.flab-aligned > * {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+}
+
+.flab-aligned > * > * {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+
+.flab-aligned > * > :first-child:not(:only-child) {
+  grid-column: 1;
+}
+
+.flab-aligned > * > .flab-act {
+  grid-column: 2;
+  justify-self: start;
+}
+
+/* Without room beside the text, below it. */
+@media (width < 500px) {
+  .flab-aligned > * > :first-child,
+  .flab-aligned > * > .flab-act {
+    grid-column: 1 / -1;
+  }
 }
 
 /* A state or a kind: always a word, on the fill that belongs to its colour. */

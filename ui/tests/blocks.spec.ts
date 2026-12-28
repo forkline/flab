@@ -692,6 +692,33 @@ test('stages say in words where work goes, and which way a run took', async ({ p
   await expect(list.locator('[aria-current=step]')).toContainText('review')
 })
 
+test('the buttons of a list share a column, unless it is too long to draw as one', async ({
+  page,
+}) => {
+  const frame = await openTry(page)
+  await frame.evaluate(() => {
+    document.body.style.width = '1000px'
+    window.block = window.blocks.list(document.body, {
+      label: 'Requests',
+      actions: [{ name: 'look', title: 'Look' }],
+    })
+  })
+  const show = (count: number) =>
+    frame.evaluate(
+      (count) =>
+        window.block.show(
+          Array.from({ length: count }, (_, id) => ({ id, title: `Request ${id}` })),
+        ),
+      count,
+    )
+  const list = frame.getByRole('list', { name: 'Requests' })
+  await show(100)
+  await expect(list).toHaveCSS('display', 'grid')
+  await show(101)
+  await expect(list).toHaveCSS('display', 'block')
+  await expect(list.getByRole('listitem').first()).toHaveCSS('content-visibility', 'auto')
+})
+
 test('the ring around a block that scrolls lies outside it', async ({ page }) => {
   const frame = await openTry(page)
   await frame.evaluate(() =>

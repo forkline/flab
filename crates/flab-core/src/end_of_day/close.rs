@@ -237,7 +237,7 @@ impl Core {
         }
         let Some(own) = day.own else {
             return Err(Error::Conflict(
-                "eod isn't set up. Set it on Flab's page: `flab open`, then \"eod\" in Commands"
+                "eod isn't set up. Set it on Flab's page: run `flab`, then \"eod\" in Commands"
                     .to_owned(),
             ));
         };

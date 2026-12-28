@@ -10,7 +10,7 @@ use flab_core::model::{
 use flab_core::{Conversation, Conversations, Understood, When, Where, state_name};
 use flab_runner::asker::{Asker, Through, Who, Worker};
 use flab_runner::run::{self, RunResult, Usage};
-use flab_runner::talk::{Kind, State};
+use flab_runner::talk::{Kind, Place, State};
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use serde_json::{Map, Value, json};
@@ -315,7 +315,12 @@ pub fn conversation(conversation: &Conversation, folder: &Path) -> String {
         text += &format!("Problem: {}\n", plain(problem));
     }
     if let Some(folder) = &about.folder {
-        text += &format!("It works in your folder {}\n", folder.display());
+        let flab = conversation.more.as_ref().map(|more| &more.place);
+        let what = match flab {
+            Some(Place::Folder { flab: true, .. }) => "your Flab repository",
+            _ => "your folder",
+        };
+        text += &format!("It works in {what} {}\n", folder.display());
     }
     text += &format!("Folder  {}\n\n", folder.display());
     text
@@ -325,7 +330,11 @@ pub fn conversation(conversation: &Conversation, folder: &Path) -> String {
 pub fn place(place: &Where, in_folder: bool, taken: &[String]) -> String {
     let mut text = String::new();
     if in_folder {
-        text += &format!("It works in your folder {}\n", place.folder.display());
+        let what = match place.repository.is_empty() {
+            true => "your Flab repository",
+            false => "your folder",
+        };
+        text += &format!("It works in {what} {}\n", place.folder.display());
         for other in &place.in_folder {
             let title = plain(&other.title);
             text += &format!(

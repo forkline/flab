@@ -30,7 +30,7 @@ const values = (one: Asked) =>
   <p class="note" role="status">{visibly(String(asked.problem))}</p>
 {/if}
 {#if asked.value}
-  <ol>
+  <ol class="flab-aligned">
     {#each asked.value as one (one.id)}
       <li>
         <div>
@@ -40,6 +40,7 @@ const values = (one: Asked) =>
           <span>{howOf(one)}</span>
         </div>
         <button
+          class="flab-act"
           aria-label="{titleOfKind(one.on.kind, adds)} {visibly(one.on.id)}"
           onclick={() => onOpenThing(one.on)}
         >
@@ -61,11 +62,7 @@ const values = (one: Asked) =>
   }
 
   li {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: space-between;
-    gap: 6px 14px;
+    row-gap: 6px;
     padding: 10px var(--flab-space-panel);
     overflow-wrap: anywhere;
   }
@@ -76,7 +73,6 @@ const values = (one: Asked) =>
 
   div {
     display: grid;
-    flex: 1 1 220px;
     min-width: 0;
   }
 

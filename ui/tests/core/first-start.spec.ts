@@ -134,8 +134,9 @@ test('without a product, it goes to adding one first, and then goes on', async (
   await bench.serve()
   await bench.openToday(page)
   await command(page, button)
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Runs')
-  await expect(page.getByText('it goes on to the conversation')).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Setup')
+  await expect(page.getByText('Flab goes on to the conversation')).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Folder of a product to add' })).toBeVisible()
 
   bench.write('shop/greeting.txt', 'hello\n')
   bench.git('shop', 'init', '--quiet', '--initial-branch=main')

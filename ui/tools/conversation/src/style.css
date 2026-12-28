@@ -116,8 +116,14 @@ article:focus-visible {
   contain-intrinsic-height: auto 3000px;
 }
 
-/* The newest 500, because the browser gets slow with thousands that it can't skip. */
+/*
+ * The newest 500, because the browser gets slow with thousands that it can't skip. And the last two
+ * are laid out at once, however long it is: WebKit doesn't keep the place when what it skipped gets
+ * its real height, and at the end that takes the page far from where one reads.
+ */
 .inside article,
+main > div > .box:nth-last-child(-n + 2),
+main > div > .box:nth-last-child(-n + 2) > article,
 .keeps > div:last-child :is(.box, article),
 .keeps > div > .box:nth-last-child(-n + 23),
 .keeps > div > .box:nth-last-child(-n + 23) > article {

@@ -19,9 +19,10 @@ body {
   min-width: 0;
 }
 
+/* The state stands after the title. */
 header {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, max-content) auto minmax(0, 1fr);
   align-items: start;
   gap: 4px 12px;
 }

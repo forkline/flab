@@ -115,6 +115,10 @@ test('a run can be found and a theme chosen without a mouse', async ({ page }) =
   await expect(search).toBeFocused()
   await page.keyboard.type('settings')
   await page.keyboard.press('Enter')
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings')
+  await expect(page.getByRole('main')).toBeFocused()
+  // Tab goes to the chosen theme, and the arrows choose another.
+  await page.keyboard.press('Tab')
   await expect(page.getByRole('radio', { name: 'Blueprint' })).toBeFocused()
   await page.keyboard.press('ArrowUp')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'ink')

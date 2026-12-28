@@ -1,6 +1,8 @@
 export interface Command {
   label: string
   group: string
+  /** Other words that find it, such as what it was called before. */
+  words?: string
   run(): void
 }
 
@@ -13,8 +15,8 @@ export function findCommands(commands: Command[], query: string): Command[] {
     return name === wanted ? 0 : name.startsWith(wanted) ? 1 : 2
   }
   return commands
-    .filter(({ label, group }) => {
-      const text = `${group} ${label}`.toLowerCase()
+    .filter(({ label, group, words: more = '' }) => {
+      const text = `${group} ${label} ${more}`.toLowerCase()
       return words.every((word) => text.includes(word))
     })
     .sort((a, b) => (wanted ? rank(a) - rank(b) : 0))

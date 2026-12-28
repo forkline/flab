@@ -260,6 +260,21 @@ fn asking_twice_with_the_same_key_starts_one_run() {
 }
 
 #[test]
+fn a_comment_follows_the_last_event_of_a_burst() {
+    let bench = Bench::held();
+    let server = bench.serve();
+    let mut events = server.events(None);
+    let soon = Duration::from_secs(5);
+    assert_eq!(events.next().kind, "reset");
+    assert!(events.comment_within(soon));
+    server.post("/api/work", &json!({"text": "One"}));
+    assert_eq!(events.next().kind, "work.created");
+    assert!(events.comment_within(soon));
+    // Then there is nothing, until the keep-alive.
+    assert!(!events.comment_within(Duration::from_secs(2)));
+}
+
+#[test]
 fn a_client_that_reconnects_misses_nothing() {
     let bench = Bench::held();
     let server = bench.serve();

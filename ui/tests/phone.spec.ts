@@ -32,11 +32,10 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
       await check(page)
     }
     await command(page, 'Settings')
-    await expect(page.getByRole('dialog')).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible()
     // The navigation is at the bottom here, so there is nothing to choose.
-    await expect(page.getByRole('group', { name: 'Navigation' })).toHaveCount(0)
+    await expect(page.getByRole('radiogroup', { name: 'Navigation' })).toHaveCount(0)
     await check(page)
-    await page.getByRole('button', { name: 'Close', exact: true }).tap()
     await page.getByRole('button', { name: 'Commands' }).tap()
     await expect(page.getByRole('dialog')).toBeVisible()
     await check(page)

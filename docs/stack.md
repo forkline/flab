@@ -10,7 +10,8 @@
 | API | HTTP and JSON, with server-sent events for live updates | Works from the UI, a command line and scripts |
 | API for agents | An MCP server, `flab mcp`, with a few operations on the same core | Every engine we care about can already use MCP |
 | Engines | Agent Client Protocol (ACP) | One integration covers OpenCode, Claude Code, Codex and others |
-| UI | Svelte 5 and TypeScript, served by the core | Opens in any browser, and release builds have it inside the program. A desktop app (Tauri) can come later. |
+| UI | Svelte 5 and TypeScript, served by the core | Opens in any browser, and release builds have it inside the program. |
+| Window | Tauri 2 with the WebKitGTK of the system, in a second program | Small, and WebKit is fixed with the system. Only `flab-app` needs WebKitGTK, so everything else builds and runs without it. See [0108](decisions/0108-the-desktop-app.md). |
 | Tools | Web pages in isolated frames, with a small TypeScript library | Agents write web UI well, it reloads instantly, and browsers already isolate it |
 | Extensions without a page | TypeScript in QuickJS-NG, in a locked process of `flab` itself | Small, starts in milliseconds, and needs no Node. See [0075](decisions/0075-where-typescript-runs.md). |
 | Compiled extensions | WebAssembly components in Wasmtime, in a locked process of `flab` itself | One file for every system, and any language that makes components. See [0075](decisions/0075-where-typescript-runs.md#webassembly-two-locks-and-no-cache). |
@@ -69,6 +70,8 @@ The record says that the runner waited (`agents.waiting`), and whether the engin
 Flab's tests use a small fake model that gives scripted answers. Factories, crashes and limits can be tested in seconds, at no cost and with the same result every time. The test above already works this way.
 
 One test reads the documents instead: every relative link in `docs/`, `README.md` and `AGENTS.md` has to lead to a file and a heading that exist, and so has every `docs/` path that the sources name. It is `crates/flab-factory/tests/links.rs`, and runs with `just test`.
+
+The tests of Flab's window show it on a screen of its own with Xvfb, never on yours. They are left out, with a message, where Xvfb or WebKitGTK is missing. In CI a job of its own has both, and fails at a test that was left out. `cargo test` without a name leaves out `flab-app`, and `just test`, `just lint` and `just build` include it where WebKitGTK is.
 
 ## Risks to check early
 

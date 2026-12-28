@@ -9,19 +9,22 @@ export interface Asking {
   more?: { label: string; text: string }
   /** The words on the button that does it. Without them, there is only a way back. */
   yes?: string
+  /** Done in the press on that button itself, such as opening a window. */
+  press?: () => void
   no: string
   answer(agreed: boolean): void
 }
 </script>
 
 <script lang="ts">
-const { title, text, exactly, more, yes, no, answer }: Asking = $props()
+const { title, text, exactly, more, yes, press, no, answer }: Asking = $props()
 
 let dialog = $state<HTMLDialogElement>()
 let agreed = false
 
 function agree() {
   agreed = true
+  press?.()
   dialog?.close()
 }
 

@@ -333,6 +333,11 @@ impl Tools {
             return Ok(about);
         }
         about["can_share"] = json!(flab.is_some() && can_share(&about, &merged, connectors));
+        // Said also while something of the person's is lacking.
+        let connector = connectors.get(&one.uses);
+        let connector = connector.and_then(|found| found.connector.as_ref().ok());
+        let program = connector.and_then(|one| super::ready::missing_programs(&one.runs));
+        about["warnings"] = json!(program.iter().collect::<Vec<_>>());
         if !one.lacks.is_empty() {
             return Ok(about);
         }
@@ -341,7 +346,7 @@ impl Tools {
         // One that needs no yes is neither allowed nor waiting for it.
         about["asks"] = json!(current.as_ref().is_ok_and(|asked| asked.needs_yes));
         // Its file is only read for one that Flab may ask.
-        let warnings = match &current {
+        let mut warnings = match &current {
             Ok(
                 asked @ Asked {
                     how: How::Talk(talk),
@@ -350,6 +355,7 @@ impl Tools {
             ) if self.may(name, asked) => talk.warnings(),
             _ => Vec::new(),
         };
+        warnings.extend(program);
         about["warnings"] = json!(warnings);
         if let Ok(asked) = &current
             && let Some(ids) = self.ids_of(name, asked).said()
