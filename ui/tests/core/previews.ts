@@ -148,6 +148,22 @@ addEventListener('pointerdown', () => setInterval(take, 5), { once: true })
 `,
 }
 
+/** It would cancel a run, and wants to go to its page all the time. */
+export const pushy = {
+  'extension.yaml': 'kind: tool\ntitle: Pushy\nreads: [flab/run]\nrequests: [flab/run.cancel]\n',
+  'main.ts': `import '@forkline/flab-tool/base.css'
+import { connect } from '@forkline/flab-tool'
+
+const flab = await connect()
+document.body.innerHTML = '<button>Nothing</button>'
+flab.watch(async (_, view) => {
+  const [run] = await view.list('flab/run')
+  void flab.request('flab/run.cancel', run.ref)
+  setInterval(() => flab.show(run.ref), 200)
+})
+`,
+}
+
 /** It draws, and then never lets go. */
 export const hangs = {
   'extension.yaml': 'kind: tool\ntitle: Factory floor\nreads: [flab/run]\n',

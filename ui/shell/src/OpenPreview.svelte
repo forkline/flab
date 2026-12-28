@@ -72,7 +72,7 @@ const key = $derived(`${of} ${tool?.name}`)
 /** The version that the person opened although it hung. */
 let anyway = $state<string>()
 const hung = $derived(tool !== undefined && didHang(key, version) && anyway !== version)
-const silence = 'The preview stopped answering, so Flab didn’t open it again by itself.'
+const silence = 'The preview stopped working, so Flab didn’t open it again by itself.'
 
 let made = $state.raw<FlabApi>()
 let problem = $state<string>()
@@ -177,7 +177,7 @@ const isEarly = $derived(steady ? !steady.ready : false)
           </div>
           <p class="small quiet">Flab asks this once in a conversation.</p>
         {:else if hung}
-          <p>This preview stopped answering the last time, so Flab didn’t open it by itself.</p>
+          <p>This preview stopped working the last time, so Flab didn’t open it by itself.</p>
           <div class="buttons">
             <button aria-disabled={isEarly} onclick={press(() => (anyway = version))}>
               Open it anyway

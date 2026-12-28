@@ -1,7 +1,7 @@
 /**
  * Previews that open by themselves, in Paper and Night, at both widths: beside a conversation and on a
  * page of their own, with what they would do, the question where a tool can send what it reads, and one
- * that stopped answering. `BROWSER=firefox` takes them in Firefox.
+ * that stopped answering. `BROWSER=firefox` takes only the question, there where it really comes.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -36,9 +36,10 @@ const shows = (name: string, files: Record<string, string>): Step => ({
 
 for (const width of [1360, 390])
   for (const theme of ['paper', 'night']) {
-    await take(theme, width, 'opens', floor)
     await take(theme, width, 'asks', floor)
-    if (!isFirefox) await take(theme, width, 'hangs', hangs)
+    if (isFirefox) continue
+    await take(theme, width, 'opens', floor)
+    await take(theme, width, 'hangs', hangs)
   }
 await browser.close()
 
@@ -53,7 +54,7 @@ async function take(
   await context.addInitScript((theme) => {
     if (location.hostname === 'localhost') localStorage.setItem('theme', theme)
   }, theme)
-  if (what === 'asks') await context.addInitScript(noAllowlist)
+  if (what === 'asks' && !isFirefox) await context.addInitScript(noAllowlist)
   const page = await context.newPage()
   page.setDefaultTimeout(30_000)
   let count = 0

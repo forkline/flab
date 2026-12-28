@@ -16,30 +16,38 @@ let field: HTMLElement | undefined
 
 const guard = createKeyboardGuard(() => open.get(document.activeElement as Element)?.())
 
-/** The last key or press on Flab's own page, which counts as one for a frame too. */
-let last = { time: -Infinity, x: 0, y: 0, isTab: false }
+/**
+ * The last key or press on Flab's own page, which counts as one for a frame too. The browser may count
+ * from when it ended, and a little later than the event says.
+ */
+let last = { time: -Infinity, isTab: false }
+/** Where the pointer was last seen. Inside of a frame nobody sees it. */
+let pointer = { x: -1, y: -1 }
+const surelyOver = rightOfClick + 1_000
 /** The frame that the keyboard went into. */
 let went: { frame: Element; time: number } | undefined
 /** The frame that the pointer moved into. No tool can bring that about. */
 let entered: { frame: Element; time: number } | undefined
 
 function touch(event: Event) {
-  const { target, timeStamp } = event
+  const { target } = event
   const writes = target instanceof HTMLElement && target.matches('textarea, input, select')
   field = writes ? target : undefined
   if (writes) guard.touch(event)
   else guard.left()
-  if (event.type === 'focusin') return
-  const { clientX, clientY } = event as PointerEvent
-  const isTab = (event as KeyboardEvent).key === 'Tab'
-  last = { time: timeStamp, x: clientX, y: clientY, isTab }
+  if (event.type !== 'focusin') note(event)
 }
 
-function onpointerover({ target, timeStamp, clientX, clientY }: PointerEvent) {
-  if (!(target instanceof Element) || !open.has(target)) return
-  // What covered the frame is gone, and the pointer still rests where it was.
-  if (clientX === last.x && clientY === last.y) return
-  entered = { frame: target, time: timeStamp }
+function note(event: Event) {
+  last = { time: event.timeStamp, isTab: (event as KeyboardEvent).key === 'Tab' }
+}
+
+function follow({ type, target, timeStamp, clientX: x, clientY: y }: PointerEvent) {
+  const isMoved = x !== pointer.x || y !== pointer.y
+  pointer = { x, y }
+  // When what covered a frame goes, the browser says that the pointer went in, and it only rests.
+  if (type !== 'pointerover' || !isMoved || !(target instanceof Element)) return
+  if (open.has(target)) entered = { frame: target, time: timeStamp }
 }
 
 function onblur(event: Event) {
@@ -68,7 +76,7 @@ export function isPressedIn(frame: Element): boolean | 'perhaps' {
 }
 
 function isSurelyIn(frame: Element) {
-  if (performance.now() - last.time > rightOfClick) return true
+  if (performance.now() - last.time > surelyOver) return true
   if (entered?.frame === frame && entered.time > last.time) return true
   if (went?.frame !== frame || went.time < last.time) return false
   return guardsKeyboard || (last.isTab && went.time - last.time < 100)
@@ -80,12 +88,17 @@ let offs: (() => void)[] = []
 export function guardAgainst(frame: Element, aside: () => HTMLElement | undefined) {
   if (open.size === 0) {
     // What was pressed before nobody noted.
-    last = { time: performance.now(), x: -1, y: -1, isTab: false }
+    last = { time: performance.now(), isTab: false }
     offs = [
       ...(['pointerdown', 'keydown', 'focusin'] as const).map((type) =>
         on(window, type, touch, { capture: true }),
       ),
-      on(window, 'pointerover', onpointerover, { capture: true }),
+      ...(['pointerup', 'keyup', 'click'] as const).map((type) =>
+        on(window, type, note, { capture: true }),
+      ),
+      ...(['pointermove', 'pointerover', 'pointerdown'] as const).map((type) =>
+        on(window, type, follow, { capture: true, passive: true }),
+      ),
       on(window, 'blur', onblur),
     ]
     const { activeElement } = document

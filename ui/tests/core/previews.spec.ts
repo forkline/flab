@@ -7,7 +7,7 @@ import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import { approve, Bench as Benches, type Step } from './bench.ts'
 import { dialog, form, goTo } from './forms.ts'
-import { floor, greedy, hangs, noAllowlist, thief } from './previews.ts'
+import { floor, greedy, hangs, noAllowlist, pushy, thief } from './previews.ts'
 import { choose, click, ended, field, press, strip, write } from './talking.ts'
 
 const workspace = `title: Morning
@@ -199,9 +199,36 @@ test('what a preview would do is a line in its panel, and “Answer it” does i
   await expect(line(page)).toHaveCount(0)
 })
 
+test('a press on the line of a preview is none in the preview', async ({ page, create }) => {
+  const { bench, run } = await begin(page, create, [
+    [shows('pushy', pushy), { say: 'Here it is.' }],
+  ])
+  await done(page, bench, 1)
+  await mine(page)
+  await large(page)
+  await expect(line(page)).toContainText('It would cancel “Round totals once”.')
+  const here = page.url()
+  const nothing = shown(page, 'Pushy').getByRole('button', { name: 'Nothing' })
+  const { x, y } = (await nothing.boundingBox()) as { x: number; y: number }
+  const leave = await pressable(page, 'Leave it')
+  // The pointer only rests over the preview, below the line.
+  await leave.hover()
+  // With the key, the keyboard goes into the preview, which asks to go somewhere all the time, also in
+  // the moment in which the press stops counting. From here on, nothing may look at the page: what
+  // Playwright calls there counts as a press.
+  await leave.press('Enter')
+  await page.waitForTimeout(5_500)
+  expect(page.url()).toBe(here)
+  await page.mouse.move(x + 30, y + 10)
+  await page.mouse.click(x + 20, y + 10)
+  await expect(page).not.toHaveURL(here)
+  expect(await bench.flab('show', run)).toMatchObject({ state: 'waiting' })
+})
+
 test('the line fits on a phone, can be read, and stands still for who wants that', async ({
   page,
   create,
+  browserName,
 }) => {
   await page.setViewportSize({ width: 390, height: 844 })
   await page.emulateMedia({ reducedMotion: 'reduce' })
@@ -218,6 +245,10 @@ test('the line fits on a phone, can be read, and stands still for who wants that
   expect(await lowControls(page)).toEqual([])
   await large(page)
   const floorHere = shown(page, 'Factory floor').getByRole('button', { name: /Round/ })
+  await expect(floorHere).toBeVisible()
+  // The preview comes under a pointer that rests, so nothing says that somebody went into it. Where the
+  // browser doesn't guard the keyboard, Flab waits until the press on “Open large” no longer counts.
+  if (browserName === 'firefox') await page.waitForTimeout(6_500)
   await floorHere.click()
   const answer = await pressable(page, 'Answer it')
   await expect(answer).toBeInViewport({ ratio: 1 })
@@ -308,7 +339,7 @@ test('a preview that hung isn’t opened again by itself, but its next version i
   await expect(card(page, 'Factory floor')).toContainText('This tool isn’t responding.')
   await again(page)
   await expect(card(page, 'Factory floor')).toContainText(
-    'This preview stopped answering the last time, so Flab didn’t open it by itself.',
+    'This preview stopped working the last time, so Flab didn’t open it by itself.',
   )
   await expect(page.getByTitle('Factory floor')).toHaveCount(0)
 
