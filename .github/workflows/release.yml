@@ -1,48 +1,69 @@
-# Builds, packs and tries the npm packages. A tag `v<version>` also publishes them, with npm's trusted
-# publishing, and makes a release on GitHub. A run by hand does everything but that.
-# See docs/releasing.md. No job uses a cache: what one holds could end up in what is published.
+# Builds, packs and tries the npm packages. After "Check" passed for a push to main whose version in
+# Cargo.toml has no tag yet, it also publishes them with npm's trusted publishing, moves `latest`, and
+# makes the tag and the release on GitHub. A tag starts nothing. A run by hand, from any branch, tries
+# and publishes nothing. See docs/releasing.md.
+#
+# Every job builds `github.sha`, which is the commit that the checks passed for and the one that the
+# provenance names. No job uses a cache: what one holds could end up in what is published.
 name: Release
 
 on:
-  push:
-    tags: ["v*"]
+  workflow_run:
+    workflows: [Check]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions: {}
 
+# One release at a time, and none is cancelled while it runs. A run that can't release, such as one
+# after a failed check or after the checks of a commit that main left behind, waits for nothing and
+# takes nobody's place.
 concurrency:
-  group: release-${{ github.ref }}
+  group: >-
+    ${{ github.event_name == 'workflow_dispatch' && format('trial-{0}', github.ref)
+    || github.event.workflow_run.event == 'push' && github.event.workflow_run.conclusion == 'success'
+    && github.event.workflow_run.head_repository.full_name == github.repository
+    && github.event.workflow_run.head_sha == github.sha && 'release' || github.run_id }}
   cancel-in-progress: false
 
 env:
   RUST_VERSION: 1.100.0
 
 jobs:
-  version:
+  # Whether this run builds, and whether it publishes: packaging/plan.sh. A pull request from a fork
+  # can come from a branch called main, so it has to be a push to this repository.
+  plan:
+    if: >-
+      github.event_name == 'workflow_dispatch'
+      || github.event.workflow_run.event == 'push'
+      && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_branch == 'main'
+      && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: read
     outputs:
-      version: ${{ steps.version.outputs.version }}
+      build: ${{ steps.plan.outputs.build }}
+      publish: ${{ steps.plan.outputs.publish }}
+      version: ${{ steps.plan.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
-      - id: version
-        name: The tag and the version of Cargo.toml are the same
-        run: |
-          version=$(node packaging/version.mjs)
-          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
-            echo "the tag is $GITHUB_REF_NAME and Cargo.toml says $version" >&2
-            exit 1
-          fi
-          echo "version=$version" >>"$GITHUB_OUTPUT"
+      - id: plan
+        name: What this run does
+        env:
+          CHECKED_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: sh packaging/plan.sh
 
   # `flab-app`, Flab's window, links to the WebKitGTK of the system. So it is built on the oldest
   # Ubuntu that has it, and not with zig. See packaging/build-app.sh.
   window:
-    needs: version
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
     strategy:
       matrix:
         include:
@@ -55,6 +76,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - name: Install Rust and WebKitGTK
         run: |
@@ -71,7 +93,7 @@ jobs:
           overwrite: true
 
   build:
-    needs: [version, window]
+    needs: [plan, window]
     strategy:
       matrix:
         include:
@@ -82,10 +104,11 @@ jobs:
     permissions:
       contents: read
     env:
-      VERSION: ${{ needs.version.outputs.version }}
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -128,16 +151,17 @@ jobs:
           overwrite: true
 
   package:
-    needs: [version, build]
+    needs: [plan, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: read
     env:
-      VERSION: ${{ needs.version.outputs.version }}
+      VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -177,6 +201,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -188,10 +213,10 @@ jobs:
       - run: sh packaging/install-test/run.sh packages
 
   publish:
-    needs: [version, test]
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [plan, test]
+    if: needs.plan.outputs.publish == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    # The trusted publisher on npmjs.com names this environment.
+    # The trusted publisher on npmjs.com names this environment, which only main may use.
     environment: npm
     timeout-minutes: 30
     permissions:
@@ -200,6 +225,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -213,29 +239,51 @@ jobs:
           path: packages
       - run: sh packaging/publish.sh packages
 
+  # Until a stable version is on npm, `latest` is the newest candidate. A job of its own, so that it
+  # can run again by itself. See packaging/registry.mjs.
+  latest:
+    needs: [plan, publish]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-24.04
+    environment: npm
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          # A dist-tag with trusted publishing needs npm 11.21.0, which Node 26.14.0 is the first to
+          # have. `26` alone may be an older one that the runner has.
+          node-version: ^26.14.0
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - run: node packaging/registry.mjs latest
+
+  # Last, and also if `latest` failed: the packages are published then. It makes the tag.
   github-release:
-    needs: [version, publish]
+    needs: [plan, publish, latest]
+    if: ${{ !cancelled() && needs.publish.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
       contents: write
-    env:
-      VERSION: ${{ needs.version.outputs.version }}
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: build-*
           path: archives
           merge-multiple: true
-      - name: Make the release, or finish one that stopped half-way
-        run: |
-          cd archives
-          sha256sum -- *.tar.gz >SHA256SUMS
-          prerelease=
-          case $VERSION in *-*) prerelease=--prerelease ;; esac
-          gh release view "v$VERSION" >/dev/null 2>&1 ||
-            gh release create "v$VERSION" --verify-tag --title "Flab $VERSION" \
-              --notes "What changed: https://github.com/$GH_REPO/blob/v$VERSION/CHANGELOG.md" $prerelease
-          gh release upload "v$VERSION" --clobber -- *.tar.gz SHA256SUMS
+      - name: Make the tag and the release, or finish one that stopped half-way
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: sh packaging/github-release.sh archives
