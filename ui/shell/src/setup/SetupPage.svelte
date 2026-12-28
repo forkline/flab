@@ -49,6 +49,18 @@ const first = $derived(todos.find((one) => !one.waits)?.part)
 const open = $derived(
   page.open === CLOSED || todos.some((one) => one.part === page.open) ? page.open : first,
 )
+/** How long somebody can still have aimed at a step that was closed, in milliseconds. */
+const MOMENT = 700
+/** When a step last opened by itself. */
+let opened = Number.NEGATIVE_INFINITY
+$effect(() => {
+  if (open && open !== page.open) opened = performance.now()
+})
+
+function toggle(part: Part) {
+  const isMeantToOpen = page.open !== part && performance.now() - opened < MOMENT
+  page.open = open === part && !isMeantToOpen ? CLOSED : part
+}
 /** The folder that an address gave for a new product. */
 let folder = $state('')
 
@@ -172,7 +184,7 @@ $effect(() => {
             about={todo.why}
             mark="next"
             open={open === step.part}
-            onToggle={() => (page.open = open === step.part ? CLOSED : step.part)}
+            onToggle={() => toggle(step.part)}
           >
             {#if step.part === 'git'}
               <GitForm {now} wisher={page.wisher} />

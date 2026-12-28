@@ -73,7 +73,7 @@ export class Wisher {
   /** The fields of this form say something else now, so a plan made from them isn't offered. */
   edited(at: string) {
     this.#edits[at] = (this.#edits[at] ?? 0) + 1
-    if (this.asked?.at === at) this.asked = undefined
+    if (this.asked?.at === at && !this.busy) this.asked = undefined
   }
 
   fail(at: string, error: unknown) {
@@ -88,6 +88,8 @@ export class Wisher {
 
   /** Shows what a wish would do. */
   async wish(at: string, wish: Wish, onDone: Asked['onDone'] = () => {}) {
+    // Enter in a field, while Flab does what was agreed to.
+    if (this.busy && this.asked?.at === at) return
     this.forget()
     const edits = this.#edits[at]
     try {
@@ -108,8 +110,9 @@ export class Wisher {
     try {
       const answer = await this.#ready.ready.change(asked.wish, asked.plan.agree)
       if (answer.result !== 'plan') await this.#done(asked.wish, answer.factory, asked.onDone)
-      else if (this.#edits[asked.at] === edits)
-        this.asked = { ...asked, plan: answer.plan, isNew: true }
+      else
+        this.asked =
+          this.#edits[asked.at] === edits ? { ...asked, plan: answer.plan, isNew: true } : undefined
     } catch (error) {
       this.asked = undefined
       this.fail(asked.at, error)
