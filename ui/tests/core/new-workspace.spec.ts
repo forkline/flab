@@ -371,7 +371,8 @@ test('without a Flab repository it is still made, with a panel of its own, and b
   // looks like the panel.
   await expect(page).toHaveURL(/#mine$/)
   await expect(slot(page, 'My runs')).toBeVisible()
-  await expect(tool(page, 'My runs').locator('body')).not.toBeEmpty()
+  // Not by its title alone: the preview, which has the same one, can still be there, hidden.
+  await expect(slot(page, 'My runs').frameLocator('iframe').locator('body')).not.toBeEmpty()
   await expect(button(main(page), 'Save to the file')).toHaveCount(0)
   await page.reload()
   await expect(slot(page, 'My runs')).toBeVisible()

@@ -63,7 +63,9 @@ test('the form makes “Pods” exactly as it is in the documents', async ({ pag
   await save(page)
   expect(readFileSync(bench.path('flab/tools/pods/extension.yaml'), 'utf8')).toBe(docs('pods'))
   await command(page, 'Open Pods')
-  await expect(tool(page, 'Pods').getByRole('listitem')).toHaveText([/web-1/, /web-2/])
+  // In its panel: the preview has the same title, and can still be there.
+  const kept = slot(page, 'Pods').frameLocator('iframe')
+  await expect(kept.getByRole('listitem')).toHaveText([/web-1/, /web-2/])
 })
 
 test('the form makes a board exactly as it is in the documents', async ({ page, create }) => {
