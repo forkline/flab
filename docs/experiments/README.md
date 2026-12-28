@@ -72,6 +72,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 85 | [Can the app keep a tool from taking all the memory?](0085-a-tool-that-takes-all-the-memory.md) | Yes, from outside: WebKit's own limit is checked by the thread that the tool keeps busy. The app ends a page at 2 GB, and a conversation of 5,000 messages needs 0.7. A tool can also fill the app and WebKit's network process, which now have limits too. |
 | 86 | [What does the oldest WebKitGTK of the app lack?](0086-what-the-oldest-webkitgtk-lacks.md) | `requestIdleCallback`, and in 2.42 four more things that Flab called. Playwright's WebKit is newer and has them, so the tests now take them away. The run viewer also showed an error that was none. |
 | 87 | [Does the window come with `npm install`?](0087-does-the-window-come-with-npm-install.md) | Yes, built on Ubuntu 22.04, 2.4 MB more to download. At first it opened only on Arch, because other WebKits are built without WebRTC, and a failed window left the browser on a dead link. Both are fixed. |
+| 88 | [Can a release start from the checks, and in how many parts do the page's tests go?](0088-releasing-after-the-checks.md) | Yes, npm takes a trusted publish from `workflow_run`, and its provenance names the head of `main`, so only that commit is released. In 6 parts the tests would take about 8 minutes instead of 31. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
