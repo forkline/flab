@@ -6,10 +6,11 @@ use std::io::{self, Write};
 use std::process::Child;
 use std::time::Instant;
 
+use anyhow::anyhow;
 use flab_core::{Core, LINK_LIFE, Link};
 
 use crate::window::{self, Shown};
-use crate::{open, serve};
+use crate::{desktop, open, serve};
 
 // Not a doc comment: clap would take it for what `flab` says about itself.
 #[derive(clap::Args)]
@@ -29,6 +30,20 @@ pub struct Args {
     /// Stop when stdin closes, as `flab serve` can
     #[arg(long, hide = true)]
     until_stdin_closes: bool,
+
+    /// Started by the entry in the applications menu, where there is no terminal
+    #[arg(long, hide = true)]
+    from_menu: bool,
+
+    /// `PATH` is that of the login shell already
+    #[arg(long, hide = true)]
+    path_asked: bool,
+}
+
+impl Args {
+    pub fn started_from_menu(&self) -> bool {
+        self.from_menu
+    }
 }
 
 pub async fn run(core: &Core, args: &Args, folder: Option<&OsString>) -> anyhow::Result<()> {
@@ -43,7 +58,11 @@ pub async fn run(core: &Core, args: &Args, folder: Option<&OsString>) -> anyhow:
     if !args.browser && !args.no_browser && !args.until_stdin_closes && has_page {
         match window::show(core, args.port, folder.as_deref())? {
             Shown::Not(Some(why)) => {
-                eprintln!("Flab opens in your browser, not in its own window: {why}.");
+                let instead = format!("Flab opens in your browser, not in its own window: {why}.");
+                match args.from_menu {
+                    true => desktop::note(&instead),
+                    false => eprintln!("{instead}"),
+                }
             }
             Shown::Not(None) => {}
             shown => return say_shown(&shown, args.port),
@@ -57,10 +76,14 @@ pub async fn run(core: &Core, args: &Args, folder: Option<&OsString>) -> anyhow:
         println!("Once you're signed in, this address is about the folder: {address}");
     }
     match running {
-        Some(port) => self::running(core, port, browser),
+        Some(port) => self::running(core, port, browser, args.from_menu),
         None => {
             let serving = serve::Args::plain(port, args.until_stdin_closes);
-            serve::run(core, &serving, serve::Front::Person { browser }).await
+            let front = serve::Front::Person {
+                browser,
+                from_menu: args.from_menu,
+            };
+            serve::run(core, &serving, front).await
         }
     }
 }
@@ -98,13 +121,14 @@ fn say_shown(shown: &Shown, wanted: Option<u16>) -> anyhow::Result<()> {
 }
 
 /// Opens the Flab that is served already.
-pub fn running(core: &Core, port: u16, browser: bool) -> anyhow::Result<()> {
+pub fn running(core: &Core, port: u16, browser: bool, from_menu: bool) -> anyhow::Result<()> {
     let link = core.new_link(port)?;
     let mut out = io::stdout();
     let already = format!("Flab is already running at http://localhost:{port}.");
     if browser && open::has_desktop() {
         match open::browser(core.data(), &link) {
             Ok(_) => return Ok(writeln!(out, "{already} Opening it in your browser.")?),
+            Err(error) if from_menu => return Err(nowhere(&error)),
             Err(error) => eprintln!("Couldn't start a browser: {error:#}"),
         }
     }
@@ -114,9 +138,23 @@ pub fn running(core: &Core, port: u16, browser: bool) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Started from the menu, a link that is only printed reaches nobody.
+fn nowhere(error: &anyhow::Error) -> anyhow::Error {
+    anyhow!(
+        "Flab opened neither a window of its own nor a browser ({error:#}). Run `flab` in a \
+         terminal, which prints a link."
+    )
+}
+
 /// What `flab` says once it listens, and the browser that it opens then. Nothing that goes wrong
 /// with the browser stops Flab.
-pub fn welcome(core: &Core, port: u16, browser: bool, has_page: bool) -> anyhow::Result<()> {
+pub fn welcome(
+    core: &Core,
+    port: u16,
+    browser: bool,
+    from_menu: bool,
+    has_page: bool,
+) -> anyhow::Result<()> {
     let mut out = io::stdout();
     writeln!(out, "Flab is running at http://localhost:{port}")?;
     if !has_page {
@@ -126,14 +164,20 @@ pub fn welcome(core: &Core, port: u16, browser: bool, has_page: bool) -> anyhow:
         )?;
     }
     match core.new_link(port) {
-        Ok(link) => sign_in(core, port, link, browser)?,
+        Ok(link) => sign_in(core, port, link, browser, from_menu)?,
         Err(error) => eprintln!("flab: {error}. Try `flab open` in another terminal"),
     }
     writeln!(out, "Ctrl+C here stops Flab. Runs go on without it.")?;
     Ok(())
 }
 
-fn sign_in(core: &Core, port: u16, link: Link, browser: bool) -> io::Result<()> {
+fn sign_in(
+    core: &Core,
+    port: u16,
+    link: Link,
+    browser: bool,
+    from_menu: bool,
+) -> anyhow::Result<()> {
     let mut out = io::stdout();
     if browser && open::has_desktop() {
         match open::browser(core.data(), &link) {
@@ -142,24 +186,30 @@ fn sign_in(core: &Core, port: u16, link: Link, browser: bool) -> io::Result<()> 
                     out,
                     "Opening it in your browser. To open it again, run `flab` in another terminal."
                 )?;
-                watch(child, port, link);
+                watch(child, port, link, from_menu);
                 return Ok(());
             }
+            Err(error) if from_menu => return Err(nowhere(&error)),
             Err(error) => eprintln!("Couldn't start a browser: {error:#}"),
         }
     }
     open::say_link(&mut out, &link)?;
-    open::say_more(&mut out, port)
+    Ok(open::say_more(&mut out, port)?)
 }
 
 /// A program that opens browsers can start and then find none. It ends with a failure soon, while
 /// the link still works.
-fn watch(mut browser: Child, port: u16, link: Link) {
+fn watch(mut browser: Child, port: u16, link: Link, from_menu: bool) {
     let started = Instant::now();
     // Not with tokio, which would wait for this when the program ends.
     std::thread::spawn(move || {
         let failed = browser.wait().is_ok_and(|ended| !ended.success());
-        if failed && started.elapsed() < LINK_LIFE.unsigned_abs() {
+        if failed && from_menu && started.elapsed() < LINK_LIFE.unsigned_abs() {
+            desktop::tell(
+                "Flab opened neither a window of its own nor a browser. Run `flab` in a \
+                 terminal, which prints a link.",
+            );
+        } else if failed && started.elapsed() < LINK_LIFE.unsigned_abs() {
             eprintln!("The browser didn't open.");
             let mut out = io::stdout().lock();
             // Nobody may be reading any more.

@@ -1,10 +1,14 @@
 mod added;
 mod check;
+mod desktop;
 mod eod;
 mod mcp;
 mod new;
 mod open;
 mod output;
+#[cfg(test)]
+#[path = "../tests/program/mod.rs"]
+mod program;
 mod runner;
 mod runs;
 mod serve;
@@ -83,6 +87,7 @@ enum Command {
     New(new::Command),
     Serve(serve::Args),
     Open(open::Args),
+    Desktop(desktop::Args),
     Run(runs::Start),
     List(runs::List),
     Show(runs::Show),
@@ -129,6 +134,8 @@ fn main() -> anyhow::Result<ExitCode> {
     if env::args_os().skip(1).eq(["sandbox", flab_extension::WASM]) {
         flab_extension::run_wasm_here();
     }
+    // Before there are other threads, because it starts this program again.
+    desktop::with_the_shells_path(&env::args_os().skip(1).collect::<Vec<_>>());
     run()
 }
 
@@ -137,8 +144,19 @@ async fn run() -> anyhow::Result<ExitCode> {
     let (cli, folder) = parse();
     let Some(command) = cli.command else {
         // It signs a browser in, so it's for a person, like `flab open`.
-        start::run(&person()?, &cli.start, folder.as_ref()).await?;
-        return Ok(ExitCode::SUCCESS);
+        let started = async {
+            let core = person()?;
+            desktop::repair();
+            start::run(&core, &cli.start, folder.as_ref()).await
+        };
+        return match started.await {
+            // There is no terminal that would show it.
+            Err(error) if cli.start.started_from_menu() => {
+                desktop::tell(&format!("{error:#}"));
+                Ok(ExitCode::FAILURE)
+            }
+            started => started.map(|()| ExitCode::SUCCESS),
+        };
     };
     match command {
         Command::Check(args) => return check::run(&args).await,
@@ -150,8 +168,16 @@ async fn run() -> anyhow::Result<ExitCode> {
             };
             new::run(&args, flab)?;
         }
-        Command::Serve(args) => serve::run(&core()?, &args, serve::Front::Serve).await?,
+        Command::Serve(args) => {
+            let core = core()?;
+            desktop::repair();
+            serve::run(&core, &args, serve::Front::Serve).await?;
+        }
         Command::Open(args) => open::run(&person()?, &args)?,
+        Command::Desktop(args) => {
+            person()?;
+            desktop::run(&args)?;
+        }
         Command::Run(args) => runs::start(&core()?, args).await?,
         Command::List(args) => runs::list(&core()?, args)?,
         Command::Show(args) => runs::show(&core()?, &args)?,

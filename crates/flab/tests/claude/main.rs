@@ -8,4 +8,6 @@ mod modes;
 mod notes;
 mod operations;
 mod options;
+#[path = "../program/mod.rs"]
+mod program;
 mod turns;

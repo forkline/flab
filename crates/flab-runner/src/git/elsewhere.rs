@@ -799,9 +799,9 @@ pub fn repository_in(folder: &Path) -> PathBuf {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeMap;
-    use std::os::unix::fs::PermissionsExt;
 
     use super::*;
+    use crate::program;
 
     const ADDRESS: &str = "example.com/acme/shop";
     const BRANCH: &str = "refs/heads/feature";
@@ -831,8 +831,7 @@ mod tests {
 
         fn ssh(&self, script: &str) {
             let path = self.path("fake-ssh");
-            fs::write(&path, script).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            program::write(&path, script);
         }
 
         fn path(&self, name: &str) -> PathBuf {

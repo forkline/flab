@@ -100,7 +100,7 @@ pub enum Front {
     /// `flab serve`: a program, a service, or somebody who opens the page themselves.
     Serve,
     /// `flab` alone: a person, who gets the page as soon as Flab listens.
-    Person { browser: bool },
+    Person { browser: bool, from_menu: bool },
 }
 
 pub async fn run(core: &Core, args: &Args, front: Front) -> anyhow::Result<()> {
@@ -137,7 +137,9 @@ pub async fn run(core: &Core, args: &Args, front: Front) -> anyhow::Result<()> {
     let mut terminate = signal(SignalKind::terminate())?;
     match front {
         Front::Serve => say_where(port, &token_file, args, interface.has_page())?,
-        Front::Person { browser } => start::welcome(core, port, browser, interface.has_page())?,
+        Front::Person { browser, from_menu } => {
+            start::welcome(core, port, browser, from_menu, interface.has_page())?;
+        }
     }
 
     // What somebody decided to remove while Flab wasn't running to do all of it.
@@ -232,15 +234,15 @@ async fn taken(core: &Core, args: &Args, front: Front) -> anyhow::Result<()> {
             Front::Serve => {
                 bail!("Flab is running already at http://localhost:{port}. To open it, run `flab`")
             }
-            Front::Person { browser } => start::running(core, port, browser),
+            Front::Person { browser, from_menu } => start::running(core, port, browser, from_menu),
         };
     }
     let free = free_port_after(port).await;
     let command = match front {
         Front::Serve if args.safe => format!("flab serve --safe --port {free}"),
         Front::Serve => format!("flab serve --port {free}"),
-        Front::Person { browser: true } => format!("flab --port {free}"),
-        Front::Person { browser: false } => format!("flab --no-browser --port {free}"),
+        Front::Person { browser: true, .. } => format!("flab --port {free}"),
+        Front::Person { browser: false, .. } => format!("flab --no-browser --port {free}"),
     };
     bail!(
         "can't use port {port}: another program has it. Start Flab on another one with `{command}`"

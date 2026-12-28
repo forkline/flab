@@ -4,6 +4,7 @@ use flab_runner::talk::State;
 use serde_json::{Value, json};
 
 use crate::bench::{Chat, say, wait_until};
+use crate::program;
 
 fn arg(start: &Value, name: &str) -> Option<String> {
     let args: Vec<String> = serde_json::from_value(start["args"].clone()).unwrap();
@@ -238,16 +239,13 @@ fn the_engine_that_flab_offers_is_found_at_each_start() {
 
 /// A program that passes everything on to the scripted one, and notes that it ran.
 fn wrapper(chat: &Chat, name: &str) -> String {
-    use std::os::unix::fs::PermissionsExt;
     let path = chat.path("bin").join(name);
-    std::fs::create_dir_all(chat.path("bin")).unwrap();
     let script = format!(
         "#!/bin/sh\necho {name} >> '{}'\nexec '{}' \"$@\"\n",
         chat.path("ran").display(),
         chat.claude.display()
     );
-    std::fs::write(&path, script).unwrap();
-    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    program::write(&path, &script);
     path.to_str().unwrap().to_owned()
 }
 

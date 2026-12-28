@@ -77,6 +77,20 @@ pub fn show(core: &Core, port: Option<u16>, folder: Option<&Path>) -> anyhow::Re
     })
 }
 
+/// Has the window's program ask a question that only says this, and waits until it is closed. For
+/// what nothing else would show. Whether it could.
+pub fn say(text: &str) -> bool {
+    let Ok(program) = program() else {
+        return false;
+    };
+    let said = Command::new(program)
+        .args(["--say", text])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .status();
+    said.is_ok_and(|said| said.success())
+}
+
 /// Waits until no Flab serves the data folder, but not for long: one that stays is somebody else's.
 fn until_none_runs(core: &Core) -> anyhow::Result<()> {
     let since = Instant::now();

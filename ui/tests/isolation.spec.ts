@@ -23,6 +23,11 @@ test('nothing a tool does reaches the network', async ({ baseURL, enter, browser
   const open = createServer((_, res) => res.setHeader('Content-Type', 'text/html').end('<body>'))
   await new Promise<void>((resolve) => open.listen(0, 'localhost', resolve))
   const log = info.outputPath('network.json')
+  // Of these ways, those whose name is in the log, which grows while the browser runs.
+  const reached = async (place: string, names = Object.keys(all)) => {
+    const entries = await readFile(log, 'utf8')
+    return names.filter((name) => new RegExp(`(?<![\\w-])${name}\\.${place}\\.test`).test(entries))
+  }
   // A profile on disk, because private windows never preconnect.
   const browser = await chromium.launchPersistentContext(info.outputPath('profile'), {
     channel: 'chromium',
@@ -33,11 +38,14 @@ test('nothing a tool does reaches the network', async ({ baseURL, enter, browser
   const url = `http://localhost:${(open.address() as AddressInfo).port}/`
   await control.goto(url)
   for (const name in leaks) await attempt(control.mainFrame(), name, 'control')
-  await control.waitForTimeout(1_000)
+  await expect.poll(() => reached('control', Object.keys(leaks))).toEqual(Object.keys(leaks))
   for (const name in navigations) {
-    await control.goto(url)
-    await attempt(control.mainFrame(), name, 'control')
-    await control.waitForTimeout(300)
+    // A page for each: one that is still on its way somewhere can't be sent back for the next.
+    const leaving = await browser.newPage()
+    await leaving.goto(url)
+    await attempt(leaving.mainFrame(), name, 'control')
+    await expect.poll(() => reached('control', [name])).toEqual([name])
+    await leaving.close()
   }
 
   const page = await browser.newPage()
@@ -54,13 +62,8 @@ test('nothing a tool does reaches the network', async ({ baseURL, enter, browser
 
   await browser.close()
   open.close()
-  const entries = await readFile(log, 'utf8')
-  const reached = (place: string) =>
-    Object.keys(all).filter((name) =>
-      new RegExp(`(?<![\\w-])${name}\\.${place}\\.test`).test(entries),
-    )
-  expect(reached('control')).toEqual(Object.keys(all))
-  expect(reached('tool')).toEqual([])
+  expect(await reached('control')).toEqual(Object.keys(all))
+  expect(await reached('tool')).toEqual([])
 })
 
 test('WebRTC cannot send anything', async ({ page, browserName }) => {

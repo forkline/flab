@@ -114,13 +114,17 @@ export async function command(page: Page, name: string) {
 
 /** Opens another copy of the raw test tool and waits until it runs. */
 export async function openRaw(page: Page): Promise<Frame> {
-  const frames = page.locator('iframe[title="Raw"]')
-  const count = await frames.count()
+  // A copy from before can go at any moment, such as a moment after it navigated away. So the slots
+  // that are there now are marked, and the new one is in the one without the mark.
+  const slots = 'section[aria-label="Raw"]'
+  await page.locator(slots).evaluateAll((before) => {
+    for (const one of before) one.toggleAttribute('data-before', true)
+  })
   const isOpen = await slot(page, 'Raw').count()
   await command(page, isOpen ? 'Another Raw' : 'Open Raw')
-  const ready = page.locator('iframe[title="Raw"]:not(.starting)')
-  await expect(ready).toHaveCount(count + 1)
-  const frame = await (await ready.nth(count).elementHandle())?.contentFrame()
+  const ready = page.locator(`${slots}:not([data-before]) iframe:not(.starting)`)
+  await expect(ready).toHaveCount(1)
+  const frame = await (await ready.elementHandle())?.contentFrame()
   if (!frame) throw new Error('The raw tool has no frame')
   return frame
 }

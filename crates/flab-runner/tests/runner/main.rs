@@ -5,6 +5,8 @@ mod bench;
 mod opencode;
 mod permissions;
 mod place;
+#[path = "../program/mod.rs"]
+mod program;
 mod run;
 mod stage;
 mod talk;

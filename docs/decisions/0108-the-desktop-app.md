@@ -86,6 +86,17 @@ A socket in the data folder reaches the running app. It takes one message, "show
 
 `flab` refuses this inside a tool and a run, as before.
 
+### In the applications menu
+
+`flab desktop`, or the button on [Setup](0102-first-start-without-a-tour.md), writes a desktop entry and an icon, both inside of `flab`, into `$XDG_DATA_HOME` or else `~/.local/share`. `flab desktop --remove` deletes them. Nothing adds them by itself, and nobody is asked. Over SSH and in WSL, Setup doesn't show it.
+
+- **Only files that say that they are Flab's** are written over or deleted, and never a link. Each is written whole or not at all.
+- **No entry for a program that won't stay:** from the cache of `npx`, `pnpm dlx` or `bunx` it is refused, as inside a tool or a run.
+- **It names the native `flab`,** not the launcher of npm, which needs a Node that a desktop session may not have ([experiment 89](../experiments/0089-flab-from-the-applications-menu.md)). With npm and Bun that path stays over updates. With a version manager of Node, npm's moves with Node, and pnpm has a new folder for each version, with no path beside it that stays.
+- **A start of Flab keeps the entry working.** If the program that it names is gone, the one that starts takes its place, only in Flab's own entry, which is never made this way. While two installations are there, the entry stays. After an update pnpm keeps the old version in its store, so there a later version from the same store takes its place as well.
+- **Started from the menu, Flab asks your login shell for `PATH`,** because a desktop session often lacks what a shell adds, such as the folders of `nvm` or `~/.opencode/bin`, and then no engine is found. It runs `$SHELL -i -l -c`, or the shell of your account, for at most 5 seconds, takes only `PATH`, and starts itself again with it. If the shell fails, Flab goes on with the `PATH` that it has and says so in `app/menu.log`.
+- **Without a terminal nothing is only printed.** If Flab can't start, a question of `flab-app` says why, or else a notification, or else only the log. A link that signs in is never printed to nobody: without a window and without a browser, Flab says so and stops.
+
 ## Alternatives
 
 | Option | Why not |
@@ -98,6 +109,8 @@ A socket in the data folder reaches the running app. It takes one message, "show
 | Tauri's plugin for one instance | It goes by the name of the app, so another data folder reaches the first window, and without a message bus there are two |
 | Leave Flab running after the last window | It hides a process from the person ([0012](0012-record-before-acting.md)). Who wants that runs `flab serve`. |
 | Open the window without the sandbox, with a warning | Nobody can judge that warning |
+| Add the entry while installing | No package has an install script ([0107](0107-distribution-name-and-licence.md)) |
+| `Exec=flab` | A desktop session often doesn't have its folder in `PATH` |
 | Start a frozen window again by itself | A tool that loops as it starts would do so for ever |
 
 ## Consequences
@@ -111,7 +124,8 @@ A socket in the data folder reaches the running app. It takes one message, "show
 - **Ubuntu 23.10 and later give a sandbox only to programs with an AppArmor profile.** WebKit starts its sandbox with `bwrap`. The `apparmor` package of Ubuntu 26.04 has a profile for it, that of 24.04 has none ([87](../experiments/0087-does-the-window-come-with-npm-install.md)), so we expect no window there until somebody adds one as root. Flab doesn't, and opens the browser. **Not tried on either desktop.**
 - Raising an open window works on X11. On Wayland the desktop decides, and a terminal usually has nothing that allows it. So `flab` says that the window is open already.
 - WebKitGTK is fixed with the system's updates, without a release of Flab. A system without them has an old WebKit.
-- `npm install` brings the window, but not the libraries of the system, which npm can't. The desktop entry and the icon are in the repository without anybody who installs them.
+- `npm install` brings the window, but not the libraries of the system, which npm can't, and no entry in the applications menu: [that is one command](#in-the-applications-menu).
+- Where no window can open, a start from the menu opens the browser, and Flab serves in the background without a terminal until you log out.
 - In a container that Docker makes as usual, the sandbox can't start, so there is no window there.
 - The page and the tools have to work with WebKitGTK 2.42, which lacks some of what newer browsers have. The tool library fills that in, and the tests in WebKit take the same away ([experiment 86](../experiments/0086-what-the-oldest-webkitgtk-lacks.md)).
 - **Not tried:** GNOME, KDE, a real graphics card, input methods, a screen reader, the window on arm64, macOS and Windows.

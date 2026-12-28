@@ -33,6 +33,7 @@ use tokio::sync::Semaphore;
 
 use crate::conversations::{kind_of, missing_of};
 use crate::definitions::{Settings, ToolMaker, is_name};
+use crate::desktop::{self, Menu, MenuState, Removed};
 use crate::error::at;
 use crate::repository::{Edits, File, Held, Repository, with_ending};
 use crate::{Core, Error, Result};
@@ -83,6 +84,8 @@ pub struct Ready {
     pub connections: Vec<ReadyConnection>,
     /// Everything that can be connected, also what has no connection yet.
     pub connectors: Vec<ReadyConnector>,
+    /// Flab in the applications menu. Missing where there is no desktop with one.
+    pub menu: Option<MenuState>,
     pub steps: Steps,
     /// Nothing is left to do.
     pub complete: bool,
@@ -935,6 +938,9 @@ impl Core {
             // Those of the tools, which add them.
             connections: Vec::new(),
             connectors: Vec::new(),
+            menu: desktop::has_menu()
+                .then(|| Menu::here()?.state())
+                .and_then(Result::ok),
             steps,
             complete,
         })
@@ -1595,6 +1601,18 @@ impl Core {
         let text = serde_json::to_vec(&all).expect("it is valid JSON");
         write_whole(&self.data().join(TRIED), &text)?;
         Ok(tried)
+    }
+
+    /// Adds Flab to the applications menu, or takes it out. The two files are Flab's own and say
+    /// nothing that a request chose, so this is one step.
+    pub fn set_menu(&self, add: bool, by: &Asker) -> Result<Removed> {
+        only_a_person(by)?;
+        let menu = Menu::here()?;
+        if add {
+            menu.add()?;
+            return Ok(Removed::default());
+        }
+        menu.remove()
     }
 
     /// The person doesn't want to see "First steps" again.

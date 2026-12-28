@@ -419,10 +419,10 @@ impl Names {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
     use std::path::PathBuf;
 
     use super::*;
+    use crate::program;
 
     const URL: &str = "git@example.com:acme/tasks.git";
 
@@ -462,8 +462,7 @@ mod tests {
             let script = "#!/bin/sh\necho \"$*\" >> \"${0%/*}/asked\"\n\
                           cd \"${0%/*}\" && unset GIT_ALLOC_LIMIT && exec git-upload-pack there\n";
             let path = self.path("fake-ssh");
-            fs::write(&path, script).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            program::write(&path, script);
             Remote::for_tests(URL, path.to_str().unwrap())
         }
     }
@@ -662,7 +661,7 @@ mod tests {
         let bench = Bench::new();
         let remote = bench.remote();
         let script = "#!/bin/sh\nprintf 'no \\033]0;evil\\007\\033[2J\\302\\233 \\342\\200\\256x' >&2; exit 1\n";
-        fs::write(bench.path("fake-ssh"), script).unwrap();
+        program::write(&bench.path("fake-ssh"), script);
         let look = bench.path("look");
         let limits = Limits {
             time: FETCHING,
@@ -685,7 +684,7 @@ mod tests {
         };
         let remote = bench.remote();
         // It ends by itself, also if nobody stops it.
-        fs::write(bench.path("fake-ssh"), "#!/bin/sh\nexec sleep 3\n").unwrap();
+        program::write(&bench.path("fake-ssh"), "#!/bin/sh\nexec sleep 3\n");
         let started = std::time::Instant::now();
         let commit = Which::Commit("a".repeat(40));
         let got = get_from(remote, &commit, &bench.path("look"), limits).await;

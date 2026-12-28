@@ -2,6 +2,8 @@ name: Check
 
 on:
   pull_request:
+  # For a merge queue, should main get one.
+  merge_group:
   push:
     branches: [main]
 
@@ -109,9 +111,16 @@ jobs:
             exit 1
           fi
 
+  # The tests of the page, which take about half an hour in one job, in parts that each have their own
+  # machine. Playwright gives every test to exactly one part. Each part builds the page and the
+  # programs itself: passing them on would save no time, since the parts would have to wait for them.
   ui:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 45
     permissions:
       contents: read
     steps:
@@ -129,15 +138,31 @@ jobs:
           npm install --global "$(node -p 'require("./ui/package.json").packageManager')"
       - run: pnpm --dir ui install --frozen-lockfile
       - run: pnpm --dir ui exec playwright install --with-deps chromium
-      - run: pnpm --dir ui test
+      - run: pnpm --dir ui test --shard=${{ matrix.part }}/${{ strategy.job-total }}
       # What a failed test saw. All of it is from the tests, with the fake model and temporary homes.
       # The browser profile that one of them keeps there helps nobody.
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: ui-test-results-${{ github.run_attempt }}
+          name: ui-test-results-${{ matrix.part }}-${{ github.run_attempt }}
           path: |
             ui/test-results
             !ui/test-results/**/profile
           if-no-files-found: ignore
           retention-days: 7
+
+  # The one check that the ruleset of main requires. A job that failed, was skipped or was cancelled
+  # fails it, so a new job belongs in `needs`.
+  all:
+    name: All checks
+    needs: [lint, rust, window, ui]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job succeeded
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null

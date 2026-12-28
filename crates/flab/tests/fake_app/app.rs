@@ -18,6 +18,13 @@ fn main() -> ExitCode {
     let home = env::var("HOME").unwrap();
     let home = Path::new(&home);
     let args: Vec<_> = env::args().skip(1).collect();
+    // The question that says what is wrong.
+    if let [flag, text] = args.as_slice()
+        && flag == "--say"
+    {
+        say(home, "said", text);
+        return ExitCode::SUCCESS;
+    }
     let value = |name: &str| {
         let place = args.iter().position(|arg| arg == name)?;
         args.get(place + 1).cloned()
@@ -29,6 +36,7 @@ fn main() -> ExitCode {
     let started = json!({
         "args": args, "switches": switches, "folder": env::current_dir().unwrap(),
         "data": env::var("FLAB_DATA_DIR").unwrap(), "cache": env::var("XDG_CACHE_HOME").unwrap(),
+        "path": env::var("PATH").unwrap_or_default(),
     });
     say(home, "started", &started.to_string());
     match env::var("FAKE_APP").unwrap_or_default().as_str() {

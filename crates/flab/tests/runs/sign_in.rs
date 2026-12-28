@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use sha2::Sha256;
 
 use crate::bench::{Bench, Server, text, wait_until};
+use crate::program;
 
 /// Written a second time on purpose, as the page also makes it by itself.
 fn sign(secret: &str, words: &[&str]) -> String {
@@ -296,8 +297,7 @@ fn the_browser_gets_a_private_file_and_flab_does_not_wait_for_it() {
         "#!/bin/sh\necho \"$@\" > {0}.new\nmv {0}.new {0}\nsleep 3\n",
         seen.display()
     );
-    bench.write("browser", &script);
-    fs::set_permissions(bench.path("browser"), PermissionsExt::from_mode(0o755)).unwrap();
+    program::write(&bench.path("browser"), &script);
 
     let start = Instant::now();
     let mut command = bench.command(env!("CARGO_BIN_EXE_flab"));
@@ -383,8 +383,7 @@ fn browser(bench: &Bench, name: &str, ending: &str) -> String {
         "#!/bin/sh\necho \"$@\" > {0}.new\nmv {0}.new {0}\n{ending}\n",
         seen.display()
     );
-    bench.write(name, &script);
-    fs::set_permissions(bench.path(name), PermissionsExt::from_mode(0o755)).unwrap();
+    program::write(&bench.path(name), &script);
     bench.path(name).to_str().unwrap().to_owned()
 }
 

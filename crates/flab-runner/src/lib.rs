@@ -24,6 +24,9 @@ mod engine;
 pub mod git;
 mod probe;
 mod process;
+#[cfg(test)]
+#[path = "../tests/program/mod.rs"]
+mod program;
 mod record;
 pub mod remove;
 mod rest;

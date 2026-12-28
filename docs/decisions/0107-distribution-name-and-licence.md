@@ -1,6 +1,6 @@
 # 0107. Flab is under the MIT licence and comes through npm as `@forkline/flab`
 
-**Accepted** on 26 December 2026
+**Accepted** on 26 December 2026. On 28 December 2026, releases came to start from the checks of `main`, and no longer from a tag.
 
 ## Context
 
@@ -22,7 +22,17 @@
 
 **The window is built on Ubuntu 22.04,** the oldest Ubuntu with the WebKitGTK that it links to, which zig can't stand in for. It needs glibc 2.34 or newer, and the build fails if it needs more than the 2.35 of that system ([experiment 87](../experiments/0087-does-the-window-come-with-npm-install.md)).
 
-**Publishing.** GitHub Actions builds each processor on its own machine, installs the packed packages in clean containers and uses them, and only then publishes, from a tag `v<version>`. It signs in to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers), so there is no token, and npm records where each package was built. A GitHub release has the programs as archives, with checksums. The version is in one place, the Cargo workspace. A prerelease goes to the npm tag `next`, any other version to `latest`.
+**Publishing.** GitHub Actions builds each processor on its own machine, installs the packed packages in clean containers and uses them, and only then publishes. It signs in to npm with [trusted publishing](https://docs.npmjs.com/trusted-publishers), so there is no token, and npm records where each package was built. A GitHub release has the programs as archives, with checksums. The version is in one place, the Cargo workspace.
+
+**A release is a merged pull request.** `just release <version>` writes the version and the changelog and opens it. When "Check" has passed for a push to `main` whose version has no tag yet, the release workflow releases that commit, and its last job makes the tag. A tag starts nothing.
+
+**Only `main` can publish.** npm trusts `release.yml` in the environment `npm`, and only the branch `main` may use that environment. So what publishes is a workflow that was reviewed and merged, whoever can push a branch or a tag. There is no secret in GitHub.
+
+**The provenance names what was built.** The workflow starts with `workflow_run`, and npm writes into the provenance the commit of that run, which is the head of `main` when it started ([experiment 88](../experiments/0088-releasing-after-the-checks.md)). So a run releases only if that commit is the one whose checks passed. If `main` has moved on, the checks of the newer commit start its own run. One release runs at a time and is never cancelled. A version belongs to one commit: a run refuses to add to packages that another commit's run published.
+
+**Tags of npm.** A candidate goes to `next`, any other version to `latest`. Until there is a stable version, `latest` also follows the newest candidate, which needs the publisher's permission for dist-tags. It never goes back.
+
+**The changelog is written by hand,** one part for a version and its candidates. It isn't made from commit messages, which are plain sentences.
 
 **No notice of new versions.** `flab` asks nobody by itself. npm says what is outdated.
 
@@ -36,6 +46,10 @@
 | A launcher that starts `flab` and waits | It has to pass on every signal and the exit code, and a Ctrl+C reaches `flab` twice if it does |
 | Static build with musl | Changes to the lock only for one C library, see above. It can come later, as a package of its own |
 | A token for npm in GitHub | It can be stolen, and lasts until somebody takes it back |
+| A tag that starts publishing | Whoever can push a tag can publish what it points at. And a tag that a workflow pushes with its own token starts nothing |
+| A deploy key or a personal token that pushes the tag | A secret that can be stolen, for a tag that the release can make at its end |
+| A second workflow that starts the release on `main` | It needs the right to start workflows, and the provenance still names the head of `main` at that moment |
+| Changelog and version from commit messages, as git-cliff does | Flab's changelog says what changed for people who use it, and its commits don't have types |
 
 ## Consequences
 

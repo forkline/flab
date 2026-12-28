@@ -4,7 +4,6 @@
 
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -13,6 +12,7 @@ use serde_json::{Value, json};
 use crate::asked::Page;
 use crate::bench::{Bench, Server, id};
 use crate::connections::{allowed, connection, wait_for};
+use crate::program;
 
 const LOOK: &str = "/api/branches/look";
 const PULL: &str = "https://example.com/shop/pull/7";
@@ -29,10 +29,9 @@ fn bench() -> Bench {
     let script = "#!/bin/sh\ncase \"$1\" in -G) exit 1;; esac\ncd \"${0%/*}\"\n\
                   test -e locked && echo 'git@example.com: Permission denied (publickey).' >&2 \
                   && exit 255\necho \"$*\" >> asked\ncd .. && exec git-upload-pack served.git\n";
-    bench.write("home/fake-ssh", script);
-    let program = bench.path("home/fake-ssh");
-    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
-    let settings = format!("[core]\nsshCommand = {}\n", program.display());
+    let ssh = bench.path("home/fake-ssh");
+    program::write(&ssh, script);
+    let settings = format!("[core]\nsshCommand = {}\n", ssh.display());
     bench.write("home/gitconfig", &settings);
     let remote = "git@example.com:shop.git";
     bench.git("shop", &["remote", "add", "origin", remote]);

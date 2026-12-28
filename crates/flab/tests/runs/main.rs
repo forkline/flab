@@ -22,6 +22,7 @@ mod goals;
 mod history;
 mod leaving;
 mod limits;
+mod menu;
 mod named_commands;
 mod next;
 mod notes;
@@ -29,6 +30,8 @@ mod opencode;
 mod page;
 mod panels;
 mod product_notes;
+#[path = "../program/mod.rs"]
+mod program;
 mod ready;
 mod recovery;
 mod removing;
