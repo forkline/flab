@@ -57,13 +57,14 @@
   min-width: 0;
 }
 
-/* Round only around what was led to. */
+/* The keyboard is led to a heading, a card or a line, so that it is read out and Tab goes on from
+   there. Nobody can press it, so nothing is drawn around it. */
 .flab-pages [tabindex="-1"] {
   scroll-margin-top: 12px;
 }
 
-.flab-pages .row[tabindex="-1"]:focus-visible {
-  outline-offset: -2px;
+.flab-pages [tabindex="-1"]:focus {
+  outline: none;
 }
 
 .flab-pages p {
@@ -160,6 +161,21 @@
   background: var(--flab-panel);
   color: inherit;
   font: inherit;
+}
+
+/* The same arrow for all that opens a list, drawn here because each browser has another one. */
+:is(.flab-pages, .flab-fields) :is(select, input[role="combobox"]) {
+  padding-right: 34px;
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentColor 50%),
+    linear-gradient(-45deg, transparent 50%, currentColor 50%);
+  background-position:
+    right 17px center,
+    right 12px center;
+  background-repeat: no-repeat;
+  background-size: 5px 5px;
+  text-overflow: ellipsis;
 }
 
 .flab-pages :is(input, select)[aria-invalid="true"] {

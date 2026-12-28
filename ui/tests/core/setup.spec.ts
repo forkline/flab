@@ -1,5 +1,5 @@
 /** "Setup" and "First steps": from nothing to an accepted run by following the screen. */
-import { mkdirSync, readFileSync, rmSync, symlinkSync } from 'node:fs'
+import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { command, tool } from '../flab.ts'
@@ -70,7 +70,8 @@ const heading = (page: Page) => page.getByRole('heading', { level: 1 })
 
 const doIt = async (page: Page) => {
   const plan = page.getByRole('region', { name: 'What Flab will do' })
-  await plan.getByRole('button', { name: 'Do it' }).click()
+  // It is called after what it does, such as “Add the product”, and is the first one.
+  await plan.getByRole('button').first().click()
   await expect(plan).toHaveCount(0)
 }
 
@@ -775,4 +776,157 @@ test('over SSH there is no applications menu', async ({ page, create }) => {
   await goTo(page, 'settings/look')
   await expect(page.getByRole('radio', { name: 'Paper' })).toBeVisible()
   await expect(inMenu(page)).toHaveCount(0)
+})
+
+/**
+ * A desktop with a stand-in for the program that shows the folder dialog: it writes down how it was
+ * asked and prints what the test puts into `answer`. Nothing is ever shown.
+ */
+function withADialog(bench: Bench) {
+  bench.program(
+    'chooser',
+    `PATH=/usr/bin:/bin
+cd ${bench.path('dialog')}
+printf '%s\\0' "$@" > asked
+echo $$ >> pids
+printf 'open\\n'
+for i in $(seq 1500); do
+  if [ -e answer ]; then cat answer; rm answer; exit 0; fi
+  sleep 0.02
+done`,
+  )
+  bench.write('dialog/pids', '')
+  Object.assign(bench.variables, {
+    FLAB_APP: bench.path('programs/chooser'),
+    DISPLAY: ':none',
+    SSH_CONNECTION: undefined,
+    WSL_DISTRO_NAME: undefined,
+    WSL_INTEROP: undefined,
+  })
+  const pids = () => readFileSync(bench.path('dialog/pids'), 'utf8').split('\n').filter(Boolean)
+  return {
+    /** The process of the dialog that is the `times`th one. */
+    async opened(times: number) {
+      await expect.poll(() => pids().length).toBe(times)
+      return pids().at(-1) as string
+    },
+    asked: () => readFileSync(bench.path('dialog/asked'), 'utf8').split('\0').slice(0, -1),
+    answer(text: string) {
+      bench.write('dialog/answer.new', text)
+      renameSync(bench.path('dialog/answer.new'), bench.path('dialog/answer'))
+    },
+  }
+}
+
+/** Whether the process is gone, or only waits to be reaped. */
+function gone(pid: string) {
+  try {
+    return /\) Z /.test(readFileSync(`/proc/${pid}/stat`, 'utf8'))
+  } catch {
+    return true
+  }
+}
+
+test('a folder is chosen in a dialog, which only fills in the field', async ({ page, create }) => {
+  const bench = await create()
+  const dialog = withADialog(bench)
+  await page.setViewportSize({ width: 390, height: 844 })
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'settings/products/new')
+  const path = page.getByRole('combobox', { name: 'Folder of the product' })
+  const choose = page.getByRole('button', { name: 'Choose… Folder of the product' })
+  const stop = page.getByRole('button', { name: 'Stop waiting' })
+  const form = line(page, 'Add a product')
+  const submitted: string[] = []
+  page.on('request', (request) => {
+    if (/\/api\/ready\/(look|change)/.test(request.url())) submitted.push(request.url())
+  })
+
+  // It begins where the field points, and fills in what is chosen.
+  await path.fill(bench.path('shop/gone'))
+  const next = form.getByRole('button', { name: 'Next' })
+  const before = await next.boundingBox()
+  await choose.press('Enter')
+  // Nothing moves: what is said takes the place of the help.
+  await expect(form.getByRole('status')).toContainText('The dialog is open')
+  await expect(stop).toBeFocused()
+  expect(await next.boundingBox()).toEqual(before)
+  await dialog.opened(1)
+  expect(dialog.asked()).toEqual(['--choose-folder', bench.path('shop')])
+  await expectReadable(page)
+  expect(await lowControls(page)).toEqual([])
+  expect(await sticksOut(page)).toEqual(fits)
+  const chosen = bench.path('home/a folder é')
+  dialog.answer(`${chosen}\0`)
+  await expect(path).toHaveValue(chosen)
+  // Not in the field, where a browser would offer its suggestions over what comes next.
+  await expect(choose).toBeFocused()
+  await expect(stop).toHaveCount(0)
+  expect(submitted).toEqual([])
+  // As high as the field, and to the right of it.
+  const [field_, button] = [await path.boundingBox(), await choose.boundingBox()]
+  expect(button?.height).toBe(field_?.height)
+  expect(button?.x).toBeGreaterThan(field_?.x ?? 0)
+
+  // Nothing chosen changes nothing.
+  await choose.click()
+  await dialog.opened(2)
+  dialog.answer('')
+  await expect(stop).toHaveCount(0)
+  await expect(path).toHaveValue(chosen)
+  await expect(choose).toBeFocused()
+
+  // Who stops waiting ends the dialog, and can open another one.
+  await choose.press('Enter')
+  const second = await dialog.opened(3)
+  expect(gone(second)).toBe(false)
+  await stop.press('Enter')
+  await expect.poll(() => gone(second)).toBe(true)
+  await expect(stop).toHaveCount(0)
+  await expect(choose).toBeFocused()
+  await expect(path).toHaveValue(chosen)
+  await expect(form.getByRole('alert')).toHaveCount(0)
+
+  // A name that no line can hold is said, and the field stays.
+  await choose.click()
+  await dialog.opened(4)
+  dialog.answer(`${bench.path('home')}/two\nlines\0`)
+  await expect(form.getByRole('alert')).toContainText('line break')
+  await expect(path).toHaveValue(chosen)
+
+  // Leaving the page ends the dialog too.
+  await choose.click()
+  await expect(form.getByRole('alert')).toHaveCount(0)
+  const last = await dialog.opened(5)
+  await goTo(page, 'today')
+  await expect.poll(() => gone(last)).toBe(true)
+})
+
+test('a chosen folder takes away the plan for another one', async ({ page, create }) => {
+  const bench = await nobody(create)
+  bench.write('home/gitconfig', '[user]\n\tname = Ana\n\temail = ana@example.com\n')
+  const dialog = withADialog(bench)
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  const flab = step(page, 'Your Flab repository')
+  await flab.getByRole('button', { name: 'Review' }).click()
+  const plan = flab.getByRole('region', { name: 'What Flab will do' })
+  await expect(plan).toBeVisible()
+
+  await flab.getByRole('button', { name: 'Choose… Folder' }).click()
+  await dialog.opened(1)
+  dialog.answer(`${bench.path('home/other')}\0`)
+  await expect(flab.getByRole('combobox', { name: 'Folder' })).toHaveValue(bench.path('home/other'))
+  await expect(plan).toHaveCount(0)
+})
+
+test('where no dialog can open, there is only the field', async ({ page, create }) => {
+  const bench = await create()
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'settings/products/new')
+  await expect(page.getByRole('combobox', { name: 'Folder of the product' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Choose…/ })).toHaveCount(0)
 })

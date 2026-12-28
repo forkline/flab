@@ -29,7 +29,7 @@ for (const [make, its] of Map.groupBy(states, ({ bench }) => bench)) {
             location.hash = path
           }, path)
           await expect(page.locator('.flab-pages, .settings').first()).toBeVisible()
-          await act?.(page)
+          await act?.(page, bench)
           await expect
             .poll(() => unseen(page), {
               message: `${name} at ${width} × ${height}`,

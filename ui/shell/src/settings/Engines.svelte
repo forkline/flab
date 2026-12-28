@@ -65,7 +65,9 @@ function modelOf({ name }: ReadyEngine) {
 
 function nowOf(engine: ReadyEngine) {
   if (engine.missing) return isUsed(engine) ? undefined : 'Not installed'
-  return modelOf(engine) ?? (engine.tried?.ok ? 'Works' : undefined)
+  const model = modelOf(engine)
+  if (model || stateOf(engine)[0]) return model
+  return engine.tried ? 'Works' : 'Not checked'
 }
 
 /** A model that an older version wrote for making tools. The usual one of its engine wins. */

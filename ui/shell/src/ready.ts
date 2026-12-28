@@ -205,6 +205,8 @@ export interface ReadyState {
   connectors: ReadyConnector[]
   /** Flab in the applications menu. `null` where there is no desktop with one. */
   menu: ReadyMenu | null
+  /** A folder dialog can open on the computer that runs Flab. */
+  choose_folder: boolean
   steps: { product: boolean; talked: boolean; ran: boolean; closed: boolean }
   complete: boolean
 }
@@ -253,6 +255,11 @@ export type ReadyChange = { result: 'plan'; plan: ReadyPlan } | { result: 'done'
 export interface Ready {
   state(): Promise<ReadyState>
   folders(typed: string): Promise<string[]>
+  /**
+   * Has a folder dialog open on the computer that runs Flab, beginning at `start`, and waits for
+   * the person: the path of the folder, or `null` if nothing was chosen. Aborting ends the dialog.
+   */
+  chooseFolder(start: string, signal: AbortSignal): Promise<string | null>
   look(folder: string): Promise<FolderLook>
   /**
    * The product that has this folder, or one above it, for a folder that an address named. Flab

@@ -19,7 +19,7 @@ settings:
     choices: [issues, pull requests, both]
   filter:
     title: Search, as on GitHub
-    hint: "is:open repo:acme/shop label:bug, or is:open user:NAME -author:@me"
+    hint: "is:open user:NAME -author:@me"
   # Needs one more right: `gh auth refresh --scopes read:project`. The connector says so if it is missing.
   projects:
     title: Show the status from GitHub Projects

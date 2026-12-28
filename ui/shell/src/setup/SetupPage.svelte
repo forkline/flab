@@ -182,10 +182,10 @@ $effect(() => {
               <EngineStep {page} />
             {:else if unlocated.length}
               {#each unlocated as product, index (`${product.name}\n${product.repository}`)}
-                <LocateForm ready={page.ready} {product} wisher={page.wisher} main={index === 0} />
+                <LocateForm ready={page.ready} {now} {product} wisher={page.wisher} main={index === 0} />
               {/each}
             {:else}
-              <AddProduct ready={page.ready} wisher={page.wisher} given={folder} />
+              <AddProduct ready={page.ready} {now} wisher={page.wisher} given={folder} />
             {/if}
           </Row>
         {/if}

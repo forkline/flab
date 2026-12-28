@@ -32,5 +32,5 @@ let email = $state(untrack(() => now.git.email ?? ''))
   <FormField id="{id}-email" label="Email">
     <input id="{id}-email" type="email" autocomplete="email" bind:value={email}>
   </FormField>
-  <Wished {wisher} at={id} press="Review" />
+  <Wished {wisher} at={id} press="Review" yes="Save the name" />
 </form>

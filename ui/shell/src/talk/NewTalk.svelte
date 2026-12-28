@@ -119,7 +119,7 @@ const others = $derived(where?.in_folder ?? [])
     </span>
     {#if looked}<p class="attention" role="status">{looked}</p>{/if}
   </div>
-  <div class="row">
+  <div class="row flab-fields">
     <span class="pair">
       <label for="{id}-product">About</label>
       <select
@@ -153,7 +153,7 @@ const others = $derived(where?.in_folder ?? [])
         <label for="{id}-engine">Engine</label>
         <select id="{id}-engine" bind:value={wish.engine}>
           {#each engines as name (name)}
-            <option value={name}>{visibly(name)}</option>
+            <option value={name}>{visibly(engineTitle(name))}</option>
           {/each}
         </select>
       </span>
@@ -365,34 +365,22 @@ const others = $derived(where?.in_folder ?? [])
     gap: 4px;
   }
 
+  /* The names in one column and the fields in another, so that all fields are as wide. */
   .row {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
     align-items: center;
     gap: 6px 10px;
+    max-width: 480px;
   }
 
-  .pair {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  /* Its name is beside it here, as those of the others. */
-  .model {
-    flex: 1 1 260px;
-    max-width: 420px;
-    padding: 0;
-  }
-
+  .pair,
+  .model,
   .model :global(.field) {
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    gap: 6px 10px;
+    display: contents;
   }
 
-  .model :global(.field > :not(label, input, [popover])) {
+  .model :global(.field > :not(label, [popover])) {
     grid-column: 2;
   }
 
@@ -403,8 +391,8 @@ const others = $derived(where?.in_folder ?? [])
   }
 
   select {
+    width: 100%;
     min-width: 0;
-    max-width: 100%;
     min-height: 44px;
     padding: 0 10px;
     border: 1px solid var(--flab-text-quiet);

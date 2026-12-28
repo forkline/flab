@@ -9,7 +9,7 @@ export interface State {
   name: string
   bench: () => Promise<Bench>
   path: string
-  act?: (page: Page) => Promise<void>
+  act?: (page: Page, bench: Bench) => Promise<void>
 }
 
 const someone = {
@@ -168,6 +168,20 @@ export const states: State[] = [
     path: 'setup',
     async act(page) {
       await page.getByRole('button', { name: /^A product/ }).click()
+    },
+  },
+  {
+    name: 'setup-product-plan',
+    bench: half,
+    path: 'setup/product',
+    async act(page, bench) {
+      const form = page.getByRole('listitem', { name: 'A product' })
+      const folder = form.getByRole('combobox', { name: 'Folder of the product' })
+      if (!(await folder.isVisible())) await form.getByRole('button').first().click()
+      await folder.fill(bench.path('cart'))
+      await form.getByRole('button', { name: 'Next' }).click()
+      await form.getByRole('button', { name: 'Review' }).click()
+      await page.getByRole('region', { name: 'What Flab will do' }).waitFor()
     },
   },
   { name: 'setup-all', bench: all, path: 'setup/first-run' },

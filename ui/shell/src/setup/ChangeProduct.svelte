@@ -79,5 +79,5 @@ function save(event: Event) {
     {/snippet}
   </FormField>
   {#if same}<p role="status">Nothing is different.</p>{/if}
-  <Wished {wisher} at={id} press="Review" />
+  <Wished {wisher} at={id} press="Review" yes="Save the changes" />
 </form>

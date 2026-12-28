@@ -64,7 +64,7 @@ const checksOf = ({ checks }: ReadyProduct) =>
         {/each}
         {#if !broken}
           {#each rows.filter((row) => !row.folder && row.repository) as row (row.repository)}
-            <LocateForm ready={page.ready} product={row} wisher={page.wisher} />
+            <LocateForm ready={page.ready} {now} product={row} wisher={page.wisher} />
           {:else}
             <ChangeProduct
               {api}
@@ -95,7 +95,7 @@ const checksOf = ({ checks }: ReadyProduct) =>
       open={page.open === 'new' || now.products.length === 0}
       onToggle={() => page.toggle('new')}
     >
-      <AddProduct ready={page.ready} wisher={page.wisher} given={folder} onDone={() => (page.open = undefined)} />
+      <AddProduct ready={page.ready} {now} wisher={page.wisher} given={folder} onDone={() => (page.open = undefined)} />
     </Row>
   </ul>
 {/if}

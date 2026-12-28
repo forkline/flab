@@ -296,10 +296,6 @@ $effect(() => {
     font: 600 22px / 1.2 var(--flab-type-title);
   }
 
-  .part:focus:not(:focus-visible) {
-    outline: none;
-  }
-
   .back {
     margin: 0 0 -12px;
     font: inherit;

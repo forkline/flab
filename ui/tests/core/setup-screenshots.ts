@@ -52,7 +52,7 @@ for (const [make, its] of groups) {
           location.hash = path
         }, path)
         await page.waitForTimeout(500)
-        await act?.(page)
+        await act?.(page, bench)
         await page.waitForTimeout(250)
         const { words, height } = await measure(page)
         if (theme === themes[0]) counted[`${name} ${width}`] = { words, height }

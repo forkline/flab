@@ -14,13 +14,15 @@ interface Props {
   at: string
   /** What the button says. */
   press: string
+  /** What the button says that does it, once the person has seen what would change. */
+  yes: string
   /** Another form of the page has the main button. */
   main?: boolean
   /** More buttons, after it. */
   children?: Snippet
 }
 
-const { wisher, at, press, main = true, children }: Props = $props()
+const { wisher, at, press, yes, main = true, children }: Props = $props()
 
 const asked = $derived(wisher.asked?.at === at ? wisher.asked : undefined)
 
@@ -39,6 +41,7 @@ async function leave() {
     plan={asked.plan}
     isNew={asked.isNew}
     busy={wisher.busy}
+    {yes}
     onYes={() => void wisher.agree()}
     onNo={() => void leave()}
   />

@@ -44,6 +44,18 @@ It shows Flab's page, and that is all. No command, plugin, capability or address
 
 What WebKit keeps, such as the key of the signed-in page, is in `app/webkit/` in Flab's data folder, which only you can open.
 
+### A folder dialog, besides the window
+
+`flab-app` also shows things for `flab` without a window: a sentence that nothing else would show (`--say`), and the folder dialog behind ["Choose…" on Setup](0102-first-start-without-a-tour.md#settled-while-building) (`--choose-folder <folder>`). That one is a process of its own with GTK's folder chooser and nothing else, no WebKit, no page and no socket. It prints the chosen path as its bytes with a NUL after them, so that every name arrives as it is, and ends.
+
+**The window gets nothing new.** The page asks Flab, as for anything else, also in a browser, and Flab starts the process with arguments only, without a shell. So there is still no command, message handler or address for a page or a tool to call.
+
+- **It is the desktop's own dialog where there is a portal.** GTK 3 asks the XDG desktop portal for it only with `GTK_USE_PORTAL=1`, which Flab sets for this process, and shows its own where there is none.
+- **Where `flab-app` isn't there or can't start,** such as without a library, `zenity` or `kdialog` shows the dialog, on KDE `kdialog` first. Without any of them there is no button.
+- **It ends with whoever asked.** `flab-app` ends when its input closes, so also if Flab is killed. `zenity` and `kdialog` don't look at that: Flab ends them, and after a crash of Flab they stay until you close them.
+- **It isn't tied to the window.** The desktop decides where it appears, and it can be behind the window, or on the screen of the computer that runs Flab when the page is on another one, so the page says both and offers to stop waiting. To put it in front, the app would have to tell Flab the window's number through its socket, which takes one message and gets no other for this, and on Wayland the window would have to export a handle.
+- **Tried with GTK's own dialog and with the GTK portal** ([90](../experiments/0090-a-folder-dialog-from-flab.md)). Not on KDE or GNOME.
+
 ### A page that stops answering
 
 In WebKit all tools of a window share one process with Flab's page, so **a tool that loops freezes the window**. Chromium and Firefox keep them apart.

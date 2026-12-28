@@ -2,13 +2,14 @@
 import FolderField from '../FolderField.svelte'
 /** A folder of the person's, and what Flab would write about it. */
 import FormField from '../form/FormField.svelte'
-import type { Check, FolderLook, Ready } from '../ready.ts'
+import type { Check, FolderLook, Ready, ReadyState } from '../ready.ts'
 import { visibly } from '../visibly.ts'
 import type { Wisher } from './now.svelte.ts'
 import Wished from './Wished.svelte'
 
 interface Props {
   ready: Ready
+  now: ReadyState
   wisher: Wisher
   main?: boolean
   /** A folder that the address gave. It is only filled in. */
@@ -16,7 +17,7 @@ interface Props {
   onDone?: () => void
 }
 
-const { ready, wisher, main = true, given = '', onDone }: Props = $props()
+const { ready, now, wisher, main = true, given = '', onDone }: Props = $props()
 const id = $props.id()
 
 let folder = $derived(given)
@@ -56,12 +57,11 @@ function add(event: Event) {
 <form novalidate oninput={() => wisher.edited(id)} onsubmit={add}>
   <!-- Another folder is another product, so what was found in the first one goes. -->
   <div class="field" oninput={() => (found = undefined)}>
-    <FolderField {ready} id="{id}-folder" label="Folder of the product" bind:value={folder} />
-    <p class="help small quiet">
+    <FolderField {ready} id="{id}-folder" label="Folder of the product" choose={now.choose_folder} bind:value={folder}>
       {#if given && folder === given}
         <span role="status">The address filled this in{visibly(given) === given ? '' : `: ${visibly(given)}`}. Flab reads it when you press the button.</span>
       {:else}A repository that Git keeps. Nothing in it runs now.{/if}
-    </p>
+    </FolderField>
   </div>
   {#if found?.product}
     <p role="status">
@@ -91,7 +91,7 @@ function add(event: Event) {
       {#each found.hints as hint (hint)}<p class="small quiet">{visibly(hint)}</p>{/each}
     </fieldset>
   {/if}
-  <Wished {wisher} at={id} press={found ? 'Review' : looking ? 'Looking…' : 'Next'} {main} />
+  <Wished {wisher} at={id} press={found ? 'Review' : looking ? 'Looking…' : 'Next'} yes={found?.product ? 'Use this folder' : 'Add the product'} {main} />
 </form>
 
 <style>

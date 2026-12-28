@@ -6,6 +6,7 @@
 //! only with the `agree` of exactly that plan. One value of `settings.json` is written in one step:
 //! see [`values`]. In that file only the value that is set changes.
 
+mod choose;
 mod engines;
 mod look;
 mod product;
@@ -59,6 +60,7 @@ const STEPS: &str = "first-steps-closed";
 const README: &str =
     "# Flab\n\nProducts, factories and tools, as files. See Flab's documentation.\n";
 
+pub use choose::FolderDialog;
 pub use look::{Found, Suggested};
 pub use values::{Name, NewSetting, ReadySettings, SettingChange, SettingValue};
 
@@ -86,6 +88,8 @@ pub struct Ready {
     pub connectors: Vec<ReadyConnector>,
     /// Flab in the applications menu. Missing where there is no desktop with one.
     pub menu: Option<MenuState>,
+    /// A folder dialog can open on this computer: see [`Core::folder_dialog`].
+    pub choose_folder: bool,
     pub steps: Steps,
     /// Nothing is left to do.
     pub complete: bool,
@@ -941,9 +945,10 @@ impl Core {
             // Those of the tools, which add them.
             connections: Vec::new(),
             connectors: Vec::new(),
-            menu: desktop::has_menu()
+            menu: desktop::has_desktop()
                 .then(|| Menu::here()?.state())
                 .and_then(Result::ok),
+            choose_folder: choose::can_choose(),
             steps,
             complete,
         })
@@ -1675,8 +1680,8 @@ fn plan_git(planned: &mut Planned, name: &str, email: &str) -> Result<()> {
         said(command).map_err(|error| Error::Failed(format!("git: {error}")))?;
     }
     planned.says.push(
-        "Git uses this in every repository of yours. The same: `git config --global user.name` \
-         and `user.email`."
+        "Flab writes this into Git’s own settings, and it counts for every repository on this \
+         computer."
             .into(),
     );
     planned.files.push(Change1 {

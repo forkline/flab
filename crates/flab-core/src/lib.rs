@@ -199,6 +199,8 @@ struct Shared {
     follows: watch::Sender<()>,
     /// Held while a run of a branch from elsewhere is started.
     checking: tokio::sync::Mutex<()>,
+    /// Held while a folder dialog is open.
+    choosing: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Which runs to list. Without a filter, all of them.
@@ -347,6 +349,7 @@ impl Core {
                 followed: Mutex::default(),
                 follows: watch::Sender::new(()),
                 checking: tokio::sync::Mutex::default(),
+                choosing: Arc::default(),
             }),
         })
     }

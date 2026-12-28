@@ -2,6 +2,7 @@
 import { diff } from '@forkline/flab-tool/diff'
 import { type ActionValues, opensCommands } from '@forkline/flab-tool/protocol'
 import type { CommandQuestion } from './api.ts'
+import Words from './form/Words.svelte'
 import { visibly } from './visibly.ts'
 
 interface Props {
@@ -72,6 +73,10 @@ function onkeydown(event: KeyboardEvent) {
           Any other value is allowed too.
         </dd>
       {/if}
+      {#if question.also?.length}
+        <dt>Settings</dt>
+        <dd>{#each question.also as one (one)}<div>{visibly(one)}</div>{/each}</dd>
+      {/if}
       <dt>{isConnection ? 'Comes from' : 'Folder of the tool'}</dt>
       <dd><code>{visibly(question.folder)}</code></dd>
       {#if starts}
@@ -127,11 +132,11 @@ function onkeydown(event: KeyboardEvent) {
   <section class="all" aria-label="The command" tabindex="0">
     <p id="command-about">
       {#if !program}
-        Flab asks it again and again while you look at its {isAgents ? 'agents' : 'tickets'}. For that:
+        Flab uses it while you look at its {isAgents ? 'agents' : 'tickets'}.
       {:else}
         {#if isConnection}
           Flab gets the tickets of this connection with the command below. It runs on your computer
-          again and again, while you look at a tool that shows tickets.
+          while you look at them.
         {:else}
           The tool “{visibly(title)}” wants to run this on your computer.
         {/if}
@@ -142,7 +147,7 @@ function onkeydown(event: KeyboardEvent) {
     {#if says.length > 0}
       <ul>
         {#each says as one (one)}
-          <li>{visibly(one)}</li>
+          <li><Words text={one} /></li>
         {/each}
       </ul>
     {/if}

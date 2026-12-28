@@ -35,7 +35,9 @@ const describes = $derived(
   {#if help || example}
     <p id="{id}-help" class="help small quiet">
       {#if help}<span>{visibly(help)}</span>{/if}
-      {#if example}<span>Such as <code>{visibly(example)}</code></span>{/if}
+      {#if example}<span>
+        Such as <code>{#each visibly(example).split(' ') as word, at (at)}{at ? ' ' : ''}<span class="word">{word}</span>{/each}</code>
+      </span>{/if}
     </p>
   {/if}
 </div>
@@ -45,8 +47,14 @@ const describes = $derived(
     font-weight: 400;
   }
 
-  .help span {
+  .help > span {
     display: block;
+  }
+
+  /* No line ends inside of a word such as `-author:@me`, unless it is longer than a line. */
+  .word {
+    display: inline-block;
+    max-width: 100%;
   }
 
   .wrong {

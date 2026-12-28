@@ -145,7 +145,7 @@ test('a folder that is no product leads to a new one, and the window becomes its
   await form.getByRole('button', { name: 'Next' }).click()
   await form.getByRole('button', { name: 'Review' }).click()
   const plan = page.getByRole('region', { name: 'What Flab will do' })
-  await plan.getByRole('button', { name: 'Do it' }).click()
+  await plan.getByRole('button', { name: 'Add the product' }).click()
   await expect(page).toHaveTitle('new-one · Flab')
   await goTo(page, 'work')
   await isAbout(page, 'new-one')

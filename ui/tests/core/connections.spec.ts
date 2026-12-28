@@ -63,7 +63,7 @@ test('a tool without a connection says so, and Flab sets one up in a form', asyn
 
   // It is the person's own at first, so there is no file to plan. Flab asks what it may run.
   await expect(dialog(page)).toContainText('Allow “Öffene Bugs: shop!”?')
-  await expect(dialog(page)).toContainText('It starts these programs on your computer: gh.')
+  await expect(dialog(page)).toContainText('It runs gh on your computer with your sign-ins')
   expect(existsSync(file(bench, 'shop-bugs'))).toBe(false)
   const mine = bench.path('home/data/flab/connections/shop-bugs.yaml')
   expect(readFileSync(mine, 'utf8')).toContain('uses: github')
@@ -266,7 +266,7 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
     }
     // One press is enough for what most people want.
     await main(page).getByRole('button', { name: 'Add', exact: true }).click()
-    await expect(dialog(page)).toContainText('It starts these programs on your computer: gh.')
+    await expect(dialog(page)).toContainText('It runs gh on your computer with your sign-ins')
     await expectReadable(page)
     expect(await sticksOut(page)).toEqual(fits)
   })

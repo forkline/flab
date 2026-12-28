@@ -620,10 +620,6 @@ const title = $derived.by(() => {
     font: 600 22px / 1.2 var(--flab-type-title);
   }
 
-  .part:focus:not(:focus-visible) {
-    outline: none;
-  }
-
   .tiles {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));

@@ -221,10 +221,15 @@ fn only_a_person_on_flabs_page() {
     let page = Page::open(&bench, &server);
     let wish = json!({"wish": {"what": "git_name", "name": "a", "email": "b"}});
     let before = settings(&bench);
-    let asks: [(&str, &str, Option<&Value>); 7] = [
+    let asks: [(&str, &str, Option<&Value>); 8] = [
         ("GET", "/api/ready", None),
         ("POST", "/api/ready/folders", Some(&json!({"typed": "/"}))),
         ("POST", "/api/ready/look", Some(&json!({"folder": "/"}))),
+        (
+            "POST",
+            "/api/ready/choose-folder",
+            Some(&json!({"typed": "/"})),
+        ),
         ("POST", "/api/ready/change", Some(&wish)),
         (
             "POST",

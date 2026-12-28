@@ -1,20 +1,21 @@
 <script lang="ts">
 import { sentence } from '../api.ts'
 import FolderField from '../FolderField.svelte'
-import type { Ready, ReadyProduct } from '../ready.ts'
+import type { Ready, ReadyProduct, ReadyState } from '../ready.ts'
 import { visibly } from '../visibly.ts'
 import type { Wisher } from './now.svelte.ts'
 import Wished from './Wished.svelte'
 
 interface Props {
   ready: Ready
+  now: ReadyState
   product: ReadyProduct
   wisher: Wisher
   main?: boolean
   onDone?: () => void
 }
 
-const { ready, product, wisher, main = true, onDone }: Props = $props()
+const { ready, now, product, wisher, main = true, onDone }: Props = $props()
 const id = $props.id()
 let folder = $state('')
 </script>
@@ -29,8 +30,9 @@ let folder = $state('')
 >
   {#if product.problem}<p class="note" role="status">{sentence(visibly(product.problem))}</p>{/if}
   <div class="field">
-    <FolderField {ready} id="{id}-folder" label="Folder of {product.name}" bind:value={folder} />
-    <p class="help small quiet">Your clone of <code>{visibly(product.repository ?? '')}</code></p>
+    <FolderField {ready} id="{id}-folder" label="Folder of {product.name}" choose={now.choose_folder} bind:value={folder}>
+      Your clone of <code>{visibly(product.repository ?? '')}</code>
+    </FolderField>
   </div>
-  <Wished {wisher} at={id} press="Review" {main} />
+  <Wished {wisher} at={id} press="Review" yes="Use this folder" {main} />
 </form>

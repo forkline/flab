@@ -8,7 +8,7 @@ import type { Connector, Known, NewConnection, Setting } from '../connections.ts
 import FormField from '../form/FormField.svelte'
 import More from '../form/More.svelte'
 import { visibly } from '../visibly.ts'
-import { drafts, freeName } from './connection-form.ts'
+import { asName, drafts, freeName, isTick } from './connection-form.ts'
 
 interface Props {
   connector: Connector
@@ -161,6 +161,21 @@ async function save(event: Event) {
 {#snippet field(one: Setting)}
   {const { name, title, hint, advice, optional, choices } = $derived(one)}
   <div class="group">
+    {#if isTick(choices)}
+      <div>
+        <label class="choice">
+          <input
+            id="{id}-{name}"
+            type="checkbox"
+            checked={settings[name] === 'yes'}
+            aria-describedby={advice ? `${id}-${name}-help` : undefined}
+            onchange={(event) => (settings[name] = event.currentTarget.checked ? 'yes' : 'no')}
+          >
+          {visibly(title)}
+        </label>
+        {#if advice}<p id="{id}-{name}-help" class="help small quiet">{visibly(advice)}</p>{/if}
+      </div>
+    {:else}
     <FormField
       id="{id}-{name}"
       label={title}
@@ -172,7 +187,7 @@ async function save(event: Event) {
       {#snippet children(describes)}
         {#if choices.length > 0}
           <select id="{id}-{name}" bind:value={settings[name]} aria-describedby={describes}>
-            {#each choices as choice (choice)}<option value={choice}>{visibly(choice)}</option>{/each}
+            {#each choices as choice (choice)}<option value={choice}>{visibly(asName(choice))}</option>{/each}
           </select>
         {:else}
           <input
@@ -188,6 +203,7 @@ async function save(event: Event) {
         {/if}
       {/snippet}
     </FormField>
+    {/if}
     {#if isTwoSided && !isSetUp && isOnlyHere(name)}
       <p class="from small quiet">
         Only here. Shared: {inFile(name) ? `“${visibly(inFile(name))}”` : 'nothing'}.

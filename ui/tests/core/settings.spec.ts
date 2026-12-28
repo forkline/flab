@@ -106,7 +106,7 @@ test('a new conversation can take another model of its engine', async ({ page, c
     models: { opencode: 'openai/small' },
     tool_maker: undefined,
   })
-  bench.write(`flab/products/${LONG}.yaml`, `repository: ../${LONG}\nchecks: []\n`)
+  bench.write(`flab/products/${LONG}/product.yaml`, `repository: ../${LONG}\nchecks: []\n`)
   bench.commit('flab')
   await bench.serve()
   await page.setViewportSize({ width: 390, height: 844 })
@@ -337,7 +337,7 @@ test('a product’s checks and default factory are changed where it is', async (
     'grep -q right answer',
   )
   await form.getByRole('button', { name: 'Review' }).click()
-  await plan.getByRole('button', { name: 'Do it' }).click()
+  await plan.getByRole('button', { name: 'Save the changes' }).click()
   await expect(form).toHaveCount(0)
   await expect(shop.locator('.line')).toBeFocused()
   await shop.locator('.line').click()

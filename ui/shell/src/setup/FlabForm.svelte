@@ -30,8 +30,9 @@ let folder = $state(untrack(() => now.flab ?? now.suggested_flab))
 >
   {#if now.flab_problem}<p class="note" role="status">{sentence(visibly(now.flab_problem))}</p>{/if}
   <div class="field">
-    <FolderField {ready} id="{id}-folder" label="Folder" bind:value={folder} />
-    <p class="help small quiet">A new or empty folder, or a repository that you or your team have.</p>
+    <FolderField {ready} id="{id}-folder" label="Folder" choose={now.choose_folder} bind:value={folder}>
+      A new or empty folder, or a repository that you or your team have.
+    </FolderField>
   </div>
-  <Wished {wisher} at={id} press="Review" />
+  <Wished {wisher} at={id} press="Review" yes="Use this folder" />
 </form>

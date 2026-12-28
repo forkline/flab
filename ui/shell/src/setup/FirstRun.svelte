@@ -86,5 +86,5 @@ function start(event: Event) {
       wisher.edited(id)
     }}
   />
-  <Wished {wisher} at={id} press="Start a small task" />
+  <Wished {wisher} at={id} press="Start a small task" yes="Add the factory and start" />
 </form>

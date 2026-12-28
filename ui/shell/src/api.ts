@@ -203,6 +203,8 @@ export interface CommandQuestion {
   changes: string | null
   /** What a connector does that a person has to know. A command of a tool has nothing here. */
   says?: string[]
+  /** The same for what is as usual, for who looks at the details. */
+  also?: string[]
   /** A connector in TypeScript, which runs locked in. Everything else is a program. */
   code?: boolean
 }

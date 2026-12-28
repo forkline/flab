@@ -192,7 +192,7 @@ For Setup, Settings and every form in them, from the components in `ui/shell/src
 - A name is in the words of the person, not of a file: "Search, as on GitHub", not "Filter".
 - At most one line of help below a field, and only if the name doesn't say it. It never repeats the name.
 - An example is below the field and starts with "Such as", because inside the field it would be gone with the first letter. Only where several fields are in one line, such as the name and command of a check, is it inside.
-- A button says what it does. "Review" shows what would change before anything does, and "…" means that a question comes first.
+- A button says what it does. "Review" shows what would change before anything does, the button after it is called after what it does, such as "Add the product", and "…" means that a question comes first.
 
 **Places**
 
@@ -201,6 +201,9 @@ For Setup, Settings and every form in them, from the components in `ui/shell/src
 - What is wrong is said beside its field in Flab's own words, and the first such field gets the keyboard. **A form has `novalidate`:** the browser's own bubble covers what is around it, and in Flab's window it can hang at a field that has scrolled away.
 - A setting is saved at once, says "Saved", and offers Undo. A form with several fields has a button. No page mixes the two for one value.
 - What somebody typed stays when they look elsewhere and come back.
+- Every field that opens a list has the same arrow at its right end. A choice of only yes and no is a box to tick.
+- What would change in a file is shown as its lines, with the lines of Git's own format said in words. Above them is one sentence on what it means.
+- The keyboard is led to a heading or a line, so that it is read out, and nothing is drawn around it. Only what can be pressed has a ring.
 - A list that opens is above everything and fits between the edges of the window.
 
 ## Arranging a workspace
