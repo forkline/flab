@@ -58,6 +58,14 @@ pub enum Reply {
     Problem(String),
 }
 
+/// The switch of `flab-app` that only has the system ask for a folder, followed by the folder to
+/// begin in. It prints [`CHOOSER_OPEN`] once it can show the dialog, then the bytes of the chosen path
+/// and a NUL, which no file name has, or nothing more if nothing was chosen. It ends when its input
+/// closes, so that it doesn't stay behind whoever asked.
+pub const CHOOSE_FOLDER: &str = "--choose-folder";
+/// The first line of what `flab-app` prints for [`CHOOSE_FOLDER`].
+pub const CHOOSER_OPEN: &str = "open\n";
+
 /// The variable that names the user's cache folder.
 pub const CACHE: &str = "XDG_CACHE_HOME";
 

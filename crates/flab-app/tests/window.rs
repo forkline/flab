@@ -1,5 +1,6 @@
 //! The real window with a real Flab, on a screen of its own that nobody sees (Xvfb), and with a page
-//! of the tests in place of Flab's. It tells what it saw in its title.
+//! of the tests in place of Flab's. It tells what it saw in its title. And the real folder dialog that
+//! Flab has `flab-app` show, on such a screen too.
 //!
 //! Each test is left out, with a message, where something that it needs is missing. What needs a
 //! network of its own or ends a process that isn't a child is in
@@ -20,8 +21,10 @@ use flab_local::app::Place;
 use tempfile::TempDir;
 use x11rb::connection::Connection;
 use x11rb::protocol::xproto::{
-    AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, ImageFormat, MapState,
+    AtomEnum, ClientMessageEvent, ConnectionExt, EventMask, ImageFormat, KEY_PRESS_EVENT,
+    KEY_RELEASE_EVENT, MapState,
 };
+use x11rb::protocol::xtest::ConnectionExt as _;
 use x11rb::rust_connection::RustConnection;
 
 /// The same `flab` with the page of the tests. A script that a test wrote would be busy for as long as
@@ -293,6 +296,50 @@ impl Bench {
         });
     }
 
+    /// Presses this key with the pointer on the window, as a person would.
+    fn press(&self, window: u32, key: u32) {
+        let (x, _) = RustConnection::connect(Some(&self.display)).unwrap();
+        x.warp_pointer(x11rb::NONE, window, 0, 0, 0, 0, 600, 400)
+            .unwrap();
+        let (first, last) = (x.setup().min_keycode, x.setup().max_keycode);
+        let map = x.get_keyboard_mapping(first, last - first + 1).unwrap();
+        let map = map.reply().unwrap();
+        let each = usize::from(map.keysyms_per_keycode);
+        let at = map.keysyms.chunks(each).position(|of| of[0] == key);
+        let code = first + u8::try_from(at.expect("a key for it")).unwrap();
+        for kind in [KEY_PRESS_EVENT, KEY_RELEASE_EVENT] {
+            x.xtest_fake_input(kind, code, 0, x11rb::NONE, 0, 0, 0)
+                .unwrap();
+        }
+        // Waits until the screen has all of it.
+        x.get_input_focus().unwrap().reply().unwrap();
+    }
+
+    /// The folder dialog, if it is shown.
+    fn dialog(&self) -> Option<u32> {
+        let windows = self.windows().into_iter();
+        let mut dialogs = windows.filter(|(_, title)| title == "Choose a folder for Flab");
+        dialogs.next().map(|(window, _)| window)
+    }
+
+    fn until_dialog(&self) -> u32 {
+        let what = || format!("the dialog: {:?}", self.windows());
+        until(|| self.dialog().is_some(), what);
+        self.dialog().unwrap()
+    }
+
+    /// As a desktop does it when somebody presses the cross.
+    fn close(&self, window: u32) {
+        let (x, _) = RustConnection::connect(Some(&self.display)).unwrap();
+        let atom = |name: &[u8]| x.intern_atom(false, name).unwrap().reply().unwrap().atom;
+        let (kind, delete) = (atom(b"WM_PROTOCOLS"), atom(b"WM_DELETE_WINDOW"));
+        let message = ClientMessageEvent::new(32, window, kind, [delete, 0, 0, 0, 0]);
+        x.send_event(false, window, EventMask::NO_EVENT, message)
+            .unwrap();
+        // Waits until the screen has it: a connection that closes first can take it along.
+        x.get_input_focus().unwrap().reply().unwrap();
+    }
+
     /// As a desktop does it when somebody presses the cross.
     fn close_all(&self) {
         let (x, _) = RustConnection::connect(Some(&self.display)).unwrap();
@@ -317,6 +364,31 @@ struct Serve {
     child: Child,
     stdin: Option<ChildStdin>,
     port: u16,
+}
+
+/// How long one read of an answer of Flab may take. An empty line comes sooner than that while a
+/// dialog is open.
+const TO_ANSWER: Duration = Duration::from_secs(30);
+
+/// What Flab answers a page of its own, as the text of the answer.
+fn post(port: u16, path: &str, key: &str, body: &str) -> String {
+    let host = format!("localhost:{port}");
+    let mut request = format!("POST {path} HTTP/1.1\r\nHost: {host}\r\nOrigin: http://{host}\r\n");
+    if !key.is_empty() {
+        request += &format!("Authorization: Bearer {key}\r\n");
+    }
+    request += "Connection: close\r\nContent-Type: application/json\r\n";
+    request += &format!("Content-Length: {}\r\n\r\n{body}", body.len());
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.set_read_timeout(Some(TO_ANSWER)).unwrap();
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).expect("an answer");
+    assert!(answer.starts_with("HTTP/1.1 200"), "{answer}");
+    let (_, body) = answer.split_once("\r\n\r\n").unwrap();
+    // One object, with what keeps the connection around it.
+    let (from, to) = (body.find('{').unwrap(), body.rfind('}').unwrap());
+    body[from..=to].to_owned()
 }
 
 /// Another program on Flab's port. It answers everything, keeps every connection, also once it has
@@ -388,7 +460,14 @@ impl Stranger {
 impl Drop for Serve {
     fn drop(&mut self) {
         drop(self.stdin.take());
-        let _ = self.child.wait();
+        // One that doesn't end by itself is ended, so that no test waits for ever.
+        let since = Instant::now();
+        while matches!(self.child.try_wait(), Ok(None)) {
+            if since.elapsed() > Duration::from_secs(20) {
+                let _ = self.child.kill();
+            }
+            sleep(Duration::from_millis(20));
+        }
     }
 }
 
@@ -653,4 +732,85 @@ fn it_shows_nothing_without_the_sandbox_or_with_the_cache_of_the_user() {
         assert!(!app.wait().unwrap().success());
         assert!(bench.windows().is_empty());
     }
+}
+
+#[test]
+fn the_folder_dialog_gives_the_folder_that_is_chosen_and_nothing_when_it_is_closed() {
+    const RETURN: u32 = 0xff0d;
+    let Some(bench) = Bench::new() else { return };
+    let start = bench.path("home/-x y é");
+    fs::create_dir(&start).unwrap();
+    let serve = bench.serve();
+    let port = serve.port;
+    let link = bench.flab(&["open", "--no-browser", "--json"]);
+    let code = link.split_once("#sign-in=").unwrap().1;
+    let code = code.split('"').next().unwrap();
+    let signed = post(
+        port,
+        "/api/sign-in",
+        "",
+        &format!("{{\"code\":\"{code}\"}}"),
+    );
+    let signed: serde_json::Value = serde_json::from_str(&signed).unwrap();
+    let key = signed["key"].as_str().unwrap().to_owned();
+    let ask = || {
+        let (key, body) = (key.clone(), serde_json::json!({"typed": "~/-x y é/gone"}));
+        spawn(move || {
+            let answer = post(port, "/api/ready/choose-folder", &key, &body.to_string());
+            serde_json::from_str::<serde_json::Value>(&answer).unwrap()
+        })
+    };
+    let until_gone = || {
+        let what = || format!("the dialog to go: {:?}", bench.windows());
+        until(|| bench.dialog().is_none(), what);
+    };
+
+    let answered = |asked: JoinHandle<serde_json::Value>| {
+        let what = || format!("the answer: {:?}", bench.windows());
+        until(|| asked.is_finished(), what);
+        asked.join().unwrap()
+    };
+
+    // “Choose”, with nothing picked in it, is the folder that it shows.
+    let asked = ask();
+    let dialog = bench.until_dialog();
+    until(
+        || {
+            // The dialog may not listen yet.
+            bench.press(dialog, RETURN);
+            sleep(Duration::from_millis(200));
+            asked.is_finished()
+        },
+        || format!("the folder to be chosen: {:?}", bench.windows()),
+    );
+    assert_eq!(answered(asked), serde_json::json!({"folder": start}));
+    until_gone();
+
+    let asked = ask();
+    bench.close(bench.until_dialog());
+    assert_eq!(answered(asked), serde_json::json!({"folder": null}));
+    until_gone();
+
+    // It doesn't stay behind Flab.
+    let waiting = spawn({
+        let key = key.clone();
+        move || {
+            let host = format!("localhost:{port}");
+            let request = format!(
+                "POST /api/ready/choose-folder HTTP/1.1\r\nHost: {host}\r\nAuthorization: Bearer \
+                 {key}\r\nContent-Type: application/json\r\nContent-Length: 12\r\n\r\n{{\"typed\":\"\"}}"
+            );
+            let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            stream.set_read_timeout(Some(TO_ANSWER)).unwrap();
+            stream.write_all(request.as_bytes()).unwrap();
+            let _ = stream.read_to_end(&mut Vec::new());
+        }
+    });
+    bench.until_dialog();
+    drop(serve);
+    until(
+        || waiting.is_finished(),
+        || "the connection to close".to_owned(),
+    );
+    until_gone();
 }
