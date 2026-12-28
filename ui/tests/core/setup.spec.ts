@@ -891,6 +891,12 @@ test('a file of somebody else in its place is said, and stays', async ({ page, c
   await add.click()
   await expect(row.getByRole('alert')).toContainText("isn't Flab's")
   expect(readFileSync(entryOf(bench), 'utf8')).toBe('[Desktop Entry]\nName=Mine\n')
+
+  // What was refused isn't said any more once it is put right.
+  rmSync(entryOf(bench))
+  await computer(page).getByRole('button', { name: 'Look again' }).click()
+  await expect(row.getByRole('button', { name: 'Add to the menu' })).toBeVisible()
+  await expect(row.getByRole('alert')).toHaveCount(0)
 })
 
 test('over SSH there is no applications menu', async ({ page, create }) => {

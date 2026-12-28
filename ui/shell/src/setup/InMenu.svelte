@@ -9,20 +9,23 @@ const { page }: { page: Page } = $props()
 
 const menu = $derived(page.now.menu)
 let busy = $state(false)
-/** What the last press said, if it has something to say. */
+/** What the last press said, if the next look at the files doesn't say it. */
 let said = $state<string>()
 
 async function change(add: boolean) {
   if (busy) return
   busy = true
   said = undefined
+  let words: string
   try {
     const { left } = await page.ready.menu(add)
-    said = left.map(sentence).join(' ')
+    words = left.map(sentence).join(' ')
   } catch (error) {
-    said = sentence(error instanceof Error ? error.message : String(error))
+    words = sentence(error instanceof Error ? error.message : String(error))
   }
   await page.lookAgain()
+  // Otherwise it would stay after somebody has put right what it says.
+  if (!page.now.menu?.problem) said = words
   busy = false
 }
 </script>
