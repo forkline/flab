@@ -2,7 +2,7 @@
  * Blocks of an answer with a `query`: Flab is asked while somebody looks, only for what it keeps
  * itself, and the agent gets none of it. The engine follows a script.
  */
-import type { Locator, Page } from '@playwright/test'
+import type { Locator, Page, Request } from '@playwright/test'
 import { pressToOpen } from '../flab.ts'
 import { expectReadable } from '../look.ts'
 import { fence } from './answers.ts'
@@ -44,9 +44,14 @@ async function see(block: Locator, shows: () => Promise<unknown>) {
   }).toPass()
 }
 
-async function ask(page: Page, bench: Bench) {
+/**
+ * `heard` gets what the page asks for from then on. Not before: on the way, the page shows Today,
+ * whose tools ask for things by themselves, if they are fast enough.
+ */
+async function ask(page: Page, bench: Bench, heard?: (request: Request) => void) {
   await bench.serve()
   await openTalk(page, bench)
+  if (heard) page.on('request', heard)
   await write(page, 'How is it?')
 }
 
@@ -61,17 +66,14 @@ test('it shows what is so now, says from when, and follows what changes', async 
   const bench = await answering(create, `Here.\n\n${say}`)
   await add(bench, 'Fix the sign-in')
   const asked: string[] = []
-  page.on('request', (request) => {
+  await ask(page, bench, (request) => {
     if (request.url().includes('/api/query')) asked.push(request.postData() ?? '')
   })
-  await ask(page, bench)
 
   // Each asks once it was in sight. The conversation follows its end, so the first one is above
   // what is in sight, and the second may be too before it asked.
   const bars = drawn(page, 'Work by state')
-  await see(bars, () =>
-    expect(bars.getByRole('list')).toContainText('open', { timeout: 1_000 }),
-  )
+  await see(bars, () => expect(bars.getByRole('list')).toContainText('open', { timeout: 1_000 }))
   const table = drawn(page, 'Open work')
   await see(table, () =>
     expect(table.getByRole('table')).toContainText('Fix the sign-in', { timeout: 1_000 }),
@@ -100,12 +102,11 @@ test('what asks for anything else is shown as written, and nothing is asked', as
   const tickets = { show: 'table', label: 'Tickets', query: { from: 'flab/ticket' } }
   const bench = await answering(create, fence(tickets))
   const asked: string[] = []
-  page.on('request', (request) => {
+  await ask(page, bench, (request) => {
     if (/\/api\/(query|agents\/(look|of))/.test(request.url())) {
       asked.push(request.postData() ?? '')
     }
   })
-  await ask(page, bench)
   await expect(answers(page)).toContainText(
     "This couldn't be drawn: query: from should be flab/run, flab/work or flab/product.",
   )
@@ -126,10 +127,9 @@ test('it asks only once it is in sight, and an old answer only after a press', a
   })
   await add(bench, 'Fix the sign-in')
   const asked: string[] = []
-  page.on('request', (request) => {
+  await ask(page, bench, (request) => {
     if (request.url().includes('/api/query')) asked.push(request.url())
   })
-  await ask(page, bench)
   await expect(talk(page).getByText('Paragraph 39.')).toBeInViewport()
   const block = drawn(page, 'Open work')
   await expect(block).toContainText('Not asked yet')
