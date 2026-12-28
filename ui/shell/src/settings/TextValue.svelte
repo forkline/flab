@@ -1,5 +1,7 @@
 <script lang="ts">
 /** A value that is written freely. It is saved with Enter or on leaving the field. */
+import { leadTo } from '../form/lead.ts'
+
 interface Props {
   id: string
   describes: string | undefined
@@ -21,6 +23,8 @@ async function save() {
   writing = text
   await onSave(text)
   if (writing === text) writing = undefined
+  // Whoever is still there reads what became of it.
+  if (document.activeElement?.id === id) await leadTo(id)
 }
 </script>
 

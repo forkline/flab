@@ -107,10 +107,8 @@ export class Wisher {
     const edits = this.#edits[asked.at]
     try {
       const answer = await this.#ready.ready.change(asked.wish, asked.plan.agree)
-      if (answer.result !== 'plan') {
-        this.asked = undefined
-        await this.#done(asked.wish, answer.factory, asked.onDone)
-      } else if (this.#edits[asked.at] === edits)
+      if (answer.result !== 'plan') await this.#done(asked.wish, answer.factory, asked.onDone)
+      else if (this.#edits[asked.at] === edits)
         this.asked = { ...asked, plan: answer.plan, isNew: true }
     } catch (error) {
       this.asked = undefined
@@ -123,6 +121,8 @@ export class Wisher {
 
   async #done(wish: Wish, factory: string | undefined, onDone: Asked['onDone']) {
     await this.#ready.read()
+    // Only now, so that the form doesn't come back for a moment while the next step still waits.
+    this.asked = undefined
     this.#changed()
     onDone(factory)
     this.#settle(wish)

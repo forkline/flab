@@ -199,6 +199,8 @@ For Setup, Settings and every form in them, from the components in `ui/shell/src
 - The name is above the control, then the control, then what is wrong, then the help. The same in every form.
 - Buttons are at the end of a form, at the left, and the main one is the first.
 - What is wrong is said beside its field in Flab's own words, and the first such field gets the keyboard. **A form has `novalidate`:** the browser's own bubble covers what is around it, and in Flab's window it can hang at a field that has scrolled away.
+- With the field, all that is said about it comes into view. A browser only looks at the field's box, so in a low window the message would stay below the edge.
+- What Flab would do stays on the page until what it did is there too. The form doesn't come back in between.
 - A setting is saved at once, says "Saved", and offers Undo. A form with several fields has a button. No page mixes the two for one value.
 - What somebody typed stays when they look elsewhere and come back.
 - Every field that opens a list has the same arrow at its right end. A choice of only yes and no is a box to tick.

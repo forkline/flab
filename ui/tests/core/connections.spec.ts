@@ -314,10 +314,16 @@ test('one press adds what most people want, and the draft of one’s own stays',
   await add(page, 'GitHub')
   // Written, and left for something else.
   await main(page).getByLabel('Something else…').check()
+  await page.setViewportSize({ width: 760, height: 560 })
   await main(page).getByLabel(FILTER).fill('')
-  await main(page).getByRole('button', { name: 'Add', exact: true }).click()
+  await main(page).getByLabel(FILTER).press('Enter')
   await expect(main(page).getByLabel(FILTER)).toBeFocused()
   await expect(main(page).getByLabel(FILTER)).toHaveAccessibleDescription(/Fill this in/)
+  // In a low window too, all that belongs to the field is there to be read.
+  await expect(main(page).getByText('Fill this in, as in the example.')).toBeInViewport({
+    ratio: 1,
+  })
+  await expect(main(page).getByText(/^Such as is:open/)).toBeInViewport({ ratio: 1 })
   await main(page).getByLabel(FILTER).fill('is:open label:mine')
   await command(page, 'Go to Today')
   await command(page, 'Connections')

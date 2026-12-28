@@ -1,6 +1,7 @@
 <script lang="ts">
 import { untrack } from 'svelte'
 import FormField from '../form/FormField.svelte'
+import { leadTo } from '../form/lead.ts'
 import ModelField from '../form/ModelField.svelte'
 import { ModelsOf } from '../form/models.svelte.ts'
 import type { ReadyState } from '../ready.ts'
@@ -44,7 +45,7 @@ const engines = $derived(installed(now))
 function start(event: Event) {
   event.preventDefault()
   missing = !usual && !model.trim()
-  if (missing) return document.getElementById(`${id}-model`)?.focus()
+  if (missing) return void leadTo(`${id}-model`)
   const chosen = product
   const wish = { what: 'first_run', product, engine, ...(model && { model }) } as const
   void wisher.wish(id, wish, (factory) => {

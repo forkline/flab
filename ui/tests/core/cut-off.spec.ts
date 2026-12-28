@@ -16,13 +16,15 @@ const SIZES = [
 ] as const
 
 for (const [make, its] of Map.groupBy(states, ({ bench }) => bench)) {
-  test(`all can be read and reached, with ${make.name} set up`, async ({ page }) => {
+  test(`all can be read and reached, with ${make.name} set up`, async ({ context }) => {
     test.setTimeout(300_000)
     const bench = await make()
     try {
-      await bench.openToday(page)
       for (const [width, height] of SIZES) {
+        // One for each size: WebKit blocks a page that goes to 200 addresses in a short time.
+        const page = await context.newPage()
         await page.setViewportSize({ width, height })
+        await bench.openToday(page)
         for (const { name, path, act } of its) {
           await page.evaluate((path) => {
             location.hash = 'today'
@@ -38,6 +40,7 @@ for (const [make, its] of Map.groupBy(states, ({ bench }) => bench)) {
             .toEqual([])
           await page.keyboard.press('Escape')
         }
+        await page.close()
       }
     } finally {
       await bench.close()

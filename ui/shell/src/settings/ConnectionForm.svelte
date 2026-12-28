@@ -3,9 +3,10 @@
  * What a connection gets, for a new one and for one that is there. Most people choose one of the
  * things that its connector offers. All that few need is behind “More options”.
  */
-import { tick, untrack } from 'svelte'
+import { untrack } from 'svelte'
 import type { Connector, Known, NewConnection, Setting } from '../connections.ts'
 import FormField from '../form/FormField.svelte'
+import { leadTo } from '../form/lead.ts'
 import More from '../form/More.svelte'
 import { visibly } from '../visibly.ts'
 import { asName, drafts, freeName, isTick } from './connection-form.ts'
@@ -130,8 +131,7 @@ async function save(event: Event) {
   if (missing) {
     if (more.some((one) => one.name === missing) || missing === 'title' || missing === 'name')
       isOpen = true
-    await tick()
-    document.getElementById(`${id}-${missing}`)?.focus()
+    await leadTo(`${id}-${missing}`)
     return
   }
   busy = true

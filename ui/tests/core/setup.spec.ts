@@ -485,7 +485,23 @@ test('an edit after the plan takes the plan away', async ({ page, create }) => {
   await git.getByRole('textbox', { name: 'Name' }).fill('Bea')
   await expect(plan(page)).toHaveCount(0)
   await git.getByRole('button', { name: 'Review' }).click()
-  await doIt(page)
+  // What Flab knows then comes late. Until it is there the plan stays, and the form isn't back.
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  await expect(plan(page)).toBeVisible()
+  await page.route('**/api/ready', async (route) => {
+    await held
+    await route.continue()
+  })
+  const asked = page.waitForRequest('**/api/ready')
+  await plan(page).getByRole('button').first().click()
+  await asked
+  await expect(plan(page)).toBeVisible()
+  await expect(git.getByRole('button', { name: 'Review' })).toHaveCount(0)
+  answer()
+  await expect(plan(page)).toHaveCount(0)
 
   const flab = step(page, 'Your Flab repository')
   await flab.getByRole('button', { name: 'Review' }).click()
@@ -753,6 +769,16 @@ test('a file of somebody else in its place is said, and stays', async ({ page, c
 
   // Gone, and looked at again, it can be added. A file that appears after that look is refused.
   rmSync(entryOf(bench))
+  // The page can look twice, and a second look would already see the file that comes now.
+  let seen: string | undefined
+  await page.route('**/api/ready', async (route) => {
+    seen ??= await (await route.fetch()).text()
+    await route.fulfill({ contentType: 'application/json', body: seen })
+  })
+  await page.route('**/api/ready/menu', async (route) => {
+    await page.unroute('**/api/ready')
+    await route.continue()
+  })
   await comeBack(page)
   const add = row.getByRole('button', { name: 'Add to the menu' })
   await expect(add).toBeVisible()

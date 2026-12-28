@@ -91,7 +91,8 @@ function place() {
   const { top, bottom, left, width } = field.getBoundingClientRect()
   const below = innerHeight - bottom - 12
   const above = top - 12
-  const isBelow = below >= Math.min(260, above)
+  // Below, unless there is more room above and the list needs it.
+  const isBelow = below >= Math.min(260, list.scrollHeight, above)
   // Wide enough for its names, also below a short field, and never over the edge.
   const wide = Math.min(Math.max(width, 320), innerWidth - 16)
   list.style.left = `${Math.max(8, Math.min(left, innerWidth - wide - 8))}px`
