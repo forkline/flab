@@ -76,6 +76,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 89 | [What does an entry in the applications menu have to name, and what happens when it starts Flab?](0089-flab-from-the-applications-menu.md) | The native `flab`: its path stays with npm and Bun, and moves at each update with pnpm. GLib starts every odd path but one with a `%`. Started from the entry, Flab had the `PATH` of the login shell, and says in a question why it can't start. |
 | 90 | [Which folder dialog can Flab open, and do suggestions show in the window?](0090-a-folder-dialog-from-flab.md) | GTK's, or the desktop's through a portal. The suggestions show, but not always while typing. |
 | 91 | [Why did page tests fail now and then?](0091-page-tests-that-fail-now-and-then.md) | Mostly the tests. Twice Flab: a conversation lost its place, and notes said "Saved." too early. |
+| 93 | [Can the checks run the page tests in WebKit?](0093-page-tests-in-webkit-on-githubs-runners.md) | Yes. Three tests failed. Behind one was Flab: “Setup” moved the buttons of the navigation under a press. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
