@@ -526,9 +526,12 @@ test('what is written is still there after a reload, and can be got back', async
   await press(page, 'Change')
   const form = item(page).getByRole('form', { name: 'Change the work item' })
   const next = form.getByLabel('Next step')
-  const saved = page.waitForResponse(
-    (answer) => answer.url().includes('/api/stored/') && answer.request().method() === 'POST',
-  )
+  // Flab keeps what is written a moment later, so a reload waits until it has.
+  const stored = () =>
+    page.waitForResponse(
+      (answer) => answer.url().includes('/api/stored/') && answer.request().method() === 'POST',
+    )
+  let saved = stored()
   await next.fill('Half a thought')
   await saved
 
@@ -537,8 +540,10 @@ test('what is written is still there after a reload, and can be got back', async
   await choose(page, 'First')
   await expect(next).toHaveValue('Half a thought')
 
+  saved = stored()
   await press(page, 'Don’t save')
   await expect(form).toHaveCount(0)
+  await saved
   const back = item(page).getByRole('button', { name: 'Get it back' })
   await expect(back).toBeVisible()
   await page.reload()
