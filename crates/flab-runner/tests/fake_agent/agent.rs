@@ -6,7 +6,7 @@
 //! when the session is loaded.
 //!
 //! Usage: `fake-acp-agent <session file> <script>`. The script is a JSON list of turns, and each
-//! turn a list of steps.
+//! turn a list of steps. For `models=<file>` after them, see `main`.
 
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Command, Stdio, exit};
@@ -100,7 +100,15 @@ fn main() {
     // With this, it takes in the server as OpenCode can: after it has opened the session. It lists
     // the operations after `list:<ms>`, `never`, or ends after `exit:<ms>` instead.
     // One that says it is OpenCode for another reason lists them at once.
-    let takes_in = args.get(3).cloned();
+    // With `models=<file>`, it has the models that the file says, read each time: `current` and
+    // `choices`, as ACP has them, or `null` for an engine without a choice. It refuses any other.
+    let models = args
+        .iter()
+        .skip(3)
+        .find_map(|one| one.strip_prefix("models="));
+    let models = models.map(str::to_owned);
+    let takes_in = args.iter().skip(3).find(|one| !one.starts_with("models="));
+    let takes_in = takes_in.cloned();
     let lists = takes_in.clone();
     let lists = lists.or_else(|| args[2].contains(r#""busy""#).then(|| "list:0".to_owned()));
     // `@` and the name of a file, for one that is too long for an argument.
@@ -109,7 +117,12 @@ fn main() {
         None => args[2].clone(),
     };
     let script: Vec<Vec<Step>> = serde_json::from_str(&script).expect("a valid script");
-    let mut chosen = json!({"mode": "build", "model": "default"});
+    let listed = move || -> Option<Value> {
+        let file = models.as_ref()?;
+        Some(serde_json::from_slice(&fs::read(file).unwrap()).unwrap())
+    };
+    let current = listed().map_or_else(|| json!("default"), |all| all["current"].clone());
+    let mut chosen = json!({"mode": "build", "model": current});
     let (answers, permission) = channel();
     let permission = Arc::new(Mutex::new(permission));
 
@@ -126,10 +139,16 @@ fn main() {
                     "options": values.collect::<Vec<_>>(),
                 })
             };
-            json!([
-                option("mode", &[&json!("build"), &json!("plan")]),
-                option("model", &[&chosen["model"]]),
-            ])
+            let mut all = vec![option("mode", &[&json!("build"), &json!("plan")])];
+            match listed() {
+                None => all.push(option("model", &[&chosen["model"]])),
+                Some(Value::Null) => {}
+                Some(listed) => all.push(json!({
+                    "id": "model", "name": "model", "type": "select",
+                    "currentValue": chosen["model"], "options": listed["choices"],
+                })),
+            }
+            Value::from(all)
         };
         if let Some(servers) = params.get("mcpServers") {
             SERVERS
@@ -157,6 +176,9 @@ fn main() {
                 }
                 if takes_in.is_some() {
                     about["agentInfo"] = json!({"name": "OpenCode", "version": "0"});
+                }
+                if listed().is_some() {
+                    about["agentInfo"] = json!({"name": "Fake", "version": "1.0"});
                 }
                 reply(id, about);
             }
@@ -214,6 +236,24 @@ fn main() {
                 reply(id, json!({}));
             }
             Some("session/set_config_option") => {
+                let offered = |listed: Value| {
+                    let flat = listed["choices"].as_array().into_iter().flatten();
+                    let flat = flat.flat_map(|one| match one["options"].as_array() {
+                        Some(group) => group.clone(),
+                        None => vec![one.clone()],
+                    });
+                    flat.map(|one| one["value"].clone()).collect::<Vec<_>>()
+                };
+                let wanted = &params["value"];
+                if params["configId"] == "model"
+                    && listed().is_some_and(|listed| !offered(listed).contains(wanted))
+                {
+                    refuse(
+                        id,
+                        &format!("there is no model {}", wanted.as_str().unwrap()),
+                    );
+                    continue;
+                }
                 chosen[params["configId"].as_str().unwrap()] = params["value"].clone();
                 reply(id, json!({"configOptions": options(&chosen)}));
             }

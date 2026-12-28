@@ -6,6 +6,8 @@
 //! | `GET /api/flab-place` | The same for your Flab repository, in which a conversation without a product can work |
 //! | `GET /api/engines` | The names of the engines, which one is the default, and what is known about each, also if its program isn't there: [`crate::Engines`] |
 //! | `GET /api/engines/{name}` | For Claude Code, its version and whether it is signed in. `null` for others |
+//! | `GET /api/engine-models` | The models that each engine offers, as Flab last heard them, and the usual one of each: [`crate::engine_models::AllModels`]. Starts nothing |
+//! | `POST /api/engine-models` | Asks the engine `name` anew: opens a session, deletes it again, and asks nothing of a model. Answers [`crate::engine_models::AskedModels`], and 409 while that engine is being asked. Only for Flab's page |
 //! | `GET /api/agent-blocks` | Whether agents are told about blocks in answers, and what to copy: [`crate::blocks::AgentBlocks`] |
 //! | `POST /api/agent-blocks` | Says whether they are, with `tell`. From the next start of an engine |
 //! | `GET /api/conversations?product=&state=&work=&text=&before=&limit=` | The newest first. See [`ConversationFilter`]. `work` is for those that work on a work item, or on one below it |
@@ -55,6 +57,7 @@ pub fn routes() -> Router<Core> {
         .route("/api/products/{name}/place", get(place))
         .route("/api/engines", get(engines))
         .route("/api/engines/{name}", get(engine_check))
+        .route("/api/engine-models", get(engine_models).post(ask_models))
         .route("/api/along", post(along))
         .route("/api/flab-place", get(flab_place))
         .route("/api/agent-blocks", get(agent_blocks).post(tell_blocks))
@@ -110,6 +113,24 @@ async fn engine_check(
 
 async fn engines(State(core): State<Core>) -> Answer {
     reply(reading(core, Core::engines).await?)
+}
+
+async fn engine_models(State(core): State<Core>) -> Answer {
+    reply(reading(core, Core::engine_models).await?)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfEngine {
+    name: String,
+}
+
+async fn ask_models(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Json(OfEngine { name }): Json<OfEngine>,
+) -> Answer {
+    reply(core.ask_engine_models(&name, &by).await?)
 }
 
 async fn agent_blocks(State(core): State<Core>) -> Answer {

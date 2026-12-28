@@ -408,12 +408,15 @@ This is a run, and not a conversation. It doesn't end before the check passes, a
 - **A new tool gets its folder when you look at it.** Flab proposes one from the title.
 - **The agent writes a panel if that is enough.** It's the same file as from the form, so you can go on there.
 
-Flab uses OpenCode, or Claude Code if that is the one that you have, with the model that it uses anyway. To change that, open Settings under “Making tools”, or write `tool_maker` into `settings.json` in Flab’s data folder. `conversation` is the same for the conversations that you begin, and an installed `claude` is an engine without any setting. A model is written for one engine, so while there is a `model` without an `engine`, the engine is OpenCode. Each of these can be left out:
+Flab uses OpenCode, or Claude Code if that is the one that you have, with the model that it uses anyway. To change that, open Settings, or write `settings.json` in Flab’s data folder. `tool_maker` says who makes tools, `conversation` is the same for the conversations that you begin, and `models` has the usual model of each engine, as that engine calls it. An installed `claude` is an engine without any setting. Each of these can be left out:
 
 ```json
-{ "tool_maker": { "engine": "opencode", "model": "provider/model" },
-  "conversation": { "engine": "claude" } }
+{ "tool_maker": { "engine": "opencode" },
+  "conversation": { "engine": "claude" },
+  "models": { "opencode": "provider/model", "claude": "opus" } }
 ```
+
+A request for a tool can name another [model](decisions/0101-shared-and-yours.md#the-model-of-each-engine). Older files with a `model` in `tool_maker` or `conversation` work as before: it is for the engine beside it, or for OpenCode without one, while `models` says nothing of that engine.
 
 See [0015](decisions/0015-three-ways-to-make-a-tool.md#asking-an-agent-for-a-tool-is-a-run) and [0015](decisions/0015-three-ways-to-make-a-tool.md#you-see-what-an-agents-tool-may-do-and-what-changes-before-you-keep-it).
 

@@ -96,6 +96,9 @@ pub struct Report {
     pub agents: Vec<Agent>,
     /// What the engine says it uses.
     pub model: Option<String>,
+    /// What was chosen for it, from the next message on. Without one, the engine picks.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chosen_model: Option<String>,
     pub mode: Option<Mode>,
     /// The mode that its latest session was opened with.
     pub opened: Option<Opened>,
@@ -1404,6 +1407,7 @@ impl Talk {
             unsure: unsure.map(|turn| turn.message.clone()).collect(),
             agents,
             model: self.model.clone(),
+            chosen_model: self.wanted_model().map(str::to_owned),
             mode: self.mode.clone(),
             opened: self.opened.clone(),
             commands: self.commands.clone(),

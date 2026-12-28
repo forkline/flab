@@ -25,6 +25,7 @@ use crate::engine::{
     self, Asked, Connected, Deletion, End, Engine, NoSession, Session, TurnEnd, Wanted, internal,
 };
 use crate::git::checkout::{self, Copied};
+use crate::models;
 use crate::record::{self, Event, Recorder, Settled, Stopped};
 use crate::rest::Live;
 use crate::run::{Branch, Content, Leave, leave_branch, short_name};
@@ -340,6 +341,7 @@ impl<'a> Runner<'a> {
             log: PathBuf::from(format!("engine/{}.log", self.talk.engines + 1)),
             forms: false,
             blocks: false,
+            keeps: None,
         };
         let shutdown = self.shutdown.clone();
         let stop = async {
@@ -514,6 +516,9 @@ impl<'a> Runner<'a> {
         let folder = self.folder();
         // Read at each start of an engine, and without `flab mcp` there is nothing to tell it with.
         let blocks = self.context.server.is_some() && tells_blocks(&self.dir);
+        // Only for a conversation of Flab, whose folder is in its data folder.
+        let data = self.context.server.as_ref();
+        let data = data.and_then(|_| models::data_of(&self.dir).map(Path::to_owned));
         let engine = Engine {
             recorder: &recorder,
             command: &command,
@@ -521,6 +526,7 @@ impl<'a> Runner<'a> {
             log: PathBuf::from(format!("engine/{}.log", self.talk.engines + 1)),
             forms: true,
             blocks,
+            keeps: data.as_deref(),
         };
         let live = Live::default();
         let turn = self.talk.turn();

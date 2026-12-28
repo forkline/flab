@@ -74,6 +74,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 87 | [Does the window come with `npm install`?](0087-does-the-window-come-with-npm-install.md) | Yes, built on Ubuntu 22.04, 2.4 MB more to download. At first it opened only on Arch, because other WebKits are built without WebRTC, and a failed window left the browser on a dead link. Both are fixed. |
 | 88 | [Can a release start from the checks, and in how many parts do the page's tests go?](0088-releasing-after-the-checks.md) | Yes, npm takes a trusted publish from `workflow_run`, and its provenance names the head of `main`, so only that commit is released. In 6 parts the tests would take about 8 minutes instead of 31. |
 | 89 | [What does an entry in the applications menu have to name, and what happens when it starts Flab?](0089-flab-from-the-applications-menu.md) | The native `flab`: its path stays with npm and Bun, and moves at each update with pnpm. GLib starts every odd path but one with a `%`. Started from the entry, Flab had the `PATH` of the login shell, and says in a question why it can't start. |
+| 90 | [Which folder dialog can Flab open, and do suggestions show in the window?](0090-a-folder-dialog-from-flab.md) | GTK's, or the desktop's through a portal. The suggestions show, but not always while typing. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

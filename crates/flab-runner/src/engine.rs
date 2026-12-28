@@ -28,6 +28,7 @@ use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
 use crate::access::{self, Access};
 use crate::agents;
+use crate::models;
 use crate::process::{self, Process};
 use crate::record::{Cost, Event, Mode, Recorder, Settled, Stopped, Tokens, Usage};
 use crate::rest::Live;
@@ -57,6 +58,8 @@ pub struct Engine<'a> {
     pub forms: bool,
     /// Flab's server tells it that it can write `flab` blocks. For the record.
     pub blocks: bool,
+    /// Flab's data folder, to keep there which models it offers. See [`crate::models`].
+    pub keeps: Option<&'a Path>,
 }
 
 /// How the time with an engine ended.
@@ -171,11 +174,17 @@ impl Engine<'_> {
         self.recorder
             .record(Event::EngineStarted { pid: process.id() })?;
 
+        let keeps = self.keeps.map(|data| Keeps {
+            data,
+            command: self.command,
+            path: self.program(&now),
+        });
+
         let (stdin, stdout) = process.take_pipes().expect("both were piped");
         let transport = acp::ByteStreams::new(stdin.compat_write(), stdout.compat());
         // The connection is dropped at the end of this statement, which closes the engine's stdin.
         let end = tokio::select! {
-            result = self.connect(transport, live, asked, work) => match result {
+            result = self.connect(transport, live, asked, keeps, work) => match result {
                 Ok(done) => End::Done(done),
                 Err(error) => {
                     // The library says this only after everything before it was handled.
@@ -206,11 +215,20 @@ impl Engine<'_> {
         })
     }
 
+    /// Where the program of the engine is. Of Claude Code, the one that Flab's adapter starts.
+    fn program(&self, now: &[String]) -> Option<PathBuf> {
+        match matches!(self.command, [only] if only == CLAUDE) {
+            true => installed_claude(Some(self.folder)),
+            false => models::program_path(&now[0]),
+        }
+    }
+
     async fn connect<T>(
         &self,
         transport: impl acp::ConnectTo<acp::Client> + 'static,
         live: &Live,
         asked: &(dyn Fn(Asked) -> acp::Result<()> + Sync),
+        keeps: Option<Keeps<'_>>,
         work: impl AsyncFnOnce(Connected<'_>) -> acp::Result<T>,
     ) -> acp::Result<T> {
         let recorder = self.recorder;
@@ -260,6 +278,7 @@ impl Engine<'_> {
                     live,
                     replaying,
                     forms: self.forms,
+                    keeps,
                 })
                 .await
             })
@@ -275,6 +294,14 @@ pub struct Connected<'a> {
     live: &'a Live,
     replaying: &'a AtomicBool,
     forms: bool,
+    keeps: Option<Keeps<'a>>,
+}
+
+/// Where to keep which models the engine offers, and what tells it apart.
+struct Keeps<'a> {
+    data: &'a Path,
+    command: &'a [String],
+    path: Option<PathBuf>,
 }
 
 /// Why there is no session.
@@ -324,6 +351,7 @@ impl<'a> Connected<'a> {
         let about = engine.send_request(initialize).block_task().await?;
 
         let servers = access.map(servers).unwrap_or_default();
+        let is_new = session.is_none();
         let (id, options) = if let Some(session) = session {
             if !about.agent_capabilities.load_session {
                 let reason = "this engine can't continue a session".to_owned();
@@ -355,6 +383,17 @@ impl<'a> Connected<'a> {
             session: id.clone(),
         })?;
         self.live.open(&id);
+        if let Some(keeps) = self.keeps {
+            let info = about.agent_info.as_ref();
+            let heard = models::Heard {
+                command: keeps.command,
+                path: keeps.path,
+                version: info.map(|info| format!("{} {}", info.name, info.version)),
+                options: options.as_deref(),
+                is_new,
+            };
+            models::keep(keeps.data, heard);
+        }
         // OpenCode can answer before it has Flab's server, and then goes without it. See
         // `docs/experiments/0056-does-the-first-turn-have-labs-server.md`.
         if let Some(access) = access.filter(|access| is_opencode(&about) && !access.is_listed()) {
@@ -673,6 +712,10 @@ impl Turn<'_> {
             log: self.log.clone(),
             forms: false,
             blocks: false,
+            // Only for a run that Flab started, whose folder is in its data folder.
+            keeps: self
+                .access
+                .and_then(|_| models::data_of(self.recorder.run_dir())),
         };
         let live = Live::default();
         let asked = |asked| answer(&self.stage.permissions, self.worktree, asked, self.recorder);

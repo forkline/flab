@@ -8,7 +8,7 @@ use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File};
 use std::io::{self, BufRead, BufReader, Read};
-use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
@@ -16,12 +16,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, bail};
+use flab_core::desktop::{APP, app_program};
 use flab_core::{Core, DATA_DIR};
 use flab_local::app::{CACHE, Place, Reply, TO_START, Wish, place_of};
-
-/// The variable that names the program of the window. Empty means that there is none, and then `flab`
-/// always opens the browser.
-const APP: &str = "FLAB_APP";
 
 /// How long the app gives the Flab that it started to end.
 const TO_END_ITS_FLAB: Duration = Duration::from_secs(10);
@@ -127,8 +124,7 @@ pub fn address(core: &Core, port: u16, folder: &Path) -> anyhow::Result<String> 
 /// The program of the window, or why there can't be one.
 fn program() -> Result<PathBuf, Option<String>> {
     let set = |name: &str| env::var_os(name).is_some_and(|value| !value.is_empty());
-    let chosen = env::var_os(APP);
-    if chosen.as_deref().is_some_and(OsStr::is_empty) {
+    if env::var_os(APP).is_some_and(|chosen| chosen.is_empty()) {
         return Err(None);
     }
     // What `flab` prints then says enough.
@@ -139,30 +135,7 @@ fn program() -> Result<PathBuf, Option<String>> {
         let why = "you're connected over SSH, where Flab opens no window of its own";
         return Err(Some(why.to_owned()));
     }
-    if let Some(chosen) = chosen {
-        return if is_program(Path::new(&chosen)) {
-            std::path::absolute(&chosen).map_err(|error| Some(error.to_string()))
-        } else {
-            let chosen = chosen.display();
-            Err(Some(format!("{APP} names {chosen}, which isn't a program")))
-        };
-    }
-    let beside = env::current_exe()
-        .ok()
-        .map(|flab| flab.with_file_name("flab-app"));
-    let path = env::var_os("PATH").unwrap_or_default();
-    let in_path = env::split_paths(&path)
-        .filter(|folder| folder.is_absolute())
-        .map(|folder| folder.join("flab-app"));
-    beside
-        .into_iter()
-        .chain(in_path)
-        .find(|program| is_program(program))
-        .ok_or_else(|| Some("`flab-app`, the program of the window, isn't installed".to_owned()))
-}
-
-fn is_program(path: &Path) -> bool {
-    fs::metadata(path).is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o111 != 0)
+    app_program()
 }
 
 /// What the desktop gave to whoever pressed something, if that was how this started. A terminal

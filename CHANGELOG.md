@@ -13,7 +13,9 @@ The first release.
 - `flab desktop`, or a button in “Setup”, adds Flab to your applications menu, and takes it out again. Started from there, Flab asks your login shell for `PATH`, so it finds the same programs as in a terminal.
 - Without that window, or with `flab --browser`, `flab` starts Flab and opens it in your browser, signed in. `flab serve` runs it without a browser, for a service or SSH, and `flab open` makes a new link.
 - "Setup" shows what is left to do, what Flab found on your computer and everything that you can add. "Settings" says for each setting what it does and what is usual, and takes a change back with Undo. As long as you name no engine, it is one that you have: OpenCode, or else Claude Code.
+- Where "Setup" asks for a folder, you type its path or press “Choose…” for your system's folder dialog, on the computer that runs Flab. Over SSH there is only the field.
 - Conversations with OpenCode and Claude Code, factories that run stages and checks, work items and tools of your own.
+- Each engine has a usual model of its own, `models` in `settings.json`, and Flab keeps the list of models that each engine offers, so that it can be chosen from. A conversation, a request for a tool and a first run can name another one.
 - A conversation can work in your Flab repository, so that an agent can make a factory, set up a product's checks or prepare what starts by itself.
 - Ask the agent that you talk to for a panel or another tool. Before you keep it in your workspace, you see what it made, what it may do and a preview. If it fails there, one press asks the agent to fix it.
 - When an engine answers with an error, such as a reached limit, you get its own sentence, and how long to wait if it says so.

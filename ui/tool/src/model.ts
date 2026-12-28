@@ -1003,6 +1003,11 @@ export interface ConversationDetails {
   reason: string
   /** The latest turn. 0 before the first. */
   turn: number
+  /**
+   * The model that was chosen for it, from the next message on. `model` is the one that the engine
+   * says it uses, which can still be the one before.
+   */
+  chosen_model?: string
   /** The messages that weren't sent yet. They become entries when they are. */
   /** Their cards by name only. Who takes a message back gets all of them. */
   waiting: {

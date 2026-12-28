@@ -47,11 +47,13 @@ pub enum Why {
 }
 
 /// Tries the engine that `command` starts, in the empty folder `folder`. The inner error says why
-/// it didn't answer.
+/// it didn't answer. With `keeps`, Flab's data folder, which models it offers is kept there, for
+/// [`crate::offered`].
 pub async fn try_engine(
     command: &[String],
     folder: &Path,
     limit: Duration,
+    keeps: Option<&Path>,
 ) -> Result<std::result::Result<Answered, Unanswered>> {
     let recorder = Recorder::open(folder)?;
     let engine = Engine {
@@ -61,6 +63,7 @@ pub async fn try_engine(
         log: LOG.into(),
         forms: false,
         blocks: false,
+        keeps,
     };
     let live = Live::default();
     // Nothing is sent to it, so it has nothing to ask.
@@ -130,7 +133,9 @@ mod tests {
             let command = ["sh", "-c", &script].map(str::to_owned);
             let start = Instant::now();
             let limit = Duration::from_secs(1);
-            let answer = try_engine(&command, folder.path(), limit).await.unwrap();
+            let answer = try_engine(&command, folder.path(), limit, None)
+                .await
+                .unwrap();
             let why = answer.err().expect("it has not answered");
             assert!(!why.details.is_empty() && start.elapsed() < Duration::from_secs(20));
             let pid = fs::read_to_string(folder.path().join("pid")).unwrap();

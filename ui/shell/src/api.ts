@@ -441,6 +441,8 @@ export interface NewAsk {
   key: string
   /** Who makes it, if not the one of the settings. */
   engine?: string
+  /** The model of that engine, as it calls it. By default, its usual one. */
+  model?: string
 }
 
 /** Changing the tools of the Flab repository. Each `tool` is the name of a folder. */

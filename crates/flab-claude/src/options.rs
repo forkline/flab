@@ -45,7 +45,8 @@ impl Options {
         let models = self.models.iter().filter_map(|one| {
             let value = one["value"].as_str()?;
             let name = one["displayName"].as_str().unwrap_or(value);
-            Some(json!({"value": value, "name": name}))
+            let description = one["description"].as_str();
+            Some(json!({"value": value, "name": name, "description": description}))
         });
         all.push(option("model", "Model", model, models.collect()));
         let known = self

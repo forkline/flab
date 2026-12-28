@@ -28,6 +28,7 @@ use tempfile::TempDir;
 use super::edit::{check_name, may_edit};
 use super::shown::{self, InTalk};
 use super::{Found, NEW, Preview, State, Tools, keep, panel_page};
+use crate::definitions::checked_model;
 use crate::error::at;
 use crate::folder::{Origin, WorkThen};
 use crate::interface::Interface;
@@ -76,6 +77,8 @@ pub struct NewAsk {
     pub key: Option<String>,
     /// Who makes it, if not the one of the settings.
     pub engine: Option<String>,
+    /// The model of that engine, as it calls it. By default, its usual one.
+    pub model: Option<String>,
 }
 
 /// Who would make a tool now.
@@ -125,11 +128,8 @@ impl Tools {
             .shared
             .core
             .engine_for(&settings, &settings.tool_maker)?;
-        let wanted = settings.tool_maker;
-        Ok(Maker {
-            engine,
-            model: wanted.model,
-        })
+        let model = settings.model_for(&engine, &settings.tool_maker);
+        Ok(Maker { engine, model })
     }
 
     /// Has an agent make or change a tool, and returns once it works. Only for a person on the page,
@@ -146,11 +146,16 @@ impl Tools {
             new: new.tool.is_none(),
         };
         let mut maker = self.maker()?;
-        // The model of the settings goes with their engine.
+        let settings = core.settings()?;
+        // Each engine has its own model.
         if let Some(engine) = new.engine.clone().filter(|one| *one != maker.engine) {
-            (maker.engine, maker.model) = (engine, None);
+            maker.model = settings.model_for(&engine, &settings.tool_maker);
+            maker.engine = engine;
         }
-        let engines = core.settings()?.engines;
+        if let Some(model) = &new.model {
+            maker.model = Some(checked_model(model)?);
+        }
+        let engines = settings.engines;
         if !engines.contains_key(&maker.engine) {
             return Err(Error::Invalid(format!(
                 "`tool_maker` in settings.json names the engine {:?}, and `engines` has no command \

@@ -260,8 +260,10 @@ export class Bench {
       GIT_CONFIG_SYSTEM: '/dev/null',
       // No test ever opens a real browser. There is no program with this name.
       FLAB_BROWSER: this.path('no-browser'),
-      // Nor a window of the desktop app on somebody's screen.
+      // Nor a window of the desktop app, or a folder dialog, on somebody's screen.
       FLAB_APP: '',
+      DISPLAY: undefined,
+      WAYLAND_DISPLAY: undefined,
       // Nor a real Claude Code.
       FLAB_CLAUDE: '',
       ...this.variables,

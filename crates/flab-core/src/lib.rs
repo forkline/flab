@@ -48,6 +48,7 @@ mod definitions;
 pub mod desktop;
 pub mod elsewhere;
 mod end_of_day;
+pub mod engine_models;
 mod entries;
 mod error;
 mod folder;
@@ -189,6 +190,8 @@ struct Shared {
     search: Mutex<Option<Search>>,
     /// The conversations whose removal somebody pressed and that is being done.
     pressed: Mutex<HashSet<String>>,
+    /// The engines that are being asked something right now, by name.
+    busy_engines: Mutex<HashSet<String>>,
     /// The removals that failed when Flab tried to finish them.
     retries: Mutex<removal::Retries>,
     followed: Mutex<Followed>,
@@ -196,6 +199,8 @@ struct Shared {
     follows: watch::Sender<()>,
     /// Held while a run of a branch from elsewhere is started.
     checking: tokio::sync::Mutex<()>,
+    /// Held while a folder dialog is open.
+    choosing: Arc<tokio::sync::Mutex<()>>,
 }
 
 /// Which runs to list. Without a filter, all of them.
@@ -339,10 +344,12 @@ impl Core {
                 entries: Mutex::new(entries),
                 search: Mutex::default(),
                 pressed: Mutex::default(),
+                busy_engines: Mutex::default(),
                 retries: Mutex::default(),
                 followed: Mutex::default(),
                 follows: watch::Sender::new(()),
                 checking: tokio::sync::Mutex::default(),
+                choosing: Arc::default(),
             }),
         })
     }
@@ -416,6 +423,11 @@ impl Core {
             *search = Some(Search::open(&self.data().join("search.db"))?);
         }
         Ok(MappedMutexGuard(search))
+    }
+
+    fn busy_engines(&self) -> MutexGuard<'_, HashSet<String>> {
+        let busy = self.shared.busy_engines.lock();
+        busy.unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     fn followed(&self) -> MutexGuard<'_, Followed> {

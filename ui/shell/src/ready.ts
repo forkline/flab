@@ -35,6 +35,41 @@ export interface Tried {
   details: string | null
 }
 
+/** One model that an engine offers. Every text in it is the engine's, and so a stranger's. */
+export interface Model {
+  /** What the engine calls it, and what is sent back to choose it. */
+  value: string
+  name: string
+  group?: string
+  description?: string
+}
+
+/** The models of one engine, as Flab last heard them. They can be old or incomplete. */
+export interface EngineModels {
+  /** The usual one of this engine, for a new conversation that names none. */
+  usual: string | null
+  /** When Flab heard the rest. `null` if it never did. */
+  at: string | null
+  /** The name and version that the engine gave for itself then. */
+  version: string | null
+  /** Whether it lets a model be chosen. `null` if Flab never heard it. */
+  choice: boolean | null
+  /** The one that the engine uses unless somebody chooses another. */
+  own: string | null
+  models: Model[]
+  /** The engine sent more than Flab keeps. */
+  more: boolean
+}
+
+/** What came of asking an engine anew. */
+export interface AskedModels {
+  ok: boolean
+  /** Why it didn't answer, in one sentence. */
+  said: string | null
+  /** As Flab has it now. Without an answer, as it was before. */
+  engine: EngineModels
+}
+
 export interface ReadyProduct {
   name: string
   repository: string | null
@@ -90,6 +125,12 @@ export type SettingName =
   | 'idle_minutes'
   | 'daily_file'
 
+/**
+ * The usual model of an engine. Its `usual` is what an older `conversation.model` says for that
+ * engine, or `null` for the engine's own.
+ */
+export type ModelName = `models.${string}`
+
 /** The daily file, with words of its own for the headings. */
 export interface DailyFile {
   path: string
@@ -110,7 +151,7 @@ export interface SettingValue {
 
 /** To undo it, set `old.value`, or the usual one if `old.set` is false. */
 export interface SettingChange {
-  name: SettingName
+  name: SettingName | ModelName
   old: SettingValue
   new: SettingValue
   /** The model or engine that was changed with it. */
@@ -123,7 +164,7 @@ export type SettingTo = ({ value: SettingData } | { usual: true }) & {
 }
 
 export type NewSetting = SettingTo & {
-  name: SettingName
+  name: SettingName | ModelName
   /** For an engine and its model: the other one, to take a change of both back. */
   also?: SettingTo
 }
@@ -154,12 +195,18 @@ export interface ReadyState {
   engines: ReadyEngine[]
   products: ReadyProduct[]
   missing_engines: string[]
-  settings: { file: string; values: Record<SettingName, SettingValue> }
+  settings: {
+    file: string
+    /** With one `models.<engine>` for each engine. */
+    values: Record<SettingName, SettingValue> & Record<ModelName, SettingValue | undefined>
+  }
   connections: ReadyConnection[]
   /** Everything that can be connected, also what has no connection yet. */
   connectors: ReadyConnector[]
   /** Flab in the applications menu. `null` where there is no desktop with one. */
   menu: ReadyMenu | null
+  /** A folder dialog can open on the computer that runs Flab. */
+  choose_folder: boolean
   steps: { product: boolean; talked: boolean; ran: boolean; closed: boolean }
   complete: boolean
 }
@@ -193,7 +240,8 @@ export type Wish =
       factory?: string | null
     }
   | { what: 'engine'; engine: string }
-  | { what: 'first_run'; product: string; engine: string; model: string }
+  /** Without `model`, the usual one of the engine. A factory names one, so without either, no. */
+  | { what: 'first_run'; product: string; engine: string; model?: string }
 
 export interface ReadyPlan {
   agree: string
@@ -207,6 +255,11 @@ export type ReadyChange = { result: 'plan'; plan: ReadyPlan } | { result: 'done'
 export interface Ready {
   state(): Promise<ReadyState>
   folders(typed: string): Promise<string[]>
+  /**
+   * Has a folder dialog open on the computer that runs Flab, beginning at `start`, and waits for
+   * the person: the path of the folder, or `null` if nothing was chosen. Aborting ends the dialog.
+   */
+  chooseFolder(start: string, signal: AbortSignal): Promise<string | null>
   look(folder: string): Promise<FolderLook>
   /**
    * The product that has this folder, or one above it, for a folder that an address named. Flab
@@ -216,6 +269,13 @@ export interface Ready {
   /** The plan of a wish, or with its `agree` the change. */
   change(wish: Wish, agree?: string): Promise<ReadyChange>
   tryEngine(name: string): Promise<unknown>
+  /** The models of each engine, by its name. Starts nothing. */
+  models(): Promise<Record<string, EngineModels>>
+  /**
+   * Has the engine open a session to say its models, and deletes it. Nothing is asked of a model.
+   * Refused while that engine is being asked already.
+   */
+  askModels(name: string): Promise<AskedModels>
   /** One value of `settings.json`, in one step. */
   set(setting: NewSetting): Promise<SettingChange>
   /**
