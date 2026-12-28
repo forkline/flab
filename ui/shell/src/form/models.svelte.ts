@@ -11,6 +11,10 @@ export interface KnownModels {
 const words = (error: unknown) => String(error instanceof Error ? error.message : error)
 
 export class ModelsOf {
+  /** Flab has answered with what it keeps, so the usual model of each engine is known. */
+  heard = $state(false)
+  /** Why it didn't, until it does. */
+  unheard = $state<string>()
   #lists = $state.raw<Record<string, EngineModels>>({})
   #asking = $state<Record<string, boolean>>({})
   #problems = $state<Record<string, string | undefined>>({})
@@ -30,7 +34,17 @@ export class ModelsOf {
 
   /** What Flab has already. It starts no engine, and without it a model can still be written. */
   async read() {
-    const lists = await this.#from.models().catch(() => this.#lists)
+    const lists = await this.#from.models().then(
+      (lists) => {
+        this.heard = true
+        this.unheard = undefined
+        return lists
+      },
+      (error) => {
+        if (!this.heard) this.unheard = words(error)
+        return this.#lists
+      },
+    )
     // What went wrong before an engine was heard anew, such as by its check, is over.
     for (const [engine, list] of Object.entries(lists)) {
       if (list.at !== this.#lists[engine]?.at) this.#problems[engine] = undefined
@@ -68,3 +82,18 @@ export function matching(models: Model[], typed: string): Model[] {
 export function inGroups(models: Model[]): [string | null, Model[]][] {
   return [...Map.groupBy(models, ({ group }) => group ?? null)]
 }
+
+/** The name that the engine gave a model, or else the value that it was asked for with. */
+export const nameOfModel = (known: KnownModels, value: string) =>
+  known.list?.models.find((one) => one.value === value)?.name ?? value
+
+/** The engine’s own model, in words. `value` is the one that it has, if that is known. */
+export const ownWords = (engine: string, known: KnownModels, value = known.list?.own) =>
+  `${engine}’s own${value ? ` (${nameOfModel(known, value)})` : ''}`
+
+export const usualWords = (known: KnownModels, usual: string) =>
+  `Usual: ${nameOfModel(known, usual)}`
+
+/** What counts if nobody chooses, in words. */
+export const unchosenWords = (engine: string, known: KnownModels, usual?: string | null) =>
+  usual ? usualWords(known, usual) : ownWords(engine, known)

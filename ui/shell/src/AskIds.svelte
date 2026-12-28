@@ -25,9 +25,11 @@ interface Props {
   rank: number
   /** It was answered, and the buttons are gone. */
   onAnswered(): void
+  /** Whether a question is shown here, so that what is around can make room. */
+  onShows(isShown: boolean): void
 }
 
-const { api, conversation, rank, onAnswered }: Props = $props()
+const { api, conversation, rank, onAnswered, onShows }: Props = $props()
 
 interface Asked {
   ref: Ref<'flab/connection'>
@@ -78,6 +80,12 @@ $effect(() => {
   const what = questions.map(({ content }) => content).join()
   if (what && isFirst) untrack(() => steady.touch())
 })
+
+$effect(() => {
+  const isShown = isFirst && questions.length > 0
+  untrack(() => onShows(isShown))
+})
+onDestroy(() => onShows(false))
 
 /** Where there is little room, only the question and the buttons show, until it's pressed. */
 const little = new MediaQuery('(width < 760px), (height < 560px)')

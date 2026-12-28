@@ -1,6 +1,6 @@
 /** Conversations for the tests and the pictures: what an engine does, and what a person sees. */
 import { expect, type Page } from '@playwright/test'
-import { command, slot, tool } from '../flab.ts'
+import { command, pressToOpen, slot, tool } from '../flab.ts'
 import type { Bench, Step } from './bench.ts'
 
 /** The tool that shows what was said. */
@@ -13,6 +13,23 @@ export const field = (page: Page) =>
 export const press = (page: Page, name: string | RegExp) =>
   strip(page).getByRole('button', { name, exact: typeof name === 'string' })
 export const status = (page: Page) => strip(page).locator('.status')
+
+/** The engine and the model, in the field, and the list that opens there. */
+export const choice = (page: Page) => press(page, /^Engine and model: /)
+export const menu = (page: Page) => strip(page).getByRole('dialog', { name: 'Engine and model' })
+
+export async function openChoice(page: Page) {
+  await expect(choice(page)).not.toHaveAttribute('aria-disabled', 'true')
+  await pressToOpen(choice(page), menu(page))
+}
+
+/** Before the first message. */
+export async function chooseEngine(page: Page, name: string) {
+  await openChoice(page)
+  await menu(page).getByRole('radio', { name }).check()
+  await page.keyboard.press('Escape')
+  await expect(menu(page)).toHaveCount(0)
+}
 
 export async function openTalk(page: Page, bench: Bench) {
   await bench.open(page)

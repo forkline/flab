@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { command, slot, tool } from '../flab.ts'
 import { expect, test } from './base.ts'
 import type { Bench as Options, Step } from './bench.ts'
-import { openTalk, strip, talk, write } from './talking.ts'
+import { chooseEngine, openTalk, talk, write } from './talking.ts'
 import { ago, allow, asking, connect, Forkline, run, startCall, there } from './there.ts'
 
 test.describe.configure({ timeout: 90_000 })
@@ -367,7 +367,7 @@ test('Claude Code’s start call hangs its task below the agent too', async ({ p
   await allow(page)
   await command(page, 'New conversation')
   await openTalk(page, bench)
-  await strip(page).getByLabel('Engine').selectOption('claude')
+  await chooseEngine(page, 'Claude Code')
   await write(page, 'Fix the totals on Forkline')
   await expect(line(page)).toHaveText(/1 asks you on Forkline/)
   await reads(page)
