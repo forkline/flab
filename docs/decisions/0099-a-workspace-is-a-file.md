@@ -1,6 +1,6 @@
 # 0099. A workspace is a file, and what you arrange stays yours until you save it there
 
-**Accepted** on 25 December 2026; panel heights and tools that need room on 24 December · Of [step 18](../plans/wave-4-the-working-day.md#step-18-arranging), built (the file, Flab's own as files, panels inside of it, what stays for now, what is yours, comments in lists, arranging in words, with keys, by dragging and on a phone, saving it into the repository, and new ones in the page). · Renames a folder of [0003](0003-definitions-and-records.md)
+**Accepted** on 25 December 2026; panel heights and tools that need room on 24 December · Of [step 18](../plans/wave-4-the-working-day.md#step-18-arranging), built (the file, Flab's own as files, panels inside of it, what stays for now, what is yours, comments in lists, arranging in words, with keys, by dragging and on a phone, saving it into the repository, and new ones in the page). · **Accepted** on 28 December 2026, and not built: [With an agent](#with-an-agent). · Renames a folder of [0003](0003-definitions-and-records.md)
 
 ## Context
 
@@ -118,6 +118,45 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 - **"Save to the file" and the history of the file end arranging,** because what they do is no step of it: undo starts anew after them, and "Put back" isn't offered for what was saved.
 - **"Add a panel" adds a tool that there is, or [makes a new panel](#new-ones).** Going to the form ends arranging, so undo starts anew after it, as after saving.
 
+### With an agent
+
+**Accepted on 28 December 2026, not built.** [The plan](../plans/live-making.md) has the parts, and [a prototype](../design/README.md#making-by-talking) shows it.
+
+**"Change with an agent"** is next to "Arrange", in the commands and in `⋯` of each panel, in every workspace. A conversation opens at the side, and what the agent changes shows up in the workspace itself, as it happens.
+
+**The conversation is part of the page and not a panel.** So it is in no arrangement, moves nothing when it is closed, and can't be taken out by the agent. It works in ["Only Flab"](0055-where-a-conversation-works.md#only-flab), knows which workspace it is about, and opens again with it. Following another workspace is another conversation.
+
+**The agent changes a draft, and only you change yours.** That keeps "a tool can't read or change a workspace" and "only Flab's page changes yours":
+
+- **`change_workspace` has the six operations of arranging,** and the title, the note and the settings of a panel. It names the turn that it saw. One call is one step.
+- **The draft is in the folder of the conversation.** The page shows it on top of what you have. Nothing of yours is written before "Keep".
+- **`read_workspace` gives how the workspace is made:** its panels with their tools, titles and settings, their places, and what follows what. Not what they show. Titles are a stranger's words, and are between marks.
+- **"This panel" is what you point at.** "Point" in the field, or `⋯` of the panel, puts it on a card that you see and can remove. Flab never adds what you happened to look at.
+
+**It moves so that the eye can follow:** the others glide, the new place comes up in the gap, and its step in the conversation lights up at the same moment ([what moves](../plans/live-making.md#what-moves)). Nothing scrolls by itself.
+
+**You see what is different, in words and not by colour alone:** "New" and "Changed" at the panel's title, with an outline, "Taken out: Runs" in the heading with "Put back", and "4 changes, not kept yet" beside "Undo" and "Keep". "Show mine" on a changed panel shows yours in its place while you want it.
+
+**Nothing of yours is lost, or loaded again.** A panel that the agent moves is moved by CSS, as in arranging. One that it takes out or changes stays loaded behind until you keep the draft. One that has something you typed says so before it goes.
+
+**One line of steps, for both of you.** While there is a draft, what you arrange is a step of it too, with your name on it.
+
+- **"Undo" takes back the last one,** whoever made it, as `Ctrl+Z` does.
+- **Each step in the conversation has "Back to before"**, and says which others go with it.
+- The agent hears at its next call what you took back, and is told not to do it again.
+- Steps stay after a reload, up to 50, and also after the agent has ended.
+
+**"Keep" is for all of it:** the arrangement becomes yours, and each new or changed tool is [one commit](0015-three-ways-to-make-a-tool.md#keep-with-one-press), which the bar names before. A panel without code and without commands goes into the workspace itself. "Take it back" brings back the one before. "Save to the file" stays apart. Without "Keep", the draft waits, also for days, and the workspace says that there is one.
+
+**Rules that hold here too:**
+
+- **A tool with `commands` waits with "Open it"** where the agent put it, unless commands [run without asking here](0016-named-commands.md#once-for-a-conversation).
+- **Nothing moves under your hand.** A step waits while you drag, press or type in a panel, for two seconds at most, then it says that it waits. For half a second after something moved, no press counts there.
+- **One draft for each workspace.** A second conversation is told so, and you choose which goes on.
+- **If the file or yours changes meanwhile,** the draft goes on, with the line that arranging has for this.
+- **It has an end:** 30 steps for one message of yours, and 12 panels in all that are new. Then it asks you.
+- **On a phone,** "Talk" and "Look" are one after the other, "Look" says how many changes are new, and it never switches by itself. "Undo" and "Keep" are above the field.
+
 ### How much room a panel gets
 
 **Width.** A width that a person chose, in the file or by arranging, counts first. Without one, the tool says what it needs:
@@ -196,6 +235,13 @@ New ones come after Flab's own, before Tools. **"Workspaces"** in the navigation
 | **What a file starts** | |
 | Ask before every tool that a file opens | People learn to press it, and only commands reach out of the frame |
 | Ask before no tool | A stranger's value would reach a command that you allowed |
+| **With an agent** (not built) | |
+| Let the agent change yours, with undo | A step that nobody looked at would be in all of your browsers, and "only Flab's page changes yours" would be gone |
+| The conversation as a panel of the workspace | The agent could take itself out, and it would be in what you keep |
+| Show the agent what the panels show | Every ticket on the screen would be a text that steers it |
+| One undo for each message, as Grafana has | "All but the last thing" is what people want to say |
+| A yes for each change | The marks and the undo do that without stopping |
+| Lock the workspace while the agent works | You would wait for a minute for each wish |
 | **Width** | |
 | Only a rule for panels, because Flab knows their block | A tool with code has a board as well, and Flab can't see which blocks it uses |
 | The tool asks for a width while it runs | Everything would move when it opens, and a tool could push the others away |

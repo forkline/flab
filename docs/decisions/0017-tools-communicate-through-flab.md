@@ -1,6 +1,6 @@
 # 0017. Tools work together only through Flab: selection, shared data, actions and events
 
-**Accepted** on 23 December 2026. What a tool may read without saying so, and following something that grows, came on 24 December 2026. Following a run isn't built yet ([step 17](../plans/wave-4-the-working-day.md#step-17-runs-and-factories)), and neither is an action for an agent ([step 11](../plans/wave-3-extensions.md#step-11-operations-for-agents)).
+**Accepted** on 23 December 2026. What a tool may read without saying so, and following something that grows, came on 24 December 2026, and [a preview speaks to nobody](#a-preview-speaks-to-nobody), which isn't built, on 28 December 2026. Following a run isn't built yet ([step 17](../plans/wave-4-the-working-day.md#step-17-runs-and-factories)), and neither is an action for an agent ([step 11](../plans/wave-3-extensions.md#step-11-operations-for-agents)).
 
 ## Context
 
@@ -62,6 +62,10 @@ It is a command of the tool that brings it ([0016](0016-named-commands.md)). `fl
 - **Agreeing to an action doesn't allow its command.** That is a question of its own, the same as for any command. Until a person allowed the command as it is now, nothing runs and nothing is written down. Then Flab asks for the action again by itself.
 - **That question opens at once,** and not as a line in a panel, because an action always begins with a person who presses something. The tool that asks counts against the two questions in three seconds.
 - **The command runs in the name of the tool that has it,** whoever asked. The journal says who did.
+
+### A preview speaks to nobody
+
+**Accepted on 28 December 2026, not built.** What an agent made and you didn't keep [opens without a press](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything), so none of the four ways leads out of it by itself: what it publishes and its events reach only itself, an action becomes a line that says what would happen, and a selection reaches others only after a press in the preview, and never a tool with commands or a conversation. What it reads and follows is as in a tool that you kept.
 
 ### A tool may read what it follows and what it saves
 

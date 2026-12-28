@@ -27,7 +27,7 @@ An agent that delegates starts others, and those can start more, also on other m
 
 ### The harness decides about delegation, and Flab shows it
 
-**A foreman is any conversation whose agent delegates.** There is no second kind of chat. It hands work to the harness's own subagents, or to runners elsewhere with the harness's own tools: a command, an MCP server or an API.
+**A foreman is any conversation whose agent delegates.** There is no second kind of chat. Staying in one or [going through several, one after the other](0019-today.md#the-queue-one-after-the-other) (proposed) is a way to look at them. It hands work to the harness's own subagents, or to runners elsewhere with the harness's own tools: a command, an MCP server or an API.
 
 **The foreman and its harness decide, on their own.** Flab adds no approval, no budget and no limit on how many, and has no operation for delegating.
 

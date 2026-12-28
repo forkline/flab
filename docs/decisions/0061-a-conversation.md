@@ -1,6 +1,6 @@
 # 0061. A conversation is a thing of its own, and a runner holds its engine
 
-**Accepted** on 24 December 2026
+**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) is proposed, with the queue.
 
 ## Context
 
@@ -73,6 +73,27 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 **An engine that nobody uses ends after 10 minutes.** It costs about half a gigabyte and comes back in under a second ([experiment 25](../experiments/0025-what-a-conversation-needs.md)). The time counts only in `ready`, and from the last thing that the engine wrote. So it never counts while an agent works or asks. An engine that can't load a session stays. It can be changed or switched off in `settings.json`. The screen doesn't mention it, because nothing is lost.
 
 **Continuing** needs only a new message, a minute or a year later. The runner starts the engine and loads the session. What the engine repeats is dropped, because Flab has it.
+
+### Another engine in the middle
+
+**Accepted on 28 December 2026, not built.** The model can change at any time, for the next message. An engine can't, because a session belongs to the one that made it. So another engine **goes on in a new session of its own, in the same conversation and the same folder**.
+
+- **What the new one gets is said before, and is on a card:** your messages word for word, the last answer, which files are there, and that another engine worked here before. Nothing is summed up by a model. If it is too long, the oldest go first, and the card says how many.
+- **A line in the conversation says where it changed.** The old session stays, and going back to it is one more change, with what was said since.
+- **Never while something works,** and what you allowed "in this conversation" ends, because the tools of another engine have other names.
+
+### What a list says of each one
+
+**Proposed on 28 December 2026 with the queue, not built.** [The queue](0019-today.md#the-queue-one-after-the-other) needs a little more than the four states:
+
+| New | What it is | Where it comes from |
+| --- | --- | --- |
+| `since` | Since when it is in this state | `events.jsonl`: the request, the end of the turn, the start of the work |
+| `wanted` | The first 300 characters of your last message, as you wrote them | `said.jsonl` |
+| `came` | The end of the last answer, or the question, up to 1,000 characters | `events.jsonl` |
+| `failed` | The last turn ended without an answer, and why. Today only `messages.held` says some of it. | The runner writes it already |
+
+**What you did with it isn't in the conversation:** that you dealt with an answer, put it off or pinned it is about your attention, and no agent and no other reader has to know. It is in one small file in the data folder, with a line for each conversation or run, and only Flab's page writes it. Losing it shows everything once more.
 
 **If the engine can't load the session,** the conversation says so and stays readable. Flab offers a new one with a summary ([0057](0057-the-field-is-flabs.md#next-step-makes-work)). It never shows a new session as if it were the old one.
 
