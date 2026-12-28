@@ -4,7 +4,7 @@
 //
 //   node packaging/licences.mjs <rust target> <file>
 //
-// The page has to be built, and `ui` installed.
+// The packages of `ui` have to be installed. Nothing has to be built first.
 
 import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'

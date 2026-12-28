@@ -50,7 +50,7 @@ These wait for a person:
 
 Renovate leaves the Ubuntu 22.04 that the window is built on, and the distributions of the install test, which are chosen. It offers an npm version once it is three days old, because pnpm refuses a lock file with one that is less than a day old.
 
-The checks of a pull request don't build the programs as a release does, and don't run `packaging/licences.mjs`. So a release can fail at a licence that nobody has looked at, before anything is published. Nothing checks the oldest Rust that "Build it yourself" names.
+The checks of a pull request run `packaging/licences.mjs` for both processors, so an update that brings a licence that nobody has looked at doesn't merge. They don't build the programs as a release does, so a release can still fail after they passed, before anything is published. Nothing checks the oldest Rust that "Build it yourself" names.
 
 ## Build it yourself
 
