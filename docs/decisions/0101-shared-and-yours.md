@@ -221,6 +221,7 @@ Nobody gets the model of another engine. A factory names its model itself, and a
 - **Every text in it is a stranger's.** An engine sends it, and a project's own settings of an engine can add to it, so it can differ from one folder to the next and the last one is kept. Flab limits how many and how long, and drops what can't be seen.
 - **The engine's own is what a new session has.** A session that is loaded again can have the model that somebody chose, so it doesn't count.
 - **In a conversation the model can change,** from the next message on. Flab keeps what was chosen beside what the engine says it uses. Taking the choice away sets nothing back: the engine goes on with what it has, so going back to its own means choosing that one.
+- **The record names a change once,** before the first message that it counts for. An engine that starts again has its own model for a moment, which the record leaves out if another one is chosen.
 
 ## Left out
 
