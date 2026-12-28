@@ -143,6 +143,9 @@ pub struct Question {
     /// nothing here.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub says: Vec<String>,
+    /// The same for what is as usual, for who looks at the details.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub also: Vec<String>,
     /// A connector in TypeScript, which runs locked in. Everything else is a program.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub code: bool,
@@ -179,6 +182,8 @@ pub(super) struct Current {
     /// Another text for everything that has to be allowed again.
     /// See [`Question::says`].
     pub(super) says: Vec<String>,
+    /// See [`Question::also`].
+    pub(super) also: Vec<String>,
     /// See [`Question::code`].
     pub(super) code: bool,
     pub(super) content: String,
@@ -205,7 +210,8 @@ impl Current {
             megabytes,
             ..
         } = &self.command;
-        let mut entry: String = self.says.iter().map(|one| format!("{one}\n")).collect();
+        let says = self.says.iter().chain(&self.also);
+        let mut entry: String = says.map(|one| format!("{one}\n")).collect();
         entry += &format!("run: {}\n", self.command);
         if !environment.is_empty() {
             entry += &format!("environment: {}\n", environment.join(", "));
@@ -618,6 +624,7 @@ impl Tools {
             megabytes: command.megabytes,
             content: current.content.clone(),
             says: current.says.clone(),
+            also: current.also.clone(),
             code: current.code,
             changes,
         })
@@ -675,7 +682,7 @@ pub(super) fn current_of(
     command: Command,
     files: BTreeMap<String, Vec<u8>>,
 ) -> Result<Current> {
-    current_that_says(folder, name, command, files, Vec::new())
+    current_that_says(folder, name, command, files, Vec::new(), Vec::new())
 }
 
 /// The same for a connector that also says things, which have to be allowed with the rest.
@@ -685,6 +692,7 @@ pub(super) fn current_that_says(
     command: Command,
     files: BTreeMap<String, Vec<u8>>,
     says: Vec<String>,
+    also: Vec<String>,
 ) -> Result<Current> {
     let entry = serde_json::to_vec(&command).map_err(|error| Error::Failed(error.to_string()))?;
     let mut hash = Sha256::new();
@@ -705,11 +713,16 @@ pub(super) fn current_that_says(
         add(b"says");
         add(one.as_bytes());
     }
+    for one in &also {
+        add(b"also");
+        add(one.as_bytes());
+    }
     Ok(Current {
         folder,
         command,
         files,
         says,
+        also,
         code: false,
         content: hex(&hash.finalize()),
     })

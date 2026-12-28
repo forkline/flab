@@ -13,7 +13,8 @@ export async function goTo(page: Page, path: string) {
   await page.evaluate((path) => {
     location.hash = path
   }, path)
-  if (path.startsWith('tools/'))
+  // Connections were a page of Tools, and their old address still leads there.
+  if (path.startsWith('tools/') && !path.startsWith('tools/connect'))
     await expect(page.getByRole('link', { name: 'All tools' })).toBeVisible()
 }
 

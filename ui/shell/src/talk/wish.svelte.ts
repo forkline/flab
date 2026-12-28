@@ -19,6 +19,8 @@ export class Wish {
   problem = $state<string>()
   engines = $state.raw<string[]>([])
   engine = $state('')
+  /** The model of that engine, which nobody has to choose. */
+  #model = $state.raw({ engine: '', name: '' })
   about = $state.raw<Record<string, EngineAbout>>({})
   /** What Claude Code said about itself, by the name of the engine. */
   checks = $state.raw<Record<string, EngineCheck>>({})
@@ -65,6 +67,15 @@ export class Wish {
   /** The program of the chosen engine, if it isn't on this computer. */
   get missing() {
     return this.about[this.engine]?.missing
+  }
+
+  /** Empty for the usual one. A model of one engine is never another's. */
+  get model() {
+    return this.#model.engine === this.engine ? this.#model.name : ''
+  }
+
+  set model(name: string) {
+    this.#model = { engine: this.engine, name }
   }
 
   /** What is known now is about your Flab repository. */
@@ -130,7 +141,7 @@ export class Wish {
 
   /** Changes when a message would go somewhere else. */
   sign(product: string) {
-    return JSON.stringify([product, this.place(product), this.engine])
+    return JSON.stringify([product, this.place(product), this.engine, this.model])
   }
 
   /** The next conversation begins with the default again. */

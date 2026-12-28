@@ -13,6 +13,7 @@ What we learned from other projects, standards and an earlier design. Each page 
 | [Embedding tools](embedding-tools.md): MCP Apps, frames, Tauri | Tools, isolation, a desktop app |
 | [Interfaces that an agent makes](generated-interfaces.md): A2UI, MCP Apps, OpenUI, what OpenCode and ACP carry | Blocks in answers, pages from agents |
 | [First starts, tours and onboarding by conversation](first-start.md): what works, what others do, four options and a prompt | First start, empty places, help in the page |
+| [Settings and forms of others](settings-and-forms.md): GNOME, NN/g, VS Code, Zed, Raycast, GitHub Desktop | Setup, Settings, any form |
 | [Conversations in other tools](conversations-in-other-tools.md): folders, ignored files, permissions, sessions | The conversation, private copies |
 | [Making things by talking with an agent](making-by-conversation.md): live previews, repairing, fewer questions, undo, pointing | The preview, permissions while something is made, a workspace that an agent changes |
 | [Many conversations, one after the other](one-after-the-other.md): lists of agents, triage, mail one by one, coming back | The queue, what needs you |

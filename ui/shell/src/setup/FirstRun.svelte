@@ -1,64 +1,91 @@
 <script lang="ts">
 import { untrack } from 'svelte'
+import FormField from '../form/FormField.svelte'
+import { leadTo } from '../form/lead.ts'
+import ModelField from '../form/ModelField.svelte'
+import { ModelsOf } from '../form/models.svelte.ts'
 import type { ReadyState } from '../ready.ts'
 import { visibly } from '../visibly.ts'
-import type { Wisher } from './now.svelte.ts'
+import type { Page } from './page.svelte.ts'
 import { engineTitle, installed, mainEngine, runnable } from './todos.ts'
 import Wished from './Wished.svelte'
 
 interface Props {
+  page: Page
   now: ReadyState
-  wisher: Wisher
   /** Opens the form that starts a run, with this factory. */
   onStartRun(product: string, factory: string): void
 }
 
-const { now, wisher, onStartRun }: Props = $props()
+const { page, now, onStartRun }: Props = $props()
+const wisher = $derived(page.wisher)
 const id = $props.id()
+const models = untrack(() => new ModelsOf(page.ready))
 
 let product = $state(untrack(() => runnable(now)[0]?.name ?? ''))
 let engine = $state(untrack(() => mainEngine(now)?.name ?? ''))
-let model = $state('')
+const known = $derived(models.of(engine))
+/**
+ * Empty for the usual one of the engine. Without that, the one that it said it uses, because the file
+ * of a factory has to name one.
+ */
+const usual = $derived(known.list?.usual)
+let model = $derived(
+  usual
+    ? ''
+    : (known.list?.own ?? now.engines.find((one) => one.name === engine)?.tried?.model ?? ''),
+)
+$effect(() => void untrack(() => models.read()))
 
-$effect(() => {
-  const tried = now.engines.find((one) => one.name === engine)?.tried?.model
-  if (tried && !untrack(() => model)) model = tried
-})
+let missing = $state(false)
+
+const products = $derived(runnable(now))
+const engines = $derived(installed(now))
 
 function start(event: Event) {
   event.preventDefault()
+  missing = !usual && !model.trim()
+  if (missing) return void leadTo(`${id}-model`)
   const chosen = product
-  void wisher.wish(id, { what: 'first_run', product, engine, model }, (factory) => {
+  const wish = { what: 'first_run', product, engine, ...(model && { model }) } as const
+  void wisher.wish(id, wish, (factory) => {
     if (factory) onStartRun(chosen, factory)
   })
 }
 </script>
 
-<form class="form" oninput={() => wisher.edited(id)} onsubmit={start}>
-  <p>
-    A factory that comes with Flab: an agent makes a small change in a copy of your product, its
-    checks run, and you accept it or send it back.
-  </p>
-  <div class="row">
-    <div class="field">
-      <label for="{id}-product">Product</label>
+<form novalidate oninput={() => wisher.edited(id)} onsubmit={start}>
+  <p>An agent makes a small change in a copy of your product, and you keep it or send it back.</p>
+  <!-- With only one of them there is nothing to choose. -->
+  {#if products.length > 1}
+    <FormField id="{id}-product" label="Product">
       <select id="{id}-product" bind:value={product}>
-        {#each runnable(now) as one (one.name)}<option value={one.name}>{visibly(one.name)}</option>{/each}
+        {#each products as one (one.name)}<option value={one.name}>{visibly(one.name)}</option>{/each}
       </select>
-    </div>
-    <div class="field">
-      <label for="{id}-engine">Engine</label>
+    </FormField>
+  {/if}
+  {#if engines.length > 1}
+    <FormField id="{id}-engine" label="Engine">
       <select id="{id}-engine" bind:value={engine}>
-        {#each installed(now) as one (one.name)}
+        {#each engines as one (one.name)}
           <option value={one.name}>{visibly(engineTitle(one.name))}</option>
         {/each}
       </select>
-    </div>
-    <div class="field">
-      <label for="{id}-model">Model, as the engine calls it</label>
-      <input id="{id}-model" spellcheck="false" bind:value={model}>
-    </div>
-  </div>
-  <button id="{id}-ask" class={[wisher.asked?.at !== id && 'main']}>Start a small task</button>
-  <Wished {wisher} at={id} />
+    </FormField>
+  {/if}
+  <ModelField
+    id="{id}-model"
+    engine={engineTitle(engine)}
+    {known}
+    value={model}
+    {usual}
+    required={!usual}
+    error={missing && !model ? 'Choose a model.' : undefined}
+    onAsk={known.list && !known.list.at ? () => void models.ask(engine) : undefined}
+    onChange={(value) => {
+      model = value
+      wisher.edited(id)
+    }}
+  />
+  <Wished {wisher} at={id} press="Start a small task" yes="Add the factory and start" />
 </form>

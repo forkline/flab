@@ -57,11 +57,18 @@ test('Flab asks first, and shows the whole question', async ({ page, create }) =
   await look.click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('Allow “My work”?')
-  await expect(dialog).toContainText('It starts these programs on your computer: gh.')
-  await expect(dialog).toContainText('so it can do whatever they can, with your sign-ins')
+  await expect(dialog).toContainText('It runs gh on your computer with your sign-ins')
+  await expect(dialog).toContainText('so it can do anything that you can')
   await expect(dialog).toContainText(
-    'filter = “is:open assignee:@me”, give = “issues”, projects = “no”',
+    'With these settings: Search, as on GitHub: “is:open assignee:@me”.',
   )
+  // What is as usual is there for who looks for it.
+  const usual = dialog.getByText(
+    'As usual: Show: “issues”; Show the status from GitHub Projects: “no”.',
+  )
+  await expect(usual).toBeHidden()
+  await dialog.getByText('Details', { exact: true }).click()
+  await expect(usual).toBeVisible()
   await expect(dialog).toContainText("'api', 'graphql'")
   await expect(dialog).toContainText('closedByPullRequestsReferences')
   await dialog.getByRole('button', { name: 'Don’t allow' }).click()

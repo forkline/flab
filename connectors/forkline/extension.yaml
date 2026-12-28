@@ -26,20 +26,22 @@ settings:
   # Flab reads the file and adds the token to requests for the server. The code never sees it.
   token:
     title: "File with your Forkline token"
-    advice: "Write the path of a file that holds the token, not the token. One token is enough: runners:read and routines:read to look, runners:write to answer, write or cancel from Flab."
+    advice: "The path, not the token. It needs runners:read and routines:read, and runners:write to answer from Flab."
     hint: ~/.config/flab/forkline-token
     secret: { server: "https://api.forkline.dev" }
   read_token:
-    title: "File with a read-only token, used for looking"
-    advice: "Leave it empty unless you want looking without the right to change: then give this one runners:read and routines:read, and the other one is used only when you press a button."
+    title: "File with a second token, only for looking"
+    advice: "With runners:read and routines:read. The other one is then only used when you press a button."
     hint: ~/.config/flab/forkline-read-token
     optional: true
+    more: true
     secret: { server: "https://api.forkline.dev", for: looking }
   # Flab finds in a conversation what its agents started here: the calls of the start tool of the
   # MCP server that your harness has under this name. Without it, the name is `forkline`. With
   # OpenCode, which task a call started is only known if that server has `codemode: false`.
   mcp_server:
-    title: "Forkline’s MCP server, as OpenCode or Claude names it"
-    advice: "Leave it empty if the server is called “forkline”; otherwise write its name as it shows in tool names. With OpenCode, set “codemode: false” for it, so that Flab knows which task a call started."
+    title: "Name of Forkline’s MCP server"
+    advice: "As your engine calls it, if not “forkline”. With OpenCode, set “codemode: false” for it."
     hint: forkline
     optional: true
+    more: true

@@ -83,7 +83,10 @@ fn mode_model_and_effort_are_offered_and_set_in_claude() {
     let opened = client.ask("session/new", &json!({"cwd": folder, "mcpServers": []}));
     let session = opened["result"]["sessionId"].clone();
     assert_eq!(option(&opened, "mode")["currentValue"], "default");
-    assert_eq!(option(&opened, "model")["currentValue"], "claude-fake");
+    // It says `claude-fake`, which is the one that it lists as `fake`.
+    assert_eq!(option(&opened, "model")["currentValue"], "fake");
+    let offered = option(&opened, "model")["options"].as_array().unwrap();
+    assert_eq!(offered.len(), 2, "{offered:?}");
     assert_eq!(option(&opened, "effort")["currentValue"], "high");
     let mut set = |name: &str, value: &str| {
         let params = json!({"sessionId": session, "configId": name, "value": value});

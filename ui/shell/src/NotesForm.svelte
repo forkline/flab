@@ -174,8 +174,10 @@ async function press(what: () => Promise<Noted>, done: string) {
   const answer = await what()
   if (answer.result === 'done') {
     changed = true
-    said = done
     await look()
+    // Once the form shows it. Before that, "Saved." would be next to what was there before, and a
+    // press right after it wouldn't count, because its button gets a new meaning when that arrives.
+    said = done
   } else if (answer.result === 'outdated') await look()
   else
     problem =
@@ -241,7 +243,9 @@ function getBack() {
 }
 
 const allow = (event: Event) => {
-  if (!notes || !writers.allows(event)) return
+  // Giving waits until the button was there to be read. Taking back never waits: who may write could
+  // keep it waiting by writing.
+  if (!notes || (!notes.allowed && !writers.allows(event))) return
   const yes = !notes.allowed
   void press(
     () => api.allowNotes(ref.id, yes),
@@ -448,7 +452,7 @@ function here(element: HTMLElement) {
             type="button"
             class={['wide', !notes.allowed && 'main']}
             aria-describedby="notes-means"
-            aria-disabled={busy || !writers.ready}
+            aria-disabled={busy || (!notes.allowed && !writers.ready)}
             onclick={allow}
           >
             {notes.allowed ? 'Take it back' : 'Allow conversations on this goal to write'}

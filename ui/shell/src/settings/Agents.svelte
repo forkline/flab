@@ -2,9 +2,10 @@
 /** Whether agents are told about `flab` blocks. See `docs/decisions/0028`. */
 import { untrack } from 'svelte'
 import type { AgentBlocks } from '../api.ts'
+import More from '../form/More.svelte'
 import { copyInstruction } from '../talk/copy-blocks.ts'
 import { visibly } from '../visibly.ts'
-import Setting from './Setting.svelte'
+import Saved from './Saved.svelte'
 import { Saving } from './saving.svelte.ts'
 
 const { blocks }: { blocks: AgentBlocks } = $props()
@@ -38,57 +39,41 @@ async function tell(on: boolean) {
   const box = document.getElementById('tells-agents') as HTMLInputElement | null
   if (box && about) box.checked = about.tell
 }
-
-const ends = (minutes: number | null) =>
-  minutes === null
-    ? 'which your settings never do by itself'
-    : `after ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} without use`
 </script>
 
-<section class="card" id="settings-agents" aria-labelledby="agents-title">
-  <h2 id="agents-title" class="panel-title">Agents</h2>
+<section class="card" aria-label="Agents">
   {#if about}
-    <Setting
-      title="Charts and forms in answers"
-      about="Agents can answer with charts, plans and forms."
-      {saving}
-      usual={about.tell ? undefined : 'on'}
-      onUsual={() => void tell(true)}
-    >
-      {#snippet children(ids)}
-        <label class="check">
-          <input
-            id="tells-agents"
-            type="checkbox"
-            checked={about?.tell}
-            disabled={saving.busy}
-            aria-describedby={ids.about}
-            onchange={(event) => void tell(event.currentTarget.checked)}
-          >
-          Visual answers
-        </label>
-        <details class="small">
-          <summary>More</summary>
-          <p>
-            It counts from the next start of an engine: at once in a new conversation, and in one
-            whose engine runs now once that has ended, {ends(about?.idle_minutes ?? null)}. Runs
-            aren’t told.
-          </p>
-        </details>
-      {/snippet}
-    </Setting>
     <div class="setting">
-      <h3>A foreman elsewhere</h3>
-      <p>
-        A foreman is an agent that plans work and hands it to others, such as a routine on Forkline.
-        If you have one, put this instruction into its <code>prompt</code>, and it answers with charts
-        and forms too. It works whether or not the box above is ticked.
-      </p>
-      <button type="button" onclick={async () => (said = await copyInstruction(blocks))}>
-        Copy the instruction for a foreman elsewhere
-      </button>
-      <p class="small" role="status">{said}</p>
+      <label class="choice">
+        <input
+          id="tells-agents"
+          type="checkbox"
+          checked={about.tell}
+          disabled={saving.busy}
+          aria-describedby="tells-agents-help"
+          onchange={(event) => void tell(event.currentTarget.checked)}
+        >
+        Charts, plans and forms in answers
+      </label>
+      <p id="tells-agents-help" class="help small quiet">Counts from the next start of an engine.</p>
+      <Saved {saving} title="the answers" />
+      {#if saving.problem}<p class="note" role="alert">{visibly(saving.problem)}</p>{/if}
     </div>
+    <More label="More options">
+      <div class="group">
+        <h3>For an agent elsewhere</h3>
+        <p class="help small quiet">
+          Put it into the prompt of an agent that plans work, such as a routine on Forkline, and it
+          answers with charts and forms too.
+        </p>
+        <div class="buttons">
+          <button type="button" onclick={async () => (said = await copyInstruction(blocks))}>
+            Copy the instruction
+          </button>
+          <span class="small" role="status">{said}</span>
+        </div>
+      </div>
+    </More>
   {/if}
   {#if problem}<p class="note" role="alert">{visibly(problem)}</p>{/if}
 </section>

@@ -43,7 +43,7 @@ npm install -g @forkline/flab
 flab
 ```
 
-Flab opens in a window of its own, signed in. “First steps” on Today take you from there to a first run. `flab .` in a project opens a window about that project. “Setup” shows what Flab found and what you can add, and `flab desktop` or a button there puts Flab into your applications menu. For that you need Git, and OpenCode or Claude Code with your own sign-in. pnpm and Bun work too, and `npx @forkline/flab` runs it without installing.
+Flab opens in a window of its own, signed in. “First steps” on Today take you from there to a first run. `flab .` in a project opens a window about that project. “Setup” leads you through the four things that Flab needs, “Settings” has all that you change later, and `flab desktop` or a button there puts Flab into your applications menu. For that you need Git, and OpenCode or Claude Code with your own sign-in. pnpm and Bun work too, and `npx @forkline/flab` runs it without installing.
 
 The window uses your system’s WebKitGTK 4.1, 2.42 or later, which is in the package `libwebkit2gtk-4.1-0` on Debian and Ubuntu, `webkit2gtk4.1` on Fedora and `webkit2gtk-4.1` on Arch. Where it can’t start, and with `flab --browser`, Flab opens in your browser instead and says why. Some Ubuntu releases, such as 24.04, may not let its sandbox start, and then it is the browser too ([why](docs/decisions/0108-the-desktop-app.md#consequences)).
 

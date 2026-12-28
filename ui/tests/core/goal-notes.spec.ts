@@ -212,6 +212,61 @@ test('the first press counts when the dialog moved after the button was ready', 
   await expect(dialog(page)).toContainText('may write these notes and add work items')
 })
 
+test('it says that it is saved once the form shows what was saved', async ({ page, create }) => {
+  const bench = await create()
+  await begin(page, bench)
+  await inNotes(page, 'Write notes').click()
+  await expect(typing(page)).toBeFocused()
+  await typing(page).fill('Euros first.\n')
+  // What Flab saved takes a while to be read again.
+  const { promise, resolve: arrive } = Promise.withResolvers<void>()
+  let reads = 0
+  await page.route(/\/notes\?versions=true/, async (route) => {
+    reads++
+    await promise
+    await route.continue()
+  })
+  await save(page).click()
+  await expect.poll(() => reads).toBeGreaterThan(0)
+  // "Saved." here would be next to what was there before, and the buttons would be switched off
+  // again right after it, when the rest arrives.
+  await expect(dialog(page).getByRole('status')).toHaveText('')
+  arrive()
+  await expect(dialog(page).getByRole('status')).toHaveText('Saved.')
+  await expect(dialog(page)).toContainText('Last changed by you')
+  await (await ready(page, 'Allow conversations on this goal to write')).click()
+  await expect(dialog(page)).toContainText('may write these notes and add work items')
+})
+
+test('taking it back counts right after something wrote the notes', async ({ page, create }) => {
+  const bench = await create()
+  const goal = await begin(page, bench)
+  await inNotes(page, 'Write notes').click()
+  await (await ready(page, 'Allow conversations on this goal to write')).click()
+  const back = await ready(page, 'Take it back')
+  // Pressed in the moment in which the new revision shows, as with something that writes again and
+  // again.
+  await back.evaluate((button: HTMLButtonElement) => {
+    const pressed = new Promise<void>((resolve) => {
+      new MutationObserver((_, observer) => {
+        if (!button.closest('dialog')?.textContent?.includes('Revision 1')) return
+        observer.disconnect()
+        button.click()
+        resolve()
+      }).observe(document.body, { subtree: true, childList: true, characterData: true })
+    })
+    Object.assign(window, { pressed })
+  })
+  await post(page, `/api/work/${goal}/notes/change`, { text: 'Euros first.\n', revision: 0 })
+  await page.evaluate(() => (window as unknown as { pressed: Promise<void> }).pressed)
+  await expect(dialog(page)).toContainText('Only you write these notes.')
+  const allowed = await page.evaluate(async (goal) => {
+    const headers = { Authorization: `Bearer ${localStorage.getItem('key')}` }
+    return (await (await fetch(`/api/work/${goal}/notes`, { headers })).json()).allowed
+  }, goal)
+  expect(allowed).toBeFalsy()
+})
+
 test('a run says what its workers got of the goal', async ({ page, create }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const bench = await create()

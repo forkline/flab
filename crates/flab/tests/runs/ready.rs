@@ -631,11 +631,7 @@ fn ready_says_how_everything_is_set_up() {
     );
     assert_eq!(gone["waits_for_yes"], true, "{gone}");
     let work = named(&now["connections"], "work");
-    assert_eq!(
-        work["lacks"],
-        json!(["Filter, in the words of GitHub"]),
-        "{work}"
-    );
+    assert_eq!(work["lacks"], json!(["Search, as on GitHub"]), "{work}");
     assert_eq!(work["waits_for_yes"], false);
     let connector = named(&now["connectors"], "gone");
     assert_eq!(connector["builtin"], false);

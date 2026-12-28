@@ -623,7 +623,7 @@ function send(event: Event) {
     )
     return
   }
-  const { engine } = wish
+  const { engine, model } = wish
   const work = services.workOn?.ref.id
   const wanted = {
     text,
@@ -635,6 +635,7 @@ function send(event: Event) {
     ...(product && text === lookPrompt.trim() && { title: `A look at ${product}` }),
     ...(inFlab && titleOf(text) && { title: titleOf(text) }),
     ...(engine && { engine }),
+    ...(model && { model }),
     ...(work && { works_on: work }),
   }
   outgoing = { id: newOne, text, along, key, send: () => talks.begin(wanted) }
@@ -907,8 +908,12 @@ async function takeBack(event: MouseEvent, message: Pick<TakenBack, 'id'>) {
   report(id, result.reason ? visibly(result.reason) : 'Flab didn’t answer. Try it again.')
 }
 
+/**
+ * Takes a right away, so it doesn't wait as what gives one does: what the agent writes and asks would
+ * keep the button waiting. Only keys that were meant for a tool don't count.
+ */
 async function forget(event: MouseEvent, answer: string) {
-  if (!conversation || !asks.allows(event)) return
+  if (!conversation || guard.refuses(event)) return
   const { id } = conversation
   report(id)
   const result = await talks.change(id, { forget: answer })
@@ -1020,6 +1025,7 @@ const givesWay = $derived(
         <NewTalk
           id="{id}-new"
           {wish}
+          ready={api.ready}
           {products}
           {product}
           onProduct={(name) => {
@@ -1416,6 +1422,7 @@ const givesWay = $derived(
 
   .content {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
     padding: 0 var(--flab-space-frame);
   }

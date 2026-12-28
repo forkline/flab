@@ -1,265 +1,215 @@
 <script lang="ts">
 /**
- * Setup: what is left to do, what is on this computer, and what can be added. Only a person on
- * Flab's page can change any of it. See `docs/decisions/0102`.
+ * Setup: the few steps until Flab works, one at a time, and then a first run. What is set up is
+ * changed in Settings. Only a person on Flab's page can do any of it. See `docs/decisions/0102`.
  */
 import { tick, untrack } from 'svelte'
 import type { FlabApi } from '../api.ts'
+import Row from '../form/Row.svelte'
 import Icon from '../Icon.svelte'
-import type { SettingChange, Wish } from '../ready.ts'
+import type { ReadyState } from '../ready.ts'
 import { visibly } from '../visibly.ts'
-import AddNew from './AddNew.svelte'
-import type { Actions } from './actions.ts'
-import Computer from './Computer.svelte'
-import { held, type ReadyNow, takingBack, Wisher } from './now.svelte.ts'
-import type { Page } from './page.ts'
-import ToDos from './ToDos.svelte'
-import { byProduct, toDos } from './todos.ts'
-import './setup.css'
+import AddProduct from './AddProduct.svelte'
+import EngineStep from './EngineStep.svelte'
+import FirstRun from './FirstRun.svelte'
+import FlabForm from './FlabForm.svelte'
+import GitForm from './GitForm.svelte'
+import LocateForm from './LocateForm.svelte'
+import type { ReadyNow } from './now.svelte.ts'
+import { Page, shortPath, show } from './page.svelte.ts'
+import { byProduct, engineTitle, installed, mainEngine, type Part, runnable, toDos } from './todos.ts'
+import '../form/form.css'
 
 interface Props {
   api: FlabApi
   ready: ReadyNow
   /** The part that the address names. Another `turn` leads there again. */
   part: { name: string; folder: string; turn: number }
-  actions: Actions
   /** Without a product it goes on to the conversation that was asked for. */
   thenLook: boolean
   /** What Flab knows of this changed, so it looks again. */
   onChanged(): void
   onStartRun(product: string, factory: string): void
+  /** Another part of Settings, in place of this address. */
+  onSettings(part: string): void
   /** Only where the navigation has no button for the commands. */
   onCommands?: (() => void) | undefined
 }
 
-const { api, ready, part, actions, thenLook, onChanged, onStartRun, onCommands }: Props = $props()
+const { api, ready, part, thenLook, onChanged, onStartRun, onSettings, onCommands }: Props = $props()
 
-const wisher = untrack(
-  () => new Wisher(ready, onChanged, (wish, from) => void settle(from, () => rowOf(wish))),
+const page = untrack(() => new Page(ready, onChanged, () => void next()))
+
+const now = $derived(ready.now)
+/** The person closed the step that opens by itself. */
+const CLOSED = 'none'
+const todos = $derived(now ? toDos(now) : [])
+/** The first that can be done now, unless the person opened another one. */
+const first = $derived(todos.find((one) => !one.waits)?.part)
+const open = $derived(
+  page.open === CLOSED || todos.some((one) => one.part === page.open) ? page.open : first,
 )
-let open = $state<string>()
+/** How long somebody can still have aimed at a step that was closed, in milliseconds. */
+const MOMENT = 700
+/** When a step last opened by itself. */
+let opened = Number.NEGATIVE_INFINITY
+$effect(() => {
+  if (open && open !== page.open) opened = performance.now()
+})
+
+function toggle(part: Part) {
+  const isMeantToOpen = page.open !== part && performance.now() - opened < MOMENT
+  page.open = open === part && !isMeantToOpen ? CLOSED : part
+}
 /** The folder that an address gave for a new product. */
 let folder = $state('')
-let trying = $state<string>()
-/** The engine that was just chosen, with what that changed. */
-let used = $state.raw<{ name: string; change: SettingChange }>()
 
-/** Where the element of a part is. */
-async function show(target: string, typing: boolean) {
+const canRun = $derived(
+  !!now && todos.length === 0 && runnable(now).length > 0 && installed(now).length > 0,
+)
+const wantsRun = $derived(part.name === 'first-run')
+
+interface Step {
+  part: Part
+  title: string
+  /** What is there, once it is. */
+  value: (now: ReadyState) => string
+}
+const STEPS: Step[] = [
+  { part: 'git', title: 'Your name in Git', value: ({ git }) => git.name ?? '' },
+  { part: 'flab', title: 'Your Flab repository', value: ({ flab }) => shortPath(flab ?? '') },
+  { part: 'engine', title: 'An engine', value: (now) => engineTitle(mainEngine(now)?.name ?? '') },
+  {
+    part: 'product',
+    title: 'A product',
+    value: ({ products }) => {
+      const [only, ...others] = byProduct(products)
+      return others.length > 0 ? `${others.length + 1} products` : (only?.[0].name ?? '')
+    },
+  },
+]
+const done = $derived(STEPS.length - todos.length)
+const unlocated = $derived(now?.products.filter((one) => !one.folder && one.repository) ?? [])
+
+/** After a step, the keyboard goes on to what is next. */
+async function next() {
   await tick()
-  const element = document.getElementById(`setup-${target}`)
-  if (!element) return
-  element.scrollIntoView({ block: 'start' })
-  const field = typing ? element.querySelector<HTMLElement>('input, select, button.main') : null
-  ;(field ?? element).focus({ preventScroll: true })
+  // A step can have more than one thing to do, and stays open until all of them are done.
+  if (!todos.some((one) => one.part === page.open && !one.waits)) page.open = undefined
+  await tick()
+  if (open && open !== CLOSED) await show(`row-${open}`, true)
+  else await show('first-run', false)
 }
 
+/** An address named a part. What is done already is changed in Settings. */
 function go(name: string) {
-  const now = ready.now
-  if (!now) return
-  const todos = toDos(now)
-  if (todos.some((one) => one.part === name)) return void show(`todo-${name}`, true)
-  // A first run comes after all that is still to do.
-  const [first] = todos
-  if (name === 'first-run' && first) return void show(`todo-${first.part}`, true)
-  if (name === 'add-product') {
-    if (toDos(now).some((one) => one.part === 'product')) return go('product')
-    open = 'add-product'
-    return void show('add-product', true)
-  }
-  if (name === 'checks') {
-    const changeable = byProduct(now.products).filter((rows) => rows.every((row) => !row.problem))
-    const [only, ...others] = changeable
-    if (!only || others.length > 0) return void show('products', false)
-    open = `product:${only[0].name}`
-    return void show(`product-${only[0].name}`, true)
-  }
-  const places: Record<string, string> = {
-    product: 'products',
-    engine: 'engine',
-    'first-run': 'first-run',
-    'add-new': 'add',
-    'add-connection': 'add-connection',
-  }
-  const target = Object.hasOwn(places, name) ? (places[name] as string) : name
-  void show(target, name === 'first-run')
-}
-
-/** An address gave a folder. Its product is led to, or else the form for a new one has it. */
-async function offer(given: string) {
-  const { turn } = part
-  const known = await ready.ready.productAt(given).catch(() => null)
-  const now = ready.now
-  // Another address was followed meanwhile.
-  if (!now || turn !== part.turn) return
-  if (known) return void show(`product-${known}`, false)
-  folder = given
-  // Nothing takes the keyboard into the field: that would already ask for the names of folders.
-  const todo = toDos(now).some((one) => one.part === 'product')
-  if (todo && !now.products.some((one) => !one.folder && one.repository))
-    return void show('todo-product', false)
-  open = 'add-product'
-  void show('add-product', false)
-}
-
-/** The row under "On this computer" that says what a wish made. */
-function rowOf(wish: Wish): string {
-  const products = ready.now?.products ?? []
-  if (wish.what === 'git_name') return 'git'
-  if (wish.what === 'flab') return 'flab'
-  if (wish.what === 'change_product') return `product-${wish.product}`
-  if (wish.what === 'locate')
-    return `product-${products.find((one) => one.repository === wish.repository)?.name}`
-  if (wish.what === 'product')
-    return `product-${products.find((one) => one.folder === wish.folder)?.name ?? wish.name}`
-  return `engine-${wish.engine}`
-}
-
-/**
- * After a change, the keyboard would be nowhere if what had it is gone. From "To do" it goes on to
- * what is next there, and else to the row that says what was done.
- */
-async function settle(from: string | undefined, row: () => string) {
-  await tick()
-  if (document.activeElement && document.activeElement !== document.body) return
-  const now = ready.now
-  if (!now) return
-  if (from?.startsWith('setup-todo-')) {
-    const [next] = toDos(now)
-    const still = document.getElementById(from) ? from.slice('setup-'.length) : undefined
-    const target = still ?? (next && `todo-${next.part}`)
-    if (target) return show(target, true)
-  }
-  await show(row(), false)
+  if (!name) return
+  if (name === 'first-run') return void next()
+  const wanted = name === 'add-product' ? 'product' : name
+  if (!todos.some((one) => one.part === wanted) || (part.folder && unlocated.length > 0))
+    return onSettings(part.folder ? `products/new/${encodeURIComponent(part.folder)}` : name)
+  page.open = wanted
+  folder = part.folder
+  // Nothing takes the keyboard into a field that an address filled in: that would already ask for
+  // the names of folders.
+  void show(`row-${wanted}`, !part.folder)
 }
 
 let went = -1
-const isKnown = $derived(ready.now !== undefined)
+const isKnown = $derived(now !== undefined)
 $effect(() => {
-  const { name, folder: given, turn } = part
+  const { turn } = part
   if (!isKnown) return
   untrack(() => {
     if (turn === went) return
     went = turn
-    if (name === 'add-product' && given) void offer(given)
-    else if (name) go(name)
+    go(part.name)
   })
 })
 
 $effect(() => {
   untrack(() => void ready.read())
 })
-
-async function check(engine: string) {
-  if (trying) return
-  wisher.forget()
-  const from = held()
-  trying = engine
-  try {
-    await ready.ready.tryEngine(engine)
-  } catch (error) {
-    wisher.fail(`engine:${engine}`, error)
-  }
-  trying = undefined
-  await ready.read()
-  await settle(from, () => `engine-${engine}`)
-}
-
-/** One of the engines of `settings.json`, with what can be taken back. */
-async function use(name: 'conversation.engine' | 'tool_maker.engine', engine: string) {
-  wisher.forget()
-  used = undefined
-  const from = held()
-  try {
-    const change = await ready.ready.set({ name, value: engine })
-    used = { name: engine, change }
-  } catch (error) {
-    wisher.fail(`engine:${engine}`, error)
-  }
-  await ready.read()
-  onChanged()
-  await settle(from, () => `engine-${engine}`)
-}
-
-async function undoUse() {
-  const last = used
-  if (!last) return
-  used = undefined
-  try {
-    // Only if it is still what was chosen here.
-    await ready.ready.set(takingBack(last.change))
-  } catch (error) {
-    wisher.fail(`engine:${last.name}`, error)
-  }
-  await ready.read()
-  onChanged()
-}
-
-const page: Page = {
-  get now() {
-    // Only shown once it is known.
-    return ready.now as NonNullable<ReadyNow['now']>
-  },
-  get ready() {
-    return ready.ready
-  },
-  wisher,
-  get open() {
-    return open
-  },
-  get folder() {
-    return folder
-  },
-  get trying() {
-    return trying
-  },
-  get used() {
-    return used
-  },
-  toggle(key) {
-    wisher.forget()
-    open = open === key ? undefined : key
-  },
-  close() {
-    open = undefined
-  },
-  go,
-  check,
-  useEngine: (engine) => use('conversation.engine', engine),
-  useMaker: (engine) => use('tool_maker.engine', engine),
-  undoUse,
-  async lookAgain() {
-    await ready.read()
-    onChanged()
-  },
-}
 </script>
 
 <svelte:window onfocus={() => void ready.read()} />
 
-<section class="setup flab-setup" aria-labelledby="setup-title">
-  <header>
-    <div class="title">
-      <h1 id="setup-title" class="page-title">Setup</h1>
-      {#if onCommands}
-        <!-- On a phone, the navigation has no button for the commands. -->
-        <button aria-label="Commands" onclick={onCommands}>
-          <Icon path="M11 5a6 6 0 100 12 6 6 0 000-12M15.500 15.500L20 20" />
-        </button>
-      {/if}
+<section class="flab-pages" aria-labelledby="setup-title">
+  <header class="title">
+    <div>
+      <h1 id="setup-title" class="page-title">{now && todos.length === 0 ? 'Flab is ready' : 'Setup'}</h1>
+      {#if now && todos.length > 0}<p class="quiet">{done} of {STEPS.length} done</p>{/if}
     </div>
-    <p class="quiet">What Flab found on this computer, what is left to do, and what you can add.</p>
+    {#if onCommands}
+      <!-- On a phone, the navigation has no button for the commands. -->
+      <button aria-label="Commands" onclick={onCommands}>
+        <Icon path="M11 5a6 6 0 100 12 6 6 0 000-12M15.500 15.500L20 20" />
+      </button>
+    {/if}
   </header>
   {#if ready.problem}<p class="note" role="alert">{visibly(ready.problem)}</p>{/if}
-  {#if ready.now}
-    <div class="parts">
-      <div class="column">
-        <ToDos {page} wantsRun={part.name === 'first-run'} {thenLook} {onStartRun} />
-        <Computer {api} {page} />
-      </div>
-      <div class="column">
-        <AddNew {api} {page} {actions} />
-      </div>
+  {#if page.used}
+    {const { name, change } = $derived(page.used)}
+    <div role="status" class="buttons">
+      <span>
+        {change.name === 'conversation.engine' ? 'New conversations now use' : 'Tools are now made with'}
+        {visibly(engineTitle(name))}.
+        {#if change.also}The model “{visibly(String(change.also.old.value))}” is cleared.{/if}
+      </span>
+      <button onclick={() => void page.undoUse()}>Undo</button>
     </div>
+  {/if}
+  {#if now}
+    {#if thenLook && todos.length > 0}
+      <p role="status">Once there is a product, Flab goes on to the conversation.</p>
+    {/if}
+    {#if wantsRun && todos.length > 0}<p role="status">A first run comes next.</p>{/if}
+    {#if canRun && (!now.steps.ran || wantsRun)}
+      <section id="first-run" class="card" tabindex="-1" aria-labelledby="first-run-title">
+        <h2 id="first-run-title" class="panel-title">Try it with a small task</h2>
+        <FirstRun {page} {now} {onStartRun} />
+      </section>
+    {/if}
+    <ol class="card rows" aria-label="Steps">
+      {#each STEPS as step (step.part)}
+        {const todo = $derived(todos.find((one) => one.part === step.part))}
+        {#if !todo}
+          <Row key={step.part} title={step.title} value={step.value(now)} mark="done" />
+        {:else if todo.waits}
+          <Row key={step.part} title={todo.title} value="After {todo.waits}" mark="later" />
+        {:else}
+          <Row
+            key={step.part}
+            title={todo.title}
+            about={todo.why}
+            mark="next"
+            open={open === step.part}
+            onToggle={() => toggle(step.part)}
+          >
+            {#if step.part === 'git'}
+              <GitForm {now} wisher={page.wisher} />
+            {:else if step.part === 'flab'}
+              <FlabForm ready={page.ready} {now} wisher={page.wisher} />
+            {:else if step.part === 'engine'}
+              <EngineStep {page} />
+            {:else if unlocated.length}
+              {#each unlocated as product, index (`${product.name}\n${product.repository}`)}
+                <LocateForm ready={page.ready} {now} {product} wisher={page.wisher} main={index === 0} />
+              {/each}
+            {:else}
+              <AddProduct ready={page.ready} {now} wisher={page.wisher} given={folder} />
+            {/if}
+          </Row>
+        {/if}
+      {/each}
+    </ol>
+    {#if todos.length === 0}
+      <div class="buttons">
+        {#if api.connections && now.connections.length === 0}
+          <a class="button" href="#settings/connections">Connect GitHub or another service</a>
+        {/if}
+        <a class="button" href="#settings">Open Settings</a>
+      </div>
+    {/if}
   {/if}
 </section>

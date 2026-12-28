@@ -277,7 +277,7 @@ document.body.append('It works')`
         {#if api.ready}
           <p class="flab-beside">
             <span>Your tools are in your Flab repository, and Flab has none that it can use yet.</span>
-            <a href="#setup/flab">Open Setup</a>
+            <a href="#settings/repository">Open Settings</a>
           </p>
         {:else}
           <p>
@@ -305,8 +305,8 @@ document.body.append('It works')`
     <SharedList {api} {adds} onOpen={onOpenThing} />
     <Panel title="Connections">
       <div class="content">
-        <p>Where tickets and agents from elsewhere come from, such as GitHub or Forkline.</p>
-        <p><a class="button" href="#tools/connect">Connections</a></p>
+        <p>GitHub, Forgejo and Forkline are connected in Settings.</p>
+        <p><a class="button" href="#settings/connections">Open Connections</a></p>
         {#if connectors.length > 0}
           <h3>Your connectors</h3>
           <ul class="removed flab-aligned">

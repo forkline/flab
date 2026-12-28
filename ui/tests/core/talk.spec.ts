@@ -655,6 +655,43 @@ test('what is allowed for the conversation is asked once, and can be taken back'
   await expect(talk(page).getByText('Not allowed')).toBeVisible()
 })
 
+test('what is allowed is taken back also while the agent goes on asking', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [[asks('make test'), 'answered', Bench.until('go'), asks('make lint'), 'answered']],
+  })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Test it')
+  await click(page, 'Allow here')
+  await press(page, 'Place and permissions (1 allowed)').click()
+  const back = strip(page).getByRole('button', { name: 'Ask me again' })
+  await expect(back).toBeVisible()
+  const allowed = async () => {
+    const [{ ref }] = (await bench.flab('conversations')).conversations
+    return (await bench.flab('show', ref.id)).allowed ?? []
+  }
+  expect(await allowed()).toHaveLength(1)
+  // Pressed in the moment in which the next question appears, which moves what is here.
+  await back.evaluate((button: HTMLButtonElement) => {
+    const pressed = new Promise<void>((resolve) => {
+      new MutationObserver((_, observer) => {
+        if (!document.body.textContent?.includes('make lint')) return
+        observer.disconnect()
+        button.click()
+        resolve()
+      }).observe(document.body, { subtree: true, childList: true, characterData: true })
+    })
+    Object.assign(window, { pressed })
+  })
+  bench.let('go')
+  await page.evaluate(() => (window as unknown as { pressed: Promise<void> }).pressed)
+  await expect(strip(page)).toContainText('Nothing. What you allow')
+  expect(await allowed()).toEqual([])
+})
+
 test('“No” can say what to do instead', async ({ page, create }) => {
   const bench = await create({ talk: [[asks('make test'), 'answered'], [{ say: 'All right.' }]] })
   await bench.serve()
@@ -1442,7 +1479,14 @@ test('an installed Claude Code can be chosen, and says how it was the last time'
   await form.getByText('How Claude Code differs').click()
   await expect(form.getByText(/hooks and MCP servers of a repository run/)).toBeVisible()
   await form.getByText('How Claude Code differs').click()
-  await expect(form).not.toContainText('OpenCode')
+  // Only the list of engines names the other one.
+  const said = await form.evaluate((form) => {
+    const copy = form.cloneNode(true) as HTMLElement
+    for (const option of copy.querySelectorAll('option')) option.remove()
+    return copy.textContent
+  })
+  expect(said).toContain('How Claude Code differs')
+  expect(said).not.toContain('OpenCode')
   await write(page, 'Hello')
   const line = form.locator('div.place')
   await expect(line).toContainText('Asks before changes (default)')

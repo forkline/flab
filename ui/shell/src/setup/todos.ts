@@ -7,6 +7,7 @@ export type Part = 'git' | 'flab' | 'engine' | 'product'
 export interface ToDo {
   part: Part
   title: string
+  /** What it is, for somebody who hears of it for the first time. */
   why: string
   /** What has to be done before this one. */
   waits: string | undefined
@@ -88,8 +89,8 @@ export function toDos(now: ReadyState): ToDo[] {
   if (!now.git.ok)
     all.push({
       part: 'git',
-      title: 'Git’s name for you',
-      why: 'Git writes your name on each commit, and Flab commits to your Flab repository when you say so.',
+      title: 'Your name in Git',
+      why: 'Git writes it on each commit.',
       waits: undefined,
       press: 'Set your name',
     })
@@ -97,8 +98,8 @@ export function toDos(now: ReadyState): ToDo[] {
     all.push({
       part: 'flab',
       title: 'Your Flab repository',
-      why: 'A folder that Git keeps, where your products and factories are written down as files of yours.',
-      waits: now.git.ok ? undefined : 'Git’s name for you',
+      why: 'A folder of yours, where Flab keeps your products and factories as files.',
+      waits: now.git.ok ? undefined : 'your name in Git',
       press: 'Make the repository',
     })
   if (!hasEngine(now)) {
@@ -106,7 +107,7 @@ export function toDos(now: ReadyState): ToDo[] {
     all.push({
       part: 'engine',
       title: 'An engine',
-      why: 'The program that talks to a model and changes your code, such as OpenCode or Claude Code.',
+      why: 'The program that talks to a model and changes your code.',
       waits: undefined,
       press:
         now.missing_engines.length || missingChosen(now).length
@@ -122,9 +123,9 @@ export function toDos(now: ReadyState): ToDo[] {
       part: 'product',
       title: unlocated ? 'Where your products are' : 'A product',
       why: unlocated
-        ? 'Your Flab repository names them, and Flab has to know their folders on this computer.'
-        : 'Something you build. Factories and conversations work on its code.',
-      waits: !now.flab ? 'your Flab repository' : now.git.ok ? undefined : 'Git’s name for you',
+        ? 'Your Flab repository names them. Flab needs their folders on this computer.'
+        : 'Something you build, that Git keeps.',
+      waits: !now.flab ? 'your Flab repository' : now.git.ok ? undefined : 'your name in Git',
       press: unlocated ? 'Say where it is' : 'Add your product',
     })
   }

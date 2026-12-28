@@ -48,7 +48,7 @@ const rows = $derived.by((): Row[] => {
   })
   const { product, talked, ran } = now.steps
   return [
-    setup('git', 'Git’s name for you', now.git.ok),
+    setup('git', 'Your name in Git', now.git.ok),
     setup('flab', 'Your Flab repository', !!now.flab),
     setup('engine', 'An engine that answers', hasEngine(now)),
     setup('product', 'Add a product', product),
@@ -125,7 +125,7 @@ async function close() {
     </ul>
     <div class="foot">
       <button onclick={close}>Don’t show this again</button>
-      <a href="#setup">All of it is in Setup</a>
+      <a href="#setup">Open Setup</a>
     </div>
   </section>
 {/if}

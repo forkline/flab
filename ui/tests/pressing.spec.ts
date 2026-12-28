@@ -123,3 +123,41 @@ test('a press that was held back from what came over the row looks anew for it',
   await pressed
   await expect(row).toHaveAttribute('data-pressed', 'yes')
 })
+
+/** The button is below the frame, and moves up over its place when the frame gets lower. */
+const below = `<style>
+  body { margin: 0 }
+  iframe { display: block; border: 0; width: 100%; height: 500px }
+</style>
+<iframe sandbox="allow-scripts" src="http://tool.example/"></iframe>
+<button type="button" style="height: 44px" onclick="this.dataset.pressed = 'yes'">Look</button>`
+
+/** Takes the browser long to paint, and nothing else, as in experiment 72. */
+const slowToPaint = `<svg width="1300" height="600" style="display: block">
+  <filter id="noise"><feTurbulence baseFrequency="0.9" numOctaves="9" /></filter>
+  ${'<rect width="1300" height="600" filter="url(#noise)" opacity="0.1" />'.repeat(12)}
+</svg>`
+
+test('a press on the page waits until no tool is drawn where it goes any more', async ({
+  page,
+}) => {
+  for (const [host, body] of [
+    ['page', below],
+    ['tool', '<p>A tool</p>'],
+  ]) {
+    await page.route(`http://${host}.example/`, (route) =>
+      route.fulfill({ contentType: 'text/html', body }),
+    )
+  }
+  await page.goto('http://page.example/')
+  await expect(page.frameLocator('iframe').locator('p')).toBeVisible()
+  // What is on the screen is drawn.
+  await page.waitForTimeout(500)
+  await page.evaluate((slow) => {
+    ;(document.querySelector('iframe') as HTMLElement).style.height = '100px'
+    document.body.insertAdjacentHTML('beforeend', slow)
+  }, slowToPaint)
+  const button = page.getByRole('button', { name: 'Look' })
+  await button.click()
+  await expect(button).toHaveAttribute('data-pressed', 'yes')
+})

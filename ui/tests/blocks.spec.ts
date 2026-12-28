@@ -674,6 +674,9 @@ test('stages say in words where work goes, and which way a run took', async ({ p
   // What the engine wasn't allowed opens below, also on a phone and with the keyboard.
   await expect(list.getByText('2 refused')).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
+  // The page changes to what a phone shows a moment later. An element of the tool that is focused
+  // before doesn't get the keyboard now and then.
+  await expect(page.getByRole('group', { name: 'Panels' })).toBeVisible()
   const refused = frame.getByText('2 refused in build')
   await expect(frame.getByText('WebFetch')).toBeHidden()
   await refused.focus()

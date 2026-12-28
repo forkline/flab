@@ -1679,11 +1679,11 @@ fn plan_git(planned: &mut Planned, name: &str, email: &str) -> Result<()> {
         command.arg(&copy).args(["--replace-all", key, value]);
         said(command).map_err(|error| Error::Failed(format!("git: {error}")))?;
     }
-    planned.says.push(format!(
-        "Git uses this in every repository of yours. The same: `git config --global user.name` \
-         and `user.email`. The file is {}.",
-        file.display()
-    ));
+    planned.says.push(
+        "Flab writes this into Git’s own settings, and it counts for every repository on this \
+         computer."
+            .into(),
+    );
     planned.files.push(Change1 {
         path: file.clone(),
         before,

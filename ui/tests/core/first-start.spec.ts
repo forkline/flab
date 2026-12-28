@@ -136,7 +136,7 @@ test('without a product, it goes to adding one first, and then goes on', async (
   await command(page, button)
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Setup')
   await expect(page.getByText('Flab goes on to the conversation')).toBeVisible()
-  await expect(page.getByRole('combobox', { name: 'Folder of a product to add' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Folder of the product' })).toBeVisible()
 
   bench.write('shop/greeting.txt', 'hello\n')
   bench.git('shop', 'init', '--quiet', '--initial-branch=main')
@@ -144,10 +144,9 @@ test('without a product, it goes to adding one first, and then goes on', async (
   bench.write('flab/products/shop/product.yaml', 'name: shop\nrepositories: [example.com/shop]\n')
   bench.commit('flab')
   bench.changeSettings({ repositories: { 'example.com/shop': bench.path('shop') } })
-  // Flab may see the product before the button is pressed, and then the button is gone.
   await expect(async () => {
-    const again = page.getByRole('button', { name: 'Look again' })
-    if (await again.isVisible()) await again.click({ timeout: 1_000 })
+    // As when somebody comes back from their editor.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
     await expect(page.getByRole('heading', { level: 1 })).toHaveText('Work', { timeout: 1_000 })
   }).toPass()
   await expect(field(page)).toHaveValue(prompt)
@@ -312,7 +311,7 @@ test('after allowing agents, it says where they are', async ({ page, create }) =
     await page.getByRole('button', { name: 'Allow Forkline' }).click()
     await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
     const where = page.getByRole('status').filter({ hasText: 'are on the map of agents' })
-    await expect(where).toContainText('Stopped ones aren’t shown.')
+    await expect(where).toContainText('None are there now.')
     await where.getByRole('button', { name: 'Agents on Forkline' }).click()
     await expect(
       tool(page, 'Agents').getByText('Nothing is open there, and nothing ended lately.'),

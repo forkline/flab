@@ -1333,20 +1333,22 @@ impl Tools {
                 })?;
                 let files = files_of(uses, found.folder.as_deref(), command);
                 let files = files.map_err(|why| wrong(why, "Repair the connector."))?;
-                let says = if *contract {
+                let (says, also) = if *contract {
                     let mut says = says(true);
                     // A setting that isn't in the command counts too.
-                    says.extend(said_settings(&settings));
-                    says
+                    let (chosen, usual) = said_settings(connector, &settings);
+                    says.extend(chosen);
+                    (says, usual.into_iter().collect())
                 } else {
-                    Vec::new()
+                    (Vec::new(), Vec::new())
                 };
                 // The settings are in the words, so that somebody who allows it sees them.
                 let shown = Command {
                     words: words.clone(),
                     ..command.clone()
                 };
-                let current = current_that_says(folder, &tells_apart, shown, files.clone(), says);
+                let current =
+                    current_that_says(folder, &tells_apart, shown, files.clone(), says, also);
                 let how = if *contract {
                     How::Talk(Box::new(Talk {
                         title: connection.title.clone(),
@@ -1399,8 +1401,11 @@ impl Tools {
                             .into(),
                     );
                 }
+                let mut also = Vec::new();
                 if whole || guarded {
-                    says.extend(said_settings(&settings));
+                    let (chosen, usual) = said_settings(connector, &settings);
+                    says.extend(chosen);
+                    also.extend(usual);
                     if is_compiled(main) {
                         says.extend(said_compiled(main, &files));
                     }
@@ -1420,7 +1425,8 @@ impl Tools {
                 } else {
                     BTreeMap::new()
                 };
-                let current = current_that_says(folder, &tells_apart, shown, shown_files, says);
+                let current =
+                    current_that_says(folder, &tells_apart, shown, shown_files, says, also);
                 let current = current.map(|mut current| {
                     current.code = true;
                     current
@@ -1733,6 +1739,7 @@ fn describe(name: &str, found: &FoundConnector) -> Value {
         "folder": found.folder,
         "kinds": kinds,
         "settings": settings,
+        "offers": found.connector.as_ref().map(|one| one.offers.clone()).unwrap_or_default(),
         "programs": programs.unwrap_or_default(),
         "problems": found.connector.as_ref().err().cloned().unwrap_or_default(),
     })
@@ -1849,13 +1856,11 @@ fn says(
         let names: Vec<_> = connector
             .runs
             .iter()
-            .map(|(name, _)| name.as_str())
+            .map(|(name, _)| format!("`{name}`"))
             .collect();
         says.push(format!(
-            "It starts these programs on your computer: {}. The connector chooses what they are \
-             told to do, so it can do whatever they can, with your sign-ins. Take it that it can do \
-             whatever you can.",
-            names.join(", ")
+            "It runs {} on your computer with your sign-ins, so it can do anything that you can.",
+            names.join(" and ")
         ));
     }
     if connector.changes && kind == TICKET {
@@ -1950,13 +1955,26 @@ pub(super) fn stamp_of(it: &impl Serialize) -> Result<String> {
     Ok(hex(&Sha256::digest(text)[..16]))
 }
 
-fn said_settings(settings: &BTreeMap<String, String>) -> Option<String> {
-    let each: Vec<_> = settings
-        .iter()
-        .filter(|(_, value)| !value.is_empty())
-        .map(|(name, value)| format!("{name} = “{value}”"))
-        .collect();
-    (!each.is_empty()).then(|| format!("With these settings: {}.", each.join(", ")))
+/// The settings by the names of the form: those that somebody chose, and those that are as usual.
+fn said_settings(
+    connector: &Connector,
+    settings: &BTreeMap<String, String>,
+) -> (Option<String>, Option<String>) {
+    let of = |name: &String| connector.settings.iter().find(|(one, _)| one == name);
+    let is_usual = |(name, value): &(&String, &String)| {
+        of(name).is_some_and(|(_, one)| one.choices.first() == Some(value))
+    };
+    let filled = settings.iter().filter(|(_, value)| !value.is_empty());
+    let (usual, chosen): (Vec<_>, Vec<_>) = filled.partition(is_usual);
+    let line = |what: &str, those: Vec<(&String, &String)>| {
+        let each = those.into_iter().map(|(name, value)| {
+            let title = of(name).map_or(name, |(_, one)| &one.title);
+            format!("{title}: “{value}”")
+        });
+        let each: Vec<_> = each.collect();
+        (!each.is_empty()).then(|| format!("{what}: {}.", each.join("; ")))
+    };
+    (line("With these settings", chosen), line("As usual", usual))
 }
 
 /// For a component, whose file is shown only as its size and a hash. The other files are shown as

@@ -114,7 +114,7 @@ const places: [string, (page: Page) => Promise<void>][] = [
 /** Only a real Flab has something to set up. */
 const setup: (typeof places)[number] = [
   'setup',
-  async (page) => expect(page.getByRole('heading', { name: 'On this computer' })).toBeVisible(),
+  async (page) => expect(page.getByRole('list', { name: 'Steps' })).toBeVisible(),
 ]
 
 /** The run that asks something has the most buttons. */

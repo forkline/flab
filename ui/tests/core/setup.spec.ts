@@ -58,20 +58,20 @@ const someone = {
 }
 
 const region = (page: Page, name: string) => page.getByRole('region', { name, exact: true })
-/** What is left to do, what is there, and what can be added. */
-const todo = (page: Page) => region(page, 'To do')
-const computer = (page: Page) => region(page, 'On this computer')
-const addNew = (page: Page) => region(page, 'Add something new')
-/** One thing to do, and one thing that is there, by its name. */
-const task = (page: Page, name: string) => todo(page).getByRole('listitem', { name, exact: true })
-const there = (page: Page, name: string) =>
-  computer(page).getByRole('listitem', { name, exact: true })
+/** One of the four steps, and a line of Settings, by its name. */
+const step = (page: Page, name: string) =>
+  page.getByRole('list', { name: 'Steps' }).getByRole('listitem', { name, exact: true })
+const line = (page: Page, name: string) => page.getByRole('listitem', { name, exact: true })
+const done = (page: Page, name: string) => expect(step(page, name)).toContainText(', done')
+/** The first run, once all steps are done. */
+const firstRun = (page: Page) => region(page, 'Try it with a small task')
 const firstSteps = (page: Page) => region(page, 'First steps')
 const heading = (page: Page) => page.getByRole('heading', { level: 1 })
 
 const doIt = async (page: Page) => {
   const plan = page.getByRole('region', { name: 'What Flab will do' })
-  await plan.getByRole('button', { name: 'Do it' }).click()
+  // It is called after what it does, such as “Add the product”, and is the first one.
+  await plan.getByRole('button').first().click()
   await expect(plan).toHaveCount(0)
 }
 
@@ -84,27 +84,23 @@ async function begin(page: Page, bench: Bench) {
   await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeFocused()
 }
 
+const plan = (page: Page) => page.getByRole('region', { name: 'What Flab will do' })
+
 async function nameAndRepository(page: Page) {
-  const git = task(page, 'Git’s name for you')
+  const git = step(page, 'Your name in Git')
   await git.getByRole('textbox', { name: 'Name' }).fill('Ana')
   await git.getByRole('textbox', { name: 'Email' }).fill('ana@example.com')
-  await git.getByRole('button', { name: 'Show what it would write' }).click()
-  await expect(git.getByRole('region', { name: 'What Flab will do' })).toContainText('name = Ana')
+  await git.getByRole('button', { name: 'Review' }).click()
+  await expect(plan(page)).toContainText('name = Ana')
   await doIt(page)
-  await expect(git).toHaveCount(0)
-  // What is done says what it is, and where it is from.
-  await expect(there(page, 'Git’s name for you')).toContainText('Ready')
-  await expect(there(page, 'Git’s name for you')).toContainText('Ana <ana@example.com>')
-  await expect(there(page, 'Git’s name for you')).toContainText('From ')
+  await done(page, 'Your name in Git')
+  await expect(git).toContainText('Ana')
 
-  const flab = task(page, 'Your Flab repository')
-  await flab.getByRole('button', { name: 'Show what it would do' }).click()
-  await expect(flab.getByRole('region', { name: 'What Flab will do' })).toContainText(
-    'flab_repository',
-  )
+  const flab = step(page, 'Your Flab repository')
+  await flab.getByRole('button', { name: 'Review' }).click()
+  await expect(plan(page)).toContainText('flab_repository')
   await doIt(page)
-  await expect(flab).toHaveCount(0)
-  await expect(there(page, 'Your Flab repository')).toContainText('Ready')
+  await done(page, 'Your Flab repository')
 }
 
 test('from nothing to an accepted run', async ({ page, create }) => {
@@ -114,45 +110,33 @@ test('from nothing to an accepted run', async ({ page, create }) => {
   await begin(page, bench)
 
   // Without a name for Git there is nothing to press that would fail, and it says what it waits for.
-  const flab = task(page, 'Your Flab repository')
-  await expect(flab).toContainText('After Git’s name for you.')
+  const flab = step(page, 'Your Flab repository')
+  await expect(flab).toContainText('After your name in Git')
   await expect(flab.getByRole('button')).toHaveCount(0)
   await nameAndRepository(page)
 
-  const opencode = there(page, 'OpenCode')
-  await expect(opencode).toContainText('Not checked')
-  await expect(opencode).toContainText('also outside the folder of the work')
-  await expect(there(page, 'Claude Code')).toContainText('Not installed')
-  await task(page, 'An engine').getByRole('button', { name: 'Check OpenCode' }).click()
-  await expect(task(page, 'An engine')).toHaveCount(0)
-  await expect(opencode).toContainText('Ready')
-  await expect(opencode).toContainText('Used for new conversations')
+  await step(page, 'An engine').getByRole('button', { name: 'Check OpenCode' }).click()
+  await done(page, 'An engine')
+  await expect(step(page, 'An engine')).toContainText('OpenCode')
 
-  const product = task(page, 'A product')
-  const path = product.getByRole('combobox', { name: 'Folder of a product to add' })
+  const product = step(page, 'A product')
+  const path = product.getByRole('combobox', { name: 'Folder of the product' })
   await path.fill(bench.path('ca'))
   await expect(product.locator(`datalist option[value="${cart}"]`)).toHaveCount(1)
   await path.fill(cart)
-  await product.getByRole('button', { name: 'Look at the folder' }).click()
+  await product.getByRole('button', { name: 'Next' }).click()
   const test_ = product.getByRole('textbox', { name: 'Command of test' })
   await expect(test_).toHaveValue('just test')
-  await expect(product.getByRole('complementary', { name: 'Good checks' })).toBeVisible()
   await test_.fill('grep -q right answer')
-  await product.getByRole('button', { name: 'Show what Flab would add' }).click()
-  await expect(product.getByRole('region', { name: 'What Flab will do' })).toContainText(
-    'local/cart',
-  )
+  await product.getByRole('button', { name: 'Review' }).click()
+  await expect(plan(page)).toContainText('local/cart')
   await doIt(page)
-  await expect(there(page, 'cart')).toContainText('grep -q right answer')
-  await expect(there(page, 'cart')).toContainText('Ready')
+  await done(page, 'A product')
   expect(bench.exists(join(cart, 'ran'))).toBe(false)
 
-  await expect(todo(page)).toContainText('Nothing is left to do.')
-  const first = region(page, 'A first run')
-  await expect(first.getByRole('textbox', { name: 'Model, as the engine calls it' })).toHaveValue(
-    'default',
-  )
-  await first.getByRole('button', { name: 'Start a small task' }).click()
+  await expect(heading(page)).toHaveText('Flab is ready')
+  await expect(firstRun(page).getByRole('combobox', { name: 'Model' })).toHaveValue('default')
+  await firstRun(page).getByRole('button', { name: 'Start a small task' }).click()
   await doIt(page)
   const dialog = page.getByRole('dialog')
   await expect(dialog.getByLabel('Factory')).toHaveValue(/^first@/)
@@ -180,15 +164,13 @@ test('from nothing to an accepted run', async ({ page, create }) => {
   await expect(tool(page, 'Needs you').locator('body')).toBeVisible()
   await expect(steps).toHaveCount(0)
 
-  // Still there in the navigation, under its old address and under its old name.
-  await page.getByRole('link', { name: 'Setup', exact: true }).click()
-  await expect(page.getByText('Flab has all that it needs.')).toBeVisible()
-  await command(page, 'Go to Today')
+  // Nothing is left, so the navigation has only Settings. Its address and its names still lead there.
+  await expect(page.getByRole('link', { name: 'Setup', exact: true })).toHaveCount(0)
   await goTo(page, 'ready')
-  await expect(heading(page)).toHaveText('Setup')
+  await expect(heading(page)).toHaveText('Flab is ready')
   await command(page, 'Go to Today')
   await command(page, 'Setup')
-  await expect(heading(page)).toHaveText('Setup')
+  await expect(heading(page)).toHaveText('Flab is ready')
   await page.keyboard.press('Control+k')
   await page.getByRole('combobox', { name: 'Find a command' }).fill('get ready')
   await expect(page.getByRole('option', { name: 'Setup' })).toBeVisible()
@@ -200,20 +182,19 @@ test('on a phone and with the keyboard', async ({ page, create }) => {
   await begin(page, bench)
   await expectReadable(page)
   expect(await lowControls(page)).toEqual([])
-  const git = task(page, 'Git’s name for you')
+  const git = step(page, 'Your name in Git')
   await expect(git.getByRole('textbox', { name: 'Name' })).toBeFocused()
   await page.keyboard.type('Ana')
   await page.keyboard.press('Tab')
   await page.keyboard.type('ana@example.com')
   await page.keyboard.press('Tab')
   await page.keyboard.press('Enter')
-  const plan = git.getByRole('region', { name: 'What Flab will do' })
-  await expect(plan).toBeFocused()
+  await expect(plan(page)).toBeFocused()
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
   await expectReadable(page)
   expect(await lowControls(page)).toEqual([])
-  await plan.getByRole('button', { name: 'Leave it as it is' }).click()
-  await expect(plan).toHaveCount(0)
+  await plan(page).getByRole('button', { name: 'Leave it as it is' }).click()
+  await expect(plan(page)).toHaveCount(0)
   expect(bench.exists(bench.path('home/gitconfig'))).toBe(false)
 
   // Today says how much is missing, and leads back.
@@ -239,9 +220,9 @@ test('“First steps” end by themselves, and are not shown with what is closed
   await expect(steps.getByRole('button')).toHaveCount(2)
   await steps.getByRole('button', { name: 'Check OpenCode' }).click()
   await expect(heading(page)).toHaveText('Setup')
-  await task(page, 'An engine').getByRole('button', { name: 'Check OpenCode' }).click()
-  await expect(todo(page)).toContainText('Nothing is left to do.')
-  await expect(region(page, 'A first run')).toBeVisible()
+  await step(page, 'An engine').getByRole('button', { name: 'Check OpenCode' }).click()
+  await expect(heading(page)).toHaveText('Flab is ready')
+  await expect(firstRun(page)).toBeVisible()
   await command(page, 'Go to Today')
   await expect(steps).toContainText('Finish a run of a factory after the look')
   await steps.getByRole('button', { name: 'Look at this repository' }).click()
@@ -264,162 +245,69 @@ for (const colorScheme of ['light', 'dark'] as const) {
         expect(await lowControls(page)).toEqual([])
         expect(await sticksOut(page)).toEqual(fits)
       }
-      await expect(task(page, 'An engine')).toBeVisible()
+      await expect(step(page, 'An engine')).toBeVisible()
       await sound()
       await nameAndRepository(page)
-      const product = task(page, 'A product')
-      await product.getByRole('combobox', { name: 'Folder of a product to add' }).fill(cart)
-      await product.getByRole('button', { name: 'Look at the folder' }).click()
-      await product.getByRole('button', { name: 'Show what Flab would add' }).click()
-      await expect(page.getByRole('region', { name: 'What Flab will do' })).toBeVisible()
+      const product = step(page, 'A product')
+      await product.locator('.line').click()
+      await product.getByRole('combobox', { name: 'Folder of the product' }).fill(cart)
+      await product.getByRole('button', { name: 'Next' }).click()
+      await product.getByRole('button', { name: 'Review' }).click()
+      await expect(plan(page)).toBeVisible()
       await sound()
     })
   }
 }
 
-test('what is there is seen at once, in an empty home and in one that is set up', async ({
-  page,
-  create,
-}) => {
+test('Settings says what is there, where it is and what is missing', async ({ page, create }) => {
   const bench = await nobody(create)
   await bench.serve()
   await bench.openToday(page)
-  await goTo(page, 'setup')
-  await expect(there(page, 'Git’s name for you')).toContainText('Needs a value')
-  await expect(there(page, 'Your Flab repository')).toContainText('Not set up')
-  await expect(there(page, 'OpenCode')).toContainText('Not checked')
-  await expect(there(page, 'OpenCode')).toContainText(`Found at ${bench.path('programs/opencode')}`)
-  await expect(there(page, 'Claude Code')).toContainText('Not installed')
-  await expect(there(page, 'No product yet')).toBeVisible()
-  await expect(there(page, 'No connection yet')).toContainText('Optional')
-  await expect(there(page, 'gh')).toContainText('Optional')
-  await expect(there(page, 'gh')).toContainText('Not on this computer')
+  await goTo(page, 'settings/repository')
+  await expect(line(page, 'Your name in Git')).toContainText('Missing')
+  await expect(line(page, 'Folder')).toContainText('Not set up')
+  await goTo(page, 'settings/engines/engine-opencode')
+  await expect(line(page, 'OpenCode')).toContainText('Not checked yet')
+  await line(page, 'OpenCode').getByText('Details').click()
+  await expect(line(page, 'OpenCode')).toContainText(bench.path('programs/opencode'))
+  await expect(line(page, 'Claude Code')).toContainText('Not installed')
+  // A product needs a repository first, and the way there is one press.
+  await goTo(page, 'settings/products')
+  await page.getByRole('main').getByRole('link', { name: 'Open Setup' }).click()
+  await expect(heading(page)).toHaveText('Setup')
 
   const full = await create()
   await full.serve()
   await full.openToday(page)
-  await goTo(page, 'setup')
-  await expect(there(page, 'Your Flab repository')).toContainText(full.path('flab'))
-  const shop = there(page, 'shop')
-  await expect(shop).toContainText(`Folder ${full.path('shop')}`)
-  await expect(shop).toContainText('test cat answer; grep -q right answer')
-  await expect(shop).toContainText('Default factory: feature, at commit')
-  await expect(shop).toContainText('In ')
+  await goTo(page, 'settings/products/shop')
+  await line(page, 'shop').getByText('Details').click()
+  await expect(line(page, 'shop')).toContainText(full.path('shop'))
+  await expect(line(page, 'shop')).toContainText('product.yaml')
 })
 
-test('an engine that didn’t answer stays visible beside one that did', async ({ page, create }) => {
-  const bench = await create()
-  bench.changeSettings({
-    engines: {
-      opencode: bench.engine('talk', []),
-      broken: ['sh', '-c', 'echo this one is broken >&2; exit 1'],
-    },
-  })
-  await bench.serve()
-  await bench.openToday(page)
-  await goTo(page, 'setup')
-  const broken = there(page, 'broken')
-  await broken.getByRole('button', { name: 'Check that broken answers' }).click()
-  await expect(broken).toContainText('Didn’t answer')
-  const opencode = there(page, 'OpenCode')
-  await opencode.getByRole('button', { name: 'Check that OpenCode answers' }).click()
-  await expect(opencode).toContainText('Ready')
-  await expect(broken).toContainText('Didn’t answer')
-  await expect(broken).toContainText('it didn’t answer.')
-  await expect(broken.getByText('this one is broken', { exact: false }).first()).toBeHidden()
-  await broken.getByText('What Flab and broken said').click()
-  await expect(broken.locator('pre')).toContainText('this one is broken')
-
-  // Another engine for new conversations is one press, and one more takes it back.
-  await broken.getByRole('button', { name: 'Use broken for new conversations' }).click()
-  await expect(broken).toContainText('Used for new conversations')
-  const file = () => JSON.parse(readFileSync(join(bench.data, 'settings.json'), 'utf8'))
-  expect(file().conversation).toEqual({ engine: 'broken' })
-  await broken.getByRole('button', { name: 'Undo' }).click()
-  await expect(opencode).toContainText('Used for new conversations')
-  expect(file().conversation?.engine).toBeUndefined()
-})
-
-test('a product’s checks and default factory are changed where it is', async ({ page, create }) => {
+test('each new thing is found by its name in the commands', async ({ page, create }) => {
   const bench = await create()
   await bench.serve()
   await bench.openToday(page)
-  await goTo(page, 'setup')
-  const shop = there(page, 'shop')
-  await shop.getByRole('button', { name: 'Change shop' }).click()
-  const form = shop.getByRole('form', { name: 'Change shop' })
-  await form.getByRole('button', { name: 'Show what it would change' }).click()
-  await expect(form).toContainText('Nothing is different.')
-  await form.getByRole('textbox', { name: 'Command of test' }).fill('grep -q right answer')
-  await form.getByRole('button', { name: 'Show what it would change' }).click()
-  await expect(page.getByRole('region', { name: 'What Flab will do' })).toContainText(
-    'grep -q right answer',
-  )
-  await doIt(page)
-  await expect(form).toHaveCount(0)
-  await expect(shop.getByRole('listitem')).toHaveText('test grep -q right answer')
-})
-
-test('each new thing has a button that leads to where it is made', async ({ page, create }) => {
-  test.slow()
-  const bench = await create()
-  await bench.serve()
-  await bench.openToday(page)
-  const back = async () => {
-    await goTo(page, 'setup')
-    await expect(heading(page)).toHaveText('Setup')
+  for (const [name, title] of [
+    ['Products', 'Products'],
+    ['Engines', 'Engines'],
+    ['Connections', 'Connections'],
+    ['Appearance', 'Appearance'],
+    ['Your day', 'Your day'],
+  ] as const) {
+    await command(page, 'Go to Today')
+    await command(page, name)
+    await expect(page.getByRole('heading', { level: 2, name: title, exact: true })).toBeVisible()
   }
-  const inRow = (name: string) => addNew(page).getByRole('listitem', { name, exact: true })
+  await page.getByRole('button', { name: 'Set up the end of the day' }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await page.keyboard.press('Escape')
 
-  await back()
-  await inRow('Product').getByRole('button', { name: 'Add a product' }).click()
-  await expect(
-    inRow('Product').getByRole('combobox', { name: 'Folder of a product to add' }),
-  ).toBeVisible()
-  await inRow('Checks for a product').getByRole('button', { name: 'Change checks' }).click()
-  await expect(there(page, 'shop').getByRole('form', { name: 'Change shop' })).toBeVisible()
-
-  await inRow('Checks for a product')
-    .getByRole('button', { name: 'Ask an agent to set up checks' })
-    .click()
+  // An agent can find checks for a product.
+  await goTo(page, 'settings/checks')
+  await page.getByRole('button', { name: 'Ask an agent to find some' }).click()
   await expect(field(page)).toHaveValue(/about the product `shop`/)
-
-  await back()
-  await inRow('Factory').getByRole('button', { name: 'Open Factories' }).click()
-  await expect(heading(page)).toHaveText('Factories')
-  await back()
-  await inRow('Factory').getByRole('button', { name: 'Ask an agent to make a factory' }).click()
-  await expect(field(page)).toHaveValue(/factory/)
-
-  // Flab starts no other automation yet, so none is offered.
-  await back()
-  await expect(addNew(page)).not.toContainText(/automation/i)
-  await inRow('The end of your day')
-    .getByRole('button', { name: 'Set up the end of the day' })
-    .click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await page.keyboard.press('Escape')
-
-  await inRow('GitHub').getByRole('link', { name: 'Set up GitHub' }).click()
-  await expect(page.getByRole('textbox', { name: 'Title' })).toBeVisible()
-  await back()
-  await inRow('Tool or panel').getByRole('link', { name: 'Make a panel' }).click()
-  await expect(page.getByRole('form', { name: 'New panel' })).toBeVisible()
-  // It doesn't begin with mistakes about what nobody has written yet.
-  await expect(page.getByRole('form', { name: 'New panel' })).not.toContainText('not right yet')
-  await back()
-  await inRow('Tool or panel').getByRole('link', { name: 'Ask an agent for a tool' }).click()
-  await expect(page.getByRole('textbox', { name: 'What are you missing?' })).toBeVisible()
-  await back()
-  await inRow('Workspace').getByRole('button', { name: 'New workspace' }).click()
-  await expect(page.getByRole('dialog')).toBeVisible()
-  await page.keyboard.press('Escape')
-  await inRow('Extension').getByRole('link', { name: 'Extensions of others' }).click()
-  await expect(heading(page)).toHaveText('Tools')
-  await back()
-  await inRow('Daily file').getByRole('link', { name: 'Choose your file' }).click()
-  await expect(heading(page)).toHaveText('Settings')
-  await expect(page.getByRole('textbox', { name: 'Daily file' })).toBeFocused()
 })
 
 test('an address fills in the folder of a new product, and reads nothing', async ({
@@ -438,28 +326,28 @@ test('an address fills in the folder of a new product, and reads nothing', async
   })
   const folder = bench.path('new one')
   await goTo(page, `setup/add-product/${encodeURIComponent(folder)}`)
-  const form = addNew(page).getByRole('listitem', { name: 'Product', exact: true })
-  const field_ = form.getByRole('combobox', { name: 'Folder of a product to add' })
+  const form = line(page, 'Add a product')
+  const field_ = form.getByRole('combobox', { name: 'Folder of the product' })
   await expect(field_).toHaveValue(folder)
-  await expect(form).toContainText('The address filled in the folder')
+  await expect(form).toContainText('The address filled this in')
   await page.waitForTimeout(300)
   expect(read).toEqual([])
-  await form.getByRole('button', { name: 'Look at the folder' }).click()
-  await expect(form.getByRole('textbox', { name: 'Name of the product' })).toHaveValue('new-one')
+  await form.getByRole('button', { name: 'Next' }).click()
+  await expect(form.getByRole('textbox', { name: 'Name', exact: true })).toHaveValue('new-one')
 
   // A folder that is a product already leads to it.
   await goTo(page, 'today')
   await goTo(page, `setup/add-product/${encodeURIComponent(`${bench.path('shop')}/`)}`)
-  await expect(there(page, 'shop')).toBeFocused()
-  await expect(page.getByRole('combobox', { name: 'Folder of a product to add' })).toHaveCount(0)
+  await expect(line(page, 'shop').getByRole('textbox').first()).toBeFocused()
+  await expect(page.getByRole('combobox', { name: 'Folder of the product' })).toHaveCount(0)
 
   // Anybody can write an address.
   await goTo(page, 'today')
   await goTo(page, 'setup/add-product/%E0%A4')
-  await expect(heading(page)).toHaveText('Setup')
+  await expect(heading(page)).toHaveText('Settings')
   await goTo(page, 'today')
   await goTo(page, `setup/add-product/${encodeURIComponent('<img src=x onerror=alert(1)>\u202e')}`)
-  await expect(page.getByRole('combobox', { name: 'Folder of a product to add' })).toBeVisible()
+  await expect(page.getByRole('combobox', { name: 'Folder of the product' })).toBeVisible()
   await expect(page.locator('main img[src="x"]')).toHaveCount(0)
 })
 
@@ -481,12 +369,12 @@ test('with only Claude Code, everything goes to Claude Code', async ({ page, cre
   await bench.serve()
   await bench.openToday(page)
   await goTo(page, 'setup')
-  await expect(there(page, 'Claude Code')).toContainText('Used for new conversations')
-  await task(page, 'An engine').getByRole('button', { name: 'Check Claude Code' }).click()
-  await expect(task(page, 'An engine')).toHaveCount(0)
+  await step(page, 'An engine').locator('.line').click()
+  await step(page, 'An engine').getByRole('button', { name: 'Check Claude Code' }).click()
+  await done(page, 'An engine')
 
-  await goTo(page, 'settings')
-  for (const name of ['Engine for new conversations', 'Engine that makes tools']) {
+  await goTo(page, 'settings/engines')
+  for (const name of ['New conversations use', 'Tools are made with']) {
     await expect(page.getByRole('combobox', { name, exact: true })).toHaveValue('claude')
   }
 
@@ -504,11 +392,14 @@ test('an engine that the settings name and that is missing is left to do', async
   await bench.serve()
   await bench.openToday(page)
   await goTo(page, 'setup')
-  const engines = task(page, 'An engine')
-  await expect(engines).toContainText('New conversations are set to use OpenCode')
+  const engines = step(page, 'An engine')
+  await engines.locator('.line').click()
+  await expect(engines).toContainText(
+    'New conversations use OpenCode, which isn’t on this computer',
+  )
   await engines.getByRole('button', { name: 'Use Claude Code for new conversations' }).click()
   await expect.poll(() => settingsOf(bench).conversation.engine).toBe('claude')
-  await expect(engines).toContainText('Tools are set to be made with OpenCode')
+  await expect(engines).toContainText('Tools are made with OpenCode, which isn’t on this computer')
   await engines.getByRole('button', { name: 'Use Claude Code to make tools' }).click()
   await expect.poll(() => settingsOf(bench).tool_maker.engine).toBe('claude')
 })
@@ -527,9 +418,14 @@ test('a product with several repositories has one row, and Setup opens', async (
   await bench.serve()
   await bench.openToday(page)
   await goTo(page, 'setup')
-  await expect(task(page, 'Where your products are').getByRole('combobox')).toHaveCount(2)
-  const pair = there(page, 'pair')
+  await step(page, 'Where your products are').locator('.line').click()
+  await expect(step(page, 'Where your products are').getByRole('combobox')).toHaveCount(2)
+  await goTo(page, 'settings/products')
+  const pair = line(page, 'pair')
   await expect(pair).toHaveCount(1)
+  await expect(pair).toContainText('Folder missing')
+  await pair.locator('.line').click()
+  await expect(pair.getByRole('combobox', { name: 'Folder of pair' })).toHaveCount(2)
   await expect(pair).toContainText('example.com/pair-a')
   await expect(pair).toContainText('example.com/pair-b')
 
@@ -542,10 +438,13 @@ test('a product with several repositories has one row, and Setup opens', async (
     },
   })
   await page.reload()
-  await there(page, 'OpenCode').getByRole('button', { name: 'Check that OpenCode answers' }).click()
-  const first = todo(page).getByRole('combobox', { name: 'Product' })
-  await expect(first.getByRole('option')).toHaveText(['shop'])
-  await expect(pair.getByRole('button', { name: 'Change pair' })).toHaveCount(1)
+  await pair.locator('.line').click()
+  await expect(pair.getByRole('form', { name: 'Change pair' })).toBeVisible()
+  await goTo(page, 'setup')
+  await step(page, 'An engine').getByRole('button', { name: 'Check OpenCode' }).click()
+  // With one product to run on, there is nothing to choose.
+  await expect(firstRun(page).getByRole('combobox', { name: 'Model' })).toBeVisible()
+  await expect(firstRun(page).getByRole('combobox', { name: 'Product' })).toHaveCount(0)
   expect(errors).toEqual([])
 })
 
@@ -557,11 +456,11 @@ test('an address leads to a product however its folder is written, and follows n
   symlinkSync(bench.path('shop'), bench.path('home/link'))
   await bench.serve()
   await bench.openToday(page)
-  const field = page.getByRole('combobox', { name: 'Folder of a product to add' })
+  const field = page.getByRole('combobox', { name: 'Folder of the product' })
   for (const written of [bench.path('shop'), '~/../shop/', `${bench.path('flab')}/../shop`]) {
     await goTo(page, 'today')
     await goTo(page, `setup/add-product/${encodeURIComponent(written)}`)
-    await expect(there(page, 'shop')).toBeFocused()
+    await expect(line(page, 'shop').getByRole('textbox').first()).toBeFocused()
     await expect(field).toHaveCount(0)
   }
   // Anybody can write an address, so where a link in it leads isn't looked at.
@@ -578,67 +477,120 @@ test('an edit after the plan takes the plan away', async ({ page, create }) => {
   await bench.serve()
   await bench.openToday(page)
   await goTo(page, 'setup')
-  const plan = page.getByRole('region', { name: 'What Flab will do' })
-  const git = task(page, 'Git’s name for you')
+  const git = step(page, 'Your name in Git')
   await git.getByRole('textbox', { name: 'Name' }).fill('Ana')
   await git.getByRole('textbox', { name: 'Email' }).fill('ana@example.com')
-  await git.getByRole('button', { name: 'Show what it would write' }).click()
-  await expect(plan).toBeVisible()
+  await git.getByRole('button', { name: 'Review' }).click()
+  await expect(plan(page)).toBeVisible()
   await git.getByRole('textbox', { name: 'Name' }).fill('Bea')
-  await expect(plan).toHaveCount(0)
-  await git.getByRole('button', { name: 'Show what it would write' }).click()
-  await doIt(page)
+  await expect(plan(page)).toHaveCount(0)
+  await git.getByRole('button', { name: 'Review' }).click()
+  // What Flab knows then comes late. Until it is there the plan stays, and the form isn't back.
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  await expect(plan(page)).toBeVisible()
+  await page.route('**/api/ready', async (route) => {
+    await held
+    await route.continue()
+  })
+  const asked = page.waitForRequest('**/api/ready')
+  await plan(page).getByRole('button').first().click()
+  await asked
+  await expect(plan(page)).toBeVisible()
+  await expect(git.getByRole('button', { name: 'Review' })).toHaveCount(0)
+  answer()
+  await expect(plan(page)).toHaveCount(0)
 
-  const flab = task(page, 'Your Flab repository')
-  await flab.getByRole('button', { name: 'Show what it would do' }).click()
-  await expect(plan).toBeVisible()
+  const flab = step(page, 'Your Flab repository')
+  await flab.getByRole('button', { name: 'Review' }).click()
+  await expect(plan(page)).toBeVisible()
   await flab.getByRole('combobox').fill(bench.path('home/other'))
-  await expect(plan).toHaveCount(0)
-  await flab.getByRole('button', { name: 'Show what it would do' }).click()
+  await expect(plan(page)).toHaveCount(0)
+  await flab.getByRole('button', { name: 'Review' }).click()
   await doIt(page)
 
-  const product = task(page, 'A product')
-  await product.getByRole('combobox', { name: 'Folder of a product to add' }).fill(cart)
-  await product.getByRole('button', { name: 'Look at the folder' }).click()
-  await product.getByRole('button', { name: 'Show what Flab would add' }).click()
-  await expect(plan).toBeVisible()
-  await product.getByRole('textbox', { name: 'Name of the product' }).fill('basket')
-  await expect(plan).toHaveCount(0)
-  await product.getByRole('button', { name: 'Show what Flab would add' }).click()
-  await expect(plan).toBeVisible()
+  const product = step(page, 'A product')
+  await product.locator('.line').click()
+  await product.getByRole('combobox', { name: 'Folder of the product' }).fill(cart)
+  await product.getByRole('button', { name: 'Next' }).click()
+  await product.getByRole('button', { name: 'Review' }).click()
+  await expect(plan(page)).toBeVisible()
+  await product.getByRole('textbox', { name: 'Name', exact: true }).fill('basket')
+  await expect(plan(page)).toHaveCount(0)
+  await product.getByRole('button', { name: 'Review' }).click()
+  await expect(plan(page)).toBeVisible()
   await product.getByRole('checkbox').first().uncheck()
-  await expect(plan).toHaveCount(0)
+  await expect(plan(page)).toHaveCount(0)
 })
 
-test('the keyboard stays near what was just done', async ({ page, create }) => {
-  const bench = await create()
+test('a yes is sent once, and its plan stays until the next step can be opened', async ({
+  page,
+  create,
+}) => {
+  const bench = await nobody(create)
   await bench.serve()
   await bench.openToday(page)
   await goTo(page, 'setup')
-  const shop = there(page, 'shop')
-  const change = shop.getByRole('button', { name: 'Change shop' })
-  await change.click()
-  const form = shop.getByRole('form', { name: 'Change shop' })
-  await form.getByRole('button', { name: 'Add a check' }).click()
-  await form.getByRole('textbox', { name: 'Name of check 2' }).fill('lint')
-  await form.getByRole('textbox', { name: 'Command of lint' }).fill('true')
-  await form.getByRole('button', { name: 'Remove test' }).click()
-  await expect(form.getByRole('textbox', { name: 'Name of check 1' })).toBeFocused()
-  await form.getByRole('button', { name: 'Remove lint' }).click()
-  await expect(form.getByRole('button', { name: 'Add a check' })).toBeFocused()
+  const git = step(page, 'Your name in Git')
+  await git.getByRole('textbox', { name: 'Name' }).fill('Ana')
+  await git.getByRole('textbox', { name: 'Email' }).fill('ana@example.com')
+  await git.getByRole('button', { name: 'Review' }).click()
+  await expect(plan(page)).toBeVisible()
 
-  const show = form.getByRole('button', { name: 'Show what it would change' })
-  await show.click()
-  await page.getByRole('button', { name: 'Leave it as it is' }).click()
-  await expect(show).toBeFocused()
-  await form.getByRole('button', { name: 'Cancel' }).click()
-  await expect(change).toBeFocused()
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  let sent = 0
+  await page.route('**/api/ready/change', async (route) => {
+    sent += 1
+    await held
+    await route.continue()
+  })
+  await plan(page).getByRole('button', { name: 'Save the name' }).click()
+  await expect(plan(page).getByRole('button', { name: 'Working…' })).toBeVisible()
+  // Nor does the form ask again by itself, or with Enter in a field.
+  await git.getByRole('textbox', { name: 'Name' }).press('Enter')
+  await expect(plan(page).getByRole('button', { name: 'Working…' })).toBeVisible()
+  expect(sent).toBe(1)
+  answer()
+  await done(page, 'Your name in Git')
+  expect(sent).toBe(1)
+})
 
-  await change.click()
-  await form.getByRole('textbox', { name: 'Command of test' }).fill('true')
-  await show.click()
-  await doIt(page)
-  await expect(shop).toBeFocused()
+test('a press on a step that opened by itself just now leaves it open', async ({
+  page,
+  create,
+}) => {
+  const bench = await nobody(create)
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  await expect(step(page, 'An engine')).toBeVisible()
+  // Somebody aims at the next step, and it opens before the press arrives.
+  await page.evaluate(() => {
+    const row = document.querySelector('#row-engine') as HTMLElement
+    row.addEventListener(
+      'focusin',
+      () => {
+        row.querySelector<HTMLElement>('button.line')?.click()
+        document.body.dataset.pressed = 'yes'
+      },
+      { once: true },
+    )
+  })
+  await nameAndRepository(page)
+  await expect(page.locator('body[data-pressed]')).toHaveCount(1)
+  const line = step(page, 'An engine').getByRole('button', { name: /^An engine/ })
+  await expect(line).toHaveAttribute('aria-expanded', 'true')
+  await expect(
+    step(page, 'An engine').getByRole('button', { name: 'Check OpenCode' }),
+  ).toBeVisible()
+  // It is theirs now, so the next press closes it.
+  await line.click()
+  await expect(line).toHaveAttribute('aria-expanded', 'false')
 })
 
 test('what is done leads on to the next thing to do', async ({ page, create }) => {
@@ -647,10 +599,10 @@ test('what is done leads on to the next thing to do', async ({ page, create }) =
   await bench.openToday(page)
   await goTo(page, 'setup')
   await nameAndRepository(page)
-  const check = task(page, 'An engine').getByRole('button', { name: 'Check OpenCode' })
+  const check = step(page, 'An engine').getByRole('button', { name: 'Check OpenCode' })
   await expect(check).toBeFocused()
   await check.click()
-  await expect(task(page, 'A product').getByRole('combobox')).toBeFocused()
+  await expect(step(page, 'A product').getByRole('combobox')).toBeFocused()
 })
 
 test('without a Flab repository, Factories leads to Setup', async ({ page, create }) => {
@@ -673,9 +625,9 @@ test('a program that is missing is said once on a connection', async ({ page, cr
   )
   await bench.serve()
   await bench.openToday(page)
-  await goTo(page, 'tools/connect')
+  await goTo(page, 'settings/connections')
   const main = page.getByRole('main')
-  await expect(main.getByRole('heading', { name: 'My bugs' })).toBeVisible()
+  await expect(line(page, 'My bugs')).toContainText('Program missing')
   await expect(main.getByText('cli.github.com').first()).toBeVisible()
   await expect(main.getByText('cli.github.com')).toHaveCount(1)
 })
@@ -684,11 +636,11 @@ test('GitHub comes first among what can be connected', async ({ page, create }) 
   const bench = await create()
   await bench.serve()
   await bench.openToday(page)
-  await goTo(page, 'setup')
-  await expect(addNew(page).getByText(/^Set up (GitHub|Forgejo|Forkline)$/)).toHaveText([
-    'Set up GitHub',
-    'Set up Forgejo',
-    'Set up Forkline',
+  await goTo(page, 'settings/connections')
+  await expect(page.locator('main .tiles').getByRole('link')).toHaveText([
+    /^GitHub/,
+    /^Forgejo/,
+    /^Forkline/,
   ])
 })
 
@@ -707,14 +659,11 @@ test('a model without an engine stays with OpenCode, whatever else answers', asy
   })
   await bench.serve()
   await bench.openToday(page)
-  await goTo(page, 'setup')
-  await there(page, 'Claude Code')
-    .getByRole('button', { name: 'Check that Claude Code answers' })
-    .click()
-  await expect(there(page, 'Claude Code')).toContainText('Ready')
-  await expect(there(page, 'OpenCode')).toContainText('Used for new conversations')
-  await goTo(page, 'settings')
-  for (const name of ['Engine for new conversations', 'Engine that makes tools']) {
+  await goTo(page, 'settings/engines/engine-claude')
+  const claude = line(page, 'Claude Code')
+  await claude.getByRole('button', { name: 'Check that Claude Code answers' }).click()
+  await expect(claude).toContainText('It answered on')
+  for (const name of ['New conversations use', 'Tools are made with']) {
     await expect(page.getByRole('combobox', { name, exact: true })).toHaveValue('opencode')
   }
   await bench.flab('talk', 'Hello', '--no-wait')
@@ -732,25 +681,26 @@ test('a model without an engine and without OpenCode is left to do, and undone a
   await bench.serve()
   await bench.openToday(page)
   await goTo(page, 'setup')
-  const engines = task(page, 'An engine')
+  const engines = step(page, 'An engine')
+  await engines.locator('.line').click()
   await expect(engines).toContainText(
-    'The model “some/large” for new conversations has no engine of its own',
+    'The model “some/large” for new conversations is one of OpenCode',
   )
-  await expect(engines).toContainText('The model “some/small” for making tools has no engine')
+  await expect(engines).toContainText('The model “some/small” for making tools is one of OpenCode')
 
   await engines.getByRole('button', { name: 'Use Claude Code for new conversations' }).click()
   await expect.poll(() => settingsOf(bench).conversation).toEqual({ engine: 'claude' })
-  const claude = there(page, 'Claude Code')
-  await expect(claude).toContainText('New conversations now use Claude Code')
-  await expect(claude).toContainText('The model “some/large” is cleared')
-  await claude.getByRole('button', { name: 'Undo' }).click()
+  const said = page.getByRole('main').getByRole('status')
+  await expect(said.first()).toContainText('New conversations now use Claude Code')
+  await expect(said.first()).toContainText('The model “some/large” is cleared')
+  await page.getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => settingsOf(bench).conversation).toEqual(before.conversation)
   await expect(engines).toContainText('“some/large”')
 
   await engines.getByRole('button', { name: 'Use Claude Code to make tools' }).click()
   await expect.poll(() => settingsOf(bench).tool_maker).toEqual({ engine: 'claude' })
-  await expect(claude).toContainText('The model “some/small” is cleared')
-  await claude.getByRole('button', { name: 'Undo' }).click()
+  await expect(said.first()).toContainText('The model “some/small” is cleared')
+  await page.getByRole('button', { name: 'Undo' }).click()
   await expect.poll(() => settingsOf(bench).tool_maker).toEqual(before.tool_maker)
 })
 
@@ -822,7 +772,9 @@ async function onADesktop(create: (options?: object) => Promise<Bench>) {
   return bench
 }
 
-const inMenu = (page: Page) => there(page, 'Flab in the applications menu')
+/** As when somebody comes back to the window from another program. */
+const comeBack = (page: Page) => page.evaluate(() => window.dispatchEvent(new Event('focus')))
+const inMenu = (page: Page) => line(page, 'Flab in your applications menu')
 const entryOf = (bench: Bench) => bench.path('home/data/applications/flab-app.desktop')
 
 test('Flab is added to the applications menu and taken out, by a person only', async ({
@@ -833,11 +785,10 @@ test('Flab is added to the applications menu and taken out, by a person only', a
   await page.setViewportSize({ width: 390, height: 844 })
   const { url } = await bench.serve()
   await bench.openToday(page)
-  await goTo(page, 'setup')
+  await goTo(page, 'settings/look')
   const row = inMenu(page)
   await expect(row).toContainText('Not added')
-  // It works without, so it is never left to do.
-  await expect(todo(page)).not.toContainText('menu')
+  await row.locator('.line').click()
 
   // A program with the token can't press it.
   const token = readFileSync(join(bench.data, 'token'), 'utf8').trim()
@@ -854,8 +805,8 @@ test('Flab is added to the applications menu and taken out, by a person only', a
   // The suite runs a copy of the program, see `programs.ts`.
   const built = process.env.FLAB_TARGET ?? join(import.meta.dirname, '../../../target')
   const program = join(built, 'debug/flab')
-  await expect(row).toContainText(`It starts ${program}`)
-  await expect(row).toContainText(`The entry is ${entryOf(bench)}`)
+  await expect(row).toContainText(program)
+  await expect(row).toContainText(entryOf(bench))
   expect(readFileSync(entryOf(bench), 'utf8')).toContain(`Exec="${program}" --from-menu`)
   // The keyboard stays on the one button.
   const remove = row.getByRole('button', { name: 'Remove from the menu' })
@@ -875,16 +826,28 @@ test('a file of somebody else in its place is said, and stays', async ({ page, c
   await page.setViewportSize({ width: 390, height: 844 })
   await bench.serve()
   await bench.openToday(page)
-  await goTo(page, 'setup')
+  await goTo(page, 'settings/look')
   const row = inMenu(page)
+  await expect(row).toContainText('Has a problem')
+  await row.locator('.line').click()
   await expect(row).toContainText(`${entryOf(bench)} isn't Flab's`)
-  await expect(row.getByRole('button')).toHaveCount(0)
+  await expect(row.locator('.inside').getByRole('button')).toHaveCount(0)
   await expectReadable(page)
   expect(await sticksOut(page)).toEqual(fits)
 
   // Gone, and looked at again, it can be added. A file that appears after that look is refused.
   rmSync(entryOf(bench))
-  await computer(page).getByRole('button', { name: 'Look again' }).click()
+  // The page can look twice, and a second look would already see the file that comes now.
+  let seen: string | undefined
+  await page.route('**/api/ready', async (route) => {
+    seen ??= await (await route.fetch()).text()
+    await route.fulfill({ contentType: 'application/json', body: seen })
+  })
+  await page.route('**/api/ready/menu', async (route) => {
+    await page.unroute('**/api/ready')
+    await route.continue()
+  })
+  await comeBack(page)
   const add = row.getByRole('button', { name: 'Add to the menu' })
   await expect(add).toBeVisible()
   bench.write('home/data/applications/flab-app.desktop', '[Desktop Entry]\nName=Mine\n')
@@ -894,7 +857,7 @@ test('a file of somebody else in its place is said, and stays', async ({ page, c
 
   // What was refused isn't said any more once it is put right.
   rmSync(entryOf(bench))
-  await computer(page).getByRole('button', { name: 'Look again' }).click()
+  await comeBack(page)
   await expect(row.getByRole('button', { name: 'Add to the menu' })).toBeVisible()
   await expect(row.getByRole('alert')).toHaveCount(0)
 })
@@ -904,8 +867,8 @@ test('over SSH there is no applications menu', async ({ page, create }) => {
   bench.variables.SSH_CONNECTION = '1 2 3 4'
   await bench.serve()
   await bench.openToday(page)
-  await goTo(page, 'setup')
-  await expect(there(page, 'Your Flab repository')).toBeVisible()
+  await goTo(page, 'settings/look')
+  await expect(page.getByRole('radio', { name: 'Paper' })).toBeVisible()
   await expect(inMenu(page)).toHaveCount(0)
 })
 
@@ -964,12 +927,11 @@ test('a folder is chosen in a dialog, which only fills in the field', async ({ p
   await page.setViewportSize({ width: 390, height: 844 })
   await bench.serve()
   await bench.openToday(page)
-  await goTo(page, 'setup')
-  await addNew(page).getByRole('button', { name: 'Add a product' }).click()
-  const path = page.getByRole('combobox', { name: 'Folder of a product to add' })
-  const choose = page.getByRole('button', { name: 'Choose… Folder of a product to add' })
+  await goTo(page, 'settings/products/new')
+  const path = page.getByRole('combobox', { name: 'Folder of the product' })
+  const choose = page.getByRole('button', { name: 'Choose… Folder of the product' })
   const stop = page.getByRole('button', { name: 'Stop waiting' })
-  const form = addNew(page).getByRole('listitem', { name: 'Product', exact: true })
+  const form = line(page, 'Add a product')
   const submitted: string[] = []
   page.on('request', (request) => {
     if (/\/api\/ready\/(look|change)/.test(request.url())) submitted.push(request.url())
@@ -977,8 +939,13 @@ test('a folder is chosen in a dialog, which only fills in the field', async ({ p
 
   // It begins where the field points, and fills in what is chosen.
   await path.fill(bench.path('shop/gone'))
+  const next = form.getByRole('button', { name: 'Next' })
+  const before = await next.boundingBox()
   await choose.press('Enter')
-  await expect(form.getByRole('status')).toContainText('A folder dialog is open')
+  // Nothing moves: what is said takes the place of the help.
+  await expect(form.getByRole('status')).toContainText('The dialog is open')
+  await expect(stop).toBeFocused()
+  expect(await next.boundingBox()).toEqual(before)
   await dialog.opened(1)
   expect(dialog.asked()).toEqual(['--choose-folder', bench.path('shop')])
   await expectReadable(page)
@@ -1037,8 +1004,8 @@ test('a chosen folder takes away the plan for another one', async ({ page, creat
   await bench.serve()
   await bench.openToday(page)
   await goTo(page, 'setup')
-  const flab = task(page, 'Your Flab repository')
-  await flab.getByRole('button', { name: 'Show what it would do' }).click()
+  const flab = step(page, 'Your Flab repository')
+  await flab.getByRole('button', { name: 'Review' }).click()
   const plan = flab.getByRole('region', { name: 'What Flab will do' })
   await expect(plan).toBeVisible()
 
@@ -1053,8 +1020,7 @@ test('where no dialog can open, there is only the field', async ({ page, create 
   const bench = await create()
   await bench.serve()
   await bench.openToday(page)
-  await goTo(page, 'setup')
-  await addNew(page).getByRole('button', { name: 'Add a product' }).click()
-  await expect(page.getByRole('combobox', { name: 'Folder of a product to add' })).toBeVisible()
+  await goTo(page, 'settings/products/new')
+  await expect(page.getByRole('combobox', { name: 'Folder of the product' })).toBeVisible()
   await expect(page.getByRole('button', { name: /^Choose…/ })).toHaveCount(0)
 })

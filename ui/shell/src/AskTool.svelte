@@ -42,6 +42,9 @@ let claude = $state.raw<string[]>([])
 /** Empty for the one of the settings. */
 let picked = $state('')
 const engine = $derived(picked || maker?.engine || '')
+/** The usual model of each engine, where the page can know it. */
+let usual = $state.raw<Record<string, string | null>>({})
+const model = $derived(engine === maker?.engine ? maker.model : usual[engine])
 /** The same one while the wish is the same, so that asking again can't start a second run. */
 let last = { wish: '', key: '' }
 
@@ -60,6 +63,9 @@ async function learn() {
     engines = known.engines
     maker = found
     unshown = undefined
+    // Only for the words about it. The core knows it anyway.
+    const models = await api.ready?.models().catch(() => undefined)
+    usual = Object.fromEntries(Object.entries(models ?? {}).map(([name, one]) => [name, one.usual]))
   } catch (error) {
     unshown = String(error)
   }
@@ -145,7 +151,7 @@ async function send() {
     {/if}
     {#if maker && engines}
       <p class="quiet small">
-        This starts {visibly(engine)} with {maker.model && engine === maker.engine ? `the model ${visibly(maker.model)}` : 'the model that it uses anyway'}.
+        This starts {visibly(engine)} with {model ? `the model ${visibly(model)}` : 'the model that it uses anyway'}.
         It works in a copy, and gets your request, the tool, and what your other tools say about themselves.
         {#if api.ready}
           <a href="#settings/tool-maker">Change the usual one in Settings</a>

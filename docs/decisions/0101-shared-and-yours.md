@@ -95,7 +95,7 @@ settings: { filter: "is:open assignee:@me repo:acme/shop", account: ana-work }
 ```yaml
 runs:
   gh:
-    install: Install it from https://cli.github.com, and sign in with “gh auth login”.
+    install: Install it from https://cli.github.com. Then sign in with `gh auth login`.
     account: { is: "{account}", ask: [auth, token, --user, "{account}"], as: GH_TOKEN }
 ```
 
@@ -177,7 +177,7 @@ show: list
 - **Every needed setting that a shared file leaves out** is a note of `flab check`, not only those about a person. Until it's set, nothing is asked, and the connection says "It needs your own: …".
 - **"Set it up" is only for what is needed and nobody has said.** A setting that can be empty, such as the file of an optional token, is under "Change".
 - **A file of your own with mistakes is never written over.** "Remove" takes it away.
-- **"Save to the file" is there only if something of yours could go into it.**
+- **"Save to the file" is there only if something of yours could go into it.** For a connection it is called "Share with your team", because few who set one up know that it is a file, and "Back to the file" is "Use the shared one".
 - **A broken file on either side breaks the connection,** and nothing is asked. So a "Not here" never gets lost silently.
 - **One whose shared file is gone isn't asked** until you choose "Keep it as mine".
 - **Yours for another connector** is replaced when you save in the page.

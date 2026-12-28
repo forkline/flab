@@ -22,12 +22,16 @@ use crate::{
 
 /// The kinds that a provider can give.
 pub const PROVIDED: [&str; 3] = ["flab/ticket", "flab/agent", "flab/automation"];
-const FIELDS: [&str; 9] = [
-    "kind", "title", "provides", "settings", "talks-to", "runs", "changes", "writes", "contract",
+const FIELDS: [&str; 10] = [
+    "kind", "title", "provides", "settings", "offers", "talks-to", "runs", "changes", "writes",
+    "contract",
 ];
-const SETTING: [&str; 7] = [
-    "title", "hint", "advice", "optional", "choices", "secret", "yours",
+const SETTING: [&str; 8] = [
+    "title", "hint", "advice", "optional", "more", "choices", "secret", "yours",
 ];
+const OFFER: [&str; 2] = ["title", "settings"];
+/// More than a person takes in at a look.
+const MOST_OFFERS: usize = 6;
 const SECRET: [&str; 4] = ["server", "header", "form", "for"];
 const WRITE: [&str; 2] = ["send", "with"];
 /// What a request that changes something can be. One that only reads isn't among them.
@@ -58,6 +62,9 @@ pub struct Connector {
     pub provides: BTreeMap<String, Provided>,
     /// What each connection has to say, in the order of the file.
     pub settings: Vec<(String, Setting)>,
+    /// What most people want from it, for the form to offer first.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub offers: Vec<Offer>,
     /// The servers that it asks, such as `https://api.example` or `{server}`.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub talks_to: Vec<String>,
@@ -200,6 +207,13 @@ pub enum By {
     },
 }
 
+/// Settings that go together, under a name that says what a person gets with them.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Offer {
+    pub title: String,
+    pub settings: BTreeMap<String, String>,
+}
+
 /// How a token is sent.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct SecretForm {
@@ -224,6 +238,9 @@ pub struct Setting {
     pub advice: Option<String>,
     /// It can be empty.
     pub optional: bool,
+    /// Few need it, so the form has it behind "More options".
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub more: bool,
     /// The only values. The first is the usual one.
     pub choices: Vec<String>,
     /// The setting names a file with a token. Only Flab reads it.
@@ -446,6 +463,8 @@ fn read_connector(text: &str, folder: Option<&Path>, report: &mut Reporter) -> O
     let settings = fields.take("settings");
     let settings = settings.map(|node| read_settings(node, report));
     let settings = settings.unwrap_or_default();
+    let offers = fields.take("offers");
+    let offers = offers.map(|node| read_offers(node, &settings, report));
     let provides = fields.require("provides", EXAMPLE, report);
     let provides = provides.map(|node| read_provides(node, folder, report));
     let mut provides = provides.unwrap_or_default();
@@ -484,6 +503,19 @@ fn read_connector(text: &str, folder: Option<&Path>, report: &mut Reporter) -> O
     let writes = fields.take("writes");
     let writes = writes.map(|node| read_writes(node, report));
     let writes = writes.unwrap_or_default();
+    let offers = offers.unwrap_or_default();
+    // A server that a person chose may be at home, so the author can't choose it for them.
+    let chosen = |offer: &Offer| {
+        let mut names = talks_to.iter().flat_map(|server| values(server));
+        names.any(|name| offer.settings.contains_key(name))
+    };
+    if offers.iter().any(chosen) {
+        report.add(
+            fields.line_of("offers"),
+            "An offer can't choose the server.",
+            "Leave it out. The person fills it in.",
+        );
+    }
     if fields.has("writes") {
         let mut wrong =
             |message: &str, fix: &str| report.add(fields.line_of("writes"), message, fix);
@@ -538,6 +570,7 @@ fn read_connector(text: &str, folder: Option<&Path>, report: &mut Reporter) -> O
         title: title?,
         provides,
         settings,
+        offers,
         talks_to,
         runs,
         changes,
@@ -1041,18 +1074,102 @@ fn read_settings(node: Node, report: &mut Reporter) -> Vec<(String, Setting)> {
         let secret = secret.and_then(|node| read_secret(node, report));
         let yours = fields.take("yours");
         let yours = yours.is_some_and(|node| read_yes_or_no(node, "`yours`", report));
+        let choices: Vec<_> = choices.map(|(choice, _)| choice).collect();
+        let more = fields.take("more");
+        let more = more.is_some_and(|node| read_yes_or_no(node, "`more`", report));
+        if more && !optional && choices.is_empty() {
+            report.add(
+                line,
+                format!("`{key}` has to be filled in, so it can't be behind `more`."),
+                "Remove `more`, or say `optional: true`.",
+            );
+        }
         let setting = Setting {
             title: title.unwrap_or_default(),
             hint,
             advice,
             optional,
-            choices: choices.map(|(choice, _)| choice).collect(),
+            more,
+            choices,
             secret,
             yours,
         };
         settings.push((key, setting));
     }
     settings
+}
+
+/// `offers: [{ title: Assigned to me, settings: { filter: "assignee:@me" } }]`
+fn read_offers(node: Node, settings: &[(String, Setting)], report: &mut Reporter) -> Vec<Offer> {
+    let line = node.line;
+    let items = match node.value {
+        Value::List(items) => items,
+        Value::Invalid => return Vec::new(),
+        _ => {
+            report.add(
+                line,
+                "`offers` should be a list.",
+                "Write it as `offers: [{ title: Open ones, settings: { state: open } }]`.",
+            );
+            return Vec::new();
+        }
+    };
+    if items.len() > MOST_OFFERS {
+        report.add(
+            line,
+            format!("A connector has at most {MOST_OFFERS} offers."),
+            "Keep those that most people want.",
+        );
+    }
+    let names: Vec<_> = settings.iter().map(|(name, _)| name.as_str()).collect();
+    let mut offers = Vec::new();
+    for item in items.into_iter().take(MOST_OFFERS) {
+        let line = item.line;
+        let Some(mut fields) = Fields::read(item, line, "an offer", &OFFER, report) else {
+            continue;
+        };
+        let title = fields.require("title", "title: Assigned to me", report);
+        let title = title.and_then(|node| read_title(node, report));
+        let said = fields.require("settings", "settings: { state: open }", report);
+        let Some(Value::Map(entries)) = said.map(|node| node.value) else {
+            report.add(
+                line,
+                "An offer should give settings a value.",
+                "Write it as `settings: { state: open }`.",
+            );
+            continue;
+        };
+        let mut chosen = BTreeMap::new();
+        for Entry { key, line, value } in entries {
+            let Some(value) = crate::fields::text(value, "the value of a setting", report) else {
+                continue;
+            };
+            let Some((_, setting)) = settings.iter().find(|(name, _)| *name == key) else {
+                let message = format!("There is no setting `{key}`.");
+                report.add(line, message, suggest(&key, &names));
+                continue;
+            };
+            if setting.is_yours(&key) {
+                report.add(
+                    line,
+                    format!("`{key}` is about the person, so an offer can't fill it in."),
+                    "Remove it.",
+                );
+            } else if !setting.choices.is_empty() && !setting.choices.contains(&value) {
+                report.add(
+                    line,
+                    format!("`{key}` can't be `{value}`."),
+                    format!("Write one of `{}`.", setting.choices.join("`, `")),
+                );
+            }
+            chosen.insert(key, value);
+        }
+        offers.push(Offer {
+            title: title.unwrap_or_default(),
+            settings: chosen,
+        });
+    }
+    offers
 }
 
 fn read_secret(node: Node, report: &mut Reporter) -> Option<SecretForm> {

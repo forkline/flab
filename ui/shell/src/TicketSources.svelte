@@ -115,7 +115,7 @@ function leftOut({ left_out, wrong = [] }: About) {
         This tool shows tickets, and Flab isn’t connected to a tracker yet, such as GitHub or a
         Forgejo server.
       </p>
-      <a class="button" href="#tools/connect">Set up a connection</a>
+      <a class="button" href="#settings/connections">Set up a connection</a>
     </div>
   {:else if look}
     <ul class="flab-aligned">
@@ -125,7 +125,7 @@ function leftOut({ left_out, wrong = [] }: About) {
             This asks the connection <code>{visibly(name)}</code>,
             {off ? 'which you turned off on this computer.' : 'and there is none.'}
           </p>
-          <a class="button flab-act" href={off ? '#tools/connect' : `#tools/connect/${encodeURIComponent(name)}`}>
+          <a class="button flab-act" href={off ? '#settings/connections' : `#settings/connections/${encodeURIComponent(name)}`}>
             {off ? 'Connections' : 'Set it up'}
           </a>
         </li>
@@ -155,11 +155,11 @@ function leftOut({ left_out, wrong = [] }: About) {
           {:else if about.set_up}
             <a
               class="button flab-act"
-              href="#tools/connect/{encodeURIComponent(about.name)}/set-up"
+              href="#settings/connections/{encodeURIComponent(about.name)}/set-up"
               aria-label="Set up {visibly(about.title)}">Set it up</a
             >
           {:else if about.state === 'broken'}
-            <a class="button flab-act" href="#tools/connect/{encodeURIComponent(about.name)}">Repair it</a>
+            <a class="button flab-act" href="#settings/connections/{encodeURIComponent(about.name)}">Repair it</a>
           {/if}
         </li>
       {/each}
@@ -170,7 +170,7 @@ function leftOut({ left_out, wrong = [] }: About) {
           {isAsking ? 'Asking…' : 'Look again'}
         </button>
       {/if}
-      <a class="button" href="#tools/connect">Connections</a>
+      <a class="button" href="#settings/connections">Connections</a>
     </div>
   {/if}
   {#if failed}<p class="line needs" role="alert">{visibly(failed)}</p>{/if}
