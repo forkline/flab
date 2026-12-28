@@ -37,6 +37,8 @@ interface Props {
   pointing?: boolean
   onPointed?(chosen: Chosen | undefined): void
   onFailures?(failures: Failure[]): void
+  /** Whether Flab asks here with which data it opens. What the tool brings up doesn't count. */
+  onAsks?(isAsking: boolean): void
   /** Whether there is something that can be pointed at. */
   shown?: boolean
   services: Services
@@ -59,6 +61,7 @@ let {
   pointing = false,
   onPointed,
   onFailures,
+  onAsks,
   shown = $bindable(false),
   services,
   theme,
@@ -89,6 +92,13 @@ const source = $derived(data === 'made-up' ? made && { ...made, where: api.where
 const isOpen = $derived(tool !== undefined && data !== undefined && !hung && source !== undefined)
 $effect.pre(() => {
   shown = isOpen
+})
+
+const isAsking = $derived(tool !== undefined && data === undefined)
+$effect(() => {
+  if (!isAsking) return
+  untrack(() => onAsks?.(true))
+  return () => onAsks?.(false)
 })
 
 let note = $state.raw<ReturnType<typeof opens>>()
@@ -198,8 +208,10 @@ const isEarly = $derived(steady ? !steady.ready : false)
     height: min(460px, 60dvh);
   }
 
+  /* All around it scrolls already, so what it asks is there in full. */
   .slot.low {
-    height: clamp(160px, 30dvh - 60px, 320px);
+    height: auto;
+    min-height: clamp(160px, 30dvh - 60px, 320px);
   }
 
   .words {

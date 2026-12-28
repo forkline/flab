@@ -75,7 +75,7 @@ The page can change in the moment in which you press something: an answer from a
 
 The same rule holds for the other forms that start an engine: "Ask an agent" waits until the line that says which engine and model it starts is there, and "Start the run" of "Next step" until the products, the factory and what the repository starts by itself are there. A button that becomes available by itself, such as "Ask an agent" or "Start the run", then waits for a moment as "Send" does ([below](#no-button-counts-right-after-it-appeared)).
 
-**A question gets the room.** While one is open, of the engine or of Flab below the tool, the field has no choice of engine and model. On a narrow or low screen it is also one line with "Stop" beside it, and "Send" and the line about the place are gone. Going to the field brings them back. What was written stays, and `Enter` on the one line opens it and sends nothing.
+**A question gets the room.** While one is open, of the engine, of Flab below the tool, or about [the data of a preview](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything), the field has no choice of engine and model. On a narrow or low screen it is also one line with "Stop" beside it, and "Send" and the line about the place are gone. Going to the field brings them back. What was written stays, and `Enter` on the one line opens it and sends nothing.
 
 ### The conversation is in Work
 

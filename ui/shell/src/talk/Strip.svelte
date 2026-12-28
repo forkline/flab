@@ -803,10 +803,12 @@ const small = '(width < 760px), (height < 560px)'
 let opened = $state(false)
 /** On a small screen, the field is one line then. */
 const isBrief = $derived(open.length > 0 && !opened)
+/** Flab asks with which data a preview opens. A line that the preview brings up isn't one of these. */
+let previewAsks = $state(false)
 /** Without the choice of engine and model, which would take room from a question. */
-const isCompact = $derived((open.length > 0 || asksBelowTool) && !opened)
+const isCompact = $derived((open.length > 0 || asksBelowTool || previewAsks) && !opened)
 const questions = $derived(
-  JSON.stringify([conversation?.id, open.map(({ id }) => id), asksBelowTool]),
+  JSON.stringify([conversation?.id, open.map(({ id }) => id), asksBelowTool, previewAsks]),
 )
 $effect(() => {
   void questions
@@ -1184,7 +1186,15 @@ const givesWay = $derived(
         <!-- A question comes before everything, also before this. -->
         {#if talk && open.length === 0}
           {#key talk.ref.id}
-            <ShownTools {api} {services} {talk} steady={asks} />
+            <ShownTools
+              {api}
+              {services}
+              {talk}
+              steady={asks}
+              onAsks={(isAsking) => {
+                previewAsks = isAsking
+              }}
+            />
             <Made {api} {talk} onOpen={(thing) => services.show(thing)} />
           {/key}
         {/if}

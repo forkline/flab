@@ -34,6 +34,9 @@ async function begin(page: Page, create: Create, talk: Step[][], isPhone = false
   await bench.waitFor(run, 'waiting')
   await bench.serve(undefined, [])
   await bench.open(page)
+  // Until somebody has read it, what Flab says about Firefox leaves a card on a phone no room.
+  if (page.context().browser()?.browserType().name() === 'firefox')
+    await page.getByRole('button', { name: 'I understand' }).click()
   await goTo(page, 'mine')
   if (isPhone)
     await page

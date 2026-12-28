@@ -20,9 +20,11 @@ interface Props {
   services: TalkServices
   talk: Conversation
   steady: Steady
+  /** Flab asks with which data a preview opens. */
+  onAsks(isAsking: boolean): void
 }
 
-const { api, services, talk, steady }: Props = $props()
+const { api, services, talk, steady, onAsks }: Props = $props()
 const id = $derived(talk.ref.id)
 const shown = $derived(waitingTools(talk))
 const adds = $derived(services.adds)
@@ -125,6 +127,7 @@ async function putAway(event: Event, { name, revision }: ShownTool) {
         small
         extra={larger}
         {steady}
+        {onAsks}
       />
     {/if}
     <div class="buttons">
