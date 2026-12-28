@@ -158,6 +158,7 @@ test('nothing goes before a yes, one for this conversation is for it alone, and 
   expect(tasks.ids()).not.toContain('/task/t2')
 
   await command(page, 'Connections')
+  await page.getByRole('listitem', { name: 'Tasks' }).locator('.line').click()
   await page.getByRole('button', { name: 'Don’t send Tasks ids any more' }).click()
   await expect(page.getByText('It gets the ids of tasks')).toHaveCount(0)
 })
@@ -265,6 +266,7 @@ test('after taking it back no id goes, also after a reload, and the question is 
   await expect.poll(() => tasks.ids(), { timeout: 20_000 }).toEqual(['/task/t1'])
 
   await command(page, 'Connections')
+  await page.getByRole('listitem', { name: 'Tasks' }).locator('.line').click()
   await page.getByRole('button', { name: 'Don’t send Tasks ids any more' }).click()
   await expect(page.getByText('It gets the ids of tasks')).toHaveCount(0)
   const before = tasks.ids().length

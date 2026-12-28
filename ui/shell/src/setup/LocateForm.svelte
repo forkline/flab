@@ -14,25 +14,23 @@ interface Props {
   onDone?: () => void
 }
 
-const { ready, product, wisher, main = false, onDone }: Props = $props()
+const { ready, product, wisher, main = true, onDone }: Props = $props()
 const id = $props.id()
 let folder = $state('')
 </script>
 
 <form
-  class="form"
+  novalidate
   oninput={() => wisher.edited(id)}
   onsubmit={(event) => {
     event.preventDefault()
     void wisher.wish(id, { what: 'locate', repository: product.repository ?? '', folder }, onDone)
   }}
 >
-  <p>
-    Your Flab repository has <b>{visibly(product.name)}</b>. Where is
-    <code>{visibly(product.repository ?? '')}</code> on this computer?
-  </p>
   {#if product.problem}<p class="note" role="status">{sentence(visibly(product.problem))}</p>{/if}
-  <FolderField {ready} id="{id}-folder" label="Folder of {product.name}" bind:value={folder} />
-  <button id="{id}-ask" class={[main && wisher.asked?.at !== id && 'main']}>Show what it would write</button>
-  <Wished {wisher} at={id} />
+  <div class="field">
+    <FolderField {ready} id="{id}-folder" label="Folder of {product.name}" bind:value={folder} />
+    <p class="help small quiet">Your clone of <code>{visibly(product.repository ?? '')}</code></p>
+  </div>
+  <Wished {wisher} at={id} press="Review" {main} />
 </form>

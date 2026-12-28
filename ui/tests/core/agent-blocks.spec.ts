@@ -1,9 +1,10 @@
 /** The setting that tells agents about `flab` blocks, against a real core. */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { allowClipboard, command } from '../flab.ts'
+import { allowClipboard } from '../flab.ts'
 import { expectReadable } from '../look.ts'
 import { expect, test } from './base.ts'
+import { goTo } from './forms.ts'
 
 const short = readFileSync(
   join(import.meta.dirname, '../../../crates/flab-core/src/blocks/short.md'),
@@ -19,20 +20,16 @@ test('visual answers are on until you untick them, and stay as you left them', a
   const bench = await create()
   await bench.serve()
   await bench.open(page)
-  await command(page, 'Settings')
+  await goTo(page, 'settings/engines')
   const settings = page.getByRole('region', { name: 'Agents' })
-  const box = settings.getByRole('checkbox', { name: 'Visual answers' })
+  const box = settings.getByRole('checkbox', { name: 'Charts, plans and forms in answers' })
   await expect(box).toBeChecked()
-  await expect(box).toHaveAccessibleDescription('Agents can answer with charts, plans and forms.')
-  await expect(settings.getByText('Runs aren’t told.')).toBeHidden()
-  await settings.getByText('More', { exact: true }).click()
-  await expect(settings.getByText('Runs aren’t told.')).toBeVisible()
+  await expect(box).toHaveAccessibleDescription('Counts from the next start of an engine.')
+  await settings.getByText('More options').click()
   await expectReadable(page)
 
   // The clipboard gets the instruction and nothing else.
-  await settings
-    .getByRole('button', { name: 'Copy the instruction for a foreman elsewhere' })
-    .click()
+  await settings.getByRole('button', { name: 'Copy the instruction' }).click()
   await expect(settings.getByRole('status').filter({ hasText: 'Copied.' })).toBeVisible()
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(short)
 
@@ -43,12 +40,12 @@ test('visual answers are on until you untick them, and stay as you left them', a
     expect(JSON.parse(choices)).toEqual({ tell_agents_about_blocks: false })
   }).toPass()
   await page.reload()
-  await command(page, 'Settings')
+  await goTo(page, 'settings/engines')
   await expect(box).not.toBeChecked()
   await box.check()
   await expect(box).toBeEnabled()
   await page.reload()
-  await command(page, 'Settings')
+  await goTo(page, 'settings/engines')
   await expect(box).toBeChecked()
 })
 
@@ -57,9 +54,9 @@ test('on a phone, Settings can be left from wherever you are in it', async ({ pa
   await bench.serve()
   await page.setViewportSize({ width: 390, height: 700 })
   await bench.open(page)
-  await command(page, 'Settings')
+  await goTo(page, 'settings/engines')
   const agents = page.getByRole('region', { name: 'Agents' })
-  await agents.getByText('More', { exact: true }).click()
+  await agents.getByText('More options').click()
   // The navigation stays where it is, however far down you are.
   const today = page.getByRole('link', { name: 'Today', exact: true })
   for (const top of [0, 300, 100_000]) {

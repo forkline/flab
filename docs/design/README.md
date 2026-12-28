@@ -157,7 +157,7 @@ Where the navigation sits is a setting of its own: side, top, narrow bar or dock
 | --- | --- |
 | 1000 px or more | Nothing |
 | 760 to 999 px | The side navigation becomes the narrow bar |
-| Below 760 px | Navigation at the bottom with Today, Work and Runs. One tool at a time. Selecting something opens the tool that shows it. Factories, Tools, Setup and Settings are in the commands, and Today has a link to Setup. |
+| Below 760 px | Navigation at the bottom with Today, Work and Runs. One tool at a time. Selecting something opens the tool that shows it. Factories, Tools, Setup and Settings are in the commands. Today has a link to Setup while something is left there, and then to Settings, where one part is a page. |
 
 ## Rules
 
@@ -173,6 +173,35 @@ Where the navigation sits is a setting of its own: side, top, narrow bar or dock
   - Not meant: what closes a panel or a dialog or opens its menu, which is in the corner; numbers and dates in the columns of a table; dialogs, and anything narrower than about 760 px, where the edge is near.
   - Text to read and forms are no wider than about 70 characters. Code, maps, tables, terminals and conversations may use the whole width.
   - In CSS, from `@forkline/flab-tool/base.css`, which the shell and the tools share: `.flab-beside` for a text and what acts on it, `.flab-aligned` for a list of rows with `.flab-act` in each, and `--flab-reading-width`.
+
+## Forms
+
+For Setup, Settings and every form in them, from the components in `ui/shell/src/form/`. [Why](../decisions/0102-first-start-without-a-tour.md#setup-and-settings-share-nothing).
+
+**What is shown**
+
+- What is fine is a line: its name, and what it is now. No word for "ready".
+- What needs somebody has a word on a coloured fill, and its line is the one that is open. At most one line is open at a time.
+- A working value is filled in wherever there is one. A choice with only one answer isn't asked.
+- What few need is behind "More options", and what only explains, such as a path or a file, behind "Details". Never more than one such step.
+- What somebody agrees to is never hidden: what would change in a file, what a connection may do, and whether something is shared.
+- What is missing before a form can help, such as a program or a sign-in, comes before the form, with its command to copy and "Check again".
+
+**Words**
+
+- A name is in the words of the person, not of a file: "Search, as on GitHub", not "Filter".
+- At most one line of help below a field, and only if the name doesn't say it. It never repeats the name.
+- An example is below the field and starts with "Such as", because inside the field it would be gone with the first letter. Only where several fields are in one line, such as the name and command of a check, is it inside.
+- A button says what it does. "Review" shows what would change before anything does, and "…" means that a question comes first.
+
+**Places**
+
+- The name is above the control, then the control, then what is wrong, then the help. The same in every form.
+- Buttons are at the end of a form, at the left, and the main one is the first.
+- What is wrong is said beside its field in Flab's own words, and the first such field gets the keyboard. **A form has `novalidate`:** the browser's own bubble covers what is around it, and in Flab's window it can hang at a field that has scrolled away.
+- A setting is saved at once, says "Saved", and offers Undo. A form with several fields has a button. No page mixes the two for one value.
+- What somebody typed stays when they look elsewhere and come back.
+- A list that opens is above everything and fits between the edges of the window.
 
 ## Arranging a workspace
 

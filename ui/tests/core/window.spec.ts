@@ -116,7 +116,7 @@ test('the work item of one window doesn’t follow into one about another produc
   await expect(itemTitle(page)).toHaveText('Round the total')
 })
 
-test('a folder that is no product leads to Setup, and the window becomes its product', async ({
+test('a folder that is no product leads to a new one, and the window becomes its product', async ({
   page,
   create,
 }) => {
@@ -130,9 +130,9 @@ test('a folder that is no product leads to Setup, and the window becomes its pro
   await bench.serve()
   await bench.openToday(page)
   await openFolder(page, bench.path('new one'))
-  await expect(heading(page)).toHaveText('Setup')
-  const form = page.getByRole('listitem', { name: 'Product', exact: true })
-  const folder = form.getByRole('combobox', { name: 'Folder of a product to add' })
+  await expect(heading(page)).toHaveText('Settings')
+  const form = page.getByRole('listitem', { name: 'Add a product', exact: true })
+  const folder = form.getByRole('combobox', { name: 'Folder of the product' })
   await expect(folder).toHaveValue(bench.path('new one'))
 
   // It leads there once. Somebody who looks elsewhere stays there.
@@ -142,8 +142,8 @@ test('a folder that is no product leads to Setup, and the window becomes its pro
   await expect(page).toHaveTitle('Work · Flab')
 
   await goTo(page, `setup/add-product/${encodeURIComponent(bench.path('new one'))}`)
-  await form.getByRole('button', { name: 'Look at the folder' }).click()
-  await form.getByRole('button', { name: 'Show what Flab would add' }).click()
+  await form.getByRole('button', { name: 'Next' }).click()
+  await form.getByRole('button', { name: 'Review' }).click()
   const plan = page.getByRole('region', { name: 'What Flab will do' })
   await plan.getByRole('button', { name: 'Do it' }).click()
   await expect(page).toHaveTitle('new-one · Flab')

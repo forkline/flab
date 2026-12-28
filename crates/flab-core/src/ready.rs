@@ -1674,11 +1674,11 @@ fn plan_git(planned: &mut Planned, name: &str, email: &str) -> Result<()> {
         command.arg(&copy).args(["--replace-all", key, value]);
         said(command).map_err(|error| Error::Failed(format!("git: {error}")))?;
     }
-    planned.says.push(format!(
+    planned.says.push(
         "Git uses this in every repository of yours. The same: `git config --global user.name` \
-         and `user.email`. The file is {}.",
-        file.display()
-    ));
+         and `user.email`."
+            .into(),
+    );
     planned.files.push(Change1 {
         path: file.clone(),
         before,

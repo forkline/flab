@@ -179,7 +179,7 @@ async function setUp(page: Page, bench: Bench) {
   const workspace = new URL('/#requests', url).href
   await page.goto(workspace)
   const below = slot(page, people)
-  await expect(below).toContainText('It needs your own: Filter, in the words of GitHub.')
+  await expect(below).toContainText('It needs your own: Search, as on GitHub.')
   await below.getByRole('link', { name: 'Set up Requests' }).click()
   const form = page.getByRole('main')
   await expect(form.getByRole('textbox')).toHaveCount(1)
@@ -338,7 +338,7 @@ test('from "New workspace" to the board of the example, with the page alone', as
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Requests')
   await expect(main).toContainText('Only on this computer')
   const below = slot(page, people)
-  await expect(below).toContainText('It needs your own: Filter, in the words of GitHub.')
+  await expect(below).toContainText('It needs your own: Search, as on GitHub.')
   const connection = bench.path('home/data/flab/connections/requests.yaml')
   expect(readFileSync(connection, 'utf8')).toBe(
     readFileSync(join(examples, 'connections/requests.yaml'), 'utf8'),

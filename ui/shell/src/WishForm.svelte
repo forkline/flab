@@ -60,7 +60,7 @@ function onkeydown(event: KeyboardEvent) {
 }
 </script>
 
-<form onsubmit={send}>
+<form novalidate onsubmit={send}>
   <label for="{id}-text">{label}</label>
   {#if hint}<p id="{id}-hint" class="quiet small">{hint}</p>{/if}
   <textarea

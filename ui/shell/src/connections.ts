@@ -44,6 +44,8 @@ export interface Setting {
   /** What to choose and why, in a sentence or two. */
   advice?: string
   optional: boolean
+  /** Few need it, so the form has it behind “More options”. */
+  more?: boolean
   /** The only values. The first is the usual one. */
   choices: string[]
   /** It is about the person, so it is never written into the shared file. */
@@ -66,6 +68,8 @@ export interface Connector {
   /** Missing for one that comes with Flab. */
   folder: string | null
   settings: Setting[]
+  /** What most people want from it: values that go together, under a title. */
+  offers?: { title: string; settings: Record<string, string> }[]
   /** What it can give, such as `flab/ticket`. */
   kinds: string[]
   /** Those that it starts. */

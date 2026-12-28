@@ -1,0 +1,240 @@
+<script lang="ts">
+/** The programs that talk to a model: which are here, which one is used for what, and when they end. */
+import { untrack } from 'svelte'
+import type { FlabApi } from '../api.ts'
+import ModelField from '../form/ModelField.svelte'
+import More from '../form/More.svelte'
+import { ModelsOf } from '../form/models.svelte.ts'
+import Row, { type Tone } from '../form/Row.svelte'
+import Told from '../form/Told.svelte'
+import Words from '../form/Words.svelte'
+import type { ReadyEngine } from '../ready.ts'
+import type { Page } from '../setup/page.svelte.ts'
+import { engineTitle, installed } from '../setup/todos.ts'
+import type { EngineCheck } from '../talk/source.ts'
+import { checkOf } from '../talk/words.ts'
+import { visibly } from '../visibly.ts'
+import Saved from './Saved.svelte'
+import Setting from './Setting.svelte'
+import type { Values } from './values.svelte.ts'
+
+const { api, page, values }: { api: FlabApi; page: Page; values: Values } = $props()
+
+const now = $derived(page.now)
+const models = untrack(() => new ModelsOf(page.ready))
+$effect(() => void untrack(() => models.read()))
+const said = $derived(now.settings.values)
+/** The version and the sign-in, which only Claude Code says. */
+const about = $state<Record<string, EngineCheck>>({})
+const names = $derived(installed(now).map(({ name }) => name).join(' '))
+
+function ask() {
+  for (const name of names.split(' ').filter(Boolean)) {
+    api.talks.engine(name).then(
+      (check) => {
+        if (check) about[name] = check
+      },
+      () => {},
+    )
+  }
+}
+$effect(() => {
+  if (names) untrack(ask)
+})
+
+/** One that nobody uses doesn't need anything, also if it isn't here. */
+const isUsed = ({ name }: ReadyEngine) =>
+  (['conversation.engine', 'tool_maker.engine'] as const).some(
+    (setting) => String(said[setting].value) === name,
+  )
+
+function stateOf(engine: ReadyEngine): [string | undefined, Tone] {
+  if (engine.missing) return isUsed(engine) ? ['Not installed', 'attention'] : [undefined, 'quiet']
+  if (about[engine.name]?.signed_in === false) return ['Not signed in', 'attention']
+  if (engine.tried) return engine.tried.ok ? [undefined, 'quiet'] : ['Didn’t answer', 'bad']
+  // Whether one works that nobody uses needn't be known.
+  return isUsed(engine) ? ['Not checked yet', 'attention'] : [undefined, 'quiet']
+}
+
+/** The model that the person chose for it, as the engine calls it to people. */
+function modelOf({ name }: ReadyEngine) {
+  const value = said[`models.${name}`]?.value
+  if (!value) return
+  return models.of(name).list?.models.find((one) => one.value === value)?.name ?? String(value)
+}
+
+function nowOf(engine: ReadyEngine) {
+  if (engine.missing) return isUsed(engine) ? undefined : 'Not installed'
+  return modelOf(engine) ?? (engine.tried?.ok ? 'Works' : undefined)
+}
+
+/** A model that an older version wrote for making tools. The usual one of its engine wins. */
+const older = $derived.by(() => {
+  const { value, set } = said['tool_maker.model']
+  const maker = String(said['tool_maker.engine'].value)
+  return set && value && !said[`models.${maker}`]?.set ? String(value) : undefined
+})
+
+const at = (time: string) =>
+  new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(Date.parse(time))
+
+/** The engines that can be chosen, and the one that is. */
+function choices(name: 'conversation.engine' | 'tool_maker.engine') {
+  const chosen = String(said[name].value)
+  const all = installed(now).map((one) => one.name)
+  return all.includes(chosen) ? all : [...all, chosen]
+}
+
+const MINUTES = [5, 10, 30, 60, 240]
+const minutes = $derived(said.idle_minutes.value as number | null)
+/** Another number can be written into the file, and is then one of them. */
+const times = $derived(
+  [...new Set([...MINUTES, ...(minutes === null ? [] : [minutes])])].sort((a, b) => a - b),
+)
+const long = (minutes: number) => {
+  if (minutes < 60 || minutes % 60) return `${minutes} ${minutes === 1 ? 'minute' : 'minutes'}`
+  return minutes === 60 ? '1 hour' : `${minutes / 60} hours`
+}
+let looking = $state(false)
+
+async function lookAgain() {
+  if (looking) return
+  looking = true
+  await page.lookAgain()
+  ask()
+  looking = false
+}
+</script>
+
+{#snippet engine(name: 'conversation.engine' | 'tool_maker.engine', title: string)}
+  {const saving = $derived(values.saving(name))}
+  <Setting id={name} {title} {saving}>
+    {#snippet children(describes)}
+      <select
+        id={name}
+        aria-describedby={describes}
+        value={String(said[name].value)}
+        onchange={(event) => values.save(name, event.currentTarget.value)}
+      >
+        {#each choices(name) as one (one)}
+          <option value={one}>{visibly(engineTitle(one))}</option>
+        {/each}
+      </select>
+    {/snippet}
+  </Setting>
+{/snippet}
+
+<ul class="card rows" aria-label="Engines">
+  {#each now.engines as engine (engine.name)}
+    {const title = $derived(engineTitle(engine.name))}
+    {const [state, tone] = $derived(stateOf(engine))}
+    {const key = $derived(`engine-${engine.name}`)}
+    <Row {key} {title} value={nowOf(engine)} {state} {tone} open={page.open === key} onToggle={() => page.toggle(key)}>
+      {#if page.wisher.refused?.at === `engine:${engine.name}`}
+        <p class="note" role="alert"><Words text={page.wisher.refused.words} /></p>
+      {/if}
+      {#if engine.missing}
+        <Told text={engine.install ?? `Flab can’t find ${engine.missing}.`} />
+        <div class="buttons">
+          <button class="main" aria-disabled={looking} onclick={() => void lookAgain()}>
+            {looking ? 'Looking…' : 'Check again'}
+          </button>
+        </div>
+      {:else}
+        {#if engine.tried && !engine.tried.ok}
+          <div class="note" role="status">
+            <p><Words text={engine.tried.said ?? 'It didn’t answer.'} /></p>
+            {#if engine.tried.details}
+              <More label="What it said"><pre>{visibly(engine.tried.details)}</pre></More>
+            {/if}
+          </div>
+        {:else if engine.tried}
+          <p>
+            It answered on {at(engine.tried.at)}{engine.tried.model ? `, with ${visibly(engine.tried.model)}` : ''}.
+          </p>
+        {/if}
+        <div class="buttons">
+          <button
+            class={[!engine.tried && isUsed(engine) && 'main']}
+            aria-label="Check that {title} answers"
+            aria-disabled={!!page.trying}
+            onclick={() => void page.check(engine.name)}
+          >
+            {page.trying === engine.name ? 'Starting it…' : engine.tried ? 'Check again' : 'Check that it answers'}
+          </button>
+        </div>
+        {const name = $derived(`models.${engine.name}` as const)}
+        {const usual = $derived(said[name])}
+        {#if usual}
+          {const saving = $derived(values.saving(name))}
+          <div class="setting">
+            <ModelField
+              id={name}
+              label="Usual model"
+              engine={title}
+              known={models.of(engine.name)}
+              value={String(usual.value ?? '')}
+              help={usual.set || usual.value === null ? undefined : 'From an older setting for conversations.'}
+              error={saving.problem}
+              onAsk={() => void models.ask(engine.name)}
+              onChange={(value) => void (value ? values.save(name, value) : values.ownModel(engine.name))}
+            />
+            <Saved {saving} title="the usual model of {title}" />
+          </div>
+        {/if}
+        <More>
+          <dl class="facts small">
+            <dt>It may</dt>
+            <dd>
+              {engine.may}
+              {#if engine.name === 'opencode'}
+                <a href="https://opencode.ai/docs/permissions" target="_blank" rel="noopener noreferrer">Change what it asks first</a>
+              {/if}
+            </dd>
+            {#if about[engine.name]}<dt>Version</dt><dd>{checkOf(about[engine.name] as EngineCheck)}</dd>{/if}
+            <dt>Command</dt>
+            <dd><code>{visibly(engine.command.join(' '))}</code>{engine.in_file ? ', from settings.json' : ''}</dd>
+            {#if engine.path}<dt>Program</dt><dd><code>{visibly(engine.path)}</code></dd>{/if}
+            {#if engine.tried?.ok}
+              <dt>Check</dt>
+              <dd>{engine.tried.deleted ? 'Its session is deleted again.' : 'It keeps the empty session of the check.'} No model was asked.</dd>
+            {/if}
+          </dl>
+        </More>
+      {/if}
+    </Row>
+  {/each}
+</ul>
+<div class="card">
+  {@render engine('conversation.engine', 'New conversations use')}
+  <div class="group">
+    {@render engine('tool_maker.engine', 'Tools are made with')}
+    {#if older}
+      <p class="small quiet">
+        With the model “{visibly(older)}”, from an older setting.
+        <button onclick={() => void values.save('tool_maker.model', undefined)}>Use its usual model</button>
+      </p>
+    {/if}
+  </div>
+  <Setting
+    id="idle_minutes"
+    title="Stop an unused engine after"
+    help="It starts again when you write."
+    saving={values.saving('idle_minutes')}
+  >
+    {#snippet children(describes)}
+      <select
+        id="idle_minutes"
+        aria-describedby={describes}
+        value={minutes === null ? 'never' : String(minutes)}
+        onchange={(event) => {
+          const { value } = event.currentTarget
+          void values.save('idle_minutes', value === 'never' ? null : Number(value))
+        }}
+      >
+        {#each times as one (one)}<option value={String(one)}>{long(one)}</option>{/each}
+        <option value="never">Never</option>
+      </select>
+    {/snippet}
+  </Setting>
+</div>

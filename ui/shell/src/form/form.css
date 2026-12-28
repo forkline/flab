@@ -1,0 +1,259 @@
+/* Setup and Settings: one column of lines and forms, the same everywhere. See `docs/design`. */
+
+.flab-pages {
+  display: grid;
+  grid-template-columns: minmax(0, 720px);
+  gap: var(--flab-space-gap);
+  width: 100%;
+  padding-bottom: var(--flab-space-panel);
+  overflow-wrap: anywhere;
+}
+
+.flab-pages .title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 44px;
+}
+
+.flab-pages :is(h2, h3) {
+  margin: 0;
+}
+
+.flab-pages h3 {
+  font-size: inherit;
+  font-weight: 600;
+}
+
+/* A card. Lines go to its edges, and all else keeps away from them. */
+.flab-pages .card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  min-width: 0;
+  padding: 20px 16px;
+  border: var(--flab-shape-border) solid var(--flab-line);
+  border-radius: var(--flab-shape-panel);
+  background: var(--flab-panel);
+}
+
+.flab-pages .card.rows {
+  gap: 0;
+  padding: 0;
+  overflow: clip;
+}
+
+.flab-pages .setting {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+}
+
+.flab-pages .group {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  min-width: 0;
+}
+
+/* Round only around what was led to. */
+.flab-pages [tabindex="-1"] {
+  scroll-margin-top: 12px;
+}
+
+.flab-pages .row[tabindex="-1"]:focus-visible {
+  outline-offset: -2px;
+}
+
+.flab-pages p {
+  max-width: var(--flab-reading-width);
+}
+
+.flab-pages a:not(.button, .item) {
+  color: var(--flab-selected-text);
+}
+
+.flab-pages code {
+  font: var(--flab-type-size-code) var(--flab-type-code);
+}
+
+.flab-pages pre {
+  max-height: 240px;
+  margin: 0;
+  padding: 10px 12px;
+  overflow: auto;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-code);
+  white-space: pre-wrap;
+}
+
+.flab-pages .label.attention,
+.flab-pages .note {
+  background: var(--flab-attention-fill);
+  color: var(--flab-attention-text);
+}
+
+.flab-pages .label.bad {
+  background: var(--flab-bad-fill);
+  color: var(--flab-bad-text);
+}
+
+/* What is wrong or needed, with what to do about it inside. */
+.flab-pages .note {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  justify-items: start;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--flab-shape-item);
+}
+
+.flab-pages .note a:not(.button) {
+  color: inherit;
+}
+
+/* Forms: a name above, its control, and one line of help below. */
+
+.flab-pages form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  width: 100%;
+}
+
+.flab-pages .field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  width: 100%;
+  max-width: 480px;
+}
+
+.flab-pages :is(.field > label, legend) {
+  padding: 0;
+  font-weight: 600;
+}
+
+.flab-pages fieldset {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.flab-pages legend {
+  margin-bottom: 8px;
+}
+
+.flab-pages input:not([type="checkbox"], [type="radio"]),
+.flab-pages select {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: 9px 12px;
+  border: 1px solid var(--flab-text-quiet);
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-panel);
+  color: inherit;
+  font: inherit;
+}
+
+.flab-pages :is(input, select)[aria-invalid="true"] {
+  border-color: var(--flab-bad-text);
+  outline: 1px solid var(--flab-bad-text);
+}
+
+.flab-pages :is(input, select)[aria-invalid="true"]:focus-visible {
+  outline: 2px solid var(--flab-selected-text);
+}
+
+.flab-pages input:is([type="checkbox"], [type="radio"]) {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--flab-selected-text);
+}
+
+/* A choice or a tick with its words, which all can be pressed. */
+.flab-pages .choice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+/* Its help is below its words, and belongs to them. */
+.flab-pages .choice + .help {
+  margin: -12px 0 0 30px;
+}
+
+/* The buttons of a form or of a line: at its end, at the left, the main one first. */
+.flab-pages .buttons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.flab-pages a.button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 19px;
+  border-radius: var(--flab-shape-button);
+  background: var(--flab-quiet);
+  color: var(--flab-text);
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.flab-pages a.button:hover {
+  box-shadow: inset 0 0 0 1px var(--flab-text-quiet);
+}
+
+.flab-pages :is(button, a.button).main {
+  background: var(--flab-accent-fill);
+  color: var(--flab-accent-text);
+}
+
+.flab-pages .note :is(button, a.button):not(.main) {
+  background: var(--flab-panel);
+  color: var(--flab-text);
+}
+
+.flab-pages button[aria-disabled="true"] {
+  background: var(--flab-quiet);
+  color: var(--flab-text-quiet);
+}
+
+/* Facts behind "Details". */
+.flab-pages .facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 16px;
+}
+
+.flab-pages .facts dt {
+  color: var(--flab-text-quiet);
+}
+
+.flab-pages .facts dd {
+  min-width: 0;
+}
+
+@media (width < 560px) {
+  .flab-pages .facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+  }
+
+  .flab-pages .facts dd {
+    margin-bottom: 8px;
+  }
+}

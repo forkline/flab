@@ -14,6 +14,18 @@ const main = (page: Page) => page.getByRole('main')
 const dialog = (page: Page) => page.getByRole('dialog')
 const file = (bench: Bench, name: string) => bench.path(`flab/connections/${name}.yaml`)
 
+/** Leads from the list to the form of a new one. */
+const add = (page: Page, connector: string) =>
+  main(page).locator('.tiles').getByRole('link', { name: connector }).click()
+const line = (page: Page, name: string) => main(page).getByRole('listitem', { name, exact: true })
+/** Opens a line, unless it is open. */
+async function openLine(page: Page, name: string) {
+  const button = line(page, name).locator('.line')
+  if ((await button.getAttribute('aria-expanded')) === 'false') await button.click()
+  await expect(button).toHaveAttribute('aria-expanded', 'true')
+}
+const FILTER = 'Search, as on GitHub'
+
 /** With the tool and a `gh`, and without a connection. */
 async function openWithout(page: Page, bench: Bench) {
   addTickets(bench)
@@ -34,15 +46,20 @@ test('a tool without a connection says so, and Flab sets one up in a form', asyn
   await expect(tool(page, 'Tickets').getByText('needs a connection to your tracker')).toBeVisible()
   await expect(sources(page)).toContainText('Flab isn’t connected to a tracker yet')
   await sources(page).getByRole('link', { name: 'Set up a connection' }).click()
-  await main(page).getByRole('link', { name: 'GitHub', exact: true }).click()
-  await main(page).getByLabel('Title').fill('Öffene Bugs: shop!')
-  await expect(main(page).getByLabel('Name of its file')).toHaveValue('offene-bugs-shop')
-  await main(page).getByLabel('Name of its file').fill('Shop Bugs')
-  await main(page).getByLabel('Filter, in the words of GitHub').fill('is:open label:"bug" #1')
-  await main(page).getByRole('button', { name: 'Save' }).click()
-  await expect(main(page).getByRole('alert')).toContainText('Shop Bugs')
-  await main(page).getByLabel('Name of its file').fill('shop-bugs')
-  await main(page).getByRole('button', { name: 'Save' }).click()
+  await add(page, 'GitHub')
+  await main(page).getByLabel('Something else…').check()
+  await main(page).getByText('More options').click()
+  await main(page).getByLabel('Name', { exact: true }).fill('Öffene Bugs: shop!')
+  const name = main(page).getByLabel('File name')
+  await expect(name).toHaveValue('offene-bugs-shop')
+  await name.fill('Shop Bugs')
+  await main(page).getByLabel(FILTER).fill('is:open label:"bug" #1')
+  await main(page).getByRole('button', { name: 'Add', exact: true }).click()
+  // What is wrong is said at its field, which has the keyboard.
+  await expect(name).toBeFocused()
+  await expect(name).toHaveAccessibleDescription(/Use small letters/)
+  await name.fill('shop-bugs')
+  await main(page).getByRole('button', { name: 'Add', exact: true }).click()
 
   // It is the person's own at first, so there is no file to plan. Flab asks what it may run.
   await expect(dialog(page)).toContainText('Allow “Öffene Bugs: shop!”?')
@@ -52,7 +69,7 @@ test('a tool without a connection says so, and Flab sets one up in a form', asyn
   expect(readFileSync(mine, 'utf8')).toContain('uses: github')
   expect(asked(bench)).toEqual([])
   await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
-  await expect(main(page).getByRole('button', { name: /^Don’t allow Öffene Bugs/ })).toBeVisible()
+  await expect(line(page, 'Öffene Bugs: shop!')).toContainText('1 found')
   await command(page, 'Go to Runs')
   await expect(tool(page, 'Tickets').getByText('#1 Ticket 1')).toBeVisible()
   expect(filters(bench)).toEqual(['is:issue is:open label:"bug" #1'])
@@ -69,27 +86,33 @@ test('a connection is changed and removed in the form too', async ({ page, creat
   await bench.serve(undefined, [])
   await bench.open(page)
   await command(page, 'Connections')
-  await main(page).getByRole('button', { name: 'Allow My work' }).click()
+  // The only one that waits for the person is open.
+  await main(page).getByRole('button', { name: 'Allow My work…' }).click()
   await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
+  await expect(line(page, 'My work')).toContainText('GitHub · Shared')
+  await line(page, 'My work').getByText('More', { exact: true }).click()
   await expect(
     main(page).getByRole('button', { name: 'Don’t allow My work any more' }),
   ).toBeVisible()
 
   // Another filter is asked for again.
   await main(page).getByRole('link', { name: 'Change My work' }).click()
-  const filter = main(page).getByLabel('Filter, in the words of GitHub')
+  const filter = main(page).getByRole('textbox', { name: FILTER })
   await expect(filter).toHaveValue('is:open')
   await filter.fill('is:closed')
   await main(page).getByRole('button', { name: 'Save' }).click()
   await expect(dialog(page)).toContainText('“My work” has changed. Allow it again?')
   await dialog(page).getByRole('button', { name: 'Don’t allow' }).click()
-  await expect(main(page).getByRole('button', { name: 'Allow My work' })).toBeVisible()
+  await expect(main(page).getByRole('button', { name: 'Allow My work…' })).toBeVisible()
   // The file for everybody is as it was, and the new filter is only here.
   const text = readFileSync(file(bench, 'work'), 'utf8')
   expect(text).toContain('filter: is:open # for now')
   const mine = bench.path('home/data/flab/connections/work.yaml')
   expect(readFileSync(mine, 'utf8')).toContain('is:closed')
-  await expect(main(page)).toContainText('Only here: Filter')
+  await line(page, 'My work').getByText('More', { exact: true }).click()
+  await expect(line(page, 'My work').locator('dl')).toContainText(
+    /Only here.*Search, as on GitHub/s,
+  )
 
   // Changed by hand while the form was open.
   await main(page).getByRole('link', { name: 'Change My work' }).click()
@@ -97,8 +120,10 @@ test('a connection is changed and removed in the form too', async ({ page, creat
   bench.write('flab/connections/work.yaml', text.replace('My work', 'By hand'))
   await main(page).getByRole('button', { name: 'Save' }).click()
   await expect(main(page).getByRole('alert')).toContainText('has changed since you saw it')
-  await main(page).getByRole('link', { name: 'All tools' }).click()
-  await command(page, 'Connections')
+  // What was typed is still there after a look at the list.
+  await main(page).getByRole('link', { name: 'Connections', exact: true }).first().click()
+  await openLine(page, 'By hand')
+  await line(page, 'By hand').getByText('More', { exact: true }).click()
   await main(page).getByRole('button', { name: 'Remove By hand' }).click()
   await dialog(page).getByRole('button', { name: 'Remove it' }).click()
   await expect(main(page).getByRole('button', { name: 'Remove By hand' })).toHaveCount(0)
@@ -107,7 +132,9 @@ test('a connection is changed and removed in the form too', async ({ page, creat
     'Remove the connection work',
     'Keep what was changed by hand in the connection work',
   ])
-  expect(asked(bench)).toEqual([])
+  // Only what was allowed was asked, for the number in the list.
+  expect(asked(bench).filter((one) => !one.includes('is:issue is:open'))).toEqual([])
+  expect(asked(bench).join()).not.toMatch(/is:closed|label:x/)
 })
 
 test('the connector for Forkline comes with Flab, and asks as one for agents', async ({
@@ -119,13 +146,12 @@ test('the connector for Forkline comes with Flab, and asks as one for agents', a
   bench.write('token', 'made-up-token\n')
   chmodSync(bench.path('token'), 0o600)
   await command(page, 'Connections')
-  await main(page).getByRole('link', { name: 'Forkline', exact: true }).click()
-  await main(page).getByLabel('Title').fill('Forkline')
+  await add(page, 'Forkline')
   await main(page).getByLabel('File with your Forkline token').fill(bench.path('token'))
-  await main(page).getByRole('button', { name: 'Save' }).click()
+  await main(page).getByRole('button', { name: 'Add', exact: true }).click()
 
   // Nothing is asked of the real server: the person doesn't allow it.
-  await expect(dialog(page)).toContainText('which agents work there')
+  await expect(dialog(page)).toContainText('while you look at its agents')
   await expect(dialog(page)).toContainText('It talks to: https://api.forkline.dev.')
   await expect(dialog(page)).not.toContainText('tickets')
 })
@@ -227,19 +253,19 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
     await openWithout(page, bench)
     await expectReadable(page)
     await page.setViewportSize({ width: 390, height: 844 })
-    for (const path of ['connect', 'connect/new/github']) {
+    for (const path of ['', '/new/github']) {
       await page.evaluate((path) => {
-        location.hash = `tools/${path}`
+        location.hash = `settings/connections${path}`
       }, path)
-      await expect(page.getByRole('heading', { level: 2 }).first()).toBeVisible()
-      // A panel of a workspace that was left stays in the page, hidden, and may name it too.
-      await expect(main(page).getByText('GitHub').filter({ visible: true }).first()).toBeVisible()
+      await expect(
+        page.getByRole('heading', { level: 2, name: path ? 'Add GitHub' : 'Connections' }),
+      ).toBeVisible()
       await expectReadable(page)
       expect(await sticksOut(page)).toEqual(fits)
       expect(await lowControls(page.mainFrame())).toEqual([])
     }
-    await main(page).getByLabel('Filter, in the words of GitHub').fill('is:open')
-    await main(page).getByRole('button', { name: 'Save' }).click()
+    // One press is enough for what most people want.
+    await main(page).getByRole('button', { name: 'Add', exact: true }).click()
     await expect(dialog(page)).toContainText('It starts these programs on your computer: gh.')
     await expectReadable(page)
     expect(await sticksOut(page)).toEqual(fits)
@@ -259,17 +285,51 @@ test('a connection whose reply is lost is never called declined', async ({ page,
   const bench = await create()
   await openWithout(page, bench)
   await sources(page).getByRole('link', { name: 'Set up a connection' }).click()
-  await main(page).getByRole('link', { name: 'GitHub', exact: true }).click()
-  await main(page).getByLabel('Name of its file').fill('lost')
-  await main(page).getByLabel('Filter, in the words of GitHub').fill('is:open')
-  await main(page).getByRole('button', { name: 'Save' }).click()
+  await add(page, 'GitHub')
+  await main(page).getByText('More options').click()
+  await main(page).getByLabel('File name').fill('lost')
+  await main(page).getByRole('button', { name: 'Add', exact: true }).click()
   await dialog(page).getByRole('button', { name: 'Don’t allow' }).click()
-  await main(page).getByRole('link', { name: 'Save GitHub to the file' }).click()
-  await main(page).getByRole('button', { name: 'Show what goes into the file' }).click()
+  await openLine(page, 'Issues assigned to me')
+  await line(page, 'Issues assigned to me').getByText('More', { exact: true }).click()
+  await main(page)
+    .getByRole('link', { name: 'Share with your team: Issues assigned to me' })
+    .click()
+  await main(page).getByRole('button', { name: 'Review' }).click()
   await loseTheReply(page)
-  await dialog(page).getByRole('button', { name: 'Save it' }).click()
+  await dialog(page).getByRole('button', { name: 'Share it' }).click()
   await expect(dialog(page).getByRole('alert')).toContainText('Flab doesn’t answer')
   expect(existsSync(file(bench, 'lost'))).toBe(true)
   await page.keyboard.press('Escape')
   await expect(page.getByText('nobody knows whether it happened')).toBeVisible()
+})
+
+test('one press adds what most people want, and the draft of one’s own stays', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await openWithout(page, bench)
+  await command(page, 'Connections')
+  await add(page, 'GitHub')
+  // Written, and left for something else.
+  await main(page).getByLabel('Something else…').check()
+  await main(page).getByLabel(FILTER).fill('')
+  await main(page).getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(main(page).getByLabel(FILTER)).toBeFocused()
+  await expect(main(page).getByLabel(FILTER)).toHaveAccessibleDescription(/Fill this in/)
+  await main(page).getByLabel(FILTER).fill('is:open label:mine')
+  await command(page, 'Go to Today')
+  await command(page, 'Connections')
+  await add(page, 'GitHub')
+  await expect(main(page).getByLabel(FILTER)).toHaveValue('is:open label:mine')
+
+  await main(page).getByLabel('Issues assigned to me').check()
+  await expect(main(page).getByLabel(FILTER)).toHaveCount(0)
+  await main(page).getByRole('button', { name: 'Add', exact: true }).click()
+  await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
+  await expect(line(page, 'Issues assigned to me')).toContainText('Only here')
+  await expect(line(page, 'Issues assigned to me')).toContainText('1 found')
+  const mine = 'home/data/flab/connections/issues-assigned-to-me.yaml'
+  expect(readFileSync(bench.path(mine), 'utf8')).toContain('is:open assignee:@me')
 })

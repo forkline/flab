@@ -148,6 +148,12 @@ $effect(() => applyTheme(theme))
 
 /** Such as `#tools/history/pods`. What comes after the workspace is for the workspace. */
 const placeInAddress = () => location.hash.slice(1).split('/')
+/** Connections were a page of Tools, and are a part of Settings now. Links to them still lead there. */
+function followOldAddress() {
+  const now = location.hash.replace(/^#tools\/connect(?=\/|$)/, '#settings/connections')
+  if (now !== location.hash) history.replaceState(history.state, '', now)
+}
+followOldAddress()
 /** One from a file is only known once Flab has said which there are. */
 /** With no place in the address, Flab opens on the first one, as it was the last time. */
 const findWorkspace = () => {
@@ -165,7 +171,15 @@ const isPage = (id: string) => id === 'setup' || id === 'settings'
  */
 function partInAddress() {
   const [, name = '', ...rest] = placeInAddress()
-  return { name, folder: readFolder(rest.join('/')) }
+  return { name, folder: readFolder(rest.join('/')), path: decoded([name, ...rest]) }
+}
+
+function decoded(path: string[]) {
+  try {
+    return path.filter(Boolean).map(decodeURIComponent)
+  } catch {
+    return ['unknown']
+  }
 }
 const openedAt = location.hash
 let current = $state<WorkspaceId>(findWorkspace())
@@ -177,11 +191,7 @@ let inPart = $state.raw({ ...partInAddress(), turn: 0 })
 
 function pathInTools() {
   const [, ...rest] = findWorkspace() === 'tools' ? placeInAddress() : []
-  try {
-    return rest.map(decodeURIComponent)
-  } catch {
-    return ['unknown']
-  }
+  return decoded(rest)
 }
 
 interface Room {
@@ -258,6 +268,7 @@ let inAddress = $state(addressed())
 let cameFrom: WorkspaceId = 'work'
 
 function onhashchange() {
+  followOldAddress()
   if (current !== findWorkspace()) said = undefined
   if (findWorkspace() === 'repository' && current !== 'repository') cameFrom = current
   inAddress = addressed()
@@ -629,6 +640,11 @@ $effect(() => {
   if (isThere && current === coming) coming = undefined
   const isOwnPage = current === 'settings' || (current === 'setup' && !!api.ready)
   if (!isOwnPage && current !== coming && !isThere) {
+    // Only here, because a workspace from a file can have this name.
+    if (current === 'connections') {
+      location.replace(location.hash.replace('#connections', '#settings/connections'))
+      return
+    }
     said = `There is no workspace “${visibly(current)}”.`
     history.replaceState(null, '', '#today')
     current = 'today'
@@ -1433,6 +1449,7 @@ const nameOf = (tool: Tool) =>
     ? `${tool.title} (${folderOf(tool)})`
     : tool.title
 
+const settingsPart = (part: string) => () => void goTo(`settings/${part}`)
 const toolsPage = (page: string) => () => {
   location.hash = `tools/${page}`
 }
@@ -1507,7 +1524,16 @@ const commands = $derived<Command[]>([
       ]
     : []),
   ...(api.connections
-    ? [{ label: 'Connections', group: 'Flab', run: toolsPage('connect') }]
+    ? [{ label: 'Connections', group: 'Settings', run: settingsPart('connections') }]
+    : []),
+  { label: 'Appearance', group: 'Settings', words: 'theme look', run: settingsPart('look') },
+  ...(api.ready
+    ? [
+        { label: 'Products', group: 'Settings', words: 'checks', run: settingsPart('products') },
+        { label: 'Engines', group: 'Settings', words: 'model', run: settingsPart('engines') },
+        { label: 'Your day', group: 'Settings', words: 'daily file', run: settingsPart('day') },
+        { label: 'Flab repository', group: 'Settings', words: 'git', run: settingsPart('repository') },
+      ]
     : []),
   ...(!safe && arranger && rooms.some(({ workspace }) => workspace.id === current && workspace.layout)
     ? [
@@ -2371,7 +2397,11 @@ $effect(() => {
   {/if}
   <!-- On a phone, the navigation has no room for it. -->
   {#if phone.current && api.ready}
-    <a class="setup" href="#setup">Setup{#if toDo}<span class="to-do">{toDo} to do</span>{/if}</a>
+    {#if toDo}
+      <a class="setup" href="#setup">Setup<span class="to-do">{toDo} to do</span></a>
+    {:else}
+      <a class="setup" href="#settings">Settings</a>
+    {/if}
   {/if}
 {/snippet}
 
@@ -2412,8 +2442,6 @@ $effect(() => {
     onOpen={openTool}
     onOpenThing={openThing}
     onSaid={(words) => (said = words)}
-    agents={followable.value ?? []}
-    onAgents={followConnection}
     live={connection.now === 'live'}
     into={intoWorkspace}
   />
@@ -2457,19 +2485,17 @@ $effect(() => {
   />
   <main bind:this={main} tabindex="-1">
     {#if current === 'setup' && readyNow}
-      <div class="workspace">
+      <div class="workspace long">
         <SetupPage
           {api}
           ready={readyNow}
           part={inPart}
           thenLook={lookLater}
-          onCommands={phone.current ? openCommands : undefined}
-          actions={{
-            goTo: (id) => void goTo(id),
-            askAgent: (what, product) => void askAgent(what, product),
-            newWorkspace: !safe && api.newWorkspace ? () => newWorkspace() : undefined,
-            endOfDay: api.endOfDay ? () => void setUpEod() : undefined,
+          onSettings={(part) => {
+            history.replaceState(history.state, '', `#settings/${part}`)
+            onhashchange()
           }}
+          onCommands={phone.current ? openCommands : undefined}
           onChanged={() => api.lookAgain()}
           onStartRun={(name, factory) => {
             chooseProduct(name)
@@ -2480,8 +2506,18 @@ $effect(() => {
         />
       </div>
     {:else if current === 'settings'}
-      <div class="workspace">
-        <SettingsPage {api} ready={readyNow} part={inPart} onCommands={phone.current ? openCommands : undefined} />
+      <div class="workspace long">
+        <SettingsPage
+          {api}
+          ready={readyNow}
+          at={inPart}
+          onSaid={(words) => (said = words)}
+          agents={followable.value ?? []}
+          onAgents={followConnection}
+          onAskChecks={(product) => void askAgent('checks', product)}
+          onEndOfDay={api.endOfDay ? () => void setUpEod() : undefined}
+          onCommands={phone.current ? openCommands : undefined}
+        />
       </div>
     {/if}
     {#each rooms as { workspace, board } (workspace.id)}
@@ -2852,6 +2888,13 @@ $effect(() => {
     min-width: 0;
     height: 100%;
     padding: var(--flab-space-page);
+  }
+
+  /* As high as what it shows, so that its end keeps away from the edge like its beginning. */
+  .long {
+    align-self: flex-start;
+    height: auto;
+    min-height: 100%;
   }
 
   .workspace[hidden] {

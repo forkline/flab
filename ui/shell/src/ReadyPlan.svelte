@@ -1,6 +1,7 @@
 <script lang="ts">
 /** What a change would do: each file before and after. Nothing happens until the person says so. */
 import { diff } from '@forkline/flab-tool/diff'
+import Words from './form/Words.svelte'
 import type { ReadyPlan } from './ready.ts'
 import { visibly } from './visibly.ts'
 
@@ -34,14 +35,14 @@ function hear(element: HTMLElement) {
   {#if isNew}
     <p role="status">Something changed meanwhile, so nothing happened. This is what Flab would do now.</p>
   {/if}
-  {#each plan.says as line (line)}<p>{visibly(line)}</p>{/each}
+  {#each plan.says as line (line)}<p><Words text={line} /></p>{/each}
   {#each plan.files as file (file.path)}
     <p><code>{visibly(file.path)}</code></p>
     {#if file.diff}<div class="changes" {@attach showDiff(file.diff)}></div>{/if}
   {/each}
   <div class="buttons">
-    <button onclick={onNo}>Leave it as it is</button>
     <button class="yes" aria-disabled={busy} onclick={onYes}>{busy ? 'Working…' : 'Do it'}</button>
+    <button onclick={onNo}>Leave it as it is</button>
   </div>
 </section>
 
@@ -68,7 +69,6 @@ function hear(element: HTMLElement) {
   .buttons {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
     gap: 10px;
   }
 

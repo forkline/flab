@@ -73,7 +73,7 @@ async function put(event: Event) {
   aria-labelledby="work-on-title"
   onclose={onClose}
 >
-  <form onsubmit={put}>
+  <form novalidate onsubmit={put}>
     <div class="head">
       <h2 id="work-on-title" class="panel-title">Work item of “{visibly(talk.title)}”</h2>
       <label for="work-on-search">Search by title</label>

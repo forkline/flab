@@ -1,11 +1,28 @@
 <script lang="ts">
-/** Below the button that asked: why Flab refuses it, or what it would do. */
-import { tick } from 'svelte'
+/**
+ * The end of a form that changes a file: the button that asks what would change, and in its place
+ * what Flab would do, with the button that does it. Or why Flab refuses it.
+ */
+import { type Snippet, tick } from 'svelte'
+import Words from '../form/Words.svelte'
 import Plan from '../ReadyPlan.svelte'
-import { visibly } from '../visibly.ts'
 import type { Wisher } from './now.svelte.ts'
 
-const { wisher, at }: { wisher: Wisher; at: string } = $props()
+interface Props {
+  wisher: Wisher
+  /** The id of the form. */
+  at: string
+  /** What the button says. */
+  press: string
+  /** Another form of the page has the main button. */
+  main?: boolean
+  /** More buttons, after it. */
+  children?: Snippet
+}
+
+const { wisher, at, press, main = true, children }: Props = $props()
+
+const asked = $derived(wisher.asked?.at === at ? wisher.asked : undefined)
 
 async function leave() {
   wisher.asked = undefined
@@ -15,14 +32,19 @@ async function leave() {
 </script>
 
 {#if wisher.refused?.at === at}
-  <p class="note" role="alert">{visibly(wisher.refused.words)}</p>
+  <p class="note" role="alert"><Words text={wisher.refused.words} /></p>
 {/if}
-{#if wisher.asked?.at === at}
+{#if asked}
   <Plan
-    plan={wisher.asked.plan}
-    isNew={wisher.asked.isNew}
+    plan={asked.plan}
+    isNew={asked.isNew}
     busy={wisher.busy}
     onYes={() => void wisher.agree()}
     onNo={() => void leave()}
   />
+{:else}
+  <div class="buttons">
+    <button id="{at}-ask" class={[main && 'main']}>{press}</button>
+    {@render children?.()}
+  </div>
 {/if}

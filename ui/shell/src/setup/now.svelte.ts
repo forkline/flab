@@ -60,15 +60,11 @@ export class Wisher {
   busy = $state(false)
   readonly #ready: ReadyNow
   readonly #changed: () => void
-  readonly #settle: (wish: Wish, from: string | undefined) => void
+  readonly #settle: (wish: Wish) => void
   /** How often each form was edited. */
   readonly #edits: Record<string, number> = {}
 
-  constructor(
-    ready: ReadyNow,
-    changed: () => void,
-    settle: (wish: Wish, from: string | undefined) => void,
-  ) {
+  constructor(ready: ReadyNow, changed: () => void, settle: (wish: Wish) => void) {
     this.#ready = ready
     this.#changed = changed
     this.#settle = settle
@@ -94,10 +90,9 @@ export class Wisher {
   async wish(at: string, wish: Wish, onDone: Asked['onDone'] = () => {}) {
     this.forget()
     const edits = this.#edits[at]
-    const from = held()
     try {
       const answer = await this.#ready.ready.change(wish)
-      if (answer.result !== 'plan') await this.#done(wish, from, answer.factory, onDone)
+      if (answer.result !== 'plan') await this.#done(wish, answer.factory, onDone)
       else if (this.#edits[at] === edits)
         this.asked = { at, wish, plan: answer.plan, isNew: false, onDone }
     } catch (error) {
@@ -110,12 +105,11 @@ export class Wisher {
     if (!asked || this.busy) return
     this.busy = true
     const edits = this.#edits[asked.at]
-    const from = held()
     try {
       const answer = await this.#ready.ready.change(asked.wish, asked.plan.agree)
       if (answer.result !== 'plan') {
         this.asked = undefined
-        await this.#done(asked.wish, from, answer.factory, asked.onDone)
+        await this.#done(asked.wish, answer.factory, asked.onDone)
       } else if (this.#edits[asked.at] === edits)
         this.asked = { ...asked, plan: answer.plan, isNew: true }
     } catch (error) {
@@ -127,21 +121,13 @@ export class Wisher {
     }
   }
 
-  async #done(
-    wish: Wish,
-    from: string | undefined,
-    factory: string | undefined,
-    onDone: Asked['onDone'],
-  ) {
+  async #done(wish: Wish, factory: string | undefined, onDone: Asked['onDone']) {
     await this.#ready.read()
     this.#changed()
     onDone(factory)
-    this.#settle(wish, from)
+    this.#settle(wish)
   }
 }
-
-/** The part of the page that has the keyboard, by its id. */
-export const held = () => document.activeElement?.closest('li[id]')?.id
 
 /** Takes a change of a setting back, with what was changed beside it, unless either changed since. */
 export function takingBack(change: SettingChange): NewSetting {

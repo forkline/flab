@@ -1,5 +1,5 @@
 <script lang="ts">
-import type { ConnectionAgents, Product, Ref, RunSummary } from '@forkline/flab-tool'
+import type { Product, Ref, RunSummary } from '@forkline/flab-tool'
 import type { Theme } from '@forkline/flab-tool/protocol'
 import { getContext, tick, untrack } from 'svelte'
 import AddedPage from './AddedPage.svelte'
@@ -8,7 +8,6 @@ import AskTool from './AskTool.svelte'
 import type { Adding } from './added.svelte.ts'
 import { type Choices, type Draft, type FlabApi, type FlabTool, type LocalTools, type MadePanel, NoReply } from './api.ts'
 import type { Tool } from './board.svelte.ts'
-import ConnectionsPage from './ConnectionsPage.svelte'
 import EditPlan from './EditPlan.svelte'
 import { Editor, type Wish } from './editor.svelte.ts'
 import Journal from './Journal.svelte'
@@ -41,9 +40,6 @@ interface Props {
   onOpen(tool: Tool): void
   onOpenThing(ref: Ref): void
   onSaid(words: string): void
-  /** The connections that give agents. */
-  agents: ConnectionAgents[]
-  onAgents(ref: Ref): void
   /** Whether Flab answers. */
   live: boolean
   /** The workspace that the form makes a panel for, if it was opened from one. */
@@ -71,8 +67,6 @@ const {
   onOpen,
   onOpenThing,
   onSaid,
-  agents,
-  onAgents,
   live,
   into,
 }: Props = $props()
@@ -107,10 +101,6 @@ const title = $derived.by(() => {
   if (page === 'journal') return 'What was asked for'
   if (page === 'others') return 'Extensions of others'
   if (page === 'share') return `Share ${visibly(path.slice(1).join('/'))}`
-  if (page === 'connect') {
-    if (path[2] === 'share') return 'Save to the file'
-    return name ? 'Set up a connection' : 'Connections'
-  }
   if (thing) return `History of the ${titleOfKind(thing.kind, adds).toLowerCase()} ${visibly(thing.id)}`
 })
 
@@ -228,12 +218,6 @@ function change(tool: Tool, edit: 'copy' | 'remove') {
       {#key path.join('/')}<SharePage share={api.share} wanted={path.slice(1).join('/')} />{/key}
     {:else}
       <p>The sample data has nothing to share.</p>
-    {/if}
-  {:else if page === 'connect'}
-    {#if api.connections}
-      <ConnectionsPage {api} {name} from={path[2]} prefill={path[3]} {onSaid} {agents} {onAgents} />
-    {:else}
-      <p>The sample data has no connections.</p>
     {/if}
   {:else if page === 'journal'}
     <Journal {api} {adds} {onOpenThing} />

@@ -10,7 +10,7 @@ interface Props {
   waiting: Partial<Record<WorkspaceId, number>>
   onNewWork(): void
   onCommands(): void
-  /** How much is left to set up. Missing where nothing can be, such as with sample data. */
+  /** How much is left to set up. Nothing leads there once that is done, or with sample data. */
   setUp?: number | undefined
   /** Missing where none can be made or ordered. */
   onWorkspaces?: (() => void) | undefined
@@ -59,7 +59,7 @@ const { position, workspaces, current, waiting, onNewWork, onCommands, setUp, on
           Workspaces
         </button>
       {/if}
-      {#if setUp !== undefined}
+      {#if setUp || (setUp !== undefined && current === 'setup')}
         <a class="item" href="#setup" aria-current={current === 'setup' ? 'page' : undefined}>
           <Icon path="M9 11l3 3 8-8M20 12v7a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1h11" />
           Setup
