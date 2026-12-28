@@ -47,6 +47,17 @@ The first round, before choosing a layout for each workspace.
 
 [One screen made only of panels](prototypes/extending-lab.html). Add a panel with a form, ask an agent for one, rearrange, change one of Flab's own tools, or add a new kind. The side panel shows the files each action writes. The agent is simulated.
 
+## Making by talking
+
+Making by talking was accepted on 28 December 2026, and how the queue works is still proposed. None of it is built ([the plan](../plans/live-making.md)). Each plays by itself: press "Play", or go through it with the arrows. They need no network, switch between Paper and Night, and all data in them is made up.
+
+| | What it shows |
+| --- | --- |
+| [A tool](prototypes/live-tools.html) | "Ask an agent" as a conversation, the preview beside it, a version that fails and is repaired, another model, pointing, "Keep" |
+| [A workspace](prototypes/live-workspace.html) | The sentence of [the film](../../README.md), "Show my runs as a factory floor", with the panel that Claude Code wrote then, [unchanged](../../examples/tools/factory-floor-one-sentence). A place, a plain version, the floor, using it, and then changes with marks, one undo for each step, a command that asks, and "Keep" for all. The waiting plays 8 times faster. **Press "Waiting 8 times faster", and it takes as long as it is,** under 4 minutes in all. That the first agent needed 92 seconds and a small change 11 was measured. The times in between are aims. |
+| [The queue](prototypes/live-queue.html) | Four conversations at once: answering, going on, a reply while you write, a permission, putting one off, staying in one |
+| [On a phone](prototypes/live-phone.html) | "Talk" and "Look", one after the other. The queue has its own look at this width too. |
+
 ## Theme values
 
 The values are in the theme files: [Paper](../../ui/themes/paper.yaml), [Night](../../ui/themes/night.yaml), [Ink](../../ui/themes/ink.yaml) and [Blueprint](../../ui/themes/blueprint.yaml). They come from the prototypes. A few colours of kinds are darker, because they were hard to read on some backgrounds.

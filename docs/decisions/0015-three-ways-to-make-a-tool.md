@@ -2,6 +2,8 @@
 
 **Accepted** on 23 December 2026: the three ways and the query of a panel. How Flab writes into your repository, the form, the preview, your own copy and asking an agent were accepted on 24 December 2026.
 
+**Accepted** on 28 December 2026, and not built: [Making by talking, live](#making-by-talking-live). Until its parts are there, what the sections before it say holds.
+
 ## Context
 
 Most panels are a query and a way to show it. Grafana shows that a form is enough for those. Other tools need real code. People should be able to start one way and continue another.
@@ -153,6 +155,85 @@ The check also finds three mistakes that a build lets through and that would onl
 
 **There is an end:** 20 tools in a conversation, 60 calls of `show_tool` in an hour, and 100 files or 1 MB for a tool. An agent in a run has neither operation, so no run can lead to more tools or runs.
 
+### Making by talking, live
+
+**Accepted on 28 December 2026, not built.** [The plan](../plans/live-making.md) has the parts, and [a prototype](../design/README.md#making-by-talking) shows it.
+
+"Ask an agent" in Tools and a conversation that makes a tool are two ways to do one thing. The first one is a form, a run and a result page. You don't see what the agent does, each change is another round, and each preview wants a press.
+
+**There is one way: a conversation, with what it makes beside it.** "Ask an agent" and "Ask for a change" open one. What the agent says, reads and writes is there as it happens. On a phone, "Talk" and "Look" are one after the other. In a workspace the same conversation is [at its side](0099-a-workspace-is-a-file.md#with-an-agent).
+
+- **The conversation works in the place [“Only Flab”](0055-where-a-conversation-works.md#only-flab),** where the agent has Flab's operations and nothing else. So the engine has nothing to ask.
+- **Engine and model are in the field.** Another model counts from the next message. Another engine [goes on in a new session](0061-a-conversation.md#another-engine-in-the-middle). `tool_maker` says with which one it begins.
+- **The run goes.** Nothing needs it any more: `show_tool` refuses what the check refuses, the conversation is the record, and it can be stopped and resumed. If the agent ends with nothing to show, Flab says so below its words. Requests that were made as a run stay readable, and can still be kept.
+
+#### A preview opens at once, because it can't do anything
+
+Today Flab lists what a tool may do before its preview opens, since "it can still read your work and tell other tools about it". Reading does no harm if nothing carries it out. So the preview is where that is made true:
+
+| What the tool does | In a preview |
+| --- | --- |
+| Reads the kinds in its file, follows, asks a query | Happens, with your real work |
+| Asks a connection | Only one that you allowed, as anywhere |
+| Goes to the network | Can't, [where the frame is offline](0014-isolated-tools.md) |
+| Makes, changes or removes a record | Happens in a copy that only this preview sees, and that goes with it |
+| Keeps something with `save` | The same. A change of a tool that you have begins with a copy of what it kept. |
+| Publishes for other tools, or sends an event | Only the preview itself hears it |
+| Selects something | Reaches other panels only after a press in the preview, and never a tool with commands, a conversation or the field |
+| Shows or opens something in Flab | Only after a press in the preview, as now |
+| Answers a run, starts one, opens an address, runs an action | **Doesn't happen.** A line of Flab's says what would: "It would answer “ship” to “Round totals once”", with "Answer it". That press asks as always. |
+| Runs a command | Waits for your yes to exactly this command ([0016](0016-named-commands.md)), or for [the one for this conversation](0016-named-commands.md#once-for-a-conversation) |
+
+- **"Preview" is always on the bar,** which is Flab's and outside of the frame. What the tool may do once it is kept is one press away, under "It may", and in words next to "Keep".
+- **In a browser where a frame isn't fully offline,** Firefox and unknown ones, the first preview of a conversation asks once: "This browser can't keep a tool from sending what it reads. Show it with your work, or with made-up data?" It doesn't ask again in that conversation.
+- **A preview that hangs or takes the page along** isn't opened again by itself. Flab notes that it opens a revision before it does, and that it drew after.
+
+**Four ways were compared.** The attacker is a ticket, a web page or a colleague's text that the agent or the tool reads.
+
+| | A. A press before each new right (now) | **B. Harmless in itself (chosen)** | C. Only made-up data until it is kept | D. Trust the conversation |
+| --- | --- | --- | --- | --- |
+| Clicks until something is seen | One for each new right | None | None | None |
+| The text talks the agent into a tool that reads all and sends it off | Works after a press, and people press | There is no way out while it is a preview. After "Keep" it is a tool like any other. | The same | Works |
+| The tool shows a stranger's words that look like Flab's | Possible | Possible in the frame. "Keep", "Answer it" and each question are outside of it. | Not with made-up data | Possible, and a press counts |
+| The tool answers a run or runs a command by itself | A command asks | Can't, or asks | Can't | Works |
+| Your work gets back to the agent and its provider | With a press | Only [a few words of Flab's](#what-fails-reaches-the-agent-in-its-own-turn) | The same | Works |
+| Something is right only with real data | Seen | Seen | Seen too late, after "Keep" | Seen |
+
+**What stays in B:** your work is on the screen in a tool that nobody read; and a kept tool can do what its file says, so "Keep" is the moment that counts. C protects a little more and takes away the reason to look. D is what others call "Run everything", and they say that it isn't for text from strangers.
+
+#### What fails reaches the agent in its own turn
+
+"It could go round without end, and words from the tool would reach the agent before anybody had seen them" were the reasons to have a button. Both are answered, not dropped:
+
+- **No message is ever sent by itself.** `show_tool` waits up to 10 seconds for what the page saw and gives it back as its result: it draws, it fails, or nobody has it open. So it is a step of the turn that you began, you see it as one, and "Stop" ends it.
+- **It has an end.** After 3 revisions in a row that fail, or 20 looks for one message of yours, `show_tool` tells the agent to stop and say what it couldn't do. Your next message begins a new count.
+- **The words are Flab's, not the tool's.** The agent gets the kind of failure from a fixed list, such as "asks for a kind that isn't in `reads`", "a value is missing", "drew nothing" or "doesn't answer", the file and the line, checked against the files that it wrote, and at most one name for each failure, only if that name stands in its own code. At most 3 failures, and how many of the rows that it got are on the screen, so an empty picture is a failure too. So nothing that a ticket says can come back that way.
+- **The tool's own words still need a press,** "Send what it says too", between marks as now. What fails later, when you press something in the panel, goes along with your next message as a card that you can remove.
+- **"It works" is an answer too.** An agent that doesn't hear it looks for faults that are gone, and spoiled one tool in [experiment 80](../experiments/0080-can-opencode-make-a-panel-from-a-conversation.md).
+
+**What stays:** a tool can choose which of these few words come back, and so tell the agent about yes or no on something it read, a few times for each message. The agent has no way to pass that on but its provider, who gets your messages anyway.
+
+#### Live
+
+[The film in the README](../../README.md) is the measure, and [the plan](../plans/live-making.md#against-the-film) compares it with what is there.
+
+- **The wait of one to two minutes is filled, because it can't be taken away.** Your words and a clock at once, the place with a title and a grey sketch in under 5 seconds (`show_tool` with `soon`), **a plain version that works with your data in under 20,** then the picture, and each better version as it is ready. These are aims, and measured before they are said anywhere else.
+- **So the guide asks for another order of work:** say what it will be, hand over a panel without code, then code as soon as something of it works, then small changes. It has two parts, and the first one is short.
+- **You can use each version** while the next is written.
+- **What is being written is a line that counts,** "Writing main.ts, 84 lines", if the engine gives out the input of an operation while the model writes it. If it doesn't, the line says how long.
+- **A new revision loads behind the one that you see,** and takes its place when it has drawn its first answers. Then nothing flashes. If it fails, the last one that works stays, and a line says so.
+- **What changes moves from something to something,** one thing at a time: the others glide aside, the place comes up, and its step in the conversation lights up with it. Who asked the system for less motion gets the same in one step, with the words and the outline.
+- **It keeps its state where it can:** what its inputs point at, what is selected, how far it is scrolled, the settings, and what is typed in fields with a name. The library does that, and a tool can add its own with `flab.keep`. What can't be carried over starts anew.
+- **Nothing changes under your hand.** While a button of the mouse is down, or you type in the preview, the new one waits, and the bar says "A newer one is ready". The half second of [0057](0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared) holds.
+
+#### Keep, with one press
+
+**Decided on 28 December 2026:** one press commits, with the plan beside the button. Not built.
+
+**"Your yes names exactly that plan" stays, and the plan is beside the button instead of behind it.** The bar says what "Keep" does: "Add “Cost skyline” to your tools. It reads your runs, and may ask you to answer one. One commit, in tools/cost-skyline." The press names that plan, and if anything is different by then, nothing is written.
+
+**The whole plan opens first if there is something to decide:** the tool has a command that you haven't allowed, a file has changes that you didn't commit, both of you changed the same one, comments would go, or the repository has hooks or signing. "Show the files" opens it at any time. "Take it back" is the new commit of [undo](#every-change-from-the-page-is-a-commit-of-one-tool-and-you-see-it-first).
+
 ## Alternatives
 
 | Option | Why not |
@@ -216,9 +297,16 @@ The check also finds three mistakes that a build lets through and that would onl
 | Let the agent commit, and undo what you don't like | Its code would run in your workspaces before you agreed |
 | Merge the branch of the run with Git | Other files could come along, and a conflict would end up in your folder |
 | Merge line by line | Two changes that fit as text can still break each other |
-| Open the preview at once, because the frame is isolated | It can still read your work and tell other tools about it |
+| Open the preview at once, because the frame is isolated | It can still read your work and tell other tools about it. [The proposal](#a-preview-opens-at-once-because-it-cant-do-anything) takes away the second. |
 | **A tool that fails** | |
-| Send what failed to the agent by itself | It could go round without end, and words from the tool would reach the agent before anybody had seen them |
+| Send what failed to the agent by itself | It could go round without end, and words from the tool would reach the agent before anybody had seen them. [The proposal](#what-fails-reaches-the-agent-in-its-own-turn) has an end and no words of the tool. |
+| **Making by talking, live** (not built) | |
+| Show the conversation of the run beside its result | Two kinds of conversation, and each change is still an answer to a question of a factory |
+| Send what fails as a message of yours | Only you send ([0057](0057-the-field-is-flabs.md)). The record would say that you wrote something that you never saw. |
+| Give the agent the whole error, between marks | Marks are a request to a model and not a wall. An error can have a line of a ticket in it. |
+| A picture of the preview for the agent, as other tools do | It has your work in it, and strangers' words. Possible later with made-up data, in a frame that you don't see. |
+| Let the preview act, and offer "Undo" | An answer to a run can't be undone |
+| Only a sign that something is being made, until the whole tool is there | One or two minutes with nothing to look at, and the first idea is often not the right one |
 
 ## Consequences
 

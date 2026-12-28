@@ -1,6 +1,6 @@
 # 0057. In a conversation only you send, you see what goes along, and it becomes work through a summary that you edit
 
-**Accepted** on 24 December 2026. Notes of a product are a card and a next step ([0106](0106-notes-of-a-product.md)).
+**Accepted** on 24 December 2026. Notes of a product are a card and a next step ([0106](0106-notes-of-a-product.md)). **Proposed** on 28 December 2026, and not built: [Staying, or one after the other](#staying-or-one-after-the-other).
 
 ## Context
 
@@ -74,6 +74,21 @@ The same rule holds for the other forms that start an engine: "Ask an agent" wai
 - "All conversations" is in the bar of the panel and belongs to Flab. It says how many others need you. Finding and deleting is in [0088](0088-finding-and-deleting.md).
 - The command "New conversation" goes there from anywhere, and "Answer in …" goes to one that asks. The navigation counts them for Work.
 - The page remembers which one was open in this tab, also after a reload.
+
+### Staying, or one after the other
+
+**That it comes, after [making by talking](../plans/live-making.md#decided), was decided on 28 December 2026. How it works is proposed. Not built.** A conversation can be looked at in two ways, and there is one kind of it ([0019](0019-today.md#the-queue-one-after-the-other)). The strip is the same in both. What differs is what "Send" does then, and the button says it:
+
+| | Where | `Enter` in the field | `Ctrl+Enter` |
+| --- | --- | --- | --- |
+| **Staying** | Work, at the side of a workspace, in Tools | "Send": you stay and see each step | Send and go on: the next one of the queue opens |
+| **One after the other** | Queue | "Send and go on" | Send and stay: it opens in the other way |
+
+- **What you typed goes where the field says.** Its hint names the conversation, "Write to “Rate limits”". After Flab went on, the keyboard is on the heading of the new one, not in its field, so what your fingers still type goes nowhere. `Enter` there goes into the field.
+- **Going on is only ever your press.** An answer that comes, a question or a failure moves nothing in the middle while something is there.
+- **[No button counts right after it appeared](#no-button-counts-right-after-it-appeared)** holds each time Flab goes on. The answers to a question are at the same place in each, so this matters more here than anywhere.
+- **Without leaving the keyboard, while staying:** write in between, which waits for the end of the turn or goes with "Stop and send", `Esc` out of the field, and "Stop", "Model", "Mode" and "Point" first in the commands (`Ctrl+K`) while the keyboard is in the field.
+- **The mode of an engine,** such as planning or asking before changes, is in the field beside the model. It can be changed for an engine that says which modes it has. One that never asks isn't offered there: that stays a choice in the engine's own settings ([0100](0100-claude-code-through-an-adapter-of-flabs-own.md)).
 
 ### What goes along
 

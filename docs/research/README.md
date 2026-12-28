@@ -15,6 +15,8 @@ What we learned from other projects, standards and an earlier design. Each page 
 | [First starts, tours and onboarding by conversation](first-start.md): what works, what others do, four options and a prompt | First start, empty places, help in the page |
 | [Settings and forms of others](settings-and-forms.md): GNOME, NN/g, VS Code, Zed, Raycast, GitHub Desktop | Setup, Settings, any form |
 | [Conversations in other tools](conversations-in-other-tools.md): folders, ignored files, permissions, sessions | The conversation, private copies |
+| [Making things by talking with an agent](making-by-conversation.md): live previews, repairing, fewer questions, undo, pointing | The preview, permissions while something is made, a workspace that an agent changes |
+| [Many conversations, one after the other](one-after-the-other.md): lists of agents, triage, mail one by one, coming back | The queue, what needs you |
 | [How others share extensions](sharing-extensions.md): Git, lists, and what went wrong | Installing, updating and giving away extensions |
 | [Releasing from GitHub to npm](releasing.md): two projects that release by pull request, trusted publishing, `workflow_run` | Releases and the workflows |
 | [What other tools do](precedents.md) | Layouts, panels, extension points, experiments, trust |
