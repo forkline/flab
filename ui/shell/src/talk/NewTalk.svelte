@@ -1,10 +1,5 @@
 <script lang="ts">
 import type { Product, Work } from '@forkline/flab-tool'
-import { untrack } from 'svelte'
-import ModelField from '../form/ModelField.svelte'
-import { ModelsOf } from '../form/models.svelte.ts'
-import type { Ready } from '../ready.ts'
-import { engineTitle } from '../setup/todos.ts'
 import { visibly } from '../visibly.ts'
 import Starts from './Starts.svelte'
 import { FLAB } from './set-up.ts'
@@ -15,8 +10,6 @@ import '../form/form.css'
 interface Props {
   id: string
   wish: Wish
-  /** Who knows the models of the engines, if anybody does. */
-  ready: Ready | undefined
   products: Product[]
   product: string
   onProduct(name: string): void
@@ -34,7 +27,6 @@ interface Props {
 const {
   id,
   wish,
-  ready,
   products,
   product,
   onProduct,
@@ -50,12 +42,9 @@ const type = $derived(wish.type(product))
 const inFlab = $derived(wish.chosen === FLAB)
 /** What is known of the Flab repository, and not of the product before. */
 const flab = $derived(inFlab && wish.looksAtFlab ? where : undefined)
-const engines = $derived(wish.engines)
 const about = $derived(wish.about[wish.engine])
 const check = $derived(wish.checks[wish.engine])
 $effect(() => wish.learn())
-const models = untrack(() => ready && new ModelsOf(ready))
-$effect(() => void untrack(() => models?.read()))
 $effect(() => {
   if (about?.kind === 'claude' && !about.missing) wish.check(wish.engine)
 })
@@ -147,30 +136,6 @@ const others = $derived(where?.in_folder ?? [])
           {/each}
         </select>
       </span>
-    {/if}
-    {#if engines.length > 1}
-      <span class="pair">
-        <label for="{id}-engine">Engine</label>
-        <select id="{id}-engine" bind:value={wish.engine}>
-          {#each engines as name (name)}
-            <option value={name}>{visibly(engineTitle(name))}</option>
-          {/each}
-        </select>
-      </span>
-    {/if}
-    {#if models && wish.engine && !wish.missing}
-      {const known = $derived(models.of(wish.engine))}
-      <div class="flab-pages model">
-        <ModelField
-          id="{id}-model"
-          engine={engineTitle(wish.engine)}
-          {known}
-          value={wish.model}
-          usual={known.list?.usual}
-          onAsk={known.list && !known.list.at ? () => void models.ask(wish.engine) : undefined}
-          onChange={(value) => (wish.model = value)}
-        />
-      </div>
     {/if}
   </div>
   {#if about}
@@ -374,14 +339,8 @@ const others = $derived(where?.in_folder ?? [])
     max-width: 480px;
   }
 
-  .pair,
-  .model,
-  .model :global(.field) {
+  .pair {
     display: contents;
-  }
-
-  .model :global(.field > :not(label, [popover])) {
-    grid-column: 2;
   }
 
   .row label,

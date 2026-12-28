@@ -1,6 +1,6 @@
 # Making by talking, live, and the queue
 
-**Decided on 28 December 2026,** as what comes after 0.1.0-rc.4. **Nothing of it is built,** and the times below are aims or estimates unless they say that they were measured. [How the queue works](../decisions/0019-today.md#the-queue-one-after-the-other) is still proposed.
+**Decided on 28 December 2026,** as what comes after 0.1.0-rc.4. **Of the parts, only [the third](#3-engine-and-model-in-the-field) is built,** and the times below are aims or estimates unless they say that they were measured. [How the queue works](../decisions/0019-today.md#the-queue-one-after-the-other) is still proposed.
 
 **You talk, and what you talk about takes shape beside you:** a tool in Tools, or any workspace, at its place, with your data. And while agents work on other things, one page brings you the next one that needs you. How it looks can be played: [a tool](../design/prototypes/live-tools.html), [a workspace](../design/prototypes/live-workspace.html), [the queue](../design/prototypes/live-queue.html), [on a phone](../design/prototypes/live-phone.html).
 
@@ -116,7 +116,7 @@ Sizes are changed lines with tests, estimated. Each can be built, tested and mer
 | --- | --- | --- |
 | 1. [A preview opens by itself](#1-a-preview-opens-by-itself) | 600 |  |
 | 2. [A plain version first](#2-a-plain-version-first) | 200 | 1, a measurement |
-| 3. [Engine and model in the field](#3-engine-and-model-in-the-field) | 300 |  |
+| 3. [Engine and model in the field](#3-engine-and-model-in-the-field), built | 300 |  |
 | 4. ["Ask an agent" is a conversation](#4-ask-an-agent-is-a-conversation) | 900 | 1 |
 | 5. [Being made](#5-being-made) | 450 | 4, a measurement |
 | 6. [What fails reaches the agent](#6-what-fails-reaches-the-agent) | 550 | 1, a measurement |
@@ -158,8 +158,10 @@ Together about 9,500 lines.
 
 ### 3. Engine and model in the field
 
-- **Page:** the line "engine, model" of the strip becomes a menu in the field, with the engines that can be used and the models that each says it has. It works with the keyboard, and shows from which message on another model counts. `Send` waits until both are known, as now.
-- **Core:** changing the model exists, and so do the models that each engine says it has and [the usual one of each](../decisions/0101-shared-and-yours.md#the-model-of-each-engine).
+**Built.** How it behaves is in [0057](../decisions/0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field).
+
+- **Page:** the line "engine, model" of the strip is a menu in the field, with the engines that can be used and the models that each says it has. It works with the keyboard, and shows from which message on another model counts. `Send` waits until both are known.
+- **Core:** changing the model, the models that each engine says it has and [the usual one of each](../decisions/0101-shared-and-yours.md#the-model-of-each-engine) were there already. The runner now says when it is the model that holds a message, and records a change of it once.
 - **Tests:** a change while a turn works counts for the next message. A model that is gone holds the message, and says so.
 
 ### 4. "Ask an agent" is a conversation

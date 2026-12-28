@@ -279,13 +279,13 @@ fn a_model_that_is_gone_holds_the_message_until_another_is_chosen() {
     let server = bench.serve();
 
     let held = talk(&server, "k1", json!({"engine": "many"}));
-    assert!(
-        held["held"]
-            .as_str()
-            .unwrap()
-            .contains("there is no model gone/model"),
+    // The page knows these words, and says to choose another model.
+    assert_eq!(
+        held["held"],
+        "the engine doesn't take the model “gone/model” (there is no model gone/model)",
         "{held}"
     );
+    assert_eq!(held["waiting"][0]["text"], "Hello", "{held}");
     assert_eq!(held["chosen_model"], "gone/model");
 
     let conversation = id(&held);
@@ -302,6 +302,48 @@ fn a_model_that_is_gone_holds_the_message_until_another_is_chosen() {
     // Without one, the engine goes on with what it has.
     let now = server.post(&change, &json!({"model": null}));
     assert_eq!(now["chosen_model"], Value::Null, "{now}");
+}
+
+#[test]
+fn an_engine_that_starts_again_names_a_change_of_the_model_once() {
+    let bench = Bench::simple();
+    add(&bench, "many", &grouped());
+    let server = bench.serve();
+    let conversation = id(&talk(&server, "k1", json!({"engine": "many"})));
+    let path = format!("/api/conversations/{conversation}");
+    let ended = || {
+        wait_until("the engine to end", || server.get(&path)["runner"] == false);
+    };
+    let say = |text: &str, turn: u32| {
+        server.post(
+            &format!("{path}/messages"),
+            &json!({"text": text, "key": text}),
+        );
+        wait_until("the answer", || {
+            let now = server.get(&path);
+            now["turns"] == turn && now["state"] == "ready"
+        });
+    };
+
+    server.post(&format!("{path}/change"), &json!({"model": "maker/large"}));
+    // Each time, the engine starts with its own model, and gets the chosen one before the message.
+    ended();
+    say("two", 2);
+    ended();
+    say("three", 3);
+
+    let entries = server.get(&format!("{path}/entries"));
+    let entries = entries["entries"].as_array().unwrap();
+    let models: Vec<_> = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, one)| one["what"] == "model")
+        .collect();
+    assert_eq!(models.len(), 1, "{entries:#?}");
+    let (at, note) = models[0];
+    assert_eq!(note["text"], "maker/large");
+    // Right before the first message that it counts for.
+    assert_eq!(entries[at + 1]["text"], "two", "{entries:#?}");
 }
 
 #[test]

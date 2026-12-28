@@ -6,6 +6,7 @@
 import type { Conversation, Ref } from '@forkline/flab-tool'
 import { onDestroy, tick, untrack } from 'svelte'
 import { type FlabApi, Refusal } from '../api.ts'
+import { type KnownModels, ModelsOf, nameOfModel } from '../form/models.svelte.ts'
 import { visibly } from '../visibly.ts'
 import { type Watched, watched } from '../watched.svelte.ts'
 import About from './About.svelte'
@@ -14,6 +15,7 @@ import AskCard from './AskCard.svelte'
 import AskForm from './AskForm.svelte'
 import { agentIn, askedOf, exactly } from './asks.ts'
 import { mostCards, newOne } from './drafts.svelte.ts'
+import EngineModel from './EngineModel.svelte'
 import Finder from './Finder.svelte'
 import { createGuard } from './guard.svelte.ts'
 import lookPrompt from './look.md?raw'
@@ -27,7 +29,7 @@ import { FLAB, type SetUp, titleOf, wordsFor } from './set-up.ts'
 import type { Answer, Card, How, TakenBack, Talked } from './source.ts'
 import WorkOnForm from './WorkOnForm.svelte'
 import { Wish } from './wish.svelte.ts'
-import { helpFor, modeOf, statusOf, unreadOf, works } from './words.ts'
+import { helpFor, modeOf, refusesModel, statusOf, unreadOf, works } from './words.ts'
 
 interface Props {
   /** For the ids of elements. The field has this one itself. */
@@ -37,11 +39,21 @@ interface Props {
   conversation: Ref | null
   /** What the panels beside it have selected, which the person can add to a message. */
   selected: readonly Ref[]
+  /** Flab asks something below the tool, outside this part. */
+  asksBelowTool?: boolean
   /** Shows another one, or the form for a new one. */
   onChoose(conversation: Ref | null): void
 }
 
-const { id, api, services, conversation, selected, onChoose }: Props = $props()
+const {
+  id,
+  api,
+  services,
+  conversation,
+  selected,
+  asksBelowTool = false,
+  onChoose,
+}: Props = $props()
 const { talks, drafts } = untrack(() => services)
 
 let root = $state<HTMLElement>()
@@ -141,11 +153,62 @@ function seeStarts() {
   list?.focus({ preventScroll: true })
 }
 
+// The engine and the model, which are chosen in the field
+
+const models = untrack(() => api.ready && new ModelsOf(api.ready))
+// Flab hears a list whenever a session opens, so it can know more with each turn.
+const hearsAnew = $derived(`${which} ${live} ${talk?.model} ${talk?.turn}`)
+$effect(() => {
+  void hearsAnew
+  untrack(() => void models?.read())
+})
+const engine = $derived(conversation ? (talk?.engine ?? '') : wish.engine)
+const noModels: KnownModels = { list: undefined, asking: false, problem: undefined }
+const known = $derived(models?.of(engine) ?? noModels)
+/** Another model is on its way to Flab. Nothing is sent meanwhile, or it could go to the old one. */
+let choosing = $state(false)
+const refused = $derived(waiting.length > 0 && refusesModel(talk?.held))
+
+/** From which message on another model counts, while the engine still has the one before. */
+const fromNext = $derived.by(() => {
+  const { chosen_model: chosen, model, held, closing } = talk ?? {}
+  if (!chosen || !model || chosen === model || held || closing) return ''
+  const [next, now] = [chosen, model].map((value) => visibly(nameOfModel(known, value)))
+  const from = waiting.length > 0 ? 'the message that waits' : 'your next message'
+  return `From ${from} on: ${next}.${isWorking ? ` This turn goes on with ${now}.` : ''}`
+})
+
+async function chooseModel(model: string) {
+  if (!conversation) {
+    wish.model = model
+    return
+  }
+  const { id } = conversation
+  choosing = true
+  report(id)
+  const result = await talks.change(id, { model })
+  choosing = false
+  if (result.result === 'done') {
+    if (conversation?.id === id) written = result.conversation
+    return
+  }
+  report(
+    id,
+    result.reason
+      ? visibly(result.reason)
+      : 'Flab didn’t answer, so nobody knows whether it has your model. The field says which one counts.',
+  )
+}
+
 // The choices of a new one. A message is never sent with one that the person couldn't see.
 
 /** Why they can't be shown. */
-const unshown = $derived(services.productsProblem ?? wish.unlearned)
-const isShown = $derived(services.productsRead && wish.learned && !services.notesLoading)
+const unshown = $derived(services.productsProblem ?? wish.unlearned ?? models?.unheard)
+/** Which engine it is, and the usual model of each. */
+const hasEngine = $derived(wish.learned && (models === undefined || models.heard))
+const isShown = $derived(services.productsRead && hasEngine && !services.notesLoading)
+/** The engine and the model are in the field, so a message can go to them. */
+const isKnown = $derived(conversation ? talk !== undefined && !choosing : isShown)
 // When Flab is back, it is asked again.
 $effect(() => {
   if (!conversation && live) untrack(() => wish.learn())
@@ -407,7 +470,7 @@ const askSign = $derived(
 const sendSign = $derived(
   JSON.stringify([
     conversation?.id,
-    conversation ? '' : wish.sign(product),
+    conversation ? talk?.chosen_model : wish.sign(product),
     conversation ? '' : services.workOn?.ref.id,
     conversation ? '' : isShown,
     cards.map(({ title, text }) => [title, text]),
@@ -600,7 +663,7 @@ function send(event: Event) {
   if (phase === 'unknown' && outgoing && isStill(outgoing)) return void deliver()
   if (!draft?.text.trim()) return focusField()
   // The line about the field says why.
-  if (!conversation && !isShown) return
+  if (!isKnown) return
   const { text, key, along = [] } = draft
   if (conversation) {
     const { id } = conversation
@@ -740,7 +803,11 @@ const small = '(width < 760px), (height < 560px)'
 let opened = $state(false)
 /** On a small screen, the field is one line then. */
 const isBrief = $derived(open.length > 0 && !opened)
-const questions = $derived(JSON.stringify([conversation?.id, open.map(({ id }) => id)]))
+/** Without the choice of engine and model, which would take room from a question. */
+const isCompact = $derived((open.length > 0 || asksBelowTool) && !opened)
+const questions = $derived(
+  JSON.stringify([conversation?.id, open.map(({ id }) => id), asksBelowTool]),
+)
 $effect(() => {
   void questions
   // Not under the hands of somebody who is writing.
@@ -750,7 +817,7 @@ $effect(() => {
 })
 // Buttons appear and move with it.
 $effect(() => {
-  void isBrief
+  void [isBrief, isCompact]
   sends.touch()
   stops.touch()
   adds.touch()
@@ -989,7 +1056,7 @@ const givesWay = $derived(
           {#if isStopping}It’s stopping.{:else}{statusOf(talk)}{/if}
           {#if help}{help}{/if}
           {#if talk.unread}{unreadOf(talk.unread)}{/if}
-          {#if talk.held && waiting.length > 0 && !talk.lost}
+          {#if talk.held && waiting.length > 0 && !talk.lost && !refused}
             To try again, take it back and send it.
           {/if}
         {/if}
@@ -1025,7 +1092,6 @@ const givesWay = $derived(
         <NewTalk
           id="{id}-new"
           {wish}
-          ready={api.ready}
           {products}
           {product}
           onProduct={(name) => {
@@ -1197,8 +1263,14 @@ const givesWay = $derived(
         </p>
       {/if}
       {#if starts}<StartsLine {starts} onSee={seeStarts} />{/if}
+      <p class={['small', 'from-next', !fromNext && 'words']} role="status">{fromNext}</p>
       <!-- Nothing more can be said once its copy or all of it goes. -->
-      <div class="field" hidden={talk?.closing !== undefined}>
+      <!-- While a question is open, it gets the room, until somebody goes to the field. -->
+      <div
+        class={['field', isCompact && 'compact']}
+        data-field
+        hidden={talk?.closing !== undefined}
+      >
         <textarea
           {id}
           data-draft={draftId}
@@ -1219,7 +1291,33 @@ const givesWay = $derived(
           }}
           {onkeydown}
         ></textarea>
-        <div class="buttons">
+        <div class="row">
+          <!-- It comes back with the whole field. -->
+          {#if !isCompact && (!conversation || !talk || talk.engine)}
+            <EngineModel
+              id="{id}-engine"
+              {engine}
+              engines={conversation
+                ? undefined
+                : wish.engines.map((name) => ({ name, missing: wish.about[name]?.missing }))}
+              {known}
+              chosen={conversation ? talk?.chosen_model : wish.model || undefined}
+              conversation={conversation ? { model: talk?.model } : undefined}
+              loading={conversation ? talk === undefined : !hasEngine}
+              {refused}
+              closeOn={`${draftId} ${questions}`}
+              refuses={guard.refuses}
+              onEngine={(name) => {
+                wish.engine = name
+              }}
+              onModel={chooseModel}
+              onOpen={() => void models?.read()}
+              onAsk={models && !(conversation ? undefined : wish.missing)
+                ? () => void models.ask(engine)
+                : undefined}
+            />
+          {/if}
+          <div class="buttons">
           {#if isWorking}
             {#if waiting.length > 0}
               <button
@@ -1241,16 +1339,13 @@ const givesWay = $derived(
           {/if}
           <button
             class="main"
-            aria-disabled={phase === 'sending' ||
-              adding ||
-              !sends.ready ||
-              !text.trim() ||
-              (!conversation && !isShown)}
+            aria-disabled={phase === 'sending' || adding || !sends.ready || !text.trim() || !isKnown}
             aria-describedby={cards.length > 0 ? `${id}-along-count` : undefined}
             onclick={send}
           >
             Send
           </button>
+          </div>
         </div>
       </div>
       <p id="{id}-hint" class="small quiet hint" hidden={talk?.closing !== undefined}>
@@ -1285,7 +1380,8 @@ const givesWay = $derived(
             {:else}
               Works in an empty folder
             {/if}
-            · {visibly([talk.engine, talk.model].filter(Boolean).join(', '))}
+            <!-- The field says them, and here it is gone. -->
+            {#if talk.closing}· {visibly([talk.engine, talk.model].filter(Boolean).join(', '))}{/if}
             {#if talk.mode}
               · <span class={[talk.mode.asks === 'never' && 'never']}>{modeOf(talk.mode)}</span>
               {#if talk.mode.paid}· paid by use, with an API key{/if}
@@ -1541,33 +1637,51 @@ const givesWay = $derived(
     font-weight: 600;
   }
 
-  /* With three buttons there may be no room next to the field. Then they go below it. */
+  /* One frame around what is written, with what it goes to and what sends it below, or after it
+     where the panel is wide: a button isn't put at the far edge of one. */
   .field {
     display: flex;
     flex-wrap: wrap;
     align-items: flex-end;
     justify-content: flex-end;
-    gap: 8px;
+    column-gap: 8px;
+    min-width: 0;
+    padding: 0 4px 4px;
+    border: 1px solid var(--flab-text-quiet);
+    border-radius: calc(var(--flab-shape-item) + 6px);
+    background: var(--flab-panel);
+  }
+
+  .field:not(.compact):has(textarea:focus-visible) {
+    outline: 2px solid var(--flab-selected-text);
+    outline-offset: 1px;
   }
 
   textarea {
-    flex: 1 1 220px;
+    flex: 1 1 260px;
     min-width: 0;
     min-height: 44px;
     max-height: min(200px, 30dvh);
-    padding: 10px 14px;
-    border: 1px solid var(--flab-text-quiet);
+    padding: 10px 12px 6px;
+    border: 0;
     border-radius: var(--flab-shape-item);
-    background: var(--flab-panel);
+    outline: none;
+    background: none;
     color: inherit;
     font: inherit;
     field-sizing: content;
     resize: none;
   }
 
-  /* Beside its buttons also in a narrow panel, which leaves a line more for the question. */
-  .asking .field textarea {
-    flex-basis: 120px;
+  /* With three buttons there may be no room for the choice beside them. Then it goes above. */
+  .row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 4px 8px;
+    min-width: 0;
+    margin-left: auto;
   }
 
   textarea::placeholder {
@@ -1579,6 +1693,31 @@ const givesWay = $derived(
     display: flex;
     flex: none;
     gap: 8px;
+  }
+
+  .from-next {
+    overflow-wrap: anywhere;
+  }
+
+  /* One row, without the choice of engine and model. */
+  .field.compact {
+    gap: 8px;
+    padding: 0;
+    border: 0;
+    background: none;
+  }
+
+  .compact textarea {
+    /* Beside its buttons also in a narrow panel, which leaves a line more for the question. */
+    flex: 1 1 120px;
+    padding-block: 10px;
+    border: 1px solid var(--flab-text-quiet);
+    background: var(--flab-panel);
+  }
+
+  .compact textarea:focus-visible {
+    outline: 2px solid var(--flab-selected-text);
+    outline-offset: 1px;
   }
 
   .main {
@@ -1698,10 +1837,6 @@ const givesWay = $derived(
     textarea {
       font-size: 16px;
     }
-
-    .field:has(button + button) textarea {
-      flex-basis: 100%;
-    }
   }
 
   /* A question counts most, and there is little room. So the field is one line until somebody goes
@@ -1762,10 +1897,15 @@ const givesWay = $derived(
     }
   }
 
-  /* The keyboard of a phone is open. What counts now is the field. */
+  /* The keyboard of a phone is open. What counts now is the field, in one row where there is room. */
   @media (height < 480px) {
     .hint {
       display: none;
+    }
+
+    textarea {
+      flex-basis: 200px;
+      padding-block: 10px;
     }
   }
 </style>

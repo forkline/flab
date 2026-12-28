@@ -631,7 +631,15 @@ impl<'a> Runner<'a> {
         session.learn_to_ask().await;
         self.restore_mode(&session).await?;
         let model = session.model();
-        self.record(Event::ModelSet { model }).map_err(internal)?;
+        // An engine that starts again has its own. The chosen one is set before the next message,
+        // and until then the record keeps the one before, so that it names each change once.
+        if self
+            .talk
+            .wanted_model()
+            .is_none_or(|wanted| model.as_deref() == Some(wanted))
+        {
+            self.record(Event::ModelSet { model }).map_err(internal)?;
+        }
         self.converse(&session, live, asked).await
     }
 
@@ -930,6 +938,8 @@ impl<'a> Runner<'a> {
             }
             if let Err(error) = set {
                 let reason = engine::report(&self.recorder, &error);
+                // The page knows these words, and says what to do.
+                let reason = format!("the engine doesn't take the model “{wanted}” ({reason})");
                 self.hold(&reason, lines).map_err(internal)?;
                 return Ok(Next::Nothing);
             }

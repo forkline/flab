@@ -7,7 +7,7 @@ import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import { goTo } from './forms.ts'
 import { withModels } from './setup-states.ts'
-import { click, field, openTalk, strip } from './talking.ts'
+import { choice, click, field, menu, openChoice, openTalk, strip } from './talking.ts'
 
 const file = (bench: Bench) => JSON.parse(readFileSync(join(bench.data, 'settings.json'), 'utf8'))
 
@@ -205,13 +205,14 @@ test('a new conversation can take another model of its engine', async ({ page, c
   const outer = await strip(page).boundingBox()
   const box = await about.boundingBox()
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThan((outer?.x ?? 0) + (outer?.width ?? 0))
-  const model = strip(page).getByRole('combobox', { name: 'Model' })
-  await expect(model).toHaveValue('Usual: openai/small')
-  await strip(page).getByRole('button', { name: 'Ask OpenCode for its models' }).click()
-  await expect(model).toHaveValue('Usual: OpenAI Small')
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Usual: openai/small')
+  await openChoice(page)
+  await menu(page).getByRole('button', { name: 'Ask OpenCode for its models' }).click()
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Usual: OpenAI Small')
+  const model = menu(page).getByRole('combobox', { name: 'Model' })
   await model.fill('anthropic large')
   await model.press('Enter')
-  await expect(model).toHaveValue('Anthropic Large')
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Anthropic Large')
   await field(page).fill('Good morning')
   await click(page, 'Send')
   await expect
