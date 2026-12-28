@@ -243,7 +243,9 @@ function getBack() {
 }
 
 const allow = (event: Event) => {
-  if (!notes || !writers.allows(event)) return
+  // Giving waits until the button was there to be read. Taking back never waits: who may write could
+  // keep it waiting by writing.
+  if (!notes || (!notes.allowed && !writers.allows(event))) return
   const yes = !notes.allowed
   void press(
     () => api.allowNotes(ref.id, yes),
@@ -450,7 +452,7 @@ function here(element: HTMLElement) {
             type="button"
             class={['wide', !notes.allowed && 'main']}
             aria-describedby="notes-means"
-            aria-disabled={busy || !writers.ready}
+            aria-disabled={busy || (!notes.allowed && !writers.ready)}
             onclick={allow}
           >
             {notes.allowed ? 'Take it back' : 'Allow conversations on this goal to write'}

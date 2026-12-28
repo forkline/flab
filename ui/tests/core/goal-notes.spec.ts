@@ -238,6 +238,35 @@ test('it says that it is saved once the form shows what was saved', async ({ pag
   await expect(dialog(page)).toContainText('may write these notes and add work items')
 })
 
+test('taking it back counts right after something wrote the notes', async ({ page, create }) => {
+  const bench = await create()
+  const goal = await begin(page, bench)
+  await inNotes(page, 'Write notes').click()
+  await (await ready(page, 'Allow conversations on this goal to write')).click()
+  const back = await ready(page, 'Take it back')
+  // Pressed in the moment in which the new revision shows, as with something that writes again and
+  // again.
+  await back.evaluate((button: HTMLButtonElement) => {
+    const pressed = new Promise<void>((resolve) => {
+      new MutationObserver((_, observer) => {
+        if (!button.closest('dialog')?.textContent?.includes('Revision 1')) return
+        observer.disconnect()
+        button.click()
+        resolve()
+      }).observe(document.body, { subtree: true, childList: true, characterData: true })
+    })
+    Object.assign(window, { pressed })
+  })
+  await post(page, `/api/work/${goal}/notes/change`, { text: 'Euros first.\n', revision: 0 })
+  await page.evaluate(() => (window as unknown as { pressed: Promise<void> }).pressed)
+  await expect(dialog(page)).toContainText('Only you write these notes.')
+  const allowed = await page.evaluate(async (goal) => {
+    const headers = { Authorization: `Bearer ${localStorage.getItem('key')}` }
+    return (await (await fetch(`/api/work/${goal}/notes`, { headers })).json()).allowed
+  }, goal)
+  expect(allowed).toBeFalsy()
+})
+
 test('a run says what its workers got of the goal', async ({ page, create }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const bench = await create()

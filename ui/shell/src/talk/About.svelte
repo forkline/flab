@@ -186,7 +186,8 @@ $effect(() => {
               {one.uses === 1 ? 'Used once.' : `Used ${one.uses} times.`}
             </p>
           </div>
-          <button class="flab-act" aria-disabled={!steady.ready} onclick={(event) => onForget(event, one.answer)}>
+          <!-- It only takes a right away, so it never waits. -->
+          <button class="flab-act" onclick={(event) => onForget(event, one.answer)}>
             Ask me again
           </button>
         </li>

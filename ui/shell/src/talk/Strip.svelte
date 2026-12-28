@@ -908,8 +908,12 @@ async function takeBack(event: MouseEvent, message: Pick<TakenBack, 'id'>) {
   report(id, result.reason ? visibly(result.reason) : 'Flab didn’t answer. Try it again.')
 }
 
+/**
+ * Takes a right away, so it doesn't wait as what gives one does: what the agent writes and asks would
+ * keep the button waiting. Only keys that were meant for a tool don't count.
+ */
 async function forget(event: MouseEvent, answer: string) {
-  if (!conversation || !asks.allows(event)) return
+  if (!conversation || guard.refuses(event)) return
   const { id } = conversation
   report(id)
   const result = await talks.change(id, { forget: answer })
