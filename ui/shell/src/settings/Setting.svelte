@@ -1,43 +1,36 @@
 <script lang="ts">
-/** A setting: what it does, its control, what is usual and advised, and what became of a change. */
+/** A setting that is saved at once: its name, its control, one line of help, and what became of it. */
 import type { Snippet } from 'svelte'
+import FormField from '../form/FormField.svelte'
 import { visibly } from '../visibly.ts'
+import Saved from './Saved.svelte'
 import type { Saving } from './saving.svelte.ts'
 
 interface Props {
+  /** The id of its control. A choice of several has one of its own, with `group`. */
+  id: string
   title: string
-  /** What it does, in a sentence or two. */
-  about: string
+  help?: string | undefined
+  example?: string | undefined
+  /** It has several controls, so its name is not the name of one. */
+  group?: boolean
   saving: Saving
-  /** The usual value in words, if this one is another. */
-  usual?: string | undefined
-  onUsual?: (() => void) | undefined
-  /** What to choose and why, only where there is a reason to say it. */
-  advice?: string | undefined
-  /** Gets the ids of the name and of what it does, for its control. */
-  children: Snippet<[{ name: string; about: string }]>
+  children: Snippet<[string | undefined]>
 }
 
-const { title, about, saving, usual, onUsual, advice, children }: Props = $props()
-const id = $props.id()
+const { id, title, help, example, group = false, saving, children }: Props = $props()
 </script>
 
-<div class="setting">
-  <h3 id="{id}-name">{title}</h3>
-  <p id="{id}-about">{about}</p>
-  {@render children({ name: `${id}-name`, about: `${id}-about` })}
-  {#if advice}<p class="small"><b>Recommended:</b> {advice}</p>{/if}
-  {#if usual !== undefined && onUsual}
-    <p class="small quiet flab-beside">
-      <span>Usual: {visibly(usual)}.</span>
-      <button aria-label="Use the usual one for {title}" onclick={onUsual}>Use the usual one</button>
-    </p>
+<div class="setting" id="setting-{id}">
+  {#if group}
+    <div class="group">
+      <h3 id="{id}-name">{title}</h3>
+      {@render children(help ? `${id}-help` : undefined)}
+      {#if help}<p id="{id}-help" class="help small quiet">{help}</p>{/if}
+    </div>
+  {:else}
+    <FormField {id} label={title} {help} {example} error={saving.problem} {children} />
   {/if}
-  <p class="saved" role="status">
-    {#if saving.saved}
-      Saved{saving.note ? `. ${visibly(saving.note)}` : ''}
-      <button aria-label="Undo the change of {title}" onclick={() => void saving.undo()}>Undo</button>
-    {/if}
-  </p>
-  {#if saving.problem}<p class="note" role="alert">{visibly(saving.problem)}</p>{/if}
+  <Saved {saving} {title} />
+  {#if group && saving.problem}<p class="note" role="alert">{visibly(saving.problem)}</p>{/if}
 </div>

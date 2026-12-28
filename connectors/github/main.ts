@@ -47,7 +47,7 @@ export default connector<Settings>(async function* ({ settings, run }) {
         if (!withStatus) {
           // The tickets are worth more than their status.
           yield note(
-            'GitHub didn’t give the status in its Projects. Run “gh auth refresh --scopes read:project” in a terminal, and then look again.',
+            'GitHub didn’t give the status in its Projects. In a terminal, run `gh auth refresh --scopes read:project`.',
           )
           projects = false
         }
@@ -330,10 +330,7 @@ const CHECKS: Record<string, 'running' | 'passed' | 'failed'> = {
 
 function explain(code: number | null, errors: string, answer?: Answer) {
   if (code === 4 || /HTTP 401|bad credentials/i.test(errors)) {
-    return new Problem(
-      '“gh” isn’t signed in to GitHub.',
-      'Run “gh auth login” in a terminal, and then look again.',
-    )
+    return new Problem('“gh” isn’t signed in to GitHub.', 'In a terminal, run `gh auth login`.')
   }
   if (answer?.errors?.[0]?.type === 'RATE_LIMITED' || /rate limit/i.test(errors)) {
     return new Problem(

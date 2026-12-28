@@ -141,7 +141,7 @@ impl Tools {
         }
         if !may {
             return Err(Error::Conflict(format!(
-                "“{}” has to be allowed as it is now. Open Connections in Tools",
+                "“{}” has to be allowed as it is now. Open Connections in Settings",
                 talk.title
             )));
         }

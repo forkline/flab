@@ -623,7 +623,7 @@ function send(event: Event) {
     )
     return
   }
-  const { engine } = wish
+  const { engine, model } = wish
   const work = services.workOn?.ref.id
   const wanted = {
     text,
@@ -635,6 +635,7 @@ function send(event: Event) {
     ...(product && text === lookPrompt.trim() && { title: `A look at ${product}` }),
     ...(inFlab && titleOf(text) && { title: titleOf(text) }),
     ...(engine && { engine }),
+    ...(model && { model }),
     ...(work && { works_on: work }),
   }
   outgoing = { id: newOne, text, along, key, send: () => talks.begin(wanted) }
@@ -1020,6 +1021,7 @@ const givesWay = $derived(
         <NewTalk
           id="{id}-new"
           {wish}
+          ready={api.ready}
           {products}
           {product}
           onProduct={(name) => {
@@ -1416,6 +1418,7 @@ const givesWay = $derived(
 
   .content {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
     padding: 0 var(--flab-space-frame);
   }

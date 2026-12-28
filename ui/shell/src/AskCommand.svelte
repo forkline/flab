@@ -2,6 +2,7 @@
 import { diff } from '@forkline/flab-tool/diff'
 import { type ActionValues, opensCommands } from '@forkline/flab-tool/protocol'
 import type { CommandQuestion } from './api.ts'
+import Words from './form/Words.svelte'
 import { visibly } from './visibly.ts'
 
 interface Props {
@@ -61,53 +62,7 @@ function onkeydown(event: KeyboardEvent) {
 }
 </script>
 
-<dialog
-  bind:this={dialog}
-  {@attach show}
-  aria-labelledby="command-title"
-  aria-describedby="command-about"
-  closedby="any"
-  {onkeydown}
-  onclose={() => answer(chosen)}
->
-  <h2 id="command-title" class="panel-title">
-    {changed ? `“${name}” has changed. Allow it again?` : `Allow “${name}”?`}
-  </h2>
-  <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls, so the keyboard has to reach it) -->
-  <section class="all" aria-label="The command" tabindex="0">
-    <p id="command-about">
-      {#if !program && isAgents}
-        Flab asks this connection which agents work there, again and again, while you look at them.
-        Flab asks you because of this:
-      {:else if !program}
-        Flab gets the tickets of this connection with a connector, again and again, while you look at
-        a tool that shows tickets. Flab asks you because of this:
-      {:else}
-        {#if isConnection}
-          Flab gets the tickets of this connection with the command below. It runs on your computer
-          again and again, while you look at a tool that shows tickets.
-        {:else}
-          The tool “{visibly(title)}” wants to run this on your computer.
-        {/if}
-        Flab has no sandbox, so it can do whatever you can: read and change your files, use your
-        sign-ins, and send things away.
-      {/if}
-    </p>
-    {#if says.length > 0}
-      <ul>
-        {#each says as one (one)}
-          <li>{visibly(one)}</li>
-        {/each}
-      </ul>
-    {/if}
-
-    {#if changed}
-      <h3>What changed since you allowed it</h3>
-      <div class="changes" {@attach showChanges}></div>
-      <h3>{program ? 'The command now' : 'What it is now'}</h3>
-    {/if}
-    {#if program}<pre>{visibly(question.text)}</pre>{/if}
-
+{#snippet details()}
     <dl>
       {#if question.values.length > 0}
         <dt>The tool chooses</dt>
@@ -117,6 +72,10 @@ function onkeydown(event: KeyboardEvent) {
           {/each}
           Any other value is allowed too.
         </dd>
+      {/if}
+      {#if question.also?.length}
+        <dt>Settings</dt>
+        <dd>{#each question.also as one (one)}<div>{visibly(one)}</div>{/each}</dd>
       {/if}
       <dt>{isConnection ? 'Comes from' : 'Folder of the tool'}</dt>
       <dd><code>{visibly(question.folder)}</code></dd>
@@ -155,6 +114,60 @@ function onkeydown(event: KeyboardEvent) {
         <pre>{visibly(text)}</pre>
       {/if}
     {/each}
+{/snippet}
+
+<dialog
+  bind:this={dialog}
+  {@attach show}
+  aria-labelledby="command-title"
+  aria-describedby="command-about"
+  closedby="any"
+  {onkeydown}
+  onclose={() => answer(chosen)}
+>
+  <h2 id="command-title" class="panel-title">
+    {changed ? `“${name}” has changed. Allow it again?` : `Allow “${name}”?`}
+  </h2>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls, so the keyboard has to reach it) -->
+  <section class="all" aria-label="The command" tabindex="0">
+    <p id="command-about">
+      {#if !program}
+        Flab uses it while you look at its {isAgents ? 'agents' : 'tickets'}.
+      {:else}
+        {#if isConnection}
+          Flab gets the tickets of this connection with the command below. It runs on your computer
+          while you look at them.
+        {:else}
+          The tool “{visibly(title)}” wants to run this on your computer.
+        {/if}
+        Flab has no sandbox, so it can do whatever you can: read and change your files, use your
+        sign-ins, and send things away.
+      {/if}
+    </p>
+    {#if says.length > 0}
+      <ul>
+        {#each says as one (one)}
+          <li><Words text={one} /></li>
+        {/each}
+      </ul>
+    {/if}
+
+    {#if changed}
+      <h3>What changed since you allowed it</h3>
+      <div class="changes" {@attach showChanges}></div>
+      <h3>{program ? 'The command now' : 'What it is now'}</h3>
+    {/if}
+    {#if program}<pre>{visibly(question.text)}</pre>{/if}
+
+    {#if isConnection && !program && !changed}
+      <!-- What it may do is above. This is how, for who wants to read all of it. -->
+      <details>
+        <summary>Details</summary>
+        {@render details()}
+      </details>
+    {:else}
+      {@render details()}
+    {/if}
   </section>
 
   <p class="small quiet">
@@ -208,6 +221,7 @@ function onkeydown(event: KeyboardEvent) {
     margin: 10px 0 0;
     padding-left: 20px;
     overflow-wrap: anywhere;
+    list-style: disc;
   }
 
   pre {

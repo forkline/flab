@@ -154,11 +154,11 @@ function change() {
   {/if}
 
   {#if !slot || !phone}
-    <form onsubmit={move}>
+    <form novalidate onsubmit={move}>
       {#if !slot}
         <label>
           Tool
-          <select bind:value={tool} required>
+          <select bind:value={tool}>
             <option value="" disabled>Choose a tool</option>
             {#each offered as { tool, name } (tool.name)}
               <option value={tool.name}>{name}</option>

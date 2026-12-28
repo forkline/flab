@@ -113,7 +113,7 @@ async fn a_program_is_never_said_to_be_kept_from_the_token() {
     assert!(says(&asked).contains("/nowhere/token"), "{asked:#}");
     assert!(!says(&asked).contains("see the token"), "{asked:#}");
     // A setting that the command doesn't have can change what the program does.
-    assert!(says(&asked).contains("project = “shop”"), "{asked:#}");
+    assert!(says(&asked).contains("Project: “shop”"), "{asked:#}");
     bench.change("connections/c.yaml", " ");
     assert_eq!(bench.asks().await.unwrap()["content"], asked["content"]);
     let file = bench.dir.path().join("flab/connections/c.yaml");

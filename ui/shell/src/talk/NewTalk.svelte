@@ -1,14 +1,22 @@
 <script lang="ts">
 import type { Product, Work } from '@forkline/flab-tool'
+import { untrack } from 'svelte'
+import ModelField from '../form/ModelField.svelte'
+import { ModelsOf } from '../form/models.svelte.ts'
+import type { Ready } from '../ready.ts'
+import { engineTitle } from '../setup/todos.ts'
 import { visibly } from '../visibly.ts'
 import Starts from './Starts.svelte'
 import { FLAB } from './set-up.ts'
 import type { PlaceType, Wish } from './wish.svelte.ts'
 import { checkOf, engineWords, lastModeOf, sizeOf } from './words.ts'
+import '../form/form.css'
 
 interface Props {
   id: string
   wish: Wish
+  /** Who knows the models of the engines, if anybody does. */
+  ready: Ready | undefined
   products: Product[]
   product: string
   onProduct(name: string): void
@@ -26,6 +34,7 @@ interface Props {
 const {
   id,
   wish,
+  ready,
   products,
   product,
   onProduct,
@@ -45,6 +54,8 @@ const engines = $derived(wish.engines)
 const about = $derived(wish.about[wish.engine])
 const check = $derived(wish.checks[wish.engine])
 $effect(() => wish.learn())
+const models = untrack(() => ready && new ModelsOf(ready))
+$effect(() => void untrack(() => models?.read()))
 $effect(() => {
   if (about?.kind === 'claude' && !about.missing) wish.check(wish.engine)
 })
@@ -108,7 +119,7 @@ const others = $derived(where?.in_folder ?? [])
     </span>
     {#if looked}<p class="attention" role="status">{looked}</p>{/if}
   </div>
-  <div class="row">
+  <div class="row flab-fields">
     <span class="pair">
       <label for="{id}-product">About</label>
       <select
@@ -142,10 +153,24 @@ const others = $derived(where?.in_folder ?? [])
         <label for="{id}-engine">Engine</label>
         <select id="{id}-engine" bind:value={wish.engine}>
           {#each engines as name (name)}
-            <option value={name}>{visibly(name)}</option>
+            <option value={name}>{visibly(engineTitle(name))}</option>
           {/each}
         </select>
       </span>
+    {/if}
+    {#if models && wish.engine && !wish.missing}
+      {const known = $derived(models.of(wish.engine))}
+      <div class="flab-pages model">
+        <ModelField
+          id="{id}-model"
+          engine={engineTitle(wish.engine)}
+          {known}
+          value={wish.model}
+          usual={known.list?.usual}
+          onAsk={known.list && !known.list.at ? () => void models.ask(wish.engine) : undefined}
+          onChange={(value) => (wish.model = value)}
+        />
+      </div>
     {/if}
   </div>
   {#if about}
@@ -283,6 +308,8 @@ const others = $derived(where?.in_folder ?? [])
 <style>
   section {
     display: grid;
+    /* As narrow as the panel, and not as wide as the longest name of a product. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     min-width: 0;
   }
@@ -338,18 +365,23 @@ const others = $derived(where?.in_folder ?? [])
     gap: 4px;
   }
 
+  /* The names in one column and the fields in another, so that all fields are as wide. */
   .row {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
     align-items: center;
     gap: 6px 10px;
+    max-width: 480px;
   }
 
-  .pair {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-width: 0;
+  .pair,
+  .model,
+  .model :global(.field) {
+    display: contents;
+  }
+
+  .model :global(.field > :not(label, [popover])) {
+    grid-column: 2;
   }
 
   .row label,
@@ -359,8 +391,8 @@ const others = $derived(where?.in_folder ?? [])
   }
 
   select {
+    width: 100%;
     min-width: 0;
-    max-width: 100%;
     min-height: 44px;
     padding: 0 10px;
     border: 1px solid var(--flab-text-quiet);

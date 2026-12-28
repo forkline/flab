@@ -11,18 +11,17 @@ interface Props {
   ready: Ready
   now: ReadyState
   wisher: Wisher
-  main?: boolean
   onDone?: () => void
 }
 
-const { ready, now, wisher, main = false, onDone }: Props = $props()
+const { ready, now, wisher, onDone }: Props = $props()
 const id = $props.id()
 
 let folder = $state(untrack(() => now.flab ?? now.suggested_flab))
 </script>
 
 <form
-  class="form"
+  novalidate
   oninput={() => wisher.edited(id)}
   onsubmit={(event) => {
     event.preventDefault()
@@ -30,16 +29,10 @@ let folder = $state(untrack(() => now.flab ?? now.suggested_flab))
   }}
 >
   {#if now.flab_problem}<p class="note" role="status">{sentence(visibly(now.flab_problem))}</p>{/if}
-  <p class="small quiet">
-    Flab makes one in an empty or new folder, or uses one that you or your team have.
-  </p>
-  <FolderField
-    {ready}
-    id="{id}-folder"
-    label="Folder"
-    choose={now.choose_folder}
-    bind:value={folder}
-  />
-  <button id="{id}-ask" class={[main && wisher.asked?.at !== id && 'main']}>Show what it would do</button>
-  <Wished {wisher} at={id} />
+  <div class="field">
+    <FolderField {ready} id="{id}-folder" label="Folder" choose={now.choose_folder} bind:value={folder}>
+      A new or empty folder, or a repository that you or your team have.
+    </FolderField>
+  </div>
+  <Wished {wisher} at={id} press="Review" yes="Use this folder" />
 </form>

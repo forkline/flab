@@ -228,7 +228,7 @@ const size = (bytes: number) =>
       <p role="status">{copied ?? ''}</p>
     </section>
   {:else if list}
-    <form onsubmit={look}>
+    <form novalidate onsubmit={look}>
       <fieldset>
         <legend>What goes in</legend>
         {#each offered as what (what)}{@render pick(what)}{/each}

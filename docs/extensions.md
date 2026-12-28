@@ -622,7 +622,7 @@ settings: { token: "~/.config/flab/forkline-token" }
 
 To answer a foreman there, write to it, wake it up or cancel it, the token needs `runners:write` too. That one could also start and stop runners, so Flab's core holds it to these four requests, each for one press of yours on Flab's page. While Flab looks, it sends nothing but `GET` and `HEAD`. If you'd rather not have it used for looking, name a second file with a read-only token as `read_token`.
 
-Set one up in the Tools workspace, under "Connections", or write the file yourself:
+Set one up in Settings, under "Connections", or write the file yourself:
 
 ```yaml
 # connections/work.yaml
@@ -632,7 +632,7 @@ settings: { filter: "is:open assignee:@me org:acme" }
 ```
 
 - **Flab asks before a connection does more than read one server:** when it runs a command or a program, gets a token, changes things, or could pass on what it reads at home to another server. It says which, and asks again when that changes. Only you can allow it, on Flab's page. A connection to Forgejo without a token needs no yes. As soon as a value of your own is used where the shared file or a connector of the repository can say where it goes, it needs one too. **A command or a program can do whatever you can,** so read what you allow.
-- **Sharing a connection:** the file in your Flab repository is a suggestion. What you set in the page is kept in a file of your own in Flab's data folder, over it value by value, and "Save to the file" makes it the default for everybody. A token's file is never written there by the page. A colleague is asked only for what is missing, with "Set it up" ([0101](decisions/0101-shared-and-yours.md)).
+- **Sharing a connection:** the file in your Flab repository is a suggestion. What you set in the page is kept in a file of your own in Flab's data folder, over it value by value, and "Share with your team" makes it the default for everybody. A token's file is never written there by the page. A colleague is asked only for what is missing, with "Set it up" ([0101](decisions/0101-shared-and-yours.md)).
 - **Below each tool that shows tickets,** Flab says how many each connection gave and how old they are, or what is wrong and what to do.
 - **Flab asks the trackers only while you look,** every minute, or less often if there are many tickets. It keeps the answers in memory, and forgets them two minutes after you looked the last time.
 - **No secret belongs into this file,** because it is in Git.

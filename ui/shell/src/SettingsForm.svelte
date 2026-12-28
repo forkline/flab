@@ -65,7 +65,7 @@ async function save(event: Event) {
 }
 </script>
 
-<form onsubmit={save}>
+<form novalidate onsubmit={save}>
   {#each rows as row (row.name)}
     {const { name, title, hint, advice, optional, choices = [], mistake, base } = $derived(row)}
     {const describes = $derived(

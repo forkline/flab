@@ -1,6 +1,6 @@
 # 0102. A first start has no tour: empty places, a page to set up, and a conversation that you start
 
-**Accepted** on 25 December 2026. For [step 20](../plans/wave-5-living-in-it.md#step-20-first-start).
+**Accepted** on 25 December 2026, and [changed on 28 December](#setup-and-settings-share-nothing). For [step 20](../plans/wave-5-living-in-it.md#step-20-first-start).
 
 ## Context
 
@@ -12,7 +12,7 @@ Tours that are pushed at people are skipped and don't make tasks better, help th
 
 1. **No tour over the page,** no cards, no video in Flab.
 2. **Every empty place says what belongs there and has one button** that fills it.
-3. **One page, "Setup",** without a model, in three parts: what is left to do, each with why; what Flab found on this computer and what is configured, each with its state and where it is from; and everything that can be added, each with what it is for and a button. It is in the navigation, with how many things are still to do, and can be left at any time.
+3. **One page, "Setup",** without a model, for the four steps until Flab works: your name in Git, your Flab repository, an engine and a product. The one that can be done now is open, one that is done is a line with what is there, and the others say what they wait for. Then comes a first run. It is in the navigation while something is left, with how many, and can be left at any time. What is there already is changed in [Settings](#setup-and-settings-share-nothing).
 4. **A conversation is offered,** never started by itself, because the person may want something else first. Its button says what it will do, and puts a prompt of Flab's into the field, where you read it and send it. It reads first, asks once with choices from the repository, does one small thing in a private copy, and stops. Sent as written, the conversation is called "A look at" and the product's name; with other words, after its first words like any conversation. In the same way, setting something up can be asked of an agent: a new factory, a product's checks or something that starts by itself. That conversation works in your [Flab repository](0055-where-a-conversation-works.md#your-flab-repository).
 5. **"First steps" on Today** are six rows that are ticked by what happened, and closed with one press.
 
@@ -30,23 +30,45 @@ Tours that are pushed at people are skipped and don't make tasks better, help th
 - **Whether an engine answers** is tried only on a press: it starts, opens one session and ends. It works in an empty folder in Flab's data, because engines also read settings in the folders above, and anybody can write into the one for temporary files. The session is deleted again if the engine offers that over ACP. No model is asked, so it says nothing about a sign-in that has run out, and the row says so. A failed try says why in one sentence, and keeps what Flab and the engine said, each line once, for who looks into it.
 - **The usual engine is one that you have.** While `settings.json` names no engine for new conversations or for making tools, it is a built-in one that is found and answered its last check, or else one that is found, or else OpenCode. Of two, OpenCode comes first. The core decides it, so the page, the commands, the end of the day and the making of tools agree. An engine that the file names always counts; if it isn't there, Setup has that as a thing to do, with a button that uses another.
 - **A model and its engine are kept together,** because a model is written as one engine calls it. While the file names a model and no engine, the engine is OpenCode, whatever was checked: until there was a usual engine, such a model could only be meant for it. If OpenCode isn't there, Setup says that the model has no engine of its own, and its button for another engine also takes the model out. Saving a model writes the engine in effect with it, and choosing another engine takes the model out. The page says both, and one Undo takes both back. This is about the older `conversation.model` and `tool_maker.model`: the [usual model of each engine](0101-shared-and-yours.md#the-model-of-each-engine) is named after its engine, and stays when you choose another.
-- **What Flab found is said with where it is from:** the path of each engine's program and whether `settings.json` names its command, the file of Git's settings, the files of a product and of a connection, and the programs that connectors start. Saying it starts nothing but Git.
+- **What Flab found is said with where it is from,** behind "Details" of its line in Settings: the path of each engine's program and whether `settings.json` names its command, the file of Git's settings, and the files of a product and of a connection. Saying it starts nothing but Git.
 - **The factory that comes with Flab** is written into your Flab repository, in a commit that you see first: one worker with your product's checks, and then you accept or send back. It is called `first`, or `first-<product>` if `first` does something else.
-- **Setup never comes to the front by itself.** The navigation, "First steps" and, on a phone, a link on Today lead there, as do Runs and Factories without a product, Settings and the commands. Its old address, and its old name in the commands, still do.
+- **Setup never comes to the front by itself.** The navigation and, on a phone, a link on Today lead there while something is left, and so do "First steps", Runs and Factories without a product, and the commands. Its old address, and its old name in the commands, still do.
 - **"First steps"** say in two sentences what Flab does, and name what it found. Their rows are what is still to set up, a look in a conversation and a run that succeeded. Only the step that can be done now has a button; the others say what they wait for. They end once there are a product, a conversation and a successful run, or when you close them. That is kept in Flab's data folder, so it holds in every browser.
 - **An address can name a folder to add,** `#setup/add-product/<folder>` with the folder percent-encoded. Setup only fills it into the form for a new product, and reads and writes nothing until you press, because anybody can write an address. A folder that is a product already, or is inside one, leads to that product, and the core answers with the product's name and nothing else about the disk.
 - **What an address names is compared as text.** Even to look where a path leads can reach another computer, such as with an automounter, and a link on any web page can name one. So nothing at the named path is touched. The core compares it with the folders of your products, as the settings write them and as they resolve, and with what is below them. `~`, `.`, `..` and a `/` at the end are handled as text. A link that leads into a product from outside isn't recognised. `flab <folder>` resolves the folder before it opens the window, so this is enough for it. A path that you typed and sent with a press is followed as before: the request says so, and without that nothing is touched.
 - **A window can be opened on a folder,** with `#folder/<folder>`, which the desktop app opens for `flab <folder>`. It is untrusted text like the one above, and by itself it changes nothing beyond its own window. What a new window begins with changes only by a choice of yours. If the folder is a product or inside one, the window is about that product: it opens on Work, the product is chosen for new conversations, runs and work items, and the title is its name, such as "shop · Flab". Otherwise Setup opens once with the folder filled in, and the window becomes the product's when it is added. A choice in the page works as before. The window keeps what it was opened on and what was chosen over a reload, and another window doesn't change it. A window that has chosen nothing begins with what was chosen last in any. The draft of a new conversation is still shared by the windows of one browser.
-- **Only what Flab does is offered.** Nothing under "Add something new" adds an automation of a product, because Flab doesn't start one yet ([0021](0021-triggers-in-products.md)); the end of your day is offered, which it does.
+- **Only what Flab does is offered.** Nothing adds an automation of a product, because Flab doesn't start one yet ([0021](0021-triggers-in-products.md)); the end of your day is in Settings, which it does.
 - **What is stored** is only yours ([0101](0101-shared-and-yours.md)): what each engine said last, and that "First steps" are closed.
 
 ## Setup was "Get ready"
 
-The first page was a row for each thing to get ready. A row that was fine stayed folded, so nobody saw what Flab had found, and nothing said what else can be set up: a product's checks, a connection, something that starts by itself. Settings were a dialog for the look, while the values of `settings.json` sat among the rows. So one page is now for what is there and what can be added, and Settings is a page of its own for how Flab behaves. Both have an address.
+The first page was a row for each thing to get ready. On 27 December it became one page for what is left to do, what Flab found and all that can be added, with Settings and Connections beside it.
+
+That showed everything, and so hid what mattered. With all set up, the page was 4,000 px long and had more than 600 words. A product stood in all three parts, the engine for new conversations was chosen in two places, and a connection in three. Everything had the same weight, so what somebody came for was as hard to see as the rest.
+
+## Setup and Settings share nothing
+
+**Setup is for the first time, Settings for every time after that,** and each thing is in one place only:
+
+| Place | What it is for |
+| --- | --- |
+| Setup, `#setup` | The four steps until Flab works, one at a time, and a first run |
+| Settings, `#settings` | A list of parts, with one of them open: appearance, products, engines, connections, your day, and the Flab repository |
+| Tools | What you make and add: panels, tools, extensions. It leads to Connections. |
+
+- **Connections are a part of Settings,** because they are set up once and then changed rarely, like an engine. They were a page of Tools, although a connection isn't one.
+- **What is fine is one quiet line** with its name and what it is now. A press opens it. Only what somebody has to do something about has a word in colour, and the list of parts says how many of those there are.
+- **What can be added is where its kind is:** a product under Products, a connection under Connections, a factory in Factories, a panel in Tools. The list of all of them is gone. The commands (Ctrl+K) still find each by its name.
+- **On a phone** the list of parts is a page, and each part leads back to it.
+- **Every address still works.** `#setup/<part>` leads to the step while that is left, and else to the part of Settings. `#tools/connect` and all below it lead to `#settings/connections`, and the old names of the parts of Settings to where they are now.
+
+**A connection begins with what you want to see.** A connector can [offer](../connectors.md#what-most-people-want) a few choices, such as "Issues assigned to me", so for GitHub one press and the yes to what it may do are enough. The other fields are behind "Something else…" and "More options". A program that is missing is a step of its own before the form, with its command to copy. After the yes, the line says how many were found.
+
+How the forms look and what they say is in [the design](../design/README.md#forms), and what others do in [Settings and forms of others](../research/settings-and-forms.md).
 
 ## Settings in one step
 
-Settings changes the engine of your conversations and of making tools, the [usual model of each engine](0101-shared-and-yours.md#the-model-of-each-engine), after how many minutes an engine ends, and your daily file. Setup changes the engine of new conversations too. Each change writes at once, and the answer has the value before and after, so the page can offer Undo. Undo says which value it takes back, and nothing is written if the file says another one by then. "Use the usual one" takes the value out of the file. A value that is written freely is saved with its button or on leaving the field, never letter by letter. A recommendation stands at a setting only where something was measured ([0061](0061-a-conversation.md)). The theme and the place of the navigation are on the same page, and stay in the browser.
+Settings changes the engine of your conversations and of making tools, the [usual model of each engine](0101-shared-and-yours.md#the-model-of-each-engine), after how many minutes an engine ends, and your daily file. Setup changes an engine only if the chosen one isn't there. Each change writes at once, and the answer has the value before and after, so the page can offer Undo. Undo says which value it takes back, and nothing is written if the file says another one by then. Choosing the usual one takes the value out of the file. A value that is written freely is saved with Enter or on leaving the field, never letter by letter, so there is no button beside it. The theme and the place of the navigation are on the same page, and stay in the browser.
 
 These need no before and after first, because each is one value of one file that is only Flab's and only yours ([0101](0101-shared-and-yours.md)): the page shows the value itself, nothing is committed, no program changes, and Undo restores it. What goes into a repository, into Git's settings or into `engines` stays in two steps: others get it, another program reads it, or it decides what runs on your computer. So there is no one-step way to set an engine's command. The [entry in the applications menu](0108-the-desktop-app.md#in-the-applications-menu) is one press, although the desktop reads it and starts what it names: both files are inside of Flab, it names the Flab that serves the page, nothing in a request says what is in them, and the same button takes them out.
 
@@ -56,7 +78,9 @@ It is as strict as the two steps otherwise: only a person on Flab's page, a link
 
 | Option | Why not |
 | --- | --- |
-| A wizard with steps | One path for everybody, and clicked through without being read |
+| A wizard with steps | One path for everybody, and clicked through without being read. The steps of Setup are a list instead: all are seen, any that can be done can be opened, and it can be left. |
+| One page for Setup and Settings | It was built, and the first person to use it couldn't see what to do |
+| A search in the settings | Six short parts are seen at a glance, and the commands have their names |
 | Only the conversation | Nothing to show before a sign-in, which is where people get stuck |
 | Only empty places | Nobody finds what a factory and a run are for |
 | An interface that a model generates for the start | Slow, different each time, and nobody can help with it or test it |

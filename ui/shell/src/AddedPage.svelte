@@ -46,7 +46,7 @@ function look(event: Event) {
       onNo={() => adding.no()}
     />
   {:else}
-    <form onsubmit={look}>
+    <form novalidate onsubmit={look}>
       <label for="added-what">An address, or a folder on this computer</label>
       <div>
         <input

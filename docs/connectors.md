@@ -438,7 +438,21 @@ settings:
 
 A setting that is about the person, such as their account, gets `yours: true`. Flab's page writes it only to the person's own file, never to the one in the Flab repository ([0101](decisions/0101-shared-and-yours.md)). A token's file is always like that.
 
-A setting has a `title` for the form, an example as `hint`, `advice` on what to choose and why, `optional: true` if it can be empty, and `choices` if there are only some values (the first one is the usual one). `advice` is one line of at most 300 characters, so a sentence or two. Without `optional` a connection has to fill it in. A value that goes into an address has to be checked or encoded (`encodeURIComponent`).
+A setting has a `title` for the form, an example as `hint`, `advice` on what to choose and why, `optional: true` if it can be empty, and `choices` if there are only some values (the first one is the usual one). `advice` is one line of at most 300 characters. Leave it out if the title says it all. Without `optional` a connection has to fill it in. With `more: true` the form has it behind "More options", for what few people need; a setting that has to be filled in can't be there. A value that goes into an address has to be checked or encoded (`encodeURIComponent`).
+
+### What most people want
+
+`offers` are choices that the form begins with. Each has a title in the words of the person, and the settings that go with it:
+
+```yaml
+offers:
+  - title: Issues assigned to me
+    settings: { give: issues, filter: "is:open assignee:@me" }
+  - title: Pull requests that wait for my review
+    settings: { give: pull requests, filter: "is:open review-requested:@me" }
+```
+
+The first one is chosen already, and gives the connection its name. "Something else…" shows the settings themselves. A connector has at most 6 offers. An offer can't fill in what is about the person, nor a server in `talks-to`. Without `offers`, the form begins with the settings.
 
 ## A token
 
@@ -458,7 +472,7 @@ The connection names a **file** with the token. Make a token that can only read,
 
 `talks-to` lists the servers: `https://api.example`, `https://{team}.example.com`, or `{server}`, which the person fills in. A server is written without a path, in small plain letters and as Flab [reads it](decisions/0075-where-typescript-runs.md#which-servers).
 
-`runs: { gh: "Install it from https://cli.github.com." }` names programs that the code may start. A program is not locked in, so such a connector can do whatever you can.
+`runs: { gh: "Install it from https://cli.github.com." }` names programs that the code may start. A program is not locked in, so such a connector can do whatever you can. While one is missing, the page shows this text before the form. What stands between backticks in it is a command, which gets a button to copy it, as in "Then sign in with `gh auth login`". The same goes for the `todo` of a `Problem`.
 
 ## Record what the server answers
 
@@ -517,9 +531,9 @@ In TypeScript, `console.log` writes to what `flab check` shows when a case fails
 
 ## Connect it
 
-1. Commit the folder. "Save to the file" makes a commit, so your Flab repository has to be a Git repository.
+1. Commit the folder. "Share with your team" makes a commit, so your Flab repository has to be a Git repository.
 2. Run `flab`, which starts Flab if it isn't running and opens it.
-3. In **Tools**, choose **Connections**, then your connector's title, fill in the fields and save. This is only yours, in `connections/` of Flab's data folder. **Save to the file** puts what you tick into `connections/` of your Flab repository.
+3. In **Settings**, choose **Connections**, then your connector's title, fill in the fields and press **Add**. This is only yours, in `connections/` of Flab's data folder. **Share with your team**, under **More** in its line, puts what you tick into `connections/` of your Flab repository.
 
 Or write `connections/work.yaml` in your Flab repository yourself:
 

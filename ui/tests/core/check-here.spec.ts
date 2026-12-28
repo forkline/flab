@@ -162,7 +162,7 @@ async function openBoard(page: Page, bench: Bench) {
   await page.goto(workspace)
   // Until the form is there, the page’s only text field is that of the conversation in the board.
   const below = slot(page, people)
-  await expect(below).toContainText('It needs your own: Filter, in the words of GitHub.')
+  await expect(below).toContainText('It needs your own: Search, as on GitHub.')
   await below.getByRole('link', { name: 'Set up Requests' }).click()
   await expect(page.getByRole('main')).toContainText('user:NAME -author:@me')
   const field = page.getByRole('main').getByRole('textbox')

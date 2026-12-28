@@ -117,9 +117,15 @@ test('a run can be found and a theme chosen without a mouse', async ({ page }) =
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Settings')
   await expect(page.getByRole('main')).toBeFocused()
-  // Tab goes to the chosen theme, and the arrows choose another.
+  // Tab goes to the parts and then to the chosen theme, and the arrows choose another.
   await page.keyboard.press('Tab')
-  await expect(page.getByRole('radio', { name: 'Blueprint' })).toBeFocused()
+  await expect(page.getByRole('link', { name: 'Appearance' })).toBeFocused()
+  const theme = page.getByRole('radio', { name: 'Blueprint' })
+  for (let part = 0; part < 6; part++) {
+    if (await theme.evaluate((one) => one === document.activeElement)) break
+    await page.keyboard.press('Tab')
+  }
+  await expect(theme).toBeFocused()
   await page.keyboard.press('ArrowUp')
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'ink')
 })

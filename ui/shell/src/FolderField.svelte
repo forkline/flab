@@ -3,7 +3,7 @@
  * A full path, with the folders that begin like what is typed. A page can't open a folder dialog,
  * but Flab can have one open on the computer that it runs on. It only fills in the field.
  */
-import { onDestroy, tick } from 'svelte'
+import { onDestroy, type Snippet, tick } from 'svelte'
 import type { Ready } from './ready.ts'
 import { visibly } from './visibly.ts'
 
@@ -14,9 +14,11 @@ interface Props {
   value: string
   /** A folder dialog can open. */
   choose: boolean
+  /** One line of help. */
+  children: Snippet
 }
 
-let { ready, id, label, value = $bindable(), choose }: Props = $props()
+let { ready, id, label, value = $bindable(), choose, children }: Props = $props()
 
 let folders = $state.raw<string[]>([])
 let asked = 0
@@ -30,7 +32,6 @@ async function suggest() {
 
 let whole: HTMLDivElement
 let button = $state<HTMLButtonElement>()
-let stopper = $state<HTMLButtonElement>()
 /** While a dialog is open. */
 let open = $state.raw<AbortController>()
 let problem = $state('')
@@ -47,7 +48,7 @@ async function chooseFolder() {
     if (!mine.signal.aborted) problem = String(error)
   }
   // Not if the person has moved on to something else meanwhile.
-  const here = [document.body, button, stopper].includes(document.activeElement as HTMLElement)
+  const here = [document.body, button].includes(document.activeElement as HTMLElement)
   open = undefined
   if (chosen !== null && !mine.signal.aborted) {
     value = chosen
@@ -63,7 +64,7 @@ onDestroy(() => open?.abort())
 </script>
 
 <div class="folder" bind:this={whole}>
-  <label class="field" for={id}>{label}</label>
+  <label for={id}>{label}</label>
   <div class="with-button">
     <input
       {id}
@@ -71,33 +72,31 @@ onDestroy(() => open?.abort())
       list="{id}-folders"
       autocomplete="off"
       spellcheck="false"
+      aria-describedby="{id}-help"
       bind:value
       onfocus={suggest}
       oninput={suggest}
     >
     {#if choose}
+      <!-- One button for both, so that nothing moves and the keyboard stays where it is. -->
       <button
         bind:this={button}
         type="button"
-        aria-label="Choose… {label}"
-        aria-disabled={open !== undefined}
-        onclick={chooseFolder}
+        aria-label={open ? undefined : `Choose… ${label}`}
+        onclick={() => (open ? open.abort() : void chooseFolder())}
       >
-        Choose…
+        {open ? 'Stop waiting' : 'Choose…'}
       </button>
     {/if}
   </div>
-  <div role="status">
-    {#if open}
-      <p class="note">
-        A folder dialog is open on the computer that runs Flab. It can be behind this window.
-      </p>
-    {/if}
+  {#if problem}<p class="wrong small" role="alert">{visibly(problem)}</p>{/if}
+  <!-- What is said while a dialog is open takes the place of the help. -->
+  <div class="below small quiet">
+    <p id="{id}-help" class={['help', open && 'away']}>{@render children()}</p>
+    <p role="status">
+      {#if open}The dialog is open where Flab runs, maybe behind this window.{/if}
+    </p>
   </div>
-  {#if open}
-    <button bind:this={stopper} type="button" onclick={() => open?.abort()}>Stop waiting</button>
-  {/if}
-  {#if problem}<p class="note" role="alert">{visibly(problem)}</p>{/if}
 </div>
 <datalist id="{id}-folders">
   {#each folders as folder (folder)}
@@ -109,39 +108,48 @@ onDestroy(() => open?.abort())
   .folder {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    justify-items: start;
-    justify-self: stretch;
-    gap: 10px;
+    gap: 6px;
   }
 
   label {
     font-weight: 600;
   }
 
-  /* The status is there before it says something, and takes no room until then. */
-  [role="status"]:empty {
-    margin-top: -10px;
-  }
-
   .with-button {
     display: flex;
     gap: 8px;
-    width: 100%;
   }
 
+  /* As wide with either of its words. */
   .with-button button {
     flex: none;
+    min-width: 124px;
   }
 
   .path {
     flex: 1;
-    min-width: 0;
-    min-height: 44px;
-    padding: 9px 12px;
-    border: 1px solid var(--flab-text-quiet);
-    border-radius: var(--flab-shape-item);
-    background: var(--flab-panel);
-    color: inherit;
     font: var(--flab-type-size-code) var(--flab-type-code);
+  }
+
+  .wrong {
+    color: var(--flab-bad-text);
+    font-weight: 600;
+  }
+
+  .below {
+    display: grid;
+  }
+
+  .below > p {
+    grid-area: 1 / 1;
+  }
+
+  /* It lies over the help, which can be selected while there is nothing to say. */
+  .below > [role="status"] {
+    pointer-events: none;
+  }
+
+  .away {
+    visibility: hidden;
   }
 </style>
