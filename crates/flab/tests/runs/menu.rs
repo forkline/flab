@@ -1,4 +1,4 @@
-//! Flab in the applications menu: `flab desktop`, and a start from the entry. See
+//! Flab in the applications menu: `flab desktop`, Setup's button, and a start from the entry. See
 //! `docs/decisions/0108-the-desktop-app.md`.
 
 use std::env;
@@ -8,8 +8,9 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
+use crate::asked::Page;
 use crate::bench::{Bench, text};
 
 const FLAB: &str = env!("CARGO_BIN_EXE_flab");
@@ -112,6 +113,81 @@ fn a_start_puts_this_program_in_an_entry_whose_program_is_gone() {
     fs::write(entry(&bench), &stale).unwrap();
     bench.flab(&["--no-browser"]);
     assert_eq!(read(&entry(&bench)), stale.replace("/gone/flab", FLAB));
+}
+
+#[test]
+fn only_a_person_on_flabs_page_adds_it() {
+    let bench = Bench::simple();
+    let mut command = bench.command(FLAB);
+    for name in ["SSH_CONNECTION", "WSL_DISTRO_NAME", "WSL_INTEROP"] {
+        command.env_remove(name);
+    }
+    command.env("DISPLAY", ":none");
+    let server = bench.serve_as(command);
+    let page = Page::open(&bench, &server);
+    let menu = || page.get("/api/ready", None).1["menu"].clone();
+    let add = json!({"add": true});
+
+    // With the token, and as a tool.
+    let (status, answer) = server.request("POST", "/api/ready/menu", Some(&add));
+    assert_eq!(status, 403, "{answer}");
+    let (status, answer) = page.post("/api/ready/menu", Some("local/x"), &add);
+    assert_eq!(status, 403, "{answer}");
+    assert!(!entry(&bench).exists());
+    assert_eq!(
+        menu(),
+        json!({"added": false, "program": null, "file": entry(&bench), "problem": null})
+    );
+
+    let (status, answer) = page.post("/api/ready/menu", None, &add);
+    assert_eq!(status, 200, "{answer}");
+    assert_eq!(
+        (&menu()["added"], &menu()["program"]),
+        (&json!(true), &json!(FLAB))
+    );
+    let (status, answer) = page.post("/api/ready/menu", None, &json!({"add": false}));
+    assert_eq!(
+        (status, &answer["removed"]),
+        (200, &json!(true)),
+        "{answer}"
+    );
+    assert!(!entry(&bench).exists() && !icon(&bench).exists());
+
+    fs::write(entry(&bench), "[Desktop Entry]\n").unwrap();
+    let why = menu()["problem"].as_str().unwrap().to_owned();
+    assert!(why.contains("isn't Flab's"), "{why}");
+    let (status, answer) = page.post("/api/ready/menu", None, &add);
+    assert_eq!(
+        (status, &answer["error"]),
+        (409, &Value::from(why)),
+        "{answer}"
+    );
+    assert_eq!(read(&entry(&bench)), "[Desktop Entry]\n");
+}
+
+#[test]
+fn setup_has_no_menu_where_there_is_no_desktop() {
+    for (name, value) in [
+        ("SSH_CONNECTION", "1 2 3 4"),
+        ("WSL_DISTRO_NAME", "Ubuntu"),
+        ("DISPLAY", ""),
+    ] {
+        let bench = Bench::simple();
+        let mut command = bench.command(FLAB);
+        for other in [
+            "SSH_CONNECTION",
+            "WSL_DISTRO_NAME",
+            "WSL_INTEROP",
+            "WAYLAND_DISPLAY",
+        ] {
+            command.env_remove(other);
+        }
+        command.env("DISPLAY", ":none").env(name, value);
+        let server = bench.serve_as(command);
+        let page = Page::open(&bench, &server);
+        let (status, ready) = page.get("/api/ready", None);
+        assert_eq!((status, &ready["menu"]), (200, &Value::Null), "{name}");
+    }
 }
 
 /// A program of this text in the bench.

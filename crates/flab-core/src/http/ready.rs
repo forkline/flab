@@ -9,6 +9,7 @@
 //! | `POST /api/ready/change` | The plan of a `wish`, and with its `agree` the change: [`crate::ready::Change`] |
 //! | `POST /api/ready/engine` | Starts the engine `name`, has it open a session and ends it |
 //! | `POST /api/ready/setting` | Sets one value of `settings.json`, with `{"name", "value"}`, or takes it out with `{"name", "usual": true}`. With `was: {"set", "value"}` nothing is written if the file says something else by then. A model and its engine are kept together: the answer has in `also` what changed with it, and `also: {"value" or "usual", "was"}` in a request takes that back with it. One step, and the answer has `old` and `new` for Undo: [`crate::ready::SettingChange`] |
+//! | `POST /api/ready/menu` | With `{"add": true}`, adds Flab to the applications menu, and with `false` takes it out: [`crate::desktop`]. The answer says in `left` which files stay because they aren't Flab's |
 //! | `POST /api/ready/close-steps` | "First steps" isn't shown any more |
 //!
 //! The names of the settings are those of [`crate::ready::Name`]: `conversation.engine`,
@@ -38,6 +39,7 @@ pub fn routes() -> Router<Core> {
         .route("/api/ready/change", post(change))
         .route("/api/ready/engine", post(engine))
         .route("/api/ready/setting", post(setting))
+        .route("/api/ready/menu", post(menu))
         .route("/api/ready/close-steps", post(close_steps))
 }
 
@@ -126,6 +128,20 @@ async fn setting(
     Json(new): Json<NewSetting>,
 ) -> Reply {
     reply(reading(core, move |core| core.set_one_setting(new, &by)).await?)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct InMenu {
+    add: bool,
+}
+
+async fn menu(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Json(InMenu { add }): Json<InMenu>,
+) -> Reply {
+    reply(reading(core, move |core| core.set_menu(add, &by)).await?)
 }
 
 async fn close_steps(State(core): State<Core>, Extension(by): Extension<Asker>) -> Reply {

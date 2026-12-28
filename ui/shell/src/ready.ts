@@ -128,6 +128,17 @@ export type NewSetting = SettingTo & {
   also?: SettingTo
 }
 
+export interface ReadyMenu {
+  /** Flab's entry is there. */
+  added: boolean
+  /** The program that it starts. */
+  program: string | null
+  /** The file of the entry. */
+  file: string
+  /** Why Flab can't add it, and what to do. */
+  problem: string | null
+}
+
 export interface ReadyState {
   flab: string | null
   flab_problem: string | null
@@ -147,6 +158,8 @@ export interface ReadyState {
   connections: ReadyConnection[]
   /** Everything that can be connected, also what has no connection yet. */
   connectors: ReadyConnector[]
+  /** Flab in the applications menu. `null` where there is no desktop with one. */
+  menu: ReadyMenu | null
   steps: { product: boolean; talked: boolean; ran: boolean; closed: boolean }
   complete: boolean
 }
@@ -205,5 +218,10 @@ export interface Ready {
   tryEngine(name: string): Promise<unknown>
   /** One value of `settings.json`, in one step. */
   set(setting: NewSetting): Promise<SettingChange>
+  /**
+   * Adds Flab to the applications menu, or takes it out. `left` says which files stay, because they
+   * aren't Flab's.
+   */
+  menu(add: boolean): Promise<{ removed: boolean; left: string[] }>
   closeSteps(): Promise<void>
 }

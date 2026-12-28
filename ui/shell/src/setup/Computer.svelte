@@ -6,6 +6,7 @@ import Elsewhere from './Elsewhere.svelte'
 import Engines from './Engines.svelte'
 import FlabForm from './FlabForm.svelte'
 import GitForm from './GitForm.svelte'
+import InMenu from './InMenu.svelte'
 import Products from './Products.svelte'
 import type { Page } from './page.ts'
 import Thing from './Thing.svelte'
@@ -92,4 +93,5 @@ const from = $derived(
   <Engines {api} {page} {turn} />
   <Products {api} {page} />
   <Elsewhere {api} {page} />
+  <InMenu {page} />
 </section>

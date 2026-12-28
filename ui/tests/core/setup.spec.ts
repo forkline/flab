@@ -809,3 +809,96 @@ test('with only Claude Code, the end of the day starts with it', async ({ page, 
   const [made] = (await bench.flab('conversations')).conversations
   expect(made.engine).toBe('claude')
 })
+
+/** On a desktop of its own, so that neither the screen nor SSH of whoever runs the tests counts. */
+async function onADesktop(create: (options?: object) => Promise<Bench>) {
+  const bench = await create()
+  bench.variables = {
+    DISPLAY: ':none',
+    SSH_CONNECTION: undefined,
+    WSL_DISTRO_NAME: undefined,
+    WSL_INTEROP: undefined,
+  }
+  return bench
+}
+
+const inMenu = (page: Page) => there(page, 'Flab in the applications menu')
+const entryOf = (bench: Bench) => bench.path('home/data/applications/flab-app.desktop')
+
+test('Flab is added to the applications menu and taken out, by a person only', async ({
+  page,
+  create,
+}) => {
+  const bench = await onADesktop(create)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const { url } = await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  const row = inMenu(page)
+  await expect(row).toContainText('Not added')
+  // It works without, so it is never left to do.
+  await expect(todo(page)).not.toContainText('menu')
+
+  // A program with the token can't press it.
+  const token = readFileSync(join(bench.data, 'token'), 'utf8').trim()
+  const answer = await fetch(`${url}/api/ready/menu`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ add: true }),
+  })
+  expect(answer.status).toBe(403)
+  expect(bench.exists(entryOf(bench))).toBe(false)
+
+  await row.getByRole('button', { name: 'Add to the menu' }).press('Enter')
+  await expect(row).toContainText('Added')
+  // The suite runs a copy of the program, see `programs.ts`.
+  const built = process.env.FLAB_TARGET ?? join(import.meta.dirname, '../../../target')
+  const program = join(built, 'debug/flab')
+  await expect(row).toContainText(`It starts ${program}`)
+  await expect(row).toContainText(`The entry is ${entryOf(bench)}`)
+  expect(readFileSync(entryOf(bench), 'utf8')).toContain(`Exec="${program}" --from-menu`)
+  // The keyboard stays on the one button.
+  const remove = row.getByRole('button', { name: 'Remove from the menu' })
+  await expect(remove).toBeFocused()
+  await expectReadable(page)
+  expect(await lowControls(page)).toEqual([])
+  expect(await sticksOut(page)).toEqual(fits)
+
+  await remove.press('Enter')
+  await expect(row).toContainText('Not added')
+  expect(bench.exists(entryOf(bench))).toBe(false)
+})
+
+test('a file of somebody else in its place is said, and stays', async ({ page, create }) => {
+  const bench = await onADesktop(create)
+  bench.write('home/data/applications/flab-app.desktop', '[Desktop Entry]\nName=Mine\n')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  const row = inMenu(page)
+  await expect(row).toContainText(`${entryOf(bench)} isn't Flab's`)
+  await expect(row.getByRole('button')).toHaveCount(0)
+  await expectReadable(page)
+  expect(await sticksOut(page)).toEqual(fits)
+
+  // Gone, and looked at again, it can be added. A file that appears after that look is refused.
+  rmSync(entryOf(bench))
+  await computer(page).getByRole('button', { name: 'Look again' }).click()
+  const add = row.getByRole('button', { name: 'Add to the menu' })
+  await expect(add).toBeVisible()
+  bench.write('home/data/applications/flab-app.desktop', '[Desktop Entry]\nName=Mine\n')
+  await add.click()
+  await expect(row.getByRole('alert')).toContainText("isn't Flab's")
+  expect(readFileSync(entryOf(bench), 'utf8')).toBe('[Desktop Entry]\nName=Mine\n')
+})
+
+test('over SSH there is no applications menu', async ({ page, create }) => {
+  const bench = await onADesktop(create)
+  bench.variables.SSH_CONNECTION = '1 2 3 4'
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  await expect(there(page, 'Your Flab repository')).toBeVisible()
+  await expect(inMenu(page)).toHaveCount(0)
+})

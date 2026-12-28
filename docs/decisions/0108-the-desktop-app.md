@@ -88,7 +88,7 @@ A socket in the data folder reaches the running app. It takes one message, "show
 
 ### In the applications menu
 
-`flab desktop` writes a desktop entry and an icon, both inside of `flab`, into `$XDG_DATA_HOME` or else `~/.local/share`. `flab desktop --remove` deletes them. Nothing adds them by itself, and nobody is asked.
+`flab desktop`, or the button on [Setup](0102-first-start-without-a-tour.md), writes a desktop entry and an icon, both inside of `flab`, into `$XDG_DATA_HOME` or else `~/.local/share`. `flab desktop --remove` deletes them. Nothing adds them by itself, and nobody is asked. Over SSH and in WSL, Setup doesn't show it.
 
 - **Only files that say that they are Flab's** are written over or deleted, and never a link. Each is written whole or not at all.
 - **No entry for a program that won't stay:** from the cache of `npx`, `pnpm dlx` or `bunx` it is refused, as inside a tool or a run.
