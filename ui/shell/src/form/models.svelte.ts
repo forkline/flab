@@ -30,7 +30,12 @@ export class ModelsOf {
 
   /** What Flab has already. It starts no engine, and without it a model can still be written. */
   async read() {
-    this.#lists = await this.#from.models().catch(() => this.#lists)
+    const lists = await this.#from.models().catch(() => this.#lists)
+    // What went wrong before an engine was heard anew, such as by its check, is over.
+    for (const [engine, list] of Object.entries(lists)) {
+      if (list.at !== this.#lists[engine]?.at) this.#problems[engine] = undefined
+    }
+    this.#lists = lists
   }
 
   /** Starts the engine to hear it anew. */

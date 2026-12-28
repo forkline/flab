@@ -859,7 +859,7 @@ impl Adapter {
         let session = self.session.as_mut().expect("it is opening");
         let applied = &response["response"]["applied"];
         let text = |name: &str| applied[name].as_str().map(|one| tools::cut(one, 200));
-        session.options.model = text("model");
+        session.options.uses(text("model"));
         session.options.effort = text("effort");
         match session.servers.take() {
             Some(request) => self.control(SERVERS, request),

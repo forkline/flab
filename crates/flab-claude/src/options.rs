@@ -45,7 +45,7 @@ impl Options {
         let models = self.models.iter().filter_map(|one| {
             let value = one["value"].as_str()?;
             let name = one["displayName"].as_str().unwrap_or(value);
-            let description = one["description"].as_str();
+            let description = one["description"].as_str().map(without_price);
             Some(json!({"value": value, "name": name, "description": description}))
         });
         all.push(option("model", "Model", model, models.collect()));
@@ -60,6 +60,21 @@ impl Options {
             all.push(option("effort", "Effort", effort, levels.collect()));
         }
         all.into()
+    }
+
+    /// Takes over the model that `claude` says it uses, by the name that it lists it under. It says
+    /// the full one, such as `claude-opus-5-6`, which would be one more to choose from, with a name
+    /// that no person uses. `default` doesn't say which model it is, so it counts only if no other
+    /// one leads there.
+    pub fn uses(&mut self, model: Option<String>) {
+        self.model = model.map(|model| {
+            let same = self.models.iter().filter(|one| {
+                one["value"] == model.as_str() || one["resolvedModel"] == model.as_str()
+            });
+            let names = same.filter_map(|one| one["value"].as_str());
+            let best = names.min_by_key(|&name| (name != model, name == "default"));
+            best.map(str::to_owned).unwrap_or(model)
+        });
     }
 
     /// The request to `claude` that sets one of them.
@@ -84,6 +99,34 @@ impl Options {
     }
 }
 
+/// Without what a token costs, which Flab shows to nobody: the parts between ` · ` that are a price
+/// as `claude` writes it. In any other form, the description stays as it is.
+fn without_price(description: &str) -> String {
+    let parts = description.split(" · ").filter(|part| !is_price(part));
+    parts.collect::<Vec<_>>().join(" · ")
+}
+
+/// `$4/$20 per Mtok`, also with `($0.50/$2.50 for prompts over 100k)` after it.
+fn is_price(part: &str) -> bool {
+    let amount = |one: &str| {
+        let digits = one.strip_prefix('$').unwrap_or_default();
+        !digits.is_empty() && digits.chars().all(|c| c.is_ascii_digit() || c == '.')
+    };
+    let both = |two: &str| {
+        two.split_once('/')
+            .is_some_and(|(read, written)| amount(read) && amount(written))
+    };
+    let longer = |rest: &str| {
+        let inside = rest
+            .strip_prefix(" (")
+            .and_then(|rest| rest.strip_suffix(')'));
+        let other = inside.and_then(|inside| inside.split_once(" for prompts over "));
+        other.is_some_and(|(prices, _)| both(prices))
+    };
+    part.split_once(" per Mtok")
+        .is_some_and(|(prices, rest)| both(prices) && (rest.is_empty() || longer(rest)))
+}
+
 /// With the current value among the choices, also if it is none of them, such as the full name of a
 /// model.
 fn option(id: &str, name: &str, current: &str, mut choices: Vec<Value>) -> Value {
@@ -91,4 +134,103 @@ fn option(id: &str, name: &str, current: &str, mut choices: Vec<Value>) -> Value
         choices.push(json!({"value": current, "name": current}));
     }
     json!({"id": id, "name": name, "type": "select", "currentValue": current, "options": choices})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// As Claude Code lists them, with what is used here.
+    fn model(value: &str, resolved: &str, levels: &[&str]) -> Value {
+        json!({"value": value, "resolvedModel": resolved, "displayName": value,
+            "supportedEffortLevels": levels})
+    }
+
+    /// The one that counts, what can be chosen, and the levels of effort.
+    fn shown(options: &Options) -> (String, Vec<String>, Vec<String>) {
+        let all = options.list();
+        let values = |at: usize| {
+            let choices = all[at]["options"].as_array().into_iter().flatten();
+            let values = choices.filter_map(|one| one["value"].as_str());
+            values.map(str::to_owned).collect()
+        };
+        let current = all[1]["currentValue"].as_str().unwrap().to_owned();
+        (current, values(1), values(2))
+    }
+
+    #[test]
+    fn the_model_that_claude_says_it_uses_is_named_as_it_lists_it() {
+        let default = model("default", "claude-opus-5-6", &["low"]);
+        let opus = model("opus", "claude-opus-5-6", &["high"]);
+        let sonnet = model("sonnet", "claude-sonnet-5-6", &["max"]);
+        let full = [default.clone(), opus.clone(), sonnet.clone()];
+        let alone = [default, sonnet];
+        for (models, said, current, level) in [
+            // `default` doesn't say which model it is, so another one with the same wins.
+            (&full[..], "claude-opus-5-6", "opus", "high"),
+            (&alone[..], "claude-opus-5-6", "default", "low"),
+            (&full[..], "sonnet", "sonnet", "max"),
+            (&full[..], "default", "default", "low"),
+        ] {
+            let mut options = Options {
+                models: models.to_vec(),
+                effort: Some(level.to_owned()),
+                ..Options::default()
+            };
+            options.uses(Some(said.to_owned()));
+            let values: Vec<_> = models.iter().map(|one| one["value"].clone()).collect();
+            let (now, choices, levels) = shown(&options);
+            assert_eq!(
+                (now.as_str(), levels),
+                (current, vec![level.to_owned()]),
+                "{said}"
+            );
+            assert_eq!(json!(choices), json!(values), "{said}: no other one");
+        }
+
+        // One that none leads to is one more, as it is called.
+        let mut options = Options {
+            models: full.to_vec(),
+            ..Options::default()
+        };
+        options.uses(Some("claude-other".to_owned()));
+        let (now, choices, _) = shown(&options);
+        assert_eq!(now, "claude-other");
+        assert_eq!(choices, ["default", "opus", "sonnet", "claude-other"]);
+
+        // What a person chose stays as it was sent, because Flab compares the two.
+        options.set("model", "claude-opus-5-6".to_owned(), &Value::Null);
+        assert_eq!(shown(&options).0, "claude-opus-5-6");
+    }
+
+    #[test]
+    fn a_description_says_no_price() {
+        for (said, shown) in [
+            (
+                "Opus 5.6 · For complex work and everyday tasks · $4/$20 per Mtok",
+                "Opus 5.6 · For complex work and everyday tasks",
+            ),
+            (
+                "Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok \
+                 ($0.50/$2.50 for prompts over 100k)",
+                "Haiku 5.5 · Fastest for quick answers",
+            ),
+            // In another form, nothing is cut.
+            (
+                "Sonnet 5.6 · Half the price of Opus per Mtok",
+                "Sonnet 5.6 · Half the price of Opus per Mtok",
+            ),
+            ("Sonnet 5.6, $2/$10 per Mtok", "Sonnet 5.6, $2/$10 per Mtok"),
+            (
+                "Fable 5.2 · $8/$40 per Mtok until May",
+                "Fable 5.2 · $8/$40 per Mtok until May",
+            ),
+        ] {
+            let options = Options {
+                models: vec![json!({"value": "one", "description": said})],
+                ..Options::default()
+            };
+            assert_eq!(options.list()[1]["options"][0]["description"], shown);
+        }
+    }
 }
