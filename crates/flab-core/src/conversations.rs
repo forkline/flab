@@ -18,7 +18,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use tokio::sync::watch;
 
-use crate::definitions::Settings;
+use crate::definitions::{Settings, checked_model};
 use crate::entries::{EntryFilter, News, Page};
 use crate::error::at;
 use crate::folder::{Limit, end_of_part};
@@ -121,6 +121,10 @@ pub struct Details {
     pub reason: Option<String>,
     /// The latest turn, which "Stop" has to name. Zero before the first.
     pub turn: u32,
+    /// The model that was chosen for it, from the next message on. The summary's `model` is the one
+    /// that the engine says it uses, which can still be the one before.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_model: Option<String>,
     /// The messages that weren't sent yet. They aren't entries before they are.
     pub waiting: Vec<Waiting<Named>>,
     /// Why they can't be sent.
@@ -246,7 +250,8 @@ pub struct NewConversation {
     pub place: Option<NewPlace>,
     /// One of `engines` in the settings.
     pub engine: Option<String>,
-    /// As the engine calls it. By default, the engine picks.
+    /// As the engine calls it. By default, the usual one of the engine in the settings, and without
+    /// one the engine picks.
     pub model: Option<String>,
     /// By default the first words of the message. It can be changed as any title.
     pub title: Option<String>,
@@ -368,7 +373,8 @@ pub struct Stopping {
 #[serde(deny_unknown_fields)]
 pub struct ChangeConversation {
     pub title: Option<String>,
-    /// From the next message on. `null` leaves it to the engine.
+    /// From the next message on, as the engine calls it. With `null`, Flab chooses none any more,
+    /// and the engine goes on with what it has.
     #[serde(default, deserialize_with = "given")]
     pub model: Option<Option<String>>,
     /// The id of a message that waits.
@@ -910,6 +916,10 @@ impl Core {
             let known = known.join(", ");
             Error::Invalid(format!("there is no engine `{engine}`. There is: {known}"))
         })?;
+        let model = match &new.model {
+            Some(model) => Some(checked_model(model)?),
+            None => settings.model_for(engine, &chosen),
+        };
         Ok(talk::Conversation {
             id: id.to_owned(),
             at: Timestamp::now(),
@@ -920,11 +930,7 @@ impl Core {
             engine: talk::Engine {
                 name: engine.to_owned(),
                 command: command.clone(),
-                // The person's model goes with the person's engine.
-                model: new
-                    .model
-                    .clone()
-                    .or_else(|| chosen.model.clone().filter(|_| engine == default)),
+                model,
             },
         })
     }
@@ -1093,9 +1099,13 @@ impl Core {
         taken_back.retain(|one| Some(&one.id) == change.take_back.as_ref());
         // Another model can be what a message needs that couldn't be sent.
         let tries_again = change.model.is_some();
+        let model = match change.model {
+            Some(Some(model)) => Some(Some(checked_model(&model)?)),
+            model => model,
+        };
         let all = [
             change.title.map(|title| What::Title { title }),
-            change.model.map(|model| What::Model { model }),
+            model.map(|model| What::Model { model }),
             change.take_back.map(|message| What::TakeBack { message }),
             change.forget.map(|answer| What::Forget { answer }),
         ];
@@ -1362,6 +1372,7 @@ pub(crate) fn read(
     let more = Details {
         reason: report.reason,
         turn: report.turn,
+        chosen_model: report.chosen_model,
         waiting: waiting.collect(),
         held: report.held,
         open: report.open,

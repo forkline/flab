@@ -7,14 +7,14 @@
 //! | `POST /api/ready/product-at` | The name of the `product` that has this `folder`, or a folder above it, or `null`. Of several, the nearest one. The folder is compared as text, and nothing at it is touched. Only with `resolve`, for a path that a person typed or sent with a press, its links are followed. Nothing else about the disk |
 //! | `POST /api/ready/look` | What the `folder` is that was chosen for a product: [`crate::ready::FolderLook`]. Nothing in it runs |
 //! | `POST /api/ready/change` | The plan of a `wish`, and with its `agree` the change: [`crate::ready::Change`] |
-//! | `POST /api/ready/engine` | Starts the engine `name`, has it open a session and ends it |
+//! | `POST /api/ready/engine` | Starts the engine `name`, has it open a session and ends it. 409 while it is being asked already |
 //! | `POST /api/ready/setting` | Sets one value of `settings.json`, with `{"name", "value"}`, or takes it out with `{"name", "usual": true}`. With `was: {"set", "value"}` nothing is written if the file says something else by then. A model and its engine are kept together: the answer has in `also` what changed with it, and `also: {"value" or "usual", "was"}` in a request takes that back with it. One step, and the answer has `old` and `new` for Undo: [`crate::ready::SettingChange`] |
 //! | `POST /api/ready/menu` | With `{"add": true}`, adds Flab to the applications menu, and with `false` takes it out: [`crate::desktop`]. The answer says in `left` which files stay because they aren't Flab's |
 //! | `POST /api/ready/close-steps` | "First steps" isn't shown any more |
 //!
 //! The names of the settings are those of [`crate::ready::Name`]: `conversation.engine`,
-//! `conversation.model`, `tool_maker.engine`, `tool_maker.model`, `idle_minutes` (`null` is never)
-//! and `daily_file`. A wish of `change` can also be `{"what": "change_product", "product",
+//! `conversation.model`, `tool_maker.engine`, `tool_maker.model`, `idle_minutes` (`null` is never),
+//! `daily_file`, and `models.<engine>` for the usual model of each engine. A wish of `change` can also be `{"what": "change_product", "product",
 //! "checks"?, "factory"?}`: all the checks as they should be, and the name of the default factory,
 //! or `null` for none. What is left out stays.
 

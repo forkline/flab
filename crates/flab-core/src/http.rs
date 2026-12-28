@@ -76,7 +76,7 @@
 //! | `GET /api/runs/{id}/evidence/{attempt}/{name}?offset=&limit=` | A diff or a log, or a part of it |
 //! | `GET /api/day/{id}?time_zone=` | What Flab understands of your file for `today`, without where it is |
 //! | `GET /api/day-file?time_zone=` | Where that file is, and what is wrong with it. Not for tools |
-//! | Conversations | See [`talk`] |
+//! | Conversations, their engines and the models of each engine | See [`talk`] |
 //! | `POST /api/query` | Answers `{"query": {...}, "time_zone": "..."}`, and changes nothing. The query is like the one of a panel. See [`crate::Answer`] |
 //! | Shared records, actions, published events and what tools store | See [`shared`] |
 //! | `GET /recovery`, `POST /recovery` | The recovery screen, plain HTML with its own key and no header. See [`recovery`] |

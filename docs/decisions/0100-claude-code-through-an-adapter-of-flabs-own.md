@@ -129,7 +129,7 @@ What this doesn't cover:
 
 From part 3:
 
-- **Mode, model and effort are config options.** The mode at the start is the one that Claude Code says it has, from the person's settings. Model and effort come from its settings, of which the adapter reads only what is applied. A change by Claude Code itself, such as leaving plan mode, and the model of an answer go into the record as `config_option_update`.
+- **Mode, model and effort are config options.** The mode at the start is the one that Claude Code says it has, from the person's settings. Model and effort come from its settings, of which the adapter reads only what is applied. The models to choose from are those that Claude Code lists, with its names and descriptions. A change by Claude Code itself, such as leaving plan mode, and the model of an answer go into the record as `config_option_update`.
 
 From the first piece of part 6, for every engine that offers a `mode` over ACP:
 

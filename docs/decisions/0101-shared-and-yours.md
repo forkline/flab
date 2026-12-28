@@ -40,7 +40,7 @@ Two groups weren't enough. With "shared or yours" nobody could say where a prefe
 | **Yes to a command or a connection** | | | Always, for each person and each computer |
 | **Product** | Its [notes](0106-notes-of-a-product.md), repositories, checks and factory, its automations and the [declared ones](0021-triggers-in-products.md#one-that-lives-elsewhere) | | Where they are on this computer, which automations are on |
 | **Factory** | Stages, workers, engine and model | | Limits for one run |
-| **Engine** | Its name | | The command that starts it, and the engine and model of your conversations and for making tools |
+| **Engine** | Its name | | The command that starts it, the engine of your conversations and for making tools, and the [usual model of each](#the-model-of-each-engine) |
 | **Look** | Theme files, once you can add some | | Which theme, where the navigation is |
 | **Off** | | | Which tools, connectors and workspaces are [off](0105-the-recovery-screen.md#off) |
 | **Your day** | | | The daily file, work items, [goals and their notes](0104-a-goal-and-its-notes.md), which product notes are put on a work item, conversations, runs, [your own automations](0021-triggers-in-products.md#one-of-your-own) |
@@ -196,6 +196,31 @@ show: list
 - **"Save to the file" needs no arrangement for a ticked value.** Without a tick and without one, there is nothing to commit, and Flab doesn't make a file from its own template for that. The yes to the plan is for the ticks too.
 - **A value that the tool no longer takes gets no tick.** It keeps waiting.
 - **A name of a person** is the name and e-mail that Git has for you, the account of this computer, and what your connections say about you. Flab only warns: it can't know every name, and a factory can be called like somebody.
+
+### The model of each engine
+
+A model is written as one engine calls it, so the usual one belongs to the engine and not to a use of it. `settings.json` has one for each engine that you want to say one for:
+
+```json
+{ "models": { "opencode": "provider/model", "claude": "opus" } }
+```
+
+For a new conversation, a request for a tool and a first run, the strongest counts:
+
+1. The model chosen for this conversation or request.
+2. The usual one of its engine, in `models`.
+3. The engine's own. Flab says nothing then.
+
+Nobody gets the model of another engine. A factory names its model itself, and a first run writes the one that counts into it.
+
+**Older files keep their meaning.** `conversation.model` and `tool_maker.model` were written for the engine beside them, and without one for OpenCode. Each counts for that use and that engine while `models` says nothing of the engine. Saving a usual model leaves them in the file, so taking it back brings the older one back.
+
+**The list to choose from is what the engine said,** as the choices of the `model` setting of an ACP session, with their groups and descriptions. Flab hears it whenever a session opens anyway, in the check, a conversation or a run, and keeps the last one in its data folder, with the time and the engine's version and path. So a page has it at once, and it can be old. A person can have an engine asked anew, which opens a session and deletes it, and asks nothing of a model. One engine is asked once at a time, with the time limit of the check.
+
+- **A list can be incomplete,** and an engine can offer no choice, so a model can always be written by hand. Whether it is there, the engine says when it is set, and a message waits until then.
+- **Every text in it is a stranger's.** An engine sends it, and a project's own settings of an engine can add to it, so it can differ from one folder to the next and the last one is kept. Flab limits how many and how long, and drops what can't be seen.
+- **The engine's own is what a new session has.** A session that is loaded again can have the model that somebody chose, so it doesn't count.
+- **In a conversation the model can change,** from the next message on. Flab keeps what was chosen beside what the engine says it uses. Taking the choice away sets nothing back: the engine goes on with what it has, so going back to its own means choosing that one.
 
 ## Left out
 

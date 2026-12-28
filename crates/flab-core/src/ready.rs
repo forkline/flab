@@ -32,7 +32,7 @@ use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 
 use crate::conversations::{kind_of, missing_of};
-use crate::definitions::{Settings, ToolMaker, is_name};
+use crate::definitions::{Settings, ToolMaker, checked_model, is_name};
 use crate::desktop::{self, Menu, MenuState, Removed};
 use crate::error::at;
 use crate::repository::{Edits, File, Held, Repository, with_ending};
@@ -226,7 +226,10 @@ pub enum Wish {
     FirstRun {
         product: String,
         engine: String,
-        model: String,
+        /// By default, the usual one of the engine. A factory names a model, so without either,
+        /// one has to be said.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
     },
 }
 
@@ -1222,13 +1225,21 @@ impl Core {
                     return Err(Error::Invalid(format!("there is no engine `{engine}`")));
                 };
                 planned.says.push(may_do(command).to_owned());
+                let before = self.engine_for(&settings, &settings.conversation)?;
                 self.set_setting(&mut planned, &["conversation", "engine"], &json!(engine))?;
+                // A model in there was written for the engine before.
+                if before != *engine && settings.conversation.model.is_some() {
+                    self.take_setting(&mut planned, &["conversation", "model"])?;
+                }
             }
             Wish::FirstRun {
                 product,
                 engine,
                 model,
-            } => self.plan_first_run(&mut planned, &settings, product, engine, model)?,
+            } => {
+                let model = model.as_deref();
+                self.plan_first_run(&mut planned, &settings, product, engine, model)?;
+            }
         }
         planned
             .files
@@ -1241,6 +1252,20 @@ impl Core {
 
     /// Adds `settings.json` with this value to the plan.
     fn set_setting(&self, planned: &mut Planned, path: &[&str], value: &Value) -> Result<()> {
+        self.plan_settings(planned, |text| settings_file::set(text, path, value))
+    }
+
+    /// Adds `settings.json` without this value to the plan.
+    fn take_setting(&self, planned: &mut Planned, path: &[&str]) -> Result<()> {
+        self.plan_settings(planned, |text| settings_file::remove(text, path))
+    }
+
+    /// Adds a change of `settings.json` to the plan, after the ones that it has.
+    fn plan_settings(
+        &self,
+        planned: &mut Planned,
+        change: impl FnOnce(&str) -> Result<String>,
+    ) -> Result<()> {
         let file = changeable(&self.settings_path())?;
         let at_last = planned.files.iter().position(|one| one.path == file);
         let (before, now) = match at_last {
@@ -1255,7 +1280,7 @@ impl Core {
             }
         };
         planned.files.push(Change1 {
-            after: settings_file::set(&now, path, value)?,
+            after: change(&now)?,
             before,
             path: file,
             how: How::Whole,
@@ -1406,19 +1431,21 @@ impl Core {
         settings: &Settings,
         product: &str,
         engine: &str,
-        model: &str,
+        model: Option<&str>,
     ) -> Result<()> {
         let product = settings.product(product)?;
         settings.repository_of(&product)?;
         if !settings.engines.contains_key(engine) {
             return Err(Error::Invalid(format!("there is no engine `{engine}`")));
         }
-        let model = model.trim();
-        if model.is_empty() {
+        let given = model.map(str::trim).filter(|model| !model.is_empty());
+        let usual = || settings.model_for(engine, &settings.conversation);
+        let Some(model) = given.map(str::to_owned).or_else(usual) else {
             return Err(Error::Invalid(
                 "say which model the engine should use".to_owned(),
             ));
-        }
+        };
+        let model = &checked_model(&model)?;
         let flab = settings
             .flab_folder()
             .expect("the product was read from it");
@@ -1563,13 +1590,15 @@ impl Core {
         let command = self.settings()?.engines.remove(name);
         let command =
             command.ok_or_else(|| Error::NotFound(format!("there is no engine `{name}`")))?;
+        let _one = self.start_asking(name)?;
         // In Flab's own folder: an engine also reads settings in the folders above, and in the one
         // for temporary files, those can be anybody's.
         let folder = tempfile::Builder::new()
             .prefix("engine-check-")
             .tempdir_in(self.data())
             .map_err(at(self.data()))?;
-        let answer = flab_runner::try_engine(&command, folder.path(), ENGINE_LIMIT).await?;
+        let keeps = Some(self.data());
+        let answer = flab_runner::try_engine(&command, folder.path(), ENGINE_LIMIT, keeps).await?;
         // Several can be tried at the same time.
         let _one = TRIES.lock().unwrap_or_else(PoisonError::into_inner);
         let mut all = self.tried()?;
