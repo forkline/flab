@@ -36,6 +36,22 @@ A version such as `0.2.0-rc.1` goes to the npm tag `next`, any other to `latest`
 
 **To try it without publishing,** run the workflow by hand, from any branch: Actions, Release, Run workflow. The packed packages are its artifact `npm-packages`.
 
+## Updates of dependencies
+
+[Renovate](https://docs.renovatebot.com) opens pull requests for new versions, as [renovate.json5](../renovate.json5) says. Patch and minor updates merge by themselves once `All checks` passed, so they are in the next release. That includes Rust: a new lint of clippy fails the checks.
+
+These wait for a person:
+
+- major updates, and every update of a 0.x version,
+- versions that are fixed with `=` in a `Cargo.toml`, because each was fixed for a reason. Of Wasmtime, only the versions with [two years of repairs](decisions/0075-where-typescript-runs.md#webassembly-two-locks-and-no-cache) are offered,
+- rolldown, because [`vendor/rolldown_common`](../vendor/README.md) is a changed copy of one version,
+- what changes the sources of the `main.wasm` that a new connector in Rust gets, such as wasm-tools: a test fails until it is built again, and says how,
+- a new commit behind the same tag of a GitHub action.
+
+Renovate leaves the Ubuntu 22.04 that the window is built on, and the distributions of the install test, which are chosen. It offers an npm version once it is three days old, because pnpm refuses a lock file with one that is less than a day old.
+
+The checks of a pull request run `packaging/licences.mjs` for both processors, so an update that brings a licence that nobody has looked at doesn't merge. They don't build the programs as a release does, so a release can still fail after they passed, before anything is published. Nothing checks the oldest Rust that "Build it yourself" names.
+
 ## Build it yourself
 
 You need [Rust](https://rustup.rs) 1.98 or later, [Node](https://nodejs.org), [pnpm](https://pnpm.io) and [just](https://just.systems). For Flab's own window also WebKitGTK 4.1, 2.42 or later, with its headers: `libwebkit2gtk-4.1-dev` on Debian and Ubuntu, `webkit2gtk4.1-devel` on Fedora, `webkit2gtk-4.1` on Arch.

@@ -14,6 +14,7 @@ concurrency:
   cancel-in-progress: true
 
 env:
+  # renovate: datasource=rust-version depName=rust
   RUST_VERSION: 1.100.0
 
 jobs:
@@ -42,6 +43,17 @@ jobs:
           pnpm --dir ui install --frozen-lockfile
           pnpm --dir ui lint
           pnpm --dir ui typecheck
+      # A release stops at a licence that nobody has looked at, so an update that brings one has to
+      # fail here. For both processors that are released. It needs the packages of `ui` and nothing
+      # built. The two can run at once: cargo takes a lock, and Vite writes no page.
+      - name: Check the licences of what a release has inside
+        run: |
+          pids=()
+          for arch in x86_64 aarch64; do
+            node packaging/licences.mjs "$arch-unknown-linux-gnu" "$RUNNER_TEMP/licences-$arch.txt" &
+            pids+=($!)
+          done
+          for pid in "${pids[@]}"; do wait "$pid"; done
 
   rust:
     runs-on: ubuntu-24.04
