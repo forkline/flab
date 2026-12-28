@@ -7,6 +7,7 @@ import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import { goTo } from './forms.ts'
 import { withModels } from './setup-states.ts'
+import { click, field, openTalk, strip } from './talking.ts'
 
 const file = (bench: Bench) => JSON.parse(readFileSync(join(bench.data, 'settings.json'), 'utf8'))
 
@@ -94,6 +95,29 @@ test('each engine has its usual model, from its list or of one’s own', async (
   await builder.getByRole('button', { name: 'Ask builder for its models' }).click()
   await builder.getByRole('combobox', { name: 'Usual model' }).click()
   await expect(list.getByRole('option')).toHaveText([/^builder’s own/, 'default'])
+})
+
+test('a new conversation can take another model of its engine', async ({ page, create }) => {
+  const bench = await create()
+  bench.changeSettings({
+    engines: { opencode: withModels(bench, 'opencode', [[{ say: 'Hello.' }]]) },
+    models: { opencode: 'openai/small' },
+    tool_maker: undefined,
+  })
+  await bench.serve()
+  await openTalk(page, bench)
+  const model = strip(page).getByRole('combobox', { name: 'Model' })
+  await expect(model).toHaveValue('Usual: openai/small')
+  await strip(page).getByRole('button', { name: 'Ask OpenCode for its models' }).click()
+  await expect(model).toHaveValue('Usual: OpenAI Small')
+  await model.fill('anthropic large')
+  await model.press('Enter')
+  await expect(model).toHaveValue('Anthropic Large')
+  await field(page).fill('Good morning')
+  await click(page, 'Send')
+  await expect
+    .poll(async () => (await bench.flab('conversations')).conversations[0]?.model)
+    .toBe('anthropic/large')
 })
 
 test('a model that an older version wrote is shown, and can be left to the engine', async ({

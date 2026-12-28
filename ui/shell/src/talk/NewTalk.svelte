@@ -1,14 +1,22 @@
 <script lang="ts">
 import type { Product, Work } from '@forkline/flab-tool'
+import { untrack } from 'svelte'
+import ModelField from '../form/ModelField.svelte'
+import { ModelsOf } from '../form/models.svelte.ts'
+import type { Ready } from '../ready.ts'
+import { engineTitle } from '../setup/todos.ts'
 import { visibly } from '../visibly.ts'
 import Starts from './Starts.svelte'
 import { FLAB } from './set-up.ts'
 import type { PlaceType, Wish } from './wish.svelte.ts'
 import { checkOf, engineWords, lastModeOf, sizeOf } from './words.ts'
+import '../form/form.css'
 
 interface Props {
   id: string
   wish: Wish
+  /** Who knows the models of the engines, if anybody does. */
+  ready: Ready | undefined
   products: Product[]
   product: string
   onProduct(name: string): void
@@ -26,6 +34,7 @@ interface Props {
 const {
   id,
   wish,
+  ready,
   products,
   product,
   onProduct,
@@ -45,6 +54,8 @@ const engines = $derived(wish.engines)
 const about = $derived(wish.about[wish.engine])
 const check = $derived(wish.checks[wish.engine])
 $effect(() => wish.learn())
+const models = untrack(() => ready && new ModelsOf(ready))
+$effect(() => void untrack(() => models?.read()))
 $effect(() => {
   if (about?.kind === 'claude' && !about.missing) wish.check(wish.engine)
 })
@@ -146,6 +157,20 @@ const others = $derived(where?.in_folder ?? [])
           {/each}
         </select>
       </span>
+    {/if}
+    {#if models && wish.engine && !wish.missing}
+      {const known = $derived(models.of(wish.engine))}
+      <div class="flab-pages model">
+        <ModelField
+          id="{id}-model"
+          engine={engineTitle(wish.engine)}
+          {known}
+          value={wish.model}
+          usual={known.list?.usual}
+          onAsk={known.list && !known.list.at ? () => void models.ask(wish.engine) : undefined}
+          onChange={(value) => (wish.model = value)}
+        />
+      </div>
     {/if}
   </div>
   {#if about}
@@ -350,6 +375,23 @@ const others = $derived(where?.in_folder ?? [])
     align-items: center;
     gap: 10px;
     min-width: 0;
+  }
+
+  /* Its name is beside it here, as those of the others. */
+  .model {
+    flex: 1 1 260px;
+    max-width: 420px;
+    padding: 0;
+  }
+
+  .model :global(.field) {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: center;
+    gap: 6px 10px;
+  }
+
+  .model :global(.field > :not(label, input, [popover])) {
+    grid-column: 2;
   }
 
   .row label,
