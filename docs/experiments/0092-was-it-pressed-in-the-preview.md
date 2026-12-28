@@ -28,12 +28,34 @@ The first tries called `focus()` through Playwright. Whatever it calls in a page
 - **Nothing says where somebody pressed.** That the frame has the keyboard and that something was pressed is true together also when a frame in Firefox takes the keyboard after a press beside it, and when Flab brings it there itself.
 - **A pointer that only rests goes "into" a frame too,** when what covered the frame is gone or the page was scrolled. The event then has the place where the pointer was before. Moving on inside of the frame gives the page no event.
 - **What was typed after that went into the frame,** in all three.
-- **What a frame can't bring about** is that the pointer moves into it, and outside of Firefox that it gets the keyboard without a press in it.
+- **What a frame can't bring about** outside of Firefox is that it gets the keyboard without a press in it. In no browser can it move the pointer into itself, but a pointer that comes in is no press either.
+
+## What a review tried
+
+29 December 2026, with previews that work against the person, in the same three browsers. The first version of the line held what a tool asks for, and not what stands around it:
+
+| What the preview tried | Before | Now |
+| --- | --- | --- |
+| A long text in the line, on the large page | It stood over Flab's page, next to Flab's own button | It scrolls in the line |
+| A yes to a text whose end is out of sight | Counted | The button waits for the end. In the small card it opens the preview large. |
+| Harmless values first, and others after the yes to a command | Ran | Asks again |
+| To go somewhere after a press in another tool, or beside the preview with the pointer going over it later | Worked in Firefox | Nothing |
+| To get the keys that somebody types in another tool | All of them in Firefox | At most a key or two, then the other tool has the keyboard again |
+| A new line after "Leave it", without a press in the preview | Came in Firefox | None |
+| To work for 2 seconds and pause for 30 ms, again and again | The page drew 16 times in 8 seconds in WebKit, and the preview opened again after a reload | Closed after about 7 seconds, and it doesn't open again by itself |
+| 30,000 different queries, and then one change | 30,000 requests | 500 at most, and an error for the rest |
+| To have a connection ask its service for an agent that the tool made up | Asked | Refused |
+
+It also tried WebRTC, a page in the frame, a flood of small reads and sending keys by itself. Those did what [0014](../decisions/0014-isolated-tools.md) says.
+
+**When is it the preview, and when only a slow computer?** The page beats every 100 ms and adds up how much more it waited than it ran. While a page with a conversation and a preview loaded, that was 0 ms in all three browsers, 61 ms with a CPU that is 10 times slower, and 309 ms with one that is 20 times slower. Flab closes a preview at 5,000 ms. One long stop counts as 1.5 seconds at most, so a computer that slept closes nothing.
 
 ## What follows
 
-- A press in a preview counts if the last one on Flab's own page is more than 6 seconds ago (one more than counts, because Flab and the browser may count from another moment), or if the pointer moved into the frame after it, or the keyboard did where the browser guards it (`isPressedIn` in `preview-keyboard.ts`). A press on a line of Flab's doesn't let the preview get anywhere.
-- A pointer that only rests doesn't count. So in Firefox, who presses something on Flab's page, scrolls to a preview and presses in it within 6 seconds gets the line, but the page doesn't scroll to it, and the preview goes nowhere. The next press after that counts.
-- As long as a preview is open, Flab gives a field the keyboard back, and looks again one task after `blur`. What guards the field of a conversation against tools that you kept looks only at `blur`, so in Firefox it doesn't catch them. That is open.
+- A press in a preview counts if the last one on Flab's own page is more than 6 seconds ago (one more than counts, because Flab and the browser may count from another moment), or if the keyboard went into the frame after it (`isPressedIn` in `preview-keyboard.ts`). A press on a line of Flab's doesn't let the preview get anywhere.
+- **In Firefox no press in a preview is certain.** So a preview gets nowhere in Flab there, and after "Leave it" it has no other line until it opens again. The first line comes, but the page doesn't scroll to it.
+- As long as a preview is open, Flab gives a field the keyboard back, and looks again one task after `blur`. In Firefox it also looks every 30 ms who has the keyboard, since no event says that it went from one frame to another. It goes back if nobody pressed anything or the pointer is somewhere else. If the person was busy in another tool and the pointer rests over the preview, nobody can tell, and the keyboard goes where no key does anything.
+- What guards the field of a conversation against tools that you kept looks only at `blur`, so in Firefox it doesn't catch them. That is open.
+- Between two looks, a key can still get into the preview in Firefox. A preview that takes the keyboard three times in five seconds is stopped.
 
 Not tested: Safari, a touch screen, and a window of WebKitGTK.

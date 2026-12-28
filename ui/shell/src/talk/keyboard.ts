@@ -22,6 +22,13 @@ const times = new WeakMap<Element, number[]>()
 /** Says how to stop the tool in this frame. */
 export const mayStop = (frame: Element, stop: () => void) => void stops.set(frame, stop)
 
+/** This one took the keyboard, and no person can have meant that. It is stopped if it goes on. */
+export function tookIt(frame: Element, time: number) {
+  const now = [...(times.get(frame) ?? []), time].filter((one) => one > time - rightOfClick)
+  times.set(frame, now)
+  if (now.length >= mostTimes) stops.get(frame)?.()
+}
+
 /**
  * The tool that Flab last took the keyboard from although the person may have pressed something in it,
  * and the place where the keyboard went. The tool lost it only because of Flab.
@@ -111,13 +118,7 @@ export function createKeyboardGuard(aside: () => HTMLElement | undefined) {
       if (!(frame instanceof HTMLIFrameElement) || frame === meant) return
       if (since > (writes ? rightOfClick : letGo)) return
       // Only what no person can have meant counts against the tool.
-      if (since <= letGo) {
-        const now = [...(times.get(frame) ?? []), timeStamp].filter(
-          (time) => time > timeStamp - rightOfClick,
-        )
-        times.set(frame, now)
-        if (now.length >= mostTimes) stops.get(frame)?.()
-      }
+      if (since <= letGo) tookIt(frame, timeStamp)
       const isAtOnce = since <= letGo
       const quiet = isAtOnce ? undefined : aside()
       const [back, then, didWrite] = [quiet ?? place, last, writes]

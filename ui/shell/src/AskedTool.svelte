@@ -339,6 +339,7 @@ const status = $derived.by(() => {
         <OpenPreview
           of={id}
           title={tool.title}
+          isNew={asked?.new === true}
           waits=""
           tag="Preview, not kept"
           bind:shown={runs}

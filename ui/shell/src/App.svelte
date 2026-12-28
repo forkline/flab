@@ -2284,7 +2284,8 @@ const services: Services = {
       const given = Object.entries(values ?? {}).map(([name, value]) => `${name}: ${value}`)
       const text = visibly(given.join('\n'))
       const more = given.length ? { label: 'With these values:', text } : undefined
-      if (!(await hold({ would: requestIn(action), more, yes: 'Go on' }))) return { result: 'declined' }
+      const would = action === 'flab/factory.draft' ? `keep a draft of the factory “${visibly(target.id)}”` : requestIn(action)
+      if (!(await hold({ would, more, yes: 'Go on' }))) return { result: 'declined' }
       if (action === 'flab/factory.draft') return { agreed: true }
     }
     // The shell's own words for the run, because a tool could name another one.

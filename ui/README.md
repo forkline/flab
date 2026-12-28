@@ -213,6 +213,7 @@ Without the library, the theme is `theme` in the first message, and later messag
 | The preview of what an agent made, which opens by itself     | `shell/src/OpenPreview.svelte` and `opening.svelte.ts`                       |
 | What such a preview can do                                   | `inPreview` in `shell/src/host.ts`, `preview-copy.ts` and `WouldLine.svelte` |
 | Keeping the keyboard out of it, and what a press in it is    | `shell/src/preview-keyboard.ts`                                              |
+| Closing one that leaves the page no time                     | `shell/src/page-time.ts` and `opening.svelte.ts`                             |
 | What a tool may do, in words                                 | `shell/src/rights.ts`                                                        |
 | Choosing a part of a tool                                    | `tool/src/point.ts`                                                          |
 | Asking before something in the Flab repository changes       | `shell/src/editor.svelte.ts` and `EditPlan.svelte`                           |

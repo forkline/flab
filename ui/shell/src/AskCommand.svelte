@@ -15,11 +15,21 @@ interface Props {
   isConnection?: boolean
   /** The connection gives agents that work elsewhere, and no tickets. */
   isAgents?: boolean
+  /** In a preview, each time has a yes of its own. This one is for the command. */
+  isPreview?: boolean
   /** `later` keeps the tool waiting. */
   answer(answer: 'yes' | 'no' | 'later'): void
 }
 
-const { title, question, values, isConnection = false, isAgents = false, answer }: Props = $props()
+const {
+  title,
+  question,
+  values,
+  isConnection = false,
+  isAgents = false,
+  isPreview = false,
+  answer,
+}: Props = $props()
 
 const name = $derived(isConnection ? visibly(title) : question.command)
 
@@ -70,7 +80,9 @@ function onkeydown(event: KeyboardEvent) {
           {#each question.values as name (name)}
             <div><code>{`{${name}}`}</code>, this time <code>{visibly(String(values[name] ?? ''))}</code></div>
           {/each}
-          Any other value is allowed too.
+          {isPreview
+            ? 'The preview asks each time. Once you keep the tool, any other value is allowed too.'
+            : 'Any other value is allowed too.'}
         </dd>
       {/if}
       {#if question.also?.length}
@@ -205,6 +217,7 @@ function onkeydown(event: KeyboardEvent) {
     margin: 8px -20px 0;
     padding: 0 20px 4px;
     overflow: auto;
+    overflow-wrap: anywhere;
   }
 
   h2,

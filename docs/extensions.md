@@ -382,9 +382,9 @@ Write it where you are, such as "Show my runs as a factory floor". It doesn't ma
 3. **"Keep it…" shows the files, and makes one commit.** Then the tool is in the workspace that you came from. "Put it away" ends it, and so does doing nothing.
 
 - **Say what should change** next to the preview, or in the conversation. That is the same. The preview follows, and new rights are named as new. This also works after you kept it.
-- **A preview does nothing by itself.** What the tool would do, such as answer a run or run a command, is a line in its panel with a button that does it. What it makes, changes or stores is only in the preview, and gone with it.
+- **A preview does nothing by itself.** What the tool would do, such as answer a run or run a command, is a line in its panel with a button that does it. It asks for a command each time, with the values. Where a line has no room for all of it, "Open large" is there instead of the button. What it makes, changes or stores is only in the preview, and gone with it.
 - **In a browser that can't keep a tool offline,** such as Firefox, Flab asks once in each conversation whether to show it with your work or with made-up data.
-- **A preview that hung** isn't opened again by itself. Press "Open it anyway", or ask the agent to fix it.
+- **A preview that hung,** or that left the page almost no time, isn't opened again by itself. Press "Open it anyway", or ask the agent to fix it.
 - **A tool that you have can be changed this way too.** Name it.
 - **The agent can't see its tool.** If something fails in the preview, press "Ask the agent to fix it": the error goes into the conversation, and only when you press. For the rest, such as a label that overlaps, tell it.
 - **If the agent draws something into its answer instead,** say that you want a tool.
@@ -1177,6 +1177,8 @@ All of it is in Flab's data folder, as plain JSON. SQLite has an index, which re
 ### How a tool hears of changes
 
 A tool hears "read it again", and nothing else: `watch` runs again with the same reference and `view.isUpdate` set to `true`. [The library](../ui/README.md#showing-what-changes) says how to use it.
+
+**One view can read 500 different things,** and a tool can wait for 1,000 answers. More are refused with a sentence, because Flab reads all of them again when something changes. A list or a query has many things in one.
 
 - **The message doesn't say what changed.** In the protocol it is the message for a new input, with the same reference and a new number. So an answer to an older question is dropped. A tool is told once, until it reads again. A hidden tool is told too, and can wait until it's visible. Blocks keep your place when they get new data.
 - **The shell knows what each tool has read.** It keeps every record and list that is on the page, once for all tools. After an event, it reads the ones that the event could be about again, and tells only the tools whose answer is different now.

@@ -1,4 +1,6 @@
 /** What a preview can do, and the copy that it writes into. */
+// First, since the rest looks at the browser when it is loaded.
+import './as-chromium.ts'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Published, Ref, SharedRecord } from '@forkline/flab-tool'
@@ -6,6 +8,7 @@ import type { Theme } from '@forkline/flab-tool/protocol'
 import { expect, test } from '@playwright/test'
 import type { FlabApi, Reader } from '../shell/src/api.ts'
 import { hostTool, inPreview, ruleOf } from '../shell/src/host.ts'
+import { beatOfPage, createPageTime } from '../shell/src/page-time.ts'
 import { copyOf } from '../shell/src/preview-copy.ts'
 
 /** Every message that the library can send, from its own code. */
@@ -82,7 +85,8 @@ function there() {
     publish: never('publish'),
     save: never('save'),
     sawConversation: never('sawConversation'),
-    load: async (_: string, key: string) => (key === 'kept' ? '"before"' : null),
+    load: async (_: string, key: string) =>
+      key === 'never' ? new Promise(() => {}) : key === 'kept' ? '"before"' : null,
     events: async () => [],
     listen: (_: string[], hear: (event: Published) => void) => {
       hears.push(hear)
@@ -149,6 +153,11 @@ test('what it keeps and publishes stays with it', async () => {
   await copy.save('', 'kept', '"after"')
   expect(await copy.load('', 'kept')).toBe('"after"')
   expect(await there().copy.load('', 'kept')).toBe('"before"')
+  // A new one doesn't begin with what an older one of the same name kept.
+  const fresh = copyOf(there().api, 'local/notes', true)
+  expect(await fresh.load('', 'kept')).toBeNull()
+  await fresh.save('', 'kept', '"mine"')
+  expect(await fresh.load('', 'kept')).toBe('"mine"')
 
   const heard: string[] = []
   const deaf = copy.listen(['acme/done'], ({ event }) => heard.push(event))
@@ -271,6 +280,55 @@ async function preview(person: { isIn: boolean; pressed: boolean }) {
     },
   }
 }
+
+test('a tool can read only so many different things at once, and wait for so many', async () => {
+  const { ask, close } = await preview({ isIn: false, pressed: false })
+  const list = (n: number) => ({
+    type: 'query',
+    binding: 1,
+    json: `{"from":"${kind}","limit":${n}}`,
+  })
+  const all = await Promise.all(Array.from({ length: 500 }, (_, n) => ask(list(n))))
+  expect(all.filter(({ type }) => type !== 'reply')).toEqual([])
+  expect(await ask(list(500))).toMatchObject({
+    type: 'error',
+    message: expect.stringContaining('more than 500 different things to read at once'),
+  })
+  // The same ones again are no more.
+  expect(await ask(list(499))).toMatchObject({ type: 'reply' })
+  close()
+
+  const other = await preview({ isIn: false, pressed: false })
+  for (let n = 0; n < 1_000; n++) other.say({ id: 5_000 + n, type: 'load', key: 'never' })
+  expect(await other.ask({ type: 'load', key: 'kept' })).toMatchObject({
+    type: 'error',
+    message: expect.stringContaining('1,000 requests of this tool have no answer yet'),
+  })
+  other.close()
+})
+
+test('a page that waits most of the time says so, and a slow one or one that slept doesn’t', () => {
+  /** After how many milliseconds it says so, if it works for `busy` and pauses for `free`. */
+  const saysAfter = (busy: number, free: number) => {
+    const time = createPageTime()
+    let next = 0
+    for (let now = 0; now < 120_000; now += busy + free) {
+      // It beats as often as it can in the pause.
+      for (next = Math.max(next, now); next < now + free; next += beatOfPage)
+        if (time.beat(next)) return next
+    }
+  }
+  expect(saysAfter(2_000, 30)).toBeLessThan(12_000)
+  expect(saysAfter(400, 10)).toBeLessThan(15_000)
+  expect(saysAfter(400, 400)).toBeUndefined()
+  expect(saysAfter(50, 50)).toBeUndefined()
+
+  const time = createPageTime()
+  time.beat(0)
+  // A computer that slept for an hour, and then does all that it missed.
+  expect(time.beat(3_600_000)).toBe(false)
+  expect(time.beat(3_602_000)).toBe(false)
+})
 
 const everything = [
   { type: 'select', name: 'run', ref: target },

@@ -144,6 +144,8 @@ Together about 9,500 lines.
 
 **Built on 28 December 2026.** From the shown tool to a kept one it is now 2 presses, "Keep it…" and "Keep it", and was 3. With "ship" and "Answer it" it is 4, and was 5. The other one goes with [part 7](#7-keep-with-one-press).
 
+**A review on 29 December 2026** tried to get past the line, and found ways around it. They are closed, and each is a test ([experiment 92](../experiments/0092-was-it-pressed-in-the-preview.md#what-a-review-tried)). Since then a yes to a command counts for one time, so a list from a command that refreshes itself asks again and again in its preview until [part 16](#16-commands-of-this-conversation).
+
 **Result:** a tool that an agent showed in a conversation, or in a run, is on the screen without "Show the preview".
 
 - **Page:** a flag "preview" for a slot, and one place in `host.ts` that decides each request: happens, stays inside, waits for a press, or becomes a line. The copy for records and for `save` is in the page's memory. "It may" shows the list that stood before the preview. A question once for each conversation in a browser where a frame isn't fully offline. The note that a revision is being opened, so that one which hangs isn't opened again.

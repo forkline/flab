@@ -60,7 +60,7 @@ How a command is written, with every field and number, is in [Extending Flab](..
 
 ### In a preview
 
-**A tool that you didn't keep yet asks with a line in its panel:** "It would run “pods” on your computer", with the command and the values. "Run it" goes on to the question above if the command isn't allowed. **It asks for one that is allowed too,** once for each command each time that the preview opens, because a preview [opens by itself](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything), and you said yes to the command in a tool that you know.
+**A tool that you didn't keep yet asks with a line in its panel:** "It would run “pods” on your computer", with the command and the values. "Run it" goes on to the question above if the command isn't allowed. **It asks for one that is allowed too, and each time that the tool runs it,** because a preview [opens by itself](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything), and you said yes to the command in a tool that you know. The yes is for the command and the values in the line, once: a tool could show harmless values first and run the command with others after it. A list that refreshes itself asks again and again there. [One yes for a conversation](#once-for-a-conversation) is what makes that easier.
 
 ### Once for a conversation
 

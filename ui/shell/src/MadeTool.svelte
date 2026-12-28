@@ -227,6 +227,7 @@ const status = $derived.by(() => {
           of={id}
           {tool}
           title={shown.title}
+          isNew={shown.new}
           waits={built ? 'There is nothing to show yet.' : 'Flab is building the preview.'}
           said={shown.decided === 'kept'
             ? 'What you kept, with your real data.'

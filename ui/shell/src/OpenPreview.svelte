@@ -32,6 +32,10 @@ interface Props {
   /** In a conversation, with little room: the panel and nothing beside it. */
   small?: boolean
   extra?: Snippet | undefined
+  /** It isn't one of your tools yet, also not an older one with its name. */
+  isNew?: boolean
+  /** Opens it on its page, for what has no room here. */
+  onLarge?: (() => void) | undefined
   /** For buttons that come by themselves. */
   steady?: Steady | undefined
   pointing?: boolean
@@ -57,6 +61,8 @@ let {
   tag,
   small = false,
   extra,
+  isNew = false,
+  onLarge,
   steady,
   pointing = false,
   onPointed,
@@ -74,8 +80,17 @@ const version = $derived(tool?.version ?? '')
 const key = $derived(`${of} ${tool?.name}`)
 /** The version that the person opened although it hung. */
 let anyway = $state<string>()
-const hung = $derived(tool !== undefined && didHang(key, version) && anyway !== version)
-const silence = 'The preview stopped working, so Flab didn’t open it again by itself.'
+/** The version that left the page almost no time, so Flab took it away. */
+let hogged = $state<string>()
+const hung = $derived(
+  tool !== undefined &&
+    (hogged === version || (didHang(key, version) && anyway !== version)),
+)
+const silence = $derived(
+  hogged === version
+    ? 'The preview worked all the time and left Flab’s page almost none, so Flab closed it.'
+    : 'The preview stopped working, so Flab didn’t open it again by itself.',
+)
 
 let made = $state.raw<FlabApi>()
 let problem = $state<string>()
@@ -104,7 +119,10 @@ $effect(() => {
 let note = $state.raw<ReturnType<typeof opens>>()
 $effect.pre(() => {
   if (!isOpen) return
-  const mine = untrack(() => opens(key, version))
+  const mine = untrack(() => {
+    const opened = version
+    return opens(key, version, () => (hogged = opened))
+  })
   void [key, version]
   note = mine
   return () => mine.closes()
@@ -147,6 +165,8 @@ const isEarly = $derived(steady ? !steady.ready : false)
       tag={data === 'made-up' ? 'Preview, made-up data' : tag}
       {small}
       {extra}
+      {isNew}
+      {onLarge}
       services={outside}
       {theme}
       {adds}
@@ -187,9 +207,13 @@ const isEarly = $derived(steady ? !steady.ready : false)
           </div>
           <p class="small quiet">Flab asks this once in a conversation.</p>
         {:else if hung}
-          <p>This preview stopped working the last time, so Flab didn’t open it by itself.</p>
+          <p>
+            {hogged === version
+              ? 'This preview left Flab’s page almost no time, so Flab closed it.'
+              : 'This preview stopped working the last time, so Flab didn’t open it by itself.'}
+          </p>
           <div class="buttons">
-            <button aria-disabled={isEarly} onclick={press(() => (anyway = version))}>
+            <button aria-disabled={isEarly} onclick={press(() => ([anyway, hogged] = [version, undefined]))}>
               Open it anyway
             </button>
           </div>
@@ -229,6 +253,7 @@ const isEarly = $derived(steady ? !steady.ready : false)
     padding: 12px var(--flab-space-frame);
     max-width: 52ch;
     overflow: auto;
+    overflow-wrap: anywhere;
   }
 
   .tight {

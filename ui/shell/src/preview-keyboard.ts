@@ -2,13 +2,14 @@
  * Previews open by themselves, also while somebody works elsewhere in Flab. This keeps the keyboard
  * where the person is, and tells a press in a preview from one beside it.
  *
- * Not every browser stops a page in a frame from taking the keyboard: Firefox does it for one that
- * nobody ever clicked. So what a preview takes from a field of Flab's goes back. See
- * `talk/keyboard.ts`, which does this for the field of a conversation, and experiment 0092.
+ * Not every browser stops a page in a frame from taking the keyboard: in Firefox, one that nobody ever
+ * clicked can take it. So what a preview takes from a field of Flab's goes back, and in Firefox also
+ * what it takes from anywhere else. See `talk/keyboard.ts`, which does this for the field of a
+ * conversation, and experiment 0092.
  */
 import { on } from 'svelte/events'
 import { guardsKeyboard } from './offline.ts'
-import { createKeyboardGuard, isBrought, rightOfClick } from './talk/keyboard.ts'
+import { createKeyboardGuard, isBrought, rightOfClick, tookIt } from './talk/keyboard.ts'
 
 /** The frames of the open previews, with the place beside each where no key does anything. */
 const open = new Map<Element, () => HTMLElement | undefined>()
@@ -20,14 +21,10 @@ const guard = createKeyboardGuard(() => open.get(document.activeElement as Eleme
  * The last key or press on Flab's own page, which counts as one for a frame too. The browser may count
  * from when it ended, and a little later than the event says.
  */
-let last = { time: -Infinity, isTab: false }
-/** Where the pointer was last seen. Inside of a frame nobody sees it. */
-let pointer = { x: -1, y: -1 }
+let last = { time: -Infinity, isKey: false, isTab: false }
 const surelyOver = rightOfClick + 1_000
 /** The frame that the keyboard went into. */
 let went: { frame: Element; time: number } | undefined
-/** The frame that the pointer moved into. No tool can bring that about. */
-let entered: { frame: Element; time: number } | undefined
 
 function touch(event: Event) {
   const { target } = event
@@ -36,18 +33,19 @@ function touch(event: Event) {
   if (writes) guard.touch(event)
   else guard.left()
   if (event.type !== 'focusin') note(event)
+  // Then the Tab went to something of Flab's, and into no frame.
+  else last.isTab = false
 }
 
 function note(event: Event) {
-  last = { time: event.timeStamp, isTab: (event as KeyboardEvent).key === 'Tab' }
-}
-
-function follow({ type, target, timeStamp, clientX: x, clientY: y }: PointerEvent) {
-  const isMoved = x !== pointer.x || y !== pointer.y
-  pointer = { x, y }
-  // When what covered a frame goes, the browser says that the pointer went in, and it only rests.
-  if (type !== 'pointerover' || !isMoved || !(target instanceof Element)) return
-  if (open.has(target)) entered = { frame: target, time: timeStamp }
+  const { key } = event as KeyboardEvent
+  last = {
+    time: event.timeStamp,
+    isKey: key !== undefined,
+    isTab: event.type === 'keydown' && key === 'Tab',
+  }
+  // Somebody who goes on typing after Flab put the keyboard aside was in no preview.
+  if (put && last.isKey && document.activeElement === put.place) put.time = last.time
 }
 
 function onblur(event: Event) {
@@ -59,16 +57,21 @@ function onblur(event: Event) {
 function goesInto(event: Event) {
   const { activeElement } = document
   if (!activeElement || !open.has(activeElement)) return
-  if (!isBrought(activeElement)) went = { frame: activeElement, time: event.timeStamp }
+  const isMeant = isBrought(activeElement)
+  if (!isMeant) went = { frame: activeElement, time: event.timeStamp }
   // A form that has just closed has no field to go back to.
-  if (field?.checkVisibility()) guard.takeBack(event)
+  const isBack = field?.checkVisibility() && guard.takeBack(event)
+  const isByTab = last.isTab && event.timeStamp - last.time < atOnce
+  if (isMeant || isBack || isByTab) before = { at: activeElement, wasActive: true }
+  else if (!guardsKeyboard) watch()
 }
 
 /**
- * Whether the person pressed something in this preview in the last seconds. The browser says that
- * somebody pressed something, also when it was beside the frame. So within a few seconds of such a
- * press, only what a tool can't do by itself shows that the person is in it: the pointer moved into
- * the frame, or the keyboard did where the browser guards it. Otherwise it's `perhaps`.
+ * Whether the person pressed something in this preview in the last seconds. The browser only says that
+ * somebody pressed something, and not where: it can have been beside the frame, or in another tool. A
+ * frame that got the keyboard after the last press on Flab's page was pressed in, but only where no
+ * frame can take the keyboard by itself. Everywhere else, and within a few seconds of a press on
+ * Flab's page, it's `perhaps`, which is no yes.
  */
 export function isPressedIn(frame: Element): boolean | 'perhaps' {
   if (document.activeElement !== frame || !navigator.userActivation?.isActive) return false
@@ -76,10 +79,74 @@ export function isPressedIn(frame: Element): boolean | 'perhaps' {
 }
 
 function isSurelyIn(frame: Element) {
+  if (!guardsKeyboard) return false
   if (performance.now() - last.time > surelyOver) return true
-  if (entered?.frame === frame && entered.time > last.time) return true
-  if (went?.frame !== frame || went.time < last.time) return false
-  return guardsKeyboard || (last.isTab && went.time - last.time < 100)
+  return went?.frame === frame && went.time >= last.time
+}
+
+// Where a frame can take the keyboard at any time
+
+/** Often enough that not much of what somebody types goes to the wrong place. */
+const pause = 30
+/** So long after a Tab, the keyboard goes where that Tab went. */
+const atOnce = 150
+/** After Flab put the keyboard aside, somebody who types goes on, and notices. */
+const quiet = 1_000
+
+/** The frame that the pointer is over, also if it only rests there. */
+let under: Element | undefined
+/** What had the keyboard when this last looked, and whether a press counted then. */
+let before: { at: Element | null; wasActive: boolean } | undefined
+/** When Flab last put it aside, and what had it. */
+let put: { time: number; place: Element | undefined } | undefined
+/** Since when a frame has it without a press. The browser can say of the press a moment later. */
+let doubt: { frame: Element; since: number } | undefined
+
+function over({ target }: PointerEvent) {
+  under = target instanceof Element && open.has(target) ? target : undefined
+}
+
+/**
+ * No event says that the keyboard went from one frame to another. So this looks again and again who
+ * has it. A preview keeps it only if the person can have pressed something in it.
+ */
+function watch() {
+  const { activeElement: at } = document
+  const isActive = navigator.userActivation?.isActive === true
+  const [was, wasActive] = [before?.at ?? null, before?.wasActive ?? false]
+  // Nobody has it while the person is in another window.
+  if (!document.hasFocus()) return
+  if (at && at !== was && open.has(at) && !isBrought(at)) {
+    const now = performance.now()
+    if (doubt?.frame !== at) doubt = { frame: at, since: now }
+    if (!isActive && under === at && now - doubt.since < pause) return
+    doubt = undefined
+    // Nobody pressed anything, or the pointer is somewhere else.
+    if (!isActive || under !== at) return giveBack(at, was)
+    // Somebody pressed something. It can have been in the tool where the keyboard was, or a key here.
+    const isElsewhere = (was instanceof HTMLIFrameElement && !open.has(was)) || last.isKey
+    const isAgain = put !== undefined && now - put.time < quiet
+    if ((isElsewhere && wasActive) || isAgain) return putAside(at)
+  }
+  before = { at, wasActive: isActive }
+}
+
+function giveBack(frame: Element, was: Element | null) {
+  tookIt(frame, performance.now())
+  if (was instanceof HTMLIFrameElement && was.isConnected) return was.contentWindow?.focus()
+  window.focus()
+  if (was instanceof HTMLElement && was !== document.body && was.isConnected)
+    was.focus({ preventScroll: true })
+  else (frame as HTMLElement).blur()
+}
+
+/** Where no key does anything, since nobody knows whether the person wanted to be in the preview. */
+function putAside(frame: Element) {
+  const place = open.get(frame)?.()
+  put = { time: performance.now(), place }
+  window.focus()
+  place?.focus({ preventScroll: true })
+  before = { at: place ?? null, wasActive: true }
 }
 
 let offs: (() => void)[] = []
@@ -88,7 +155,7 @@ let offs: (() => void)[] = []
 export function guardAgainst(frame: Element, aside: () => HTMLElement | undefined) {
   if (open.size === 0) {
     // What was pressed before nobody noted.
-    last = { time: performance.now(), isTab: false }
+    last = { time: performance.now(), isKey: false, isTab: false }
     offs = [
       ...(['pointerdown', 'keydown', 'focusin'] as const).map((type) =>
         on(window, type, touch, { capture: true }),
@@ -96,10 +163,8 @@ export function guardAgainst(frame: Element, aside: () => HTMLElement | undefine
       ...(['pointerup', 'keyup', 'click'] as const).map((type) =>
         on(window, type, note, { capture: true }),
       ),
-      ...(['pointermove', 'pointerover', 'pointerdown'] as const).map((type) =>
-        on(window, type, follow, { capture: true, passive: true }),
-      ),
       on(window, 'blur', onblur),
+      ...(guardsKeyboard ? [] : looksAgain()),
     ]
     const { activeElement } = document
     field = undefined
@@ -115,6 +180,19 @@ export function guardAgainst(frame: Element, aside: () => HTMLElement | undefine
     if (open.size > 0) return
     for (const off of offs) off()
     offs = []
-    went = entered = undefined
+    went = before = under = put = doubt = undefined
   }
+}
+
+function looksAgain() {
+  const timer = setInterval(watch, pause)
+  before = { at: document.activeElement, wasActive: navigator.userActivation?.isActive === true }
+  return [
+    ...(['pointerover', 'pointerdown'] as const).map((type) =>
+      on(window, type, over, { capture: true, passive: true }),
+    ),
+    // The page has it again, whoever gave it back.
+    on(window, 'focus', () => setTimeout(watch)),
+    () => clearInterval(timer),
+  ]
 }

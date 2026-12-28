@@ -19,10 +19,11 @@ const copied = <T>(value: T): T => JSON.parse(JSON.stringify(value))
 
 /**
  * Flab as a preview sees it. What the tool writes, keeps or publishes stays in here, over what really
- * is there, and goes with the preview. Nothing here calls what writes. See
+ * is there, and goes with the preview. Nothing here calls what writes. One that `isNew` has kept
+ * nothing yet: what is there under its name is from another tool. See
  * `docs/decisions/0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything`.
  */
-export function copyOf(api: FlabApi, tool: string): FlabApi {
+export function copyOf(api: FlabApi, tool: string, isNew = false): FlabApi {
   const values = new Map<string, string>()
   /** What was made or changed here. `null` was removed. */
   const records = new Map<string, SharedRecord | null>()
@@ -201,7 +202,7 @@ export function copyOf(api: FlabApi, tool: string): FlabApi {
         deaf()
       }
     },
-    load: async (name, key) => values.get(key) ?? api.load(name, key),
+    load: async (name, key) => values.get(key) ?? (isNew ? null : api.load(name, key)),
     async save(_, key, json) {
       makeRoomFor(json)
       values.set(key, json)

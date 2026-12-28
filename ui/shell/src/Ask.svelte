@@ -66,7 +66,9 @@ function show(element: HTMLDialogElement) {
     padding: 20px;
   }
 
-  h2 {
+  /* A tool chose some of the words, and one of them can be longer than the line. */
+  h2,
+  p {
     overflow-wrap: anywhere;
   }
 

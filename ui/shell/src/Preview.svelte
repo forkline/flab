@@ -32,6 +32,9 @@ interface Props {
   extra?: Snippet | undefined
   /** Only the panel, in a low place. */
   small?: boolean
+  /** See `Slot.svelte`. */
+  isNew?: boolean
+  onLarge?: (() => void) | undefined
   onStatus?(status: Status): void
   services: Services
   theme: Theme
@@ -52,6 +55,8 @@ const {
   tag,
   extra,
   small = false,
+  isNew = false,
+  onLarge,
   onStatus,
   services,
   theme,
@@ -163,6 +168,8 @@ const selected = $derived(
           {preview}
           {tag}
           {extra}
+          {isNew}
+          {onLarge}
           {onStatus}
         />
       {/key}{/if}

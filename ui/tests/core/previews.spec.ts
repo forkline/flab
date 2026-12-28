@@ -4,86 +4,24 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { oneProcess, slot, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
-import { type Bench, expect, test } from './base.ts'
-import { approve, Bench as Benches, type Step } from './bench.ts'
-import { dialog, form, goTo } from './forms.ts'
+import { expect, test } from './base.ts'
+import { Bench as Benches } from './bench.ts'
+import { dialog, form } from './forms.ts'
+import {
+  begin,
+  card,
+  crate,
+  done,
+  isFirefox,
+  large,
+  line,
+  mine,
+  pressable,
+  shown,
+  shows,
+} from './previewing.ts'
 import { floor, greedy, hangs, noAllowlist, pushy, thief } from './previews.ts'
 import { choose, click, ended, field, press, strip, write } from './talking.ts'
-
-const workspace = `title: Morning
-layout:
-  columns:
-    - width: 8
-      panels:
-        - { id: runs, tool: flab/run-list, title: Runs }
-    - width: 5
-      panels:
-        - { id: talk, tool: flab/conversation }
-`
-const shows = (name: string, files: Record<string, string>): Step => ({
-  flab: ['show_tool', { name, files }],
-})
-type Create = (options: object) => Promise<Bench>
-
-/** A run waits for an answer, and an agent hands over one thing for each message. */
-async function begin(page: Page, create: Create, talk: Step[][], isPhone = false) {
-  const bench = await create({ reviewer: approve(1), talk })
-  bench.write('flab/workspaces/mine.yaml', workspace)
-  bench.commit('flab')
-  const run = await bench.start('Round totals once')
-  await bench.waitFor(run, 'waiting')
-  await bench.serve(undefined, [])
-  await bench.open(page)
-  // Until somebody has read it, what Flab says about Firefox leaves a card on a phone no room.
-  if (page.context().browser()?.browserType().name() === 'firefox')
-    await page.getByRole('button', { name: 'I understand' }).click()
-  await goTo(page, 'mine')
-  if (isPhone)
-    await page
-      .getByRole('group', { name: 'Panels' })
-      .getByRole('button', { name: 'Conversation' })
-      .click()
-  await expect(field(page)).toBeVisible()
-  await write(page, 'Show my runs as a factory floor')
-  return { bench, run }
-}
-
-/**
- * Until the page says so too. What it says then takes another line, so what is below it moves, also
- * from under a pointer that is about to press.
- */
-async function done(page: Page, bench: Bench, turns: number) {
-  await ended(bench, turns)
-  await expect(strip(page)).toContainText('No engine is running')
-}
-
-/** Where Flab asks first with which data. */
-async function mine(page: Page) {
-  if (page.context().browser()?.browserType().name() === 'firefox')
-    await click(page, 'With my work')
-}
-
-const card = (page: Page, title: string) =>
-  strip(page).getByRole('region', { name: `Preview of “${title}”` })
-/** What Flab says over a preview that it would do. */
-const line = (page: Page) =>
-  page.getByRole('status').filter({ hasText: 'A preview does nothing by itself.' })
-/** Opens the page of the tool, and waits until the small preview is gone. It has the same name. */
-async function large(page: Page) {
-  await click(page, /^Open .* large$/)
-  await expect(page.getByRole('heading', { name: 'What the agent made' })).toBeVisible()
-  await expect(page.locator('section[aria-label^="Preview of"] iframe')).toHaveCount(0)
-}
-/** The panel on the page of the tool, which is no card. */
-const shown = (page: Page, title: string) =>
-  page.getByRole('region', { name: 'Preview', exact: true }).getByTitle(title).contentFrame()
-const crate = (page: Page) => tool(page, 'Factory floor').getByRole('button', { name: /Round/ })
-
-async function pressable(page: Page, name: string) {
-  const button = page.getByRole('main').getByRole('button', { name, exact: true })
-  await expect(button).not.toHaveAttribute('aria-disabled', 'true')
-  return button
-}
 
 /** Loads the page anew, which begins with no conversation, and goes back to the one that was open. */
 async function again(page: Page) {
@@ -177,10 +115,13 @@ test('what a preview would do is a line in its panel, and “Answer it” does i
 
   // Only with keys. The line follows what they were in, and "Leave it" goes back there.
   await large(page)
-  const here = shown(page, 'Factory floor').getByRole('button', { name: /Round/ })
+  await expect(shown(page, 'Factory floor').getByRole('button', { name: /Round/ })).toBeVisible()
   // Flab lets no tool have the keyboard within 0.4 seconds of a press. No hand is that fast.
   await page.waitForTimeout(500)
-  await here.focus()
+  await expect(async () => {
+    await page.keyboard.press('Tab')
+    expect(await page.evaluate(() => document.activeElement?.localName)).toBe('iframe')
+  }).toPass()
   await page.keyboard.press('Enter')
   await pressable(page, 'Answer it')
   await page.keyboard.press('Tab')
@@ -188,8 +129,15 @@ test('what a preview would do is a line in its panel, and “Answer it” does i
   await page.keyboard.press('Enter')
   await expect(line(page)).toHaveCount(0)
   await expect.poll(() => page.evaluate(() => document.activeElement?.localName)).toBe('iframe')
-  // Somebody needs a moment to choose something else.
-  await page.waitForTimeout(1_100)
+  // Where the browser doesn't say where somebody pressed, there is no second line.
+  if (isFirefox(page)) {
+    await page.waitForTimeout(500)
+    await page.keyboard.press('Enter')
+    await page.waitForTimeout(2_000)
+    return expect(line(page)).toHaveCount(0)
+  }
+  // Until the press on Flab's own button is so long ago that it can't be the one that counts.
+  await page.waitForTimeout(6_500)
   await page.keyboard.press('Enter')
   const answer = await pressable(page, 'Answer it')
   // One key after the other, because the keyboard goes from one process to another.
@@ -224,7 +172,11 @@ test('a press on the line of a preview is none in the preview', async ({ page, c
   expect(page.url()).toBe(here)
   await page.mouse.move(x + 30, y + 10)
   await page.mouse.click(x + 20, y + 10)
-  await expect(page).not.toHaveURL(here)
+  if (isFirefox(page)) {
+    // Nobody can tell there that this one was in the preview.
+    await page.waitForTimeout(2_000)
+    expect(page.url()).toBe(here)
+  } else await expect(page).not.toHaveURL(here)
   expect(await bench.flab('show', run)).toMatchObject({ state: 'waiting' })
 })
 
@@ -249,10 +201,9 @@ test('the line fits on a phone, can be read, and stands still for who wants that
   await large(page)
   const floorHere = shown(page, 'Factory floor').getByRole('button', { name: /Round/ })
   await expect(floorHere).toBeVisible()
-  // The preview comes under a pointer that rests, so nothing says that somebody went into it. Where the
-  // browser doesn't guard the keyboard, Flab waits until the press on “Open large” no longer counts.
-  if (browserName === 'firefox') await page.waitForTimeout(6_500)
   await floorHere.click()
+  // Only a press that is certain brings the line into sight, and there is none in Firefox.
+  if (browserName === 'firefox') await line(page).locator('..').scrollIntoViewIfNeeded()
   const answer = await pressable(page, 'Answer it')
   await expect(answer).toBeInViewport({ ratio: 1 })
   const [over, panel] = await Promise.all([
@@ -390,12 +341,17 @@ test('where a tool can send what it reads, Flab asks once for each conversation'
   await expect(crates.first()).toBeVisible()
   await expect(card(page, 'Factory floor')).toContainText('Preview, made-up data')
   await expect(crate(page)).toHaveCount(0)
-  // It can be tried, and changes only what is made up.
-  const waits = tool(page, 'Factory floor').locator('.waits').first()
-  await waits.click()
+  // It can be tried, and changes only what is made up. Large, where there is room for what it says.
+  await large(page)
+  await shown(page, 'Factory floor').locator('.waits').first().click()
   await expect(line(page)).toContainText('nothing of yours would change')
+  await line(page).locator('..').scrollIntoViewIfNeeded()
   await (await pressable(page, 'Go on')).click()
   await expect(line(page)).toHaveCount(0)
+  await page.getByRole('link', { name: 'Back to “Morning”' }).click()
+  await expect(field(page)).toBeVisible()
+  // Its page stays open behind the workspace otherwise, with the preview in it.
+  await again(page)
 
   // Neither for the next tool, nor after a reload.
   await write(page, 'Another one')
@@ -412,7 +368,7 @@ test('where a tool can send what it reads, Flab asks once for each conversation'
   await expect(page.getByTitle('Factory floor')).toHaveCount(0)
 })
 
-test('a command of a preview waits for a press each time that the preview opens', async ({
+test('a command of a preview waits for a press each time that the preview runs it', async ({
   page,
   create,
 }) => {
@@ -434,19 +390,23 @@ void show()
   const { bench } = await begin(page, create, [[shows('lister', runs), { say: 'Here it is.' }]])
   await done(page, bench, 1)
   await mine(page)
+  await large(page)
   await expect(line(page)).toContainText('It would run “list” on your computer.')
   await expect(line(page)).toContainText('echo it ran')
   await (await pressable(page, 'Run it')).click()
   // Nobody allowed it yet, so Flab shows all of it first.
   await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
-  const lister = tool(page, 'Lister')
+  const lister = shown(page, 'Lister')
   await expect(lister.getByText('it ran')).toBeVisible()
+  // It is allowed now, and the yes in the line was for that one time.
   await lister.getByRole('button', { name: 'Again' }).click()
-  await expect(lister.getByText('it ran')).toBeVisible()
+  await (await pressable(page, 'Run it')).click()
   await expect(line(page)).toHaveCount(0)
+  await expect(lister.getByText('it ran')).toBeVisible()
+  await expect(dialog(page)).toHaveCount(0)
 
-  // It is allowed now, but code that nobody has read doesn't start it by itself.
-  await again(page)
+  // Nor does code that nobody has read start it by itself after a reload.
+  await page.reload()
   await expect(line(page)).toContainText('It would run “list” on your computer.')
   await (await pressable(page, 'Leave it')).click()
   await expect(lister.getByText('declined')).toBeVisible()

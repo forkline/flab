@@ -126,6 +126,8 @@ async function putAway(event: Event, { name, revision }: ShownTool) {
         tag="Preview, not kept"
         small
         extra={larger}
+        isNew={tool.new}
+        onLarge={() => services.lookAtMade(id, tool.name)}
         {steady}
         {onAsks}
       />

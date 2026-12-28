@@ -41,6 +41,13 @@ const heartbeat = 1_000
 const longestAnswer = 2_000
 const beatsUntilStuck = 3
 const maxMessagesPerBeat = 5_000
+/**
+ * What a tool reads with one binding is asked for again each time that something changes, so there is
+ * an end to it. The tools of this repository that read most have about 100, one for each run.
+ */
+const mostReads = 500
+/** Also with older bindings. The browser has few connections, and the rest of the page needs them too. */
+const mostUnanswered = 1_000
 /** Each of them is kept on the disk. */
 const maxWritesPerMinute = 1_000
 /** The fields of a ticket that are notes of the person, so they're of `flab/work`. */
@@ -169,6 +176,8 @@ interface Options {
   selections?: Record<string, Ref | null>
   /** The panel gets as high as what the tool shows. */
   onHeight?: ((height: number) => void) | undefined
+  /** The preview is of a tool that nobody has yet. */
+  isNew?: boolean
   /** It is a preview, and {@link inPreview} says what it can do. The line is in its panel. */
   hold?: ((what: Would, wasPressed: boolean | 'perhaps') => Promise<boolean>) | undefined
   onStatus(status: Status, reason?: string): void
@@ -240,7 +249,7 @@ export interface Host {
 export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   const { manifest, onStatus, onSelect } = options
   const isPreview = options.hold !== undefined
-  const api = isPreview ? copyOf(options.api, manifest.name) : options.api
+  const api = isPreview ? copyOf(options.api, manifest.name, options.isNew) : options.api
   const inputs: Record<string, Bound> = {}
   /** One for each input. It knows what the tool has read since its last binding. */
   const readers: Record<string, Reader> = {}
@@ -267,6 +276,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   let messages = 0
   /** When it wrote something in the last minute. */
   let writes: number[] = []
+  /** The requests that it waits for. */
+  let unanswered = 0
   /** Whether it sent anything since it was last asked whether it is still there. */
   let heard = false
   let check: ReturnType<typeof setTimeout> | undefined
@@ -283,10 +294,12 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       if (input === name && !isSame) end.abort()
     }
     // The tool only hears that something it has read is different now, and not what.
-    readers[name] = api.reader(
-      () => bind(name, inputs[name]?.ref ?? null),
-      // Another workspace takes the frame off the screen.
-      () => frame.checkVisibility(),
+    readers[name] = limited(
+      api.reader(
+        () => bind(name, inputs[name]?.ref ?? null),
+        // Another workspace takes the frame off the screen.
+        () => frame.checkVisibility(),
+      ),
     )
     const bound = { binding: ++bindings, ref }
     inputs[name] = bound
@@ -395,6 +408,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       return binding !== undefined && readerOf(binding) === undefined
     }
     if (outdated()) return
+    if (unanswered >= mostUnanswered) {
+      const message = `Refused: ${inNumbers(mostUnanswered)} requests of this tool have no answer yet. Wait for them before you ask for more.`
+      return send({ type: 'error', id, message })
+    }
+    unanswered++
     try {
       const value = await perform(request)
       if (!outdated()) send({ type: 'reply', id, value })
@@ -409,6 +427,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       const isHidden = isElsewhere && manifest.from !== 'flab' && error instanceof Refusal
       const message = isHidden ? 'It can’t be read.' : messageOf(error)
       send({ type: 'error', id, message })
+    } finally {
+      unanswered--
     }
   }
 
@@ -515,6 +535,14 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       throw new Error('No look at this connection has listed it.')
   }
 
+  /** The agent too, whose id a connection would ask its service for. */
+  async function mayAsk(ref: Ref, agent: string | undefined) {
+    await mayThere(ref)
+    if (agent === undefined || agent === ref.id || !isThere(ref)) return
+    if (!(await isListed({ ...ref, id: agent })))
+      throw new Error('No look at this connection has listed this agent.')
+  }
+
   const isListed = async (ref: Ref) => (await api.connections?.listed(ref)) ?? true
 
   /** A tool can't have Flab's page ask a service for an id that it made up. */
@@ -530,14 +558,14 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       case 'entries': {
         const { ref, before, limit, agent } = request
         declared(manifest.reads.includes(ref.kind), 'reads', ref.kind)
-        await mayThere(ref)
+        await mayAsk(ref, agent)
         const mine: Ongoing = { end: new AbortController(), input: request.input }
         const read = () => api.entries(ref, { before, limit, agent }, mine.end.signal)
         return keep(request.id, mine, read)
       }
       case 'follow':
         declared(manifest.reads.includes(request.ref.kind), 'reads', request.ref.kind)
-        await mayThere(request.ref)
+        await mayAsk(request.ref, request.agent)
         return follow(request)
       case 'list':
         declared(manifest.reads.includes(request.kind), 'reads', request.kind)
@@ -798,6 +826,45 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       send({ type: 'point', on })
     },
     close: stop,
+  }
+}
+
+const inNumbers = (count: number) => count.toLocaleString('en')
+
+/** Counts what is kept for one binding. A piece of evidence isn't: nobody reads it again. */
+function limited(reader: Reader): Reader {
+  const known = new Set<string>()
+  function count(...what: unknown[]) {
+    const key = JSON.stringify(what)
+    if (known.has(key)) return
+    if (known.size >= mostReads)
+      throw new Error(
+        `Refused: this is more than ${inNumbers(mostReads)} different things to read at once. A list or a query has many in one.`,
+      )
+    known.add(key)
+  }
+  return {
+    ...reader,
+    read(ref, offset) {
+      if (ref.kind !== 'flab/evidence') count('read', ref)
+      return reader.read(ref, offset)
+    },
+    list(kind, of) {
+      count('list', kind, of)
+      return reader.list(kind, of)
+    },
+    history(ref) {
+      count('history', ref)
+      return reader.history(ref)
+    },
+    notes(ref, before) {
+      count('notes', ref, before)
+      return reader.notes(ref, before)
+    },
+    query(query) {
+      count('query', query)
+      return reader.query(query)
+    },
   }
 }
 

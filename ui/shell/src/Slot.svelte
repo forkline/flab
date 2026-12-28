@@ -124,6 +124,10 @@ interface Props {
   tag?: string | undefined
   /** More buttons on the bar. */
   extra?: Snippet | undefined
+  /** The tool isn't one of yours yet, so it has nothing that it kept. */
+  isNew?: boolean
+  /** Opens the preview where there is more room. */
+  onLarge?: (() => void) | undefined
   /** How it goes, for who opens it. */
   onStatus?: ((status: Status) => void) | undefined
   /** For a preview: what fails in it now, so that somebody can have it repaired. */
@@ -156,6 +160,8 @@ const {
   preview,
   tag,
   extra,
+  isNew = false,
+  onLarge,
   onStatus,
   onFailures,
 }: Props = $props()
@@ -249,22 +255,17 @@ const replaced = $derived(tool.name === 'flab/day-end' && tool.from === 'flab' &
 
 let line = $state.raw<Would & { answer(yes: boolean): void }>()
 /**
- * When the person left the last one. There is none after it until they press something in the tool
- * again. It can be the next moment, which looks the same as the press on "Leave it".
+ * The person left the last one. There is none after it until they press something in the preview, and
+ * where Flab can't tell that for certain, there is none any more. See `preview-keyboard.ts`.
  */
-let leftAt: number | undefined
-const longerThanAtOnce = 1_000
+let isLeft = false
 /** The person asked for the line, so it comes into sight. Otherwise nothing moves. */
 let bringsLine = false
 
 function hold(what: Would, wasPressed: boolean | 'perhaps') {
-  if (wasPressed !== true) {
-    if (line) return Promise.resolve(false)
-    const isAgain = wasPressed && performance.now() - (leftAt ?? 0) > longerThanAtOnce
-    if (leftAt !== undefined && !isAgain) return Promise.resolve(false)
-  }
+  if (wasPressed !== true && (line || isLeft)) return Promise.resolve(false)
   line?.answer(false)
-  leftAt = undefined
+  isLeft = false
   bringsLine = wasPressed === true
   return new Promise<boolean>((resolve) => {
     line = {
@@ -278,29 +279,23 @@ function hold(what: Would, wasPressed: boolean | 'perhaps') {
 }
 
 function answerLine(yes: boolean) {
-  leftAt = yes ? undefined : performance.now()
+  isLeft = !yes
   line?.answer(yes)
 }
 
-/** The commands that the person let this preview run, and those that a line asks about. */
-const mayRun = new Map<string, Promise<boolean>>()
 /** They pressed for a command, so its question opens by itself. */
 let isLooking = false
 
-async function letRun(command: string, values: ActionValues, hold: Hold) {
-  const known = mayRun.get(command)
-  if (known) return known
+/** A yes is for the command with the values that the line showed, and for this one time. */
+async function mayRun(command: string, values: ActionValues, hold: Hold) {
   const given = Object.entries(values).map(([name, value]) => `${name}: ${value}`)
-  const asked = hold({
+  const agreed = await hold({
     would: `run “${visibly(command)}” on your computer`,
     exactly: visibly(tool.commands[command] ?? ''),
     more: given.length ? { label: 'With these values:', text: visibly(given.join('\n')) } : undefined,
     yes: 'Run it',
   })
-  mayRun.set(command, asked)
-  const agreed = await asked
   if (agreed) isLooking = true
-  else mayRun.delete(command)
   return agreed
 }
 $effect(() => {
@@ -317,7 +312,7 @@ const runCommand: Parameters<typeof hostTool>[1]['onRun'] = async (
   hold,
 ) => {
   // The made-up data has no commands, and says so.
-  if (hold && preview !== 'made-up' && !(await letRun(command, values, hold))) {
+  if (hold && preview !== 'made-up' && !(await mayRun(command, values, hold))) {
     const reason = `You didn’t let the preview run “${command}”.`
     return { result: 'declined', reason }
   }
@@ -448,6 +443,7 @@ function connect(frame: HTMLIFrameElement) {
       settings,
       onHeight: flows ? setHeight : undefined,
       hold: preview && hold,
+      isNew,
       onStatus: (next, why) => {
         // The frame went away, and nothing stopped the tool.
         if (!isHere) return
@@ -529,7 +525,7 @@ function togglePins() {
   {subject}
   id="slot-{id}"
   tabindex={-1}
-  style={preview && 'position: relative'}
+  style={preview && 'position: relative; overflow: clip'}
   bind:element={panel}
 >
   {#snippet buttons()}
@@ -691,7 +687,10 @@ function togglePins() {
       <WouldLine
         what={line}
         isAsked={() => bringsLine}
-        answer={answerLine} onLeave={() => bringTo(page)} />
+        answer={answerLine}
+        onLeave={() => bringTo(page)}
+        {onLarge}
+      />
     {/if}
     {#if showsTickets && connections && asking}
       <TicketSources
@@ -756,6 +755,7 @@ function togglePins() {
     title={tool.title}
     question={looking.question}
     values={looking.values}
+    isPreview={preview !== undefined}
     answer={answerCommand}
   />
 {/if}
@@ -832,6 +832,7 @@ function togglePins() {
     flex-direction: column;
     min-height: 0;
     max-height: 50%;
+    overflow: auto;
   }
 
   .notes.alone {
@@ -847,6 +848,12 @@ function togglePins() {
     padding: 6px var(--flab-space-frame);
     background: var(--flab-attention-fill);
     color: var(--flab-attention-text);
+  }
+
+  /* What a tool is called or says can be one long word. */
+  .note > :not(button) {
+    min-width: 0;
+    overflow-wrap: anywhere;
   }
 
   .note button {
