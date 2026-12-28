@@ -64,9 +64,48 @@ enum There {
     Other(String),
 }
 
-/// Whether there is a desktop with an applications menu here, as far as Flab can tell. Over SSH and
-/// in WSL there is none.
-pub fn has_menu() -> bool {
+/// The variable that names the program of the window, `flab-app`. Empty means that there is none.
+pub const APP: &str = "FLAB_APP";
+
+/// The program `flab-app`: the one that [`APP`] names, or else the one beside this program or on
+/// `PATH`. Without one, why, unless [`APP`] is empty.
+pub fn app_program() -> std::result::Result<PathBuf, Option<String>> {
+    if let Some(chosen) = env::var_os(APP) {
+        if chosen.is_empty() {
+            return Err(None);
+        }
+        return if is_program(Path::new(&chosen)) {
+            std::path::absolute(&chosen).map_err(|error| Some(error.to_string()))
+        } else {
+            let chosen = chosen.display();
+            Err(Some(format!("{APP} names {chosen}, which isn't a program")))
+        };
+    }
+    let beside = env::current_exe()
+        .ok()
+        .map(|flab| flab.with_file_name("flab-app"));
+    beside
+        .filter(|program| is_program(program))
+        .or_else(|| on_path("flab-app"))
+        .ok_or_else(|| Some("`flab-app`, the program of the window, isn't installed".to_owned()))
+}
+
+/// The program of this name in a folder of `PATH` that is written in full.
+pub fn on_path(name: &str) -> Option<PathBuf> {
+    let path = env::var_os("PATH")?;
+    env::split_paths(&path)
+        .filter(|folder| folder.is_absolute())
+        .map(|folder| folder.join(name))
+        .find(|program| is_program(program))
+}
+
+fn is_program(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o111 != 0)
+}
+
+/// Whether there is a desktop here that somebody can see, as far as Flab can tell, so one with an
+/// applications menu and with windows. Over SSH and in WSL there is none.
+pub fn has_desktop() -> bool {
     let set = |name: &str| env::var_os(name).is_some_and(|value| !value.is_empty());
     cfg!(target_os = "linux")
         && ["DISPLAY", "WAYLAND_DISPLAY"].into_iter().any(set)

@@ -129,7 +129,7 @@ const showsRun = $derived(canRun && (!now.steps.ran || wantsRun))
             {/if}
           {:else if unlocated.length}
             {#each unlocated as product, index (`${product.name}\n${product.repository}`)}
-              <LocateForm ready={page.ready} {product} wisher={page.wisher} main={main === 'product' && index === 0} />
+              <LocateForm ready={page.ready} {now} {product} wisher={page.wisher} main={main === 'product' && index === 0} />
             {/each}
           {:else}
             <AddProduct ready={page.ready} {now} wisher={page.wisher} main={main === 'product'} given={page.folder} />

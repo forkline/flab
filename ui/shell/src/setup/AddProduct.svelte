@@ -60,7 +60,13 @@ function add() {
         Flab reads it when you press the button.
       </p>
     {/if}
-    <FolderField {ready} id="{id}-folder" label="Folder of a product to add" bind:value={folder} />
+    <FolderField
+      {ready}
+      id="{id}-folder"
+      label="Folder of a product to add"
+      choose={now.choose_folder}
+      bind:value={folder}
+    />
     <button class={[main && !found && 'main']}>Look at the folder</button>
   </form>
   {#if found}

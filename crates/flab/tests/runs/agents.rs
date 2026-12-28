@@ -281,6 +281,7 @@ fn an_agent_can_not_reach_another_run() {
         ("GET", "/api/ready".to_owned()),
         ("POST", "/api/ready/change".to_owned()),
         ("POST", "/api/ready/setting".to_owned()),
+        ("POST", "/api/ready/choose-folder".to_owned()),
     ] {
         let (status, refusal) = http.send(method, &path, &headers, Some(&json!({})));
         assert_eq!(status, 403, "{path}: {refusal}");

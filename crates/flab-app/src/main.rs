@@ -4,8 +4,12 @@
 //! There is no command that a page could call. All that this program does for the page is to sign it
 //! in, to open links in the system's browser, and to say what the page itself can't: that it hangs,
 //! that Flab has ended, or that the end of the day hasn't run.
+//!
+//! Without a window, it can also only say something (`--say`) or only ask for a folder
+//! (`--choose-folder`), each for `flab`.
 
 mod app;
+mod choose;
 mod download;
 mod engine;
 mod features;
@@ -24,7 +28,7 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use flab_local::app::{Place, Reply};
+use flab_local::app::{CHOOSE_FOLDER, Place, Reply};
 use gtk::glib::{self, MainContext};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit, setsid};
 use tauri::RunEvent;
@@ -48,6 +52,19 @@ struct Given {
 }
 
 fn main() -> ExitCode {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    // It stays in the session of the Flab that asks, so Ctrl+C there ends it too.
+    if let [flag, start] = args.as_slice()
+        && flag == CHOOSE_FOLDER
+    {
+        return match choose::folder(start) {
+            Ok(()) => ExitCode::SUCCESS,
+            Err(problem) => {
+                eprintln!("flab-app: {problem}");
+                ExitCode::FAILURE
+            }
+        };
+    }
     // Closing the terminal doesn't end it, and Ctrl+C there doesn't reach it. It fails only if this is
     // the first process of a session already.
     let _ = setsid();
@@ -60,7 +77,7 @@ fn main() -> ExitCode {
             ..limit
         },
     );
-    match run() {
+    match run(args) {
         Ok(()) => ExitCode::SUCCESS,
         Err(problem) => {
             report(&Reply::Problem(problem));
@@ -78,8 +95,7 @@ fn report(reply: &Reply) {
     }
 }
 
-fn run() -> Result<(), String> {
-    let args: Vec<_> = env::args_os().skip(1).collect();
+fn run(args: Vec<OsString>) -> Result<(), String> {
     // What `flab` has to say when it was started from the applications menu and can't go on.
     if let [flag, text] = args.as_slice()
         && flag == "--say"

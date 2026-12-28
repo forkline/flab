@@ -33,7 +33,13 @@ let folder = $state(untrack(() => now.flab ?? now.suggested_flab))
   <p class="small quiet">
     Flab makes one in an empty or new folder, or uses one that you or your team have.
   </p>
-  <FolderField {ready} id="{id}-folder" label="Folder" bind:value={folder} />
+  <FolderField
+    {ready}
+    id="{id}-folder"
+    label="Folder"
+    choose={now.choose_folder}
+    bind:value={folder}
+  />
   <button id="{id}-ask" class={[main && wisher.asked?.at !== id && 'main']}>Show what it would do</button>
   <Wished {wisher} at={id} />
 </form>

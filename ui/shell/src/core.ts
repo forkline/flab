@@ -574,6 +574,14 @@ export function coreSource(access: Access): Source {
     ready: {
       state: () => get('ready'),
       folders: async (typed) => (await post('ready/folders', { typed }, null)).folders,
+      chooseFolder: async (typed, signal) => {
+        // It comes when the person is done, so what goes wrong by then is only in the body.
+        const answer = await post('ready/choose-folder', { typed }, null, signal).catch((error) => {
+          throw error instanceof Refusal ? error : new NoReply()
+        })
+        if (answer.error !== undefined) throw new Refusal(500, sentence(String(answer.error)))
+        return answer.folder
+      },
       look: (folder) => post('ready/look', { folder }, null),
       productAt: async (folder) => (await post('ready/product-at', { folder }, null)).product,
       change: (wish, agree) => post('ready/change', { wish, agree }, null),
