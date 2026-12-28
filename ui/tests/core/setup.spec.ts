@@ -766,6 +766,7 @@ async function claudeAlone(create: (options?: object) => Promise<Bench>, turns: 
       .find((path) => bench.exists(path))
     if (found) symlinkSync(found, join(programs, name))
   }
+  rmSync(join(programs, 'opencode'))
   bench.write('claude/script.json', JSON.stringify({ turns }))
   bench.variables.PATH = programs
   bench.variables.FAKE_CLAUDE = bench.path('claude')
