@@ -22,7 +22,11 @@ const { api, page, values }: { api: FlabApi; page: Page; values: Values } = $pro
 
 const now = $derived(page.now)
 const models = untrack(() => new ModelsOf(page.ready))
-$effect(() => void untrack(() => models.read()))
+// Read again with the rest, because a check of an engine can bring its models.
+$effect(() => {
+  void now
+  untrack(() => models.read())
+})
 const said = $derived(now.settings.values)
 /** The version and the sign-in, which only Claude Code says. */
 const about = $state<Record<string, EngineCheck>>({})
@@ -178,7 +182,8 @@ async function lookAgain() {
               value={String(usual.value ?? '')}
               help={usual.set || usual.value === null ? undefined : 'From an older setting for conversations.'}
               error={saving.problem}
-              onAsk={() => void models.ask(engine.name)}
+              // To ask is also to check the engine, which its line says.
+              onAsk={() => void models.ask(engine.name).then(page.lookAgain)}
               onChange={(value) => void (value ? values.save(name, value) : values.ownModel(engine.name))}
             />
             <Saved {saving} title="the usual model of {title}" />

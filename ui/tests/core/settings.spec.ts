@@ -144,6 +144,47 @@ test('the highlighted model of a long list is always in view', async ({ page, cr
   await expect.poll(() => file(bench).models).toEqual({ opencode: 'm/0' })
 })
 
+test('a model list asked from its field tells the line of the engine', async ({ page, create }) => {
+  const bench = await create()
+  bench.changeSettings({
+    engines: { opencode: withModels(bench, 'opencode') },
+    tool_maker: undefined,
+  })
+  await open(page, bench, 'engines/engine-opencode')
+  const row = line(page, 'OpenCode')
+  await expect(row.locator('.line')).toContainText('Not checked yet')
+  await row.getByRole('button', { name: 'Ask OpenCode for its models' }).click()
+  await expect(row).toContainText('12 models')
+  await expect(row).toContainText('It answered on')
+  await expect(row.locator('.line')).not.toContainText('Not checked yet')
+})
+
+test('the check of an engine gives its field the models', async ({ page, create }) => {
+  const bench = await create()
+  bench.changeSettings({
+    engines: { opencode: withModels(bench, 'opencode') },
+    tool_maker: undefined,
+  })
+  await open(page, bench, 'engines/engine-opencode')
+  const row = line(page, 'OpenCode')
+  await expect(row.getByRole('button', { name: 'Ask OpenCode for its models' })).toBeVisible()
+  const check = row.getByRole('button', { name: 'Check that OpenCode answers' })
+  await check.click()
+  await expect(row).toContainText('12 models')
+  await expect(row.getByRole('combobox', { name: 'Usual model' })).toHaveValue(
+    'OpenCode’s own (OpenAI Middle)',
+  )
+
+  // What went wrong before isn't said once there is a newer list.
+  const from = row.locator('.from p')
+  bench.write('opencode.models', 'not a list')
+  await row.getByRole('button', { name: 'Ask again' }).click()
+  await expect(from).not.toContainText('12 models')
+  withModels(bench, 'opencode')
+  await check.click()
+  await expect(from).toContainText('12 models')
+})
+
 const LONG = 'a-shop-with-a-rather-long-name-for-receipts-and-returns'
 
 test('a new conversation can take another model of its engine', async ({ page, create }) => {
