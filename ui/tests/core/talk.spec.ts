@@ -1442,7 +1442,14 @@ test('an installed Claude Code can be chosen, and says how it was the last time'
   await form.getByText('How Claude Code differs').click()
   await expect(form.getByText(/hooks and MCP servers of a repository run/)).toBeVisible()
   await form.getByText('How Claude Code differs').click()
-  await expect(form).not.toContainText('OpenCode')
+  // Only the list of engines names the other one.
+  const said = await form.evaluate((form) => {
+    const copy = form.cloneNode(true) as HTMLElement
+    for (const option of copy.querySelectorAll('option')) option.remove()
+    return copy.textContent
+  })
+  expect(said).toContain('How Claude Code differs')
+  expect(said).not.toContain('OpenCode')
   await write(page, 'Hello')
   const line = form.locator('div.place')
   await expect(line).toContainText('Asks before changes (default)')
