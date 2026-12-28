@@ -91,6 +91,9 @@ const read = () =>
     (now) => {
       all = now
       problem = undefined
+      // Before any of them has answered, and once: a line that opened later would move the others.
+      if (opened === undefined)
+        opened = now.connections.find((one) => stateOf(one) !== undefined)?.name ?? null
     },
     (error) => {
       problem = String(error)
@@ -167,10 +170,8 @@ const whose = (one: Known) =>
     .filter(Boolean)
     .join(' · ')
 
-/** The first that needs something is open, unless the person opened or closed another one. */
+/** The first that needs something as the list comes, and then what the person opened or closed. */
 let opened = $state<string | null>()
-const first = $derived(all?.connections.find((one) => stateOf(one)?.[0] !== undefined)?.name)
-const open = $derived(opened === undefined ? first : opened)
 
 /** The person installs a program elsewhere, and what is here is looked at anew. */
 let looking = $state(false)
@@ -378,8 +379,8 @@ const title = $derived.by(() => {
             value={nowOf(one)}
             state={state?.[0]}
             tone={state?.[1]}
-            open={open === name}
-            onToggle={() => (opened = open === name ? null : name)}
+            open={opened === name}
+            onToggle={() => (opened = opened === name ? null : name)}
           >
             {#if problems.length > 0}<div class="note"><ProblemList {problems} /></div>{/if}
             {#if one.off}

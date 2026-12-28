@@ -227,8 +227,10 @@ test('what can be left empty is not set up, and a lost reply is not called saved
   await command(page, 'Connections')
   const row = main(page).getByRole('listitem', { name: 'Work', exact: true })
   await expect(row).toBeVisible()
-  if (!(await main(page).getByRole('link', { name: 'Change Work' }).isVisible()))
-    await row.locator('.line').click()
+  // An answer that comes late says so in the line, and opens nothing by itself.
+  await expect(row).toContainText('Doesn’t answer')
+  await expect(row.getByRole('button', { name: /^Work/ })).toHaveAttribute('aria-expanded', 'false')
+  await row.locator('.line').click()
   await expect(main(page).getByRole('link', { name: 'Change Work' })).toBeVisible()
   await expect(main(page).getByRole('link', { name: 'Set up Work' })).toHaveCount(0)
   await expect(main(page).getByRole('link', { name: /^Share/ })).toHaveCount(0)

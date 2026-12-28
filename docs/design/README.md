@@ -181,7 +181,7 @@ For Setup, Settings and every form in them, from the components in `ui/shell/src
 **What is shown**
 
 - What is fine is a line: its name, and what it is now. No word for "ready".
-- What needs somebody has a word on a coloured fill, and its line is the one that is open. At most one line is open at a time.
+- What needs somebody has a word on a coloured fill, and its line is the one that is open. At most one line is open at a time. Which one is decided as the page comes: an answer that arrives later changes the word, and moves nothing.
 - A working value is filled in wherever there is one. A choice with only one answer isn't asked.
 - What few need is behind "More options", and what only explains, such as a path or a file, behind "Details". Never more than one such step.
 - What somebody agrees to is never hidden: what would change in a file, what a connection may do, and whether something is shared.
