@@ -1,11 +1,16 @@
 /**
- * Every press of a test into a tool waits until the browser has drawn the tool at its place.
+ * Every press of a test waits until the browser has drawn what it presses at its place, in a tool or
+ * on Flab's own page.
  *
  * The browser sends a press to the frame that it drew last at that point. Playwright asks the page
  * where the button is, and the page knows it before anything is drawn. So a press right after a
  * change of workspace went to the page around the tool: nothing happened, and nothing said so. A
  * person can't be that early, because they see the tool in the same moment in which it can be
  * pressed. See `docs/experiments/0072-presses-before-a-tool-is-drawn.md`.
+ *
+ * The same takes a press on Flab's page into a tool: what is below a tool moves up when the tool gets
+ * lower, such as the field and its buttons while a conversation is set up, and for a moment the tool
+ * is still drawn there.
  *
  * Only moves of the pointer are sent again, never a press. So one that is lost for another reason
  * still fails the test.
@@ -48,12 +53,15 @@ declare global {
   }
 }
 
-/** The frame in which a press on this arrives, or nothing if that is the page itself. */
+/**
+ * The frame in which a press on this arrives. Nothing if the page has no other one, so that none can
+ * be drawn in the way.
+ */
 async function frameUnder(target: Locator, timeout: number) {
   const element = await target.elementHandle({ timeout })
   const inside = await element?.contentFrame()
   const frame = inside ?? (await element?.ownerFrame())
-  return frame?.parentFrame() ? { frame, isAnywhere: !!inside } : undefined
+  return frame && target.page().frames().length > 1 ? { frame, isAnywhere: !!inside } : undefined
 }
 
 const listen = (frame: Frame) =>
@@ -115,8 +123,7 @@ async function untilDrawn(target: Locator, options: Options) {
       ? await frame.evaluate(() => !!window.pointed)
       : await isPointed(target, left())
     if (arrived) return
-    if (Date.now() > until)
-      throw new Error(`No move of the pointer arrives on ${target} in its tool.`)
+    if (Date.now() > until) throw new Error(`No move of the pointer arrives on ${target}.`)
     // To the same point again would be no move.
     const beside = await besideMiddle(target, left())
     if (beside) await target.page().mouse.move(beside.x, beside.y)
