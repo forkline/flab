@@ -77,6 +77,8 @@ export interface NewTalk {
   product?: string | undefined
   place: NewPlace
   engine?: string | undefined
+  /** As the engine calls it. By default, the usual one of the engine. */
+  model?: string | undefined
   /** By default the first words of the message. */
   title?: string | undefined
   /** The same one for the same wish, so that asking again can't start a second one. */
@@ -314,10 +316,17 @@ export interface Talks {
   /** With `note`, the text is for a note of a product. */
   summarize(id: string, key: string, note?: boolean): Promise<Outcome<{ message: string }>>
   summary(id: string, message: string): Promise<Summary>
-  /** Takes back a message that waits, or something that was allowed. */
+  /**
+   * Takes back a message that waits, or something that was allowed. A `model` counts from the next
+   * message on, and `null` chooses none any more.
+   */
   change(
     id: string,
-    change: { take_back: string } | { forget: string } | { works_on: string | null },
+    change:
+      | { take_back: string }
+      | { forget: string }
+      | { works_on: string | null }
+      | { model: string | null },
   ): Promise<Talked>
   /** The person doesn’t want this tool, as its agent shows it now. */
   putAway(id: string, tool: string, revision: number): Promise<Talked>
