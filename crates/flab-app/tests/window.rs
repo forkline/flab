@@ -127,7 +127,15 @@ impl Bench {
             return left_out("`bwrap` can't make a sandbox here");
         }
         let mut screen = Command::new("Xvfb");
-        screen.args(["-displayfd", "1", "-screen", "0", "1600x1000x24"]);
+        // It otherwise resets when its last client goes, and whoever connects just then is cut off.
+        screen.args([
+            "-noreset",
+            "-displayfd",
+            "1",
+            "-screen",
+            "0",
+            "1600x1000x24",
+        ]);
         screen.args(["-nolisten", "tcp"]).stdin(Stdio::null());
         let screen = screen.stdout(Stdio::piped()).stderr(Stdio::null()).spawn();
         let Ok(mut screen) = screen else {
@@ -251,15 +259,26 @@ impl Bench {
         found
     }
 
-    /// Whether the page is what is at the top of the only window, and not a bar of the app.
-    fn page_is_at_the_top(&self) -> bool {
+    /// Whether the page is what is at the top of the only window, and not a bar of the app. Nothing
+    /// while there isn't one window that can be looked at, so a caller waits.
+    fn page_is_at_the_top(&self) -> Option<bool> {
         let (x, _) = RustConnection::connect(Some(&self.display)).unwrap();
         let [(window, _)] = self.windows()[..] else {
-            panic!("{:?}", self.windows())
+            return None;
         };
         let image = x.get_image(ImageFormat::Z_PIXMAP, window, 4, 4, 1, 1, !0);
         // Blue, green and red. The page of the tests is green.
-        image.unwrap().reply().unwrap().data[..3] == [0, 255, 0]
+        Some(image.unwrap().reply().ok()?.data[..3] == [0, 255, 0])
+    }
+
+    fn until_page(&self) {
+        let what = || format!("the page: {:?}\n{}", self.windows(), self.log());
+        until(|| self.page_is_at_the_top() == Some(true), what);
+    }
+
+    fn until_bar(&self) {
+        let what = || format!("the bar: {:?}\n{}", self.windows(), self.log());
+        until(|| self.page_is_at_the_top() == Some(false), what);
     }
 
     fn until_titled(&self, all: &[&str]) {
@@ -382,14 +401,14 @@ fn first_line(child: &mut Child) -> String {
     line
 }
 
-fn until(mut is: impl FnMut() -> bool, what: impl Fn() -> String) {
+fn until(is: impl FnMut() -> bool, what: impl Fn() -> String) {
+    until_within(Duration::from_secs(40), is, what);
+}
+
+fn until_within(limit: Duration, mut is: impl FnMut() -> bool, what: impl Fn() -> String) {
     let start = Instant::now();
     while !is() {
-        assert!(
-            start.elapsed() < Duration::from_secs(40),
-            "waited for {}",
-            what()
-        );
+        assert!(start.elapsed() < limit, "waited for {}", what());
         sleep(Duration::from_millis(50));
     }
 }
@@ -469,10 +488,10 @@ fn a_page_that_hangs_gets_a_bar_until_it_answers_and_nobody_has_to_press_anythin
     let _serve = bench.serve();
     fs::create_dir_all(bench.path("home/loops")).unwrap();
     bench.flab(&["loops"]);
-    let page = || bench.page_is_at_the_top();
-    until(page, || "the page".to_owned());
-    until(|| !page(), || format!("the bar\n{}", bench.log()));
-    until(page, || "the page without the bar".to_owned());
+    bench.until_page();
+    bench.until_bar();
+    // Without the bar again.
+    bench.until_page();
     bench.close_all();
 }
 
@@ -484,11 +503,15 @@ fn closing_a_window_ends_a_page_that_is_at_work() {
         let _serve = bench.serve();
         fs::create_dir_all(bench.path(&format!("home/{name}"))).unwrap();
         bench.flab(&[name]);
-        until(|| bench.page_is_at_the_top(), || "the page".to_owned());
+        bench.until_page();
         sleep(Duration::from_millis(1500));
         bench.close_all();
-        sleep(Duration::from_millis(500));
-        assert!(pages(&bench).is_empty(), "{name}");
+        // Its process takes a moment to go. Less long than the loop would still have run, so that
+        // a page which was left to finish doesn't pass.
+        let gone = || pages(&bench).is_empty();
+        until_within(Duration::from_secs(5), gone, || {
+            format!("the end of the page: {name}")
+        });
     }
 }
 
@@ -502,12 +525,12 @@ fn a_page_that_takes_too_much_memory_is_ended_while_it_loops() {
     let mut flab = bench.command(&bench.flab);
     flab.arg("floods").env("FLAB_APP_MEMORY_MB", "200");
     assert!(flab.status().unwrap().success());
-    until(|| bench.page_is_at_the_top(), || "the page".to_owned());
+    bench.until_page();
     until(
         || pages(&bench).is_empty(),
         || format!("the end of the page\n{}", bench.log()),
     );
-    until(|| !bench.page_is_at_the_top(), || "the bar".to_owned());
+    bench.until_bar();
     assert!(bench.log().contains("too much memory"), "{}", bench.log());
     bench.close_all();
 }
@@ -524,9 +547,11 @@ fn a_page_that_takes_too_much_memory_twice_leads_to_the_recovery_screen() {
     flab.arg("floods").env("FLAB_APP_MEMORY_MB", "200");
     assert!(flab.env("FLAB_APP_PRESS", "1").status().unwrap().success());
     bench.until_titled(&["Flab recovery"]);
-    // The process before it has gone by then, and the title of a page that was ended would stay.
-    sleep(Duration::from_secs(3));
-    assert_eq!(pages(&bench).len(), 1, "{}", bench.log());
+    // The process before it goes, and the title of a page that was ended would stay.
+    until(
+        || pages(&bench).len() == 1,
+        || format!("one process of a page\n{}", bench.log()),
+    );
     assert_eq!(bench.log().matches("too much memory").count(), 2);
     bench.close_all();
 }

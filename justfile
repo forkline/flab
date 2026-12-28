@@ -45,3 +45,7 @@ build:
 # Serve Flab with the page and the tools from the `ui` folder, which has to be built first
 serve *args:
     cargo run --package flab -- serve --ui ui {{ args }}
+
+# Release `version`: a branch `release/v<version>`, its pull request and auto-merge (docs/releasing.md)
+release *args:
+    node packaging/release.mjs {{ args }}

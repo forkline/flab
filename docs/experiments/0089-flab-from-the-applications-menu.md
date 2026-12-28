@@ -1,4 +1,4 @@
-# 88. What does an entry in the applications menu have to name, and what happens when it starts Flab?
+# 89. What does an entry in the applications menu have to name, and what happens when it starts Flab?
 
 28 December 2026 · npm 12.2.3, pnpm 12.29.0, Bun 1.4.5, Node 26.15.0, GLib 2.90.2, WebKitGTK 2.54.5, Linux 6.18, X11 without a graphics card · For [0108](../decisions/0108-the-desktop-app.md#in-the-applications-menu)
 

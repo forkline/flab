@@ -15,6 +15,7 @@ What we learned from other projects, standards and an earlier design. Each page 
 | [First starts, tours and onboarding by conversation](first-start.md): what works, what others do, four options and a prompt | First start, empty places, help in the page |
 | [Conversations in other tools](conversations-in-other-tools.md): folders, ignored files, permissions, sessions | The conversation, private copies |
 | [How others share extensions](sharing-extensions.md): Git, lists, and what went wrong | Installing, updating and giving away extensions |
+| [Releasing from GitHub to npm](releasing.md): two projects that release by pull request, trusted publishing, `workflow_run` | Releases and the workflows |
 | [What other tools do](precedents.md) | Layouts, panels, extension points, experiments, trust |
 | [The earlier design](earlier-design.md): 20 decisions, studies and prototypes | Anything that looks like a new idea. It may have been explored already. |
 

@@ -1,20 +1,40 @@
 # Releasing
 
-A tag `v<version>` builds, tries and publishes Flab with [the release workflow](../.github/workflows/release.yml). Why it is so is in [decision 0107](decisions/0107-distribution-name-and-licence.md).
+One command makes a release. Once its pull request is merged and the checks of `main` passed, [the release workflow](../.github/workflows/release.yml) builds, tries and publishes Flab, and only then makes the tag. Why it is so is in [decision 0107](decisions/0107-distribution-name-and-licence.md).
 
 ## Make a release
 
-1. Set `version` under `[workspace.package]` in `Cargo.toml`, and run `cargo update --workspace`. All packages get this version.
-2. Say in [CHANGELOG.md](../CHANGELOG.md) what changed. Commit and merge it.
-3. Tag that commit on `main` and push the tag: `git tag v0.1.0 && git push origin v0.1.0`.
+1. Have what changed in [CHANGELOG.md](../CHANGELOG.md), merged into `main`, under a heading `## 0.2.0`. Candidates such as `0.2.0-rc.1` share it.
+2. On an up-to-date `main`, run this. It needs Git, Node, cargo and [gh](https://cli.github.com), signed in:
 
-A version such as `0.2.0-rc.1` goes to the npm tag `next`, so only who asks for it gets it: `npm install -g @forkline/flab@next`. Any other version goes to `latest`.
+   ```sh
+   just release 0.2.0-rc.1
+   ```
 
-The workflow stops if the tag and `Cargo.toml` differ. It builds on x86-64 and arm64, `flab` with zig and its window `flab-app` on Ubuntu 22.04 (`packaging/build-app.sh`), packs, runs the install test on both, publishes the two packages with the program and then `@forkline/flab`, and makes the release on GitHub with the archives and `SHA256SUMS`.
+It makes the branch `release/v0.2.0-rc.1` with one commit: the version in `Cargo.toml` and `Cargo.lock`, and in the changelog which candidate is the newest, or the day of the release. It pushes it, opens a pull request with that part of the changelog as its text, and turns on auto-merge. It refuses a tree with changes, another commit than `origin/main`, a version that isn't newer or has a tag, and a changelog that says nothing about it. With `--dry-run` it stops after the commit and pushes nothing.
 
-**If it stops half-way,** choose "Re-run failed jobs". A package that is there already is left. A version that is on npm can't be published again, so a mistake in one needs the next version.
+The rest happens by itself: "Check" on the pull request, the merge, "Check" on `main`, then "Release". It builds on x86-64 and arm64, packs, runs the install test on both, publishes the two packages with the program and then `@forkline/flab`, moves `latest`, and last makes the tag `v<version>` and the release on GitHub with the archives and `SHA256SUMS`. It takes about three quarters of an hour from the command.
 
-**To try it without publishing,** run the workflow by hand: Actions, Release, Run workflow. The packed packages are its artifact `npm-packages`.
+**Every commit on `main` whose version has no tag is released** once its checks pass. So the version in `Cargo.toml` changes only in a release.
+
+A version such as `0.2.0-rc.1` goes to the npm tag `next`, any other to `latest`. Until there is a stable version, `latest` also moves to the newest candidate, so that `npm install -g @forkline/flab` gives it. `latest` never goes back to an older version.
+
+## If something fails
+
+| What you see | What to do |
+| --- | --- |
+| A check of the pull request failed | Fix it on the release branch, or close the pull request, remove the branch and fix it on `main` first |
+| "Check" failed on `main` | Choose "Re-run failed jobs", or merge a fix. Either way the release starts when `main` is green, of its newest commit |
+| Something was merged while the checks ran | Nothing. The newer commit's checks start the release, of that commit |
+| "Release" failed | Choose "Re-run failed jobs". What is on npm is left, `latest` only moves up, and a tag or release of the same commit is finished |
+| It failed before anything was published, and needs a change | Merge the fix. The next green `main` releases that version |
+| Some of it is on npm, and it needs a change | The version is used up: release the next one. Until then, "Release" fails after each merge and says so |
+| `latest` failed: "Allow npm dist-tag" | Switch it on ([below](#once-set-up-npm-and-github)), and choose "Re-run failed jobs" |
+| GitHub didn't make the tag | It doesn't let a workflow make a tag at a commit whose workflows differ from those of `main`, which then changed in between. Push the tag yourself, as the job says, and choose "Re-run failed jobs" |
+
+"Re-run failed jobs" builds the commit of that run again, wherever `main` is by then. GitHub offers it for 30 days.
+
+**To try it without publishing,** run the workflow by hand, from any branch: Actions, Release, Run workflow. The packed packages are its artifact `npm-packages`.
 
 ## Build it yourself
 
@@ -48,38 +68,33 @@ The test installs the packed files as people do, from a registry of its own insi
 
 ## Once: set up npm and GitHub
 
-npm can only trust a workflow for a package that [exists already](https://docs.npmjs.com/cli/v12/commands/npm-trust), so the first version of each of the three packages is published by hand. As checked on 26 December 2026.
+No secret is kept in GitHub. npm trusts the workflow `release.yml` in the environment `npm`, which only `main` may use, so only what is reviewed and merged can publish, whoever can push branches or tags.
 
-1. Merge the workflows. Run "Release" by hand, and download its artifact `npm-packages`: the packages that CI built and tried, of version `0.1.0-rc.1`.
-2. With an account that may publish in the `@forkline` organisation and has two-factor authentication, publish them, the two with the program first:
+On GitHub, in the repository's settings:
 
-   ```sh
-   npm login
-   npm publish ./forkline-flab-linux-x64-gnu-0.1.0-rc.1.tgz --access public --tag next
-   npm publish ./forkline-flab-linux-arm64-gnu-0.1.0-rc.1.tgz --access public --tag next
-   npm publish ./forkline-flab-0.1.0-rc.1.tgz --access public --tag next
-   ```
+1. The environment `npm`: under deployment branches, allow only the branch `main`. Name a required reviewer if each publish should wait; `latest` then waits too.
+2. Under General, "Allow auto-merge".
+3. A branch ruleset for `main`, with no bypass for anybody: require a pull request, with no approvals needed, require the status check `All checks`, block force pushes and restrict deletions.
+4. A tag ruleset "Release tags stay" for `v*`: restrict updates and deletions, with a bypass for admins only. No rule restricts who creates them, because the workflow does.
 
-   These have no provenance. npm also gives the first version of a new package the tag `latest`.
-3. On GitHub, in the repository's settings, make the environment `npm`. Let only tags `v*` deploy to it, and name yourself as a required reviewer if each publish should wait for you. Add a ruleset that lets only maintainers make tags `v*`.
-4. On npmjs.com, for each of the three packages, under Settings, Trusted publishing, add GitHub Actions:
+On npmjs.com, for each of the three packages, under Settings, Trusted publishing, the GitHub Actions publisher:
 
-   | Field | Value |
-   | --- | --- |
-   | Organization or user | `forkline` |
-   | Repository | `flab` |
-   | Workflow filename | `release.yml` |
-   | Environment name | `npm` |
-   | Allowed actions | `npm publish`, beside `npm stage publish`, which is always allowed |
+| Field | Value |
+| --- | --- |
+| Organization or user | `forkline` |
+| Repository | `flab` |
+| Workflow filename | `release.yml` |
+| Environment name | `npm` |
+| Allowed actions | `npm publish`, and for `@forkline/flab` also "Allow npm dist-tag" |
 
-5. **Within 2 days, publish a next version with a tag**, such as `0.1.0-rc.2`. A new trusted publisher expires without a successful publish, and can't be changed: then delete it and add it again.
-6. Then give that version the tag `latest` too, after `npm login`:
+Then, under Publishing access, choose "Require two-factor authentication and disallow tokens".
 
-   ```sh
-   npm dist-tag add @forkline/flab@0.1.0-rc.2 latest
-   ```
+### A new package
 
-   npm gave `latest` to `0.1.0-rc.1`, as the first version, and a release candidate only goes to `next`. So a plain `npm install -g @forkline/flab` would keep giving `rc.1`, but until `0.1.0` is there, everyone should get the newest candidate. Do the same for each later one. The two packages with the program need no such step, because `@forkline/flab` names their exact version.
-7. After that worked, under Settings, Publishing access of each package, choose "Require two-factor authentication and disallow tokens".
+npm can only trust a workflow for a package that [exists already](https://docs.npmjs.com/cli/v12/commands/npm-trust), so publish its first version by hand. As checked on 26 December 2026.
 
-No secret is needed in GitHub.
+1. Run "Release" by hand, and download its artifact `npm-packages`, the packages that CI built and tried.
+2. With an account that may publish in the `@forkline` organisation and has two-factor authentication, run `npm login`, then `npm publish ./<file>.tgz --access public --tag next`. The first version also gets `latest`, and has no provenance.
+3. Add its trusted publisher as above, and **within 2 days publish a next version** with a release. A new trusted publisher expires without one, and then can't be edited: delete it and add it again.
+
+The workflow refuses to add to a version of which a package was published by hand, so release a newer one.

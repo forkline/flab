@@ -1,17 +1,14 @@
 #!/bin/sh
 # Publishes the packed packages of a folder to npm: those with the program first, and `@forkline/flab`,
 # which names them, last. A version that is there already is left, so this can run again after it
-# stopped half-way. Only the release workflow runs it.
+# stopped half-way, but only one that was built from the same commit, GITHUB_SHA. Only the release
+# workflow runs it.
 #
 #   sh packaging/publish.sh <folder with the .tgz files>
 set -eu
 folder=$(cd "$1" && pwd)
-version=$(node "$(dirname "$0")/version.mjs")
-# A version such as 1.0.0-rc.1 is not what somebody gets who asks for no version.
-case $version in
-*-*) tag=next ;;
-*) tag=latest ;;
-esac
+here=$(cd "$(dirname "$0")" && pwd)
+version=$(node "$here/version.mjs")
 
 published() {
   [ "$(npm view "@forkline/$1@$version" version 2>/dev/null)" = "$version" ]
@@ -24,6 +21,7 @@ for name in flab-linux-x64-gnu flab-linux-arm64-gnu flab; do
     exit 1
   }
 done
+node "$here/registry.mjs" same-commit "$GITHUB_SHA"
 
 for name in flab-linux-x64-gnu flab-linux-arm64-gnu flab; do
   if [ "$name" = flab ]; then
@@ -43,6 +41,9 @@ for name in flab-linux-x64-gnu flab-linux-arm64-gnu flab; do
   if published "$name"; then
     echo "@forkline/$name@$version is there already"
   else
+    # `next` for a version such as 1.0.0-rc.1, which nobody gets who asks for no version, and
+    # `latest` for any other.
+    tag=$(node "$here/registry.mjs" tag "@forkline/$name")
     npm publish "$folder/forkline-$name-$version.tgz" --access public --tag "$tag" --provenance
   fi
 done
