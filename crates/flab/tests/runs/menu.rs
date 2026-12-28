@@ -279,6 +279,7 @@ fn from_the_menu_a_flab_that_cannot_start_says_so_on_the_screen() {
     let taken = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = taken.local_addr().unwrap().port().to_string();
     let why = format!("can't use port {port}: another program has it.");
+    let shown = why.replacen('c', "C", 1);
 
     // In a question of the window's program.
     let bench = Bench::simple();
@@ -286,7 +287,7 @@ fn from_the_menu_a_flab_that_cannot_start_says_so_on_the_screen() {
     let output = command.args(["--port", &port]).output().unwrap();
     assert!(!output.status.success());
     let said = read(&bench.path("home/said"));
-    assert!(said.starts_with(&why), "{said}");
+    assert!(said.starts_with(&shown), "{said}");
     assert!(log(&bench).contains(&why));
 
     // Without that program as a notification.
@@ -300,7 +301,7 @@ fn from_the_menu_a_flab_that_cannot_start_says_so_on_the_screen() {
     assert!(!command.output().unwrap().status.success(), "{folder:?}");
     let said = read(&notified);
     assert!(said.contains("Flab couldn’t start"), "{said}");
-    assert!(said.contains(&why), "{said}");
+    assert!(said.contains(&shown), "{said}");
 
     // Without both, it is in the log.
     let bench = Bench::simple();

@@ -209,7 +209,9 @@ fn between<'a>(all: &'a [u8], mark: &[u8]) -> Option<&'a [u8]> {
 /// program, or else as a notification. It is in the log in any case.
 pub fn tell(why: &str) {
     note(why);
-    if window::say(why) {
+    // Errors are written to follow a colon, and here each stands alone.
+    let why = sentence(why);
+    if window::say(&why) {
         return;
     }
     // Some notification servers read the text as markup.
@@ -222,6 +224,17 @@ pub fn tell(why: &str) {
     if !sent.is_ok_and(|sent| sent.success()) {
         note("Neither a window nor a notification could say so.");
     }
+}
+
+/// With a capital letter and a full stop, as the question and the notification say it.
+fn sentence(words: &str) -> String {
+    let mut rest = words.chars();
+    let first = rest.next().map(char::to_uppercase);
+    let mut sentence: String = first.into_iter().flatten().chain(rest).collect();
+    if !sentence.ends_with(['.', '!', '?']) {
+        sentence.push('.');
+    }
+    sentence
 }
 
 /// Says it where a terminal or the desktop's journal would have it, and in Flab's own log.
