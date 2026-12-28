@@ -97,6 +97,53 @@ test('each engine has its usual model, from its list or of one’s own', async (
   await expect(list.getByRole('option')).toHaveText([/^builder’s own/, 'default'])
 })
 
+test('the highlighted model of a long list is always in view', async ({ page, create }) => {
+  const bench = await create()
+  // More than anybody scrolls through, with the chosen one far down.
+  const choices = Array.from({ length: 150 }, (_, at) => ({
+    value: `m/${at}`,
+    name: `Model ${at} ${at % 3 ? 'Sonnet' : 'Opus'}`,
+  }))
+  bench.write('long.models', JSON.stringify({ current: 'm/0', choices }))
+  const engine = [...bench.engine('opencode', []), `models=${bench.path('long.models')}`]
+  bench.changeSettings({
+    engines: { opencode: engine },
+    models: { opencode: 'm/130' },
+    tool_maker: undefined,
+  })
+  await open(page, bench, 'engines/engine-opencode')
+  const row = line(page, 'OpenCode')
+  await row.getByRole('button', { name: 'Ask OpenCode for its models' }).click()
+  await expect(row).toContainText('150 models')
+  const model = row.getByRole('combobox', { name: 'Usual model' })
+  // The one that Enter chooses, which has to be seen as a whole.
+  const highlighted = page.getByRole('listbox', { name: 'Usual model' }).locator('.option.at')
+  const isSeen = async (name: string) => {
+    await expect(highlighted).toContainText(name)
+    await expect(highlighted).toBeInViewport({ ratio: 1 })
+  }
+  await model.click()
+  await isSeen('Model 130 Sonnet')
+  await model.fill('opus')
+  await isSeen('Model 0 Opus')
+  // Round the end: the name as it was typed, and above it the last match.
+  await model.press('ArrowUp')
+  await isSeen('Use “opus”')
+  await model.press('ArrowUp')
+  await isSeen('Model 147 Opus')
+  await model.press('ArrowDown')
+  await model.press('ArrowDown')
+  await isSeen('Model 0 Opus')
+
+  // Typing opens a closed list too.
+  await model.press('Escape')
+  await model.fill('opus')
+  await isSeen('Model 0 Opus')
+  await model.press('Enter')
+  await expect(model).toHaveValue('Model 0 Opus')
+  await expect.poll(() => file(bench).models).toEqual({ opencode: 'm/0' })
+})
+
 const LONG = 'a-shop-with-a-rather-long-name-for-receipts-and-returns'
 
 test('a new conversation can take another model of its engine', async ({ page, create }) => {

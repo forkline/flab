@@ -117,7 +117,8 @@ async function show() {
 async function search(text: string) {
   if (!open) await show()
   typed = text
-  at = 0
+  // To the best match, which is the one that Enter chooses.
+  void goTo(0)
 }
 
 function hide() {
@@ -129,6 +130,8 @@ function hide() {
 async function goTo(index: number) {
   at = index
   await tick()
+  // All the way up, so that what heads the first one is seen with it.
+  if (index === 0 && list) list.scrollTop = 0
   list?.querySelector(`#${CSS.escape(`${id}-${index}`)}`)?.scrollIntoView({ block: 'nearest' })
 }
 
