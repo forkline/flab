@@ -27,6 +27,8 @@ pub struct Settings {
     pub tool_maker: ToolMaker,
     /// The engine and model of a conversation, unless somebody chooses others.
     pub conversation: ToolMaker,
+    /// The usual model of each engine, by the engine's name.
+    pub models: BTreeMap<String, String>,
     /// After how many minutes without use the engine of a conversation ends. `null` keeps it.
     #[serde(default = "ten")]
     pub idle_minutes: Option<f64>,
@@ -37,14 +39,36 @@ pub struct Settings {
     file: PathBuf,
 }
 
-/// Without any of this, it is the usual engine with the model that it uses anyway.
+/// Without any of this, it is the usual engine, with its usual model.
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 #[serde(deny_unknown_fields, default)]
 pub struct ToolMaker {
     /// One of `engines`.
     pub engine: Option<String>,
-    /// As the engine calls it.
+    /// As the engine calls it. Written for `engine`, or for `OpenCode` without one, and counts only
+    /// while that engine has no usual model in `models`.
     pub model: Option<String>,
+}
+
+impl ToolMaker {
+    /// The model that this names, if it was written for `engine`.
+    pub fn model_of(&self, engine: &str) -> Option<&str> {
+        let written_for = self.engine.as_deref().unwrap_or("opencode");
+        let model = self.model.as_deref().filter(|_| written_for == engine);
+        model.filter(|model| !model.trim().is_empty())
+    }
+}
+
+/// The model as a person wrote it for a conversation, a request or the settings, or why it can't be
+/// one. Whether the engine has it, only the engine can say.
+pub(crate) fn checked_model(model: &str) -> Result<String> {
+    let model = model.trim();
+    if flab_runner::is_model(model) {
+        return Ok(model.to_owned());
+    }
+    Err(Error::Invalid(
+        "write the model as the engine calls it, or choose the usual one".to_owned(),
+    ))
 }
 
 #[expect(clippy::unnecessary_wraps)]
@@ -74,6 +98,15 @@ impl Settings {
             .entry("opencode".to_owned())
             .or_insert_with(opencode);
         Ok(settings)
+    }
+
+    /// The model of `engine` while nobody chooses one for a conversation or a request: the usual
+    /// one of that engine, or else the one that `usage`, which is `conversation` or `tool_maker`,
+    /// names for it. Without one, the engine picks. A model of one engine is never another's.
+    pub fn model_for(&self, engine: &str, usage: &ToolMaker) -> Option<String> {
+        let usual = self.models.get(engine).map(String::as_str);
+        let usual = usual.filter(|model| !model.trim().is_empty());
+        usual.or_else(|| usage.model_of(engine)).map(str::to_owned)
     }
 
     fn flab_repository(&self) -> Result<&Path> {

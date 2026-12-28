@@ -23,6 +23,7 @@ mod history;
 mod leaving;
 mod limits;
 mod menu;
+mod models;
 mod named_commands;
 mod next;
 mod notes;

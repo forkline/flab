@@ -13,91 +13,136 @@ use serde_json::{Value, json};
 
 use super::{SETTINGS, changeable, only_a_person, read_or_none, settings_file, write_whole};
 use crate::day::{DailyFile, path_of};
-use crate::definitions::Settings;
+use crate::definitions::{Settings, ToolMaker, checked_model};
 use crate::{Core, Error, Result};
 
 const OPENCODE: &str = "opencode";
 
 /// Longer than this is better said as never.
 const MOST_IDLE_MINUTES: f64 = 525_600.0;
-const LONGEST_MODEL: usize = 200;
+/// What the name of the usual model of an engine begins with.
+const MODELS: &str = "models.";
 
-/// One of the settings that the page has.
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+/// One of the settings that the page has. It is written as in the file, such as
+/// `conversation.engine`, and `models.opencode` for the usual model of the engine `opencode`.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(try_from = "String", into = "String")]
 pub enum Name {
-    #[serde(rename = "conversation.engine")]
     ConversationEngine,
-    #[serde(rename = "conversation.model")]
     ConversationModel,
-    #[serde(rename = "tool_maker.engine")]
     ToolMakerEngine,
-    #[serde(rename = "tool_maker.model")]
     ToolMakerModel,
-    #[serde(rename = "idle_minutes")]
     IdleMinutes,
-    #[serde(rename = "daily_file")]
     DailyFile,
+    /// The usual model of the engine of this name.
+    Model(String),
+}
+
+/// All but the models of the engines, with how they are written.
+const FIXED: [(Name, &str); 6] = [
+    (Name::ConversationEngine, "conversation.engine"),
+    (Name::ConversationModel, "conversation.model"),
+    (Name::ToolMakerEngine, "tool_maker.engine"),
+    (Name::ToolMakerModel, "tool_maker.model"),
+    (Name::IdleMinutes, "idle_minutes"),
+    (Name::DailyFile, "daily_file"),
+];
+
+impl TryFrom<String> for Name {
+    type Error = String;
+
+    fn try_from(written: String) -> std::result::Result<Self, String> {
+        if let Some(engine) = written.strip_prefix(MODELS) {
+            return Ok(Self::Model(engine.to_owned()));
+        }
+        let found = FIXED.into_iter().find(|(_, name)| *name == written);
+        found
+            .map(|(name, _)| name)
+            .ok_or_else(|| format!("there is no setting `{written}`"))
+    }
+}
+
+impl From<Name> for String {
+    fn from(name: Name) -> Self {
+        if let Name::Model(engine) = &name {
+            return format!("{MODELS}{engine}");
+        }
+        let found = FIXED.iter().find(|(one, _)| *one == name);
+        found.expect("all others are in the list").1.to_owned()
+    }
+}
+
+/// What the file says in `conversation` or `tool_maker`.
+fn usage(file: &Value, key: &str) -> ToolMaker {
+    let found = file.get(key);
+    found
+        .and_then(|found| ToolMaker::deserialize(found).ok())
+        .unwrap_or_default()
 }
 
 impl Name {
-    const ALL: [Self; 6] = [
-        Self::ConversationEngine,
-        Self::ConversationModel,
-        Self::ToolMakerEngine,
-        Self::ToolMakerModel,
-        Self::IdleMinutes,
-        Self::DailyFile,
-    ];
-
     /// The model that goes with an engine, and the engine that goes with a model. A model is
     /// written for one engine, so the two are kept together.
-    fn partner(self) -> Option<Self> {
+    fn partner(&self) -> Option<Self> {
         match self {
             Self::ConversationEngine => Some(Self::ConversationModel),
             Self::ConversationModel => Some(Self::ConversationEngine),
             Self::ToolMakerEngine => Some(Self::ToolMakerModel),
             Self::ToolMakerModel => Some(Self::ToolMakerEngine),
-            Self::IdleMinutes | Self::DailyFile => None,
+            Self::IdleMinutes | Self::DailyFile | Self::Model(_) => None,
         }
     }
 
-    fn is_engine(self) -> bool {
+    fn is_engine(&self) -> bool {
         matches!(self, Self::ConversationEngine | Self::ToolMakerEngine)
     }
 
     /// Where it is in the file.
-    fn path(self) -> &'static [&'static str] {
+    fn path(&self) -> Vec<&str> {
         match self {
-            Self::ConversationEngine => &["conversation", "engine"],
-            Self::ConversationModel => &["conversation", "model"],
-            Self::ToolMakerEngine => &["tool_maker", "engine"],
-            Self::ToolMakerModel => &["tool_maker", "model"],
-            Self::IdleMinutes => &["idle_minutes"],
-            Self::DailyFile => &["daily_file"],
+            Self::ConversationEngine => vec!["conversation", "engine"],
+            Self::ConversationModel => vec!["conversation", "model"],
+            Self::ToolMakerEngine => vec!["tool_maker", "engine"],
+            Self::ToolMakerModel => vec!["tool_maker", "model"],
+            Self::IdleMinutes => vec!["idle_minutes"],
+            Self::DailyFile => vec!["daily_file"],
+            Self::Model(engine) => vec!["models", engine],
         }
     }
 
     /// What counts while the file says nothing. `null` is the engine's own model, or no file.
-    fn usual(self, engine: &str) -> Value {
+    /// `engine` is the usual one.
+    fn usual(&self, file: &Value, engine: &str) -> Value {
+        // The usual model of the engine that `conversation` or `tool_maker` comes to.
+        let of_engine = |name: Self| {
+            let engine = name.value_in(file, engine).value;
+            let model = engine.as_str().map(|engine| Self::Model(engine.to_owned()));
+            let model = model.and_then(|model| model.found(file).cloned());
+            model.unwrap_or(Value::Null)
+        };
         match self {
             Self::ConversationEngine | Self::ToolMakerEngine => json!(engine),
-            Self::ConversationModel | Self::ToolMakerModel | Self::DailyFile => Value::Null,
+            Self::ConversationModel => of_engine(Self::ConversationEngine),
+            Self::ToolMakerModel => of_engine(Self::ToolMakerEngine),
+            Self::DailyFile => Value::Null,
             Self::IdleMinutes => json!(10),
+            // What an older file says for the conversations with this engine.
+            Self::Model(of) => json!(usage(file, "conversation").model_of(of)),
         }
     }
 
     /// What the file says of it, if it says anything.
-    fn found(self, file: &Value) -> Option<&Value> {
+    fn found<'a>(&self, file: &'a Value) -> Option<&'a Value> {
         let found = self
             .path()
             .iter()
             .try_fold(file, |value, key| value.get(key));
         // For the minutes, `null` is a value of its own: the engine stays.
-        found.filter(|value| !value.is_null() || self == Self::IdleMinutes)
+        found.filter(|value| !value.is_null() || *self == Self::IdleMinutes)
     }
 
     /// As the file has it. `engine` is the usual one.
-    fn value_in(self, file: &Value, engine: &str) -> SettingValue {
+    fn value_in(&self, file: &Value, engine: &str) -> SettingValue {
         let found = self.found(file);
         // An engine that isn't named, next to a model that is, is OpenCode, which it was written
         // for.
@@ -108,10 +153,11 @@ impl Name {
         } else {
             engine
         };
+        let usual = self.usual(file, engine);
         SettingValue {
-            value: found.cloned().unwrap_or_else(|| self.usual(engine)),
+            value: found.cloned().unwrap_or_else(|| usual.clone()),
             set: found.is_some(),
-            usual: self.usual(engine),
+            usual,
         }
     }
 }
@@ -209,13 +255,13 @@ fn unchanged(was: Option<&Was>, now: &SettingValue) -> Result<()> {
 /// The text with a setting at a `value`, or at the usual one.
 fn changed(
     text: &str,
-    name: Name,
+    name: &Name,
     value: Option<Value>,
     usual: bool,
     settings: &Settings,
 ) -> Result<String> {
     match (value, usual) {
-        (None, true) => settings_file::remove(text, name.path()),
+        (None, true) => settings_file::remove(text, &name.path()),
         (Some(value), false) => with(text, name, &checked(name, value, settings)?),
         _ => Err(Error::Invalid(
             "say a `value`, or `\"usual\": true` for the usual one".to_owned(),
@@ -224,30 +270,31 @@ fn changed(
 }
 
 /// The value as it goes into the file, or why it can't.
-fn checked(name: Name, value: Value, settings: &Settings) -> Result<Value> {
+fn checked(name: &Name, value: Value, settings: &Settings) -> Result<Value> {
     let invalid = |words: &str| Error::Invalid(words.to_owned());
+    let known = |engine: &str| {
+        if settings.engines.contains_key(engine) {
+            return Ok(());
+        }
+        let known: Vec<_> = settings.engines.keys().map(String::as_str).collect();
+        Err(Error::Invalid(format!(
+            "there is no engine `{engine}`. There is: {}",
+            known.join(", ")
+        )))
+    };
+    let model = |value: &Value| {
+        // Anything that isn't text gets the same words as an empty one.
+        checked_model(value.as_str().unwrap_or_default()).map(Value::from)
+    };
     match name {
         Name::ConversationEngine | Name::ToolMakerEngine => {
-            let engine = value.as_str().ok_or_else(|| invalid("name an engine"))?;
-            if settings.engines.contains_key(engine) {
-                return Ok(value);
-            }
-            let known: Vec<_> = settings.engines.keys().map(String::as_str).collect();
-            Err(Error::Invalid(format!(
-                "there is no engine `{engine}`. There is: {}",
-                known.join(", ")
-            )))
+            known(value.as_str().ok_or_else(|| invalid("name an engine"))?)?;
+            Ok(value)
         }
-        Name::ConversationModel | Name::ToolMakerModel => {
-            let model = value.as_str().map(str::trim).filter(|model| {
-                !model.is_empty()
-                    && model.chars().count() <= LONGEST_MODEL
-                    && !model.chars().any(char::is_control)
-            });
-            let model = model.ok_or_else(|| {
-                invalid("write the model as the engine calls it, or choose the usual one")
-            })?;
-            Ok(json!(model))
+        Name::ConversationModel | Name::ToolMakerModel => model(&value),
+        Name::Model(engine) => {
+            known(engine)?;
+            model(&value)
         }
         Name::IdleMinutes => {
             let fits = value.is_null()
@@ -277,14 +324,14 @@ fn checked(name: Name, value: Value, settings: &Settings) -> Result<Value> {
 }
 
 /// The text with the new value. Headings that a person gave their daily file stay.
-fn with(text: &str, name: Name, value: &Value) -> Result<String> {
-    if name == Name::DailyFile
+fn with(text: &str, name: &Name, value: &Value) -> Result<String> {
+    if *name == Name::DailyFile
         && value.is_string()
         && parsed(text).get("daily_file").is_some_and(Value::is_object)
     {
         return settings_file::set(text, &["daily_file", "path"], value);
     }
-    settings_file::set(text, name.path(), value)
+    settings_file::set(text, &name.path(), value)
 }
 
 impl Core {
@@ -292,11 +339,17 @@ impl Core {
     pub(super) fn ready_settings(&self) -> Result<ReadySettings> {
         let path = self.settings_path();
         let file = parsed(&read_or_none(&path)?.unwrap_or_default());
-        let engine = self.usual_engine(&self.settings()?)?;
+        let settings = self.settings()?;
+        let engine = self.usual_engine(&settings)?;
+        let fixed = FIXED.into_iter().map(|(name, _)| name);
+        let models = settings.engines.keys().cloned().map(Name::Model);
         Ok(ReadySettings {
-            values: Name::ALL
-                .into_iter()
-                .map(|name| (name, name.value_in(&file, &engine)))
+            values: fixed
+                .chain(models)
+                .map(|name| {
+                    let value = name.value_in(&file, &engine);
+                    (name, value)
+                })
                 .collect(),
             file: path,
         })
@@ -318,15 +371,18 @@ impl Core {
         let before_values = parsed(&text);
         let old = name.value_in(&before_values, &engine);
         let partner = name.partner();
-        let other = partner.map(|partner| (partner, partner.value_in(&before_values, &engine)));
+        let other = partner.map(|partner| {
+            let value = partner.value_in(&before_values, &engine);
+            (partner, value)
+        });
         // Checked under the lock that the write is made under.
         unchanged(new.was.as_ref(), &old)?;
-        let mut after = changed(&text, name, new.value, new.usual, &settings)?;
+        let mut after = changed(&text, &name, new.value, new.usual, &settings)?;
         match (new.also, &other) {
             // Taking back a change of both: each as it was.
             (Some(also), Some((partner, other))) => {
                 unchanged(also.was.as_ref(), other)?;
-                after = changed(&after, *partner, also.value, also.usual, &settings)?;
+                after = changed(&after, partner, also.value, also.usual, &settings)?;
             }
             (Some(_), None) => {
                 return Err(Error::Invalid(
@@ -336,13 +392,13 @@ impl Core {
             (None, Some((partner, other))) if name.is_engine() && other.set => {
                 // The model was written for the engine that was in effect.
                 if name.value_in(&parsed(&after), &engine).value != old.value {
-                    after = settings_file::remove(&after, partner.path())?;
+                    after = settings_file::remove(&after, &partner.path())?;
                 }
             }
             (None, Some((partner, other))) if !name.is_engine() && !other.set => {
                 // With a model, the engine that it is written for is written too.
                 if name.found(&parsed(&after)).is_some() {
-                    after = with(&after, *partner, &other.value)?;
+                    after = with(&after, partner, &other.value)?;
                 }
             }
             (None, _) => {}
@@ -407,5 +463,30 @@ mod tests {
         let engine = |name: Name| name.value_in(&file, "claude").value;
         assert_eq!(engine(Name::ConversationEngine), json!("opencode"));
         assert_eq!(engine(Name::ToolMakerEngine), json!("claude"));
+    }
+
+    #[test]
+    fn the_usual_model_of_an_engine_is_named_after_it() {
+        let name = |written: &str| Name::try_from(written.to_owned()).unwrap();
+        assert_eq!(
+            name("models.my.engine"),
+            Name::Model("my.engine".to_owned())
+        );
+        for written in ["conversation.model", "models.claude"] {
+            assert_eq!(String::from(name(written)), written);
+        }
+        assert!(Name::try_from("engines".to_owned()).is_err());
+
+        // An older `conversation.model` counts for its engine, and for no other.
+        let file = json!({"conversation": {"model": "m"}, "models": {"claude": "c"}});
+        let of = |written: &str| {
+            let value = name(written).value_in(&file, "claude");
+            (value.value, value.set)
+        };
+        assert_eq!(of("models.opencode"), (json!("m"), false));
+        assert_eq!(of("models.claude"), (json!("c"), true));
+        assert_eq!(of("models.other"), (Value::Null, false));
+        // For making tools nothing is named, so the usual one of the usual engine shows.
+        assert_eq!(of("tool_maker.model"), (json!("c"), false));
     }
 }

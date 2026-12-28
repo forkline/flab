@@ -408,3 +408,48 @@ fn a_tool_makes_and_changes_work_items_only_if_it_says_so() {
         assert_eq!(work["changed_by"]["claimed_name"], "local/may");
     }
 }
+
+#[test]
+fn a_tool_is_made_with_the_model_that_is_chosen_or_the_usual_one_of_the_engine() {
+    let turn = [writes("tools/new-tool/extension.yaml", BY_AN_AGENT)];
+    let bench = with_maker(&json!([turn, turn, turn]));
+    bench.change_settings(|settings| {
+        settings["tool_maker"]["model"] = json!("older/model");
+        settings["models"] = json!({"builder": "of/builder"});
+    });
+    let flab = Flab::of(bench);
+    let maker = |flab: &Flab| flab.page().get("/api/tool-maker", None).1;
+    assert_eq!(
+        maker(&flab),
+        json!({"engine": "maker", "model": "older/model"})
+    );
+
+    // The model that the run of a request is made with.
+    let model = |body: Value| {
+        let (status, run) = flab.page().post("/api/tool-requests", None, &body);
+        assert_eq!(status, 200, "{run}");
+        let id = id(&run);
+        flab.bench.wait_for(&id, "waiting");
+        let file = flab.bench.run_dir(&id).join("run.json");
+        let request: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+        request.to_string()
+    };
+    let used = model(json!({"text": "One", "model": "chosen/model"}));
+    assert!(
+        used.contains("chosen/model") && !used.contains("older/model"),
+        "{used}"
+    );
+    // Another engine has its own, and never the maker's.
+    let used = model(json!({"text": "Two", "engine": "builder"}));
+    assert!(
+        used.contains("of/builder") && !used.contains("older/model"),
+        "{used}"
+    );
+
+    flab.bench
+        .change_settings(|settings| settings["models"]["maker"] = json!("usual/model"));
+    assert_eq!(
+        maker(&flab),
+        json!({"engine": "maker", "model": "usual/model"})
+    );
+}

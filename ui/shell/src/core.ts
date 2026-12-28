@@ -578,6 +578,8 @@ export function coreSource(access: Access): Source {
       productAt: async (folder) => (await post('ready/product-at', { folder }, null)).product,
       change: (wish, agree) => post('ready/change', { wish, agree }, null),
       tryEngine: (name) => post('ready/engine', { name }, null),
+      models: async () => (await get('engine-models')).engines,
+      askModels: (name) => post('engine-models', { name }, null),
       set: (setting) => post('ready/setting', setting, null),
       menu: (add) => post('ready/menu', { add }, null),
       closeSteps: async () => {
