@@ -1,6 +1,6 @@
 # 0019. Flab opens on Today, which only reads your daily file, and what needs you is one set of rules
 
-**Accepted** on 23 December 2026. The daily file and the rules for what needs you were accepted on 24 December 2026. On 25 December 2026, "Finished" became "Since you looked", and questions from connections were added. Both were built as [part 3 of step 28](../plans/wave-4-work-everywhere.md#3-since-you-looked).
+**Accepted** on 23 December 2026. The daily file and the rules for what needs you were accepted on 24 December 2026. On 25 December 2026, "Finished" became "Since you looked", and questions from connections were added. Both were built as [part 3 of step 28](../plans/wave-4-work-everywhere.md#3-since-you-looked). **Proposed** on 28 December 2026, and not built: [The queue](#the-queue-one-after-the-other).
 
 ## Context
 
@@ -50,6 +50,78 @@ The exact rules and limits are in [the daily file](../extensions.md#the-daily-fi
 - **You read a question here, and answer it where it is.** An answer often needs the change next to it. A form in two places would also be two places to keep right.
 - **The draft at the end of the day says only what Flab knows,** and is made without a model. Once you change it, Flab doesn't touch it any more, until you ask for a new one.
 
+### The queue, one after the other
+
+**Proposed on 28 December 2026, not built.** [The plan](../plans/live-making.md#the-queue) has the parts, and [a prototype](../design/README.md#making-by-talking) shows it.
+
+There are two ways to work with agents. In one you stay: you plan, or change a workspace, and answer within seconds. In the other you ask, turn to the next thing, and come back when there is an answer. The second needs somebody who holds the place for you.
+
+**These are two ways to look at the same conversations, and not two kinds.** Any one can be in either, with one press, and nothing about it is stored. So "there is no second kind of chat" and "no special mode" ([0081](0081-every-way-of-working.md)) stay true. A kind would have to be chosen before you know, and a plan that began as a quick question would be in the wrong one.
+
+**Queue is a workspace of Flab,** after Today. In the middle is one thing that needs you, and at the edge are the others.
+
+**In the middle is all that you need to decide, in this order:**
+
+1. What you wanted: your last message, word for word, and how long ago
+2. What came: the answer, the whole question of the engine, or why it stopped
+3. What changed: files, checks, time and cost, and the change itself if it is short
+4. The answers, or the field
+
+"Show all of it" opens the whole conversation above. Nothing is summed up by a model: a summary that is wrong costs more than reading, and nobody could check it.
+
+**The order is said in words, and there is no score:**
+
+| | Why, as the screen says it | Within it |
+| --- | --- | --- |
+| 1 | "Pinned by you" | Your order |
+| 2 | "It asks and can't go on" | Whoever waits longest |
+| 3 | "It stopped half way" | Whoever waits longest |
+| 4 | "It came back" | Whoever waits longest |
+
+These are the reasons of [What needs you](#what-needs-you), in the same order, with "It came back" below. Within a reason, the queue has the longest wait first everywhere, because it is worked through and not only looked at. Below the field stands what is next and why: "Then: Rate limits. It asks and can't go on, for 2 min."
+
+**After you send, answer or press "Done", the next one is there.** Only then.
+
+- **Nothing moves by itself while something is in the middle.** What comes back gets its row at the edge and a word for screen readers. The rows don't change their order while the pointer or the keyboard is among them.
+- **After an answer to a question** Flab stays for a second, because engines often ask twice in a row. A second question in that time is shown instead of the next conversation.
+- **"Skip" (`J`)** shows the next one, and this one comes again after the others. When you skipped all that are left, it says so, and doesn't begin anew by itself. **"Back" (`K`)** goes to the one before, with what you had typed.
+- **"Later" (`L`)** has a time, or "only when something new happens". It comes back at the time or when something new happens, whichever is first, to the place that its reason gives it.
+- **"Done" (`D`)** is for an answer that needs no reply. Having had it on the screen isn't enough, because you can look at one out of turn.
+- **"Pin" (`P`)** keeps one at the top, also while it works.
+- **A press on any row** shows that one, also one that works. The place where you were is the next one again.
+- **The keys count only while the keyboard is on the middle and not in a field,** so nobody who types a letter puts something off.
+
+**An empty queue says what still works,** and for how long, and has the field for something new. If nothing is typed there, the first one that comes back opens by itself: nobody was reading anything.
+
+**On a phone** the edge is a row of names above, which opens to the whole list. "Skip", "Later", "Done" and "Stay" are below the field.
+
+**Which way opens by itself follows from where you are, and Flab guesses nothing from the words:**
+
+| You begin or open it | It opens |
+| --- | --- |
+| In Queue | One after the other |
+| In Work, at the side of a workspace, in Tools, "Plan with an agent" of a goal | Staying |
+| From "Needs you" on Today, or a row "asks" in the navigation | In the queue, at that one |
+| From the search, the map of agents, or a link | Staying |
+
+**Changing it is one press:** "Stay in it" (`S`) in the queue opens it where it belongs, in Work or at its workspace, and "Back to the queue" (`Q`) goes back. "Send and go on" does both at once. A conversation on your screen in the other way isn't in the queue, and its next answer is, once you left it. Somebody who doesn't want a queue hides it, as any workspace, and then everything leads to Work as today.
+
+**One list, and no third one.** What there is does this:
+
+| Today | With the queue |
+| --- | --- |
+| **Needs you** (Today) | Stays, as the summary of everything, also of what isn't a conversation. Its rows about conversations and runs lead into the queue. |
+| **Since you looked** (Today) | Stays: what came out. "Done" in the queue counts as looked. |
+| **At work** | Goes from the list of tools. The edge of the queue says the same, from the same function, and takes a repository as `flab/at-work` does. A workspace that names it keeps it. |
+| **Waiting, Now, Look again** | Stay. They are about work items and not about agents. |
+| **Agents** | Stays: the map of one conversation and its agents |
+| **The first page of the conversation tool,** with the last ones | Uses the order of the queue, and stays where one begins in Work |
+| **All conversations** | Stays, for finding and deleting old ones |
+
+**What isn't in it, at first:** reviews, tickets, work items and failed checks. One can't finish them there, and "4 more need you on Today" leads to them. Questions of a run are in it, with what the run viewer shows of the stage that asks.
+
+**The edge is a tool, `flab/queue`,** and the order is the function `queue` of the library, so your own tool can have another one. Going on, "Later", "Done" and "Pin" are Flab's own buttons in the strip: no tool can put off a question or choose where your next press lands.
+
 ### Since you looked
 
 [Extending Flab](../extensions.md#since-you-looked) says what is in it.
@@ -86,6 +158,15 @@ The exact rules and limits are in [the daily file](../extensions.md#the-daily-fi
 | Everything that is due in red | After a week of it, nobody looks |
 | Say once a day that something is old, for each item | That is what makes people close such a panel |
 | Answer a question on Today | A second form to keep right, away from the change that the answer needs |
+| **The queue** (proposed) | |
+| Two kinds of conversation, quick and long | Somebody has to choose before knowing, and moving one would be a conversion |
+| Remember for each conversation how it is looked at | One more state to see and to change, and where you are says it already |
+| Go on as soon as something more urgent comes | It would take away what you are reading. The edge says it. |
+| Several at once, side by side | Everybody can have that with a workspace. It shows more and decides nothing. |
+| An order that learns, or that an agent makes | Nobody could say why something is first |
+| The newest answer first | It is the one that you still know, and the others would never come |
+| A summary of each conversation by a model | It can be wrong where it matters, and costs time in the moment in which you wait |
+| All that needs you, also tickets and reviews | They can't be finished there, so they would only be skipped |
 
 ## Consequences
 
