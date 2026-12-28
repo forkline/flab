@@ -17,12 +17,13 @@
 | Test | Cause | At fault |
 | --- | --- | --- |
 | Answers for an old binding are dropped | It counted all answers that the sample data delays. Other panels were still reading. | Test |
-| Live values follow what changes | Somebody who went up in a conversation right after the part below it changed its height was thrown back to the end. | **Flab** |
+| Live values follow what changes | Somebody who went up in a conversation right after the part below it changed its height was thrown back to the end, also in the same moment in which it grew. | **Flab** |
 | Nothing is asked for tickets | It counted the requests of Today, which the page shows first and which asks for tickets itself. | Test |
 | A press before the products are there | The button on Flab's page was below a tool that had just become lower. The press went into the tool, which was still drawn there, as in [72](0072-presses-before-a-tool-is-drawn.md). | Test |
 | Taking back the writing of notes | The form said "Saved." before it had what was saved. The read right after a save gave the old answer until an event said that it changed. The button got a new meaning when the new one came, and the press didn't count. | **Flab** |
 | "Add to the menu" | The page looked again by itself and took the button away, rightly. | Test |
 | A panel without a Flab repository | The preview of the form stays in the page, hidden, with the same title. The check passed on it before the panel had its frame, or found both. | Test |
+| What is written into a work item is there after a reload | The page was loaded again before the tool had sent that the writing was put away. | Test |
 | Stages, with the keyboard in a narrow window | An element in a tool that is focused while the page is still changing to the narrow layout doesn't always get the keyboard. 3 of 1,800 tries, and 0 of 3,600 after waiting for that layout. | Test |
 
 While looking at the fifth: a button that takes a right away waited again for each thing that changed, so whoever holds the right could keep it waiting. It doesn't wait any more ([0057](../decisions/0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared)).
