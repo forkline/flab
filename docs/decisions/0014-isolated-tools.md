@@ -60,7 +60,7 @@ The parts are in [Flab UI](../../ui/README.md#how-isolation-works).
 
 What the agent gets exactly is in [Extending Flab](../extensions.md#ask-an-agent).
 
-**A preview is held by more than its frame** (accepted on 28 December 2026, not built): [what it may do before you keep it](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything).
+**A preview is held by more than its frame,** since it opens by itself: [what it may do before you keep it](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything). Where the frame isn't fully offline, Flab asks first whether it may see your work.
 
 ## Alternatives
 

@@ -26,6 +26,8 @@ import {
 } from '@forkline/flab-tool/protocol'
 import { type ActionAsks, type FlabApi, type Reader, Refusal } from './api.ts'
 import { parseMessage } from './messages.ts'
+import { copyOf } from './preview-copy.ts'
+import { isPressedIn } from './preview-keyboard.ts'
 import { inOrder } from './shared.ts'
 import { isIn } from './talk/keyboard.ts'
 import { isThere } from './talk/there.ts'
@@ -83,6 +85,79 @@ const asksForOthers = [
   'flab/work.reopen',
 ]
 
+/**
+ * What each thing that a tool can ask for does in a preview, where code runs that nobody has read:
+ *
+ * - `happens`: as in any panel. It reads, or it is about the frame itself.
+ * - `inside`: in a copy that only this preview sees, and that goes with it.
+ * - `press`: only right after the person pressed something in the preview. Otherwise nothing comes
+ *   of it.
+ * - `line`: not at all. A line of Flab's says what it would do, with a button that does it.
+ *
+ * Whatever isn't here is refused. See
+ * `docs/decisions/0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything`.
+ */
+export const inPreview = {
+  // About the frame
+  alive: 'happens',
+  failed: 'happens',
+  got: 'happens',
+  height: 'happens',
+  pointed: 'happens',
+  stop: 'happens',
+  // Reading, with the rights of its file
+  describe: 'happens',
+  entries: 'happens',
+  events: 'happens',
+  follow: 'happens',
+  history: 'happens',
+  list: 'happens',
+  load: 'happens',
+  notes: 'happens',
+  query: 'happens',
+  read: 'happens',
+  // Writing
+  change: 'inside',
+  create: 'inside',
+  publish: 'inside',
+  remove: 'inside',
+  save: 'inside',
+  // Going somewhere in Flab, and other panels
+  choose: 'press',
+  commands: 'press',
+  'new-work': 'press',
+  select: 'press',
+  show: 'press',
+  // What can't be taken back, or leaves Flab
+  act: 'line',
+  open: 'line',
+  run: 'line',
+} as const satisfies Record<FromTool['type'], 'happens' | 'inside' | 'press' | 'line'>
+
+/** Missing for what has no rule. */
+export const ruleOf = (type: string) =>
+  Object.hasOwn(inPreview, type) ? inPreview[type as keyof typeof inPreview] : undefined
+
+/** What a preview would do, for the line that asks whether it may. */
+export interface Would {
+  /** Goes on after "It would". */
+  would: string
+  /** What the person has to know first. */
+  text?: string | undefined
+  /** Shown in full and as it is, such as a question or an address. */
+  exactly?: string | undefined
+  /** One more text like that. */
+  more?: { label: string; text: string } | undefined
+  /** The words on the button that does it. Without them, there is only a way back. */
+  yes?: string | undefined
+  /** Done in the press on that button itself, such as opening a window. */
+  press?: (() => void) | undefined
+  no?: string | undefined
+}
+
+/** True if the person pressed the button that does it. */
+export type Hold = (what: Would) => Promise<boolean>
+
 interface Options {
   manifest: Manifest
   api: FlabApi
@@ -94,6 +169,8 @@ interface Options {
   selections?: Record<string, Ref | null>
   /** The panel gets as high as what the tool shows. */
   onHeight?: ((height: number) => void) | undefined
+  /** It is a preview, and {@link inPreview} says what it can do. The line is in its panel. */
+  hold?: ((what: Would, wasPressed: boolean | 'perhaps') => Promise<boolean>) | undefined
   onStatus(status: Status, reason?: string): void
   onSelect(name: string, ref: Ref | null): void
   /** Selects in the tool that this input follows. False if it follows none. */
@@ -105,7 +182,12 @@ interface Options {
   /** The tool wants to go to where Flab shows this. True if it did. */
   onShow(ref: Ref): Promise<boolean>
   /** Asks the person if that's needed. Gives back why it doesn't happen, or how it can go on. */
-  onConfirm(action: string, target: Ref, values: ActionValues | undefined): Promise<Consent>
+  onConfirm(
+    action: string,
+    target: Ref,
+    values: ActionValues | undefined,
+    hold?: Hold,
+  ): Promise<Consent>
   /** The command of an action isn't allowed yet. True if the person allows it now. */
   onAllow(asks: ActionAsks, agreed: boolean): Promise<boolean>
   /** How some tool describes a kind. */
@@ -121,11 +203,12 @@ interface Options {
     values: ActionValues,
     signal: AbortSignal,
     onText?: (text: string) => Promise<void>,
+    hold?: Hold,
   ): Promise<CommandResult>
   /** The person chose a part of the tool, or changed their mind. */
   onPointed?(part: Part | null): void
   /** Shows an address to the person. True if they opened it. */
-  onOpen(address: string): Promise<boolean>
+  onOpen(address: string, hold?: Hold): Promise<boolean>
 }
 
 /** An agent of a connection, as its list has it. */
@@ -155,7 +238,9 @@ export interface Host {
  * its manifest. Nothing a message says about itself changes either.
  */
 export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
-  const { manifest, api, onStatus, onSelect } = options
+  const { manifest, onStatus, onSelect } = options
+  const isPreview = options.hold !== undefined
+  const api = isPreview ? copyOf(options.api, manifest.name) : options.api
   const inputs: Record<string, Bound> = {}
   /** One for each input. It knows what the tool has read since its last binding. */
   const readers: Record<string, Reader> = {}
@@ -255,6 +340,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     const message = parseMessage(event.data)
     if (!message) return stop('It sent a message that Flab does not understand.')
     silentBeats = 0
+    if (isPreview && ruleOf(message.type) === undefined) return refuse(message)
     // This can come from a tool that never gets any further.
     if (message.type === 'failed') return options.onFailed(message.message, message.stack)
     setStatus('ready')
@@ -272,9 +358,15 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     void openForm(message)
   }
 
+  function refuse(message: FromTool) {
+    if (!('id' in message)) return
+    const why = `Refused: Flab has no rule for “${message.type}” in a preview.`
+    send({ type: 'error', id: message.id, message: why })
+  }
+
   async function openForm(message: FromTool & { type: 'commands' | 'new-work' }) {
     // Otherwise a tool could take the keyboard away while you type somewhere else.
-    if (!(await wasPressed()) || status === 'stopped') return
+    if (!(await mayGo(message.type)) || status === 'stopped') return
     if (message.type === 'commands') options.onCommands()
     // The id is only looked up, and the person sees the title before they make anything.
     else options.onNewWork(message.below?.kind === 'flab/work' ? message.below : undefined)
@@ -460,7 +552,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         if (request.ref.kind !== 'flab/work') throw new Error('Only work items have notes.')
         return readerOf(request.binding)?.notes(request.ref, request.before)
       case 'show':
-        return (await mayPoint(request.ref)) && (await wasPressed()) && options.onShow(request.ref)
+        return (
+          (await mayPoint(request.ref)) &&
+          (await mayGo(request.type)) &&
+          options.onShow(request.ref)
+        )
       case 'query': {
         // The core checks the rest, and explains what is wrong.
         const query = objectIn(request.json) as Query
@@ -473,6 +569,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         declared(Object.hasOwn(manifest.selects, name), 'selects', name)
         if (ref) declared(manifest.selects[name] === ref.kind, 'selects', `${name}: ${ref.kind}`)
         if (!(await mayPoint(ref))) throw new Error('No look at this connection has listed it.')
+        // The tool goes on with its own selection, and nothing around a preview hears of it.
+        if (isPreview && !(await mayGo(request.type))) return
         return onSelect(name, ref)
       }
       case 'choose': {
@@ -481,15 +579,16 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         if (ref) declared(manifest.inputs[input] === ref.kind, 'inputs', `${input}: ${ref.kind}`)
         // Otherwise a tool could change what you look at in another one while you do something else.
         if (!(await mayPoint(ref))) return false
-        return (await wasPressed()) && (options.onChoose?.(input, ref) ?? false)
+        return (await mayGo(request.type)) && (options.onChoose?.(input, ref) ?? false)
       }
       case 'act':
         declared(manifest.requests.includes(request.action), 'requests', request.action)
         return act(request.action, request.target, request.values)
       case 'run':
         declared(Object.hasOwn(manifest.commands, request.command), 'commands', request.command)
-        return run(request)
+        return run(request, isPreview ? await pressedNow() : undefined)
       case 'open':
+        if (isPreview) return options.onOpen(request.address, holdFor(await pressedNow()))
         return (await wasPressed()) && options.onOpen(request.address)
       case 'create': {
         const { kind, json, as } = request
@@ -562,11 +661,20 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     }
   }
 
-  function run({ id, command, values, binding, follow }: Request & { type: 'run' }) {
+  function run(
+    { id, command, values, binding, follow }: Request & { type: 'run' },
+    pressed: boolean | 'perhaps' | undefined,
+  ) {
     const mine: Ongoing = { end: new AbortController(), binding }
     const onText = (text: string) => handOver(mine, { type: 'text', id, text })
     return keep(id, mine, () =>
-      options.onRun(command, values, mine.end.signal, follow ? onText : undefined),
+      options.onRun(
+        command,
+        values,
+        mine.end.signal,
+        follow ? onText : undefined,
+        pressed === undefined ? undefined : holdFor(pressed),
+      ),
     )
   }
 
@@ -583,8 +691,13 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   ): Promise<AddedActionResult> {
     const asks = manifest.from === 'flab' ? asksAlways : [...asksAlways, ...asksForOthers]
     let agreed = false
-    // Those that a tool added have rules of their own.
-    if (asks.includes(action) || !action.startsWith('flab/')) {
+    if (isPreview) {
+      const hold = holdFor(await pressedNow())
+      const consent = await options.onConfirm(action, target, values, hold)
+      if ('result' in consent) return consent
+      agreed = consent.agreed
+      // Those that a tool added have rules of their own.
+    } else if (asks.includes(action) || !action.startsWith('flab/')) {
       // Not right after somebody typed in Flab's own part, and then the tool can say why.
       if (!(await hasKeyboard())) {
         return {
@@ -616,6 +729,22 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
 
   /** The same for what a tool asks for without a reason coming back, also right after Flab did that. */
   const wasPressed = () => hasKeyboard(() => isIn(frame))
+
+  /**
+   * The same for a preview, which opens by itself. That the keyboard is in it isn't enough there, since
+   * it stays for as long as nobody goes elsewhere: a key or a click has to be a few seconds old at
+   * most.
+   */
+  const pressedNow = async () => (await hasKeyboard()) && isPressedIn(frame)
+
+  /** For what the person sees at once, and doesn't have to agree to. */
+  const mayGo = async (type: FromTool['type']) =>
+    !isPreview ? wasPressed() : ruleOf(type) === 'press' && (await pressedNow()) === true
+
+  const holdFor =
+    (pressed: boolean | 'perhaps'): Hold =>
+    async (what) =>
+      status !== 'stopped' && (await options.hold?.(what, pressed)) === true
 
   // Tools have no reason to post to the shell's window, and could flood it that way.
   function rejectWindowMessage(event: MessageEvent) {

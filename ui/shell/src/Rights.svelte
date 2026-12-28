@@ -1,46 +1,63 @@
 <script lang="ts">
 import type { Right } from './rights.ts'
 
-/** What a tool that an agent wrote may do, which the person sees before its code runs. */
+/** What a tool that an agent wrote may do once it is kept, for who wants to see all of it. */
 interface Props {
-  /** Of the tool. */
-  title: string
-  rights: Right[]
-  /** The person has seen others of it before, or has the tool. */
-  isMore: boolean
-  onSeen(): void
+  rights: readonly Right[]
+  /** Those that the tool didn't have before, if this is a change of one. */
+  fresh?: readonly Right[] | undefined
 }
 
-const { title, rights, isMore, onSeen }: Props = $props()
-const id = $props.id()
+const { rights, fresh }: Props = $props()
+const isNew = $derived(new Set(fresh?.map(({ key }) => key)))
+const before = $derived(rights.filter(({ key }) => !isNew.has(key)))
 </script>
 
-<section aria-labelledby="{id}-title">
-  <h3 id="{id}-title">Before you see “{title}”</h3>
-  <p>
-    An agent wrote this tool, and Flab trusts it no more than one from a stranger. It can’t reach the
-    network or your files by itself. {isMore ? 'This is new, and it may:' : 'It may:'}
-  </p>
+{#snippet list(some: readonly Right[])}
   <ul>
-    {#each rights as { key, words, exactly } (key)}
+    {#each some as { key, words, exactly } (key)}
       <li>{words}{#if exactly}<pre>{exactly}</pre>{/if}</li>
     {/each}
   </ul>
-  <button onclick={onSeen}>Show the preview</button>
-</section>
+{/snippet}
+
+<details>
+  <summary>It may…{' '}{#if fresh?.length}<strong>{fresh.length} new</strong>{/if}</summary>
+  {#if rights.length === 0}
+    <p>It reads nothing from Flab, and asks for nothing.</p>
+  {:else if fresh}
+    {#if fresh.length > 0}<p>New in this change:</p>{@render list(fresh)}{/if}
+    {#if before.length > 0}<p>As before:</p>{@render list(before)}{/if}
+  {:else}
+    {@render list(rights)}
+  {/if}
+  <p class="quiet">
+    That is once you keep it. The preview only reads: what it writes stays in the preview, and it asks
+    before anything else.
+  </p>
+</details>
 
 <style>
-  section {
-    display: grid;
-    gap: 14px;
+  details {
     min-width: 0;
     overflow-wrap: anywhere;
   }
 
-  h3 {
-    margin: 0;
-    font-size: 1em;
-    font-weight: 600;
+  summary {
+    min-height: 44px;
+    align-content: center;
+    cursor: pointer;
+  }
+
+  details > :global(* + *) {
+    margin-top: 6px;
+  }
+
+  strong {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--flab-attention-fill);
+    color: var(--flab-attention-text);
   }
 
   ul {
@@ -48,12 +65,6 @@ const id = $props.id()
     gap: 6px;
     padding-left: 20px;
     list-style: disc;
-  }
-
-  button {
-    justify-self: start;
-    background: var(--flab-accent-fill);
-    color: var(--flab-accent-text);
   }
 
   pre {

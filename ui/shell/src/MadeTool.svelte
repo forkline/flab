@@ -3,13 +3,13 @@ import type { Conversation, Product, Ref } from '@forkline/flab-tool'
 import type { Theme } from '@forkline/flab-tool/protocol'
 import { untrack } from 'svelte'
 import type { Preview as Built, Edits, FlabApi, LocalTool, MadePanel } from './api.ts'
-import { type Chosen, commandsOf, type Failure, wishWith, wordsOfFailures } from './asked.ts'
+import { type Chosen, type Failure, wishWith, wordsOfFailures } from './asked.ts'
 import Conflict from './Conflict.svelte'
 import type { Editor } from './editor.svelte.ts'
-import { noteSeen, seenOf, toolIn } from './made-in-talk.ts'
-import Preview from './Preview.svelte'
+import { takeKeep, toolIn } from './made-in-talk.ts'
+import OpenPreview from './OpenPreview.svelte'
 import Rights from './Rights.svelte'
-import { newRights, rightsNow } from './rights.ts'
+import { inWords, newRights, rightsNow } from './rights.ts'
 import type { Services } from './Slot.svelte'
 import type { Adds } from './shared.ts'
 import { works } from './talk/words.ts'
@@ -88,20 +88,14 @@ $effect(() => {
   }
 })
 
-// What it may do, which the person sees before its code runs
+// What it may do once it is kept
 
 const saved = $derived(tools.find((one) => one.name === `local/${name}`))
-let seen = $state.raw(untrack(() => seenOf(id, name)))
-const fresh = $derived.by(() => {
-  if (!tool) return []
-  const known = rightsNow(shown?.new ? undefined : saved, adds)
-  return newRights(tool, [...known, ...seen], adds)
-})
-
-function showIt() {
-  if (tool) noteSeen(id, name, rightsNow(tool, adds))
-  seen = seenOf(id, name)
-}
+const fresh = $derived(
+  tool && shown && !shown.new ? newRights(tool, rightsNow(saved, adds), adds) : undefined,
+)
+/** Whether the preview runs, so that a part of it can be pointed at. */
+let runs = $state(false)
 
 // What the person does with it
 
@@ -118,9 +112,9 @@ let reported = $state<number>()
 
 const isWorking = $derived(talk !== undefined && works(talk))
 const isNewest = $derived(built?.revision === revision && Boolean(built?.made.tool))
-const canKeep = $derived(isNewest && fresh.length === 0 && shown?.decided !== 'kept')
-/** An older preview, or one that waits to be looked at, says nothing about the newest tool. */
-const isBroken = $derived(isNewest && fresh.length === 0 && failures.length > 0)
+const canKeep = $derived(isNewest && shown?.decided !== 'kept')
+/** An older preview says nothing about the newest tool. */
+const isBroken = $derived(isNewest && failures.length > 0)
 const canRepair = $derived(isBroken && reported !== built?.revision)
 
 /** Does one thing at a time, and says why it didn't work. */
@@ -146,7 +140,7 @@ const keep = (base: string | null = null) =>
       edit: { do: 'take', conversation: of, base },
       title: shown.new ? `Add “${title}” to your tools?` : `Change “${title}”?`,
       yes: 'Keep it',
-      about: 'An agent wrote these files. Flab hasn’t judged what they do.',
+      about: `An agent wrote these files. Flab hasn’t judged what they do. ${inWords(tool, adds)}`,
     })
     if (how === 'no') return
     if (typeof how === 'object') {
@@ -161,6 +155,11 @@ const keep = (base: string | null = null) =>
     }
     onKept(words, place !== undefined)
   })
+
+// They pressed for it beside the conversation, for this revision.
+$effect(() => {
+  if (canKeep && shown && takeKeep(id, name, shown.revision)) untrack(() => void keep())
+})
 
 const putAway = () =>
   doing(async () => {
@@ -222,25 +221,22 @@ const status = $derived.by(() => {
           {/each}
         </ul>
       {/if}
-      {#if tool && fresh.length > 0}
-        <Rights
-          title={visibly(tool.title)}
-          rights={fresh}
-          isMore={(!shown.new && saved !== undefined) || seen.length > 0}
-          onSeen={showIt}
-        />
-      {:else if tool}
-        <Preview
+      {#if tool || !problem}
+        <OpenPreview
           {api}
+          of={id}
           {tool}
+          title={shown.title}
+          waits={built ? 'There is nothing to show yet.' : 'Flab is building the preview.'}
           said={shown.decided === 'kept'
             ? 'What you kept, with your real data.'
             : 'A preview with your real data. It isn’t in your tools yet.'}
-          commands={commandsOf(api.commands, tool.version ?? '')}
+          tag={shown.decided === 'kept' ? 'Preview' : 'Preview, not kept'}
           {services}
           {theme}
           {adds}
           {product}
+          bind:shown={runs}
           {pointing}
           onPointed={(found) => {
             pointing = false
@@ -248,8 +244,6 @@ const status = $derived.by(() => {
           }}
           onFailures={(found) => (failures = found)}
         />
-      {:else if !problem}
-        <p class="quiet">Flab is building the preview.</p>
       {/if}
     </div>
 
@@ -292,15 +286,18 @@ const status = $derived.by(() => {
       {/if}
       {#if shown.decided !== 'kept'}
         <p class="quiet small">
-          {#if fresh.length > 0}
-            Look at what it may do first.
-          {:else if into}
+          {#if into}
             Its files go into tools/{name}, and it opens in “{into.title}”.
           {:else}
             Its files go into tools/{name}.
           {/if}
         </p>
       {/if}
+      <div class="small may">
+        <!-- There from the start, so that the field below stays where it is. -->
+        <p>{tool ? inWords(tool, adds) : ''}</p>
+        <Rights rights={rightsNow(tool, adds)} {fresh} />
+      </div>
       <WishForm
         label="What else should change?"
         hint="This goes to the agent, into the conversation."
@@ -308,7 +305,7 @@ const status = $derived.by(() => {
         bind:text
         bind:chosen
         bind:pointing
-        canPoint={tool !== undefined && fresh.length === 0}
+        canPoint={runs}
         {busy}
         onSend={ask}
       />
@@ -342,6 +339,10 @@ const status = $derived.by(() => {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
+  }
+
+  .may p {
+    min-height: 2lh;
   }
 
   .yes {

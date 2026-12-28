@@ -67,8 +67,9 @@ async function begin(page: Page, bench: Bench, text = 'Show what waits for me', 
 }
 
 const card = (page: Page, title: string) =>
-  strip(page).getByRole('region', { name: `“${title}” is ready to look at` })
-const keepIt = (page: Page) => page.getByRole('main').getByRole('button', { name: 'Keep it…' })
+  strip(page).getByRole('region', { name: `Preview of “${title}”` })
+/** On the page of the tool. */
+const keepIt = (page: Page) => form(page).locator('..').getByRole('button', { name: 'Keep it…' })
 
 test('you ask in a conversation, look at what the agent made, and it is in your workspace', async ({
   page,
@@ -109,19 +110,25 @@ test('you ask in a conversation, look at what the agent made, and it is in your 
   await bench.waitFor(run, 'waiting')
   await begin(page, bench)
 
-  // What it may do comes first, and nothing of it runs yet.
+  // It is there without a press, with real data, and says what it is and what it may do.
+  await expect(tool(page, 'Waiting runs').getByRole('button').first()).toBeVisible()
+  await expect(card(page, 'Waiting runs')).toContainText('Preview, not kept')
+  await expect(card(page, 'Waiting runs')).toContainText(
+    'New tool. It reads runs and may ask you to answer a run.',
+  )
+  await expect(card(page, 'Waiting runs').getByRole('listitem')).toHaveCount(0)
+  await card(page, 'Waiting runs').getByText('It may…').click()
   await expect(card(page, 'Waiting runs').getByRole('listitem')).toHaveText([
     'Read: Run',
     'Ask for this: answer a run',
   ])
-  await expect(page.locator('iframe[title="Waiting runs"]')).toHaveCount(0)
+  await card(page, 'Waiting runs').getByText('It may…').click()
   expect(existsSync(bench.path('flab/tools'))).toBe(false)
   await ended(bench, 1)
   await page.screenshot({ path: 'test-results/talk-tools-card.png' })
   expect(await sticksOut(page)).toEqual(fits)
 
-  await click(page, 'Show the preview')
-  await expect(tool(page, 'Waiting runs').getByRole('button').first()).toBeVisible()
+  await click(page, /^Open .* large$/)
   await expect(page.getByRole('link', { name: 'Back to “My workspace”' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Ask the agent to fix it' })).toHaveCount(0)
   await page.screenshot({ path: 'test-results/talk-tools-preview.png' })
@@ -180,16 +187,16 @@ test('a later change is one of your tool, and new rights are shown again', async
   })
   await begin(page, bench, 'Show what waits for me')
   await ended(bench, 1)
-  await click(page, 'Show the preview')
-  await expect(tool(page, 'Waiting runs').locator('body')).toBeVisible()
-  await keepIt(page).click()
+  await click(page, 'Keep it…')
   await dialog(page).getByRole('button', { name: 'Keep it' }).click()
   await expect(page).toHaveURL(/#mine$/)
 
   await write(page, 'Let me answer there')
-  await expect(card(page, 'Waiting runs')).toContainText('New is that it may')
+  await expect(card(page, 'Waiting runs')).toContainText('A change of your tool.')
+  await card(page, 'Waiting runs').getByText('It may… 1 new').click()
   await expect(card(page, 'Waiting runs').getByRole('listitem')).toHaveText([
     'Ask for this: answer a run',
+    'Read: Run',
   ])
   await ended(bench, 2)
   await click(page, 'Put it away')
@@ -198,8 +205,7 @@ test('a later change is one of your tool, and new rights are shown again', async
 
   await write(page, 'I want it after all')
   await ended(bench, 3)
-  await click(page, 'Show the preview')
-  await keepIt(page).click()
+  await click(page, 'Keep it…')
   await expect(dialog(page)).toContainText('Change “Waiting runs”?')
   await dialog(page).getByRole('button', { name: 'Keep it' }).click()
   await expect(page).toHaveURL(/#mine$/)
@@ -216,8 +222,7 @@ test('from the workspace that everybody has, without one of your own', async ({ 
   const address = page.url()
   await write(page, 'What does each factory cost?')
   await ended(bench, 1)
-  await click(page, 'Show the preview')
-  await keepIt(page).click()
+  await click(page, 'Keep it…')
   await dialog(page).getByRole('button', { name: 'Keep it' }).click()
   await expect(page).toHaveURL(address)
   await expect(slot(page, 'Cost by factory').frameLocator('iframe').locator('body')).toBeVisible()
@@ -253,7 +258,7 @@ test('what fails in a preview goes to the agent with one press, and only then', 
   })
   await begin(page, bench, 'Show me a thing')
   await ended(bench, 1)
-  await click(page, 'Show the preview')
+  await click(page, /^Open .* large$/)
 
   const fix = page.getByRole('button', { name: 'Ask the agent to fix it' })
   await expect(fix).toHaveClass(/yes/)
@@ -305,7 +310,7 @@ test('with the keyboard alone, on a phone, and with a long name', async ({ page,
     ],
   })
   await begin(page, bench, 'What does each factory cost?', true)
-  const show = press(page, 'Show the preview')
+  const show = press(page, /^Open .* large$/)
   // Also while the agent goes on talking.
   await expect(show).toBeVisible()
   await expect(show).not.toHaveAttribute('aria-disabled', 'true')

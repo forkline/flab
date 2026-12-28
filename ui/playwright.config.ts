@@ -46,6 +46,17 @@ export default defineConfig({
           },
         ]
       : []),
+    // Only what is different there: it can't keep a tool offline, and lets it take the keyboard.
+    ...(process.env.FLAB_FIREFOX
+      ? [
+          {
+            name: 'firefox',
+            testMatch: /core\/previews\.spec\.ts/,
+            metadata: { core: true },
+            use: { browserName: 'firefox' as const },
+          },
+        ]
+      : []),
   ],
   webServer: {
     command: 'pnpm --filter @forkline/flab-shell preview',

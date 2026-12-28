@@ -5,7 +5,6 @@ import { untrack } from 'svelte'
 import type { Preview as Built, Edits, FlabApi, LocalTool } from './api.ts'
 import {
   type Chosen,
-  commandsOf,
   type Failure,
   isReady,
   rounds,
@@ -14,10 +13,10 @@ import {
 } from './asked.ts'
 import Conflict from './Conflict.svelte'
 import type { Editor } from './editor.svelte.ts'
-import Preview from './Preview.svelte'
+import OpenPreview from './OpenPreview.svelte'
 import { folderFor } from './panel-form.svelte.ts'
 import Rights from './Rights.svelte'
-import { newRights, rightsNow } from './rights.ts'
+import { inWords, newRights, rightsNow } from './rights.ts'
 import type { Services } from './Slot.svelte'
 import { type Adds, when } from './shared.ts'
 import { visibly } from './visibly.ts'
@@ -116,15 +115,14 @@ const isTaken = $derived(
   asked?.new === true && tools.some(({ name }) => name === `local/${folder}`),
 )
 
-// What it may do, which the person sees before its code runs
+// What it may do once it is kept
 
 const saved = $derived(asked?.new ? undefined : tools.find(({ name }) => name === `local/${asked?.name}`))
-let seen = $state.raw(untrack(() => rightsNow(undefined, adds)))
-const fresh = $derived(tool ? newRights(tool, [...rightsNow(saved, adds), ...seen], adds) : [])
-
-function showIt() {
-  if (tool) seen = [...seen, ...rightsNow(tool, adds)]
-}
+const fresh = $derived(
+  tool && asked && !asked.new ? newRights(tool, rightsNow(saved, adds), adds) : undefined,
+)
+/** Whether the preview runs, so that a part of it can be pointed at. */
+let runs = $state(false)
 
 // What the person does with it
 
@@ -140,11 +138,11 @@ let failures = $state.raw<Failure[]>([])
 let reported = $state<number>()
 
 const canKeep = $derived(
-  Boolean(tool && built?.tool) && !isWorking && fresh.length === 0 && !isTaken,
+  Boolean(tool && built?.tool) && !isWorking && !isTaken,
 )
 /** An older preview says nothing about what the agent wrote last. */
 const isBroken = $derived(
-  !isWorking && built?.mistakes.length === 0 && fresh.length === 0 && failures.length > 0,
+  !isWorking && built?.mistakes.length === 0 && failures.length > 0,
 )
 const canRepair = $derived(isBroken && run !== undefined && isReady(run) && reported !== round)
 
@@ -202,7 +200,7 @@ const keep = (base: string | null = null) =>
       edit: { do: 'take', run: id, base },
       title: asked?.new ? `Add “${title}” to your tools?` : `Change “${title}”?`,
       yes: 'Keep it',
-      about: 'An agent wrote these files. Flab hasn’t judged what they do.',
+      about: `An agent wrote these files. Flab hasn’t judged what they do. ${inWords(tool, adds)}`,
     })
     if (how === 'no') return
     if (typeof how === 'object') {
@@ -291,7 +289,10 @@ const status = $derived.by(() => {
             <button aria-disabled={busy} onclick={() => act('cancel')}>Throw it away</button>
           {/if}
         </div>
-        {#if fresh.length > 0}<p class="quiet small">Look at what it may do first.</p>{/if}
+        <div class="small">
+          <p>{inWords(tool, adds)}</p>
+          <Rights rights={rightsNow(tool, adds)} {fresh} />
+        </div>
       {/if}
 
       {#if run && isReady(run)}
@@ -301,7 +302,7 @@ const status = $derived.by(() => {
           bind:text
           bind:chosen
           bind:pointing
-          canPoint={tool !== undefined && fresh.length === 0}
+          canPoint={runs}
           {busy}
           onSend={change}
         />
@@ -334,15 +335,13 @@ const status = $derived.by(() => {
           </ul>
         </div>
       {/if}
-      {#if tool && fresh.length > 0}
-        <Rights
-          title={visibly(tool.title)}
-          rights={fresh}
-          isMore={saved !== undefined || seen.length > 0}
-          onSeen={showIt}
-        />
-      {:else if tool}
-        <Preview
+      {#if tool}
+        <OpenPreview
+          of={id}
+          title={tool.title}
+          waits=""
+          tag="Preview, not kept"
+          bind:shown={runs}
           {api}
           {tool}
           said={isWorking
@@ -350,7 +349,6 @@ const status = $derived.by(() => {
             : built?.mistakes.length
               ? 'This is the last preview without a mistake.'
               : 'A preview with your real data. It isn’t in your tools yet.'}
-          commands={commandsOf(api.commands, tool.version ?? '')}
           {services}
           {theme}
           {adds}

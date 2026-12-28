@@ -76,6 +76,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 89 | [What does an entry in the applications menu have to name, and what happens when it starts Flab?](0089-flab-from-the-applications-menu.md) | The native `flab`: its path stays with npm and Bun, and moves at each update with pnpm. GLib starts every odd path but one with a `%`. Started from the entry, Flab had the `PATH` of the login shell, and says in a question why it can't start. |
 | 90 | [Which folder dialog can Flab open, and do suggestions show in the window?](0090-a-folder-dialog-from-flab.md) | GTK's, or the desktop's through a portal. The suggestions show, but not always while typing. |
 | 91 | [Why did page tests fail now and then?](0091-page-tests-that-fail-now-and-then.md) | Mostly the tests. Twice Flab: a conversation lost its place, and notes said "Saved." too early. |
+| 92 | [Can Flab's page tell a press in a frame from one beside it?](0092-was-it-pressed-in-the-preview.md) | Not from one sign alone. In Firefox a frame can take the keyboard at any time, and nothing says where somebody pressed. That the pointer went into the frame no tool can bring about. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

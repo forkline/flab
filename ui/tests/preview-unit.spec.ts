@@ -1,0 +1,326 @@
+/** What a preview can do, and the copy that it writes into. */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { Published, Ref, SharedRecord } from '@forkline/flab-tool'
+import type { Theme } from '@forkline/flab-tool/protocol'
+import { expect, test } from '@playwright/test'
+import type { FlabApi, Reader } from '../shell/src/api.ts'
+import { hostTool, inPreview, ruleOf } from '../shell/src/host.ts'
+import { copyOf } from '../shell/src/preview-copy.ts'
+
+/** Every message that the library can send, from its own code. */
+function messages() {
+  const text = readFileSync(join(import.meta.dirname, '../tool/src/protocol.ts'), 'utf8')
+  const types = ['Request', 'FromTool'].map((name) => {
+    const begin = text.indexOf(`export type ${name} =`)
+    expect(begin, name).toBeGreaterThan(-1)
+    return text.slice(begin, text.indexOf('\n\n', begin))
+  })
+  return [...new Set([...types.join('\n').matchAll(/\btype: '([^']+)'/g)].map(([, type]) => type))]
+}
+
+// Each of them replaces what a browser has.
+test.describe.configure({ mode: 'default' })
+
+test('every request of a tool has a rule in a preview, and nothing else has one', () => {
+  const known = messages()
+  // Otherwise the test reads the wrong part of the file.
+  expect(known.length).toBeGreaterThan(25)
+  expect(Object.keys(inPreview).toSorted()).toEqual(known.toSorted())
+  for (const type of known) expect(ruleOf(type as string), type).toBeDefined()
+  // Those that a table has by itself aren't rules.
+  for (const type of ['constructor', '__proto__', 'toString', 'new'])
+    expect(ruleOf(type), type).toBeUndefined()
+})
+
+test('what writes, goes somewhere or can’t be taken back never just happens in a preview', () => {
+  const by = (rule: string) =>
+    Object.entries(inPreview)
+      .filter(([, is]) => is === rule)
+      .map(([type]) => type)
+      .toSorted()
+  expect(by('inside')).toEqual(['change', 'create', 'publish', 'remove', 'save'])
+  expect(by('press')).toEqual(['choose', 'commands', 'new-work', 'select', 'show'])
+  expect(by('line')).toEqual(['act', 'open', 'run'])
+})
+
+const kind = 'acme/note'
+const ref = (id: string): Ref => ({ connection: 'local', kind, id })
+const record = (id: string, data: SharedRecord['data'], revision = 1): SharedRecord => ({
+  ref: ref(id),
+  data,
+  revision,
+  created: '2026-12-01T10:00:00Z',
+  problems: [],
+})
+
+/** Flab with two notes. Whatever would write throws. */
+function there() {
+  const never = (what: string) => () => {
+    throw new Error(`${what} reached Flab`)
+  }
+  const notes = [record('b', { text: 'two', size: 2 }, 3), record('a', { text: 'one', size: 1 })]
+  const hears: ((event: Published) => void)[] = []
+  const reader = (): Reader =>
+    ({
+      read: async (wanted: Ref) => {
+        const found = notes.find((one) => one.ref.id === wanted.id)
+        if (!found) throw new Error('Flab has no such note')
+        return found
+      },
+      list: async () => notes,
+      query: async () => ({
+        rows: notes.map(({ ref, data }) => ({ ref, data })),
+        more: 0,
+        missing: [],
+      }),
+      close: () => {},
+    }) as unknown as Reader
+  const api = {
+    reader,
+    write: never('write'),
+    publish: never('publish'),
+    save: never('save'),
+    sawConversation: never('sawConversation'),
+    load: async (_: string, key: string) => (key === 'kept' ? '"before"' : null),
+    events: async () => [],
+    listen: (_: string[], hear: (event: Published) => void) => {
+      hears.push(hear)
+      return () => {}
+    },
+  } as unknown as FlabApi
+  return { api, notes, copy: copyOf(api, 'local/notes') }
+}
+
+test('a preview writes into a copy that only it sees', async () => {
+  const { copy, notes } = there()
+  let changes = 0
+  const reader = copy.reader(() => changes++)
+  await reader.list(kind, null)
+
+  const made = await copy.write('', { type: 'create', kind, data: { text: 'three', size: 3 } })
+  expect(made).toMatchObject({ result: 'done', revision: 1 })
+  // It is told once, as from Flab itself.
+  expect(changes).toBe(1)
+  await copy.write('', { type: 'create', kind, as: 'c', data: { text: 'four', size: 4 } })
+  expect(changes).toBe(1)
+  expect(
+    await copy.write('', { type: 'change', ref: ref('b'), revision: 3, data: { text: 'TWO' } }),
+  ).toMatchObject({ result: 'done', revision: 4 })
+  expect(await copy.write('', { type: 'remove', ref: ref('a'), revision: 1 })).toMatchObject({
+    result: 'done',
+  })
+
+  const now = copy.reader(() => {})
+  const texts = (await now.list(kind, null)).map((one) => (one as SharedRecord).data.text)
+  expect(texts).toEqual(['four', 'three', 'TWO'])
+  expect(await now.read(ref('b'))).toMatchObject({ data: { text: 'TWO' }, revision: 4 })
+  await expect(now.read(ref('a'))).rejects.toThrow('no record')
+  const answer = await now.query({ from: kind, where: { size: '3' } })
+  expect(answer.rows.map(({ data }) => data.text)).toEqual(['three'])
+  // Flab still has what it had.
+  expect(notes.map(({ data }) => data.text)).toEqual(['two', 'one'])
+})
+
+test('the copy refuses what Flab refuses', async () => {
+  const { copy } = there()
+  const change = { type: 'change', ref: ref('b'), revision: 2, data: {} } as const
+  expect(await copy.write('', change)).toMatchObject({ result: 'outdated' })
+  expect(await copy.write('', { type: 'remove', ref: ref('x'), revision: 1 })).toMatchObject({
+    result: 'refused',
+  })
+  expect(await copy.write('', { type: 'create', kind, as: 'a', data: {} })).toMatchObject({
+    result: 'refused',
+  })
+  const text = 'x'.repeat(300_000)
+  expect(await copy.write('', { type: 'create', kind, data: { text } })).toMatchObject({
+    result: 'refused',
+  })
+  // Nor can it fill the page's memory.
+  const some = JSON.stringify('x'.repeat(1_000_000))
+  for (let n = 0; n < 19; n++) await copy.save('', `${n}`, some)
+  await expect(copy.save('', 'more', some)).rejects.toThrow('20 MB')
+})
+
+test('what it keeps and publishes stays with it', async () => {
+  const { copy } = there()
+  // A change of a tool begins with what the tool kept.
+  expect(await copy.load('', 'kept')).toBe('"before"')
+  await copy.save('', 'kept', '"after"')
+  expect(await copy.load('', 'kept')).toBe('"after"')
+  expect(await there().copy.load('', 'kept')).toBe('"before"')
+
+  const heard: string[] = []
+  const deaf = copy.listen(['acme/done'], ({ event }) => heard.push(event))
+  await copy.publish('', { event: 'acme/done', about: ref('a'), data: {} })
+  await copy.publish('', { event: 'acme/other', about: ref('a'), data: {} })
+  deaf()
+  await copy.publish('', { event: 'acme/done', about: ref('a'), data: {} })
+  expect(heard).toEqual(['acme/done'])
+  expect(await copy.events('acme/done')).toHaveLength(2)
+  // Looking at it isn't looking at a conversation.
+  copy.sawConversation('c1')
+})
+
+// The whole way from a message to what Flab does with it
+
+const target: Ref = { connection: 'local', kind: 'flab/run', id: 'r1' }
+const manifest = {
+  name: 'local/notes',
+  from: 'you',
+  reads: ['flab/run', kind],
+  writes: [kind],
+  requests: ['flab/run.answer', 'flab/run.cancel', 'acme/note.archive', 'flab/factory.draft'],
+  commands: { list: 'ls' },
+  inputs: { run: 'flab/run' },
+  selects: { run: 'flab/run' },
+  listens: [],
+  events: ['acme/done'],
+} as unknown as Parameters<typeof hostTool>[1]['manifest']
+
+/**
+ * A preview in a frame that is no real one. `person` is where the keyboard is, and whether they
+ * pressed something in the last seconds.
+ */
+async function preview(person: { isIn: boolean; pressed: boolean }) {
+  const did: string[] = []
+  const lines: { would: string; pressed: boolean | 'perhaps' }[] = []
+  const says =
+    <T>(what: string, gives: T) =>
+    async () => {
+      did.push(what)
+      return gives
+    }
+  let port: MessagePort | undefined
+  let load = () => {}
+  const frame = {
+    contentWindow: {
+      postMessage: (_: unknown, __: string, [given]: MessagePort[]) => {
+        port = given
+      },
+    },
+    addEventListener: (_: string, loaded: () => void) => {
+      load = loaded
+    },
+    removeEventListener: () => {},
+    checkVisibility: () => true,
+  }
+  Object.assign(globalThis, {
+    document: { activeElement: person.isIn ? frame : null },
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  })
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { userActivation: { isActive: person.pressed } },
+  })
+  const { api } = there()
+  const host = hostTool(frame as unknown as HTMLIFrameElement, {
+    manifest,
+    api: { ...api, act: says('act', { result: 'done' }) } as unknown as FlabApi,
+    theme: {} as Theme,
+    inputs: { run: target },
+    async hold({ would }, pressed) {
+      lines.push({ would, pressed })
+      return false
+    },
+    onStatus: () => {},
+    onSelect: () => did.push('select'),
+    onChoose: () => did.push('choose') > 0,
+    onCommands: () => did.push('commands'),
+    onNewWork: () => did.push('new-work'),
+    onShow: says('show', true),
+    // As Flab's page does it.
+    async onConfirm(action, _target, _values, hold) {
+      if (!hold) did.push('asked in a dialog')
+      return (await hold?.({ would: action })) ? { agreed: true } : { result: 'declined' }
+    },
+    onAllow: says('allow', true),
+    describe: () => undefined,
+    onFailed: () => {},
+    async onRun(command, _values, _signal, _onText, hold) {
+      if (!hold || (await hold({ would: command }))) did.push('run')
+      return { result: 'declined', reason: '' }
+    },
+    onOpen: async (address, hold) => {
+      if (!hold || (await hold({ would: address }))) did.push('open')
+      return false
+    },
+  })
+  load()
+  const replies = new Map<number, unknown>()
+  const tool = port as unknown as MessagePort
+  tool.onmessage = ({ data }) => {
+    if (data.type === 'reply' || data.type === 'error') replies.set(data.id, data)
+  }
+  let id = 0
+  return {
+    did,
+    lines,
+    /** What Flab says to a request. */
+    async ask(request: object) {
+      const mine = ++id
+      tool.postMessage({ id: mine, ...request })
+      await expect.poll(() => replies.has(mine)).toBe(true)
+      return replies.get(mine) as { type: string; value?: unknown; message?: string }
+    },
+    say: (message: object) => tool.postMessage(message),
+    close() {
+      host.close()
+      tool.close()
+    },
+  }
+}
+
+const everything = [
+  { type: 'select', name: 'run', ref: target },
+  { type: 'choose', input: 'run', ref: target },
+  { type: 'show', ref: target },
+  { type: 'act', action: 'flab/run.answer', target, values: { question: 1, answer: 'ship' } },
+  { type: 'act', action: 'flab/run.cancel', target },
+  // Flab asks about these two nowhere else.
+  { type: 'act', action: 'flab/factory.draft', target },
+  { type: 'act', action: 'acme/note.archive', target: ref('a') },
+  { type: 'open', address: 'https://example.com/?runs=all' },
+  { type: 'run', command: 'list', values: {} },
+  { type: 'create', kind, json: '{}' },
+  { type: 'change', ref: ref('a'), revision: 1, json: '{}' },
+  { type: 'remove', ref: ref('b'), revision: 3 },
+  { type: 'publish', event: 'acme/done', about: ref('a'), json: '{}' },
+  { type: 'save', key: 'k', json: '1' },
+]
+
+for (const [name, person] of Object.entries({
+  'while the person is elsewhere': { isIn: false, pressed: true },
+  'long after they were in it': { isIn: true, pressed: false },
+}))
+  test(`a preview that tries everything does nothing, ${name}`, async () => {
+    const { ask, say, did, lines, close } = await preview(person)
+    // One that writes anywhere else would throw, and answer with an error.
+    for (const request of everything)
+      expect(await ask(request), JSON.stringify(request)).toMatchObject({ type: 'reply' })
+    say({ type: 'commands' })
+    say({ type: 'new-work' })
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(did).toEqual([])
+    expect(lines).toEqual(
+      [
+        'flab/run.answer',
+        'flab/run.cancel',
+        'flab/factory.draft',
+        'acme/note.archive',
+        'https://example.com/?runs=all',
+        'list',
+      ].map((would) => ({ would, pressed: false })),
+    )
+    close()
+  })
+
+test('after a press in it, a preview selects and shows, and still only says the rest', async () => {
+  const { ask, did, lines, close } = await preview({ isIn: true, pressed: true })
+  for (const request of everything) await ask(request)
+  expect(did).toEqual(['select', 'choose', 'show'])
+  expect(lines).toHaveLength(6)
+  expect(lines.every(({ pressed }) => pressed === true)).toBe(true)
+  close()
+})

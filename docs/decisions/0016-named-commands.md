@@ -58,6 +58,10 @@ How a command is written, with every field and number, is in [Extending Flab](..
 - **The way back has the focus.** Without your answer, the tool waits.
 - **After a "no", the tool gets no for that command until it's opened or loaded again,** or the command changes. So it can't ask until you give in.
 
+### In a preview
+
+**A tool that you didn't keep yet asks with a line in its panel:** "It would run “pods” on your computer", with the command and the values. "Run it" goes on to the question above if the command isn't allowed. **It asks for one that is allowed too,** once for each command each time that the preview opens, because a preview [opens by itself](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything), and you said yes to the command in a tool that you know.
+
 ### Once for a conversation
 
 **Accepted on 28 December 2026, not built.** While an agent [makes a tool with you](0015-three-ways-to-make-a-tool.md#making-by-talking-live), its script changes with each revision, and each asks again. So the question has one more answer there: **"Run it, and later ones here without asking".**

@@ -23,10 +23,12 @@ export interface Services {
     action: string,
     target: Ref,
     values: ActionValues | undefined,
+    /** For a preview: asks in its panel, and not in a dialog. */
+    hold?: Hold,
   ): Promise<Consent>
   onAllow(asks: ActionAsks, agreed: boolean): Promise<boolean>
   describe(kind: string): KindDescription | undefined
-  onOpen(tool: Tool, address: string): Promise<boolean>
+  onOpen(tool: Tool, address: string, hold?: Hold): Promise<boolean>
   /** What the part below a tool needs where a person talks to an engine. */
   talk: TalkServices
 }
@@ -35,7 +37,7 @@ export interface Services {
 <script lang="ts">
 import type { KindDescription, Ref } from '@forkline/flab-tool'
 import type { ActionValues, Part, Settings, Theme } from '@forkline/flab-tool/protocol'
-import { untrack } from 'svelte'
+import { type Snippet, untrack } from 'svelte'
 import AskCommand from './AskCommand.svelte'
 import AskIds from './AskIds.svelte'
 import type { ActionAsks, FlabApi, Place } from './api.ts'
@@ -43,15 +45,24 @@ import { type Chosen, type Failure, mostFailures } from './asked.ts'
 import type { Tool } from './board.svelte.ts'
 import DayEnd from './DayEnd.svelte'
 import DayFile from './DayFile.svelte'
-import { type Consent, type Host, hostTool, type Status, sameRef } from './host.ts'
+import {
+  type Consent,
+  type Hold,
+  type Host,
+  hostTool,
+  type Status,
+  sameRef,
+  type Would,
+} from './host.ts'
 import Icon from './Icon.svelte'
 import { kindName } from './kinds.ts'
 import { whileSeen } from './opened.ts'
 import Panel from './Panel.svelte'
 import ProblemList from './ProblemList.svelte'
+import { guardAgainst } from './preview-keyboard.ts'
 import { openRecovery } from './recovery.ts'
 import TicketSources from './TicketSources.svelte'
-import { isIn, mayStop } from './talk/keyboard.ts'
+import { bringTo, isIn, mayStop } from './talk/keyboard.ts'
 import Strip from './talk/Strip.svelte'
 import type { TalkServices } from './talk/services.ts'
 import ThereStrip from './talk/ThereStrip.svelte'
@@ -59,6 +70,7 @@ import { isThere } from './talk/there.ts'
 import { type Asked, CommandRuns } from './tool-commands.svelte.ts'
 import { extensionOf, frameOf, isAdded, keyOf, placesIn } from './tools.ts'
 import { visibly } from './visibly.ts'
+import WouldLine from './WouldLine.svelte'
 
 interface Input {
   name: string
@@ -104,6 +116,16 @@ interface Props {
   /** Its first answers are there, so it has the height that it keeps for them. */
   onSettled?: (() => void) | undefined
   onPointed?: ((chosen: Chosen | undefined) => void) | undefined
+  /**
+   * Its code is one that an agent wrote and nobody has read, so it can only do what `inPreview` in
+   * `host.ts` says. It says what data it is with.
+   */
+  preview?: 'mine' | 'made-up' | undefined
+  tag?: string | undefined
+  /** More buttons on the bar. */
+  extra?: Snippet | undefined
+  /** How it goes, for who opens it. */
+  onStatus?: ((status: Status) => void) | undefined
   /** For a preview: what fails in it now, so that somebody can have it repaired. */
   onFailures?: ((failures: Failure[]) => void) | undefined
 }
@@ -131,6 +153,10 @@ const {
   flows = false,
   onSettled,
   onPointed,
+  preview,
+  tag,
+  extra,
+  onStatus,
   onFailures,
 }: Props = $props()
 
@@ -147,7 +173,8 @@ let failed = false
 
 /** Counts this time once. */
 function fail() {
-  if (failed) return
+  // A preview has its own way out, and what fails in it says nothing about a tool that was kept.
+  if (failed || preview) return
   failed = true
   const count = (failures.get(tool.name) ?? 0) + 1
   failures.set(tool.name, count)
@@ -211,11 +238,91 @@ const slow = $derived([...new Set(commands.slow.map(({ command }) => command))].
  */
 let looking = $state.raw<Asked>()
 let page = $state<HTMLIFrameElement>()
+let panel = $state<HTMLElement>()
 /** Whether the person set their own end of the day. Missing until Flab has looked. */
 let ownDay = $state<boolean>()
 const dayEndForm = Symbol()
 /** Then Flab draws the panel itself, in place of its own draft. */
 const replaced = $derived(tool.name === 'flab/day-end' && tool.from === 'flab' && ownDay !== false)
+
+// A preview does nothing outside of itself. What it would do is a line in its panel.
+
+let line = $state.raw<Would & { answer(yes: boolean): void }>()
+/**
+ * When the person left the last one. There is none after it until they press something in the tool
+ * again. It can be the next moment, which looks the same as the press on "Leave it".
+ */
+let leftAt: number | undefined
+const longerThanAtOnce = 1_000
+/** The person asked for the line, so it comes into sight. Otherwise nothing moves. */
+let bringsLine = false
+
+function hold(what: Would, wasPressed: boolean | 'perhaps') {
+  if (wasPressed !== true) {
+    if (line) return Promise.resolve(false)
+    const isAgain = wasPressed && performance.now() - (leftAt ?? 0) > longerThanAtOnce
+    if (leftAt !== undefined && !isAgain) return Promise.resolve(false)
+  }
+  line?.answer(false)
+  leftAt = undefined
+  bringsLine = wasPressed === true
+  return new Promise<boolean>((resolve) => {
+    line = {
+      ...what,
+      answer(yes) {
+        line = undefined
+        resolve(yes)
+      },
+    }
+  })
+}
+
+function answerLine(yes: boolean) {
+  leftAt = yes ? undefined : performance.now()
+  line?.answer(yes)
+}
+
+/** The commands that the person let this preview run, and those that a line asks about. */
+const mayRun = new Map<string, Promise<boolean>>()
+/** They pressed for a command, so its question opens by itself. */
+let isLooking = false
+
+async function letRun(command: string, values: ActionValues, hold: Hold) {
+  const known = mayRun.get(command)
+  if (known) return known
+  const given = Object.entries(values).map(([name, value]) => `${name}: ${value}`)
+  const asked = hold({
+    would: `run “${visibly(command)}” on your computer`,
+    exactly: visibly(tool.commands[command] ?? ''),
+    more: given.length ? { label: 'With these values:', text: visibly(given.join('\n')) } : undefined,
+    yes: 'Run it',
+  })
+  mayRun.set(command, asked)
+  const agreed = await asked
+  if (agreed) isLooking = true
+  else mayRun.delete(command)
+  return agreed
+}
+$effect(() => {
+  if (!asked || !isLooking) return
+  isLooking = false
+  looking = asked
+})
+
+const runCommand: Parameters<typeof hostTool>[1]['onRun'] = async (
+  command,
+  values,
+  signal,
+  onText,
+  hold,
+) => {
+  // The made-up data has no commands, and says so.
+  if (hold && preview !== 'made-up' && !(await letRun(command, values, hold))) {
+    const reason = `You didn’t let the preview run “${command}”.`
+    return { result: 'declined', reason }
+  }
+  return commands.run(command, values, signal, onText)
+}
 
 function answerCommand(answer: 'yes' | 'no' | 'later') {
   const question = looking
@@ -223,7 +330,7 @@ function answerCommand(answer: 'yes' | 'no' | 'later') {
   if (answer === 'later' || !question) return
   commands.answer(question, answer === 'yes')
   // The button that opened the question is gone.
-  if (!commands.asked[0]) page?.contentWindow?.focus()
+  if (!commands.asked[0]) bringTo(page)
 }
 
 /** Higher ones scroll. */
@@ -338,6 +445,7 @@ function connect(frame: HTMLIFrameElement) {
       selections,
       settings,
       onHeight: flows ? setHeight : undefined,
+      hold: preview && hold,
       onStatus: (next, why) => {
         // The frame went away, and nothing stopped the tool.
         if (!isHere) return
@@ -345,6 +453,7 @@ function connect(frame: HTMLIFrameElement) {
         if (next === 'stopped' || next === 'stuck') fail()
         started ||= next === 'ready'
         reason = why
+        onStatus?.(next)
       },
       onSelect(name, ref) {
         known[name] = ref
@@ -358,11 +467,11 @@ function connect(frame: HTMLIFrameElement) {
       onCommands: services.onCommands,
       onNewWork: services.onNewWork,
       onShow: (ref) => services.onShow(ref, id),
-      onConfirm: (action, target, values) => services.onConfirm(tool, action, target, values),
+      onConfirm: (...what) => services.onConfirm(tool, ...what),
       onAllow: services.onAllow,
       describe: services.describe,
-      onRun: (...what) => commands.run(...what),
-      onOpen: (address) => services.onOpen(tool, address),
+      onRun: runCommand,
+      onOpen: (address, hold) => services.onOpen(tool, address, hold),
       onFailed,
       onPointed: pointed,
     })
@@ -370,6 +479,7 @@ function connect(frame: HTMLIFrameElement) {
     return () => {
       isHere = false
       connected.close()
+      line?.answer(false)
     }
   })
 }
@@ -386,7 +496,7 @@ $effect(() => {
   if (!pointing) return
   // On a phone, it's below the form. The keys have to arrive in it too.
   page?.scrollIntoView({ block: 'nearest' })
-  page?.contentWindow?.focus()
+  bringTo(page)
 })
 $effect(() => {
   for (const { name, ref } of inputs) host?.setInput(name, ref)
@@ -411,8 +521,17 @@ function togglePins() {
 }
 </script>
 
-<Panel title={tool.title} {subject} id="slot-{id}" tabindex={-1}>
+<Panel
+  title={tool.title}
+  {tag}
+  {subject}
+  id="slot-{id}"
+  tabindex={-1}
+  style={preview && 'position: relative'}
+  bind:element={panel}
+>
   {#snippet buttons()}
+    {@render extra?.()}
     {#if slow}
       <button
         class="small"
@@ -552,11 +671,13 @@ function togglePins() {
       bind:this={page}
       {@attach connect}
       {@attach (frame) => {
-        const id = talked
+        // A tool that nobody asked to see says nothing about what they have read.
+        const id = preview ? undefined : talked
         return id ? whileSeen(frame, () => services.api.sawConversation(id)) : undefined
       }}
       {@attach (frame) =>
         mayStop(frame, () => host?.close('It took the keyboard while you wrote.'))}
+      {@attach (frame) => (preview ? guardAgainst(frame, () => panel) : undefined)}
       {src}
       title={tool.title}
       sandbox="allow-scripts"
@@ -564,6 +685,12 @@ function togglePins() {
       class={{ starting: !started, flows }}
       style:height={flows ? `${height}px` : undefined}
     ></iframe>{/if}
+    {#if preview}
+      <WouldLine
+        what={line}
+        isAsked={() => bringsLine}
+        answer={answerLine} onLeave={() => bringTo(page)} />
+    {/if}
     {#if showsTickets && connections && asking}
       <TicketSources
         {connections}

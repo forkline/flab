@@ -1,13 +1,16 @@
 <script lang="ts">
 /**
- * The tools that the agent of this conversation made and that wait for the person. Nothing of them
- * runs here: this says what each may do, and leads to its preview. See decision 0015.
+ * The tools that the agent of this conversation made and that wait for the person. The newest one
+ * opens here by itself, as a preview, which can do nothing outside of itself. See decision 0015.
  */
 import type { Conversation } from '@forkline/flab-tool'
 import { untrack } from 'svelte'
 import type { FlabApi, LocalTool, Preview } from '../api.ts'
-import { noteSeen, type ShownTool, seenOf, waitingTools } from '../made-in-talk.ts'
-import { newRights, rightsNow } from '../rights.ts'
+import Icon from '../Icon.svelte'
+import { keepNext, type ShownTool, waitingTools } from '../made-in-talk.ts'
+import OpenPreview from '../OpenPreview.svelte'
+import Rights from '../Rights.svelte'
+import { inWords, newRights, rightsNow } from '../rights.ts'
 import { visibly } from '../visibly.ts'
 import type { TalkServices } from './services.ts'
 import type { Steady } from './steady.svelte.ts'
@@ -46,23 +49,42 @@ $effect(() => {
 const savedOf = (name: string) =>
   services.tools.find((tool) => tool.name === `local/${name}`) as LocalTool | undefined
 
-function rightsOf(tool: ShownTool, made: LocalTool) {
-  const known = [...rightsNow(tool.new ? undefined : savedOf(tool.name), adds)]
-  return newRights(made, [...known, ...seenOf(id, tool.name)], adds)
-}
-
 const cards = $derived(
   shown.map((tool) => {
     const answer = built[keyOf(tool)]
     const made = typeof answer === 'object' ? answer.tool : null
-    return { tool, answer, made, rights: made ? rightsOf(tool, made) : [] }
+    const saved = tool.new ? undefined : savedOf(tool.name)
+    const fresh = made && !tool.new ? newRights(made, rightsNow(saved, adds), adds) : undefined
+    return { tool, title: visibly(tool.title), answer, made, fresh }
   }),
 )
 
-function look(event: Event, tool: ShownTool, made: LocalTool | null) {
+const whyNot = (answer: Preview | string) =>
+  visibly(typeof answer === 'string' ? answer : answer.mistakes.map(({ message }) => message).join(' '))
+
+/**
+ * Whether the conversation is on the screen. In a workspace that nobody looks at, and while the same
+ * tool has its own page in front, no preview runs.
+ */
+let isSeen = $state(false)
+function seen(place: HTMLElement) {
+  const look = () => {
+    isSeen = place.checkVisibility()
+  }
+  const observer = new ResizeObserver(look)
+  observer.observe(place)
+  look()
+  return () => observer.disconnect()
+}
+
+function open(event: Event, { name }: ShownTool) {
+  if (steady.allows(event)) services.lookAtMade(id, name)
+}
+
+function keep(event: Event, { name, revision }: ShownTool) {
   if (!steady.allows(event)) return
-  if (made) noteSeen(id, tool.name, rightsNow(made, adds))
-  services.lookAtMade(id, tool.name)
+  keepNext(id, name, revision)
+  services.lookAtMade(id, name)
 }
 
 let problem = $state('')
@@ -73,39 +95,65 @@ async function putAway(event: Event, { name, revision }: ShownTool) {
 }
 </script>
 
-{#each cards as { tool, answer, made, rights } (tool.name)}
-  <section aria-labelledby="{id}-{tool.name}">
-    <h3 id="{id}-{tool.name}">“{visibly(tool.title)}” is ready to look at</h3>
-    {#if answer === undefined}
-      <p class="small quiet" role="status">Flab is building it.</p>
-    {:else if !made}
-      <p class="small" role="alert">
-        {typeof answer === 'string'
-          ? visibly(answer)
-          : visibly(answer.mistakes.map(({ message }) => message).join(' '))}
-      </p>
-    {:else if rights.length > 0}
-      <p class="small">{tool.new ? 'It may:' : 'It’s a change of your tool. New is that it may:'}</p>
-      <ul class="small">
-        {#each rights as { key, words, exactly } (key)}
-          <li>{words}{#if exactly}<pre>{exactly}</pre>{/if}</li>
-        {/each}
-      </ul>
+{#each cards as { tool, title, answer, made, fresh }, index (tool.name)}
+  <section aria-label="Preview of “{title}”" {@attach seen}>
+    {#snippet larger()}
+      <button
+        class="close"
+        title="Open it large"
+        aria-label="Open “{title}” large"
+        aria-disabled={!steady.ready}
+        onclick={(event) => open(event, tool)}
+      >
+        <Icon path="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6" />
+      </button>
+    {/snippet}
+    {#if index > 0}
+      <!-- One is enough to look at in here, and to run. -->
+      <h3>{title}</h3>
     {:else}
-      <p class="small">
-        {tool.new ? 'It isn’t in your tools yet.' : 'It’s a change of your tool, and may do nothing new.'}
-      </p>
+      <OpenPreview
+        {...services.preview}
+        {api}
+        {adds}
+        of={id}
+        tool={isSeen ? (made ?? undefined) : undefined}
+        {title}
+        waits={answer === undefined || made ? 'Flab is building it.' : whyNot(answer)}
+        said="A preview of “{title}” is open below the conversation, with your real data."
+        tag="Preview, not kept"
+        small
+        extra={larger}
+        {steady}
+      />
     {/if}
     <div class="buttons">
-      {#if made}
-        <button class="main" aria-disabled={!steady.ready} onclick={(event) => look(event, tool, made)}>
+      {#if index > 0}
+        <button aria-disabled={!steady.ready} onclick={(event) => open(event, tool)}>
           Show the preview
+        </button>
+      {:else}
+        <button
+          class="main"
+          aria-disabled={!steady.ready || !made}
+          onclick={(event) => made && keep(event, tool)}
+        >
+          Keep it…
         </button>
       {/if}
       <button aria-disabled={!steady.ready} onclick={(event) => putAway(event, tool)}>
         Put it away
       </button>
+      {#if made && index === 0}
+        <div class="may small"><Rights rights={rightsNow(made, adds)} {fresh} /></div>
+      {/if}
     </div>
+    {#if made && index === 0}
+      <p class="small">
+        <strong>{tool.new ? 'New tool.' : 'A change of your tool.'}</strong>
+        {inWords(made, adds)}
+      </p>
+    {/if}
   </section>
 {/each}
 {#if problem}<p class="small" role="alert">{visibly(problem)}</p>{/if}
@@ -113,11 +161,9 @@ async function putAway(event: Event, { name, revision }: ShownTool) {
 <style>
   section {
     display: grid;
-    gap: 6px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
     min-width: 0;
-    padding: 10px 12px;
-    border: 1px solid var(--flab-line);
-    border-radius: var(--flab-shape-item);
     overflow-wrap: anywhere;
   }
 
@@ -127,27 +173,27 @@ async function putAway(event: Event, { name, revision }: ShownTool) {
     font-weight: 600;
   }
 
-  /* Side by side, so that the button is in sight below them in a low window. */
-  ul {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0 14px;
-    list-style: disc inside;
-  }
-
-  pre {
-    margin: 4px 0 0;
-    padding: 6px 10px;
-    border-radius: var(--flab-shape-item);
-    background: var(--flab-code);
-    font: var(--flab-type-size-code) / 1.5 var(--flab-type-code);
-    white-space: pre-wrap;
-  }
-
   .buttons {
     display: flex;
     flex-wrap: wrap;
+    align-items: start;
     gap: 8px;
+  }
+
+  .close {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    padding: 0;
+    background: none;
+    color: var(--flab-text-quiet);
+  }
+
+  .may {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-left: 6px;
   }
 
   .main {
@@ -155,7 +201,7 @@ async function putAway(event: Event, { name, revision }: ShownTool) {
     color: var(--flab-accent-text);
   }
 
-  [aria-disabled='true'] {
+  .buttons [aria-disabled='true'] {
     background: var(--flab-quiet);
     color: var(--flab-text-quiet);
   }
