@@ -219,7 +219,9 @@ fn from_menu(bench: &Bench, shell: &Path) -> Command {
         .arg("--from-menu")
         .env("SHELL", shell)
         .env("DISPLAY", ":none")
-        .env("FLAB_APP", app);
+        .env("FLAB_APP", app)
+        // Should a test miss its stand-in, no notification reaches somebody's desktop.
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent");
     command
 }
 
