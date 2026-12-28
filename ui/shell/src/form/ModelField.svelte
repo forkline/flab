@@ -92,8 +92,10 @@ function place() {
   const below = innerHeight - bottom - 12
   const above = top - 12
   const isBelow = below >= Math.min(260, above)
-  list.style.left = `${left}px`
-  list.style.width = `${width}px`
+  // Wide enough for its names, also below a short field, and never over the edge.
+  const wide = Math.min(Math.max(width, 320), innerWidth - 16)
+  list.style.left = `${Math.max(8, Math.min(left, innerWidth - wide - 8))}px`
+  list.style.width = `${wide}px`
   list.style.maxHeight = `${Math.min(360, isBelow ? below : above)}px`
   list.style.top = isBelow ? `${bottom + 4}px` : 'auto'
   list.style.bottom = isBelow ? 'auto' : `${innerHeight - top + 4}px`

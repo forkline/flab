@@ -308,6 +308,8 @@ const others = $derived(where?.in_folder ?? [])
 <style>
   section {
     display: grid;
+    /* As narrow as the panel, and not as wide as the longest name of a product. */
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     min-width: 0;
   }

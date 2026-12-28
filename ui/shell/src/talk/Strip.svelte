@@ -1418,6 +1418,7 @@ const givesWay = $derived(
 
   .content {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 14px;
     padding: 0 var(--flab-space-frame);
   }

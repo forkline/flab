@@ -97,6 +97,8 @@ test('each engine has its usual model, from its list or of one’s own', async (
   await expect(list.getByRole('option')).toHaveText([/^builder’s own/, 'default'])
 })
 
+const LONG = 'a-shop-with-a-rather-long-name-for-receipts-and-returns'
+
 test('a new conversation can take another model of its engine', async ({ page, create }) => {
   const bench = await create()
   bench.changeSettings({
@@ -104,8 +106,17 @@ test('a new conversation can take another model of its engine', async ({ page, c
     models: { opencode: 'openai/small' },
     tool_maker: undefined,
   })
+  bench.write(`flab/products/${LONG}.yaml`, `repository: ../${LONG}\nchecks: []\n`)
+  bench.commit('flab')
   await bench.serve()
+  await page.setViewportSize({ width: 390, height: 844 })
   await openTalk(page, bench)
+  // A product with a long name makes nothing wider than the panel.
+  const about = strip(page).getByLabel('About')
+  await expect(about.getByRole('option', { name: LONG })).toHaveCount(1)
+  const outer = await strip(page).boundingBox()
+  const box = await about.boundingBox()
+  expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThan((outer?.x ?? 0) + (outer?.width ?? 0))
   const model = strip(page).getByRole('combobox', { name: 'Model' })
   await expect(model).toHaveValue('Usual: openai/small')
   await strip(page).getByRole('button', { name: 'Ask OpenCode for its models' }).click()
