@@ -357,6 +357,17 @@ export function createData(source: Source): FlabApi {
     for (const [key, entry] of entries) if (entry.readers.size === 0) entries.delete(key)
   }
 
+  /**
+   * What was written to a work item is read anew, also before an event says that it changed. The
+   * next look would otherwise get what was there before.
+   */
+  async function written<T>(id: string, write: Promise<T>): Promise<T> {
+    const answer = await write
+    for (const entry of entries.values())
+      if (entry.kind === 'flab/work' && entry.id === id) outdated(entry)
+    return answer
+  }
+
   function reader(changed: () => void, isSeen = () => true): Reader {
     let open = true
     const mine = new Set<Entry>()
@@ -488,8 +499,8 @@ export function createData(source: Source): FlabApi {
     makeWork: source.makeWork,
     setLinks: source.setLinks,
     setProductNotes: source.setProductNotes,
-    changeNotes: source.changeNotes,
-    allowNotes: source.allowNotes,
+    changeNotes: (id, text, revision) => written(id, source.changeNotes(id, text, revision)),
+    allowNotes: (id, allowed) => written(id, source.allowNotes(id, allowed)),
     commands: source.commands,
     talks: source.talks,
     agentBlocks: source.agentBlocks,

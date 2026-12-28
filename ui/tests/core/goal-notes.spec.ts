@@ -212,6 +212,32 @@ test('the first press counts when the dialog moved after the button was ready', 
   await expect(dialog(page)).toContainText('may write these notes and add work items')
 })
 
+test('it says that it is saved once the form shows what was saved', async ({ page, create }) => {
+  const bench = await create()
+  await begin(page, bench)
+  await inNotes(page, 'Write notes').click()
+  await expect(typing(page)).toBeFocused()
+  await typing(page).fill('Euros first.\n')
+  // What Flab saved takes a while to be read again.
+  const { promise, resolve: arrive } = Promise.withResolvers<void>()
+  let reads = 0
+  await page.route(/\/notes\?versions=true/, async (route) => {
+    reads++
+    await promise
+    await route.continue()
+  })
+  await save(page).click()
+  await expect.poll(() => reads).toBeGreaterThan(0)
+  // "Saved." here would be next to what was there before, and the buttons would be switched off
+  // again right after it, when the rest arrives.
+  await expect(dialog(page).getByRole('status')).toHaveText('')
+  arrive()
+  await expect(dialog(page).getByRole('status')).toHaveText('Saved.')
+  await expect(dialog(page)).toContainText('Last changed by you')
+  await (await ready(page, 'Allow conversations on this goal to write')).click()
+  await expect(dialog(page)).toContainText('may write these notes and add work items')
+})
+
 test('a run says what its workers got of the goal', async ({ page, create }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const bench = await create()
