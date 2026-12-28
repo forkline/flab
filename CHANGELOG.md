@@ -2,7 +2,7 @@
 
 ## 0.1.0
 
-Not released yet. It is tried first as release candidates, of which 0.1.0-rc.2 is the newest.
+Not released yet. It is tried first as release candidates, of which 0.1.0-rc.3 is the newest.
 
 The first release.
 
