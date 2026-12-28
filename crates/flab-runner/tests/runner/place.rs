@@ -13,6 +13,7 @@ use flab_runner::talk::{Place, What};
 use serde_json::{Value, json};
 
 use crate::bench::{Bench, Snapshot, changed, report, snapshot, wait_until};
+use crate::program;
 use crate::talk::Chat;
 
 /// What Flab says about a checkout.
@@ -729,8 +730,7 @@ fn a_runner_that_cannot_read_back_what_it_wrote_ends() {
     fs::create_dir(&programs).unwrap();
     let record = chat.dir().join("events.jsonl");
     let script = format!("#!/bin/sh\n/bin/rm -f '{}'\nexit 1\n", record.display());
-    fs::write(programs.join("git"), script).unwrap();
-    fs::set_permissions(programs.join("git"), fs::Permissions::from_mode(0o755)).unwrap();
+    program::write(&programs.join("git"), &script);
     let output = ended(limited_runner(&chat, Some(&programs)));
     assert!(!output.status.success(), "{output:?}");
     let said = String::from_utf8_lossy(&output.stderr);

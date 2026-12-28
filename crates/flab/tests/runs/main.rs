@@ -30,6 +30,8 @@ mod opencode;
 mod page;
 mod panels;
 mod product_notes;
+#[path = "../program/mod.rs"]
+mod program;
 mod ready;
 mod recovery;
 mod removing;

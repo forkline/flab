@@ -258,15 +258,13 @@ fn log_file() -> Option<PathBuf> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
+    use crate::program;
 
     /// A shell that does this, and runs what it is asked to with `$4`.
     fn shell(dir: &Path, name: &str, does: &str) -> PathBuf {
         let path = dir.join(name);
-        fs::write(&path, format!("#!/bin/sh\n{does}\n")).unwrap();
-        fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+        program::write(&path, &format!("#!/bin/sh\n{does}\n"));
         path
     }
 

@@ -6,6 +6,9 @@ mod mcp;
 mod new;
 mod open;
 mod output;
+#[cfg(test)]
+#[path = "../tests/program/mod.rs"]
+mod program;
 mod runner;
 mod runs;
 mod serve;

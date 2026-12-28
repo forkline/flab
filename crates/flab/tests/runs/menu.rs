@@ -4,7 +4,6 @@
 use std::env;
 use std::fs;
 use std::net::TcpListener;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -12,6 +11,7 @@ use serde_json::{Value, json};
 
 use crate::asked::Page;
 use crate::bench::{Bench, text};
+use crate::program;
 
 const FLAB: &str = env!("CARGO_BIN_EXE_flab");
 
@@ -192,9 +192,8 @@ fn setup_has_no_menu_where_there_is_no_desktop() {
 
 /// A program of this text in the bench.
 fn program(bench: &Bench, name: &str, script: &str) -> PathBuf {
-    bench.write(name, &format!("#!/bin/sh\n{script}\n"));
     let path = bench.path(name);
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    program::write(&path, &format!("#!/bin/sh\n{script}\n"));
     path
 }
 

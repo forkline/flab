@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 
 use crate::asked::Page;
 use crate::bench::{Bench, Server, wait_until};
+use crate::program;
 use crate::{recovery, tools};
 
 const URL: &str = "git@code.example:acme/tasks.git";
@@ -32,9 +33,8 @@ fn bench() -> Bench {
     let bench = Bench::simple();
     let ssh = "#!/bin/sh\nfor last; do :; done\neval \"set -- $last\"\n\
                cd \"${0%/*}/theirs\" && unset GIT_ALLOC_LIMIT\nexec \"$1\" \"$2\"\n";
-    bench.write("fake-ssh", ssh);
     let path = bench.path("fake-ssh");
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    program::write(&path, ssh);
     let ssh = path.to_str().unwrap();
     bench.write("home/gitconfig", &format!("[core]\n\tsshCommand = {ssh}\n"));
     for (file, text) in [

@@ -903,12 +903,12 @@ impl Core {
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::os::unix::fs::OpenOptionsExt;
     use std::thread;
 
     use serde_json::json;
 
     use super::*;
+    use crate::program;
 
     /// A Flab with an engine that is there and never answers: conversations are made, and nobody
     /// works on them. The clock is made up.
@@ -974,9 +974,7 @@ mod tests {
         /// A program that does this, and then ends well.
         fn program(&self, does: &str) -> PathBuf {
             let path = self.dir.path().join(new_id().unwrap());
-            let mut options = File::options();
-            let file = options.write(true).create_new(true).mode(0o700).open(&path);
-            write!(file.unwrap(), "#!/bin/sh\n{does}\nexit 0\n").unwrap();
+            program::write(&path, &format!("#!/bin/sh\n{does}\nexit 0\n"));
             path
         }
 

@@ -67,6 +67,8 @@ mod outdated;
 pub mod places;
 pub mod private;
 mod product_notes;
+#[cfg(test)]
+mod program;
 mod query;
 pub mod ready;
 pub mod records;

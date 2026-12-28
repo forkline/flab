@@ -439,17 +439,13 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::program;
 
     /// A data folder, and a program in a folder of this name.
     fn menu(dir: &Path, program: &str) -> Menu {
         let program = dir.join(program);
-        fs::create_dir_all(program.parent().unwrap()).unwrap();
-        fs::write(
-            &program,
-            "#!/bin/sh\nprintf '%s\\n' \"$0\" \"$@\" >\"$SAID\"\n",
-        )
-        .unwrap();
-        fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+        let says = "#!/bin/sh\nprintf '%s\\n' \"$0\" \"$@\" >\"$SAID\"\n";
+        program::write(&program, says);
         Menu::new(dir.join("data"), program)
     }
 
