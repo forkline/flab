@@ -43,19 +43,23 @@ test('answers for an old binding are dropped', async ({ page }) => {
   await page.evaluate(() => {
     ;(globalThis as Holding).holds = true
   })
-  const old = await frame.evaluate((ref) => {
+  const old = await frame.evaluate(async (ref) => {
     const binding = window.start.inputs.run?.binding
     window.port.postMessage({ type: 'read', id: 900, binding, ref })
+    // Flab takes the messages in the order in which they were sent. So with the answer to this one,
+    // which needs no data, the read before it has begun.
+    await window.ask({ type: 'describe', kind: 'flab/run' })
     return binding
   }, run('dependencies'))
-  await expect.poll(() => page.evaluate(() => (globalThis as Holding).held.length)).toBe(1)
+  // It has no answer, so it waits. Other reads of the page can wait with it.
+  const received = () =>
+    frame.evaluate(() => window.received.map(({ type, id }) => (id ? `${type} ${id}` : type)))
+  expect(await received()).toEqual(['reply 1'])
   await page.evaluate(() => {
     ;(globalThis as Holding).holds = false
   })
   await selectRun(page, /Split the currency/)
-  const received = () =>
-    frame.evaluate(() => window.received.map(({ type, id }) => (id ? `${type} ${id}` : type)))
-  await expect.poll(received).toEqual(['input'])
+  await expect.poll(received).toEqual(['reply 1', 'input'])
 
   // The answer comes now, after the change. A read for the old binding that is sent after the
   // change gets nothing either. The answer to one for the new binding comes after both.
@@ -64,13 +68,13 @@ test('answers for an old binding are dropped', async ({ page }) => {
   })
   await frame.evaluate(
     ([old, ref]) => {
-      const bound = window.received[0] as unknown as { bound: { binding: number } }
+      const bound = window.received[1] as unknown as { bound: { binding: number } }
       window.port.postMessage({ type: 'read', id: 901, binding: old, ref })
       window.port.postMessage({ type: 'read', id: 902, binding: bound.bound.binding, ref })
     },
     [old, run('dependencies')] as const,
   )
-  await expect.poll(received).toEqual(['input', 'reply 902'])
+  await expect.poll(received).toEqual(['reply 1', 'input', 'reply 902'])
 })
 
 test('switching quickly ends on the last run', async ({ page }) => {
