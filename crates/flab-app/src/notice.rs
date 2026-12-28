@@ -41,6 +41,26 @@ pub fn bar(
     bar
 }
 
+/// Says that Flab couldn't start, without any window of it, and waits until that is closed.
+pub fn say(text: &str) -> Result<(), String> {
+    // As its windows, so that the desktop shows it as Flab's.
+    gtk::glib::set_prgname(Some("flab-app"));
+    gtk::glib::set_application_name("Flab");
+    gtk::init().map_err(|_| "there is no desktop to say it on")?;
+    let question = gtk::MessageDialog::new(
+        None::<&gtk::Window>,
+        gtk::DialogFlags::empty(),
+        gtk::MessageType::Error,
+        gtk::ButtonsType::Close,
+        "Flab couldn’t start",
+    );
+    question.set_title("Flab");
+    question.set_secondary_text(Some(text));
+    question.run();
+    question.close();
+    Ok(())
+}
+
 /// Asks in front of the window, and gives the place of the chosen button. The first one has the
 /// focus. Nothing if the question was closed.
 pub async fn ask(

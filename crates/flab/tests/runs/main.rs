@@ -22,6 +22,7 @@ mod goals;
 mod history;
 mod leaving;
 mod limits;
+mod menu;
 mod named_commands;
 mod next;
 mod notes;

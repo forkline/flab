@@ -79,7 +79,14 @@ fn report(reply: &Reply) {
 }
 
 fn run() -> Result<(), String> {
-    let given = read(env::args_os().skip(1))?;
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    // What `flab` has to say when it was started from the applications menu and can't go on.
+    if let [flag, text] = args.as_slice()
+        && flag == "--say"
+    {
+        return notice::say(&text.to_string_lossy());
+    }
+    let given = read(args.into_iter())?;
     let place = Place::new(&given.data).map_err(|error| error.to_string())?;
     let claim = place.claim(FOR_THE_LAST_ONE);
     let claim = claim.map_err(|error| error.to_string())?;

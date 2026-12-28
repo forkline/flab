@@ -29,7 +29,7 @@ just build
 
 `target/release/flab` is all that Flab needs: put it wherever you like. `target/release/flab-app` is its window, and `flab` finds it in the same folder or in `PATH`. Without WebKitGTK, `just build` leaves it out and says so, and Flab opens in your browser.
 
-For an icon among your programs, copy `crates/flab-app/desktop/flab-app.desktop` to `~/.local/share/applications/`, without another name, and `flab.svg` beside it to `~/.local/share/icons/hicolor/scalable/apps/`. `flab` then has to be in `PATH`.
+For an entry in your applications menu, run `./target/release/flab desktop`. The entry names that file, so run it again if you move it.
 
 ## Try the packages on your computer
 
