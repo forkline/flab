@@ -2,7 +2,7 @@
 
 **Accepted** on 23 December 2026: the three ways and the query of a panel. How Flab writes into your repository, the form, the preview, your own copy and asking an agent were accepted on 24 December 2026.
 
-**Proposed** on 28 December 2026, and not built: [Making by talking, live](#making-by-talking-live). Until its parts are there, what the sections before it say holds.
+**Accepted** on 28 December 2026, and not built: [Making by talking, live](#making-by-talking-live). Until its parts are there, what the sections before it say holds.
 
 ## Context
 
@@ -157,7 +157,7 @@ The check also finds three mistakes that a build lets through and that would onl
 
 ### Making by talking, live
 
-**Proposed on 28 December 2026, not built.** [The plan](../plans/live-making.md) has the parts, and [a prototype](../design/README.md#making-by-talking) shows it.
+**Accepted on 28 December 2026, not built.** [The plan](../plans/live-making.md) has the parts, and [a prototype](../design/README.md#making-by-talking) shows it.
 
 "Ask an agent" in Tools and a conversation that makes a tool are two ways to do one thing. The first one is a form, a run and a result page. You don't see what the agent does, each change is another round, and each preview wants a press.
 
@@ -227,6 +227,8 @@ Today Flab lists what a tool may do before its preview opens, since "it can stil
 - **Nothing changes under your hand.** While a button of the mouse is down, or you type in the preview, the new one waits, and the bar says "A newer one is ready". The half second of [0057](0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared) holds.
 
 #### Keep, with one press
+
+**Decided on 28 December 2026:** one press commits, with the plan beside the button. Not built.
 
 **"Your yes names exactly that plan" stays, and the plan is beside the button instead of behind it.** The bar says what "Keep" does: "Add “Cost skyline” to your tools. It reads your runs, and may ask you to answer one. One commit, in tools/cost-skyline." The press names that plan, and if anything is different by then, nothing is written.
 
@@ -298,7 +300,7 @@ Today Flab lists what a tool may do before its preview opens, since "it can stil
 | Open the preview at once, because the frame is isolated | It can still read your work and tell other tools about it. [The proposal](#a-preview-opens-at-once-because-it-cant-do-anything) takes away the second. |
 | **A tool that fails** | |
 | Send what failed to the agent by itself | It could go round without end, and words from the tool would reach the agent before anybody had seen them. [The proposal](#what-fails-reaches-the-agent-in-its-own-turn) has an end and no words of the tool. |
-| **Making by talking, live** (proposed) | |
+| **Making by talking, live** (not built) | |
 | Show the conversation of the run beside its result | Two kinds of conversation, and each change is still an answer to a question of a factory |
 | Send what fails as a message of yours | Only you send ([0057](0057-the-field-is-flabs.md)). The record would say that you wrote something that you never saw. |
 | Give the agent the whole error, between marks | Marks are a request to a model and not a wall. An error can have a line of a ticket in it. |

@@ -1,6 +1,6 @@
 # 0057. In a conversation only you send, you see what goes along, and it becomes work through a summary that you edit
 
-**Accepted** on 24 December 2026. Notes of a product are a card and a next step ([0106](0106-notes-of-a-product.md)).
+**Accepted** on 24 December 2026. Notes of a product are a card and a next step ([0106](0106-notes-of-a-product.md)). **Proposed** on 28 December 2026, and not built: [Staying, or one after the other](#staying-or-one-after-the-other).
 
 ## Context
 
@@ -76,7 +76,7 @@ The same rule holds for the other forms that start an engine: "Ask an agent" wai
 
 ### Staying, or one after the other
 
-**Proposed on 28 December 2026, not built.** A conversation can be looked at in two ways, and there is one kind of it ([0019](0019-today.md#the-queue-one-after-the-other)). The strip is the same in both. What differs is what "Send" does then, and the button says it:
+**That it comes, after [making by talking](../plans/live-making.md#decided), was decided on 28 December 2026. How it works is proposed. Not built.** A conversation can be looked at in two ways, and there is one kind of it ([0019](0019-today.md#the-queue-one-after-the-other)). The strip is the same in both. What differs is what "Send" does then, and the button says it:
 
 | | Where | `Enter` in the field | `Ctrl+Enter` |
 | --- | --- | --- | --- |

@@ -128,7 +128,7 @@ It extends the file of [step 18](../plans/wave-4-the-working-day.md#step-18-arra
 
 ### 5. An agent can be asked for a workspace
 
-It extends "ask an agent" ([0015](0015-three-ways-to-make-a-tool.md#asking-an-agent-for-a-tool-is-a-run)), which today writes one tool. It writes a workspace file and panels, and you see them before you keep them. It never writes a connection: it says which one is needed, and you set it up and allow it. How that looks is [proposed in 0099](0099-a-workspace-is-a-file.md#with-an-agent): in the workspace itself, step by step.
+It extends "ask an agent" ([0015](0015-three-ways-to-make-a-tool.md#asking-an-agent-for-a-tool-is-a-run)), which today writes one tool. It writes a workspace file and panels, and you see them before you keep them. It never writes a connection: it says which one is needed, and you set it up and allow it. How that looks is [decided in 0099](0099-a-workspace-is-a-file.md#with-an-agent), and not built: in the workspace itself, step by step.
 
 ### 6. If lines aren't enough, an extension judges
 

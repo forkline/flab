@@ -1,6 +1,6 @@
 # Making by talking, live, and the queue
 
-Proposed on 28 December 2026. Nothing of it is built.
+**Decided on 28 December 2026,** as what comes after 0.1.0-rc.4. **Nothing of it is built,** and the times below are aims or estimates unless they say that they were measured. [How the queue works](../decisions/0019-today.md#the-queue-one-after-the-other) is still proposed.
 
 **You talk, and what you talk about takes shape beside you:** a tool in Tools, or any workspace, at its place, with your data. And while agents work on other things, one page brings you the next one that needs you. How it looks can be played: [a tool](../design/prototypes/live-tools.html), [a workspace](../design/prototypes/live-workspace.html), [the queue](../design/prototypes/live-queue.html), [on a phone](../design/prototypes/live-phone.html).
 
@@ -14,6 +14,16 @@ Proposed on 28 December 2026. Nothing of it is built.
 | Another engine in the middle, and what a list says | [0061](../decisions/0061-a-conversation.md#another-engine-in-the-middle) |
 
 What others do is in [Making things by talking](../research/making-by-conversation.md) and [Many conversations](../research/one-after-the-other.md).
+
+## Decided
+
+On 28 December 2026:
+
+- **"Keep" commits with one press,** and the plan is beside the button instead of behind it ([0015](../decisions/0015-three-ways-to-make-a-tool.md#keep-with-one-press)).
+- **A yes to commands may hold for one conversation.** It is never the first button, and it ends when the words of others come in ([0016](../decisions/0016-named-commands.md#once-for-a-conversation)).
+- **Making comes first, and the queue after it.** It begins with parts 1 to 3.
+
+What has to be measured is [still open](#measure-first), and a part that needs a measurement waits for it.
 
 ## Against the film
 
@@ -106,7 +116,7 @@ Sizes are changed lines with tests, estimated. Each can be built, tested and mer
 | --- | --- | --- |
 | 1. [A preview opens by itself](#1-a-preview-opens-by-itself) | 600 |  |
 | 2. [A plain version first](#2-a-plain-version-first) | 200 | 1, a measurement |
-| 3. [Engine and model in the field](#3-engine-and-model-in-the-field) | 300 | The list of models |
+| 3. [Engine and model in the field](#3-engine-and-model-in-the-field) | 300 |  |
 | 4. ["Ask an agent" is a conversation](#4-ask-an-agent-is-a-conversation) | 900 | 1 |
 | 5. [Being made](#5-being-made) | 450 | 4, a measurement |
 | 6. [What fails reaches the agent](#6-what-fails-reaches-the-agent) | 550 | 1, a measurement |
@@ -127,8 +137,8 @@ Sizes are changed lines with tests, estimated. Each can be built, tested and mer
 Together about 9,500 lines.
 
 - **After part 8, the film's scene is real,** from the sentence to the panel in the workspace, without its cut and with fewer presses.
-- **Parts 9 to 12 are the queue.** They need nothing of 1 to 8, and can be built at the same time.
-- **Parts 1, 2 and 3 can go into a release by themselves,** each alone, and so can 4 with 5, and 9 to 12 together. If only one thing is built, it is part 1. If two, 1 and 2.
+- **Parts 9 to 12 are the queue.** They need nothing of 1 to 8, but come after them.
+- **Parts 1, 2 and 3 can go into a release by themselves,** each alone, and so can 4 with 5, and 9 to 12 together. The first three are built first.
 
 ### 1. A preview opens by itself
 
@@ -140,7 +150,7 @@ Together about 9,500 lines.
 
 ### 2. A plain version first
 
-**Result:** something that works, with your data, in a fraction of the time.
+**Aim, not measured yet:** something that works, with your data, in a fraction of the time.
 
 - **Core:** the guide in two parts. The first is a panel without code, in a few KB, and the second is all the rest. The words for the agent say the order: a plain version first, then the picture, code as soon as something of it works, small changes with `replace`. Both times in the record of the conversation.
 - **Page:** nothing. With part 1, each version shows by itself.
@@ -149,7 +159,7 @@ Together about 9,500 lines.
 ### 3. Engine and model in the field
 
 - **Page:** the line "engine, model" of the strip becomes a menu in the field, with the engines that can be used and the models that each says it has. It works with the keyboard, and shows from which message on another model counts. `Send` waits until both are known, as now.
-- **Core:** changing the model exists. The list of models is work of its own that is on its way.
+- **Core:** changing the model exists, and so do the models that each engine says it has and [the usual one of each](../decisions/0101-shared-and-yours.md#the-model-of-each-engine).
 - **Tests:** a change while a turn works counts for the next message. A model that is gone holds the message, and says so.
 
 ### 4. "Ask an agent" is a conversation

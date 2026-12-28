@@ -1,6 +1,6 @@
 # 0031. An agent in a run reads its own run over MCP, with a key for one turn
 
-**Accepted** on 23 December 2026
+**Accepted** on 23 December 2026. Accepted on 28 December 2026, and not built: [two operations for a workspace, and what a preview says](#two-operations-for-a-workspace-and-what-a-preview-says).
 
 ## Context
 
@@ -55,7 +55,7 @@ Accepted on 26 December 2026. **A conversation can show the person a tool that i
 
 ### Two operations for a workspace, and what a preview says
 
-**Proposed on 28 December 2026, not built.** Only a conversation in ["Only Flab"](0055-where-a-conversation-works.md#only-flab) has them, and there it has nothing else.
+**Accepted on 28 December 2026, not built.** Only a conversation in ["Only Flab"](0055-where-a-conversation-works.md#only-flab) has them, and there it has nothing else.
 
 | Operation | What it does |
 | --- | --- |

@@ -1,6 +1,6 @@
 # 0055. A conversation works in a private copy unless you choose your own folder, and what you allow there counts for the whole command or path
 
-**Accepted** on 24 December 2026. **Proposed** on 28 December 2026, and not built: [Only Flab](#only-flab).
+**Accepted** on 24 December 2026. **Accepted** on 28 December 2026, and not built: [Only Flab](#only-flab).
 
 ## Context
 
@@ -25,7 +25,7 @@ The place is always on the screen, next to the field where you write. "My folder
 
 ### Only Flab
 
-**Proposed on 28 December 2026, not built.** A fifth place, for a conversation that only [makes tools and workspaces](0015-three-ways-to-make-a-tool.md#making-by-talking-live): **the agent has Flab's operations and nothing else.** No files, no commands, no web, no other servers. It is what "Ask an agent" and "Change with an agent" begin with, and nobody has to choose it.
+**Accepted on 28 December 2026, not built.** A fifth place, for a conversation that only [makes tools and workspaces](0015-three-ways-to-make-a-tool.md#making-by-talking-live): **the agent has Flab's operations and nothing else.** No files, no commands, no web, no other servers. It is what "Ask an agent" and "Change with an agent" begin with, and nobody has to choose it.
 
 **So there is nothing to ask, and the three answers below stay as they are.** They are about what an engine does on your computer. Here it can't do anything there. It is a place with fewer abilities, not one with looser rules.
 
@@ -155,7 +155,7 @@ All of it: the whole command or path, with hidden characters made visible, and t
 | Refuse a second conversation in "my folder" | Flab would forbid what it can't prevent in your editor or terminal |
 | A copy of your Flab repository, and a branch of it | Flab reads products, tools and drafts from the folder, so nothing would show until you merge |
 | Let the agent write definitions through Flab's operations | More operations, and it can write the files already. `flab check` says what is wrong. |
-| Fewer questions in an ordinary conversation while it makes a tool (proposed [Only Flab](#only-flab)) | It has your files and commands. Which call is for the tool and which isn't would be a guess. |
+| Fewer questions in an ordinary conversation while it makes a tool ([Only Flab](#only-flab), not built) | It has your files and commands. Which call is for the tool and which isn't would be a guess. |
 | A second model that judges each request | Others say themselves that it is no security boundary, and nobody could say why it said yes |
 | **What is allowed** | |
 | Pass on the engine's "always" | In OpenCode it allowed another command too, in every later session |

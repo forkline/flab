@@ -10,7 +10,7 @@
 | [4. The working day](wave-4-the-working-day.md) | Conversation, work items, notes, Today, Runs and Factories, arranging, blocks in answers |
 | [4, second half. Work everywhere](wave-4-work-everywhere.md) | A foreman and its goal, repositories and automations |
 | [5. Living in it](wave-5-living-in-it.md) | Recovery screen, first start, a week in Flab |
-| [Making by talking, live](live-making.md) | Proposed, not in V1 yet: a conversation beside what it makes, in Tools and in any workspace, and a queue of what needs you |
+| [Making by talking, live](live-making.md) | Comes after 0.1.0-rc.4, and isn't built: a conversation beside what it makes, in Tools and in any workspace, and then a queue of what needs you |
 
 **Formats marked "proposed" aren't decided.** They are here so that a step starts from something concrete. Whoever builds the step settles them, and writes the result into the design docs before the code.
 

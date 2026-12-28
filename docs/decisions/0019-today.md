@@ -52,7 +52,7 @@ The exact rules and limits are in [the daily file](../extensions.md#the-daily-fi
 
 ### The queue, one after the other
 
-**Proposed on 28 December 2026, not built.** [The plan](../plans/live-making.md#the-queue) has the parts, and [a prototype](../design/README.md#making-by-talking) shows it.
+**That it comes, after [making by talking](../plans/live-making.md#decided), was decided on 28 December 2026. How it works is proposed. Not built.** [The plan](../plans/live-making.md#the-queue) has the parts, and [a prototype](../design/README.md#making-by-talking) shows it.
 
 There are two ways to work with agents. In one you stay: you plan, or change a workspace, and answer within seconds. In the other you ask, turn to the next thing, and come back when there is an answer. The second needs somebody who holds the place for you.
 

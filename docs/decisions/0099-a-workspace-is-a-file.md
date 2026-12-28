@@ -1,6 +1,6 @@
 # 0099. A workspace is a file, and what you arrange stays yours until you save it there
 
-**Accepted** on 25 December 2026; panel heights and tools that need room on 24 December · Of [step 18](../plans/wave-4-the-working-day.md#step-18-arranging), built (the file, Flab's own as files, panels inside of it, what stays for now, what is yours, comments in lists, arranging in words, with keys, by dragging and on a phone, saving it into the repository, and new ones in the page). · **Proposed** on 28 December 2026, and not built: [With an agent](#with-an-agent). · Renames a folder of [0003](0003-definitions-and-records.md)
+**Accepted** on 25 December 2026; panel heights and tools that need room on 24 December · Of [step 18](../plans/wave-4-the-working-day.md#step-18-arranging), built (the file, Flab's own as files, panels inside of it, what stays for now, what is yours, comments in lists, arranging in words, with keys, by dragging and on a phone, saving it into the repository, and new ones in the page). · **Accepted** on 28 December 2026, and not built: [With an agent](#with-an-agent). · Renames a folder of [0003](0003-definitions-and-records.md)
 
 ## Context
 
@@ -120,7 +120,7 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 
 ### With an agent
 
-**Proposed on 28 December 2026, not built.** [The plan](../plans/live-making.md) has the parts, and [a prototype](../design/README.md#making-by-talking) shows it.
+**Accepted on 28 December 2026, not built.** [The plan](../plans/live-making.md) has the parts, and [a prototype](../design/README.md#making-by-talking) shows it.
 
 **"Change with an agent"** is next to "Arrange", in the commands and in `⋯` of each panel, in every workspace. A conversation opens at the side, and what the agent changes shows up in the workspace itself, as it happens.
 
@@ -235,7 +235,7 @@ New ones come after Flab's own, before Tools. **"Workspaces"** in the navigation
 | **What a file starts** | |
 | Ask before every tool that a file opens | People learn to press it, and only commands reach out of the frame |
 | Ask before no tool | A stranger's value would reach a command that you allowed |
-| **With an agent** (proposed) | |
+| **With an agent** (not built) | |
 | Let the agent change yours, with undo | A step that nobody looked at would be in all of your browsers, and "only Flab's page changes yours" would be gone |
 | The conversation as a panel of the workspace | The agent could take itself out, and it would be in what you keep |
 | Show the agent what the panels show | Every ticket on the screen would be a text that steers it |

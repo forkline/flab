@@ -1,6 +1,6 @@
 # 0016. A tool reaches your computer only through named commands, and you allow each one with its content
 
-**Accepted** on 23 December 2026. Commands that follow came on 24 December 2026. **Proposed** on 28 December 2026, and not built: [Once for a conversation](#once-for-a-conversation).
+**Accepted** on 23 December 2026. Commands that follow came on 24 December 2026. **Accepted** on 28 December 2026, and not built: [Once for a conversation](#once-for-a-conversation).
 
 ## Context
 
@@ -60,7 +60,7 @@ How a command is written, with every field and number, is in [Extending Flab](..
 
 ### Once for a conversation
 
-**Proposed on 28 December 2026, not built.** While an agent [makes a tool with you](0015-three-ways-to-make-a-tool.md#making-by-talking-live), its script changes with each revision, and each asks again. So the question has one more answer there: **"Run it, and later ones here without asking".**
+**Accepted on 28 December 2026, not built.** While an agent [makes a tool with you](0015-three-ways-to-make-a-tool.md#making-by-talking-live), its script changes with each revision, and each asks again. So the question has one more answer there: **"Run it, and later ones here without asking".**
 
 | It counts for | It doesn't count for |
 | --- | --- |
