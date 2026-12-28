@@ -9,6 +9,7 @@ mod bench;
 mod blocks;
 mod branches;
 mod changes;
+mod choose;
 mod commands;
 mod connections;
 mod day;
