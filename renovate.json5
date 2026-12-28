@@ -1,0 +1,184 @@
+// What merges by itself and what waits for a person is in docs/releasing.md. A rule further down
+// wins over one above it. `config:recommended` leaves `vendor/`, `examples/` and folders called
+// `tests/` alone: what is there is a changed copy, a sample or a fixture. The packages of
+// `ui/tests/` take their versions from the catalog of `ui/pnpm-workspace.yaml`, so they move with it.
+{
+  $schema: 'https://docs.renovatebot.com/renovate-schema.json',
+  extends: [
+    'config:recommended',
+  ],
+  configMigration: true,
+  customManagers: [
+    {
+      customType: 'regex',
+      description: 'Versions after a `# renovate:` comment in workflows',
+      managerFilePatterns: [
+        '/^\\.github/workflows/[^/]+\\.ya?ml$/',
+      ],
+      matchStrings: [
+        '#\\srenovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)( versioning=(?<versioning>\\S+))?\n.*?: (?<currentValue>.*)\n',
+      ],
+      versioningTemplate: '{{#if versioning}}{{{versioning}}}{{else}}semver{{/if}}',
+    },
+    {
+      // Found by their names and not by a comment: one line installs two of them, and the
+      // documents name the same versions.
+      customType: 'regex',
+      description: 'Tools that pip and pipx install',
+      managerFilePatterns: [
+        '/^\\.github/workflows/[^/]+\\.ya?ml$/',
+        '/^docs/releasing\\.md$/',
+      ],
+      matchStrings: [
+        '(?<depName>rust-just|cargo-zigbuild|ziglang)==(?<currentValue>\\d+\\.\\d+\\.\\d+)',
+      ],
+      datasourceTemplate: 'pypi',
+    },
+    {
+      // A change of `build.sh` fails the checks until the `main.wasm` of the template is built
+      // again, so this always needs a person.
+      customType: 'regex',
+      description: 'The wasm-tools that builds a connector in Rust',
+      managerFilePatterns: [
+        '/^crates/flab/templates/connector/rust/build\\.sh$/',
+        '/^crates/flab/src/new\\.rs$/',
+        '/^docs/connectors\\.md$/',
+      ],
+      matchStrings: [
+        'wasm-tools --version (\\\\\\n\\s*)?(?<currentValue>\\d+\\.\\d+\\.\\d+)',
+      ],
+      depNameTemplate: 'wasm-tools',
+      datasourceTemplate: 'crate',
+    },
+  ],
+  packageRules: [
+    {
+      commitMessagePrefix: 'build(deps): ',
+      matchPackageNames: [
+        '/.*/',
+      ],
+    },
+    // Patch and minor updates merge once the check "All checks" passed. That includes Rust: the
+    // checks run clippy with warnings as errors, so new lints stop it. Major updates, those of 0.x
+    // versions and new commits behind the same tag of an action wait for a person.
+    {
+      matchUpdateTypes: [
+        'patch',
+      ],
+      matchCurrentVersion: '!/^0/',
+      automerge: true,
+      automergeType: 'pr',
+      ignoreTests: false,
+      platformAutomerge: true,
+      matchPackageNames: [
+        '/.*/',
+      ],
+    },
+    {
+      matchUpdateTypes: [
+        'minor',
+      ],
+      matchCurrentVersion: '!/^0/',
+      automerge: true,
+      automergeType: 'pr',
+      ignoreTests: false,
+      platformAutomerge: true,
+      matchPackageNames: [
+        '/.*/',
+      ],
+    },
+    {
+      // pnpm refuses a lock file with a version that is less than a day old. Three days leave room,
+      // and Renovate proposes the newest version that is old enough.
+      matchDatasources: [
+        'npm',
+      ],
+      minimumReleaseAge: '3 days',
+    },
+    {
+      // Flab's window is built on Ubuntu 22.04 because it is the oldest with its WebKitGTK, so what
+      // is built there also starts on newer systems. See docs/decisions/0107. Renovate doesn't read
+      // those jobs today, which name the image in a matrix, and this holds if it does. A newer image
+      // for the other jobs is a major update, which never merges by itself.
+      matchDatasources: [
+        'github-runners',
+      ],
+      matchCurrentValue: '/^22\\.04/',
+      enabled: false,
+    },
+    {
+      // The distributions that the install test uses are chosen, such as the oldest that Flab
+      // supports. They aren't meant to be the newest. Renovate finds no version of one there today.
+      matchFileNames: [
+        'packaging/install-test/**',
+      ],
+      enabled: false,
+    },
+    {
+      // Tauri uses these itself, so they have to be the versions that it uses.
+      matchManagers: [
+        'cargo',
+      ],
+      matchPackageNames: [
+        'tauri',
+        'gtk',
+        'gdkx11',
+        'webkit2gtk',
+        'javascriptcore-rs',
+      ],
+      groupName: 'tauri',
+    },
+    {
+      // A version that is fixed with `=` is fixed for a reason, and an update is a decision.
+      matchManagers: [
+        'cargo',
+      ],
+      matchCurrentValue: '/^=/',
+      automerge: false,
+    },
+    {
+      // `vendor/rolldown_common` is a changed copy of one version. A person has to copy the new one
+      // and change it again, see vendor/README.md.
+      matchManagers: [
+        'cargo',
+      ],
+      matchPackageNames: [
+        'rolldown',
+        'rolldown_*',
+      ],
+      groupName: 'rolldown',
+      automerge: false,
+    },
+    {
+      // Only every twelfth version of Wasmtime gets repairs for two years. See
+      // docs/decisions/0075.
+      matchPackageNames: [
+        'wasmtime',
+      ],
+      allowedVersions: '/^(48|60|72|84|96)\\./',
+    },
+    {
+      // `wat` comes from the same repository and has the same version.
+      matchPackageNames: [
+        'wasm-tools',
+        'wat',
+      ],
+      groupName: 'wasm-tools',
+    },
+    {
+      matchPackageNames: [
+        'cargo-zigbuild',
+        'ziglang',
+      ],
+      groupName: 'zig',
+    },
+    {
+      matchPackageNames: [
+        'svelte',
+        'svelte-check',
+        '@sveltejs/vite-plugin-svelte',
+      ],
+      groupName: 'svelte',
+    },
+  ],
+}

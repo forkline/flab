@@ -28,6 +28,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
+  # renovate: datasource=rust-version depName=rust
   RUST_VERSION: 1.100.0
 
 jobs:
