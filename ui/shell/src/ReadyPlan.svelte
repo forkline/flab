@@ -72,8 +72,9 @@ function hear(element: HTMLElement) {
     {#if file.diff}<div class="changes" {@attach showDiff(file.diff)}></div>{/if}
   {/each}
   <div class="buttons">
-    <button class="yes" aria-disabled={busy} onclick={onYes}>{busy ? 'Working…' : yes}</button>
-    <button onclick={onNo}>Leave it as it is</button>
+    <!-- In a form, a button without a type would send that too, and ask for another plan. -->
+    <button type="button" class="yes" aria-disabled={busy} onclick={onYes}>{busy ? 'Working…' : yes}</button>
+    <button type="button" onclick={onNo}>Leave it as it is</button>
   </div>
 </section>
 

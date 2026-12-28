@@ -525,6 +525,74 @@ test('an edit after the plan takes the plan away', async ({ page, create }) => {
   await expect(plan(page)).toHaveCount(0)
 })
 
+test('a yes is sent once, and its plan stays until the next step can be opened', async ({
+  page,
+  create,
+}) => {
+  const bench = await nobody(create)
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  const git = step(page, 'Your name in Git')
+  await git.getByRole('textbox', { name: 'Name' }).fill('Ana')
+  await git.getByRole('textbox', { name: 'Email' }).fill('ana@example.com')
+  await git.getByRole('button', { name: 'Review' }).click()
+  await expect(plan(page)).toBeVisible()
+
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  let sent = 0
+  await page.route('**/api/ready/change', async (route) => {
+    sent += 1
+    await held
+    await route.continue()
+  })
+  await plan(page).getByRole('button', { name: 'Save the name' }).click()
+  await expect(plan(page).getByRole('button', { name: 'Working…' })).toBeVisible()
+  // Nor does the form ask again by itself, or with Enter in a field.
+  await git.getByRole('textbox', { name: 'Name' }).press('Enter')
+  await expect(plan(page).getByRole('button', { name: 'Working…' })).toBeVisible()
+  expect(sent).toBe(1)
+  answer()
+  await done(page, 'Your name in Git')
+  expect(sent).toBe(1)
+})
+
+test('a press on a step that opened by itself just now leaves it open', async ({
+  page,
+  create,
+}) => {
+  const bench = await nobody(create)
+  await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'setup')
+  await expect(step(page, 'An engine')).toBeVisible()
+  // Somebody aims at the next step, and it opens before the press arrives.
+  await page.evaluate(() => {
+    const row = document.querySelector('#row-engine') as HTMLElement
+    row.addEventListener(
+      'focusin',
+      () => {
+        row.querySelector<HTMLElement>('button.line')?.click()
+        document.body.dataset.pressed = 'yes'
+      },
+      { once: true },
+    )
+  })
+  await nameAndRepository(page)
+  await expect(page.locator('body[data-pressed]')).toHaveCount(1)
+  const line = step(page, 'An engine').getByRole('button', { name: /^An engine/ })
+  await expect(line).toHaveAttribute('aria-expanded', 'true')
+  await expect(
+    step(page, 'An engine').getByRole('button', { name: 'Check OpenCode' }),
+  ).toBeVisible()
+  // It is theirs now, so the next press closes it.
+  await line.click()
+  await expect(line).toHaveAttribute('aria-expanded', 'false')
+})
+
 test('what is done leads on to the next thing to do', async ({ page, create }) => {
   const bench = await nobody(create)
   await bench.serve()
