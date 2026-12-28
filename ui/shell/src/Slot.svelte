@@ -235,6 +235,8 @@ let height = $state(Number(localStorage.getItem(heightKey)) || 120)
 /** Whether the tool said how high it is, which it does with its first answers drawn. */
 let measured = $state(false)
 let dayRead = $state(false)
+/** Flab’s question about ids is below the tool. */
+let idsAsked = $state(false)
 
 function setHeight(now: number) {
   measured = true
@@ -595,6 +597,9 @@ function togglePins() {
         conversation={mapped}
         rank={(tool.talks ? 1_000_000 : 0) + id}
         onAnswered={() => page?.contentWindow?.focus()}
+        onShows={(isShown) => {
+          idsAsked = isShown
+        }}
       />
     {/key}
   {/if}
@@ -613,6 +618,7 @@ function togglePins() {
       services={services.talk}
       {conversation}
       selected={picked}
+      asksBelowTool={idsAsked}
       onChoose={onTalk}
     />
   {/if}

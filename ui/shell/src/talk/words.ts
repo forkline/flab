@@ -50,8 +50,14 @@ export const works = ({ state }: Conversation) => state === 'working' || state =
 /** The core's reasons begin with a small letter and have no full stop. */
 const reasonOf = (text: string) => visibly(text).replace(/[.\s]+$/, '')
 
-/** What a person can do about an engine that doesn't start or lets nobody in. */
+/** Whether the runner holds a message because the engine doesn't take the chosen model. */
+export const refusesModel = (reason: string | undefined) =>
+  reason?.startsWith("the engine doesn't take the model ") ?? false
+
+/** What a person can do about an engine that doesn't start, lets nobody in or lacks a model. */
 export function helpFor(reason: string) {
+  if (refusesModel(reason))
+    return 'Choose another model in the field, and your message goes with that one.'
   if (/could not start/i.test(reason))
     return 'Flab starts the engine with a command from settings.json. Is it installed, and does the command work in a terminal?'
   if (/sign(ed)?.?in|log(ged)?.?in|auth|credential|api.?key|unauthor|\b401\b/i.test(reason))

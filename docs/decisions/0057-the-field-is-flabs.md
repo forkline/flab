@@ -20,8 +20,8 @@ The strip has, from top to bottom:
 
 1. open requests and questions of the engine ([0055](0055-where-a-conversation-works.md)), with the agent that asks. A map of agents ([0081](0081-every-way-of-working.md)) can point at one, and you answer it here.
 2. [what will be sent along](#what-goes-along)
-3. the field, with "Send" or "Stop"
-4. the place, the engine and the model
+3. the field, with [the engine and the model](#the-engine-and-the-model-are-in-the-field), and "Send" or "Stop"
+4. the place
 
 Without a conversation, the same strip starts one.
 
@@ -30,6 +30,16 @@ Without a conversation, the same strip starts one.
 **A tool can suggest, and you send.** `flab.request('flab/conversation.draft', conversation, { text })` puts text into the field if it is empty. Otherwise it is refused with a reason. So is a request without a click in the tool, so it never comes while you have the keyboard in the field. Empty lines at both ends, and more than one in a row, are taken out. The strip says which tool it came from until the text is sent or you empty the field, also after you change it: “From the tool “Conversation”. Read it first.”, quietly, and for a tool of your own also where it is, so that it can't pass for one of Flab's with the same title. A second press on a block in an answer ([0028](0028-shape-of-blocks.md)) may replace the text that the first one put there, if you haven't changed it.
 
 **What you wrote and didn't send stays** in the page's storage in this browser, one draft for each conversation. Every tab has the same one: what one tab sends leaves the field of the others, unless it was changed there. Flab empties a field only if it holds exactly the words that were sent. It never cuts them out of a longer text. The page keeps in the same way what you typed for a new work item, for a run that you didn't start and in “Ask an agent” of a tool. So nothing has to ask before a window closes, also not the window of the desktop app, which keeps this storage in Flab's data folder ([experiment 84](../experiments/0084-what-the-tests-found-in-webkit.md)).
+
+### The engine and the model are in the field
+
+**Beside "Send" the field says where a message goes,** such as “Claude Code · Sonnet”, and a press opens the list to choose from. A new conversation and one that is there have it at the same place. In a wide panel the choice and "Send" stand [after what is written](0018-layouts-and-themes.md#where-a-button-stands), and else below it.
+
+- **Before the first message** it has the engines, and the models of the chosen one. **Afterwards only the models,** because a session belongs to its engine ([0061](0061-a-conversation.md#another-engine-in-the-middle) has what is to come).
+- **The words say whose choice it is:** "OpenCode’s own (…)", "Usual: …" for the [one of your settings](0101-shared-and-yours.md#the-model-of-each-engine), or the name of one that you chose.
+- **Another model counts from your next message.** As long as the engine still has the one before, a line says from which message on, and with which one a turn that works goes on.
+- **A model that the engine doesn't take holds the message.** The line says so, the choice is marked, and choosing another one sends what waits.
+- **It is one of Flab's buttons:** after the keyboard was in a tool, no key opens it or chooses in it.
 
 ### A key that was meant for the tool does nothing in the strip
 
@@ -61,11 +71,11 @@ The page can change in the moment in which you press something: an answer from a
 - Holding `Enter` sends once.
 - **The wait begins with what was seen to change, not at the next press.** Where a part can move after its buttons are there, such as when the tool's frame arrives above the field, a dialog grows or you scroll to it, its wait starts again as soon as it moved. A button that looks ready counts. It doesn't start again for what changes nothing about it, such as the same conversation named once more or the notes read again.
 
-**A message is never sent with a choice that you couldn't see.** The form for a new conversation shows the products and the engines, and what Flab chose from them by itself. Until both are there (that there is no product, because there is no Flab repository, is an answer too), "Send" and `Enter` do nothing and the text stays. The line below the field says that Flab is loading, or why it can't. The same holds for "Start the run" until Flab knows what the repository starts by itself. A press isn't kept and carried out later: what arrives with the choices, such as that list, is what you have to see first, and pressing again costs less than knowing when Flab would send by itself.
+**A message is never sent with a choice that you couldn't see.** The form for a new conversation shows the products, and the field the engine and its model, with what Flab chose from them by itself. Until all are there (that there is no product, because there is no Flab repository, is an answer too), "Send" and `Enter` do nothing and the text stays. The line below the field says that Flab is loading, or why it can't. The same holds for "Start the run" until Flab knows what the repository starts by itself. A press isn't kept and carried out later: what arrives with the choices, such as that list, is what you have to see first, and pressing again costs less than knowing when Flab would send by itself. In a conversation that is there, "Send" waits until Flab has read which engine and model it has, and while another model is on its way to it.
 
 The same rule holds for the other forms that start an engine: "Ask an agent" waits until the line that says which engine and model it starts is there, and "Start the run" of "Next step" until the products, the factory and what the repository starts by itself are there. A button that becomes available by itself, such as "Ask an agent" or "Start the run", then waits for a moment as "Send" does ([below](#no-button-counts-right-after-it-appeared)).
 
-**On a narrow or low screen, a question gets the room.** While one is open, the field is one line with "Stop" beside it, and "Send" and the line about the place are gone. Going to the field brings them back. What was written stays, and `Enter` on the one line opens it and sends nothing.
+**A question gets the room.** While one is open, of the engine or of Flab below the tool, the field has no choice of engine and model. On a narrow or low screen it is also one line with "Stop" beside it, and "Send" and the line about the place are gone. Going to the field brings them back. What was written stays, and `Enter` on the one line opens it and sends nothing.
 
 ### The conversation is in Work
 

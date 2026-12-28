@@ -8,7 +8,9 @@ import { Bench, type Step } from './bench.ts'
 import {
   asked,
   asks,
+  choice,
   choose,
+  chooseEngine,
   click,
   field,
   openTalk,
@@ -1074,14 +1076,14 @@ test('what a repository starts in Claude Code is said before a conversation begi
   const said = form.getByRole('status').filter({ hasText: 'these of the repository' })
   await expect(form.getByRole('radio', { name: 'A private copy' })).toBeChecked()
   await expect(said).toHaveCount(0)
-  await form.getByLabel('Engine', { exact: true }).selectOption('claude')
+  await chooseEngine(page, 'Claude Code')
   await expect(said).toContainText('Claude Code starts or uses these of the repository')
   await expect(said.getByRole('listitem')).toHaveText(started)
   await form.getByRole('radio', { name: 'An empty folder' }).check()
   await expect(said).toHaveCount(0)
   await form.getByRole('radio', { name: /^My folder/ }).check()
   await expect(said.getByRole('listitem')).toHaveText(started)
-  await form.getByLabel('Engine', { exact: true }).selectOption('opencode')
+  await chooseEngine(page, 'OpenCode')
   await expect(said).toHaveCount(0)
 })
 
@@ -1095,7 +1097,7 @@ test('the choices of a new conversation are never covered, however low the windo
   await openTalk(page, bench)
   const form = strip(page)
   await form.getByLabel('About').selectOption('shop')
-  await form.getByLabel('Engine', { exact: true }).selectOption('claude')
+  await chooseEngine(page, 'Claude Code')
   await expect(form.getByRole('listitem')).toHaveText(started)
   /** Whether a press in its middle would reach it. */
   const uncovered = (control: Locator) =>
@@ -1117,7 +1119,7 @@ test('the choices of a new conversation are never covered, however low the windo
     })
     for (const control of [
       form.getByLabel('About'),
-      form.getByLabel('Engine', { exact: true }),
+      choice(page),
       form.getByRole('button', { name: 'See them' }),
       field(page),
     ]) {
@@ -1159,7 +1161,7 @@ test('what a repository starts by itself is said at the field, and leads to the 
     await promise
     await route.continue()
   })
-  await form.getByLabel('Engine', { exact: true }).selectOption('claude')
+  await chooseEngine(page, 'Claude Code')
   await form.getByLabel('About').selectOption('')
   await expect(said).toHaveCount(0)
   await form.getByLabel('About').selectOption('shop')
@@ -1182,7 +1184,7 @@ test('what a repository starts by itself is said at the field, and leads to the 
   await expect(said).toHaveCount(0)
   await form.getByRole('radio', { name: 'A private copy' }).check()
   await expect(see).toBeVisible()
-  await form.getByLabel('Engine', { exact: true }).selectOption('opencode')
+  await chooseEngine(page, 'OpenCode')
   await expect(said).toHaveCount(0)
 })
 
@@ -1472,19 +1474,15 @@ test('an installed Claude Code can be chosen, and says how it was the last time'
   await bench.serve()
   await openTalk(page, bench)
   const form = strip(page)
-  await form.getByLabel('Engine', { exact: true }).selectOption('claude')
+  await chooseEngine(page, 'Claude Code')
   await expect(form).toContainText(
     'What it asks first: shown once it starts · Claude Code 2.1.358 · signed in',
   )
   await form.getByText('How Claude Code differs').click()
   await expect(form.getByText(/hooks and MCP servers of a repository run/)).toBeVisible()
   await form.getByText('How Claude Code differs').click()
-  // Only the list of engines names the other one.
-  const said = await form.evaluate((form) => {
-    const copy = form.cloneNode(true) as HTMLElement
-    for (const option of copy.querySelectorAll('option')) option.remove()
-    return copy.textContent
-  })
+  // The list of engines is closed, and nothing else names the other one.
+  const said = await form.textContent()
   expect(said).toContain('How Claude Code differs')
   expect(said).not.toContain('OpenCode')
   await write(page, 'Hello')
@@ -1492,9 +1490,9 @@ test('an installed Claude Code can be chosen, and says how it was the last time'
   await expect(line).toContainText('Asks before changes (default)')
   await expect(line).toContainText('costs at list price')
   await command(page, 'New conversation')
-  await form.getByLabel('Engine', { exact: true }).selectOption('claude')
+  await chooseEngine(page, 'Claude Code')
   await expect(form).toContainText('Last time: Asks before changes')
-  await form.getByLabel('Engine', { exact: true }).selectOption('opencode')
+  await chooseEngine(page, 'OpenCode')
   // The bench's own `opencode` is a script, so Flab says nothing about it.
   await expect(form).toContainText('The engine decides what it asks you')
 })
