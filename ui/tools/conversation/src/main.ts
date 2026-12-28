@@ -233,7 +233,13 @@ function seek() {
 }
 function stay() {
   seek()
-  if (following) main.scrollTop = main.scrollHeight
+  if (following) {
+    main.scrollTop = main.scrollHeight
+    // As it is now. Somebody can go up before the browser says that the page moved, and next to
+    // another height that wouldn't look like it.
+    lastTop = main.scrollTop
+    lastHeight = main.clientHeight
+  }
   // At the very top, the browser doesn't keep the place when older ones come.
   // What is known is enough: asking would make it lay out everything with each new word.
   else if (lastTop < 1) main.scrollTop = 1

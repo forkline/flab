@@ -66,20 +66,26 @@ test('it shows what is so now, says from when, and follows what changes', async 
   })
   await ask(page, bench)
 
+  // Each asks once it was in sight. The conversation follows its end, so the first one is above
+  // what is in sight, and the second may be too before it asked.
+  const bars = drawn(page, 'Work by state')
+  await see(bars, () =>
+    expect(bars.getByRole('list')).toContainText('open', { timeout: 1_000 }),
+  )
   const table = drawn(page, 'Open work')
-  // The conversation follows its end, so the first one is above what is in sight.
   await see(table, () =>
     expect(table.getByRole('table')).toContainText('Fix the sign-in', { timeout: 1_000 }),
   )
   await expect(table).toContainText('Asks Flab for your work items, where state is open.')
   await expect(table.getByText(asOf)).toBeVisible()
-  await expect(drawn(page, 'Work by state').getByRole('list')).toContainText('open')
   // An answer can have two, and the third is code with the reason.
   await expect(answers(page)).toContainText(
     'An answer can have 2 blocks that ask Flab, and this is one more.',
   )
   await expect(drawn(page, 'All work')).toHaveCount(0)
 
+  // Out of sight, a block keeps what it showed. This one is still in sight.
+  await expect(table).toBeInViewport()
   await add(bench, 'Write the docs')
   await expect(table.getByRole('table')).toContainText('Write the docs')
   // Flab was only asked for what it keeps itself.
