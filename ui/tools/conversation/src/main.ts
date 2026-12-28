@@ -199,8 +199,9 @@ main.addEventListener(
   () => {
     const { scrollTop, scrollHeight, clientHeight } = main
     if (scrollHeight - scrollTop - clientHeight < 8) setFollowing(true)
-    // When the part below gets smaller, the browser moves the page too, and nobody scrolled.
-    else if (scrollTop < lastTop && clientHeight === lastHeight) setFollowing(false)
+    // When the part below gets smaller, the browser moves the page too, and nobody scrolled. When it
+    // gets larger, the browser moves nothing, so somebody did.
+    else if (scrollTop < lastTop && clientHeight <= lastHeight) setFollowing(false)
     lastTop = scrollTop
     lastHeight = clientHeight
   },

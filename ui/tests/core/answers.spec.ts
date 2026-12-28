@@ -230,6 +230,22 @@ test('who goes up right after the part below changed its size stays there', asyn
   await expect(talk(page).getByRole('button', { name: 'To the end' })).toBeVisible()
 })
 
+test('who goes up while the part below gets higher stays there', async ({ page, create }) => {
+  const long = Array.from({ length: 40 }, (_, n) => `Paragraph ${n}.`).join('\n\n')
+  await ask(page, await answering(create, long))
+  await expect(answers(page)).toContainText('Paragraph 39.')
+  await expect(status(page)).toContainText('It’s your turn.')
+  const main = talk(page).getByRole('main')
+  await main.evaluate(async (main) => {
+    // Both before the browser says that the page moved.
+    main.scrollTop = 10
+    main.style.marginBottom = '100px'
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+  })
+  expect(await main.evaluate((main) => main.scrollTop)).toBe(10)
+  await expect(talk(page).getByRole('button', { name: 'To the end' })).toBeVisible()
+})
+
 test('one that the answer ended in the middle of says so', async ({ page, create }) => {
   const open = fence(bars).slice(0, -20)
   await ask(page, await answering(create, open, 'Again.'))
