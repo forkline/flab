@@ -63,6 +63,10 @@ It is a command of the tool that brings it ([0016](0016-named-commands.md)). `fl
 - **That question opens at once,** and not as a line in a panel, because an action always begins with a person who presses something. The tool that asks counts against the two questions in three seconds.
 - **The command runs in the name of the tool that has it,** whoever asked. The journal says who did.
 
+### A preview speaks to nobody
+
+**Proposed on 28 December 2026, not built.** What an agent made and you didn't keep [opens without a press](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything), so none of the four ways leads out of it by itself: what it publishes and its events reach only itself, an action becomes a line that says what would happen, and a selection reaches others only after a press in the preview, and never a tool with commands or a conversation. What it reads and follows is as in a tool that you kept.
+
 ### A tool may read what it follows and what it saves
 
 - **A tool with code may read every kind in its `inputs` and `writes`.** `reads` is for the other kinds. What isn't in one of the three is refused.

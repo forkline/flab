@@ -1,6 +1,6 @@
 # 0055. A conversation works in a private copy unless you choose your own folder, and what you allow there counts for the whole command or path
 
-**Accepted** on 24 December 2026
+**Accepted** on 24 December 2026. **Proposed** on 28 December 2026, and not built: [Only Flab](#only-flab).
 
 ## Context
 
@@ -22,6 +22,21 @@ You choose one when you start, and it stays the same, because an engine ties a s
 | **Your Flab repository** | [That folder itself](#your-flab-repository) | Only without a product, and only if you choose it for this conversation |
 
 The place is always on the screen, next to the field where you write. "My folder" is in the colour for warnings and shows the path. The copy is made with the first message, not when you open the form: opening something never does work.
+
+### Only Flab
+
+**Proposed on 28 December 2026, not built.** A fifth place, for a conversation that only [makes tools and workspaces](0015-three-ways-to-make-a-tool.md#making-by-talking-live): **the agent has Flab's operations and nothing else.** No files, no commands, no web, no other servers. It is what "Ask an agent" and "Change with an agent" begin with, and nobody has to choose it.
+
+**So there is nothing to ask, and the three answers below stay as they are.** They are about what an engine does on your computer. Here it can't do anything there. It is a place with fewer abilities, not one with looser rules.
+
+- **Claude Code:** started without its own tools (`--tools ""`) and with only Flab's server (`--strict-mcp-config`). Settings of yours that allow more don't count there, and hooks of yours are said as in [0100](0100-claude-code-through-an-adapter-of-flabs-own.md).
+- **OpenCode:** a configuration for this session that denies everything but Flab's operations. `execute` is denied too, so it gets them as plain tools and not through a script.
+- **An engine that can't do this** isn't offered there. A conversation in an empty folder can still make a tool, and asks as always.
+- **Its folder is an empty one** of the conversation. What the agent writes goes through `show_tool`.
+- **What it reads** is the guide, the library and your tools ([0031](0031-operations-for-agents.md#two-operations-for-a-tool)), and of a workspace [how it is made](0099-a-workspace-is-a-file.md#with-an-agent), never what the panels show. If you want it to know a ticket or a run, you put it on a card.
+- **If it needs more,** such as your repository, it says so, and "Go on with your files" begins an ordinary conversation in a private copy, with a summary. The place of a conversation never changes.
+
+**What this is worth:** a ticket on a card can still talk the agent into a bad tool. It can't make it read a file, run something or send something. **What it isn't:** a sandbox. It rests on the engine doing what its settings say, so each version of an engine is tested for it, and the runner ends the turn if a call comes that isn't Flab's.
 
 ### Your Flab repository
 
@@ -140,6 +155,8 @@ All of it: the whole command or path, with hidden characters made visible, and t
 | Refuse a second conversation in "my folder" | Flab would forbid what it can't prevent in your editor or terminal |
 | A copy of your Flab repository, and a branch of it | Flab reads products, tools and drafts from the folder, so nothing would show until you merge |
 | Let the agent write definitions through Flab's operations | More operations, and it can write the files already. `flab check` says what is wrong. |
+| Fewer questions in an ordinary conversation while it makes a tool (proposed [Only Flab](#only-flab)) | It has your files and commands. Which call is for the tool and which isn't would be a guess. |
+| A second model that judges each request | Others say themselves that it is no security boundary, and nobody could say why it said yes |
 | **What is allowed** | |
 | Pass on the engine's "always" | In OpenCode it allowed another command too, in every later session |
 | Patterns, such as "all `git` commands" | `git` can run any program. A pattern looks narrow and isn't. |

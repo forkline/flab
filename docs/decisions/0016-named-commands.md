@@ -1,6 +1,6 @@
 # 0016. A tool reaches your computer only through named commands, and you allow each one with its content
 
-**Accepted** on 23 December 2026. Commands that follow came on 24 December 2026.
+**Accepted** on 23 December 2026. Commands that follow came on 24 December 2026. **Proposed** on 28 December 2026, and not built: [Once for a conversation](#once-for-a-conversation).
 
 ## Context
 
@@ -58,6 +58,24 @@ How a command is written, with every field and number, is in [Extending Flab](..
 - **The way back has the focus.** Without your answer, the tool waits.
 - **After a "no", the tool gets no for that command until it's opened or loaded again,** or the command changes. So it can't ask until you give in.
 
+### Once for a conversation
+
+**Proposed on 28 December 2026, not built.** While an agent [makes a tool with you](0015-three-ways-to-make-a-tool.md#making-by-talking-live), its script changes with each revision, and each asks again. So the question has one more answer there: **"Run it, and later ones here without asking".**
+
+| It counts for | It doesn't count for |
+| --- | --- |
+| Commands of tools that this conversation made, in their preview | Tools that you kept, or that another conversation made |
+| While the preview is on your screen | Work in the background |
+| Until you take it back, Flab ends, or the conversation rests for an hour | The next conversation |
+| As long as only your own words went into it | **It ends when something by others comes in:** a card, a part of a tool that you pointed at, the words of a failure, or a tool or workspace of the repository that the agent read |
+
+- **It is never offered first.** The first command of a conversation is read and allowed as always.
+- **Each one that runs is a line in the conversation,** with the whole command. The bar says "Commands run without asking", with "Stop that".
+- **"Keep" shows every command in full and asks for it.** What ran in the preview isn't allowed for the tool.
+- **Only in the place ["Only Flab"](0055-where-a-conversation-works.md#only-flab).** Elsewhere the agent has read files and pages, and nobody knows whose words it follows.
+
+**What you risk, in plain words:** a command can do whatever you can, and you haven't read this one. The rule only makes sure that nobody but you and the model had a part in it. A model can be wrong by itself. So it is an offer, and the answer that Flab suggests stays "Run it".
+
 ### A command runs in a new folder and ends when nobody waits
 
 - **A new folder for each start.** It is in Flab's data folder, has a copy of the files that you allowed and nothing else, and is removed afterwards. So a script that uses a file which you didn't see doesn't find it, instead of running it. The folder and the copies cost about 3 ms ([experiment 20](../experiments/0020-ending-a-command-with-its-request.md)).
@@ -98,6 +116,7 @@ How a command is written, with every field and number, is in [Extending Flab](..
 | Read the scripts from the working files when the command starts | The page could be one version and its script another, half saved one. A change between the check and the start would have to be caught. |
 | Find what a script itself uses | Not possible for every language. A script finds nothing that isn't named, so it's noticed at once. |
 | A dialog right after a click in the tool | The first command usually runs when a tool opens, without a click |
+| A yes for a conversation in general, also with cards and files (see [the proposal](#once-for-a-conversation)) | A ticket would choose the command |
 | Keep all approvals ever given | Bringing back a script with a known hole wouldn't ask |
 | Ask for a change of a limit only if it grows | One more rule to explain, for a rare change |
 | **Running and ending** | |

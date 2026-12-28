@@ -53,6 +53,20 @@ Accepted on 26 December 2026. **A conversation can show the person a tool that i
 - OpenCode as it comes doesn't ask either. A person who set it to ask before everything is asked for these too. Flab leaves that setting alone.
 - An agent in a run has neither.
 
+### Two operations for a workspace, and what a preview says
+
+**Proposed on 28 December 2026, not built.** Only a conversation in ["Only Flab"](0055-where-a-conversation-works.md#only-flab) has them, and there it has nothing else.
+
+| Operation | What it does |
+| --- | --- |
+| `read_workspace` | How the workspace of this conversation is made: panels, tools, settings, places, what follows what, and which steps a person took back |
+| `change_workspace` | One step in the draft of this conversation ([0099](0099-a-workspace-is-a-file.md#with-an-agent)). It names the turn that it saw. |
+| `show_tool`, with more | Takes a title and a sketch first (`soon`). With files, it waits up to 10 seconds for what the page saw, and says it [in Flab's words](0015-three-ways-to-make-a-tool.md#what-fails-reaches-the-agent-in-its-own-turn). |
+
+- **None takes the name of a workspace or of a conversation.** It is the one that a person opened them for.
+- **None keeps, allows, answers or sends.** Those stay with a person on Flab's page.
+- **What the page saw goes through a file** in the conversation's folder, as `shown.jsonl` does, so `flab mcp` still needs no server. Only Flab's page can write it. If no page has the preview open, the answer comes at once and says so.
+
 ### The formats of definitions
 
 **A conversation in your Flab repository also has `definition_guide`** ([0055](0055-where-a-conversation-works.md#your-flab-repository)). With `factory`, `checks` or `automation` it gives the format of those files, good practice and examples, and how to run `flab check`. It only reads words that are part of Flab, so the engine doesn't ask. Other conversations don't get it, because a long list of operations makes agents worse, and runs don't either.
@@ -100,6 +114,7 @@ Evidence and reports can contain text that tries to steer the agent. It read the
 
 | Option | Why not |
 | --- | --- |
+| An operation that asks a person and waits (for a preview) | The turn would hang for as long as nobody is there |
 | MCP over HTTP in `flab serve` | A run would depend on the server, and OpenCode would keep an address with a key |
 | All operations of the API | Long lists make agents worse, and an agent could change its own run |
 | The run's id as an argument of each operation | One more thing to get wrong |
