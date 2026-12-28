@@ -98,3 +98,93 @@ export const lowControls = (target: Page | Frame) =>
       .filter((element) => element.getBoundingClientRect().height < 44)
       .map((element) => element.outerHTML.slice(0, 80)),
   )
+
+/**
+ * Text and controls that nobody can read or press, although they are shown: cut off by what is
+ * around them, outside of what can be scrolled to, at the very edge of the window, or below
+ * something else. Forms that let the browser put its own bubble over the page are named too.
+ */
+export const unseen = (page: Page) =>
+  page.evaluate(() => {
+    const root = document.querySelector('dialog[open]') ?? document.body
+    const found = new Set<string>()
+    const say = (what: string, element: Element) =>
+      found.add(`${what}: ${(element.textContent || element.outerHTML).trim().slice(0, 60)}`)
+    const scrolls = (value: string) => value === 'auto' || value === 'scroll'
+    /** Only for a screen reader, and so of no size on purpose. */
+    const isHidden = (element: Element) => {
+      for (let at: Element | null = element; at; at = at.parentElement) {
+        const { clipPath, position } = getComputedStyle(at)
+        if (clipPath !== 'none' && position === 'absolute') return true
+      }
+      return element.closest('svg, [aria-hidden=true]') !== null
+    }
+
+    /** Whether all of it can be brought into the window. */
+    const reach = (from: Element | null, box: DOMRect) => {
+      let { left, top, right, bottom } = box
+      for (let at = from; at; at = at.parentElement) {
+        const { overflowX, overflowY, position } = getComputedStyle(at)
+        if (at === document.documentElement || at === document.body) break
+        const around = at.getBoundingClientRect()
+        const [x, y] = [around.left + at.clientLeft, around.top + at.clientTop]
+        if (scrolls(overflowY)) {
+          const down = top - y + at.scrollTop
+          if (down < -1 || down + bottom - top > at.scrollHeight + 1) return 'can’t be scrolled to'
+          if (at.scrollHeight - down - (bottom - top) < 4) return 'touches the lower edge'
+          ;[top, bottom] = [y, y + Math.min(bottom - top, at.clientHeight)]
+        } else if (overflowY !== 'visible' && (top < y - 2 || bottom > y + at.clientHeight + 2))
+          return 'is cut off'
+        if (scrolls(overflowX)) {
+          const along = left - x + at.scrollLeft
+          if (along < -1 || along + right - left > at.scrollWidth + 1) return 'can’t be scrolled to'
+          ;[left, right] = [x, x + Math.min(right - left, at.clientWidth)]
+        } else if (overflowX !== 'visible' && (left < x - 1 || right > x + at.clientWidth + 1))
+          return 'is cut off'
+        if (position === 'fixed') break
+      }
+      const isInside = left > -1 && right < innerWidth + 1 && top > -1 && bottom < innerHeight + 1
+      return isInside ? undefined : 'is outside of the window'
+    }
+
+    const shown = (element: Element) =>
+      (window.visibleToTests ?? element.checkVisibility).call(element, { opacityProperty: true })
+    const seen: Element[] = []
+    for (const element of root.querySelectorAll('*')) {
+      if (!shown(element) || isHidden(element)) continue
+      const control = element.matches('input, select, textarea, button, a')
+      const own = control ? [element.getBoundingClientRect()] : []
+      const its: DOMRect[] = []
+      for (const node of element.childNodes) {
+        if (node.nodeType !== Node.TEXT_NODE || !node.textContent?.trim()) continue
+        const range = document.createRange()
+        range.selectNodeContents(node)
+        its.push(...range.getClientRects())
+      }
+      const isThere = ({ width, height }: DOMRect) => width > 0 && height > 0
+      const faults = [
+        // Its words can be cut off by itself, and its box only by what is around it.
+        ...its.filter(isThere).map((box) => reach(element, box)),
+        ...own.filter(isThere).map((box) => reach(element.parentElement, box)),
+      ]
+      if (faults.length > 0) seen.push(element)
+      for (const fault of faults) if (fault) say(fault, element)
+    }
+
+    // What is above it, once it is in sight.
+    for (const element of seen) {
+      element.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+      const { left, top, width, height } = element.getBoundingClientRect()
+      const [x, y] = [left + width / 2, top + Math.min(height / 2, innerHeight / 2)]
+      const above = document.elementFromPoint(x, y)
+      if (!above || above.contains(element) || element.contains(above)) continue
+      // A list that somebody opened is above everything for as long as it is open.
+      if (above.closest('[popover]')) continue
+      // A control over its own label or picture is one thing.
+      if (above.closest('label, button, a')?.contains(element)) continue
+      say('is covered', element)
+    }
+    for (const form of root.querySelectorAll('form'))
+      if (shown(form) && !form.noValidate) say('has the bubbles of the browser', form)
+    return [...found]
+  })
