@@ -13,6 +13,7 @@ export const test = base.extend<{ create: typeof Bench.create }>({
     await use(async (options) => {
       const bench = await Bench.create(options)
       benches.push(bench)
+      bench.standIn()
       return bench
     })
     // Before the benches close. That ends `flab serve`, and what Playwright keeps of the page by

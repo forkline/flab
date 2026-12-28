@@ -201,6 +201,15 @@ export class Bench {
     chmodSync(this.path(`programs/${name}`), 0o755)
   }
 
+  /**
+   * Makes a test see the same engines on every computer: an OpenCode that only stands in, and no
+   * Claude Code, see `FLAB_CLAUDE` in `env`. Without it, settings that name no `opencode` would find
+   * the one of this computer, or none. A test of a computer without it removes `programs/opencode`.
+   */
+  standIn() {
+    this.program('opencode', `exec '${engine}' '${this.path('opencode.json')}' '[]'\n`)
+  }
+
   settings(settings: object) {
     writeFileSync(join(this.data, 'settings.json'), JSON.stringify(settings))
   }
@@ -405,6 +414,8 @@ export class Bench {
 
   /** A fake model for the real OpenCode. Gives back whether OpenCode is installed. */
   async openCode(script: ({ text: string } | { tool: [string, object] })[]): Promise<boolean> {
+    // This test wants the real one.
+    rmSync(this.path('programs/opencode'), { force: true })
     try {
       execFileSync('opencode', ['--version'], { env: this.env, stdio: 'ignore' })
     } catch {
