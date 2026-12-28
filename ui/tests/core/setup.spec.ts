@@ -1,7 +1,7 @@
 /** "Setup" and "First steps": from nothing to an accepted run by following the screen. */
 import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import type { Page, Route } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { command, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { makes } from './asking.ts'
@@ -782,13 +782,7 @@ test('a file of somebody else in its place is said, and stays', async ({ page, c
   await comeBack(page)
   const add = row.getByRole('button', { name: 'Add to the menu' })
   await expect(add).toBeVisible()
-  // It appears when the press is on its way. The page looks again by itself too, and would take the
-  // button away if it saw the file before.
-  const appears = (route: Route) => {
-    bench.write('home/data/applications/flab-app.desktop', '[Desktop Entry]\nName=Mine\n')
-    return route.continue()
-  }
-  await page.route('**/api/ready/menu', appears, { times: 1 })
+  bench.write('home/data/applications/flab-app.desktop', '[Desktop Entry]\nName=Mine\n')
   await add.click()
   await expect(row.getByRole('alert')).toContainText("isn't Flab's")
   expect(readFileSync(entryOf(bench), 'utf8')).toBe('[Desktop Entry]\nName=Mine\n')
