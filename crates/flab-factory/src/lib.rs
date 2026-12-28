@@ -42,7 +42,7 @@ pub use connections::{
     connections, connectors, connectors_with, files_of, merge, parse_connection,
 };
 pub use connector::{
-    By, Change, Connection, Connector, PROVIDED, Provided, SecretForm, Setting, Side, Write,
+    By, Change, Connection, Connector, Offer, PROVIDED, Provided, SecretForm, Setting, Side, Write,
     check_connection_name, is_compiled,
 };
 pub use draft::{

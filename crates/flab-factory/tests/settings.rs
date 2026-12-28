@@ -158,3 +158,59 @@ fn advice_is_one_short_line_on_a_tool_and_on_a_connector() {
         }
     }
 }
+
+/// A connector whose code is there, with these lines after its title.
+fn connector(more: &str) -> Result<flab_factory::Connector, String> {
+    let folder = tempfile::tempdir().unwrap();
+    let about = format!("kind: connector\ntitle: A\nprovides: {{ flab/ticket: main.ts }}\n{more}");
+    fs::write(folder.path().join("extension.yaml"), about).unwrap();
+    fs::write(folder.path().join("main.ts"), "").unwrap();
+    flab_factory::Connector::load(folder.path()).map_err(|problems| {
+        let said: Vec<_> = problems.iter().map(|one| one.message.clone()).collect();
+        said.join("\n")
+    })
+}
+
+#[test]
+fn a_connector_offers_what_most_people_want_and_keeps_the_rest_behind_more() {
+    let settings = "talks-to: [\"{server}\"]\nsettings:\n  server: { title: Server }\n  \
+                    state: { title: State, choices: [open, closed], more: true }\n  \
+                    who: { title: Who, optional: true, yours: true }\n";
+    let with = |offers: &str| connector(&format!("{settings}offers: {offers}\n"));
+
+    let found = with("[{ title: Open ones, settings: { state: open } }]").unwrap();
+    assert_eq!(found.offers.len(), 1);
+    assert_eq!(found.offers[0].title, "Open ones");
+    assert_eq!(found.offers[0].settings["state"], "open");
+    let (_, state) = &found.settings[1];
+    assert!(state.more);
+    // Without either, nothing is different from before.
+    let plain = connector("settings: { state: { title: State, optional: true } }\n").unwrap();
+    assert!(plain.offers.is_empty() && !plain.settings[0].1.more);
+
+    for (offers, said) in [
+        ("open", "`offers` should be a list."),
+        (
+            "[{ title: A, settings: { stat: open } }]",
+            "no setting `stat`",
+        ),
+        (
+            "[{ title: A, settings: { state: gone } }]",
+            "`state` can't be `gone`.",
+        ),
+        (
+            "[{ title: A, settings: { who: ana } }]",
+            "`who` is about the person",
+        ),
+        (
+            "[{ title: A, settings: { server: \"https://a.example\" } }]",
+            "An offer can't choose the server.",
+        ),
+        ("[{ title: A }]", "An offer should give settings a value."),
+    ] {
+        let found = with(offers).unwrap_err();
+        assert!(found.contains(said), "{said}: {found}");
+    }
+    let hidden = connector("settings: { from: { title: From, more: true } }\n").unwrap_err();
+    assert!(hidden.contains("`from` has to be filled in"), "{hidden}");
+}

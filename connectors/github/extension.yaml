@@ -5,24 +5,30 @@ title: GitHub
 provides:
   flab/ticket: { main: main.ts, seconds: 120 }
 runs:
-  gh: Install it from https://cli.github.com, and sign in with “gh auth login”.
+  gh: Install it from https://cli.github.com. Then sign in with `gh auth login`.
+offers:
+  - title: Issues assigned to me
+    settings: { give: issues, filter: "is:open assignee:@me" }
+  - title: Pull requests that wait for my review
+    settings: { give: pull requests, filter: "is:open review-requested:@me" }
+  - title: Pull requests that I opened
+    settings: { give: pull requests, filter: "is:open author:@me" }
 settings:
   give:
-    title: What it gives
-    advice: Start with “issues”. Pull requests come with their reviews and checks, which is a second question to GitHub.
+    title: Show
     choices: [issues, pull requests, both]
   filter:
-    title: "Filter, in the words of GitHub"
-    advice: "Start with “is:open assignee:@me”, what is open and assigned to you. It is a search as on github.com; Flab adds is:issue or is:pr itself."
-    hint: "is:open assignee:@me, or is:open user:NAME -author:@me"
-  # Needs one more right: `gh auth refresh --scopes read:project`.
+    title: Search, as on GitHub
+    hint: "is:open repo:acme/shop label:bug, or is:open user:NAME -author:@me"
+  # Needs one more right: `gh auth refresh --scopes read:project`. The connector says so if it is missing.
   projects:
-    title: Also the status in a GitHub Project
-    advice: Choose “yes” only if you use GitHub Projects, and first run “gh auth refresh --scopes read:project” once.
+    title: Show the status from GitHub Projects
     choices: ["no", "yes"]
+    more: true
   # Besides those that GitHub calls owner, member or collaborator.
   team:
-    title: Others of your team
-    advice: Add the logins of colleagues whom GitHub doesn’t call owner, member or collaborator, so that their words count as your team’s.
+    title: Others in my team
+    advice: Logins of colleagues who aren’t members on GitHub, separated by commas.
     hint: "kim, noor"
     optional: true
+    more: true

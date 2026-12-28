@@ -1733,6 +1733,7 @@ fn describe(name: &str, found: &FoundConnector) -> Value {
         "folder": found.folder,
         "kinds": kinds,
         "settings": settings,
+        "offers": found.connector.as_ref().map(|one| one.offers.clone()).unwrap_or_default(),
         "programs": programs.unwrap_or_default(),
         "problems": found.connector.as_ref().err().cloned().unwrap_or_default(),
     })
