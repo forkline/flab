@@ -257,11 +257,13 @@ The project is only there with `FLAB_WEBKIT` set, so `pnpm test` doesn't run it.
 
 Playwright's WebKit is newer than any that a system has. So in this project the page and the tools lack what WebKitGTK 2.42 lacks (`tests/oldest.ts`), and `tool/src/engine.ts` fills it in ([experiment 86](../docs/experiments/0086-what-the-oldest-webkitgtk-lacks.md)). In every project, a test fails if a tool of Flab's own shows an error.
 
-**A test with a tool in a loop must not run in WebKit.** There the page and all its tools share one process, so nothing ends the loop, and what the tool sends piles up, about 500 MB each second ([experiment 84](../docs/experiments/0084-what-the-tests-found-in-webkit.md)). Skip it with `oneProcess` from `flab.ts`.
+**A test with a tool in a loop must not run in WebKit.** There the page and all its tools share one process, so nothing ends the loop, and what the tool sends piles up, about 500 MB each second ([experiment 84](../docs/experiments/0084-what-the-tests-found-in-webkit.md)). Skip it with `oneProcess` from `flab.ts`. In `preview-tricks.spec.ts`, two tests do have a tool there that works in turns with pauses, on purpose: Flab closes such a preview within 30 seconds, and that is what they are about.
 
 | Left out                                                                         | Why                                                                                |
 | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `stuck.spec.ts`, and one test each in `adding.spec.ts` and `talk-tricks.spec.ts` | A tool in a loop                                                                   |
+| `previews.spec.ts`: a preview that hung, two tests | A tool in a loop |
+| `previews.spec.ts`: with which data a preview opens | The app's window keeps tools offline itself, so Flab doesn't ask there |
 | `isolation.spec.ts`: nothing a tool does reaches the network                     | It starts a Chromium of its own, and reads its net log                             |
 | `isolation.spec.ts`: WebRTC cannot send anything                                 | WebKit lets a tool send through WebRTC. The app's window switches that off itself. |
 | `arranging-drag.spec.ts`: with a finger                                          | The finger is moved with the DevTools protocol of Chromium                         |

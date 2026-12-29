@@ -11,6 +11,7 @@ import type {
 } from './api.ts'
 import { createLooking } from './connections.ts'
 import { createFollowing } from './following.ts'
+import { createGate } from './gate.ts'
 import { createDelivery } from './shared.ts'
 import { isThere } from './talk/there.ts'
 
@@ -70,6 +71,10 @@ const pauseThere = 4_000
 const pauseAsking = 10_000
 /** How often the page looks at what starts by itself, while it is on the screen. */
 const pauseOfAutomations = 60_000
+/** So many of them are asked again at a time, so the rest of the page isn't behind all of them. */
+const mostQueries = 20
+/** Nobody has the services asked more often than this, whatever a tool says is good enough. */
+const leastWithin = 60
 /** Under which name the page keeps when each conversation was last on the screen. */
 const opened = ['flab/opened', 'conversations'] as const
 /** So many are kept. */
@@ -98,6 +103,7 @@ export function createData(source: Source): FlabApi {
         if (entry.kind === 'flab/ticket' || entry.kind === 'flab/repository') outdated(entry)
     })
   const following = createFollowing(source.news)
+  const inTurn = createGate(mostQueries)
 
   function entryFor(
     key: string,
@@ -277,13 +283,17 @@ export function createData(source: Source): FlabApi {
   async function check(entry: Entry) {
     if (entry.checking) return
     entry.checking = true
-    let version: number
+    let version = entry.version
     do {
       const early = entry.asked + (entry.pause ?? 0) - performance.now()
       if (early > 0) await new Promise((resolve) => setTimeout(resolve, early))
-      version = entry.version
-      if (entry.readers.size === 0) break
-      const { text } = await ask(entry)
+      const now = async () => {
+        version = entry.version
+        return entry.readers.size === 0 ? undefined : ask(entry)
+      }
+      const answer = await (entry.pause === undefined ? now() : inTurn(now))
+      if (!answer) break
+      const { text } = answer
       for (const [reader, got] of [...entry.readers]) {
         // Without an answer yet, it gets this one or looks again itself.
         if (got !== undefined && got !== text) reader.tell()
@@ -420,11 +430,15 @@ export function createData(source: Source): FlabApi {
           })),
         )
       },
-      list(kind, of) {
+      list(kind, asked) {
+        const isWithin = kind === 'flab/connection' && asked?.kind === 'flab/within'
+        const seconds = Math.ceil(Number(asked?.id)) || leastWithin
+        const within = Math.min(Math.max(leastWithin, seconds), 86_400)
+        const of = isWithin ? { ...asked, id: String(within) } : asked
         const key = JSON.stringify(['list', kind, of?.connection, of?.kind, of?.id])
         const slow =
-          kind === 'flab/connection' && of?.kind === 'flab/within'
-            ? slowEntry(key, Number(of.id) * 1_000, kind, of, notAsked)
+          isWithin && of
+            ? slowEntry(key, within * 1_000, kind, of, notAsked)
             : kind === 'flab/automation'
               ? // Flab's core asks a connection less often than the page looks.
                 slowEntry(key, pauseOfAutomations, kind, null, async () => [])

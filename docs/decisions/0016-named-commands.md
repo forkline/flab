@@ -53,7 +53,7 @@ How a command is written, with every field and number, is in [Extending Flab](..
 ### The question belongs to Flab
 
 - **A tool can't put a dialog in front of you.** A line in its panel says that it wants to run something, and the question opens when you press the button there. So a tool can also ask right after it opens.
-- **It shows all of it:** the command, its files in full, the folder of the tool, where it runs, which values the tool chooses, and what it gets from your environment. For a changed command, it shows the difference first. Characters that draw nothing appear as their code, such as `⟨200B⟩`.
+- **It shows all of it:** the command, its files in full, the folder of the tool, where it runs, which values the tool chooses, and what it gets from your environment. For a changed command, it shows the difference first. Characters that draw nothing appear as their code, such as `⟨200B⟩`, and so do spaces that only look like one. Each value has a box of its own, and more than three empty lines in a row are one that says how many.
 - **It says plainly that the command can do whatever you can.**
 - **The way back has the focus.** Without your answer, the tool waits.
 - **After a "no", the tool gets no for that command until it's opened or loaded again,** or the command changes. So it can't ask until you give in.

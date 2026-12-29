@@ -172,7 +172,7 @@ function watchTools() {
   const told = new Set<string>()
   new MutationObserver(() => {
     for (const note of document.querySelectorAll<HTMLElement>('.note[data-from="flab"]')) {
-      const error = note.querySelector('.error p')?.textContent
+      const error = note.querySelector('.error pre')?.textContent
       if (!error) continue
       const what = `${note.dataset.tool}: ${error}`
       if (told.has(what)) continue

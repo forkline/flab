@@ -381,6 +381,60 @@ test('a connection is asked only while somebody has it on the screen', async () 
   else Reflect.deleteProperty(globalThis, 'document')
 })
 
+test('after a change, the page asks for a few of many answers at a time', async () => {
+  let core: Listener | undefined
+  let [now, most, asked] = [0, 0, 0]
+  const source = {
+    async query() {
+      asked++
+      most = Math.max(most, ++now)
+      await new Promise((resolve) => setTimeout(resolve, 5))
+      now--
+      return { rows: [], more: 0, missing: [] }
+    },
+    follow(listener: Listener) {
+      core = listener
+      listener.connection('live')
+      return () => {}
+    },
+  } as unknown as Source
+  const reader = createData(source).reader(() => {})
+  for (let limit = 1; limit <= 100; limit++) await reader.query({ from: 'flab/run', limit })
+  ;[most, asked] = [0, 0]
+  core?.changed('run.changed', ref('flab/run', 'r1'))
+  await expect.poll(() => asked).toBe(100)
+  expect(most).toBeLessThanOrEqual(20)
+  reader.close()
+})
+
+test('no tool has a connection asked more often than once in a minute', async () => {
+  const asked: unknown[] = []
+  const source = {
+    async list(_: string, of: { id: string } | null) {
+      asked.push(of?.id)
+      return []
+    },
+    follow(listener: Listener) {
+      listener.connection('live')
+      return () => {}
+    },
+  } as unknown as Source
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  Object.assign(globalThis, {
+    document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
+  })
+  const reader = createData(source).reader(() => {})
+  for (const id of ['0', '0.001', '-1', 'now', '1', '59'])
+    await reader.list('flab/connection', ref('flab/within', id))
+  await new Promise((resolve) => setTimeout(resolve, 4_500))
+  expect(asked).toEqual(['60'])
+  await reader.list('flab/connection', ref('flab/within', '300'))
+  expect(asked).toEqual(['60', '300'])
+  reader.close()
+  if (had) Object.defineProperty(globalThis, 'document', had)
+  else Reflect.deleteProperty(globalThis, 'document')
+})
+
 test('a run that only checked is not said to have succeeded', () => {
   const run = {
     state: 'finished',

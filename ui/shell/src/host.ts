@@ -25,6 +25,7 @@ import {
   type Theme,
 } from '@forkline/flab-tool/protocol'
 import { type ActionAsks, type FlabApi, type Reader, Refusal } from './api.ts'
+import { createGate } from './gate.ts'
 import { parseMessage } from './messages.ts'
 import { copyOf } from './preview-copy.ts'
 import { isPressedIn } from './preview-keyboard.ts'
@@ -42,12 +43,20 @@ const longestAnswer = 2_000
 const beatsUntilStuck = 3
 const maxMessagesPerBeat = 5_000
 /**
- * What a tool reads with one binding is asked for again each time that something changes, so there is
- * an end to it. The tools of this repository that read most have about 100, one for each run.
+ * What a tool reads is asked for again each time that something changes, so there is an end to it,
+ * over all its inputs together. The tools of this repository that read most have about 100, one for
+ * each run.
  */
 const mostReads = 500
+/** Each of them asks again at every word that a conversation gets. */
+const mostFollowed = 20
 /** Also with older bindings. The browser has few connections, and the rest of the page needs them too. */
 const mostUnanswered = 1_000
+/**
+ * Of those, so many are with Flab at a time, and the others wait for their turn. So whatever a tool
+ * asks for, and however often, the rest of the page gets its own answers in between.
+ */
+const mostAsked = 20
 /** Each of them is kept on the disk. */
 const maxWritesPerMinute = 1_000
 /** The fields of a ticket that are notes of the person, so they're of `flab/work`. */
@@ -145,6 +154,21 @@ export const inPreview = {
 export const ruleOf = (type: string) =>
   Object.hasOwn(inPreview, type) ? inPreview[type as keyof typeof inPreview] : undefined
 
+/** What goes with a question, below words of Flab's. */
+export interface More {
+  label: string
+  /** Shown in full and as it is. */
+  text?: string
+  /** Each has a box of its own, so that none can look like two. */
+  values?: { name?: string; value: string }[]
+}
+
+/** What a tool gives to a command or an action. */
+export function valuesOf(values: ActionValues = {}): More | undefined {
+  const all = Object.entries(values).map(([name, value]) => ({ name, value: String(value) }))
+  return all.length ? { label: 'With these values:', values: all } : undefined
+}
+
 /** What a preview would do, for the line that asks whether it may. */
 export interface Would {
   /** Goes on after "It would". */
@@ -153,8 +177,7 @@ export interface Would {
   text?: string | undefined
   /** Shown in full and as it is, such as a question or an address. */
   exactly?: string | undefined
-  /** One more text like that. */
-  more?: { label: string; text: string } | undefined
+  more?: More | undefined
   /** The words on the button that does it. Without them, there is only a way back. */
   yes?: string | undefined
   /** Done in the press on that button itself, such as opening a window. */
@@ -278,6 +301,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   let writes: number[] = []
   /** The requests that it waits for. */
   let unanswered = 0
+  let followed = 0
+  const limited = createLimit()
+  const asked = createGate(mostAsked)
+  /** For where the person goes with a press, which doesn't wait until all is read. */
+  const goes = createGate(mostAsked)
   /** Whether it sent anything since it was last asked whether it is still there. */
   let heard = false
   let check: ReturnType<typeof setTimeout> | undefined
@@ -407,6 +435,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         return !((begins[request.input] ?? Infinity) <= request.binding)
       return binding !== undefined && readerOf(binding) === undefined
     }
+    const isOver = () => status === 'stopped' || outdated()
     if (outdated()) return
     if (unanswered >= mostUnanswered) {
       const message = `Refused: ${inNumbers(mostUnanswered)} requests of this tool have no answer yet. Wait for them before you ask for more.`
@@ -414,7 +443,14 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     }
     unanswered++
     try {
-      const value = await perform(request)
+      // One that waited can be for something that isn't there any more.
+      const work = async () => (isOver() ? undefined : perform(request))
+      const gate = lasting.includes(request.type)
+        ? undefined
+        : going.includes(request.type)
+          ? goes
+          : asked
+      const value = await (gate ? gate(work) : work())
       if (!outdated()) send({ type: 'reply', id, value })
     } catch (error) {
       if (outdated()) return
@@ -565,8 +601,17 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       }
       case 'follow':
         declared(manifest.reads.includes(request.ref.kind), 'reads', request.ref.kind)
-        await mayAsk(request.ref, request.agent)
-        return follow(request)
+        if (followed >= mostFollowed)
+          throw new Error(
+            `Refused: a tool can follow ${mostFollowed} at once, and end one with its \`signal\`.`,
+          )
+        followed++
+        try {
+          await mayAsk(request.ref, request.agent)
+          return await follow(request)
+        } finally {
+          followed--
+        }
       case 'list':
         declared(manifest.reads.includes(request.kind), 'reads', request.kind)
         return told(request.kind, await readerOf(request.binding)?.list(request.kind, request.of))
@@ -657,7 +702,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   async function eventsBefore(name: string | null) {
     if (name !== null) declared(manifest.listens.includes(name), 'listens', name)
     const names = name === null ? manifest.listens : [name]
-    const events: Published[] = (await Promise.all(names.map(api.events))).flat()
+    const events: Published[] = []
+    for (const one of names) events.push(...(await api.events(one)))
     return inOrder(events)
   }
 
@@ -831,40 +877,57 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
 
 const inNumbers = (count: number) => count.toLocaleString('en')
 
-/** Counts what is kept for one binding. A piece of evidence isn't: nobody reads it again. */
-function limited(reader: Reader): Reader {
-  const known = new Set<string>()
-  function count(...what: unknown[]) {
-    const key = JSON.stringify(what)
-    if (known.has(key)) return
-    if (known.size >= mostReads)
-      throw new Error(
-        `Refused: this is more than ${inNumbers(mostReads)} different things to read at once. A list or a query has many in one.`,
-      )
-    known.add(key)
-  }
-  return {
-    ...reader,
-    read(ref, offset) {
-      if (ref.kind !== 'flab/evidence') count('read', ref)
-      return reader.read(ref, offset)
-    },
-    list(kind, of) {
-      count('list', kind, of)
-      return reader.list(kind, of)
-    },
-    history(ref) {
-      count('history', ref)
-      return reader.history(ref)
-    },
-    notes(ref, before) {
-      count('notes', ref, before)
-      return reader.notes(ref, before)
-    },
-    query(query) {
-      count('query', query)
-      return reader.query(query)
-    },
+/** These last until the person or the tool ends them, or wait for an answer of the person. */
+const lasting: Request['type'][] = ['act', 'follow', 'open', 'run']
+const going: Request['type'][] = ['choose', 'select', 'show']
+
+/**
+ * Counts what is kept for all the bindings of a tool together, or one with many inputs could read as
+ * often as much. A piece of evidence isn't counted: nobody reads it again.
+ */
+function createLimit() {
+  let all = 0
+  return (reader: Reader): Reader => {
+    const known = new Set<string>()
+    let isOpen = true
+    function count(...what: unknown[]) {
+      const key = JSON.stringify(what)
+      if (known.has(key) || !isOpen) return
+      if (all >= mostReads)
+        throw new Error(
+          `Refused: this is more than ${inNumbers(mostReads)} different things to read at once. A list or a query has many in one.`,
+        )
+      known.add(key)
+      all++
+    }
+    return {
+      ...reader,
+      read(ref, offset) {
+        if (ref.kind !== 'flab/evidence') count('read', ref)
+        return reader.read(ref, offset)
+      },
+      list(kind, of) {
+        count('list', kind, of)
+        return reader.list(kind, of)
+      },
+      history(ref) {
+        count('history', ref)
+        return reader.history(ref)
+      },
+      notes(ref, before) {
+        count('notes', ref, before)
+        return reader.notes(ref, before)
+      },
+      query(query) {
+        count('query', query)
+        return reader.query(query)
+      },
+      close() {
+        if (isOpen) all -= known.size
+        isOpen = false
+        reader.close()
+      },
+    }
   }
 }
 

@@ -1,12 +1,13 @@
 <script lang="ts" module>
+import type { More } from './host.ts'
+
 /** Something that a person has to agree to first. */
 export interface Asking {
   title: string
   text: string
   /** Shown in full and as it is, such as an address. */
   exactly?: string
-  /** One more text like that. */
-  more?: { label: string; text: string }
+  more?: More | undefined
   /** The words on the button that does it. Without them, there is only a way back. */
   yes?: string
   /** Done in the press on that button itself, such as opening a window. */
@@ -17,6 +18,9 @@ export interface Asking {
 </script>
 
 <script lang="ts">
+import Values from './Values.svelte'
+import { inFull } from './visibly.ts'
+
 const { title, text, exactly, more, yes, press, no, answer }: Asking = $props()
 
 let dialog = $state<HTMLDialogElement>()
@@ -46,11 +50,12 @@ function show(element: HTMLDialogElement) {
   <h2 id="ask-title" class="panel-title">{title}</h2>
   <p id="ask-text">{text}</p>
   {#if exactly !== undefined}
-    <pre>{exactly}</pre>
+    <pre>{inFull(exactly)}</pre>
   {/if}
   {#if more}
     <p>{more.label}</p>
-    <pre>{more.text}</pre>
+    {#if more.text !== undefined}<pre>{inFull(more.text)}</pre>{/if}
+    {#if more.values}<Values values={more.values} />{/if}
   {/if}
   <div>
     <button class="no" onclick={() => dialog?.close()}>{no}</button>
@@ -69,6 +74,7 @@ function show(element: HTMLDialogElement) {
   /* A tool chose some of the words, and one of them can be longer than the line. */
   h2,
   p {
+    overflow: clip;
     overflow-wrap: anywhere;
   }
 

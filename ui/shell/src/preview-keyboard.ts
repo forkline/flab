@@ -86,8 +86,10 @@ function isSurelyIn(frame: Element) {
 
 // Where a frame can take the keyboard at any time
 
-/** Often enough that not much of what somebody types goes to the wrong place. */
-const pause = 30
+/** Often enough that hardly a key of somebody who types goes to the wrong place. */
+const pause = 10
+/** The browser can say a moment later that somebody pressed something. */
+const patience = 30
 /** So long after a Tab, the keyboard goes where that Tab went. */
 const atOnce = 150
 /** After Flab put the keyboard aside, somebody who types goes on, and notices. */
@@ -119,14 +121,16 @@ function watch() {
   if (at && at !== was && open.has(at) && !isBrought(at)) {
     const now = performance.now()
     if (doubt?.frame !== at) doubt = { frame: at, since: now }
-    if (!isActive && under === at && now - doubt.since < pause) return
+    // Who was in another tool can type its next key at any moment, and that would look like a press in
+    // this one. So it goes back there at once.
+    const wasInTool = was instanceof HTMLIFrameElement && !open.has(was)
+    if (!isActive && under === at && !wasInTool && now - doubt.since < patience) return
     doubt = undefined
     // Nobody pressed anything, or the pointer is somewhere else.
     if (!isActive || under !== at) return giveBack(at, was)
     // Somebody pressed something. It can have been in the tool where the keyboard was, or a key here.
-    const isElsewhere = (was instanceof HTMLIFrameElement && !open.has(was)) || last.isKey
     const isAgain = put !== undefined && now - put.time < quiet
-    if ((isElsewhere && wasActive) || isAgain) return putAside(at)
+    if (((wasInTool || last.isKey) && wasActive) || isAgain) return putAside(at)
   }
   before = { at, wasActive: isActive }
 }

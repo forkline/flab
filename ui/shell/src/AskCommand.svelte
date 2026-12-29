@@ -3,7 +3,7 @@ import { diff } from '@forkline/flab-tool/diff'
 import { type ActionValues, opensCommands } from '@forkline/flab-tool/protocol'
 import type { CommandQuestion } from './api.ts'
 import Words from './form/Words.svelte'
-import { visibly } from './visibly.ts'
+import { inFull, visibly } from './visibly.ts'
 
 interface Props {
   /** Of the tool, or of the connection. */
@@ -78,7 +78,7 @@ function onkeydown(event: KeyboardEvent) {
         <dt>The tool chooses</dt>
         <dd>
           {#each question.values as name (name)}
-            <div><code>{`{${name}}`}</code>, this time <code>{visibly(String(values[name] ?? ''))}</code></div>
+            <div><code>{`{${name}}`}</code>, this time <code class="value">{inFull(String(values[name] ?? ''))}</code></div>
           {/each}
           {isPreview
             ? 'The preview asks each time. Once you keep the tool, any other value is allowed too.'
@@ -119,11 +119,11 @@ function onkeydown(event: KeyboardEvent) {
       {#if changed}
         <details>
           <summary>All of <code>{visibly(name)}</code></summary>
-          <pre>{visibly(text)}</pre>
+          <pre>{inFull(text)}</pre>
         </details>
       {:else}
         <h3><code>{visibly(name)}</code></h3>
-        <pre>{visibly(text)}</pre>
+        <pre>{inFull(text)}</pre>
       {/if}
     {/each}
 {/snippet}
@@ -169,7 +169,7 @@ function onkeydown(event: KeyboardEvent) {
       <div class="changes" {@attach showChanges}></div>
       <h3>{program ? 'The command now' : 'What it is now'}</h3>
     {/if}
-    {#if program}<pre>{visibly(question.text)}</pre>{/if}
+    {#if program}<pre>{inFull(question.text)}</pre>{/if}
 
     {#if isConnection && !program && !changed}
       <!-- What it may do is above. This is how, for who wants to read all of it. -->
@@ -221,7 +221,9 @@ function onkeydown(event: KeyboardEvent) {
   }
 
   h2,
+  p,
   dd {
+    overflow: clip;
     overflow-wrap: anywhere;
   }
 
@@ -235,6 +237,19 @@ function onkeydown(event: KeyboardEvent) {
     padding-left: 20px;
     overflow-wrap: anywhere;
     list-style: disc;
+  }
+
+  /* One box, whatever is in it. */
+  .value {
+    display: inline-block;
+    max-width: 100%;
+    padding: 0 6px;
+    overflow: clip;
+    border-radius: 4px;
+    background: var(--flab-code);
+    unicode-bidi: isolate;
+    vertical-align: top;
+    white-space: pre-wrap;
   }
 
   pre {

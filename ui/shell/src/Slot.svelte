@@ -52,6 +52,7 @@ import {
   hostTool,
   type Status,
   sameRef,
+  valuesOf,
   type Would,
 } from './host.ts'
 import Icon from './Icon.svelte'
@@ -69,7 +70,7 @@ import ThereStrip from './talk/ThereStrip.svelte'
 import { isThere } from './talk/there.ts'
 import { type Asked, CommandRuns } from './tool-commands.svelte.ts'
 import { extensionOf, frameOf, isAdded, keyOf, placesIn } from './tools.ts'
-import { visibly } from './visibly.ts'
+import { inFull, visibly } from './visibly.ts'
 import WouldLine from './WouldLine.svelte'
 
 interface Input {
@@ -288,11 +289,10 @@ let isLooking = false
 
 /** A yes is for the command with the values that the line showed, and for this one time. */
 async function mayRun(command: string, values: ActionValues, hold: Hold) {
-  const given = Object.entries(values).map(([name, value]) => `${name}: ${value}`)
   const agreed = await hold({
     would: `run “${visibly(command)}” on your computer`,
     exactly: visibly(tool.commands[command] ?? ''),
-    more: given.length ? { label: 'With these values:', text: visibly(given.join('\n')) } : undefined,
+    more: valuesOf(values),
     yes: 'Run it',
   })
   if (agreed) isLooking = true
@@ -634,8 +634,9 @@ function togglePins() {
     <div class="note" role="alert" data-tool={tool.name} data-from={tool.from}>
       <div class="error">
         <strong>Error in this tool{error.place ? ':' : ''}</strong>
-        {#if error.place}<code>{error.place.file}:{error.place.line}</code>{/if}
-        <p>{error.message}</p>
+        {#if error.place}<code>{visibly(error.place.file)}:{error.place.line}</code>{/if}
+        <p>It says:</p>
+        <pre>{inFull(error.message)}</pre>
       </div>
       <button onclick={() => (error = undefined)}>Hide</button>
     </div>
@@ -877,7 +878,14 @@ function togglePins() {
     overflow-wrap: anywhere;
   }
 
-  .error p {
+  /* Its words, and not Flab's, whatever they say. */
+  .error pre {
+    margin: 4px 0 0;
+    padding: 6px 10px;
+    overflow: clip;
+    border-radius: var(--flab-shape-item);
+    background: var(--flab-code);
+    font: var(--flab-type-size-code) / 1.5 var(--flab-type-code);
     white-space: pre-wrap;
   }
 

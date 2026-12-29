@@ -58,7 +58,7 @@ import DayEndRun from './DayEndRun.svelte'
 import { eodChanges } from './eod.svelte.ts'
 import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
-import type { Consent, Hold, Would } from './host.ts'
+import { type Consent, type Hold, valuesOf, type Would } from './host.ts'
 import LinksForm, { type LinkWords } from './LinksForm.svelte'
 import { latePanels } from './late-automations.svelte.ts'
 import { add, addInSight, panelsIn, type Spot } from './layout.ts'
@@ -93,7 +93,6 @@ import { toDos } from './setup/todos.ts'
 import { type Adds, actionsOn, isSameRef, rowOf, titleOfKind } from './shared.ts'
 import ThingView from './ThingView.svelte'
 import ToolsRoom from './ToolsRoom.svelte'
-import { exactly } from './talk/asks.ts'
 import { Drafts } from './talk/drafts.svelte.ts'
 import { createGoalCards } from './talk/goal.ts'
 import { createNotesCard } from './talk/notes-card.svelte.ts'
@@ -103,7 +102,7 @@ import { loadTheme } from './themes.ts'
 import { act as askFlab } from './tool-commands.svelte.ts'
 import { folderOf, isAdded, nameIn } from './tools.ts'
 import { keepUnsent, unsent } from './unsent.ts'
-import { visibly } from './visibly.ts'
+import { exactly, visibly } from './visibly.ts'
 import Where from './Where.svelte'
 import WorkspaceFile from './WorkspaceFile.svelte'
 import Workspaces from './Workspaces.svelte'
@@ -1170,12 +1169,11 @@ async function askForAdded(
   const { kind, name: thing } = await thingOf(target)
   const title = visibly(action.title)
   const others = action.from === tool.name ? '' : ` The tool in ${folderNamed(action.from)} does it.`
-  const given = Object.entries(values).map(([name, value]) => `${name}: ${value}`)
   const agreed = await askIn(hold, {
     title: `${title}: “${thing}”?`,
     text: `The tool “${visibly(tool.title)}” in ${folderOf(tool)} wants to do this to the ${kind.toLowerCase()} “${thing}”.${others}`,
     exactly: action.name,
-    more: given.length ? { label: 'With these values:', text: visibly(given.join('\n')) } : undefined,
+    more: valuesOf(values),
     yes: title,
     no: 'Don’t do it',
     line: {
@@ -2047,7 +2045,7 @@ async function askForNewWork(
     exactly: visibly(String(text)),
     more: {
       label: 'It will say that it was made from:',
-      text: visibly([`${titleOfKind(kind, adds)} ${id}`, url].filter(Boolean).join('\n')),
+      values: [`${titleOfKind(kind, adds)} ${id}`, url].filter((one) => typeof one === 'string' && one !== '').map((one) => ({ value: String(one) })),
     },
     yes: 'Make the work item',
     no: 'Don’t make it',
@@ -2085,12 +2083,12 @@ async function askForWork(
   const changes = Object.entries(fieldsOfWork).flatMap(([field, name]) => {
     const value = field === 'part_of' && read ? (read as Work).title : values[field]
     if (value === undefined) return []
-    return `${name}: ${String(value).trim() === '' ? 'nothing any more' : visibly(String(value))}`
+    return { name, value: String(value) }
   })
   return askOr({
     title: `${verb}: “${visibly(work.title)}”?`,
     text: `The tool “${visibly(tool.title)}” in ${folderOf(tool)} wants to do this. What it said before stays in its history.`,
-    exactly: verb === 'Change' ? changes.join('\n') : undefined,
+    more: verb === 'Change' ? { label: 'After that it says:', values: changes } : undefined,
     yes: verb === 'Change' ? 'Change it' : verb === 'Close' ? 'Close it' : 'Open it again',
     no: 'Leave it as it is',
     line: {
@@ -2281,11 +2279,8 @@ const services: Services = {
     if (!action.startsWith('flab/')) return askForAdded(tool, action, target, values, hold)
     if (hold && !asksInLine.includes(action)) {
       // Its question is a form of Flab's, or there is none. So this says first what would happen.
-      const given = Object.entries(values ?? {}).map(([name, value]) => `${name}: ${value}`)
-      const text = visibly(given.join('\n'))
-      const more = given.length ? { label: 'With these values:', text } : undefined
       const would = action === 'flab/factory.draft' ? `keep a draft of the factory “${visibly(target.id)}”` : requestIn(action)
-      if (!(await hold({ would, more, yes: 'Go on' }))) return { result: 'declined' }
+      if (!(await hold({ would, more: valuesOf(values), yes: 'Go on' }))) return { result: 'declined' }
       if (action === 'flab/factory.draft') return { agreed: true }
     }
     // The shell's own words for the run, because a tool could name another one.

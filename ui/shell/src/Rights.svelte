@@ -1,5 +1,6 @@
 <script lang="ts">
 import type { Right } from './rights.ts'
+import { inFull } from './visibly.ts'
 
 /** What a tool that an agent wrote may do once it is kept, for who wants to see all of it. */
 interface Props {
@@ -16,7 +17,7 @@ const before = $derived(rights.filter(({ key }) => !isNew.has(key)))
 {#snippet list(some: readonly Right[])}
   <ul>
     {#each some as { key, words, exactly } (key)}
-      <li>{words}{#if exactly}<pre>{exactly}</pre>{/if}</li>
+      <li>{words}{#if exactly}<pre>{inFull(exactly)}</pre>{/if}</li>
     {/each}
   </ul>
 {/snippet}
@@ -70,6 +71,7 @@ const before = $derived(rights.filter(({ key }) => !isNew.has(key)))
   pre {
     margin: 4px 0 0;
     padding: 6px 10px;
+    overflow: clip;
     border-radius: var(--flab-shape-item);
     background: var(--flab-code);
     font: var(--flab-type-size-code) / 1.5 var(--flab-type-code);
