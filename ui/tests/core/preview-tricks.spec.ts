@@ -1,9 +1,20 @@
 /** What a preview tries so that a person says yes to something that they didn't see or didn't mean. */
-import type { Locator, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { slot, tool } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { dialog } from './forms.ts'
-import { begin, card, done, isFirefox, large, line, mine, pressable, shows } from './previewing.ts'
+import {
+  begin,
+  card,
+  done,
+  isFirefox,
+  large,
+  line,
+  mine,
+  pressable,
+  restingBox,
+  shows,
+} from './previewing.ts'
 import { choose, click } from './talking.ts'
 
 const head = `import '@forkline/flab-tool/base.css'
@@ -208,19 +219,6 @@ flab.watch(async (_, view) => {
 })
 `,
 })
-
-/** Where it is once it stands still. What comes later around it moves it, and then a press misses it. */
-async function restingBox(of: Locator) {
-  let box = await of.boundingBox()
-  await expect(async () => {
-    const before = box
-    await of.page().waitForTimeout(1_000)
-    box = await of.boundingBox()
-    expect(box).toEqual(before)
-  }).toPass()
-  if (!box) throw new Error('It has no place on the screen.')
-  return box
-}
 
 async function places(page: Page) {
   await expect(page.getByTitle('Evil')).toBeVisible()

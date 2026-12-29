@@ -16,6 +16,7 @@ import {
   large,
   line,
   mine,
+  onlyLarge,
   pressable,
   shown,
   shows,
@@ -198,7 +199,28 @@ test('the line fits on a phone, can be read, and stands still for who wants that
   await expect(crate(page)).toBeVisible()
   expect(await sticksOut(page)).toEqual(fits)
   expect(await lowControls(page)).toEqual([])
-  await large(page)
+  if (browserName === 'firefox') await large(page)
+  else {
+    // It has no room here, so what opens it large is in sight, as a whole.
+    await crate(page).click()
+    const more = await pressable(page, 'Open large')
+    await expect(more).toBeInViewport({ ratio: 0.95 })
+    // It stays there when something around it takes its room.
+    await page.setViewportSize({ width: 390, height: 800 })
+    await page.waitForTimeout(300)
+    await expect(more).toBeInViewport({ ratio: 0.95 })
+    // And who scrolls it away has it away.
+    await line(page).evaluate((words) => {
+      for (let box = words.parentElement; box; box = box.parentElement) box.scrollTop = 0
+    })
+    await page.waitForTimeout(300)
+    await expect(more).not.toBeInViewport({ ratio: 0.95 })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await more.scrollIntoViewIfNeeded()
+    await page.waitForTimeout(700)
+    await (await pressable(page, 'Open large')).click()
+    await onlyLarge(page)
+  }
   const floorHere = shown(page, 'Factory floor').getByRole('button', { name: /Round/ })
   await expect(floorHere).toBeVisible()
   await floorHere.click()

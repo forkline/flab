@@ -1,5 +1,5 @@
 /** A conversation in which an agent hands over tools, and what a person does with their previews. */
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { tool } from '../flab.ts'
 import { type Bench, expect } from './base.ts'
 import { approve, type Step } from './bench.ts'
@@ -68,6 +68,10 @@ export const line = (page: Page) =>
 /** Opens the page of the tool, and waits until the small preview is gone. It has the same name. */
 export async function large(page: Page) {
   await click(page, /^Open .* large$/)
+  await onlyLarge(page)
+}
+/** Until then the card can still be there, whose panel has the same name. */
+export async function onlyLarge(page: Page) {
   await expect(page.getByRole('heading', { name: 'What the agent made' })).toBeVisible()
   await expect(page.locator('section[aria-label^="Preview of"] iframe')).toHaveCount(0)
 }
@@ -81,4 +85,17 @@ export async function pressable(page: Page, name: string) {
   const button = page.getByRole('main').getByRole('button', { name, exact: true })
   await expect(button).not.toHaveAttribute('aria-disabled', 'true')
   return button
+}
+
+/** Where it is once it stands still. What comes later around it moves it, and then a press misses it. */
+export async function restingBox(of: Locator) {
+  let box = await of.boundingBox()
+  await expect(async () => {
+    const before = box
+    await of.page().waitForTimeout(1_000)
+    box = await of.boundingBox()
+    expect(box).toEqual(before)
+  }).toPass()
+  if (!box) throw new Error('It has no place on the screen.')
+  return box
 }

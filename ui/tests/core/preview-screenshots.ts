@@ -111,10 +111,17 @@ async function take(
     await crate.waitFor()
     await shot('beside')
     await crate.click()
+    // The longer question fits beside a workspace, and not on a phone.
     const more = strip(page).getByRole('button', { name: 'Open large', exact: true })
-    await more.waitFor()
+    await more.or(strip(page).getByRole('button', { name: 'Answer it' })).waitFor()
     await shot('would-beside')
-    await more.click()
+    const next = (await more.isVisible()) ? more : large
+    await next.scrollIntoViewIfNeeded()
+    // A button that has just moved doesn't count yet.
+    await page.waitForTimeout(700)
+    await next.click()
+    await page.getByRole('heading', { name: 'What the agent made' }).waitFor()
+    await page.waitForTimeout(700)
     await crate.waitFor()
     await shot('page')
     await crate.click()

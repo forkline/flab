@@ -26,6 +26,7 @@ let root = $state<HTMLElement>()
 let words = $state<HTMLElement>()
 let start = $state<HTMLElement>()
 let end = $state<HTMLElement>()
+let buttons = $state<HTMLElement>()
 /** Whether the first and the last of the words were in sight. */
 let sawStart = $state(false)
 let sawEnd = $state(false)
@@ -57,18 +58,39 @@ function isInSight(mark: HTMLElement) {
   return at.top >= top - 1 && at.bottom <= bottom + 1
 }
 
+/** How far everything around it is scrolled. It changes when the person scrolls. */
+function scrolled() {
+  let sum = scrollY
+  for (let box = root?.parentElement; box; box = box.parentElement) sum += box.scrollTop
+  return sum
+}
+
+const isTooLong = () => words !== undefined && words.scrollHeight > words.clientHeight + 1
+
 $effect(() => {
   if (!what) return
   ;[sawStart, sawEnd, isPartly, isLong] = [false, false, false, false]
   if (words) words.scrollTop = 0
-  if (isAsked()) root?.scrollIntoView({ block: 'nearest' })
+  if (isAsked()) {
+    root?.scrollIntoView({ block: 'nearest' })
+    // Where even the line has no room, nobody reads it here, and the button is what they need.
+    if (onLarge && what.yes && isTooLong()) buttons?.scrollIntoView({ block: 'nearest' })
+  }
   steady.touch()
+  let [was, wasAt] = [false, 0]
   // What is around the panel can move it at any time, and then the buttons wait again.
   let next = requestAnimationFrame(function look() {
     sawStart ||= start !== undefined && isInSight(start)
     sawEnd ||= end !== undefined && isInSight(end)
     if (!sawStart || !sawEnd) isPartly = true
-    if (words && words.scrollHeight > words.clientHeight + 1) isLong = true
+    if (isTooLong()) isLong = true
+    // What appears around the preview takes its room. The buttons stay in sight then, and only the
+    // person scrolls them away.
+    if (buttons) {
+      if (was && !isInSight(buttons) && scrolled() === wasAt)
+        buttons.scrollIntoView({ block: 'nearest' })
+      ;[was, wasAt] = [isInSight(buttons), scrolled()]
+    }
     steady.look()
     next = requestAnimationFrame(look)
   })
@@ -122,7 +144,7 @@ function large(event: Event) {
       {/if}
     </div>
     {#if what}
-      <div class="buttons">
+      <div class="buttons" bind:this={buttons}>
         <!-- It keeps its place, so that nothing moves under a finger. -->
         {#if isPartly && what.yes && !goesLarge}
           <p class="small quiet" role="status">
