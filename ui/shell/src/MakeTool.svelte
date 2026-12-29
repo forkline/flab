@@ -8,7 +8,7 @@ import type { Conversation, Product, Ref } from '@forkline/flab-tool'
 import type { Theme } from '@forkline/flab-tool/protocol'
 import { tick, untrack } from 'svelte'
 import type { Edits, FlabApi, LocalTool, MadePanel } from './api.ts'
-import { type Chosen, describe, nameOf } from './asked.ts'
+import { type Chosen, describe, partName } from './asked.ts'
 import type { Tool } from './board.svelte.ts'
 import type { Editor } from './editor.svelte.ts'
 import { waitingTools } from './made-in-talk.ts'
@@ -177,7 +177,7 @@ let canPoint = $state(false)
 function pointed(found: Chosen | undefined) {
   pointing = false
   if (found) {
-    const title = `Part of the tool: ${nameOf(found)}`
+    const title = partName(found)
     const [first = ''] = visibly(title).split('\n')
     drafts.attach(draftNow, [{ title: first.slice(0, 200), text: describe(found) }])
   }
@@ -331,7 +331,7 @@ const setUp = $derived(services.talk.openSetup)
     <fieldset class="switch" aria-label="What to see">
       <button aria-pressed={!looks} onclick={() => look(false)}>Talk</button>
       <button aria-pressed={looks} onclick={() => look(true)}>
-        Look{#if fresh > 0 && !looks}<span class="new">{fresh} new</span>{/if}
+        Look{#if fresh > 0 && !looks}{' '}<span class="new">{fresh} new</span>{/if}
       </button>
     </fieldset>
   {/if}
@@ -371,6 +371,7 @@ const setUp = $derived(services.talk.openSetup)
           {tools}
           {current}
           {places}
+          isStacked={isNarrow}
           {pointing}
           bind:canPoint
           onPointed={pointed}
@@ -431,7 +432,7 @@ const setUp = $derived(services.talk.openSetup)
     text-align: left;
   }
 
-  @media (pointer: coarse) {
+  @media (pointer: coarse), (width < 760px) {
     .examples button {
       min-height: 44px;
     }
@@ -525,6 +526,11 @@ const setUp = $derived(services.talk.openSetup)
 
   .narrow.looks .stage {
     visibility: visible;
+  }
+
+  /* The line is above the bar of the preview then. */
+  .narrow.looks .talk :global(section.strip) {
+    border-top-color: transparent;
   }
 
   .narrow.looks .talk :global(iframe) {

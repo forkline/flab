@@ -40,6 +40,8 @@ interface Props {
   current: LocalTool | undefined
   /** Where it can go once it is kept. */
   places: { id: string; title: string; put(made: MadePanel): Promise<void> }[]
+  /** Right above the field, in a narrow window. */
+  isStacked: boolean
   pointing: boolean
   /** Whether there is something that can be pointed at. */
   canPoint: boolean
@@ -61,6 +63,7 @@ let {
   tools,
   current,
   places,
+  isStacked,
   pointing,
   canPoint = $bindable(),
   onPointed,
@@ -124,6 +127,15 @@ $effect(() => {
   }
 })
 
+/** In a narrow window, “Files” and “It may” are behind one button. */
+let opensMore = $state(false)
+let more = $state<HTMLElement>()
+function see(what: View) {
+  view = what
+  opensMore = false
+  more?.querySelector('button')?.focus()
+}
+
 let runs = $state(false)
 $effect.pre(() => {
   canPoint = view === 'look' && (shown ? runs : current !== undefined)
@@ -168,7 +180,16 @@ const press = (can: boolean | undefined, what: () => void) => (event: Event) => 
 const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
 </script>
 
-<section class={['stage', !shown && !current && 'none']} aria-label="What it makes">
+<svelte:window
+  onpointerdown={({ target }) => {
+    if (!(target instanceof Node && more?.contains(target))) opensMore = false
+  }}
+  onkeydown={({ key }) => {
+    if (key === 'Escape' && opensMore) see(view)
+  }}
+/>
+
+<section class={['stage', isStacked && 'stacked']} aria-label="What it makes">
   <header>
     {#if others.length > 1}
       <select aria-label="Tool" value={name} onchange={(event) => onChoose(event.currentTarget.value)}>
@@ -180,6 +201,28 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
       <h2 class="panel-title">{title}</h2>
     {/if}
     {#if tag}<span class={['tag', tag.tone]}>{tag.words}</span>{/if}
+    {#if canSee}
+      <div class="more" bind:this={more}>
+        {#if view === 'look'}
+          <button
+            class="dots"
+            aria-label="Files, and what it may do"
+            aria-expanded={opensMore}
+            onclick={() => (opensMore = !opensMore)}
+          >
+            •••
+          </button>
+        {:else}
+          <button onclick={() => see('look')}>Back</button>
+        {/if}
+        {#if opensMore}
+          <ul class="places">
+            <li><button onclick={() => see('files')}>{views.files}</button></li>
+            <li><button onclick={() => see('may')}>{views.may}</button></li>
+          </ul>
+        {/if}
+      </div>
+    {/if}
     <fieldset class="tabs" aria-label="What to see of it">
       {#each Object.entries(views) as [id, words] (id)}
         <button
@@ -591,7 +634,8 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
     font-weight: 600;
   }
 
-  .short {
+  .short,
+  .more {
     display: none;
   }
 
@@ -606,7 +650,8 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
     color: var(--flab-accent-text);
   }
 
-  .into {
+  .into,
+  .more {
     position: relative;
   }
 
@@ -632,6 +677,43 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
     text-align: left;
   }
 
+  .more .places {
+    top: calc(100% + 4px);
+    bottom: auto;
+  }
+
+  /* The bar is right above the field then, and not in the frame of the tool. */
+  .stacked {
+    border: 0;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  .stacked header {
+    border: 1px solid var(--flab-line);
+    border-bottom-width: var(--flab-shape-title-line);
+    border-radius: var(--flab-shape-panel) var(--flab-shape-panel) 0 0;
+    background: var(--flab-panel);
+  }
+
+  .stacked .view {
+    border: 1px solid var(--flab-line);
+    border-top: 0;
+    border-radius: 0 0 var(--flab-shape-panel) var(--flab-shape-panel);
+    background: var(--flab-panel);
+  }
+
+  .stacked .keep {
+    margin: 8px -12px 0;
+    padding-inline: 18px 12px;
+  }
+
+  .stacked .places {
+    max-height: 30vh;
+  }
+
   [aria-disabled='true'] {
     background: var(--flab-quiet);
     color: var(--flab-text-quiet);
@@ -646,31 +728,33 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
   @media (pointer: coarse) {
     .keep button,
     .line button,
-    .tabs button {
+    .tabs button,
+    .more > button {
       min-height: 44px;
     }
   }
 
-  /* The title has a row of its own, and the bar says only what there is to decide. */
+  /* “Look” is the name of this side there, so what else there is to see is behind a button. */
   @container (width < 520px) {
-    header {
-      flex-wrap: wrap;
-      gap: 4px 10px;
-      padding-block: 8px 6px;
-    }
-
-    .tabs {
-      flex: 1 0 100%;
-      margin: 0;
-    }
-
-    .tabs button {
-      flex: 1;
-      min-height: 38px;
-    }
-
-    .none .tabs {
+    .tabs,
+    /* The bar says it. */
+    .tag.attention {
       display: none;
+    }
+
+    .more {
+      display: block;
+      margin-left: auto;
+    }
+
+    .more > button {
+      background: none;
+    }
+
+    .keep button,
+    .line button,
+    .more button {
+      min-height: 44px;
     }
 
     .line {

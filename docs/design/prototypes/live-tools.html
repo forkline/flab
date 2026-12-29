@@ -155,6 +155,39 @@ main h1{font-size:24px;letter-spacing:-.015em;font-weight:600}
 .keep[hidden]{display:none}
 .ring{fill:none;stroke:var(--selt);stroke-width:3;stroke-dasharray:6 5}
 .crosshair{cursor:crosshair}
+.top,.switch,.dots,.short{display:none}
+.stage>header{position:relative;z-index:5}
+.dots{margin-left:auto;background:none;letter-spacing:.05em}
+.behind{position:absolute;right:8px;top:calc(100% + 2px);display:grid;min-width:130px;padding:6px;border:1px solid var(--line);border-radius:14px;background:var(--panel);box-shadow:var(--lift)}
+.behind button{background:none;text-align:left;min-height:44px}
+/* on a phone: one side behind the other, and the field below both. "Look" is the name of a side there, so "Files" and "It may" are behind a button */
+@media (max-width:759px){
+.app{grid-template:minmax(0,1fr) auto/minmax(0,1fr)}
+nav.side{order:2;flex-direction:row;padding:8px 12px 18px;border:0;border-top:1px solid var(--line);gap:0}
+nav.side b,nav.side a:nth-of-type(n+4){display:none}
+nav.side a{flex:1;flex-direction:column;gap:3px;font-size:13px;justify-content:center;min-height:52px}
+main{padding:0;gap:0}
+main>header{padding:10px 12px 8px;gap:14px}
+.top{display:flex;gap:12px;margin-left:auto}
+.top button{width:44px;height:44px;padding:0;display:grid;place-items:center;border-radius:999px}
+.switch{display:grid;grid-template-columns:1fr 1fr;background:var(--quiet);border-radius:14px;padding:4px;margin:0 12px 8px;flex:none}
+.switch[hidden]{display:none}
+.switch button{background:none;min-height:44px;border-radius:11px;color:var(--dim)}
+.switch button[aria-selected=true]{background:var(--panel);color:var(--text);box-shadow:0 1px 4px #0003}
+.switch .n{display:inline-block;background:var(--acc);color:#fff;border-radius:99px;font-size:12px;padding:0 8px;margin-left:7px}
+.two{display:flex;flex-direction:column;gap:0}
+.two>*{border:0;border-radius:0;background:none;overflow:visible}
+.panel.talk,.panel.talk>header{display:contents}.panel.talk>header>*{display:none}
+.said{order:1}.stage{order:1;flex:1;min-height:0}.strip{order:2}
+.two:not(.look) .stage,.two.look .said{display:none}
+.look .strip{border-top-color:transparent}
+.stage>header{margin:0 12px;border:1px solid var(--line);border-bottom:0;border-radius:var(--r) var(--r) 0 0;background:var(--panel)}
+.stage>.view{margin:0 12px;border:1px solid var(--line);border-top:0;border-radius:0 0 var(--r) var(--r);background:var(--panel)}
+.stage .tabs,.stage .tag.att{display:none}.dots{display:block}.dots[hidden]{display:none}
+.keep{margin-top:8px;padding:10px 12px 10px 18px}
+.long{display:none}.short{display:inline}
+.card{right:10px;top:10px}
+}
 </style>
 </head>
 <body>
@@ -162,7 +195,8 @@ main h1{font-size:24px;letter-spacing:-.015em;font-weight:600}
 <nav class="side" aria-label="Workspaces"><b>Flab</b>
 <a href="#" data-i="sun">Today</a><a href="#" data-i="talk">Work</a><a href="#" data-i="pulse">Runs</a><a href="#" data-i="fac">Factories</a><a href="live-workspace.html" data-i="home">Morning</a><a href="#" aria-current="page" data-i="grid">Tools</a><a class="end" href="#" data-i="gear">Setup</a></nav>
 <main>
-<header><h1>Tools</h1><span class="crumb">Ask an agent</span></header>
+<header><h1>Tools</h1><span class="crumb">Ask an agent</span><span class="top"><button aria-label="New work" data-i="plus"></button><button aria-label="Commands" data-i="find"></button></span></header>
+<div class="switch" role="tablist" hidden><button role="tab" class="tt" aria-selected="true">Talk</button><button role="tab" class="tl" aria-selected="false">Look</button></div>
 <div class="two">
 <section class="panel talk" aria-label="Conversation">
 <header><h2 id="title">New tool</h2><span class="dim small" id="cost" style="margin-left:auto;padding-right:8px"></span></header>
@@ -175,7 +209,7 @@ main h1{font-size:24px;letter-spacing:-.015em;font-weight:600}
 </section>
 <section class="panel stage" aria-label="Preview">
 <header><h2 id="name">Preview</h2><span id="state"></span>
-<div class="tabs" role="tablist"><button aria-selected="true" role="tab">Look</button><button role="tab" aria-selected="false">Files</button><button role="tab" aria-selected="false">It may</button></div></header>
+<div class="tabs" role="tablist"><button aria-selected="true" role="tab">Look</button><button role="tab" aria-selected="false">Files</button><button role="tab" aria-selected="false">It may</button></div><button class="dots" aria-label="Files, and what it may do" hidden>•••</button></header>
 <div class="view">
 <div class="empty" id="empty"><span><strong>It appears here while the agent works</strong></span></div>
 <div class="being off" id="being"><div class="sk" style="width:38%;height:14px"></div><div class="hs"></div><div class="sk" style="width:62%;height:11px"></div></div>
@@ -191,7 +225,7 @@ main h1{font-size:24px;letter-spacing:-.015em;font-weight:600}
 <svg id="hand" viewBox="0 0 24 24"><path d="M5 2l15 11-7 1-4 7z" fill="#fff" stroke="#111827" stroke-width="1.500" stroke-linejoin="round"/></svg>
 <script>
 const $=(q,of=document)=>of.querySelector(q),$$=(q,of=document)=>[...of.querySelectorAll(q)]
-const I={queue:'<rect x="4" y="4" width="16" height="7" rx="2"/><path d="M6 15h12M8 19h8"/>',point:'<path d="M5 3l14 8-6 2-2 6z"/>',lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',up:'<path d="M12 19V5M6 11l6-6 6 6"/>',down:'<path d="M7 10l5 5 5-5"/>',book:'<path d="M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z"/><path d="M9 9h5"/>',pen:'<path d="M4 20l4-1L19 8l-3-3L5 16z"/>',eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',ok:'<path d="M5 13l4 4L19 7"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',warn:'<path d="M12 8v5M12 17v.01M12 3l10 18H2z"/>',move:'<path d="M4 8h13l-3-3M20 16H7l3 3"/>',size:'<path d="M4 6v12M20 6v12M8 12h8M10 9l-3 3 3 3M14 9l3 3-3 3"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',back:'<path d="M9 7L4 12l5 5M4 12h10a6 6 0 016 6"/>',grid:'<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500L19 19M19 5l-1.500 1.500M6.500 17.500L5 19"/>',talk:'<path d="M4 5h16v11H9l-5 4z"/>',pulse:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',fac:'<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="9" width="6" height="6" rx="1"/><rect x="5" y="16" width="6" height="5" rx="1"/><path d="M9 6h4v6h2M11 18h7v-3"/>',home:'<path d="M4 11l8-7 8 7v9H4z"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2 2M16.400 16.400l2 2M18.400 5.600l-2 2M7.600 16.400l-2 2"/>',run:'<path d="M7 4l12 8-12 8z"/>'}
+const I={find:'<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>',queue:'<rect x="4" y="4" width="16" height="7" rx="2"/><path d="M6 15h12M8 19h8"/>',point:'<path d="M5 3l14 8-6 2-2 6z"/>',lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',up:'<path d="M12 19V5M6 11l6-6 6 6"/>',down:'<path d="M7 10l5 5 5-5"/>',book:'<path d="M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z"/><path d="M9 9h5"/>',pen:'<path d="M4 20l4-1L19 8l-3-3L5 16z"/>',eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',ok:'<path d="M5 13l4 4L19 7"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',warn:'<path d="M12 8v5M12 17v.01M12 3l10 18H2z"/>',move:'<path d="M4 8h13l-3-3M20 16H7l3 3"/>',size:'<path d="M4 6v12M20 6v12M8 12h8M10 9l-3 3 3 3M14 9l3 3-3 3"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',back:'<path d="M9 7L4 12l5 5M4 12h10a6 6 0 016 6"/>',grid:'<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500L19 19M19 5l-1.500 1.500M6.500 17.500L5 19"/>',talk:'<path d="M4 5h16v11H9l-5 4z"/>',pulse:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',fac:'<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="9" width="6" height="6" rx="1"/><rect x="5" y="16" width="6" height="5" rx="1"/><path d="M9 6h4v6h2M11 18h7v-3"/>',home:'<path d="M4 11l8-7 8 7v9H4z"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2 2M16.400 16.400l2 2M18.400 5.600l-2 2M7.600 16.400l-2 2"/>',run:'<path d="M7 4l12 8-12 8z"/>'}
 const icon=n=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`
 $$('[data-i]').forEach(e=>e.insertAdjacentHTML('afterbegin',icon(e.dataset.i)))
 const root=document.documentElement,query=new URLSearchParams(location.search)
@@ -269,21 +303,29 @@ function ring(i){const b=$(`.house[data-n="${i}"] .wall`),g=$('#ring');g.innerHT
 const only=id=>['empty','being','plain','city'].forEach(n=>$('#'+n).classList.toggle('off',n!==id))
 const state=(tone,text)=>$('#state').innerHTML=text?`<span class="tag ${tone}">${text}</span>`:''
 const over=html=>{$('#over').innerHTML='';if(html)add($('#over'),html)}
-const keep=text=>{$('.keep').hidden=!text;$('.keep p').innerHTML=text??''}
+/* on a phone */
+let fresh=0
+const news=n=>{fresh=n;$('.tl').innerHTML='Look'+(n?`<span class="n">${n} new</span>`:'')}
+const side=look=>{$('.two').classList.toggle('look',look);$('.tl').ariaSelected=look;$('.tt').ariaSelected=!look;if(look)news(0);else low(said())}
+const isNew=()=>{if(!$('.two').classList.contains('look'))news(fresh+1)}
+$('.tl').onclick=()=>side(true);$('.tt').onclick=()=>side(false)
+$('.dots').onclick=()=>{const b=$('.behind');if(b)return b.remove();add($('.stage>header'),'<div class="behind"><button>Files</button><button>It may</button></div>').onclick=()=>$('.behind').remove()}
+const keep=text=>{$('.dots').hidden=!text;$('.keep').hidden=!text;$('.keep p').innerHTML=text??''}
+const newTool='<b><span class="long">New tool.</span><span class="short">Not kept yet</span></b>'
 const examples=['Show what my runs cost as a skyline','What waits for me, the oldest first','How long my runs took, day by day']
-function reset(){$('.said').innerHTML=`<div class="examples">${examples.map(e=>`<button>${e}</button>`).join('')}</div>`;$('.chips').innerHTML='';$('.words').textContent='';$('.words').dataset.hint='What are you missing? Say what you want to see.';$('.field').classList.remove('focus');$('#title').textContent='New tool';$('#name').textContent='Preview';$('#cost').textContent='';$('#model span').textContent='Claude Code · Sonnet';$('.menu')?.remove();$('#point').classList.remove('on');$('.stage').classList.remove('crosshair');state();over();keep();only('empty');plain();city(false);$('.being .hs').innerHTML=[40,28,82,36,46,96,30,64,52].map(h=>`<div class="sk" style="height:${h}%"></div>`).join('');$('#hand').style.transform='translate(60vw,70vh)'
+function reset(){side(false);news(0);$('.switch').hidden=true;$('.behind')?.remove();$('.said').innerHTML=`<div class="examples">${examples.map(e=>`<button>${e}</button>`).join('')}</div>`;$('.chips').innerHTML='';$('.words').textContent='';$('.words').dataset.hint='What are you missing? Say what you want to see.';$('.field').classList.remove('focus');$('#title').textContent='New tool';$('#name').textContent='Preview';$('#cost').textContent='';$('#model span').textContent='Claude Code · Sonnet';$('.menu')?.remove();$('#point').classList.remove('on');$('.stage').classList.remove('crosshair');state();over();keep();only('empty');plain();city(false);$('.being .hs').innerHTML=[40,28,82,36,46,96,30,64,52].map(h=>`<div class="sk" style="height:${h}%"></div>`).join('');$('#hand').style.transform='translate(60vw,70vh)'
  $('.keep').innerHTML='<p></p><button class="away">Put it away</button><button class="main yes">Keep</button>'}
 const steps=[
-['You say what is missing',async()=>{await hand('.field',true);await type('Show what my runs cost as a skyline');$('.examples').remove();await send();$('.words').dataset.hint='Say what should change'}],
+['You say what is missing',async()=>{await hand('.field',true);await type('Show what my runs cost as a skyline');$('.examples').remove();await send();$('.switch').hidden=false;$('.words').dataset.hint='Say what should change'}],
 ['Its place is there after seconds, before the tool is',async()=>{await say('A skyline: one house for each run, as high as what it cost. I’ll start with a plain version, so you see your numbers right away.');step('book','Read how a tool is made').done({meta:'34 KB'});$('#title').textContent='Cost skyline';$('#name').textContent='Cost skyline';state('sel','Being made');only('being');await wait(700)}],
-['A first version that works, with your real runs',async()=>{await write('extension.yaml','kind: tool\ntitle: Cost skyline\nquery:\n  from: flab/run\n  since: 7d\n  sort: -cost\nshow:\n  bars: { value: cost }');const s=step('eye','Trying it with your runs');await wait(700);s.done({state:'ok',i:'ok',text:'It works with your runs',meta:'1 s'});only('plain');state('att','Preview, not kept');keep('<b>New tool.</b>');$('#cost').textContent='28 s · $0.11'},1300],
+['A first version that works, with your real runs',async()=>{await write('extension.yaml','kind: tool\ntitle: Cost skyline\nquery:\n  from: flab/run\n  since: 7d\n  sort: -cost\nshow:\n  bars: { value: cost }');const s=step('eye','Trying it with your runs');await wait(700);s.done({state:'ok',i:'ok',text:'It works with your runs',meta:'1 s'});only('plain');isNew();state('att','Preview, not kept');keep(newTool);$('#cost').textContent='28 s · $0.11'},1300],
 ['The next one fails. You keep seeing the one that works, and the agent hears why',async()=>{await say('Now the houses.');state('sel','The next version is being written');await write('main.ts',"import { connect, view } from '@forkline/flab-tool'\nconst flab = await connect()\nconst sky = document.createElementNS(svg, 'svg')\nflab.watch(async (view) => {\n  const runs = await view.query(week)\n  const top = Math.max(...runs.rows.map(cost))\n  sky.replaceChildren(stars(), far())\n  for (const [i, run] of runs.rows.entries()) {\n    const h = 64 + run.cost.amount / top * 300\n    sky.append(house(i, h, run.title))\n    sky.append(windows(i, h, lit(run)))\n  }\n})\nfunction house(i, h, title) {\n  const wall = rect(x(i), ground - h, w(i), h)\n  wall.onclick = () => flab.select('run', run)\n  return group(roof(i, h), wall)\n}",118);const s=step('eye','Trying it with your runs');await wait(900);s.done({state:'fail',i:'warn',text:'It fails with your runs: <b>TypeError</b> in main.ts, line 61, at <code>cost</code>',meta:'told the agent, 1 of 3'});state('att','Preview, not kept');over(`<div class="line">${icon('warn')}<p>The newest version fails, and the agent is repairing it. You see the one before.</p><button>Look at it anyway</button></div>`)},1700],
-['It repairs that by itself, and the preview follows',async()=>{await say('A run that has just started has no cost yet. It gets an empty plot until it has one.');const s=step('pen','Changed <b>main.ts</b>','');await wait(500);s.done({meta:'+4 −1'});const t=step('eye','Trying it with your runs');await wait(700);t.done({state:'ok',i:'ok',text:'It works with your runs',meta:'1 s'});over();only('city');keep('<b>New tool.</b>');$('#cost').textContent='1 min 34 s · $0.38';await say('Each house is a run. Press one to see it, and answer it there if it waits for you.')},1500],
+['It repairs that by itself, and the preview follows',async()=>{await say('A run that has just started has no cost yet. It gets an empty plot until it has one.');const s=step('pen','Changed <b>main.ts</b>','');await wait(500);s.done({meta:'+4 −1'});const t=step('eye','Trying it with your runs');await wait(700);t.done({state:'ok',i:'ok',text:'It works with your runs',meta:'1 s'});over();only('city');isNew();keep(newTool);$('#cost').textContent='1 min 34 s · $0.38';await say('Each house is a run. Press one to see it, and answer it there if it waits for you.')},1500],
 ['Another model, from the next message on',async()=>{await hand('#model',true);const r=$('#model').getBoundingClientRect(),m=add(document.body,`<div class="menu" style="left:${Math.max(8,r.right-270)}px;bottom:${innerHeight-r.top+8}px"><h4>Claude Code</h4><div class="on"><span>Sonnet</span><span>in use</span></div><div class="opus"><span>Opus</span></div><div><span>Haiku</span></div><h4>OpenCode</h4><div><span>Goes on in a new session, with the files and what you said</span></div></div>`);await wait(900);await hand('.menu .opus',true);m.remove();$('#model span').textContent='Claude Code · Opus';note('Opus from here on')},700],
-['You point at what you mean',async()=>{await hand('#point',true);$('#point').classList.add('on');$('.stage').classList.add('crosshair');await hand('.house[data-n="5"] .wall');ring(5);await wait(500);await hand('.house[data-n="5"] .wall',true);$('#point').classList.remove('on');$('.stage').classList.remove('crosshair');choose(5);$('.chips').innerHTML=`<span class="chip">${icon('point')}House “Search by photo”</span>`;await type('Light up the ones that wait for me, like this one. And make it dusk');await send();ring()}],
+['You point at what you mean',async()=>{await hand('#point',true);side(true);$('#point').classList.add('on');$('.stage').classList.add('crosshair');await hand('.house[data-n="5"] .wall');ring(5);await wait(500);await hand('.house[data-n="5"] .wall',true);$('#point').classList.remove('on');$('.stage').classList.remove('crosshair');choose(5);$('.chips').innerHTML=`<span class="chip">${icon('point')}House “Search by photo”</span>`;await type('Light up the ones that wait for me, like this one. And make it dusk');await send();ring()}],
 ['It changes under your eyes. What you had open stays open',async()=>{const s=step('pen','Changed <b>main.ts</b>','');state('sel','The next version is being written');await wait(1300);s.done({meta:'+22 −9'});const t=step('eye','Trying it with your runs');await wait(600);t.done({state:'ok',i:'ok',text:'It works with your runs',meta:'1 s'});const c=$('#city');if(!fast)c.style.opacity=.0;await wait(260);city(true);choose(5);c.style.opacity='';state('att','Preview, not kept');$('#cost').textContent='1 min 58 s · $0.61';await say('The two that wait are lit from top to bottom, and it’s dusk.')},1300],
 ['A preview reads, and does nothing without you',async()=>{await hand('.ship',true);over(`<div class="line">${icon('lock')}<p>This is a preview, so nothing happened. It would answer <b>“ship”</b> to <b>“Search by photo”</b>.</p><button>Leave it</button><button class="main">Answer it</button></div>`)},2300],
-['One press keeps it, and says what that is',async()=>{over();keep('<b>Add “Cost skyline” to your tools.</b> <span class="dim">One commit, in tools/cost-skyline.</span>');await wait(1000);await hand('.keep .yes',true);state('good','In your tools');$('.keep').innerHTML='<p><b>Kept.</b> <span class="dim">In tools/cost-skyline.</span></p><button>Take it back</button><button class="main">Put it into a workspace…</button>';note('You kept version 4')},1500],
+['One press keeps it, and says what that is',async()=>{over();keep('<b>Add “Cost skyline” to your tools.</b> <span class="dim">One commit, in tools/cost-skyline.</span>');await wait(1000);await hand('.keep .yes',true);state('good','In your tools');$('.keep').innerHTML='<p><span class="long"><b>Kept.</b> <span class="dim">In tools/cost-skyline.</span></span></p><button>Take it back</button><button class="main"><span class="long">Put it into a workspace…</span><span class="short">Into a workspace…</span></button>';note('You kept version 4')},1500],
 ]
 player(steps,reset)
 </script>

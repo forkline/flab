@@ -942,6 +942,12 @@ function showFollower(slot: Opened, name: string) {
   }
 
   @media (width < 760px) {
+    .beside a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+    }
+
     .slot,
     .slot.narrow,
     .slot.wide,

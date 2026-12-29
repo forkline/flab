@@ -100,6 +100,8 @@ You write a panel by hand, or with the form. If you do both, the form must not t
 
 ### Asking an agent for a tool is a run
 
+**Until 29 December 2026.** Now it is [a conversation](#making-by-talking-live). Requests that were made as a run stay readable and can be finished, so this still holds for them.
+
 A request needs a copy to work in, a check, limits, a record, something to look at and a question to the person. A run has all of this already ([0008](0008-one-runner-per-run.md), [0012](0012-record-before-acting.md)).
 
 **It's a run of a small factory that comes with Flab.** An agent writes until `flab check` passes. Then Flab asks: "Is this tool as you want it?" `change` goes back to the agent with your words, and `finished` ends the run. Throwing it away cancels the run. It has no work item and no product.
@@ -159,11 +161,15 @@ The check also finds three mistakes that a build lets through and that would onl
 
 **Accepted on 28 December 2026.** [The plan](../plans/live-making.md) has the parts and says which are built, and [a prototype](../design/README.md#making-by-talking) shows it.
 
-"Ask an agent" in Tools and a conversation that makes a tool are two ways to do one thing. The first one is a form, a run and a result page. You don't see what the agent does, each change is another round, and each preview wants a press.
+"Ask an agent" in Tools and a conversation that makes a tool were two ways to do one thing. The first one was a form, a run and a result page. You didn't see what the agent does, and each change was another round.
 
-**There is one way: a conversation, with what it makes beside it.** "Ask an agent" and "Ask for a change" open one. What the agent says, reads and writes is there as it happens. On a phone, "Talk" and "Look" are one after the other. In a workspace the same conversation is [at its side](0099-a-workspace-is-a-file.md#with-an-agent).
+**There is one way: a conversation, with what it makes beside it.** "Ask an agent" and "Ask for a change" open one. What the agent says, reads and writes is there as it happens. On a phone, "Talk" and "Look" are one after the other. This is built.
 
-- **The conversation works in the place [“Only Flab”](0055-where-a-conversation-works.md#only-flab),** where the agent has Flab's operations and nothing else. So the engine has nothing to ask.
+**One conversation makes a tool, or a whole workspace with its tools.** Decided on 29 December 2026, not built. A single tool is a workspace with one panel. When a second one comes, or something is arranged, the large side is a workspace with a title, without a question, and nothing that stood there loads again. In a workspace the same conversation is [at its side](0099-a-workspace-is-a-file.md#with-an-agent).
+
+**On this page nothing asks before the agent begins, and nothing warns.** What the tool may do is behind "It may" and isn't said beside "Keep". Three examples stand above the empty field, and pressing one fills it in. A tool that you have goes along on a card when you want it changed.
+
+- **The conversation will work in the place [“Only Flab”](0055-where-a-conversation-works.md#only-flab),** where the agent has Flab's operations and nothing else, so the engine has nothing to ask. Until that is built it works in an empty folder.
 - **Engine and model are in the field.** Another model counts from the next message. Another engine [goes on in a new session](0061-a-conversation.md#another-engine-in-the-middle). `tool_maker` says with which one it begins.
 - **The run goes.** Nothing needs it any more: `show_tool` refuses what the check refuses, the conversation is the record, and it can be stopped and resumed. If the agent ends with nothing to show, Flab says so below its words. Requests that were made as a run stay readable, and can still be kept.
 

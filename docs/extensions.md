@@ -393,23 +393,20 @@ See [0015](decisions/0015-three-ways-to-make-a-tool.md#the-agent-that-you-talk-t
 
 ### Ask an agent
 
-This is a run, and not a conversation. It doesn't end before the check passes, and leaves a record like any run.
+**Tools > Ask an agent** opens a conversation, with room for what it makes beside it. Write what you are missing in your own words, such as "what each factory cost last week", or press one of the examples. For a tool that you have, use "Ask for a change" in the list of tools or under `⋯` in its panel.
 
-**Tools > Ask an agent** takes your request in your own words, such as "what each factory cost last week". For a tool that you have, use "Ask for a change" in the list of tools or under `⋯` in its panel.
+1. **You see what the agent says and does while it works,** and can write in between.
+2. **The tool appears at the right as soon as there is one,** with your real data, and follows each version. The preview [does nothing by itself](#ask-in-a-conversation). In a narrow window, "Talk" and "Look" are one behind the other, and "Look" says when there is something new.
+3. **Say what should change, keep it, or put it away.** Nothing gets into your Flab repository before you agree to the plan, as with the form. Then you can take it back, or put the tool into a workspace.
 
-1. **An agent writes the tool in a copy.** It's a run like any other, so you can stop it, and see its cost and everything it did. It goes on until `flab check` has no complaint.
-2. **A preview opens by itself,** with your real data. It [does nothing by itself](#ask-in-a-conversation). "It may…" has what the tool may do once you keep it, such as read your runs or run a command.
-3. **You keep it, throw it away, or say what else should change.** Nothing gets into your Flab repository before you agree to the plan, as with the form.
-
-- **Point at what you mean.** "Choose a part of the tool" marks the part under the pointer. With the keyboard, Tab moves on and Enter chooses.
-- **What the agent gets about the part:** the name of the block, its label, up to 1,000 characters of its text, and the line that made it. A block remembers the stack from when it was made, and Flab finds the line with the source map, as for an error. For a panel it is `show` in `extension.yaml`. For an element that isn't a block, Flab doesn't know the line. The arrow keys move through the parts too, and Escape stops. You see what you chose before it's sent, and can take it back.
+- **"Files" and "It may"** have the files as they would change yours, and what the tool may do once you keep it, such as read your runs or run a command. In a narrow window they are behind `•••`.
+- **Point at what you mean.** "Point" in the field marks the part under the pointer. With the keyboard, Tab or the arrow keys move on, Enter chooses and Escape stops. It goes along on a card, which you see and can remove.
+- **What the agent gets about the part:** the name of the block, its label, up to 1,000 characters of its text, and the line that made it. A block remembers the stack from when it was made, and Flab finds the line with the source map, as for an error. For a panel it is `show` in `extension.yaml`. For an element that isn't a block, Flab doesn't know the line.
 - **You can change the tool yourself meanwhile.** Flab puts both together. If you and the agent changed the same file, you see both and choose.
 - **If you removed the tool meanwhile,** nothing is put together, and you can have all of the agent's files.
-- **After 20 rounds Flab asks whether to go on.** Your own changes count too.
-- **The preview follows the agent's rounds.** Each time the agent finishes, Flab builds what is there. If that has a mistake, you see it, and the last preview that worked.
 - **If something fails in the preview,** "Ask the agent to fix it" sends the error to the agent. It can't see the tool itself.
-- **A new tool gets its folder when you look at it.** Flab proposes one from the title.
-- **The agent writes a panel if that is enough.** It's the same file as from the form, so you can go on there.
+- **What you asked for is in Tools,** so you can leave and go on later.
+- **Requests from before this was a conversation** were runs. They are in the same list, and can still be kept or changed.
 
 Flab uses OpenCode, or Claude Code if that is the one that you have, with the model that it uses anyway. To change that, open Settings, or write `settings.json` in Flab’s data folder. `tool_maker` says who makes tools, `conversation` is the same for the conversations that you begin, and `models` has the usual model of each engine, as that engine calls it. An installed `claude` is an engine without any setting. Each of these can be left out:
 
@@ -419,13 +416,13 @@ Flab uses OpenCode, or Claude Code if that is the one that you have, with the mo
   "models": { "opencode": "provider/model", "claude": "opus" } }
 ```
 
-A request for a tool can name another [model](decisions/0101-shared-and-yours.md#the-model-of-each-engine). Older files with a `model` in `tool_maker` or `conversation` work as before: it is for the engine beside it, or for OpenCode without one, while `models` says nothing of that engine.
+You can choose another engine and [model](decisions/0101-shared-and-yours.md#the-model-of-each-engine) in the field. Older files with a `model` in `tool_maker` or `conversation` work as before: it is for the engine beside it, or for OpenCode without one, while `models` says nothing of that engine.
 
-See [0015](decisions/0015-three-ways-to-make-a-tool.md#asking-an-agent-for-a-tool-is-a-run) and [0015](decisions/0015-three-ways-to-make-a-tool.md#you-see-what-an-agents-tool-may-do-and-what-changes-before-you-keep-it).
+See [0015](decisions/0015-three-ways-to-make-a-tool.md#making-by-talking-live) and [0015](decisions/0015-three-ways-to-make-a-tool.md#you-see-what-an-agents-tool-may-do-and-what-changes-before-you-keep-it).
 
 #### What the agent works in
 
-A small repository of its own, which Flab makes for each request in `asked/` in its data folder:
+This is about requests from before “Ask an agent” was a conversation, which were runs. Each has a small repository of its own, which Flab makes in `asked/` in its data folder:
 
 | Folder | What |
 | --- | --- |

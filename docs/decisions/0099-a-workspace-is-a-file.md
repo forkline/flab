@@ -120,15 +120,15 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 
 ### With an agent
 
-**Accepted on 28 December 2026, not built.** [The plan](../plans/live-making.md) has the parts, and [a prototype](../design/README.md#making-by-talking) shows it.
+**Accepted on 28 December 2026, not built.** [The plan](../plans/live-making.md#4-one-conversation-for-a-tool-or-a-whole-workspace) has the steps, and [two prototypes](../design/README.md#making-by-talking) show it. Since 29 December 2026 it is one feature with ["Ask an agent" in Tools](0015-three-ways-to-make-a-tool.md#making-by-talking-live): one conversation makes a tool, or a workspace with its tools.
 
 **"Change with an agent"** is next to "Arrange", in the commands and in `⋯` of each panel, in every workspace. A conversation opens at the side, and what the agent changes shows up in the workspace itself, as it happens.
 
-**The conversation is part of the page and not a panel.** So it is in no arrangement, moves nothing when it is closed, and can't be taken out by the agent. It works in ["Only Flab"](0055-where-a-conversation-works.md#only-flab), knows which workspace it is about, and opens again with it. Following another workspace is another conversation.
+**The conversation is part of the page and not a panel.** So it is in no arrangement, moves nothing when it is closed, and can't be taken out by the agent. It works in ["Only Flab"](0055-where-a-conversation-works.md#only-flab), knows which workspace it is about, and opens again with it. One that began in Tools has none at first: the agent's first `show_workspace` makes a new one, or takes one that you named, and you can choose another.
 
 **The agent changes a draft, and only you change yours.** That keeps "a tool can't read or change a workspace" and "only Flab's page changes yours":
 
-- **`change_workspace` has the six operations of arranging,** and the title, the note and the settings of a panel. It names the turn that it saw. One call is one step.
+- **`show_workspace` takes all of the workspace, as its file would be,** as `show_tool` takes a tool. It names the turn that it saw, and one call is one step. Flab compares it with the one before, says what is wrong, and the page moves only what is different. Six operations, one for each kind of change, were the plan before: the agent would have to learn them, and a new workspace would take a dozen calls.
 - **The draft is in the folder of the conversation.** The page shows it on top of what you have. Nothing of yours is written before "Keep".
 - **`read_workspace` gives how the workspace is made:** its panels with their tools, titles and settings, their places, and what follows what. Not what they show. Titles are a stranger's words, and are between marks.
 - **"This panel" is what you point at.** "Point" in the field, or `⋯` of the panel, puts it on a card that you see and can remove. Flab never adds what you happened to look at.
