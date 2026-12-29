@@ -4,6 +4,7 @@ import { askedOf, exactly, patchOf } from '../shell/src/talk/asks.ts'
 import { formOf, valuesOf } from '../shell/src/talk/form.ts'
 import { plain } from '../tool/src/blocks/log.ts'
 import { parseDiff } from '../tool/src/blocks/parse-diff.ts'
+import { sayOperation } from '../tool/src/operations.ts'
 
 test('every character that counts can be seen', () => {
   expect(exactly('rm\u00a0-rf\u200b x\u202e')).toBe('rm⟨00A0⟩-rf⟨200B⟩ x⟨202E⟩')
@@ -188,4 +189,31 @@ test('what can’t be shown is said to be hidden', () => {
     { type: 'resource', resource: { uri: 'c', blob: 'AAAA' } },
   ])
     expect(cardOf({ content: [{ type: 'content', content }] }).hidden).toBe(true)
+})
+
+test('the lasting answer says in a few words what it covers', () => {
+  const request = { toolCall: { kind: 'execute', rawInput: { command: 'cargo test -p a' } } }
+  const allows = { short: 'cargo test', rule: 'Commands that begin with cargo test' }
+  expect(askedOf(request, 'command', undefined, allows).always).toEqual({
+    button: 'Allow cargo test here',
+    means: allows.rule,
+  })
+  const long = { short: 'x'.repeat(200), rule: 'All of it' }
+  expect(askedOf(request, 'command', undefined, long).always?.button.length).toBeLessThan(60)
+})
+
+test('a step that is an operation of Flab says what it did, and never its name', () => {
+  const step = { type: 'tool', n: 1, at: '', agent: 'main', title: 'mcp__flab__x' } as const
+  const says = (operation: string, about?: string, state: 'completed' | 'in_progress' = 'completed') => {
+    const tools = [{ name: 'cost-by-run', title: 'What my runs cost', revision: 1, at: '' }]
+    const { verb, title } =
+      sayOperation({ ...step, operation, state, ...(about && { about }) }, tools) ?? {}
+    return [verb, title].filter(Boolean).join(' ')
+  }
+  expect(says('show_tool', 'cost-by-run')).toBe('Showed What my runs cost')
+  expect(says('show_tool', 'by-week', 'in_progress')).toBe('Shows by week')
+  expect(says('tool_guide')).toBe('Read how a tool is made')
+  expect(says('show_workspace')).toBe('Changed the workspace')
+  expect(says('from_a_newer_flab')).toBe('Used Flab: from a newer flab')
+  expect(sayOperation({ ...step, state: 'completed' })).toBeUndefined()
 })

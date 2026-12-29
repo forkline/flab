@@ -258,6 +258,8 @@ const subject = $derived(subjects.find(({ value }) => value === chosen))
     flex-wrap: wrap;
     gap: 2px 6px;
     min-width: 0;
+    /* Its first word begins where the field does. */
+    margin-left: -6px;
   }
 
   .pop-row > span,

@@ -39,6 +39,8 @@ export type Step =
   /** The same with other options than ACP's three kinds, or fewer. */
   | { request_with: [call: object, options: string[]] }
   | { form: Record<string, object> }
+  /** The same, with its question. */
+  | { question: [question: string, fields: Record<string, object>] }
   /** Waits for the answer to one of them, and says what it was. */
   | 'answered'
   | { take_back: number }

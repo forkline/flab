@@ -20,6 +20,7 @@ import { agentIn, askedOf, exactly } from './asks.ts'
 import { mostCards, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
 import Finder from './Finder.svelte'
+import { formOf } from './form.ts'
 import { createGuard } from './guard.svelte.ts'
 import lookPrompt from './look.md?raw'
 import Made from './Made.svelte'
@@ -719,7 +720,8 @@ function send(event: Event) {
   // The line about the field says why.
   if (!isKnown) return
   const { text, key, along = [] } = draft
-  if (instead) return void answer(instead, { answer: 'no', message: text })
+  if (instead && ownField) return void answer(instead, { values: { [ownField]: text } }, text)
+  if (instead) return void answer(instead, { answer: 'no', message: text }, text)
   if (conversation) {
     const { id } = conversation
     outgoing = { id, text, along, key, send: () => talks.write(id, text, key, along) }
@@ -904,13 +906,18 @@ function focusField() {
 }
 // Answers
 
+/** The field of a question for other words than its choices. They are written where one writes anyway. */
+const ownField = $derived(
+  asking?.kind === 'form' && !asking.only_skip ? formOf(asking.request).own : undefined,
+)
 /**
- * The question that the words in the field answer, with a “No”. Only words that began while it was
+ * The question that the words in the field answer, with a “No” to what an agent asks for. Only words that began while it was
  * asked: what somebody was writing before is a message, whatever is asked meanwhile.
  */
 let instead = $state<string>()
 $effect(() => {
-  const id = asking?.kind === 'permission' && !answered.has(keyOf(asking.id)) ? asking.id : undefined
+  const takesWords = asking?.kind === 'permission' || ownField !== undefined
+  const id = asking && takesWords && !answered.has(keyOf(asking.id)) ? asking.id : undefined
   const isEmpty = !text.trim() && cards.length === 0
   untrack(() => {
     if (!id) instead = undefined
@@ -924,7 +931,8 @@ $effect(() => {
   sends.touch()
 })
 
-async function answer(request: string, given: Answer) {
+/** `words` came from the field, and go with the answer. */
+async function answer(request: string, given: Answer, words?: string) {
   if (!conversation) return
   const key = keyOf(request)
   if (answered.has(key)) return
@@ -935,8 +943,7 @@ async function answer(request: string, given: Answer) {
   const result = await talks.answer(id, request, given)
   if (result.result === 'done') {
     drafts.write(`${id} ${request}`, '')
-    // The words from the field went with the “No”.
-    if ('message' in given && given.message) drafts.sent(id, given.message)
+    if (words) drafts.sent(id, words)
     // What it was is gone, and the keyboard with it.
     await tick()
     if (root?.contains(document.activeElement) || document.activeElement === document.body)
@@ -1063,7 +1070,7 @@ const said = $derived(
 /** What stands in an empty field. */
 function hintFor() {
   if (!conversation) return 'Say what you want to know or change'
-  if (instead) return 'Or say what to do instead'
+  if (instead) return ownField ? 'Or say something else' : 'Or say what to do instead'
   if (isWorking) return 'Write, also while it works'
   return 'Say what to do next'
 }
@@ -1452,7 +1459,7 @@ $effect(() => {
             aria-describedby={cards.length > 0 ? `${id}-along-count` : undefined}
             onclick={send}
           >
-            {#if instead && text.trim()}No, and send this{/if}
+            {#if instead && text.trim()}{ownField ? 'Answer with this' : 'No, and send this'}{/if}
             <Icon path="M12 19V5M6 11l6-6 6 6" />
           </button>
         </div>
@@ -1574,6 +1581,12 @@ $effect(() => {
     margin-inline: auto;
   }
 
+  /* As wide as the field, with room for the outline of a button at its edge. */
+  .strip > .above {
+    width: min(768px, 100% + 8px);
+    margin-inline: max(-4px, (100% - 768px) / 2);
+  }
+
   /* The question counts most, and its answers need room below it. */
   .asking {
     max-height: 90%;
@@ -1599,7 +1612,6 @@ $effect(() => {
   .top {
     flex: none;
     min-height: 0;
-    padding: 0 4px;
     border-radius: 6px;
     font-size: 13.5px;
     overflow-wrap: anywhere;
@@ -1701,13 +1713,19 @@ $effect(() => {
     min-width: 0;
   }
 
+  /* Beside the first line of the question, which leaves room for it. */
   .turns {
+    position: absolute;
+    top: -4px;
+    right: -4px;
     display: flex;
-    float: right;
     align-items: center;
     gap: 2px;
-    margin: -4px -4px 0 12px;
     font-size: 13px;
+  }
+
+  .asks:has(> .turns) :global(h3) {
+    padding-right: 130px;
   }
 
   .turns button {
@@ -1732,14 +1750,8 @@ $effect(() => {
     align-items: center;
     gap: 8px;
     min-width: 0;
-    padding: 0 0 0 4px;
     font-size: 13.5px;
     overflow-wrap: anywhere;
-  }
-
-  .content > :global(.one),
-  .waiting .one {
-    padding-left: 0;
   }
 
   .strip :global(.one > :is(p, span)) {
@@ -1892,7 +1904,6 @@ $effect(() => {
   }
 
   .hint {
-    padding: 0 4px;
     color: var(--flab-text-quiet);
     font-size: 12.5px;
   }
@@ -1903,7 +1914,6 @@ $effect(() => {
     gap: 6px;
     min-width: 0;
     min-height: 22px;
-    padding: 0 4px;
     color: var(--flab-text-quiet);
     font-size: 12.5px;
 
@@ -1913,8 +1923,10 @@ $effect(() => {
       white-space: nowrap;
     }
 
+    /* Its drawing has some room around it. */
     > :global(svg) {
       flex: none;
+      margin-left: -2px;
     }
   }
 

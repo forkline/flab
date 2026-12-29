@@ -307,8 +307,8 @@ flab.watch('product', (ref, view) => {
   if (isKnown && !current) void loadList()
 })
 
-/** The steps that say the title of a tool that the agent made. */
-const hearTools = new Set<(tools: Conversation['tools']) => void>()
+/** The steps that say something that is only in the conversation, such as the title of a tool. */
+const hearHead = new Set<(now: Conversation) => void>()
 
 function begin(ref: Ref<'flab/conversation'>, view: View) {
   showing?.abort()
@@ -329,7 +329,7 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   main.replaceChildren()
   readRuns.stop()
   lastHead = undefined
-  hearTools.clear()
+  hearHead.clear()
   runsMissing = false
   runs = []
   top = undefined
@@ -370,9 +370,9 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
     elsewhere: ref.connection !== 'local',
     keep: ref.connection === 'local' ? keepDecision : undefined,
     open: (address: string) => void flab.open(address),
-    tools(hear: (tools: Conversation['tools']) => void) {
-      hearTools.add(hear)
-      if (lastHead?.tools) hear(lastHead.tools)
+    head(hear: (now: Conversation) => void) {
+      hearHead.add(hear)
+      if (lastHead) hear(lastHead)
     },
     agent: (place: HTMLElement, id: string, inside: AbortSignal) =>
       void showAgent(place, ref, id, uses, AbortSignal.any([signal, inside])),
@@ -414,10 +414,8 @@ async function loadHead(ref: Ref<'flab/conversation'>, view: View) {
 }
 
 function showHead(now: Conversation) {
-  const made = JSON.stringify(now.tools)
-  const isNew = made !== JSON.stringify(lastHead?.tools)
   lastHead = now
-  if (isNew) for (const hear of hearTools) hear(now.tools)
+  for (const hear of hearHead) hear(now)
   // What a service lists is whole, or was cut there. Nothing of it still arrives.
   const goes = now.ref.connection === 'local' && (now.state === 'working' || now.state === 'asking')
   arriving.head(goes, now.turn)

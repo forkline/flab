@@ -334,7 +334,11 @@ fn form(input: &Value) -> Option<(String, Map<String, Value>)> {
             field["oneOf"] = options.into();
         }
         fields.insert(format!("q{number}"), field);
-        let own = json!({"type": "string", "title": format!("{header}, in your own words")});
+        // Whoever knows this can take the words from where the person writes anyway.
+        let own = json!({
+            "type": "string", "title": format!("{header}, in your own words"),
+            "_meta": {"flab/own_words": format!("q{number}")},
+        });
         fields.insert(format!("q{number}_own"), own);
     }
     let message = match questions.as_slice() {

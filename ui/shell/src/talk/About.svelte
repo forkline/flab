@@ -150,10 +150,14 @@ $effect(() => {
       {#each allowed as one (one.answer)}
         <li>
           <div>
-            {#each one.parts as { label, text }, index (index)}
-              <span class="small quiet">{index === 0 ? one.verb : label}</span>
-              <pre>{text}</pre>
-            {/each}
+            {#if one.allows}
+              {visibly(one.allows.rule)}
+            {:else}
+              {#each one.parts as { label, text }, index (index)}
+                <span class="small quiet">{index === 0 ? one.verb : label}</span>
+                <pre>{text}</pre>
+              {/each}
+            {/if}
             <p class="small quiet">
               Allowed {when(one.at)}.
               {one.uses === 1 ? 'Used once.' : `Used ${one.uses} times.`}

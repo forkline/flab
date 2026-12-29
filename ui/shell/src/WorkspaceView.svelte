@@ -878,7 +878,7 @@ function showFollower(slot: Opened, name: string) {
 
     h1 {
       min-width: 0;
-      margin-right: 8px;
+      margin-right: 2px;
     }
 
     header p {

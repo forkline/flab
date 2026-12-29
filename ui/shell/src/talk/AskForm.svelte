@@ -25,6 +25,8 @@ const { id, request, agents, engine, steady, sent, problem, kept, onKeep, onAnsw
 
 const begun = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
 const form = $derived(formOf(request.request))
+/** Other words than the choices of a single question are for the field below. */
+const shown = $derived(form.fields.filter(({ name }) => name !== form.own))
 const locked = $derived(sent || !steady.ready)
 const given = $state<Record<string, Value>>(untrack(read))
 let mistake = $state<string>()
@@ -53,8 +55,8 @@ function answer(event: Event) {
   if (sent || !steady.allows(event)) return
   const made = valuesOf(form.fields, given)
   if (made.values) return onAnswer({ values: made.values })
-  const at = form.fields.findIndex(({ name }) => name === made.name)
-  const isWhole = form.fields[at]?.type === 'integer'
+  const at = shown.findIndex(({ name }) => name === made.name)
+  const isWhole = shown[at]?.type === 'integer'
   mistake = made.missing
     ? `“${exactly(made.missing)}” needs an answer.`
     : `“${exactly(made.wrong ?? '')}” needs a ${isWhole ? 'whole ' : ''}number.`
@@ -72,12 +74,13 @@ function answer(event: Event) {
       It has a field that this version of Flab doesn’t know, so you can only skip it.
     </p>
   {:else}
-    {#each form.fields as { name, title, about, type, choices, isRequired, limits, first }, index (name)}
+    {#each shown as { name, title, about, type, choices, limits, first, ownOf }, index (name)}
       {const value = $derived(given[name] ?? first)}
       {const field = $derived(`${id}-${index}`)}
-      {const hint = $derived([about && exactly(about), limits, !isRequired && 'You can leave it out']
+      {const hint = $derived([about && about !== form.message && exactly(about), limits]
         .filter(Boolean)
         .join('. '))}
+      {const isOnly = $derived(form.only?.name === name && form.message !== '')}
       {#if type === 'yes-no'}
         <label class="tick">
           <input
@@ -92,7 +95,7 @@ function answer(event: Event) {
         {#if about}<p id="{field}-hint" class="quiet">{exactly(about)}</p>{/if}
       {:else if choices.length > 0}
         <fieldset id={field} aria-describedby="{field}-hint">
-          <legend>{exactly(title)}</legend>
+          <legend class={{ hidden: isOnly }}>{exactly(title)}</legend>
           {#each choices as choice, at (at)}
             <label class="tick">
               <input
@@ -106,21 +109,23 @@ function answer(event: Event) {
               >
               <span>
                 {exactly(choice.title)}
-                {#if choice.title !== choice.value}
-                  <span class="quiet">sends “{exactly(choice.value)}”</span>
+                {#if choice.sends}
+                  <span class="quiet">sends “{exactly(choice.sends)}”</span>
                 {/if}
+                {#if choice.about}<small class="quiet">{exactly(choice.about)}</small>{/if}
               </span>
             </label>
           {/each}
         </fieldset>
         {#if hint}<p id="{field}-hint" class="quiet">{hint}</p>{/if}
       {:else}
-        <label for={field}>{exactly(title)}</label>
+        <label for={field} class={{ hidden: isOnly || ownOf }}>{exactly(title)}</label>
         <textarea
           id={field}
           rows="1"
           inputmode={type === 'text' ? 'text' : 'decimal'}
           autocomplete="off"
+          placeholder={ownOf && 'Or in your own words'}
           value={String(value)}
           aria-describedby="{field}-hint"
           oninput={(event) => set(name, event.currentTarget.value)}
@@ -134,7 +139,7 @@ function answer(event: Event) {
     {#if !request.only_skip}
       <!-- The press itself says when it was, and the event of the form doesn’t. -->
       <button type="submit" class="main" aria-disabled={locked} onclick={answer}>
-        {form.fields.length > 1 ? 'Send the answers' : 'Answer'}
+        {shown.length > 1 ? 'Send the answers' : 'Answer'}
       </button>
     {/if}
     <button
@@ -217,6 +222,28 @@ function answer(event: Event) {
   .tick span {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  .tick:has(small) {
+    align-items: start;
+    padding-block: 7px;
+  }
+
+  .tick:has(small) input {
+    margin-top: 2px;
+  }
+
+  small {
+    display: block;
+    font-size: 12.5px;
+  }
+
+  .hidden {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
 
   input {

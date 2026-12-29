@@ -32,12 +32,14 @@ const {
   onAnswer,
 }: Props = $props()
 
-const asked = $derived(askedOf(request.request, request.covers, folder))
+const asked = $derived(askedOf(request.request, request.covers, folder, request.allows))
 /** Nobody allows what they can't see. */
 const may = (answer: 'once' | 'conversation') =>
   !asked.hidden && request.answers?.includes(answer) === true
 /** The answer that counts for the rest of the conversation. It leads, if there is one. */
 const lasts = $derived(may('conversation') ? asked.always : undefined)
+/** The question says already what it is. */
+const isSaid = (label: string) => ['Command', 'File', 'Files'].includes(label)
 const locked = $derived(sent || !steady.ready)
 
 /** Whether the end of the text was in sight. Nobody allows what they haven't got to. */
@@ -119,7 +121,7 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
     {/each}
   </h3>
   {#each asked.parts as { label, text }, index (index)}
-    <div class={['part', label === 'Command' && 'command']}>
+    <div class={['part', isSaid(label) && 'command']}>
       <p class="quiet">{label}</p>
       <pre>{text}</pre>
     </div>

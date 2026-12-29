@@ -5,6 +5,10 @@ type Fields = Record<string, unknown>
 export interface Choice {
   value: string
   title: string
+  /** What the engine says about it. */
+  about?: string
+  /** The name says something else than what the engine gets. */
+  sends?: string
 }
 
 export interface Field {
@@ -17,6 +21,8 @@ export interface Field {
   /** Such as "3 to 20 characters". */
   limits?: string
   first: Value
+  /** It is for other words than the choices of the field with this name. */
+  ownOf?: string
 }
 
 /** What is in a field: a text, whether it is ticked, or the ticked choices. */
@@ -29,11 +35,19 @@ const textOr = (value: unknown, other: string) => (isText(value) && value ? valu
 
 function choicesOf({ enum: names, oneOf, anyOf }: Fields): Choice[] {
   if (Array.isArray(names)) return names.filter(isText).map((value) => ({ value, title: value }))
+  const choiceOf = (value: string, title: string): Choice => {
+    if (title === value) return { value, title }
+    // As Claude Code’s questions come: the name, and then what it means.
+    if (title.startsWith(`${value}: `)) {
+      return { value, title: value, about: title.slice(value.length + 2) }
+    }
+    return { value, title, sends: value }
+  }
   const titled = Array.isArray(oneOf) ? oneOf : Array.isArray(anyOf) ? anyOf : []
   return titled
     .map(fieldsOf)
     .flatMap(({ const: value, title }) =>
-      isText(value) ? { value, title: textOr(title, value) } : [],
+      isText(value) ? choiceOf(value, textOr(title, value)) : [],
     )
 }
 
@@ -50,7 +64,8 @@ export function formOf(request: unknown) {
   const needed = Array.isArray(required) ? required : []
   const fields = Object.entries(fieldsOf(properties)).map(([name, value]): Field => {
     const field = fieldsOf(value)
-    const { type, title, description } = field
+    const { type, title, description, _meta: meta } = field
+    const ownOf = fieldsOf(meta)['flab/own_words']
     const isList = type === 'array'
     const choices = choicesOf(isList ? fieldsOf(field.items) : field)
     const limits = isList
@@ -76,9 +91,19 @@ export function formOf(request: unknown) {
       isRequired: needed.includes(name),
       ...(limits && { limits }),
       first: firstOf(kind, field.default),
+      ...(kind === 'text' && isText(ownOf) && ownOf && { ownOf }),
     }
   })
-  return { message: isText(message) ? message : '', fields }
+  const questions = fields.filter(({ ownOf }) => !ownOf)
+  const only = questions.length === 1 ? questions[0] : undefined
+  return {
+    message: isText(message) ? message : '',
+    fields,
+    /** The one thing that it asks. The message above it is its question then. */
+    only,
+    /** The field for other words than its choices, which the person writes where they write anyway. */
+    own: only && fields.find(({ ownOf }) => ownOf === only.name)?.name,
+  }
 }
 
 function firstOf(type: Field['type'], value: unknown): Value {

@@ -32,7 +32,7 @@ function agoOf(at: number, now: number) {
   if (minutes < 60) return `${minutes} min`
   if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`
   const date = new Date(at)
-  if (now - at < 6 * day) return date.toLocaleDateString('en-GB', { weekday: 'short' })
+  if (now - at < 7 * day) return date.toLocaleDateString('en-GB', { weekday: 'short' })
   return date.toLocaleDateString('en-GB', {
     day: 'numeric',
     month: 'short',

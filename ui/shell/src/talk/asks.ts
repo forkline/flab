@@ -1,5 +1,5 @@
 /** What an engine asks for, in Flab's words, and all of what counts, so that nobody allows more than they see. */
-import type { Agent, Covers } from '@forkline/flab-tool'
+import type { Agent, Allows, Covers } from '@forkline/flab-tool'
 import { visibly } from '../visibly.ts'
 
 /**
@@ -56,7 +56,12 @@ const isPath = (name: string) => /path|file/i.test(name)
 const folders = ['cwd', 'workdir', 'directory']
 
 /** `folder` is where the conversation works, if that is known. */
-export function askedOf(request: unknown, covers: Covers | undefined, folder?: string): Asked {
+export function askedOf(
+  request: unknown,
+  covers: Covers | undefined,
+  folder?: string,
+  allows?: Allows,
+): Asked {
   const call = fieldsOf(fieldsOf(request).toolCall)
   const { rawInput } = call
   const input = fieldsOf(rawInput)
@@ -65,7 +70,7 @@ export function askedOf(request: unknown, covers: Covers | undefined, folder?: s
   const { changes, shown, others, hidden } = contentOf(call.content)
   const places = listOf(call.locations).flatMap(({ path }) => (isText(path) ? path : []))
   const paths = [...new Set([...places, ...changes.map(({ path }) => path)])]
-  const says = [...new Set([call.title, input.description].filter(isText).map(visibly))]
+  const titles = [...new Set([call.title, input.description].filter(isText).map(visibly))]
   let does: string
   if (call.kind === 'execute' && isText(input.command)) {
     does = 'run this command'
@@ -98,6 +103,9 @@ export function askedOf(request: unknown, covers: Covers | undefined, folder?: s
         parts.push({ label: 'Tool of the engine', text: [...new Set(tool)].join(', ') })
     }
   }
+  // What stands below in full isn't quoted above it.
+  const whole = parts.map(({ text }) => text)
+  const says = titles.filter((title) => !whole.includes(title))
   // Input that is no object, such as one text, has no names to leave out.
   if (input !== rawInput && rawInput !== undefined && rawInput !== null)
     parts.push({ label: 'With', text: textOf(rawInput) })
@@ -111,7 +119,7 @@ export function askedOf(request: unknown, covers: Covers | undefined, folder?: s
     parts,
     changes,
     says,
-    ...(covers && { always: alwaysOf(covers, paths.length) }),
+    ...(covers && { always: alwaysOf(covers, paths.length, allows) }),
     ...(hidden && { hidden }),
   }
 }
@@ -158,7 +166,13 @@ const texts = [
 ]
 
 /** See `docs/decisions/0055-where-a-conversation-works.md#three-answers-to-a-request`. */
-function alwaysOf(covers: Covers, count: number) {
+function alwaysOf(covers: Covers, count: number, allows: Allows | undefined) {
+  if (allows) {
+    // A name in it can come from an agent, and be as long as that likes.
+    const short = visibly(allows.short)
+    const cut = short.length > 40 ? `${short.slice(0, 39)}…` : short
+    return { button: `Allow ${cut} here`, means: visibly(allows.rule) }
+  }
   const files = count === 1 ? 'this file' : 'these files'
   const means = {
     command: 'Exactly this command',
@@ -174,7 +188,8 @@ function alwaysOf(covers: Covers, count: number) {
 /** One line for a list of what is allowed. */
 export function allowedOf(request: unknown, covers: Covers) {
   const { parts } = askedOf(request, covers)
-  const verb = { command: 'Run', read: 'Read', change: 'Change', exactly: 'Do' }[covers]
+  const verbs: Record<string, string> = { command: 'Run', read: 'Read', change: 'Change' }
+  const verb = verbs[covers] ?? 'Do'
   return { verb, parts }
 }
 

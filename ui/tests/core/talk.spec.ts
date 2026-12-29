@@ -292,6 +292,43 @@ test('a form shows what a choice sends, if its name says something else', async 
   await expect(strip(page).getByRole('radio', { name: 'Keep', exact: true })).toBeVisible()
 })
 
+test('a question has its choices with what they mean, and the field takes other words', async ({
+  page,
+  create,
+}) => {
+  const what = 'How should half a cent be rounded?'
+  const oneOf = [
+    { const: 'Up', title: 'Up: 0.005 becomes 0.01' },
+    { const: 'Even', title: 'Even: 0.005 becomes 0.00' },
+  ]
+  const fields = {
+    q0: { type: 'string', title: 'Rounding', description: what, oneOf },
+    q0_own: {
+      type: 'string',
+      title: 'Rounding, in your own words',
+      _meta: { 'flab/own_words': 'q0' },
+    },
+  }
+  const ask = { question: [what, fields] } satisfies Step
+  const bench = await create({ talk: [[ask, 'answered', ask, 'answered']] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Ask me')
+  const asks = strip(page).getByRole('region', { name: 'Flab asks you' })
+  // The question is there once, and nothing explains the form.
+  await expect(asks.getByText(what)).toHaveCount(1)
+  await expect(asks.getByRole('textbox')).toHaveCount(0)
+  await asks.getByRole('radio', { name: 'Up 0.005 becomes 0.01' }).check()
+  await press(page, 'Answer').click()
+  await expect(talk(page).getByText('"q0":"Up"')).toBeVisible()
+
+  await expect(field(page)).toHaveAttribute('placeholder', 'Or say something else')
+  await field(page).fill('Ask the bank')
+  await press(page, 'Answer with this').click()
+  await expect(talk(page).getByText('"q0_own":"Ask the bank"')).toBeVisible()
+  await expect(field(page)).toHaveValue('')
+})
+
 const change = (before: string, after: string) => ({
   toolCallId: '1',
   kind: 'edit',

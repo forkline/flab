@@ -46,8 +46,8 @@ export interface Uses {
   open(address: string): void
   /** Shows what another agent said and did, until `signal` aborts. */
   agent(place: HTMLElement, id: string, signal: AbortSignal): void
-  /** Calls `hear` with the tools that its agent made, now and after each change, until `signal` aborts. */
-  tools(hear: (tools: Conversation['tools']) => void): void
+  /** Calls `hear` with what the conversation says beside its entries, now and after each change. */
+  head(hear: (now: Conversation) => void): void
   /** It goes on elsewhere, so each answer says when it was. */
   elsewhere?: boolean
   /** Opens Flab's form for a decision of the product: a question, its options and the answer. */
@@ -322,8 +322,9 @@ function toolCall(first: Entry, uses: Uses): Drawn {
   /** The title of a tool is only in the conversation, and can come after the step. */
   function listen() {
     listens = true
-    uses.tools((made) => {
-      tools = made
+    uses.head((now) => {
+      if (JSON.stringify(tools) === JSON.stringify(now.tools)) return
+      tools = now.tools
       show(latest)
     })
   }
@@ -352,7 +353,10 @@ function toolCall(first: Entry, uses: Uses): Drawn {
       more: [
         exit ? `exit ${exit}` : state === 'unknown' && 'Nobody saw its end',
         isLong && seconds(time),
-        own?.kind === 'read' && state === 'completed' && entry.bytes !== undefined && size(entry.bytes),
+        own?.kind === 'read' &&
+          state === 'completed' &&
+          entry.bytes !== undefined &&
+          size(entry.bytes),
       ],
     })
     const whatExactly = command ?? (did ? path : undefined) ?? title
@@ -504,6 +508,7 @@ function changesIn(place: HTMLElement, { view }: Uses) {
 function agent(first: Entry, uses: Uses): Drawn {
   const element = article('agent')
   const { details, say } = step(element)
+  let latest = first
   const inside = make('div', 'inside')
   details.append(inside)
   let following: AbortController | undefined
@@ -516,28 +521,35 @@ function agent(first: Entry, uses: Uses): Drawn {
     inside.replaceChildren()
     uses.agent(inside, first.id, following.signal)
   })
-  return {
-    element,
-    show(entry) {
-      if (entry.type !== 'agent') return
-      const { state, title } = entry
-      const isBad = state === 'failed' || state === 'unknown'
-      say({
-        mark: 'agent',
-        state: agentStates[state],
-        isBad,
-        works: ['queued', 'starting', 'working', 'waiting'].includes(state),
-        asks: state === 'asking',
-        title: title || 'Another agent',
-        more: [
-          (isBad || state === 'asking' || state === 'waiting' || state === 'stopped') &&
-            agentStates[state],
-          seconds(entry.seconds),
-        ],
-      })
-    },
-    add() {},
+  /** What asks is open in the conversation, and its own state doesn’t have to say it. */
+  let asksNow = false
+  uses.head(({ open = [] }) => {
+    const asks = first.type === 'agent' && open.some(({ agent }) => agent === first.id)
+    if (asks === asksNow) return
+    asksNow = asks
+    show(latest)
+  })
+  function show(entry: Entry) {
+    latest = entry
+    if (entry.type !== 'agent') return
+    const { title } = entry
+    const state = asksNow ? 'asking' : entry.state
+    const isBad = state === 'failed' || state === 'unknown'
+    say({
+      mark: 'agent',
+      state: agentStates[state],
+      isBad,
+      works: ['queued', 'starting', 'working', 'waiting'].includes(state),
+      asks: state === 'asking',
+      title: title || 'Another agent',
+      more: [
+        (isBad || state === 'asking' || state === 'waiting' || state === 'stopped') &&
+          agentStates[state],
+        entry.seconds !== undefined && entry.seconds >= 1 && seconds(entry.seconds),
+      ],
+    })
   }
+  return { element, show, add() {} }
 }
 
 /** What the service says about some work. It is never a check that Flab has seen pass. */

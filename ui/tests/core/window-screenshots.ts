@@ -223,12 +223,8 @@ const states: Record<string, State> = {
     ],
     clock: 66,
     async show(page) {
-      await talk(page)
-        .getByRole('button', { name: /money\.rs.*[+]/ })
-        .click()
-      await talk(page)
-        .getByRole('button', { name: /receipt tests/ })
-        .click()
+      await talk(page).locator('summary', { hasText: 'Changed money.rs' }).click()
+      await talk(page).locator('summary', { hasText: 'Run the receipt tests' }).click()
     },
   },
   waits: {
@@ -254,24 +250,31 @@ const states: Record<string, State> = {
       [
         ...begin,
         {
-          form: {
-            way: {
-              type: 'string',
-              title: 'How should half a cent be rounded?',
-              oneOf: [
-                {
-                  const: 'away',
-                  title: 'Away from zero',
-                  description: '0.005 becomes 0.01, as the bank does it',
-                },
-                {
-                  const: 'even',
-                  title: 'To the even cent',
-                  description: '0.005 becomes 0.00, and 0.015 becomes 0.02',
-                },
-              ],
+          question: [
+            'How should half a cent be rounded?',
+            {
+              way: {
+                type: 'string',
+                title: 'Rounding',
+                description: 'How should half a cent be rounded?',
+                oneOf: [
+                  {
+                    const: 'Away from zero',
+                    title: 'Away from zero: 0.005 becomes 0.01, as the bank does it',
+                  },
+                  {
+                    const: 'To the even cent',
+                    title: 'To the even cent: 0.005 becomes 0.00, and 0.015 becomes 0.02',
+                  },
+                ],
+              },
+              way_own: {
+                type: 'string',
+                title: 'Rounding, in your own words',
+                _meta: { 'flab/own_words': 'way' },
+              },
             },
-          },
+          ],
         },
         'answered',
       ],
@@ -318,7 +321,7 @@ const states: Record<string, State> = {
         'until_cancelled',
       ],
     ],
-    clock: 84,
+    clock: 50,
   },
   own: {
     turns: [[...begin, testing('in_progress'), 'until_cancelled']],
@@ -383,8 +386,8 @@ const settled = async (bench: Bench, id: string, state: string) =>
 async function others(bench: Bench) {
   const quiet = [
     ['Why is the build slow?', 10],
-    ['Pages without a title', 8],
-    ['Export as CSV', 7],
+    ['Pages without a title', 6],
+    ['Export as CSV', 5],
   ] as const
   for (const [title, days] of quiet) {
     const { ref } = await bench.flab(
@@ -525,6 +528,16 @@ async function real(state: string, scene: State) {
           const about = { at: new Date().toISOString(), own: 'default', models }
           all.engines.claude = { usual: 'sonnet', ...all.engines.claude, ...about }
           await route.fulfill({ response: heard, json: all })
+        })
+        // Nothing is left to set up.
+        await page.route(/\/api\/ready(\?|$)/, async (route) => {
+          const heard = await route.fetch()
+          const now = await heard.json()
+          Object.assign(now, { flab: now.flab ?? '/home/someone/flab', missing_engines: [] })
+          Object.assign(now.git, { ok: true })
+          Object.assign(now.steps, { talked: true })
+          for (const one of now.products) one.folder ??= '/home/someone/code/shop'
+          await route.fulfill({ response: heard, json: now })
         })
         await page.goto(await bench.link())
         await command(page, 'Go to Work')
