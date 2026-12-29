@@ -47,4 +47,5 @@ mod tool_requests;
 mod tools;
 mod window;
 mod work;
+mod workspace_talk;
 mod yours;
