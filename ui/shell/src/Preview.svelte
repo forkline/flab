@@ -1,6 +1,17 @@
+<script lang="ts" module>
+/** How a tool is connected in a workspace. */
+export interface Wired {
+  inputs: Record<string, Ref | null>
+  selections: Record<string, Ref | null>
+  settings?: Settings | undefined
+  onSelect(name: string, ref: Ref | null): void
+  onSelectByUser(name: string): void
+}
+</script>
+
 <script lang="ts">
 import type { Product, Ref, RunSummary, SharedRecord, Work } from '@forkline/flab-tool'
-import type { Theme } from '@forkline/flab-tool/protocol'
+import type { Settings, Theme } from '@forkline/flab-tool/protocol'
 import { type Snippet, untrack } from 'svelte'
 import type { Commands, FlabApi } from './api.ts'
 import type { Chosen, Failure } from './asked.ts'
@@ -38,6 +49,8 @@ interface Props {
   isNew?: boolean
   onLarge?: (() => void) | undefined
   onStatus?(status: Status): void
+  /** What the panels around it give it and take from it. Without, the person chooses here. */
+  wired?: Wired | undefined
   services: Services
   theme: Theme
   adds: Adds
@@ -61,6 +74,7 @@ const {
   isNew = false,
   onLarge,
   onStatus,
+  wired,
   services,
   theme,
   adds,
@@ -135,7 +149,7 @@ const selected = $derived(
 
 <section class={['preview', fills && 'fills']} aria-label={label}>
   <p class={['quiet', 'small', (small || fills) && 'words']} role="status">{said}</p>
-  {#each small ? [] : inputs as { name, kind, things, ref } (name)}
+  {#each small || wired ? [] : inputs as { name, kind, things, ref } (name)}
     <label>
       <span>Try it with the {titleOfKind(kind, adds).toLowerCase()}</span>
       <select
@@ -159,10 +173,19 @@ const selected = $derived(
           gone={false}
           services={previewed}
           {theme}
-          inputs={inputs.map(({ name, ref }) => ({ name, ref, isPinned: false, canFollow: false }))}
-          selections={selected}
-          onSelect={(name, ref) => (selections = { ...selections, [name]: ref })}
-          onSelectByUser={() => {}}
+          inputs={inputs.map(({ name, ref }) => ({
+            name,
+            ref: wired ? (wired.inputs[name] ?? null) : ref,
+            isPinned: false,
+            canFollow: false,
+          }))}
+          selections={wired?.selections ?? selected}
+          settings={wired?.settings}
+          onSelect={(name, ref) => {
+            if (wired) wired.onSelect(name, ref)
+            else selections = { ...selections, [name]: ref }
+          }}
+          onSelectByUser={(name) => wired?.onSelectByUser(name)}
           onTogglePin={() => {}}
           onReload={() => load++}
           {pointing}

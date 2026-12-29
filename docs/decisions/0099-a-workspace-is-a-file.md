@@ -135,7 +135,12 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 
 **It moves so that the eye can follow:** the others glide, the new place comes up in the gap, and its step in the conversation lights up at the same moment ([what moves](../plans/live-making.md#what-moves)). Nothing scrolls by itself.
 
-**You see what is different, in words and not by colour alone:** "New" and "Changed" at the panel's title, with an outline, "Taken out: Runs" in the heading with "Put back", and "4 changes, not kept yet" beside "Undo" and "Keep". "Show mine" on a changed panel shows yours in its place while you want it.
+**You see what just changed, and what isn't kept:**
+
+- **A panel that a step changed has a soft ring for a moment,** also for those who want less motion. On a phone, the button with its name says that it has something new.
+- **In a workspace that you had, "New" and "Changed" stand at the panel's title.** In a new workspace all of it is new, so nothing says so. An earlier prototype had a dashed outline around each new panel. With three of them it was the loudest thing on the screen, and said nothing.
+- **"Not kept yet", with "Undo" and "Keep", is below the workspace.** It has no number of changes: nobody needs it, and panels and steps give different ones. The bar is the same for a single tool and at the same place, so "Keep" doesn't move when a tool becomes a workspace.
+- "Show mine" on a changed panel shows yours in its place while you want it.
 
 **Nothing of yours is lost, or loaded again.** A panel that the agent moves is moved by CSS, as in arranging. One that it takes out or changes stays loaded behind until you keep the draft. One that has something you typed says so before it goes.
 

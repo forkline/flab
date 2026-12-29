@@ -130,28 +130,29 @@ main h1{font-size:24px;letter-spacing:-.015em;font-weight:600}
 .whole{display:flex;align-items:center;gap:10px;min-height:38px}
 .whole[hidden]{display:none}
 .whole .title{background:none;padding:0 8px;margin-left:-8px;font-size:17px;display:inline-flex;align-items:center;gap:5px}
+.whole .arrange{margin-left:auto;display:inline-flex;gap:8px;align-items:center;min-height:36px}.whole .arrange .icon{width:16px;height:16px}
 .whole .title .icon{width:15px;height:15px;color:var(--dim)}
-.draft{display:flex;align-items:center;gap:8px;margin-left:auto;background:var(--sel);border-radius:var(--rb);padding:3px 4px 3px 14px;font-size:13.5px;white-space:nowrap}
-.draft>span{overflow:hidden;text-overflow:ellipsis}
-.draft b{color:var(--selt);font-weight:600}.draft[hidden]{display:none}
-.draft button{min-height:32px}.draft button:not(.main){background:none}
+.right{display:flex;flex-direction:column;min-width:0;min-height:0}.right .big{flex:1}
+/* one bar for one tool and for a workspace, at one place, so “Keep” never moves */
+.draft{display:flex;align-items:center;gap:8px;padding:12px 0 0 4px;flex:none;font-size:13.5px}
+.draft>span{flex:1;overflow:hidden;text-overflow:ellipsis}.draft b{font-weight:600}.draft[hidden]{display:none}
+.draft button{min-height:36px}
 .two{flex:1;min-height:0}
 .big{position:relative;min-height:0}
 .big .panel{position:absolute;transition:left .45s cubic-bezier(.2,.8,.2,1),top .45s cubic-bezier(.2,.8,.2,1),width .45s cubic-bezier(.2,.8,.2,1),height .45s cubic-bezier(.2,.8,.2,1),opacity .3s,box-shadow .3s}
 .big.still .panel{transition:none}
 .panel.gone{opacity:0;pointer-events:none}
-.many .panel.new,.many .panel.changed{border-color:transparent;outline:2px dashed var(--selt);outline-offset:-1px}
-.many .panel.changed{outline-style:solid}
 .big .panel>header{container-type:inline-size}
-@container (max-width:190px){.mark{display:none}}
-.panel.touch{box-shadow:0 0 0 4px var(--sel)}
+.names{overflow-x:auto}.names button{flex:1 0 auto;min-height:44px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:0 10px}.names button[aria-pressed=true]{background:var(--sel);color:var(--selt)}.names i{display:inline-block;width:7px;height:7px;border-radius:9px;background:var(--selt);margin-left:6px;vertical-align:2px}
+/* what just changed, for a moment, also without movement */
+.panel.touch{box-shadow:0 0 0 3px var(--sel)}
 .panel.aim{outline:3px solid var(--selt)!important;outline-offset:-2px}
 .big .panel>header h2{flex:0 1 auto}
 .tabs{display:flex;gap:2px;background:var(--quiet);border-radius:999px;padding:3px;margin-left:auto;margin-right:4px}
 .tabs button{min-height:28px;background:none;font-size:13px;padding:0 12px;color:var(--dim)}
 .tabs button[aria-selected=true]{background:var(--panel);color:var(--text);box-shadow:0 1px 3px #0002}
 .dots{margin-left:auto;background:none;color:var(--dim);padding:0 10px;letter-spacing:1px;min-height:32px}
-.two:not(.many) .dots,.many .tabs,.many .keep,.many .tag.att,.two:not(.many) .tag.mark,.top,.switch,.short{display:none}
+.names,.two:not(.many) .dots,.many .tabs,.top,.switch,.short{display:none}
 .view{flex:1;min-height:0;position:relative;overflow:hidden}
 .view>div{position:absolute;inset:0;transition:opacity .45s}
 .view>div.off{opacity:0;pointer-events:none}
@@ -166,9 +167,6 @@ main h1{font-size:24px;letter-spacing:-.015em;font-weight:600}
 .city text{font:600 14px Inter,system-ui,sans-serif;paint-order:stroke;stroke:#1a1433;stroke-width:3px;stroke-opacity:.55;stroke-linejoin:round}
 .card{position:absolute;right:20px;top:18px;width:250px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px 14px;box-shadow:var(--lift);display:grid;gap:6px}
 .card[hidden]{display:none}
-.keep{border-top:1px solid var(--line);display:flex;align-items:center;gap:10px;padding:10px 12px 10px var(--pad);flex:none;min-height:58px}
-.keep p{flex:1;font-size:13.5px}
-.keep[hidden]{display:none}
 .rows{display:flex;flex-direction:column;margin:-4px -8px}
 .rows div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 10px;padding:7px 8px;border-radius:9px;align-items:center}
 .rows strong{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -180,7 +178,7 @@ main>header .own{display:none;gap:8px;margin-left:auto}
 main>header .own button{display:inline-flex;gap:8px;align-items:center}main>header .own .icon{width:16px;height:16px}
 /* it is a workspace like any other then */
 .opened main>header,.opened .two{grid-template-columns:minmax(0,1fr)}
-.opened .talk,.opened .whole{display:none}.opened .own{display:flex}.opened .crumb{display:none}
+.opened .talk,.opened .whole,.opened .draft{display:none}.opened .own{display:flex}.opened .crumb{display:none}
 /* on a phone: one side behind the other, and the field below both */
 @media (max-width:759px){
 .app{grid-template:minmax(0,1fr) auto/minmax(0,1fr)}
@@ -197,40 +195,38 @@ main>header{display:flex;padding:10px 12px 8px;gap:14px}
 .switch button{background:none;min-height:44px;border-radius:11px;color:var(--dim)}
 .switch button[aria-selected=true]{background:var(--panel);color:var(--text);box-shadow:0 1px 4px #0003}
 .switch .n{display:inline-block;background:var(--acc);color:#fff;border-radius:99px;font-size:12px;padding:0 8px;margin-left:7px}
-.two{display:flex;flex-direction:column;gap:0}
+.two{display:flex;flex-direction:column;gap:0}.right{display:contents}.whole .arrange{display:none}
 .panel.talk,.panel.talk>header{display:contents}.panel.talk>header>*{display:none}
 .two>.whole{order:0;padding:0 14px 0 20px;min-height:40px}.two>.whole .title{font-size:15px;padding:0 6px;margin-left:-6px}
-.said,.big{order:1}.big{flex:1;margin:0 12px}.two>.draft{order:2;margin:8px 0 0;background:none;padding:6px 12px 6px 18px}.two>.draft>span{flex:1}.two>.draft button{min-height:40px}.two>.draft button:not(.main){background:var(--quiet)}
+.said,.big{order:1}.big{flex:1;margin:0 12px}.draft{order:2;margin:8px 0 0;padding:6px 12px 6px 18px}.draft button{min-height:44px}
 .strip{order:3}
-.two:not(.look) .big,.two:not(.look)>.whole,.two:not(.look)>.draft,.two.look .said{display:none}
+.two:not(.look) .big,.two:not(.look)>.whole,.two:not(.look) .draft,.two.look .said{display:none}
 .look .strip{border-top-color:transparent}
-.tabs,.big .tag.att{display:none}.two:not(.many) .dots,.two .dots{display:block;min-height:44px}.two:not(.many) .dots[hidden]{display:none}
-.opened .own,.opened .top{margin-left:0}
-.keep{margin:0;padding:10px 6px}
+.tabs{display:none}.two:not(.many) .dots,.two .dots{display:block;min-height:44px}.two:not(.many) .dots[hidden]{display:none}
+.opened main>header{display:flex}.opened main>header>:first-child{margin-right:auto}.opened .own,.opened .top{margin-left:0}
 .two:not(.many) .big .panel{border:0;background:none;overflow:visible;border-radius:0}
 .two:not(.many) .big .panel>header{border:1px solid var(--line);border-bottom:0;border-radius:var(--r) var(--r) 0 0;background:var(--panel)}
 .two:not(.many) .big .view{border:1px solid var(--line);border-top:0;border-radius:0 0 var(--r) var(--r);background:var(--panel)}
-.many .big{overflow:auto;display:flex;flex-direction:column;gap:10px;padding:2px 2px 6px}
-.many .big .panel{position:static;width:auto!important;height:auto!important;flex:none}
-.many .big .panel.gone{display:none}
-.many .big .panel[data-id=sky]{height:300px!important}
+.many .big{display:flex;flex-direction:column;gap:8px;padding:2px}
+.many .big .panel{position:static;width:auto!important;height:auto!important;flex:1;min-height:0}
+.many .big .panel:not(.front),.many .big .panel.gone{display:none}
+.many .names{display:flex;gap:6px;flex:none}
 .long{display:none}.short{display:inline}
 .card{right:10px;top:10px}
-.opened .two>.draft,.opened .strip,.opened .switch{display:none}.opened .own{gap:8px}.opened .own button{font-size:0;gap:0;width:44px;height:44px;justify-content:center;padding:0;border-radius:999px}.opened .own .arrange,.opened .top button:first-child{display:none}
+.opened .draft,.opened .strip,.opened .switch{display:none}.opened .own{gap:8px}.opened .own button{font-size:0;gap:0;width:44px;height:44px;justify-content:center;padding:0;border-radius:999px}.opened .own .arrange,.opened .top button:first-child{display:none}
 }
 </style>
 </head>
 <body>
 <div class="app">
 <nav class="side" aria-label="Workspaces"><b>Flab</b>
-<a href="#" data-i="sun">Today</a><a href="#" data-i="talk">Work</a><a href="#" data-i="pulse">Runs</a><a href="#" data-i="fac">Factories</a><a href="live-workspace.html" data-i="home">Morning</a><a href="#" class="costs" data-i="home" hidden>Costs</a><a href="#" class="tools" aria-current="page" data-i="grid">Tools</a><a class="end" href="#" data-i="gear">Setup</a></nav>
+<a href="#" data-i="sun">Today</a><a href="#" data-i="talk">Work</a><a href="#" data-i="pulse">Runs</a><a href="#" data-i="fac">Factories</a><a href="live-workspace.html" data-i="home">Morning</a><a href="#" class="costs" data-i="chart" hidden>Costs</a><a href="#" class="tools" aria-current="page" data-i="grid">Tools</a><a class="end" href="#" data-i="gear">Setup</a></nav>
 <main>
 <header><div class="name"><h1>Tools</h1><span class="crumb">Ask an agent</span><span class="own"><button data-i="pen">Change with an agent</button><button class="arrange" data-i="move">Arrange</button></span><span class="top"><button aria-label="New work" data-i="plus"></button><button aria-label="Commands" data-i="find"></button></span></div>
-<div class="whole" hidden><button class="title" aria-label="Costs, a new workspace. Choose another one"><span></span></button><div class="draft" role="status"><span></span><button class="undo">Undo</button><button class="main yes">Keep</button></div></div></header>
+<div class="whole" hidden><button class="title" aria-label="Costs, a new workspace. Choose another one"><span></span></button><button class="arrange" data-i="move">Arrange</button></div></header>
 <div class="switch" role="tablist" hidden><button role="tab" class="tt" aria-selected="true">Talk</button><button role="tab" class="tl" aria-selected="false">Look</button></div>
 <div class="two">
 <section class="panel talk" aria-label="Conversation">
-<header><h2 id="title">New tool</h2><span class="dim small" id="cost" style="margin-left:auto;padding-right:8px"></span></header>
 <div class="said" aria-live="polite"></div>
 <div class="strip">
 <div class="chips"></div>
@@ -238,14 +234,14 @@ main>header{display:flex;padding:10px 12px 8px;gap:14px}
 <div class="row"><button class="pick" id="point" data-i="point">Point</button><span class="sp"></span><button class="pick" id="model"><span>Claude Code · Opus</span></button><button class="send" aria-label="Send" data-i="up"></button></div></div>
 </div>
 </section>
-<section class="big" aria-label="What it makes"></section>
+<div class="right"><section class="big" aria-label="What it makes"></section><div class="draft" role="status" hidden></div></div>
 </div>
 </main>
 </div>
 <svg id="hand" viewBox="0 0 24 24"><path d="M5 2l15 11-7 1-4 7z" fill="#fff" stroke="#111827" stroke-width="1.500" stroke-linejoin="round"/></svg>
 <script>
 const $=(q,of=document)=>of.querySelector(q),$$=(q,of=document)=>[...of.querySelectorAll(q)]
-const I={find:'<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>',queue:'<rect x="4" y="4" width="16" height="7" rx="2"/><path d="M6 15h12M8 19h8"/>',point:'<path d="M5 3l14 8-6 2-2 6z"/>',lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',up:'<path d="M12 19V5M6 11l6-6 6 6"/>',down:'<path d="M7 10l5 5 5-5"/>',book:'<path d="M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z"/><path d="M9 9h5"/>',pen:'<path d="M4 20l4-1L19 8l-3-3L5 16z"/>',eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',ok:'<path d="M5 13l4 4L19 7"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',warn:'<path d="M12 8v5M12 17v.01M12 3l10 18H2z"/>',move:'<path d="M4 8h13l-3-3M20 16H7l3 3"/>',size:'<path d="M4 6v12M20 6v12M8 12h8M10 9l-3 3 3 3M14 9l3 3-3 3"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',back:'<path d="M9 7L4 12l5 5M4 12h10a6 6 0 016 6"/>',grid:'<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500L19 19M19 5l-1.500 1.500M6.500 17.500L5 19"/>',talk:'<path d="M4 5h16v11H9l-5 4z"/>',pulse:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',fac:'<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="9" width="6" height="6" rx="1"/><rect x="5" y="16" width="6" height="5" rx="1"/><path d="M9 6h4v6h2M11 18h7v-3"/>',home:'<path d="M4 11l8-7 8 7v9H4z"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2 2M16.400 16.400l2 2M18.400 5.600l-2 2M7.600 16.400l-2 2"/>',run:'<path d="M7 4l12 8-12 8z"/>'}
+const I={chart:'<path d="M4 20V4M4 20h16M8 16v-5M12 16V8M16 16v-9"/>',find:'<circle cx="11" cy="11" r="6"/><path d="M16 16l4 4"/>',queue:'<rect x="4" y="4" width="16" height="7" rx="2"/><path d="M6 15h12M8 19h8"/>',point:'<path d="M5 3l14 8-6 2-2 6z"/>',lock:'<rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V8a4 4 0 018 0v3"/>',up:'<path d="M12 19V5M6 11l6-6 6 6"/>',down:'<path d="M7 10l5 5 5-5"/>',book:'<path d="M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z"/><path d="M9 9h5"/>',pen:'<path d="M4 20l4-1L19 8l-3-3L5 16z"/>',eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',ok:'<path d="M5 13l4 4L19 7"/>',x:'<path d="M6 6l12 12M18 6L6 18"/>',warn:'<path d="M12 8v5M12 17v.01M12 3l10 18H2z"/>',move:'<path d="M4 8h13l-3-3M20 16H7l3 3"/>',size:'<path d="M4 6v12M20 6v12M8 12h8M10 9l-3 3 3 3M14 9l3 3-3 3"/>',plus:'<path d="M12 5v14M5 12h14"/>',minus:'<path d="M5 12h14"/>',back:'<path d="M9 7L4 12l5 5M4 12h10a6 6 0 016 6"/>',grid:'<rect x="4" y="4" width="7" height="7" rx="1"/><rect x="13" y="4" width="7" height="7" rx="1"/><rect x="4" y="13" width="7" height="7" rx="1"/><rect x="13" y="13" width="7" height="7" rx="1"/>',sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.500 1.500M17.500 17.500L19 19M19 5l-1.500 1.500M6.500 17.500L5 19"/>',talk:'<path d="M4 5h16v11H9l-5 4z"/>',pulse:'<path d="M3 12h4l3-8 4 16 3-8h4"/>',fac:'<rect x="3" y="3" width="6" height="6" rx="1"/><rect x="15" y="9" width="6" height="6" rx="1"/><rect x="5" y="16" width="6" height="5" rx="1"/><path d="M9 6h4v6h2M11 18h7v-3"/>',home:'<path d="M4 11l8-7 8 7v9H4z"/>',gear:'<circle cx="12" cy="12" r="3"/><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.600 5.600l2 2M16.400 16.400l2 2M18.400 5.600l-2 2M7.600 16.400l-2 2"/>',run:'<path d="M7 4l12 8-12 8z"/>'}
 const icon=n=>`<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${I[n]}</svg>`
 $$('[data-i]').forEach(e=>e.insertAdjacentHTML('afterbegin',icon(e.dataset.i)))
 const root=document.documentElement,query=new URLSearchParams(location.search)
@@ -330,13 +326,12 @@ const skeleton='<div class="fill"><div class="sk" style="width:55%;height:13px">
 /* the large side: columns with their share, and in each the panels with theirs */
 const big=$('.big'),two=$('.two'),at=id=>$(`[data-id="${id}"]`,big)
 const Sky=[[100,[['sky',100]]]],Beside=[[30,[['runs',100]]],[70,[['sky',100]]]],Three=[[30,[['runs',100]]],[70,[['sky',62],['waits',38]]]],Mine=[[24,[['runs',100]]],[76,[['sky',62],['waits',38]]]],NoRuns=[[100,[['sky',62],['waits',38]]]]
-let cols,marks={},history=[],changes=0
+let cols,marks={},history=[]
 const copy=x=>JSON.parse(JSON.stringify(x))
 function panel(id,title,html){if(at(id))return at(id);const e=add(big,`<section class="panel gone" data-id="${id}"><header><h2>${title}</h2><button class="dots" aria-label="Files, and what it may do">•••</button></header><div class="in">${html}</div></section>`);e.classList.remove('fade');return e}
 function skyPanel(){const e=add(big,`<section class="panel" data-id="sky"><header><h2>Preview</h2><span class="state"></span>
 <div class="tabs" role="tablist"><button aria-selected="true" role="tab">Look</button><button role="tab" aria-selected="false">Files</button><button role="tab" aria-selected="false">It may</button></div><button class="dots" aria-label="Files, and what it may do" hidden>•••</button></header>
-<div class="view"><div class="empty"><strong>It appears here while the agent works</strong></div><div class="being off"><div class="sk" style="width:38%;height:14px"></div><div class="hs">${[40,28,82,36,46,96,30,64,52].map(h=>`<div class="sk" style="height:${h}%"></div>`).join('')}</div><div class="sk" style="width:62%;height:11px"></div></div><div class="plain off"></div><div class="city off"></div></div>
-<div class="keep" hidden><p><b><span class="long">New tool.</span><span class="short">Not kept yet</span></b></p><button class="away">Put it away</button><button class="main yes">Keep</button></div></section>`);e.classList.remove('fade')}
+<div class="view"><div class="empty"><strong>It appears here while the agent works</strong></div><div class="being off"><div class="sk" style="width:38%;height:14px"></div><div class="hs">${[40,28,82,36,46,96,30,64,52].map(h=>`<div class="sk" style="height:${h}%"></div>`).join('')}</div><div class="sk" style="width:62%;height:11px"></div></div><div class="plain off"></div><div class="city off"></div></div></section>`);e.classList.remove('fade')}
 const only=id=>['empty','being','plain','city'].forEach(n=>$('.'+n).classList.toggle('off',n!==id))
 const state=(tone,text)=>$('.state').innerHTML=text?tag(tone,text):''
 function lay(){decide();const W=big.clientWidth,H=big.clientHeight,g=parseFloat(getComputedStyle(root).getPropertyValue('--gap')),shown=new Set
@@ -346,36 +341,38 @@ function lay(){decide();const W=big.clientWidth,H=big.clientHeight,g=parseFloat(
   for(const[id,h]of ps){const e=at(id),ph=fh*h/hs,isNew=e.classList.contains('gone')&&!e.style.width;if(isNew)e.style.transition='none';Object.assign(e.style,{left:x+'px',top:y+'px',width:cw+'px',height:ph+'px'});if(isNew){e.offsetWidth;e.style.transition=''}e.classList.remove('gone');shown.add(id);y+=ph+g}x+=cw+g}
  $$('.panel',big).forEach(e=>e.classList.toggle('gone',!shown.has(e.dataset.id)))
  }
-function decide(){for(const e of $$('.panel',big)){const m=marks[e.dataset.id];e.classList.toggle('new',m==='New');e.classList.toggle('changed',m==='Changed');$('.mark',e)?.remove();if(m)$('h2',e).insertAdjacentHTML('afterend',`<span class="tag sel mark">${m}</span>`)}
- const many=cols.flatMap(c=>c[1]).length>1;two.classList.toggle('many',many);$('.whole').hidden=!many}
-const count=()=>{$('.draft').innerHTML=`<span><b>${changes} changes</b>, not kept yet</span><button class="undo">Undo</button><button class="main yes">Keep</button>`}
+function decide(){ const many=cols.flatMap(c=>c[1]).length>1;two.classList.toggle('many',many);$('.whole').hidden=!many;names()}
+/* a workspace on a phone shows one of its panels, and their names above */
+let front='sky'
+function names(){const all=$$('.panel',big).filter(e=>marks[e.dataset.id]||cols.flat(3).includes(e.dataset.id)).filter(e=>cols.flatMap(c=>c[1].map(p=>p[0])).includes(e.dataset.id));if(!all.some(e=>e.dataset.id===front))front='sky';$$('.panel',big).forEach(e=>e.classList.toggle('front',e.dataset.id===front));$('.names')?.remove();const row=document.createElement('div');row.className='names';for(const e of all){const b=add(row,`<button aria-pressed="${e.dataset.id===front}">${$('h2',e).textContent}${marks[e.dataset.id]&&e.dataset.id!==front?'<i></i>':''}</button>`);b.classList.remove('fade');b.onclick=()=>{front=e.dataset.id;names()}}big.prepend(row)}
+const count=()=>{$('.draft').innerHTML=`<span><b>Not kept yet</b></span><button class="${two.classList.contains('many')?'undo':'away'}">${two.classList.contains('many')?'Undo':'Put it away'}</button><button class="main yes">Keep</button>`}
 /** One step, whoever made it. It is marked, and the last one can be undone alone. */
-function change(i,text,next,mark={}){history.push([copy(cols),copy(marks)]);$$('.said .m .plain').forEach(b=>b.remove());const s=step(i,text,'<button class="plain">Undo</button>');s.done({state:'ok'});cols=next;Object.assign(marks,mark);changes++;count();lay();isNew();for(const id in mark){at(id).classList.add('touch');setTimeout(()=>at(id)?.classList.remove('touch'),900)}return s}
+function change(i,text,next,mark={}){history.push([copy(cols),copy(marks)]);$$('.said .m .plain').forEach(b=>b.remove());const s=step(i,text,'<button class="plain">Undo</button>');s.done({state:'ok'});cols=next;Object.assign(marks,mark);front=Object.keys(mark).at(-1)??front;lay();count();isNew();for(const id in mark){at(id).classList.add('touch');setTimeout(()=>at(id)?.classList.remove('touch'),2500)}return s}
 /* on a phone the bar is above the field, and the title above the panels */
-const settle=()=>{const phone=narrow.matches;if(phone){two.prepend($('.whole'));$('.big').after($('.draft'))}else{$('main>header').append($('.whole'));$('.whole').append($('.draft'))}$('.draft').hidden=!two.classList.contains('many')}
+const settle=()=>{if(narrow.matches)two.prepend($('.whole'));else $('main>header').append($('.whole'))}
 narrow.onchange=()=>{settle();if(cols)lay()}
 let fresh=0
 const news=n=>{fresh=n;$('.tl').innerHTML='Look'+(n?`<span class="n">${n} new</span>`:'')}
 const side=look=>{two.classList.toggle('look',look);$('.tl').ariaSelected=look;$('.tt').ariaSelected=!look;if(look){news(0);lay()}else low(said())}
-const isNew=()=>{$('.draft').hidden=!two.classList.contains('many');if(!two.classList.contains('look'))news(fresh+1)}
+const isNew=()=>{$('.draft').hidden=false;if(!two.classList.contains('look'))news(fresh+1)}
 $('.tl').onclick=()=>side(true);$('.tt').onclick=()=>side(false)
 new ResizeObserver(()=>{if(!cols)return;big.classList.add('still');lay();big.offsetWidth;big.classList.remove('still')}).observe(big)
 $('.title').insertAdjacentHTML('beforeend',icon('down'))
-function reset(){$('.app').classList.remove('opened');$('.costs').hidden=true;$('.costs').removeAttribute('aria-current');$('.tools').ariaCurrent='page';$('h1').textContent='Tools';$('.title span').textContent='Costs';big.innerHTML='';skyPanel();plain();city(false);cols=copy(Sky);marks={};history=[];changes=0;settle();side(false);news(0);$('.switch').hidden=true
- $('.said').innerHTML=`<div class="examples">${examples.map(e=>`<button>${e}</button>`).join('')}</div>`;$('.chips').innerHTML='';$('.words').textContent='';$('.words').dataset.hint='What are you missing? Say what you want to see.';$('.field').classList.remove('focus');$('#title').textContent='New tool';$('#cost').textContent='';$('#point').classList.remove('on')
+function reset(){$('.app').classList.remove('opened');$('.costs').hidden=true;$('.costs').removeAttribute('aria-current');$('.tools').ariaCurrent='page';$('h1').textContent='Tools';$('.title span').textContent='Costs';big.innerHTML='';front='sky';skyPanel();plain();city(false);cols=copy(Sky);marks={};history=[];settle();side(false);news(0);$('.switch').hidden=true
+ $('.said').innerHTML=`<div class="examples">${examples.map(e=>`<button>${e}</button>`).join('')}</div>`;$('.chips').innerHTML='';$('.words').textContent='';$('.words').dataset.hint='What are you missing? Say what you want to see.';$('.field').classList.remove('focus');$('#point').classList.remove('on')
  big.classList.add('still');lay();$('.draft').hidden=true;count();big.offsetWidth;big.classList.remove('still');$('#hand').style.transform='translate(60vw,70vh)'}
 const ask=async text=>{await hand('.field',true);await type(text);await send()}
 const steps=[
 ['You say what is missing',async()=>{await hand('.field',true);await type(examples[0]);$('.examples').remove();await send();$('.switch').hidden=false;$('.words').dataset.hint='Say what should change'}],
-['Its place is there after seconds, before the tool is',async()=>{await say('A skyline: one house for each run, as high as what it cost. I’ll start with a plain version, so you see your numbers right away.');step('book','Read how a tool is made').done({meta:'34 KB'});$('#title').textContent='Cost skyline';$('h2',at('sky')).textContent='Cost skyline';state('sel','Being made');only('being');await wait(900)}],
-['A first version that works, with your real runs',async()=>{await write('extension.yaml','kind: tool\ntitle: Cost skyline\nquery:\n  from: flab/run\n  since: 7d\n  sort: -cost\nshow:\n  bars: { value: cost }');only('plain');isNew();state('att','Preview, not kept');$('.keep').hidden=false;$('.dots',at('sky')).hidden=false;$('#cost').textContent='28 s · $0.11'},1300],
-['One tool, and one “Keep”. You could stop here',async()=>{await write('main.ts','const sky = document.createElementNS(svg, "svg")\nflab.watch(async (view) => {\n  const runs = await view.query(week)\n  sky.replaceChildren(stars(), far())\n  for (const [i, run] of runs.rows.entries())\n    sky.append(house(i, run))\n})',118);only('city');isNew();$('#cost').textContent='1 min 34 s · $0.38';await say('Each house is a run. Press one to see it, and answer it there if it waits for you.')},1500],
-['You go on, and it becomes a workspace. The skyline makes room, and nothing loads again',async()=>{await ask('Put my list of runs at its left, narrow');await wait(700);panel('runs','Runs',list());change('plus','Added <b>Runs</b>, left of Cost skyline',Beside,{sky:'New',runs:'New'});changes=2;count();$('#title').textContent='Costs';await wait(700);await say('Your runs are at the left. I called the workspace “Costs”.');if(narrow.matches){await wait(500);side(true)}},1700],
+['Its place is there after seconds, before the tool is',async()=>{await say('A skyline: one house for each run, as high as what it cost. I’ll start with a plain version, so you see your numbers right away.');step('book','Read how a tool is made').done({meta:'34 KB'});$('h2',at('sky')).textContent='Cost skyline';state('sel','Being made');only('being');await wait(900)}],
+['A first version that works, with your real runs',async()=>{await write('extension.yaml','kind: tool\ntitle: Cost skyline\nquery:\n  from: flab/run\n  since: 7d\n  sort: -cost\nshow:\n  bars: { value: cost }');only('plain');isNew();state('','');$('.dots',at('sky')).hidden=false;},1300],
+['One tool, and one “Keep”. You could stop here',async()=>{await write('main.ts','const sky = document.createElementNS(svg, "svg")\nflab.watch(async (view) => {\n  const runs = await view.query(week)\n  sky.replaceChildren(stars(), far())\n  for (const [i, run] of runs.rows.entries())\n    sky.append(house(i, run))\n})',118);only('city');isNew();await say('Each house is a run. Press one to see it, and answer it there if it waits for you.')},1500],
+['You go on, and it becomes a workspace. The skyline makes room, and nothing loads again',async()=>{await ask('Put my list of runs at its left, narrow');await wait(700);panel('runs','Runs',list());change('plus','Added <b>Runs</b>, left of Cost skyline',Beside,{sky:'New',runs:'New'});await wait(700);await say('Your runs are at the left. I called the workspace “Costs”.');if(narrow.matches){await wait(500);side(true)}},1700],
 ['A second new tool gets its place at once',async()=>{side(false);await ask('And below it, what waits for me');await wait(500);panel('waits','Waits for you',skeleton);change('plus','Made a place for <b>Waits for you</b>, below Cost skyline',Three,{waits:'New'});await wait(900)}],
-['And then it is there',async()=>{await write('extension.yaml','kind: tool\ntitle: Waits for you\nquery:\n  from: flab/run\n  where: { state: waiting }\n  sort: started\nshow:\n  list: { title: title, state: question }');$('.in',at('waits')).innerHTML=waiting;await say('The oldest is on top. “Open” brings you there.');$('#cost').textContent='2 min 20 s · $0.55'},1500],
-['“This one”: you point at a panel, and it changes at its place',async()=>{await hand('#point',true);side(true);$('#point').classList.add('on');at('runs').classList.add('aim');await hand('[data-id="runs"] .in',true);await wait(400);at('runs').classList.remove('aim');$('#point').classList.remove('on');$('.chips').innerHTML=`<span class="chip">${icon('point')}Panel “Runs”</span>`;await type('Only those that aren’t finished');await send();await wait(700);$('.in',at('runs')).innerHTML=list(true);change('pen','Changed <b>Runs</b>: only the open ones',copy(cols),{runs:'Changed'})},1500],
+['And then it is there',async()=>{await write('extension.yaml','kind: tool\ntitle: Waits for you\nquery:\n  from: flab/run\n  where: { state: waiting }\n  sort: started\nshow:\n  list: { title: title, state: question }');$('.in',at('waits')).innerHTML=waiting;await say('The oldest is on top. “Open” brings you there.');},1500],
+['“This one”: you point at a panel, and it changes at its place',async()=>{await hand('#point',true);side(true);$('#point').classList.add('on');if(narrow.matches){front='runs';names()}at('runs').classList.add('aim');await hand('[data-id="runs"] .in',true);await wait(400);at('runs').classList.remove('aim');$('#point').classList.remove('on');$('.chips').innerHTML=`<span class="chip">${icon('point')}Panel “Runs”</span>`;await type('Only those that aren’t finished');await send();await wait(700);$('.in',at('runs')).innerHTML=list(true);change('pen','Changed <b>Runs</b>: only the open ones',copy(cols),{runs:'Changed'})},1500],
 ['You move something yourself meanwhile. That is a step like any other',async()=>{if(!fast&&!narrow.matches){const r=at('sky').getBoundingClientRect(),h=$('#hand');h.style.transform=`translate(${r.left-10}px,${r.top+r.height/2}px)`;await wait(700);h.classList.add('press');h.style.transform=`translate(${r.left-70}px,${r.top+r.height/2}px)`;}change('move','<b>You</b> made Runs narrower',Mine);await wait(600);$('#hand').classList.remove('press')},1300],
-['“Undo” takes back the last step, whoever made it',async()=>{await ask('Take the list of runs out');await wait(600);const s=change('minus','Took out <b>Runs</b>',NoRuns);await wait(1500);await hand('.draft .undo',true);const[c,m]=history.pop();cols=c;marks=m;changes--;count();lay();s.classList.remove('ok');$('.m',s).textContent='undone';$('.t',s).style.color='var(--dim)';at('runs').classList.add('touch');setTimeout(()=>at('runs')?.classList.remove('touch'),900)},1500],
+['“Undo” takes back the last step, whoever made it',async()=>{await ask('Take the list of runs out');await wait(600);const s=change('minus','Took out <b>Runs</b>',NoRuns);await wait(1500);await hand('.draft .undo',true);const[c,m]=history.pop();cols=c;marks=m;lay();count();s.classList.remove('ok');$('.m',s).textContent='undone';$('.t',s).style.color='var(--dim)';at('runs').classList.add('touch');setTimeout(()=>at('runs')?.classList.remove('touch'),2500)},1500],
 ['One “Keep” for the tools and where they are',async()=>{await hand('.draft .yes',true);marks={};decide();$$('.said .m .plain').forEach(b=>b.remove());$('.draft').innerHTML='<span><b>Kept.</b><span class="long"> The workspace, and 2 tools</span></span><button>Take it back</button><button class="main open">Open it</button>';note('You kept this')},1800],
 ['It is a workspace like any other, with an agent at its side when you want one',async()=>{await hand('.draft .open',true);$('.app').classList.add('opened');$('.costs').hidden=false;$('.costs').ariaCurrent='page';$('.tools').removeAttribute('aria-current');$('h1').textContent='Costs';side(true)},1800],
 ]

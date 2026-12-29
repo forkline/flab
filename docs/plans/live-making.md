@@ -72,11 +72,11 @@ One thing at a time, and always from something to something, so that the eye fol
 
 | When | What moves |
 | --- | --- |
-| A place appears | The others glide to their new places in 0.45 s, moved by CSS, so nothing loads again. Then the new place comes up in the gap. At the same moment its step in the conversation and its outline light up for a second. |
+| A place appears | The others glide to their new places in 0.45 s, moved by CSS, so nothing loads again. Then the new place comes up in the gap. At the same moment its step in the conversation lights up, and the panel has a soft ring for 2.5 s. |
 | It is out of sight | Nothing scrolls. A small button says "New: Factory floor ↓". |
 | A new version | It fades in over the old one in 0.35 s, in the same frame of the panel. Data that changes moves in the tool itself: the crate drives, because the tool isn't loaded anew for new data. |
 | A step has the pointer or the keyboard | Its panel has the outline, and the other way round |
-| It is kept | The dashed outlines close and go. Nothing changes its place. |
+| It is kept | Nothing changes its place |
 | Something is put back | It glides back where it was |
 
 **Who wants less motion** (`prefers-reduced-motion`) gets the same in one step: places change at once, the sketch is still, versions swap without a fade, and the outline and the words say what changed. The guide asks tools to do the same, and the one in the film does.
@@ -180,10 +180,9 @@ Each step can be merged alone:
 | Step | What comes |
 | --- | --- |
 | A, **built** | "Ask an agent" in Tools is a conversation, with one tool beside it |
-| B | A draft of a workspace on the board: previews at their place, "New" and "Changed", "Undo", and one "Keep" for the tools and where they are |
+| B, **the page is built** | A draft of a workspace on the board: previews at their place, "Undo", and one "Keep" for the tools and where they are. A tool becomes a workspace by itself, and nothing that stood there loads again. |
 | C | "Change with an agent" at the side of any workspace: next to "Arrange", in the commands and in `⋯` of a panel. "Point" for a panel. |
-| D | "Ask an agent" goes from one tool to a workspace by itself, and nothing that stood there loads again |
-| E | You arrange by hand in the draft, which is a step like any other. Several panels on a phone. |
+| D | You arrange by hand in the draft, which is a step like any other |
 
 **Step A**
 
@@ -191,7 +190,7 @@ Each step can be merged alone:
 - **Core:** a conversation knows what it is for (`makes`, with a tool or nothing), which is [only shown](../decisions/0061-a-conversation.md#what-it-makes). `tool_maker` gives its engine and model.
 - **Tests:** a tool from the first word to the commit and back, with the fake model, at 1440 and at 390 pixels, with a reload in the middle. Pointing with the mouse and the keyboard. A conversation that ends without a tool. Requests that were made as a run.
 
-**Steps B to E**
+**Steps B to D**
 
 - **Core:** the agent reads the workspace and hands over all of it as a file, as it does with a tool, and Flab says what is different. The draft is in the folder of the conversation, with its steps. Nothing of yours is written before "Keep", which is one request for all of it.
 - **Page:** the draft is on the same board as what you arrange, so a panel that stays keeps its frame, and the others glide. A preview stands at its place. What was taken out stays loaded until you keep the draft.

@@ -154,7 +154,8 @@ const states: State[] = [
       if (!(await stage(page).isVisible())) await side(page, 'Look').click()
       await page.getByRole('button', { name: 'Point' }).click()
       const house = stage(page).frameLocator('iframe').locator('.house').nth(5).locator('.wall')
-      await house.click()
+      // The mark of what is under the pointer is over it.
+      await house.click({ force: true })
       await send(page, 'Light up the ones that wait for me, like this one. And make it dusk')
       await quiet(page, bench, 2)
     },

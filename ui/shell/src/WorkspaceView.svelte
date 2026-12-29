@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Theme } from '@forkline/flab-tool/protocol'
 import type { Snippet } from 'svelte'
-import { tick } from 'svelte'
+import { tick, untrack } from 'svelte'
 import { SvelteSet } from 'svelte/reactivity'
 import Arrange from './Arrange.svelte'
 import type { FileColumn, FilePlace, Problem } from './api.ts'
@@ -13,6 +13,7 @@ import Held from './Held.svelte'
 import Icon from './Icon.svelte'
 import { type Cell, type Column, place, type Spot, stack } from './layout.ts'
 import Overlay from './Overlay.svelte'
+import type { Wired } from './Preview.svelte'
 import ProblemList from './ProblemList.svelte'
 import { openRecovery } from './recovery.ts'
 import Slot, { heightKeyOf, type Services } from './Slot.svelte'
@@ -20,6 +21,17 @@ import type { Adds } from './shared.ts'
 import { settingsOf, valuesOf } from './tool-settings.ts'
 import { isFlabs, type Workspace } from './workspaces.ts'
 import YoursLine from './YoursLine.svelte'
+
+interface Draft {
+  markOf(slot: Opened): 'new' | 'changed' | undefined
+  /** Whether only a conversation has the tool of this panel. Then `panel` draws it. */
+  isMade(slot: Opened): boolean
+  panel: Snippet<[Opened, Wired]>
+  /** The panels that the last step changed. */
+  touched: readonly string[]
+  /** The person closed a panel, which is a step of the draft. */
+  onChanged(): void
+}
 
 interface Props {
   workspace: Workspace
@@ -73,6 +85,10 @@ interface Props {
   /** What can be added while arranging. */
   tools: readonly Tool[]
   adds: Adds
+  /** Instead of the title and all beside it. It gets how to arrange, where that can be done. */
+  heading?: Snippet<[(() => void) | undefined]> | undefined
+  /** A workspace that is in the making. */
+  draft?: Draft | undefined
 }
 
 const {
@@ -108,6 +124,8 @@ const {
   arranger,
   tools,
   adds,
+  heading: ownHeading,
+  draft,
 }: Props = $props()
 
 const isArranging = $derived(arranger?.on === workspace.id)
@@ -273,8 +291,53 @@ const turnOf = (slot: Opened) => {
 }
 const slotsOf = (ids: number[]) => ids.flatMap((id) => board.slots.find((one) => one.id === id) ?? [])
 
+const settingsFor = (slot: Opened) =>
+  valuesOf(
+    settingsOf(
+      slot.tool.settings,
+      slot.panel?.settings,
+      workspace.settings?.[slot.panel?.id ?? ''],
+    ).rows,
+  )
+const wiredOf = (slot: Opened): Wired => ({
+  inputs: Object.fromEntries(
+    Object.entries(slot.inputs).map(([name, source]) => [name, board.resolve(source)]),
+  ),
+  selections: board.selected(slot),
+  settings: settingsFor(slot),
+  onSelect: (name, ref) => board.select(slot, name, ref),
+  onSelectByUser: (name) => showFollower(slot, name),
+})
+
+// What just changed is marked for a moment, also for those who want no movement. On a phone it comes to
+// the front, unless somebody looks at another one: then the button of it says so.
+let marked = $state.raw<readonly string[]>([])
+let unread = $state.raw<readonly string[]>([])
+$effect(() => {
+  const touched = draft?.touched ?? []
+  if (touched.length === 0) return
+  marked = touched
+  untrack(() => {
+    const last = panels.findLast((slot) => touched.includes(idOf(slot) ?? ''))
+    if (phone && last && !row?.checkVisibility({ visibilityProperty: true })) front = last.id
+    unread = [...unread, ...touched]
+  })
+  const timer = setTimeout(() => (marked = []), 2_500)
+  return () => clearTimeout(timer)
+})
+// The one that somebody looks at stays when another one comes before it.
+$effect(() => {
+  if (draft && phone && shown) front = shown.id
+})
+$effect(() => {
+  const id = shown && idOf(shown)
+  if (id && unread.includes(id)) unread = unread.filter((one) => one !== id)
+})
+
 /** What a tab says about a panel that isn't seen. */
 const markOf = (slot: Opened) => {
+  const drafted = draft?.markOf(slot)
+  if (drafted) return `is ${drafted}`
   if (!slot.missing && waits(slot, board.wiring)) return 'asks'
   const isWrong = slot.missing || slot.gone || slot.mistakes?.length || slot.tool.problems?.length
   return isWrong ? 'has a mistake' : undefined
@@ -315,6 +378,7 @@ async function close({ id, from }: Opened) {
   const back = board.slots.find((slot) => slot.id === from)
   const at = board.slots.findIndex((slot) => slot.id === id)
   board.close(id)
+  draft?.onChanged()
   const next = back ?? board.slots[Math.min(at, board.slots.length - 1)]
   if (back) show(back.id)
   await tick()
@@ -342,8 +406,43 @@ function showFollower(slot: Opened, name: string) {
   const follower = board.followerOf(slot, name)
   if (follower) show(follower.id)
 }
+
+// In a workspace that an agent changes, the panels glide to their new places, so that the eye can
+// follow. Somebody who arranges by hand looks there already.
+let row = $state<HTMLElement>()
+const boxes = () =>
+  new Map(
+    [...(row?.querySelectorAll<HTMLElement>(':scope > .slot') ?? [])].map((slot) => [
+      slot,
+      slot.getBoundingClientRect(),
+    ]),
+  )
+let before = new Map<HTMLElement, DOMRect>()
+$effect.pre(() => {
+  void grid
+  if (draft && !isArranging) before = untrack(boxes)
+})
+$effect(() => {
+  void grid
+  if (!draft || untrack(() => isArranging) || before.size === 0) return
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return
+  for (const [slot, now] of untrack(boxes)) {
+    const old = before.get(slot)
+    if (!old) slot.animate([{ opacity: 0 }, { opacity: 1 }], 300)
+    else if (old.width > 0 && now.width > 0 && (old.left !== now.left || old.top !== now.top)) {
+      const from = `translate(${old.left - now.left}px, ${old.top - now.top}px)`
+      const easing = 'cubic-bezier(0.2, 0.8, 0.2, 1)'
+      slot.animate([{ transform: from }, { transform: 'none' }], { duration: 450, easing })
+    }
+  }
+})
 </script>
 
+{#if ownHeading}
+  <div class="own" bind:this={heading}>
+    {@render ownHeading(canArrange && !isArranging ? arrange : undefined)}
+  </div>
+{:else}
 <header bind:this={heading}>
   {#if crumb}
     <div class="beside">
@@ -380,6 +479,7 @@ function showFollower(slot: Opened, name: string) {
     <ForNow {onKeep} {onPutBack} />
   {/if}
 </header>
+{/if}
 
 {#if workspace.gone || problems.length > 0}
   <div class="mistakes" role="status">
@@ -401,7 +501,7 @@ function showFollower(slot: Opened, name: string) {
   </div>
 {/if}
 
-{#if !isArranging}
+{#if !isArranging && !draft}
   <YoursLine
     {workspace}
     {isPutAway}
@@ -470,7 +570,7 @@ function showFollower(slot: Opened, name: string) {
             if (slot.id === shown?.id) tab.scrollIntoView({ block: 'nearest', inline: 'nearest' })
           }}
         >
-          {titleOf(slot)}
+          {titleOf(slot)}{#if unread.includes(idOf(slot) ?? '')}<span class="news"></span><span class="words"> has something new</span>{/if}
         </button>
       {/each}
       <!-- At the end of this row, where it takes no height from the panel. -->
@@ -484,6 +584,7 @@ function showFollower(slot: Opened, name: string) {
     style:display={isArranging && phone && panels.length > 0 ? 'none' : undefined}
     style:grid-template-columns={grid?.columns}
     style:grid-template-rows={grid?.rows}
+    bind:this={row}
     {@attach (slots) => {
       gap = Number.parseFloat(getComputedStyle(slots).columnGap) || 0
     }}
@@ -497,6 +598,7 @@ function showFollower(slot: Opened, name: string) {
           !flows && (slot.tool.talks ? 'talks' : widthOf(slot)),
           (cell?.ids.length ?? 0) > 1 && 'tabbed',
           isArranging && 'arranged',
+          marked.includes(idOf(slot) ?? '') && 'marked',
           isUnseen(slot.id) && 'unseen',
         ]}
         data-panel={isArranging ? idOf(slot) : undefined}
@@ -518,7 +620,10 @@ function showFollower(slot: Opened, name: string) {
       >
         <!-- Always there, so that a tool stays where it is in the page. -->
         <div class="inside" inert={isArranging}>
-        {#if slot.missing || waits(slot, board.wiring)}
+        {#if draft?.isMade(slot)}
+          <!-- Anew for another tool, and not for a newer version of it. -->
+          {#key slot.panel?.tool}{@render draft.panel(slot, wiredOf(slot))}{/key}
+        {:else if slot.missing || waits(slot, board.wiring)}
           <Held
             {slot}
             inputs={board.givenTo(slot)}
@@ -540,13 +645,8 @@ function showFollower(slot: Opened, name: string) {
             {flows}
             onSettled={() => settle(slot.id)}
             selections={board.selected(slot)}
-            settings={valuesOf(
-              settingsOf(
-                slot.tool.settings,
-                slot.panel?.settings,
-                workspace.settings?.[slot.panel?.id ?? ''],
-              ).rows,
-            )}
+            settings={settingsFor(slot)}
+            tag={{ new: 'New', changed: 'Changed', none: undefined }[draft?.markOf(slot) ?? 'none']}
             inputs={Object.entries(slot.inputs).map(([name, source]) => ({
               name,
               isQuiet: board.isQuiet(slot, name),
@@ -679,8 +779,18 @@ function showFollower(slot: Opened, name: string) {
     text-decoration: none;
   }
 
-  .actions {
+  .actions,
+  .own {
     display: contents;
+  }
+
+  /* In a draft: what just changed. */
+  .slot > .inside > :global(section) {
+    transition: box-shadow 0.4s;
+  }
+
+  .slot.marked > .inside > :global(section) {
+    box-shadow: 0 0 0 3px var(--flab-selected-fill);
   }
 
   .actions.unseen > :global(*) {
@@ -743,6 +853,15 @@ function showFollower(slot: Opened, name: string) {
     background: var(--flab-attention-fill);
     border-radius: 999px;
     padding: 0 6px;
+  }
+
+  .news {
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-left: 7px;
+    border-radius: 50%;
+    background: var(--flab-accent-fill);
   }
 
   .words {

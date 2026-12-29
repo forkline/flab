@@ -1,8 +1,9 @@
 <script lang="ts">
 /**
- * What the agent of a conversation makes, large beside the conversation, with what the person does
- * with it below. Its parts are at their places from the start, and a newer one takes the place of the
- * one before. See `docs/design/prototypes/live-tools.html`.
+ * A tool that the agent of a conversation makes. Alone, it is large beside the conversation, with what
+ * the person does with it below, as in `docs/design/prototypes/live-tools.html`. In a workspace it is
+ * a panel among others, as in `live-making.html`, and becoming one loads nothing again. Its parts are
+ * at their places from the start, and a newer one takes the place of the one before.
  */
 import type { Conversation, Product } from '@forkline/flab-tool'
 import type { Theme } from '@forkline/flab-tool/protocol'
@@ -12,10 +13,11 @@ import type { Chosen, Failure } from './asked.ts'
 import Conflict from './Conflict.svelte'
 import type { Editor } from './editor.svelte.ts'
 import Icon from './Icon.svelte'
+import KeepBar from './KeepBar.svelte'
 import { Made } from './made.svelte.ts'
 import OpenPreview from './OpenPreview.svelte'
 import PlanFiles from './PlanFiles.svelte'
-import Preview from './Preview.svelte'
+import Preview, { type Wired } from './Preview.svelte'
 import RightsList from './RightsList.svelte'
 import { rightsNow } from './rights.ts'
 import type { Services } from './Slot.svelte'
@@ -23,6 +25,15 @@ import type { Adds } from './shared.ts'
 import { Steady } from './talk/steady.svelte.ts'
 import { works } from './talk/words.ts'
 import { visibly } from './visibly.ts'
+
+interface PanelOf {
+  /** Its number in the workspace, for whoever brings the keyboard to it. */
+  id: number
+  mark: 'new' | 'changed' | undefined
+  wired: Wired
+  /** What else there is to choose for it. */
+  onMenu(): void
+}
 
 interface Props {
   api: FlabApi
@@ -40,14 +51,18 @@ interface Props {
   current: LocalTool | undefined
   /** Where it can go once it is kept. */
   places: { id: string; title: string; put(made: MadePanel): Promise<void> }[]
-  /** Right above the field, in a narrow window. */
-  isStacked: boolean
   pointing: boolean
   /** Whether there is something that can be pointed at. */
   canPoint: boolean
   onPointed(chosen: Chosen | undefined): void
   onChoose(name: string): void
   onKept(words: string): void
+  /** Its place among other panels. Missing where it is alone. */
+  panel?: PanelOf | undefined
+  /** The one that the workspace has, if that isn't the newest. */
+  revision?: number | undefined
+  /** There is something to look at, which says what it reads and gives. */
+  onBuilt?: ((tool: LocalTool) => void) | undefined
 }
 
 let {
@@ -63,12 +78,14 @@ let {
   tools,
   current,
   places,
-  isStacked,
   pointing,
   canPoint = $bindable(),
   onPointed,
   onChoose,
   onKept,
+  panel,
+  revision,
+  onBuilt,
 }: Props = $props()
 
 const made = untrack(() => {
@@ -83,12 +100,16 @@ const made = untrack(() => {
     talk: () => talk,
     tools: () => tools,
     adds: () => adds,
+    revision: () => revision,
     onKept: (words) => onKept(words),
   })
 })
 const shown = $derived(made?.shown)
 const tool = $derived(made?.tool)
-const others = $derived(talk?.tools ?? [])
+const others = $derived(panel ? [] : (talk?.tools ?? []))
+$effect(() => {
+  if (tool) untrack(() => onBuilt?.(tool))
+})
 
 type View = 'look' | 'files' | 'may'
 const views = { look: 'Look', files: 'Files', may: 'It may' } as const
@@ -97,9 +118,13 @@ const canSee = $derived(shown !== undefined && tool !== undefined)
 
 const title = $derived(visibly(shown?.title ?? current?.title ?? 'Preview'))
 const tag = $derived.by(() => {
+  if (panel) {
+    const { mark } = panel
+    return mark && { words: mark === 'new' ? 'New' : 'Changed', tone: 'marked' }
+  }
   if (!shown) return current ? { words: 'Your tool now', tone: 'quiet' } : undefined
-  if (made?.isKept) return { words: 'In your tools', tone: 'good' }
-  return { words: 'Preview, not kept', tone: 'attention' }
+  // The bar below says that it isn’t kept.
+  return made?.isKept ? { words: 'In your tools', tone: 'good' } : undefined
 })
 
 /** It ended its turn, and there is nothing. */
@@ -168,12 +193,6 @@ $effect(() => {
   void [made?.canKeep, made?.isKept, made?.canRepair, shown?.revision, choosesPlace]
   steady.touch()
 })
-$effect(() => {
-  if (!bar) return
-  const looks = new ResizeObserver(() => steady.look())
-  looks.observe(bar)
-  return () => looks.disconnect()
-})
 const press = (can: boolean | undefined, what: () => void) => (event: Event) => {
   if (steady.allows(event) && can && !made?.busy) what()
 }
@@ -189,7 +208,10 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
   }}
 />
 
-<section class={['stage', isStacked && 'stacked']} aria-label="What it makes">
+<section
+  class={['stage', panel ? 'among' : 'alone']}
+  {...panel && { id: `slot-${panel.id}`, 'aria-label': title, tabindex: -1 }}
+>
   <header>
     {#if others.length > 1}
       <select aria-label="Tool" value={name} onchange={(event) => onChoose(event.currentTarget.value)}>
@@ -219,11 +241,23 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
           <ul class="places">
             <li><button onclick={() => see('files')}>{views.files}</button></li>
             <li><button onclick={() => see('may')}>{views.may}</button></li>
+            {#if panel}
+              <li>
+                <button
+                  onclick={() => {
+                    opensMore = false
+                    panel.onMenu()
+                  }}
+                >
+                  More…
+                </button>
+              </li>
+            {/if}
           </ul>
         {/if}
       </div>
     {/if}
-    <fieldset class="tabs" aria-label="What to see of it">
+    {#if !panel}<fieldset class="tabs" aria-label="What to see of it">
       {#each Object.entries(views) as [id, words] (id)}
         <button
           aria-pressed={view === id}
@@ -235,7 +269,7 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
           {words}
         </button>
       {/each}
-    </fieldset>
+    </fieldset>{/if}
   </header>
 
   <div class="view">
@@ -258,6 +292,7 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
             bind:shown={runs}
             pointing={pointing && view === 'look'}
             {onPointed}
+            wired={panel?.wired}
             onFailures={(found) => (made.failures = found)}
             {services}
             {theme}
@@ -361,10 +396,10 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
     {/if}
   </div>
 
-  {#if shown && made}
-    <div class={['keep', made.isKept && 'kept']} bind:this={bar}>
+  {#if shown && made && !panel}
+    <KeepBar bind:element={bar} onMoved={() => steady.look()}>
       {#if made.isKept}
-        <p><strong>Kept.</strong> <span class="quiet says">In tools/{name}.</span></p>
+        <p class="kept"><strong>Kept.</strong> <span class="quiet says">In tools/{name}.</span></p>
         {#if made.canTakeBack}
           <button aria-disabled={isOff(true)} onclick={press(true, () => void made.takeBack())}>
             Take it back
@@ -390,10 +425,7 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
           </div>
         {/if}
       {:else}
-        <p>
-          <strong class="says">{shown.new ? 'New tool.' : 'A change of your tool.'}</strong>
-          <strong class="short">Not kept yet</strong>
-        </p>
+        <p><strong>Not kept yet</strong></p>
         {#if shown.decided !== 'put_away'}
           <button aria-disabled={isOff(true)} onclick={press(true, () => void made.putAway())}>
             Put it away
@@ -407,7 +439,7 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
           Keep
         </button>
       {/if}
-    </div>
+    </KeepBar>
   {/if}
 </section>
 
@@ -468,9 +500,9 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
     font-weight: 600;
   }
 
-  .tag.attention {
-    background: var(--flab-attention-fill);
-    color: var(--flab-attention-text);
+  .tag.marked {
+    background: var(--flab-selected-fill);
+    color: var(--flab-selected-text);
   }
 
   .tag.good {
@@ -613,41 +645,14 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
     min-width: 0;
   }
 
-  .keep {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 10px;
-    min-height: 58px;
-    padding: 10px 12px 10px var(--flab-space-panel);
-    border-top: 1px solid var(--flab-line);
-  }
-
-  .keep p {
-    flex: 1;
-    min-width: 0;
-    overflow-wrap: anywhere;
-    font-size: 13.5px;
-  }
-
-  .keep strong {
-    font-weight: 600;
-  }
-
   .short,
   .more {
     display: none;
   }
 
-  .keep button,
   .line button {
     flex: none;
     min-height: 36px;
-  }
-
-  .main {
-    background: var(--flab-accent-fill);
-    color: var(--flab-accent-text);
   }
 
   .into,
@@ -662,7 +667,7 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
     bottom: calc(100% + 8px);
     display: grid;
     min-width: 100%;
-    max-height: 40vh;
+    max-height: 30vh;
     padding: 6px;
     overflow: auto;
     border: 1px solid var(--flab-line);
@@ -682,8 +687,22 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
     bottom: auto;
   }
 
-  /* The bar is right above the field then, and not in the frame of the tool. */
-  .stacked {
+  .among .more {
+    display: block;
+    margin-left: auto;
+  }
+
+  .among .more > button {
+    background: none;
+  }
+
+  .among .more > .dots {
+    min-height: 38px;
+  }
+
+  /* The bar is below the tool, and not in its frame. */
+  .alone {
+    gap: var(--flab-space-gap);
     border: 0;
     border-radius: 0;
     background: none;
@@ -691,27 +710,21 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
     overflow: visible;
   }
 
-  .stacked header {
-    border: 1px solid var(--flab-line);
-    border-bottom-width: var(--flab-shape-title-line);
+  .alone > header,
+  .alone > .view {
+    border: var(--flab-shape-border) solid var(--flab-line);
     border-radius: var(--flab-shape-panel) var(--flab-shape-panel) 0 0;
     background: var(--flab-panel);
   }
 
-  .stacked .view {
-    border: 1px solid var(--flab-line);
+  .alone > header {
+    margin-bottom: calc(-1 * var(--flab-space-gap));
+    border-bottom: var(--flab-shape-title-line) solid var(--flab-line);
+  }
+
+  .alone > .view {
     border-top: 0;
     border-radius: 0 0 var(--flab-shape-panel) var(--flab-shape-panel);
-    background: var(--flab-panel);
-  }
-
-  .stacked .keep {
-    margin: 8px -12px 0;
-    padding-inline: 18px 12px;
-  }
-
-  .stacked .places {
-    max-height: 30vh;
   }
 
   [aria-disabled='true'] {
@@ -726,7 +739,6 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
 
   /* A finger needs more than a pointer. */
   @media (pointer: coarse) {
-    .keep button,
     .line button,
     .tabs button,
     .more > button {
@@ -735,10 +747,15 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
   }
 
   /* “Look” is the name of this side there, so what else there is to see is behind a button. */
+  @container (width < 190px) {
+    /* The title says more. */
+    .tag.marked {
+      display: none;
+    }
+  }
+
   @container (width < 520px) {
-    .tabs,
-    /* The bar says it. */
-    .tag.attention {
+    .tabs {
       display: none;
     }
 
@@ -751,9 +768,9 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
       background: none;
     }
 
-    .keep button,
     .line button,
-    .more button {
+    .more button,
+    .among .more > .dots {
       min-height: 44px;
     }
 
@@ -774,23 +791,9 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
       display: inline;
     }
 
-    .keep {
-      padding-left: 14px;
-    }
-
-    /* The bar above says that it is kept. */
+    /* The one above says that it is kept. */
     .kept {
-      justify-content: flex-end;
-    }
-
-    .kept p {
-      display: none;
-    }
-
-    .keep p {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
+      visibility: hidden;
     }
   }
 </style>

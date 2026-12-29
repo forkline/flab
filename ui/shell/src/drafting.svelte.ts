@@ -1,0 +1,195 @@
+/**
+ * What a conversation makes of a workspace: a draft that the agent and the person change step by
+ * step. Nothing of it is yours before “Keep”. See decision 0099.
+ */
+import type { Conversation } from '@forkline/flab-tool'
+import { untrack } from 'svelte'
+import {
+  type DraftWorkspace,
+  type FileColumn,
+  type FlabApi,
+  type LocalTool,
+  Refusal,
+} from './api.ts'
+import { forCore } from './arranged.ts'
+import { Arranger } from './arranging.svelte.ts'
+import type { Tool } from './board.svelte.ts'
+import { panelsIn } from './layout.ts'
+
+export interface DraftOf {
+  api: FlabApi
+  /** The id of the conversation. */
+  id: string
+  talk(): Conversation | undefined
+  /** Puts what this has into the place that shows it. */
+  show(): void
+}
+
+export class Drafting {
+  readonly #of: DraftOf
+  draft = $state.raw<DraftWorkspace>()
+  /** Why the last thing didn't work. */
+  failed = $state<string>()
+  busy = $state(false)
+  /** What was built of the tools that only the conversation has. */
+  #built = $state.raw<Record<string, LocalTool>>({})
+  readonly arranger: Arranger
+  /** The conversation was there before its workspace, so the first of it is news too. */
+  #beganHere = false
+  /** Of a press that nobody knows the end of, so that the next one means the same. */
+  #key: string | undefined
+  readonly #panels = $derived(panelsIn(this.draft?.columns ?? []))
+  /** Nothing is new since it was kept. */
+  readonly isKept = $derived(
+    this.draft?.kept !== undefined && this.draft.kept.turn === this.draft.turn,
+  )
+  /** Something isn't as it was. */
+  readonly #isChanged = $derived(
+    !this.isKept &&
+      (this.#panels.some(({ draft }) => draft) || (this.draft?.taken_out.length ?? 0) > 0),
+  )
+  /** The panels that the last step changed. */
+  touched = $state.raw<string[]>([])
+  readonly canKeep = $derived(
+    this.draft !== undefined && !this.isKept && (this.#isChanged || this.draft.can_undo),
+  )
+
+  /** Has to be made while a component is. */
+  constructor(of: DraftOf) {
+    this.#of = of
+    this.arranger = new Arranger(
+      async (_, { seen, to }) => {
+        if (to)
+          await this.#change(seen, { do: 'arrange', to: { columns: to.columns, phone: to.phone } })
+      },
+      () => of.show(),
+      (words) => {
+        this.failed = words.replace('Another tab arranged', 'The agent changed')
+      },
+    )
+    $effect(() => {
+      const { turn } = this.#of.talk()?.workspace ?? {}
+      if (this.#of.talk() && turn === undefined) this.#beganHere = true
+      if (turn === undefined || turn === untrack(() => this.draft?.turn)) return
+      untrack(() => void this.read())
+    })
+  }
+
+  async read() {
+    const { api, id } = this.#of
+    try {
+      this.#take(await api.talks.draft(id))
+    } catch (error) {
+      this.failed = wordsOf(error)
+    }
+  }
+
+  /** An answer can be older than one that is there already. */
+  #take(draft: DraftWorkspace) {
+    const { turn = this.#beganHere ? -1 : draft.turn } = this.draft ?? {}
+    if (draft.turn < turn) return
+    this.draft = draft
+    if (draft.turn > turn) {
+      const steps = draft.steps.filter((step) => step.turn > turn)
+      this.touched = steps.flatMap(({ changes }) => changes.map(({ panel }) => panel))
+    }
+    this.#of.show()
+  }
+
+  async #change(turn: number, what: object) {
+    this.#take(await this.#of.api.talks.changeDraft(this.#of.id, { turn, ...what }))
+  }
+
+  /** Does one thing at a time, and says why it didn't work. */
+  async #doing(what: (key: string) => Promise<void>) {
+    if (this.busy) return
+    this.busy = true
+    this.failed = undefined
+    this.#key ??= crypto.randomUUID()
+    try {
+      await what(this.#key)
+      this.#key = undefined
+    } catch (error) {
+      if (error instanceof Refusal && error.status < 500) this.#key = undefined
+      this.failed = wordsOf(error)
+      // What it was about may have moved.
+      void this.read()
+    }
+    this.busy = false
+  }
+
+  /** Something was changed without arranging, such as that a panel was closed. */
+  arrange({ columns, phone }: { columns: FileColumn[]; phone: string[] }) {
+    return this.#doing(async () => {
+      if (!this.draft) return
+      const to = { columns: forCore(columns), phone }
+      await this.#change(this.draft.turn, { do: 'arrange', to })
+    })
+  }
+
+  /** Takes back the last step, whoever made it. */
+  undo() {
+    return this.#doing(async () => {
+      if (this.draft?.can_undo) await this.#change(this.draft.turn, { do: 'undo' })
+    })
+  }
+
+  /** How it was after this step. */
+  backTo(turn: number) {
+    return this.#doing(async () => {
+      if (this.draft) await this.#change(this.draft.turn, { do: 'back', to: turn })
+    })
+  }
+
+  /** All of it with one press: the tools, and where they are. `base` is missing for a new one. */
+  keep(base: string | undefined, title: string | undefined, opened: string[]) {
+    return this.#doing(async (key) => {
+      if (!this.draft) return
+      const { turn, seen } = this.draft
+      const { api, id } = this.#of
+      await api.talks.keepDraft(id, { turn, seen, base, title, opened, key })
+      await this.read()
+    })
+  }
+
+  takeBack() {
+    return this.#doing(async (key) => {
+      if (!this.draft) return
+      const { api, id } = this.#of
+      this.#take(await api.talks.takeBackDraft(id, { turn: this.draft.turn, key }))
+    })
+  }
+
+  /** The panel of this tool has what it is built of, so the others can be connected with it. */
+  took(tool: LocalTool) {
+    if (JSON.stringify(this.#built[tool.name]) === JSON.stringify(tool)) return
+    this.#built = { ...this.#built, [tool.name]: tool }
+    this.#of.show()
+  }
+
+  /** The tools for its panels: those that only the conversation has come before yours. */
+  toolsFrom(tools: readonly Tool[]): Tool[] {
+    const own = Object.values(this.#built).filter(({ name }) => this.revisionOf(name))
+    const names = new Set(own.map(({ name }) => name))
+    return [...own, ...tools.filter(({ name }) => !names.has(name))]
+  }
+
+  /**
+   * The revision of this tool, if only the conversation has it. By the tool and not by its panel:
+   * while a person arranges, the layout is the one of this page, which says nothing of it.
+   */
+  revisionOf(tool: string | undefined): number | undefined {
+    return this.#panels.find((one) => one.tool === tool && one.shown)?.shown?.revision
+  }
+
+  /** In a new workspace all is new, so nothing says so. */
+  markOf(panel: string | undefined): 'new' | 'changed' | undefined {
+    if (!this.isKept && this.draft?.name) return this.#panels.find(({ id }) => id === panel)?.draft
+  }
+
+  settingsOf(panel: string | undefined) {
+    return this.#panels.find(({ id }) => id === panel)?.draft_settings
+  }
+}
+
+const wordsOf = (error: unknown) => (error instanceof Error ? error.message : String(error))

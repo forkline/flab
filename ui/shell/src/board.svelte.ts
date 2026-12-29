@@ -300,6 +300,16 @@ export class Board {
       this.setTalk(next, talked)
   }
 
+  /**
+   * The panel of this tool gets another id, such as when the one tool of a conversation becomes a
+   * part of a workspace. So what comes next finds it, and it isn't loaded again.
+   */
+  rename(tool: string, to: string) {
+    const slot = this.slots.find((one) => one.panel?.tool === tool)
+    if (!slot?.panel || this.slots.some(({ panel }) => panel?.id === to)) return
+    slot.panel = { ...slot.panel, id: to }
+  }
+
   /** Whether the tool of a panel that stays out while empty has something to show. */
   fill(tool: string, has: boolean) {
     const panels = this.#panels.filter((one) => one.hidden_when_empty && one.tool === tool)

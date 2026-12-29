@@ -10,7 +10,7 @@ import type {
   There,
   ThereChange,
 } from '@forkline/flab-tool'
-import { type NewNotes, Refusal } from '../api.ts'
+import { type DraftWorkspace, type KeptWorkspace, type NewNotes, Refusal } from '../api.ts'
 
 export type { Card }
 
@@ -332,6 +332,20 @@ export interface Talks {
   ): Promise<Talked>
   /** The person doesn’t want this tool, as its agent shows it now. */
   putAway(id: string, tool: string, revision: number): Promise<Talked>
+  /** The workspace that this conversation makes or changes. These throw what went wrong. */
+  draft(id: string): Promise<DraftWorkspace>
+  /** One step of the person. `turn` is the one that they saw. */
+  changeDraft(
+    id: string,
+    change: { turn: number } & Record<string, unknown>,
+  ): Promise<DraftWorkspace>
+  /** All of it at once: the tools, and where they are. */
+  keepDraft(
+    id: string,
+    wish: { turn: number; key: string } & Record<string, unknown>,
+  ): Promise<KeptWorkspace>
+  /** Undoes the last “Keep”, the tools and the arrangement together. */
+  takeBackDraft(id: string, wish: { turn: number; key: string }): Promise<DraftWorkspace>
   /** Does what a person pressed a button for, through a connection. */
   press(connection: string, press: Press): Promise<Pressing>
 }
@@ -412,6 +426,13 @@ export function talksOf({ get, post, pathOf }: Core): Talks {
     stop: (id, turn, send) => change(of(id, 'stop'), { turn, send }),
     change: (id, what) => change(of(id, 'change'), what),
     putAway: (id, tool, revision) => change(of(id, 'put-tool-away'), { tool, revision }),
+    draft: (id) => get(of(id, 'workspace')) as Promise<DraftWorkspace>,
+    changeDraft: (id, change) =>
+      post(pathOf('conversations', id, 'workspace', 'change'), change) as Promise<DraftWorkspace>,
+    keepDraft: (id, wish) =>
+      post(pathOf('conversations', id, 'workspace', 'keep'), wish) as Promise<KeptWorkspace>,
+    takeBackDraft: (id, wish) =>
+      post(pathOf('conversations', id, 'workspace', 'take-back'), wish) as Promise<DraftWorkspace>,
     async press(connection, press) {
       try {
         return (await post(pathOf('connections', connection, 'change'), press)) as Pressing
@@ -492,5 +513,9 @@ export const noTalks: Talks = {
   stop: refused,
   change: refused,
   putAway: refused,
+  draft: () => Promise.reject(new Error(reason)),
+  changeDraft: () => Promise.reject(new Error(reason)),
+  keepDraft: () => Promise.reject(new Error(reason)),
+  takeBackDraft: () => Promise.reject(new Error(reason)),
   press: async () => ({ result: 'refused', reason }),
 }

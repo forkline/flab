@@ -2557,6 +2557,13 @@ $effect(() => {
     into={intoWorkspace}
     onReplace={replaceInTools}
     places={safe || !api.arrange ? [] : placesForTools}
+    boards={{
+      tools,
+      about: product?.ref ?? null,
+      repository: repositoryRef(known(chosenRepository)?.repository ?? ''),
+      find: (name) => rooms.find(({ workspace }) => workspace.id === name)?.workspace,
+      onMenu: (board, slot) => void openMenu(board, slot),
+    }}
   />
 {/snippet}
 

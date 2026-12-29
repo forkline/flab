@@ -12,6 +12,7 @@ import { Editor, type Wish } from './editor.svelte.ts'
 import Journal from './Journal.svelte'
 import MadeTool from './MadeTool.svelte'
 import MakeTool from './MakeTool.svelte'
+import type { Boards } from './making-board.ts'
 import { makes } from './making-place.ts'
 import PanelPage from './PanelPage.svelte'
 import ProblemList from './ProblemList.svelte'
@@ -47,6 +48,7 @@ interface Props {
   onReplace(path: string[]): void
   /** The workspaces that a tool can go into once it is kept. */
   places: { id: string; title: string; put(made: MadePanel): Promise<void> }[]
+  boards: Boards
   /** The workspace that the form makes a panel for, if it was opened from one. */
   into?:
     | {
@@ -75,6 +77,7 @@ const {
   live,
   onReplace,
   places,
+  boards,
   into,
 }: Props = $props()
 
@@ -233,6 +236,7 @@ function change(tool: Tool, edit: 'copy' | 'remove') {
       tools={local.value?.tools ?? []}
       hasPlace={local.value && local.value.folder !== undefined && local.value.folder !== null}
       {places}
+      {boards}
       {live}
       onTalk={(conversation) => onReplace(conversation ? ['make', conversation.id] : ['ask'])}
       onKept={() => api.lookAgain()}

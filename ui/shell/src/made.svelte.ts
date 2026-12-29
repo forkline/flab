@@ -22,6 +22,8 @@ export interface MadeOf {
   talk(): Conversation | undefined
   tools(): LocalTool[]
   adds(): Adds
+  /** The one to look at, if that isn't the newest, such as after “Undo”. */
+  revision?(): number | undefined
   /** Puts it into the workspace that the person came from, once it is kept. */
   into?(): { title: string; put(made: MadePanel): Promise<void> } | undefined
   onKept(words: string, isShown: boolean): void
@@ -44,7 +46,11 @@ export class Made {
   /** The revision that they asked the agent to repair, so that one press sends it once. */
   #reported = $state<number>()
 
-  readonly shown = $derived.by(() => toolIn(this.#of.talk(), this.#of.name))
+  readonly shown = $derived.by(() => {
+    const shown = toolIn(this.#of.talk(), this.#of.name)
+    const revision = this.#of.revision?.()
+    return shown && revision ? { ...shown, revision } : shown
+  })
   readonly #revision = $derived(this.shown?.revision)
   readonly #saved = $derived.by(() =>
     this.#of.tools().find((one) => one.name === `local/${this.#of.name}`),

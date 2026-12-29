@@ -485,6 +485,12 @@ export interface FilePanel {
   key: string
   /** The person said that the tool may start with that. */
   opened: boolean
+  /** In a draft: it wasn’t there before, or not like this. */
+  draft?: 'new' | 'changed'
+  /** In a draft: the tool of the conversation in it, which isn’t one of yours yet. */
+  shown?: { tool: string; revision: number }
+  /** In a draft: the settings that it changes, before those of the person. */
+  draft_settings?: Record<string, string>
 }
 
 /** What has one place in a column: a panel, tabs, or columns again. */
@@ -522,6 +528,71 @@ export interface FileWorkspace {
   off?: boolean
   /** It has the name of one of Flab's own, and takes its place here. */
   used?: boolean
+}
+
+/** A workspace in the making. Nothing of it is yours before it is kept. See decision 0099. */
+export interface DraftWorkspace {
+  /** Nothing for a new one until it is kept. */
+  name: string | null
+  /** Goes up with every step, which each change has to name. */
+  turn: number
+  /** The turn that it is built on. */
+  began: number
+  /** The turn of what is yours in this workspace now. */
+  seen: number
+  /** The workspace changed outside of the draft since it began. */
+  changed: boolean
+  title: string | null
+  icon: string | null
+  note: string | null
+  flows?: boolean
+  phone?: string[]
+  columns: FileColumn[]
+  taken_out: { id: string; tool?: string; title?: string }[]
+  steps: DraftStep[]
+  can_undo: boolean
+  /** The last “Keep”, while it can be taken back. */
+  kept?: { turn: number; name: string; at: string; tools: string[] }
+}
+
+export interface DraftStep {
+  turn: number
+  by: 'agent' | 'person'
+  did: 'change' | 'arrange' | 'undo' | 'back' | 'kept' | 'taken_back'
+  at: string
+  /** The number of the entry of the conversation that it comes after. */
+  after: number
+  changes: DraftChange[]
+}
+
+interface Beside {
+  panel: string
+  title: string
+}
+
+export interface DraftChange {
+  what: 'added' | 'changed' | 'moved' | 'removed'
+  panel: string
+  title: string
+  tool?: string
+  place?: {
+    column: number
+    columns: number
+    left_of?: Beside
+    right_of?: Beside
+    above?: Beside
+    below?: Beside
+    tab?: boolean
+  }
+}
+
+export interface KeptWorkspace {
+  name: string
+  /** The folders of the tools that were kept with it. */
+  tools: string[]
+  /** Missing if none of them had to be saved. */
+  commit?: string
+  turn: number
 }
 
 /** What the person arranged in a workspace, for themselves. */

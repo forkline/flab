@@ -11,7 +11,7 @@ import { type Chosen, commandsOf, type Failure } from './asked.ts'
 import { browserName } from './offline.ts'
 import { dataOf, didHang, madeUpData, opens, showWith } from './opening.svelte.ts'
 import Panel from './Panel.svelte'
-import Preview from './Preview.svelte'
+import Preview, { type Wired } from './Preview.svelte'
 import { requestIn } from './rights.ts'
 import type { Services } from './Slot.svelte'
 import type { Adds } from './shared.ts'
@@ -47,6 +47,7 @@ interface Props {
   onAsks?(isAsking: boolean): void
   /** Whether there is something that can be pointed at. */
   shown?: boolean
+  wired?: Wired | undefined
   services: Services
   theme: Theme
   adds: Adds
@@ -72,6 +73,7 @@ let {
   onFailures,
   onAsks,
   shown = $bindable(false),
+  wired,
   services,
   theme,
   adds,
@@ -171,6 +173,7 @@ const isEarly = $derived(steady ? !steady.ready : false)
       {extra}
       {isNew}
       {onLarge}
+      {wired}
       services={outside}
       {theme}
       {adds}

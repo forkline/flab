@@ -10,10 +10,11 @@ import { tick, untrack } from 'svelte'
 import type { Edits, FlabApi, LocalTool, MadePanel } from './api.ts'
 import { type Chosen, describe, partName } from './asked.ts'
 import type { Tool } from './board.svelte.ts'
+import DraftStage from './DraftStage.svelte'
 import type { Editor } from './editor.svelte.ts'
 import { waitingTools } from './made-in-talk.ts'
+import type { Boards } from './making-board.ts'
 import Slot, { type Services } from './Slot.svelte'
-import Stage from './Stage.svelte'
 import type { Adds } from './shared.ts'
 import type { Making } from './talk/making.ts'
 import { Wish } from './talk/wish.svelte.ts'
@@ -38,6 +39,7 @@ interface Props {
   /** Whether there is a Flab repository, where a tool is kept. Nothing while nobody knows. */
   hasPlace: boolean | undefined
   places: { id: string; title: string; put(made: MadePanel): Promise<void> }[]
+  boards: Boards
   live: boolean
   /** The conversation began, or there is none with this id. */
   onTalk(conversation: Ref | null): void
@@ -58,6 +60,7 @@ const {
   tools,
   hasPlace,
   places,
+  boards,
   live,
   onTalk,
   onKept,
@@ -232,12 +235,14 @@ interface Seen {
   look: boolean
   /** How often each tool was shown when the person last looked. */
   tools: Record<string, number>
+  /** The turn of the workspace then. */
+  turn?: number
 }
 const placeOf = (one: string) => `make ${one}`
 function read(one: string | undefined): Seen {
   try {
-    const { look, tools } = JSON.parse(sessionStorage.getItem(placeOf(one ?? '')) ?? '')
-    return { look: look === true, tools: typeof tools === 'object' && tools ? tools : {} }
+    const { look, tools, turn } = JSON.parse(sessionStorage.getItem(placeOf(one ?? '')) ?? '')
+    return { look: look === true, tools: typeof tools === 'object' && tools ? tools : {}, turn: Number(turn) || 0 }
   } catch {
     return { look: false, tools: {} }
   }
@@ -261,10 +266,14 @@ function keepSeen(next: Seen) {
 const hasSwitch = $derived(isNarrow && (id !== undefined || current !== undefined))
 const looks = $derived(hasSwitch && seen.look)
 const look = (on: boolean) => keepSeen({ ...seen, look: on })
+const turn = $derived(talk?.workspace?.turn ?? 0)
 const fresh = $derived(
-  (talk?.tools ?? []).reduce(
-    (sum, { name, revision }) => sum + Math.max(0, revision - (seen.tools[name] ?? 0)),
-    0,
+  Math.max(
+    turn - (seen.turn ?? 0),
+    (talk?.tools ?? []).reduce(
+      (sum, { name, revision }) => sum + Math.max(0, revision - (seen.tools[name] ?? 0)),
+      0,
+    ),
   ),
 )
 $effect(() => {
@@ -272,6 +281,7 @@ $effect(() => {
     untrack(() =>
       keepSeen({
         ...seen,
+        turn,
         tools: Object.fromEntries(
           (talk?.tools ?? []).map(({ name, revision }) => [name, revision]),
         ),
@@ -357,8 +367,8 @@ const setUp = $derived(services.talk.openSetup)
       {/key}
     </div>
     <div class="stage">
-      {#key `${id} ${shown}`}
-        <Stage
+      {#key id}
+        <DraftStage
           {api}
           {edits}
           {editor}
@@ -367,11 +377,13 @@ const setUp = $derived(services.talk.openSetup)
           {adds}
           {product}
           {talk}
+          {id}
+          {boards}
           name={shown}
           {tools}
           {current}
           {places}
-          isStacked={isNarrow}
+          {isNarrow}
           {pointing}
           bind:canPoint
           onPointed={pointed}
@@ -401,12 +413,25 @@ const setUp = $derived(services.talk.openSetup)
     min-height: 0;
   }
 
+  .stage {
+    position: relative;
+  }
+
   .talk,
   .stage {
     display: grid;
     grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     min-width: 0;
     min-height: 0;
+  }
+
+  /* The title is that of what is beside it. */
+  .talk > :global(section > header:not(:has(button))) {
+    display: none;
+  }
+
+  .talk > :global(section) {
+    overflow: hidden;
   }
 
   .before {
@@ -512,9 +537,6 @@ const setUp = $derived(services.talk.openSetup)
     box-shadow: none;
   }
 
-  .narrow .talk > :global(section > header) {
-    display: none;
-  }
 
   /* Over the messages, and the field stays below it. Neither loses its place while the other one is
      seen, because both stay there. */

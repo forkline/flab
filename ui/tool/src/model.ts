@@ -974,6 +974,15 @@ export interface ConversationSummary {
   work?: Ref<'flab/work'>
   /** It is to make a tool, or to change the one in this folder. It allows nothing. */
   makes?: { tool?: string }
+  /** The workspace that it makes or changes. `turn` goes up with every step of it. */
+  workspace?: {
+    /** Nothing for a new one until it is kept. */
+    name: string | null
+    turn: number
+    set_by: 'agent' | 'person'
+    /** The turn that was kept. If it is `turn`, nothing is new since. */
+    kept?: number
+  }
   /** The tools that its agent made. Only the person keeps one, in Flab’s own part of the page. */
   tools?: {
     /** Of its folder. */
