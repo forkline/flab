@@ -363,9 +363,15 @@ test('a text from a tool keeps saying so when a message is taken back in front o
     await slot(page, 'Trickster').locator('iframe').click()
     expect(await draft(frame, id, 'From the tool')).toEqual({ result: 'done' })
   }).toPass({ intervals: [500] })
-  // The warning moved it, so the first press may not count.
+  // The warning moved it, so the first press may not count. It is in view and counts before it is
+  // pressed: while `click` waits for a button, it tries again with it at another edge of what
+  // scrolls. In WebKit that can move it by a pixel, and then it waits again, without an end.
   await expect(async () => {
-    if (await back.isVisible()) await back.click({ timeout: 1_000 })
+    if (await back.isVisible()) {
+      await back.scrollIntoViewIfNeeded()
+      await untilItCounts(back)
+      await back.click({ timeout: 1_000 })
+    }
     await expect(myField(page)).toHaveValue('Waits\n\nFrom the tool', { timeout: 1_000 })
   }).toPass()
   await expect(mine(page)).toContainText('Read it first.')

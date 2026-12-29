@@ -509,6 +509,15 @@ function toTree() {
       ?.focus({ preventScroll: true })
 }
 addEventListener('focus', toTree)
+// WebKit doesn't let a tool that nobody has used move the keyboard to a row by itself, so a new map
+// has it on none. There the first of these keys brings it to the tree.
+addEventListener('keydown', (event) => {
+  if (event.ctrlKey || event.altKey || event.metaKey) return
+  if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+  if (document.activeElement !== document.body) return
+  toTree()
+  if (document.activeElement !== document.body) event.preventDefault()
+})
 
 /** The connections, which also say whether there is a choice to show. */
 async function readNames(view: View) {

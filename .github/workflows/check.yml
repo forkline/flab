@@ -163,11 +163,48 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # The core tests of the page once more in WebKit, the engine of Flab's own window, as Playwright
+  # builds it: it isn't the WebKitGTK of a system. In parts, as the tests in Chromium.
+  webkit:
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4, 5, 6]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Install Rust and pnpm
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal
+          rustup default "$RUST_VERSION"
+          npm install --global "$(node -p 'require("./ui/package.json").packageManager')"
+      - run: pnpm --dir ui install --frozen-lockfile
+      - run: pnpm --dir ui exec playwright install --with-deps webkit
+      - run: pnpm --dir ui test:webkit --shard=${{ matrix.part }}/${{ strategy.job-total }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: webkit-test-results-${{ matrix.part }}-${{ github.run_attempt }}
+          path: |
+            ui/test-results
+            !ui/test-results/**/profile
+          if-no-files-found: ignore
+          retention-days: 7
+
   # The one check that the ruleset of main requires. A job that failed, was skipped or was cancelled
   # fails it, so a new job belongs in `needs`.
   all:
     name: All checks
-    needs: [lint, rust, window, ui]
+    needs: [lint, rust, window, ui, webkit]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
