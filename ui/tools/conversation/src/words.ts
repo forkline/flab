@@ -23,8 +23,6 @@ export const agentStates: Record<Of<'agent'>['state'], string> = {
 }
 
 const requestStates: Record<string, string> = {
-  allowed: 'Allowed',
-  refused: 'Not allowed',
   answered: 'Answered',
   skipped: 'Skipped',
   cancelled: 'Not needed any more',
@@ -34,7 +32,10 @@ const requestStates: Record<string, string> = {
 export function requestState(entry: Of<'permission' | 'form'>) {
   if (entry.state === 'open') return 'Asks you'
   if ('remembered' in entry && entry.remembered) return 'Allowed before'
-  return requestStates[entry.state] ?? entry.state
+  const name = nameOf(entry.by)
+  if (entry.state === 'allowed') return `${name} allowed`
+  if (entry.state === 'refused') return `${name} didn’t allow`
+  return (requestStates[entry.state] ?? entry.state) + (name === 'You' ? '' : ` by ${name}`)
 }
 
 /** Whose message it is. */
@@ -58,9 +59,9 @@ export function noteOf({ what, text, by }: Of<'note'>) {
     case 'no_tools':
       return `The agent began without Flab’s tools${more}.`
     case 'model':
-      return `Model${more}`
+      return `${text ? plain(text) : 'Another model'} from here on`
     case 'branch':
-      return `A branch was made${more}`
+      return `The branch ${text ? plain(text) : ''} was made`
     case 'branch_failed':
       return `No branch was made${more}`
     case 'task':
@@ -100,28 +101,5 @@ export function aboutThere({ there }: Pick<Conversation, 'there'>) {
     .join(' · ')
 }
 
-/** The state in a list, the most urgent first. */
-export function stateOf({ state }: Pick<Conversation, 'state'>) {
-  if (state === 'asking') return 'Asks you'
-  if (state === 'working') return 'Works'
-  if (state === 'interrupted') return 'Interrupted'
-  return state === 'ready' ? 'Your turn' : 'Can’t be read'
-}
-
-/** What somebody has to know before they read or write. */
-export function noticesOf(talk: Conversation): string[] {
-  const { place, state, reason, held, lost, waiting = [], problems } = talk
-  const messages = waiting.length === 1 ? '1 message' : `${waiting.length} messages`
-  const why = (text: string) => plain(text).replace(/[.\s]+$/, '')
-  const notices: (string | false | undefined)[] = [
-    place?.type === 'folder' && `It works in your own folder, ${plain(place.path)}.`,
-    lost && `It can’t go on: the engine couldn’t load it again. ${why(lost)}.`,
-    state === 'interrupted' && `Interrupted: ${why(reason ?? 'nobody knows why')}.`,
-    waiting.length > 0 &&
-      (held && held !== lost
-        ? `${messages} can’t be sent: ${why(held)}.`
-        : `${messages} ${waiting.length === 1 ? 'waits' : 'wait'} to be sent.`),
-    ...problems.map(plain),
-  ]
-  return notices.filter((notice) => typeof notice === 'string')
-}
+/** What somebody has to know before they read. How it goes on is said at Flab's field. */
+export const noticesOf = ({ problems }: Pick<Conversation, 'problems'>) => problems.map(plain)

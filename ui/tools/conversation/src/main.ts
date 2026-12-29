@@ -3,17 +3,14 @@ import './style.css'
 import {
   type AgentRow,
   type Conversation,
-  type ConversationSummary,
   connect,
+  conversations,
   countWords,
-  format,
-  list,
   mapRows,
   plain,
   type Ref,
   type Run,
   runsFrom,
-  type Tone,
   type View,
   visibly,
 } from '@forkline/flab-tool'
@@ -23,37 +20,20 @@ import { inTheMiddle, neighbour, showAgent, showAll } from './entries.ts'
 import { gathered } from './gather.ts'
 import { make, setText } from './make.ts'
 import { replies } from './replies.ts'
-import { aboutThere, noticesOf, stateOf } from './words.ts'
+import { aboutThere, noticesOf } from './words.ts'
 
 const flab = await connect<{
   inputs: { conversation: 'flab/conversation'; product: 'flab/product' }
 }>()
+/** Where a list of them is beside it, there is none in here. */
+const hasList = flab.settings.list !== 'beside'
 
 // Without a conversation: the last ones
 
-const tones: Record<string, Tone> = {
-  'Asks you': 'attention',
-  Works: 'running',
-  Interrupted: 'attention',
-  'Your turn': 'quiet',
-  'Can’t be read': 'bad',
-}
-const urgent = Object.keys(tones)
-
-interface Row {
-  id: string
-  ref: Ref<'flab/conversation'>
-  title: string
-  note: string
-  state: string
-}
-
 const lastOnes = make('section')
 lastOnes.id = 'last'
-const talks = list<Row>(lastOnes, {
+const talks = conversations(lastOnes, {
   label: 'Conversations',
-  tones,
-  empty: 'No conversations yet. Write the first message below, and one begins.',
   onSelect: ({ ref }) => void flab.show(ref),
 })
 
@@ -62,7 +42,7 @@ const talks = list<Row>(lastOnes, {
 const talk = make('div')
 talk.id = 'talk'
 const head = make('header')
-const title = make('h1')
+const title = make('h1', 'words')
 const about = make('p', 'small quiet')
 const notices = make('div')
 notices.id = 'notices'
@@ -225,6 +205,7 @@ function seek() {
   setFollowing(false)
   main.querySelector('article.sought')?.classList.remove('sought')
   entry.classList.add('sought')
+  if (entry.hidden) entry.hidden = false
   // One that is higher than the page shows its beginning.
   const show = () =>
     entry.scrollIntoView({ block: entry.offsetHeight < main.clientHeight ? 'center' : 'start' })
@@ -287,7 +268,7 @@ flab.watch('conversation', (ref, view) => {
   const isOther = !isKnown || ref?.id !== current?.id || ref?.connection !== current?.connection
   isKnown = true
   current = ref
-  lastOnes.hidden = ref !== null
+  lastOnes.hidden = ref !== null || !hasList
   talk.hidden = ref === null
   if (!ref) {
     showing?.abort()
@@ -388,7 +369,7 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
     agent: (place: HTMLElement, id: string, inside: AbortSignal) =>
       void showAgent(place, ref, id, uses, AbortSignal.any([signal, inside])),
   }
-  showAll(main, ref, uses, signal, { isAtEnd: () => following, stay }).catch((error: Error) => {
+  showAll(main, ref, uses, signal, stay).catch((error: Error) => {
     if (signal.aborted) return
     main.setAttribute('aria-busy', 'false')
     main.append(make('p', 'problem', `The messages can’t be read. ${error.message}`))
@@ -429,19 +410,12 @@ function showHead(now: Conversation) {
   // What a service lists is whole, or was cut there. Nothing of it still arrives.
   const goes = now.ref.connection === 'local' && (now.state === 'working' || now.state === 'asking')
   arriving.head(goes, now.turn)
-  const { product, model, usage, unsure = [] } = now
+  const { unsure = [] } = now
   setText(title, plain(now.title))
   showMap(now)
-  const used = usage.tokens && `${format(usage.tokens.total, { format: 'compact' })} tokens`
   talk.classList.toggle('there', now.there !== undefined)
-  setText(
-    about,
-    now.there
-      ? aboutThere(now)
-      : [stateOf(now), product && plain(product), model && plain(model), used, moneyOf(now)]
-          .filter(Boolean)
-          .join(' · '),
-  )
+  // Flab says the rest around the tool: its title above, and what it does now at the field.
+  setText(about, now.there ? aboutThere(now) : '')
   const words = noticesOf(now)
   if (unsure.length > 0)
     words.push('Nobody knows whether your last message arrived. Look before you send it again.')
@@ -462,45 +436,18 @@ function showMap({ ref, agents = [] }: Conversation) {
   showAgents(rows, there.id === ref.id ? there.behind : undefined)
 }
 
-const moneyOf = ({ usage: { cost } }: Conversation) => cost && format(cost)
-
 async function loadList() {
-  if (!products) return
+  if (!products || !hasList) return
   const { ref: product, view } = products
   try {
     const all = await view.list('flab/conversation')
-    const mine = product ? await view.list('flab/conversation', product) : []
     // Those of other products only if somebody has to answer, so that nobody overlooks them.
-    const others = all.filter(
+    const mine = all.filter(
       (one) => !product || !one.product || one.state === 'asking' || one.product === product.id,
     )
-    const each = new Map([...mine, ...others].map((one) => [one.ref.id, one]))
-    talks.show([...each.values()].toSorted(byUrgency).map((one) => rowOf(one, product?.id)))
+    talks.change({ product: product?.id })
+    talks.show(mine.map((one) => ({ one })))
   } catch (error) {
     talks.fail(`The conversations can’t be read. ${(error as Error).message}`, '', loadList)
-  }
-}
-
-const changedAt = ({ changed, started }: ConversationSummary) =>
-  Date.parse(changed ?? started ?? '') || 0
-
-/** Those that ask something first, and then the newest. */
-const byUrgency = (a: ConversationSummary, b: ConversationSummary) =>
-  Number(b.state === 'asking') - Number(a.state === 'asking') || changedAt(b) - changedAt(a)
-
-function rowOf(one: ConversationSummary, product: string | undefined): Row {
-  const at = changedAt(one)
-  const note = [
-    one.product !== product && one.product && plain(one.product),
-    at > 0 && format(at, { format: Date.now() - at < 72_000_000 ? 'time' : 'date' }),
-    one.folder && 'in your own folder',
-  ]
-  const state = stateOf(one)
-  return {
-    id: one.ref.id,
-    ref: one.ref,
-    title: plain(one.title),
-    note: note.filter(Boolean).join(' · '),
-    state: urgent.includes(state) ? state : '',
   }
 }

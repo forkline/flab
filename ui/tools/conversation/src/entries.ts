@@ -14,18 +14,7 @@ const atFirst = 50
 const page = 200
 /** Milliseconds of a frame for older entries, so that there is time for everything else. */
 const slice = 6
-/** Milliseconds without scrolling before a diff opens. */
-const still = 150
-
-const hasChanges = (entry: Entry) => 'changes' in entry && Boolean(entry.changes?.length)
 const nextFrame = () => new Promise(requestAnimationFrame)
-
-/** Where the page is, which `main.ts` knows. */
-export interface Scroll {
-  isAtEnd(): boolean
-  /** Goes to the end again if it was there. */
-  stay(): void
-}
 
 /** Calls `show` with everything new, once for each frame however many pieces came. */
 async function follow(
@@ -49,7 +38,8 @@ export async function showAll(
   ref: Ref<'flab/conversation'>,
   uses: Uses,
   signal: AbortSignal,
-  scroll: Scroll,
+  /** Goes to the end again if it was there. */
+  stay: () => void,
 ) {
   const newestOne = uses.arrivals.list(signal)
   const reply = uses.replies(signal)
@@ -58,8 +48,6 @@ export async function showAll(
   const { view } = uses
   const known = new Map<number, Drawn>()
   let oldest = Number.POSITIVE_INFINITY
-  /** Those with short diffs that aren't open yet, the newest last. */
-  const diffs: Drawn[] = []
   /** Changes of entries that aren't drawn yet. */
   const ahead = new Map<number, Entry>()
 
@@ -72,10 +60,6 @@ export async function showAll(
     // So that `main.ts` can go to the one that a search found.
     drawn.element.dataset.n = String(entry.n)
     known.set(entry.n, drawn)
-    if (hasChanges(entry)) {
-      if (entry.n < oldest) diffs.unshift(drawn)
-      else diffs.push(drawn)
-    }
     oldest = Math.min(oldest, entry.n)
     return drawn.element
   }
@@ -86,7 +70,7 @@ export async function showAll(
     if ('n' in part) {
       if (there) {
         there.show(part)
-        if (hasChanges(part)) diffs.push(there)
+        gather(there.element.parentElement)
       } else if (n < oldest && known.size > 0) ahead.set(n, part)
       else append(add(part))
     } else there?.add(part.add)
@@ -100,6 +84,7 @@ export async function showAll(
       newest.append(box)
     }
     box.append(element)
+    gather(box)
   }
 
   place.setAttribute('aria-busy', 'true')
@@ -107,9 +92,8 @@ export async function showAll(
   if (signal.aborted) return
   for (const entry of first.entries) append(add(entry))
   place.replaceChildren(older, newest)
-  scroll.stay()
-  void follow(uses, ref, { after: first.end, signal }, take, () => scroll.stay()).catch(fail)
-  void openDiffs(place, () => diffs.pop(), scroll, signal)
+  stay()
+  void follow(uses, ref, { after: first.end, signal }, take, stay).catch(fail)
 
   let box: HTMLElement | undefined
   let { more } = first
@@ -128,7 +112,8 @@ export async function showAll(
         }
         box.prepend(add(waiting.pop() as Entry))
       }
-      scroll.stay()
+      gather(box)
+      stay()
     }
   }
   place.setAttribute('aria-busy', 'false')
@@ -136,7 +121,7 @@ export async function showAll(
   function fail(error: Error) {
     if (signal.aborted) return
     place.append(make('p', 'problem', `Nothing new arrives here. ${error.message}`))
-    scroll.stay()
+    stay()
   }
 }
 
@@ -153,7 +138,8 @@ export function neighbour(entry: Element, step: 1 | -1): HTMLElement | undefined
   }
   at = at?.[next] ?? null
   while (at && at.localName !== 'article') at = at[end]
-  return (at as HTMLElement) ?? undefined
+  // One that is folded into the line before it.
+  return at && (at as HTMLElement).hidden ? neighbour(at, step) : ((at as HTMLElement) ?? undefined)
 }
 
 /** The entry in the middle of what is visible. */
@@ -167,49 +153,38 @@ export function inTheMiddle(place: HTMLElement): HTMLElement | undefined {
 }
 
 /**
- * Opens the short diffs of what was there already, while nothing else happens. Then the browser's
- * search finds them too. What isn't near is skipped, so this lays out nothing.
+ * Files that were read one after the other are one line, "Read money.rs and 2 more", which opens to
+ * all of them. Each stays an entry of its own, so what comes later finds it.
  */
-async function openDiffs(
-  place: HTMLElement,
-  next: () => Drawn | undefined,
-  scroll: Scroll,
-  signal: AbortSignal,
-) {
-  let scrolled = 0
-  const onScroll = () => {
-    scrolled = performance.now()
+export function gather(box: Element | null | undefined) {
+  if (!box) return
+  let head: HTMLElement | undefined
+  let more = 0
+  const close = () => {
+    const others = head?.querySelector<HTMLElement>(':scope > details > summary .others')
+    const words = more > 0 ? ` and ${more} more` : ''
+    if (others && others.textContent !== words) others.textContent = words
   }
-  place.addEventListener('scroll', onScroll, { passive: true, signal })
-  const pause = (time: number) => new Promise((resolve) => setTimeout(resolve, time))
-  /** Until nothing else happens. WebKitGTK can't say when that is, so there it's a short wait. */
-  const idle = () =>
-    'requestIdleCallback' in window
-      ? new Promise((resolve) => requestIdleCallback(resolve, { timeout: 1_000 }))
-      : pause(20)
-
-  /**
-   * What somebody reads doesn't move. At the end, the last line stays where it is, and what the
-   * browser skips isn't near. Asking where it is would lay it out.
-   */
-  const mayGrow = (entry: HTMLElement) =>
-    scroll.isAtEnd() || !entry.checkVisibility({ contentVisibilityAuto: true })
-
-  while (!signal.aborted) {
-    if (performance.now() - scrolled < still) {
-      await pause(still)
+  for (const entry of box.children as HTMLCollectionOf<HTMLElement>) {
+    if (entry.dataset.read === undefined) {
+      close()
+      head = undefined
       continue
     }
-    const drawn = next()
-    if (!drawn) {
-      await pause(300)
+    if (!head) {
+      head = entry
+      more = 0
+      entry.hidden = false
+      const details = entry.querySelector('details')
+      // It is set each time, because it can only ever be this one.
+      if (details) details.ontoggle = () => gather(entry.parentElement)
       continue
     }
-    await idle()
-    if (!mayGrow(drawn.element)) continue
-    await drawn.prepare?.()
-    scroll.stay()
+    more += 1
+    entry.hidden = !head.querySelector('details')?.open
+    entry.classList.add('below')
   }
+  close()
 }
 
 /** Those of an agent below the main one, inside its line. */
@@ -229,7 +204,6 @@ export async function showAgent(
     newestOne(entry, drawn)
     drawn.show(entry)
     known.set(entry.n, drawn)
-    void drawn.prepare?.()
     return drawn.element
   }
   try {
