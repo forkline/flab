@@ -34,7 +34,7 @@ The parts that it needs are [step 27](../plans/wave-4-the-working-day.md#step-27
 | | OpenCode | Claude Code | What Flab says |
 | --- | --- | --- | --- |
 | Writing in the folder | Doesn't ask | Asks, unless the mode or your rules allow it | The mode, next to the field |
-| Writing outside | Its shell doesn't ask | Asks, except in `bypassPermissions` | That a copy isn't protection, as before. In `bypassPermissions`, a warning. |
+| Writing outside | Its shell doesn't ask | Asks, except in `bypassPermissions` | That a copy isn't protection, as before |
 | Mode at the start | Its own | The default in your settings | The same place |
 | "Reject" | Ends the turn | The agent goes on | For each engine what it does |
 | A message while it works | Flab waits | Flab waits too, although Claude Code could take it | Nothing |
@@ -43,7 +43,7 @@ The parts that it needs are [step 27](../plans/wave-4-the-working-day.md#step-27
 | Cost | From the provider's price | A list price, also with a subscription | "at list price", never "you paid" |
 | Folder trust | No such thing | Not asked: hooks and MCP servers of a repository run ([below](#what-starts-without-a-question)) | Which ones, by name and command, where you begin a conversation or a run |
 | Old conversations | Kept | Its files go after 30 days by default | That it can't be continued, and the text stays |
-| A stage of a run | Runs commands and writes | Commands that need a yes are refused. Writing needs `acceptEdits`. | In [factories](../factories.md#workers), and in the run |
+| A stage of a run | Runs commands and writes. After a refused request it is told to go on without it. | Your own mode if it is `auto` or `bypassPermissions`, otherwise `acceptEdits`: then commands that need a yes are refused | In [factories](../factories.md#workers), and in the run |
 
 ## Alternatives
 
@@ -73,10 +73,10 @@ From [part 1 of step 27](../plans/wave-4-the-working-day.md#step-27-claude-code)
 
 From part 2:
 
-- **What the runner compares for "Allow in this conversation"** is the tool's name, the kind, the paths and the input, in every character. For a command the description doesn't count, for `Write` and `Edit` the texts don't. The title, which can be cut, doesn't count at all. The path that Claude Code says it asks about (`blocked_path`) is one of the paths. It is where a link leads, not the path as written ([experiment 69](../experiments/0069-who-can-start-something-in-claude-code.md)). A file tool has the written path in its input, so one through a link or `..` is asked for every time ([0055](0055-where-a-conversation-works.md#three-answers-to-a-request)). A command that asks about a path is asked for every time: Claude Code names only one path, and where a link leads, so the same text can lead elsewhere the next time. The exception is a command of one program, flags and that very path, written in full with no link on the way.
+- **What the runner compares for "Allow in this conversation"** is the tool's name, the kind, the paths and the input, in every character. For a command the description doesn't count, for `Write` and `Edit` the texts don't. The title, which can be cut, doesn't count at all. The path that Claude Code says it asks about (`blocked_path`) is one of the paths. It is where a link leads, not the path as written ([experiment 69](../experiments/0069-who-can-start-something-in-claude-code.md)). A file tool has the written path in its input, so one through a link or `..` is asked for every time ([0055](0055-where-a-conversation-works.md#three-answers-to-a-request)). For a command it counts too, so a remembered yes ends when the command asks about another path.
 - **A request is shown whole or not at all.** One whose input is longer than 1 MiB, or that the adapter doesn't understand, is refused, and Claude Code goes on.
 - **A `Write` that is asked for shows what the file will say, and what it says now** if something is there, so that nobody takes a replaced file for a new one. A file above 256 KiB or one that isn't text and anything else that isn't a file are only named as there. **Flab looks only below the folder of the conversation or run, and through no link,** not even one that stays inside: the path comes from the agent, and nobody should see their other files in a request. Otherwise the request says that there is no preview. An input nested deeper than 100 is refused.
-- **A request shows the folder,** as `cwd` in the input that is shown and compared, never in what goes back to `claude`. It comes from `system/init` at the start of each turn. After `EnterWorktree` or `ExitWorktree`, which change it without a question for folders under `.claude/worktrees/` ([worktrees](https://code.claude.com/docs/en/worktrees), 25 December 2026), and for every request of a subagent, it is `unknown`: the request then carries no tool name, so nothing is offered to remember and no remembered answer covers it. What the result of these two tools looks like in stream-json wasn't recorded, so the adapter doesn't read it.
+- **A request shows the folder,** as `cwd` in the input that is shown and compared, never in what goes back to `claude`. It comes from `system/init` at the start of each turn. After `EnterWorktree` or `ExitWorktree`, which change it without a question for folders under `.claude/worktrees/` ([worktrees](https://code.claude.com/docs/en/worktrees), 25 December 2026), and for every request of a subagent, it is `unknown`. A yes for the conversation is possible there too, because in Claude Code's terminal a rule counts for subagents and worktrees as well. Until 29 December 2026 Flab asked each time. What the result of these two tools looks like in stream-json wasn't recorded, so the adapter doesn't read it.
 - **A question is a form** with a list and a field for your own words. Where nobody can fill it in, as in a run, Claude Code is told to go on and to say what it assumed.
 - **Leaving plan mode is a request** like another, with the plan if Claude Code sends it.
 
@@ -133,10 +133,10 @@ From part 3:
 
 From the first piece of part 6, for every engine that offers a `mode` over ACP:
 
-- **A conversation records and shows the mode,** from the moment its session opens, which is before the message is given to the engine, and again when the engine changes it. The line of the conversation says it: "Asks before changes", "Changes files without asking" or "Never asks", with the engine's own word, and "Never asks" is marked. An engine says which of these it is with `flab/asks` on the choice (`changes`, `files`, `never`); without it, the line has the engine's name for the mode. Claude Code's `plan`, `auto` and `dontAsk` are shown by name.
-- **The mode is set again after a resume,** because `claude -p --resume` starts in the mode of the settings ([sessions](https://code.claude.com/docs/en/sessions#permission-mode-on-resume), 25 December 2026). A mode that never asks isn't set again: if the settings no longer ask for it, the conversation stays in the one that asks more. If a mode can't be set, the message is held back.
+- **A conversation records and shows the mode,** from the moment its session opens, which is before the message is given to the engine, and again when the engine changes it. The line of the conversation says it: "Asks before changes", "Changes files without asking" or "Never asks", with the engine's own word, and without a warning, because you chose it. An engine says which of these it is with `flab/asks` on the choice (`changes`, `files`, `never`); without it, the line has the engine's name for the mode. Claude Code's `plan`, `auto` and `dontAsk` are shown by name.
+- **The mode is set again after a resume,** because `claude -p --resume` starts in the mode of the settings ([sessions](https://code.claude.com/docs/en/sessions#permission-mode-on-resume), 25 December 2026). That counts for one that never asks too, because it was chosen for this conversation. Until 29 December 2026 the conversation went back to asking without a word. If a mode can't be set, the message is held back.
 - **An API key is said to be paid by use** (`flab/paidByUse`), from `apiKeySource` of `system/init`. That message comes with the first turn, so the line says it from the first answer on, not before.
-- **Leaving plan mode leads to "asks before changes".** Allowing it sends `setMode` to `default` for this session along, so that the request can say which mode follows. It also says when there is no plan ([experiment 67](../experiments/0067-the-adapter-with-a-real-claude-code.md)).
+- **After plan mode, the mode before it comes back,** and the request says which one. Allowing it sends `setMode` with that mode for this session along. A session that began in plan mode goes on in `default`. It also says when there is no plan ([experiment 67](../experiments/0067-the-adapter-with-a-real-claude-code.md)).
 
 From part 4:
 
@@ -169,7 +169,7 @@ From the rest of part 6:
 The adapter is built as recommended. The first point is still to do.
 
 1. **Ask Anthropic before Flab is published,** whether a program like Flab may start the person's `claude` with their subscription, and under which terms. Recommended: yes, ask, and build in the meantime.
-2. **What a Claude worker in a run may do.** Built as recommended: `acceptEdits` if the worker names no mode, commands only as far as the person's Claude settings allow them, `bypassPermissions` only if the worker file says it. So a reviewer that may not write has to say `plan`.
+2. **What a Claude worker in a run may do.** The mode of its file. Without one, the mode in the person's own Claude Code settings if that is `auto` or `bypassPermissions`, and otherwise `acceptEdits`, with commands as far as those settings allow them. Until 29 December 2026 it was always `acceptEdits`: a run then stopped at a command that the same person's Claude Code would have run ([Security](../security.md)). **What you risk now:** if your Claude Code asks nothing, a run on a ticket that a stranger wrote asks nothing either, as when you paste that ticket in a terminal. A run on a stranger's branch stays with `acceptEdits`. A repository can't choose such a mode for you: Claude Code 2.1.358 ignored `auto` and `bypassPermissions` in a project's settings, and followed them in the person's own (tried on 29 December 2026). So a reviewer that may not write has to say `plan`.
 3. **Whether Flab starts Claude Code with the person's own settings.** Recommended: yes, and Flab shows the mode.
 
 ## See also

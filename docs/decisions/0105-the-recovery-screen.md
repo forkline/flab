@@ -41,9 +41,9 @@ What needs you, runs that go on or wait, conversations that work, what failed, a
 
 | Not here | Why |
 | --- | --- |
-| "Allow here", for the whole conversation | Nothing can tell that somebody read what it means ([0055](0055-where-a-conversation-works.md#what-the-same-means)) |
+| "Allow here", for the whole conversation | Nothing can tell that somebody read what it means ([0055](0055-where-a-conversation-works.md#what-allow-here-is-for)) |
 | Answering a form, only skipping it | It needs the page's form, which checks each field |
-| A yes to a tool's command or a connection | It needs the difference and the files that [0016](0016-named-commands.md#you-allow-a-command-with-its-content) shows |
+| A yes to a tool's command or a connection | It needs the files that [0016](0016-named-commands.md#the-question-belongs-to-flab) can show |
 | Agents that run elsewhere | Asking them runs connectors, which may be what is broken |
 
 ### Off

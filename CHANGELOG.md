@@ -19,4 +19,6 @@ The first release.
 - You choose the engine and the model of a conversation in the field where you write, and the model also later. It counts from your next message, and a model that the engine doesn't have holds the message until you choose another one.
 - A conversation can work in your Flab repository, so that an agent can make a factory, set up a product's checks or prepare what starts by itself.
 - Ask the agent that you talk to for a panel or another tool. Before you keep it in your workspace, you see what it made, what it may do and a preview. If it fails there, one press asks the agent to fix it.
+- "Allow in this conversation" also covers the same command with other arguments, other files of the folder and other pages of a server, and never more than the engine would remember itself. The question says what it covers. A conversation with Claude Code stays in the mode that you chose, also after a restart and after a plan.
+- A run goes on when something was refused: the agent is told to do the rest without it. With Claude Code, a worker that names no mode has your own if that is `auto` or `bypassPermissions`. On a branch from elsewhere it doesn't.
 - When an engine answers with an error, such as a reached limit, you get its own sentence, and how long to wait if it says so.

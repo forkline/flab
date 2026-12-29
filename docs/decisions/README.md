@@ -52,9 +52,9 @@ There is one record for each topic, and a large topic has up to three. A record 
 
 | # | Decision |
 | --- | --- |
-| 0014 | [Every tool runs in its own isolated frame, and the shell asks before a tool does what can't be undone](0014-isolated-tools.md) |
+| 0014 | [Every tool runs in its own isolated frame, and what you press in it happens](0014-isolated-tools.md) |
 | 0017 | [Tools work together only through Flab: selection, shared data, actions and events](0017-tools-communicate-through-flab.md) |
-| 0016 | [A tool reaches your computer only through named commands, and you allow each one with its content](0016-named-commands.md) |
+| 0016 | [A tool reaches your computer only through named commands, and you allow a tool once](0016-named-commands.md) |
 | 0015 | [A tool is made with a form, an agent or code, and every change from the page is a commit that you see first](0015-three-ways-to-make-a-tool.md) |
 | 0035 | [One file describes a tool, Flab builds it in a process of its own, and loads it as you save](0035-one-file-for-a-tool.md) |
 
@@ -73,7 +73,7 @@ There is one record for each topic, and a large topic has up to three. A record 
 | # | Decision |
 | --- | --- |
 | 0061 | [A conversation is a thing of its own, and a runner holds its engine](0061-a-conversation.md) |
-| 0055 | [A conversation works in a private copy unless you choose your own folder, and what you allow there counts for the whole command or path](0055-where-a-conversation-works.md) |
+| 0055 | [A conversation works in a private copy unless you choose your own folder, and a yes there counts for what the engine itself would remember](0055-where-a-conversation-works.md) |
 | 0057 | [In a conversation only you send, you see what goes along, and it becomes work through a summary that you edit](0057-the-field-is-flabs.md) |
 | 0088 | [Finding and deleting conversations](0088-finding-and-deleting.md) |
 
@@ -133,14 +133,14 @@ There was one record for each choice once. These were folded into the record of 
 | 0029 | [0028](0028-shape-of-blocks.md#charts-group-colours-and-markdown) |
 | 0030 | [0027](0027-signing-in-a-page.md#who-asked) |
 | 0033 | [0017](0017-tools-communicate-through-flab.md#when-something-a-tool-has-read-is-different-its-watch-runs-again) |
-| 0034 | [0014](0014-isolated-tools.md#the-shell-asks-before-a-tool-cancels-a-run-or-opens-a-link) |
+| 0034 | [0014](0014-isolated-tools.md#what-you-press-in-a-tool-happens) |
 | 0036 | [0035](0035-one-file-for-a-tool.md#flab-builds-a-tool-with-rolldown-in-a-process-of-its-own) |
 | 0037 | [0035](0035-one-file-for-a-tool.md#flab-reads-tools-as-you-save-them) |
 | 0038 | [0017](0017-tools-communicate-through-flab.md#a-tool-adds-kinds-actions-and-events-under-a-name-with-an-owner) |
 | 0039 | [0003](0003-definitions-and-records.md#shared-things-are-files-that-only-grow) |
 | 0040 | [0003](0003-definitions-and-records.md#a-journal-before-anything-happens) |
 | 0041 | [0016](0016-named-commands.md#a-command-is-a-list-of-words) |
-| 0042 | [0016](0016-named-commands.md#you-allow-a-command-with-its-content) |
+| 0042 | [0016](0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands) |
 | 0043 | [0016](0016-named-commands.md#a-command-runs-in-a-new-folder-and-ends-when-nobody-waits) |
 | 0044 | [0015](0015-three-ways-to-make-a-tool.md#a-panel-is-one-query-with-eight-fields) |
 | 0045 | [0015](0015-three-ways-to-make-a-tool.md#every-change-from-the-page-is-a-commit-of-one-tool-and-you-see-it-first) |

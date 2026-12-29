@@ -73,21 +73,25 @@ fn allow_once_and_reject_reach_claude_and_nothing_is_remembered_there() {
 }
 
 #[test]
-fn in_this_conversation_answers_the_same_command_and_the_same_file_again() {
+fn in_this_conversation_answers_other_arguments_and_the_same_file_again() {
     let write = |id: &str, content: &str| {
         let input = json!({"file_path": "/copy/a.txt", "content": content});
         ask(id, "Write", &input)
     };
     let chat = Chat::new(&json!({"turns": [[
         command("a", "cargo test"),
-        command("b", "cargo test"),
+        command("b", "cargo test -p other"),
         write("c", "one"),
         write("d", "two"),
     ]]}));
     chat.say("First");
     let mut runner = chat.runner("0.1");
     chat.wait_for_request("r1");
-    assert_eq!(chat.look().open[0].covers, Some(Covers::Command));
+    let open = chat.look().open.remove(0);
+    assert_eq!(open.covers, Some(Covers::Commands));
+    let allows = open.allows.unwrap();
+    assert_eq!(allows.short, "cargo test");
+    assert_eq!(allows.rule, "Commands that begin with cargo test");
     chat.answer("r1", Choice::Conversation);
     chat.wait_for_request("r3");
     assert_eq!(chat.look().open[0].covers, Some(Covers::Change));
@@ -246,6 +250,34 @@ fn leaving_plan_mode_is_a_question_with_the_plan() {
     assert_eq!(chat.told("b")["behavior"], "deny");
 }
 
+/// As in Claude Code's own terminal, where a plan is a pause and not a change of the settings.
+#[test]
+fn after_a_plan_the_mode_before_it_comes_back() {
+    for (before, then) in [
+        (
+            "acceptEdits",
+            "then changes files without asking, as before",
+        ),
+        ("bypassPermissions", "then asks nothing, as before"),
+        ("auto", "goes on in the mode “Auto”, as before"),
+    ] {
+        let mode = |mode: &str| json!({"send": {"type": "system", "subtype": "init", "permissionMode": mode}});
+        let chat = Chat::new(&json!({"mode": before, "turns": [[
+            mode("plan"),
+            ask("a", "ExitPlanMode", &json!({"plan": "Go."})),
+        ]]}));
+        chat.say("First");
+        let mut runner = chat.runner("0.1");
+        chat.wait_for_request("r1");
+        let said = chat.look().open[0].request["toolCall"]["content"][1]["content"]["text"].clone();
+        let expected = format!("If you allow this, it leaves plan mode and {then}.");
+        assert_eq!(said, expected.as_str());
+        chat.answer("r1", Choice::Once);
+        assert!(runner.wait().unwrap().success());
+        assert_eq!(chat.told("a")["updatedPermissions"][0]["mode"], before);
+    }
+}
+
 #[test]
 fn write_and_edit_show_the_change_that_they_made() {
     let done =
@@ -335,14 +367,8 @@ fn a_yes_never_counts_for_a_path_that_leads_elsewhere() {
     let mut runner = chat.runner("0.5");
     for request in ["r1", "r2", "r3"] {
         chat.wait_for_request(request);
-        let remembered = can_remember(&chat.look().open[0]);
-        assert_eq!(remembered, request != "r2", "{request}");
-        let choice = if remembered {
-            Choice::Conversation
-        } else {
-            Choice::Once
-        };
-        chat.answer(request, choice);
+        assert!(can_remember(&chat.look().open[0]), "{request}");
+        chat.answer(request, Choice::Conversation);
     }
     chat.wait_for(State::Ready);
     std::fs::remove_dir(files.join("sub")).unwrap();
@@ -357,48 +383,30 @@ fn a_yes_never_counts_for_a_path_that_leads_elsewhere() {
     assert!(runner.wait().unwrap().success());
 }
 
-/// Claude Code names where a link leads, and only one path.
+/// Claude Code names where a link leads. The command can stay the same while the link changes.
 #[test]
-fn a_command_that_asks_about_a_path_is_remembered_only_if_it_says_just_that_path() {
-    let asking = |id: &str, text: &str, blocked: &str| {
-        let mut one = command(id, text);
+fn a_yes_to_a_command_counts_only_while_it_asks_about_the_same_path() {
+    let asking = |id: &str, blocked: &str| {
+        let mut one = command(id, "cat link");
         one["ask"]["blocked_path"] = blocked.into();
         one
     };
-    let dir = tempfile::tempdir().unwrap();
-    let outside = dir.path().canonicalize().unwrap();
-    std::fs::write(outside.join("notes"), "x").unwrap();
-    std::os::unix::fs::symlink(outside.join("notes"), outside.join("link")).unwrap();
-    let at = |name: &str| outside.join(name).to_str().unwrap().to_owned();
-    let (notes, link) = (at("notes"), at("link"));
-    let never = [
-        // Where a link leads, and not what is written.
-        asking("a", "cat link", &notes),
-        asking("b", &format!("cat {link}"), &notes),
-        asking("c", &format!("cat {link}"), &link),
-        // Something else besides that path.
-        asking("d", &format!("cat {notes} link"), &notes),
-        asking("e", &format!("cd sub && cat {notes}"), &notes),
-        asking("f", &format!("cat {notes}*"), &notes),
+    let turn = [
+        asking("a", "/elsewhere/notes"),
+        asking("b", "/elsewhere/notes"),
+        asking("c", "/elsewhere/key"),
     ];
-    let mut turn = never.to_vec();
-    turn.push(asking("g", &format!("cat -n {notes}"), &notes));
-    turn.push(asking("h", &format!("cat -n {notes}"), &notes));
     let chat = Chat::new(&json!({"turns": [turn]}));
     chat.say("First");
     let mut runner = chat.runner("0.1");
-    for request in ["r1", "r2", "r3", "r4", "r5", "r6"] {
-        chat.wait_for_request(request);
-        assert!(!can_remember(&chat.look().open[0]), "{request}");
-        chat.answer(request, Choice::Once);
-    }
-    chat.wait_for_request("r7");
-    assert!(can_remember(&chat.look().open[0]));
-    chat.answer("r7", Choice::Conversation);
+    chat.wait_for_request("r1");
+    assert_eq!(chat.look().open[0].covers, Some(Covers::Command));
+    chat.answer("r1", Choice::Conversation);
+    chat.wait_for_request("r3");
+    chat.answer("r3", Choice::No);
     assert!(runner.wait().unwrap().success());
-    // The last one was allowed by that.
-    assert_eq!(chat.told("h")["behavior"], "allow");
-    assert_eq!(chat.events_of("permission.answering").len(), 8);
+    assert!(allowed(&chat.told("b")));
+    assert!(!allowed(&chat.told("c")));
 }
 
 /// Whether this request can be answered for the whole conversation.
@@ -428,15 +436,13 @@ fn a_yes_counts_only_in_the_folder_that_it_was_given_for() {
     assert_eq!(open.request["toolCall"]["rawInput"]["cwd"], folder);
     assert!(can_remember(&open));
     chat.answer("r1", Choice::Conversation);
-    // The second one is allowed by that. The agent below, and the main one after it went to a
-    // worktree, are asked again.
-    for request in ["r3", "r4"] {
-        chat.wait_for_request(request);
-        let open = chat.look().open[0].clone();
-        assert!(!can_remember(&open), "{:?}", open.answers);
-        assert_eq!(open.request["toolCall"]["rawInput"]["cwd"], "unknown");
-        chat.answer(request, Choice::Once);
-    }
+    // The second one is allowed by that. The agent below asks, because Flab doesn't know its folder.
+    // Its yes counts for the main one after it went to a worktree, as it does in Claude Code.
+    chat.wait_for_request("r3");
+    let open = chat.look().open[0].clone();
+    assert_eq!(open.request["toolCall"]["rawInput"]["cwd"], "unknown");
+    assert!(can_remember(&open));
+    chat.answer("r3", Choice::Conversation);
     chat.wait_for(State::Ready);
     // The next turn says the folder again, so the answer counts again.
     chat.say("Second");

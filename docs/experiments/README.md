@@ -77,6 +77,8 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 90 | [Which folder dialog can Flab open, and do suggestions show in the window?](0090-a-folder-dialog-from-flab.md) | GTK's, or the desktop's through a portal. The suggestions show, but not always while typing. |
 | 91 | [Why did page tests fail now and then?](0091-page-tests-that-fail-now-and-then.md) | Mostly the tests. Twice Flab: a conversation lost its place, and notes said "Saved." too early. |
 | 93 | [Can the checks run the page tests in WebKit?](0093-page-tests-in-webkit-on-githubs-runners.md) | Yes. Six tests failed. Behind two was Flab: “Setup” moved the buttons of the navigation under a press, and a new map of the agents had the keyboard on no row in WebKit. |
+| 94 | [What does an engine offer to remember?](0094-what-an-engine-offers-to-remember.md) | Mostly commands that begin the same, all files of the folder and a whole server. Claude Code keeps to the exact command where a program runs anything, and OpenCode doesn't. |
+| 95 | [Does a press in a tool open a window of the page?](0095-does-a-press-in-a-tool-open-a-window.md) | Yes, if the press comes through the window. In WebKit a message port loses it, and after about a second it is gone. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

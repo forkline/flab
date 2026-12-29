@@ -123,10 +123,7 @@ fn a_mode_that_asks_nothing_is_said_before_the_first_message() {
     let chat = Chat::new(&json!({"mode": "bypassPermissions", "turns": [say("Hello.")]}));
     chat.say("First");
     chat.work();
-    assert!(
-        chat.log()
-            .contains("warning: the mode is bypassPermissions")
-    );
+    assert!(chat.log().contains("the mode is bypassPermissions"));
 }
 
 #[test]
