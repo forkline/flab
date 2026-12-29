@@ -4,14 +4,15 @@ import type { Theme } from '@forkline/flab-tool/protocol'
 import { getContext, tick, untrack } from 'svelte'
 import AddedPage from './AddedPage.svelte'
 import AskedTool from './AskedTool.svelte'
-import AskTool from './AskTool.svelte'
 import type { Adding } from './added.svelte.ts'
 import { type Choices, type Draft, type FlabApi, type FlabTool, type LocalTools, type MadePanel, NoReply } from './api.ts'
-import type { Tool } from './board.svelte.ts'
+import { copyOf, type Tool } from './board.svelte.ts'
 import EditPlan from './EditPlan.svelte'
 import { Editor, type Wish } from './editor.svelte.ts'
 import Journal from './Journal.svelte'
 import MadeTool from './MadeTool.svelte'
+import MakeTool from './MakeTool.svelte'
+import { makes } from './making-place.ts'
 import PanelPage from './PanelPage.svelte'
 import ProblemList from './ProblemList.svelte'
 import { takeSeed } from './panel-seed.ts'
@@ -42,6 +43,10 @@ interface Props {
   onSaid(words: string): void
   /** Whether Flab answers. */
   live: boolean
+  /** Another page takes the place of this one, so going back leads to the one before both. */
+  onReplace(path: string[]): void
+  /** The workspaces that a tool can go into once it is kept. */
+  places: { id: string; title: string; put(made: MadePanel): Promise<void> }[]
   /** The workspace that the form makes a panel for, if it was opened from one. */
   into?:
     | {
@@ -68,6 +73,8 @@ const {
   onOpenThing,
   onSaid,
   live,
+  onReplace,
+  places,
   into,
 }: Props = $props()
 
@@ -93,15 +100,21 @@ const thing = $derived<Ref | undefined>(
 )
 const title = $derived.by(() => {
   if (page === 'new') return 'Make a panel'
-  if (page === 'ask') return name ? 'What you asked for' : 'Ask an agent for a tool'
+  if (page === 'ask') return 'What you asked for'
   if (page === 'made') return 'What the agent made'
-  if (page === 'change') return `Ask for a change in tools/${visibly(name)}`
   if (page === 'edit') return `Change tools/${visibly(name)}`
   if (page === 'history') return `History of tools/${visibly(name)}`
   if (page === 'journal') return 'What was asked for'
   if (page === 'others') return 'Extensions of others'
   if (page === 'share') return `Share ${visibly(path.slice(1).join('/'))}`
   if (thing) return `History of the ${titleOfKind(thing.kind, adds).toLowerCase()} ${visibly(thing.id)}`
+})
+
+/** A conversation, and what it makes beside it. It is the same one before and after it begins. */
+const isMaking = $derived(edits !== undefined && makes(path))
+const talkTool = $derived.by(() => {
+  const flabs = own.find((tool) => tool.name === 'flab/conversation')
+  return flabs && (copyOf(flabs, (local.value?.tools ?? []) as Tool[]) ?? flabs)
 })
 
 let heading = $state<HTMLElement>()
@@ -202,6 +215,29 @@ function change(tool: Tool, edit: 'copy' | 'remove') {
     onLookAgain={() => api.lookAgain()}
     onWithdraw={(tool, command) => void api.commands.withdraw(tool.name, command)}
   />
+{:else if isMaking && edits && editor && talkTool}
+  {#if page === 'change' && local.value && !mine}
+    <p>There is no tool in tools/{visibly(name)}.</p>
+  {:else}
+    <MakeTool
+      {api}
+      {edits}
+      {editor}
+      {services}
+      {theme}
+      {adds}
+      {product}
+      {talkTool}
+      id={page === 'make' ? name : undefined}
+      change={page === 'change' ? name : undefined}
+      tools={local.value?.tools ?? []}
+      hasPlace={local.value && local.value.folder !== undefined && local.value.folder !== null}
+      {places}
+      {live}
+      onTalk={(conversation) => onReplace(conversation ? ['make', conversation.id] : ['ask'])}
+      onKept={() => api.lookAgain()}
+    />
+  {/if}
 {:else}
   <nav aria-label="Back">
     {#if into}<a href="#{into.id}">Back to “{into.title}”</a>{:else}<a href="#tools">All tools</a>{/if}
@@ -269,25 +305,6 @@ function change(tool: Tool, edit: 'copy' | 'remove') {
         }}
       />
     {/key}
-  {:else if page === 'ask' || page === 'change'}
-    {#if page === 'change' && local.value && !mine}
-      <p>There is no tool in tools/{visibly(name)}.</p>
-    {:else if page === 'ask' || mine}
-      {#key name}
-        <AskTool
-          {api}
-          {edits}
-          {services}
-          {theme}
-          {adds}
-          {product}
-          {name}
-          tool={mine}
-          {live}
-          onAsked={(run) => (location.hash = `tools/ask/${run}`)}
-        />
-      {/key}
-    {/if}
   {:else if page === 'history'}
     {#key name}
       <ToolHistory

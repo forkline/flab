@@ -2,6 +2,7 @@
 import type {
   ActionResult,
   ConnectionAgents,
+  Conversation,
   ConversationSummary,
   Day,
   Product,
@@ -64,6 +65,7 @@ import { latePanels } from './late-automations.svelte.ts'
 import { add, addInSight, panelsIn, type Spot } from './layout.ts'
 import { isOnTheWay } from './leaving.ts'
 import { placeOfMade } from './made-in-talk.ts'
+import { makes } from './making-place.ts'
 import Navigation from './Navigation.svelte'
 import NewWork from './NewWork.svelte'
 import NewWorkspace from './NewWorkspace.svelte'
@@ -279,6 +281,17 @@ function onhashchange() {
   if (!visited.includes(current)) visited.push(current)
 }
 
+/** The same page of Tools goes on under another address, also if the person is elsewhere by now. */
+function replaceInTools(path: string[]) {
+  if (current !== 'tools') {
+    toolsPath = path
+    return
+  }
+  const address = ['tools', ...path].map(encodeURIComponent).join('/')
+  history.replaceState(history.state, '', `#${address}`)
+  onhashchange()
+}
+
 /** What Flab has and still needs, which only Flab's own page can ask. */
 const readyNow = untrack(() => (api.ready ? new ReadyNow(api.ready) : undefined))
 
@@ -416,6 +429,17 @@ function setOrder(ids: string[], hidden: string[]) {
   })
   return next
 }
+
+/** Where a tool that was kept can go. */
+const placesForTools = $derived(
+  rooms
+    .filter(({ workspace }) => workspace.layout && !workspace.gone)
+    .map(({ workspace: { id, title } }) => ({
+      id,
+      title,
+      put: (made: MadePanel) => putPanel(id, made),
+    })),
+)
 
 /** The workspace that a panel is made for in Tools, if the address says one. */
 const intoWorkspace = $derived.by(() => {
@@ -691,7 +715,9 @@ const askingTalks = untrack(() =>
       }) as Promise<ConversationSummary[]>,
   ),
 )
-const waitingTalks = $derived(askingTalks.value?.length ?? 0)
+/** Those that make a tool belong to the Tools workspace, as the runs for one do. */
+const makingTalks = $derived((askingTalks.value ?? []).filter(({ makes }) => makes).length)
+const waitingTalks = $derived((askingTalks.value?.length ?? 0) - makingTalks)
 
 $effect(() => {
   const title =
@@ -874,7 +900,11 @@ async function followWork(work: Ref) {
  * in it right now. So the keyboard goes to the panel, where no key does anything, and never into the
  * field.
  */
-async function showTalk(conversation: Ref | null, byTool = false) {
+async function showTalk(conversation: Ref | null, byTool = false): Promise<HTMLElement | null | undefined> {
+  if (conversation && !isThere(conversation) && api.edits) {
+    const found = (await readOnce(conversation).catch(() => undefined)) as Conversation | undefined
+    if (found?.makes) return showMaking(conversation, byTool)
+  }
   const here = rooms.find(({ workspace }) => workspace.id === current)
   const room = here?.board.talking() ? here : rooms.find(({ workspace }) => workspace.id === 'work')
   if (!room) return
@@ -897,6 +927,17 @@ async function showTalk(conversation: Ref | null, byTool = false) {
   const target = document.getElementById(place)
   target?.focus({ preventScroll: byTool })
   if (!byTool) target?.dispatchEvent(new Event('flab:chosen', { bubbles: true }))
+  return target
+}
+
+/** One that makes a tool is in Tools, with the tool beside it. */
+async function showMaking({ id }: Ref, byTool: boolean) {
+  location.hash = `tools/make/${encodeURIComponent(id)}`
+  onhashchange()
+  await tick()
+  await tick()
+  const target = document.getElementById(byTool ? 'slot--1' : 'talk--1')
+  target?.focus({ preventScroll: byTool })
   return target
 }
 
@@ -2514,6 +2555,8 @@ $effect(() => {
     onSaid={(words) => (said = words)}
     live={connection.now === 'live'}
     into={intoWorkspace}
+    onReplace={replaceInTools}
+    places={safe || !api.arrange ? [] : placesForTools}
   />
 {/snippet}
 
@@ -2547,7 +2590,7 @@ $effect(() => {
     {position}
     workspaces={reachable}
     {current}
-    waiting={{ runs: waiting - waitingTools, tools: waitingTools, work: waitingTalks }}
+    waiting={{ runs: waiting - waitingTools, tools: waitingTools + makingTalks, work: waitingTalks }}
     onNewWork={() => newWork()}
     onCommands={openCommands}
     setUp={api.ready ? toDo : undefined}
@@ -2593,7 +2636,10 @@ $effect(() => {
     {#each rooms as { workspace, board } (workspace.id)}
       {#if visited.includes(workspace.id)}
         {const isPage = $derived(workspace.id === 'repository')}
-        <div class="workspace" hidden={workspace.id !== current}>
+        <div
+          class={['workspace', workspace.id === 'tools' && makes(toolsPath) && 'making']}
+          hidden={workspace.id !== current}
+        >
           <WorkspaceView
             bind:this={
               () => views.get(workspace.id), (view) => view && views.set(workspace.id, view)
@@ -2605,6 +2651,7 @@ $effect(() => {
             {services}
             {theme}
             phone={phone.current}
+            crumb={workspace.id === 'tools' && makes(toolsPath) ? 'Ask an agent' : undefined}
             note={workspace.file && (!isFlabs(workspace.id) || workspace.file.note)
               ? undefined
               : isPage
@@ -2967,6 +3014,12 @@ $effect(() => {
     min-height: 100%;
   }
 
+  /* All of it is in the window, and its two sides scroll. */
+  .making {
+    gap: 12px;
+    padding: 16px 18px 18px;
+  }
+
   .workspace[hidden] {
     display: none;
   }
@@ -2974,6 +3027,11 @@ $effect(() => {
   .phone .workspace {
     gap: min(18px, var(--flab-space-gap));
     padding: 22px min(20px, var(--flab-space-page)) 14px;
+  }
+
+  .phone .making {
+    gap: 8px;
+    padding: 10px 12px 0;
   }
 
   /* Whoever writes on a phone needs the field and what is right above it. */

@@ -1,7 +1,7 @@
 <script lang="ts">
-import { diff } from '@forkline/flab-tool/diff'
 import type { Snippet } from 'svelte'
 import type { EditPlan } from './api.ts'
+import PlanFiles from './PlanFiles.svelte'
 import { visibly } from './visibly.ts'
 
 interface Props {
@@ -38,11 +38,6 @@ let dialog = $state<HTMLDialogElement>()
 let busy = $state(false)
 let problem = $state<string>()
 
-/** A copy can have many files, and their folders say enough. */
-const most = 12
-const words = { new: 'New', changed: 'Changed', removed: 'Removed' }
-const more = $derived(plan.files.length - most)
-
 function show(element: HTMLDialogElement) {
   element.showModal()
   element.querySelector<HTMLElement>('.no')?.focus()
@@ -56,11 +51,6 @@ async function agree() {
   busy = false
 }
 
-function showDiff(place: HTMLElement) {
-  const block = diff(place, { label: 'What changes' })
-  block.show(visibly(plan.diff))
-  return () => block.remove()
-}
 </script>
 
 <dialog
@@ -87,13 +77,7 @@ function showDiff(place: HTMLElement) {
     <p>
       In your Flab repository <code>{visibly(plan.folder)}</code>:
     </p>
-    <ul>
-      {#each plan.files.slice(0, most) as { path, what } (path)}
-        <li><span class="quiet">{words[what]}</span> <code>{visibly(path)}</code></li>
-      {/each}
-      {#if more > 0}<li class="quiet">And {more} more files in the same folder.</li>{/if}
-    </ul>
-    {#if plan.diff}<div class="changes" {@attach showDiff}></div>{/if}
+    <PlanFiles {plan} />
     {#if plan.stays.length > 0}
       <p>
         This stays in the folder, because Git doesn’t keep it:
@@ -156,16 +140,6 @@ function showDiff(place: HTMLElement) {
   ol {
     padding-left: 22px;
     list-style: decimal;
-  }
-
-  .changes {
-    display: flex;
-    max-height: min(340px, 45vh);
-  }
-
-  .changes > :global(.flab-block) {
-    flex: 1;
-    min-height: 0;
   }
 
   .note {

@@ -63,6 +63,7 @@ import { guardAgainst } from './preview-keyboard.ts'
 import { openRecovery } from './recovery.ts'
 import TicketSources from './TicketSources.svelte'
 import { bringTo, isIn, mayStop } from './talk/keyboard.ts'
+import type { Making } from './talk/making.ts'
 import Strip from './talk/Strip.svelte'
 import type { TalkServices } from './talk/services.ts'
 import ThereStrip from './talk/ThereStrip.svelte'
@@ -132,6 +133,10 @@ interface Props {
   onStatus?: ((status: Status) => void) | undefined
   /** For a preview: what fails in it now, so that somebody can have it repaired. */
   onFailures?: ((failures: Failure[]) => void) | undefined
+  /** The person talks here to have a tool made. See `talk/making.ts`. */
+  making?: Making | undefined
+  /** What is in the place of the tool before a conversation begins. */
+  before?: Snippet | undefined
 }
 
 const {
@@ -164,6 +169,8 @@ const {
   onLarge,
   onStatus,
   onFailures,
+  making,
+  before,
 }: Props = $props()
 
 let host = $state.raw<Host>()
@@ -221,6 +228,8 @@ const subject = $derived.by(() => {
 })
 
 const conversation = $derived(inputs.find(({ name }) => name === tool.talks)?.ref ?? null)
+/** The tool loads meanwhile, so that it is there with the first message. */
+const isBefore = $derived(before !== undefined && !conversation)
 /** The id of the conversation on this computer that is talked in here. */
 const talked = $derived(conversation && !isThere(conversation) ? conversation.id : undefined)
 /** The conversation here that this shows something of, whose map may miss what is elsewhere. */
@@ -540,7 +549,7 @@ function togglePins() {
         Stop
       </button>
     {/if}
-    {#if tool.talks && conversation && onTalk}
+    {#if tool.talks && conversation && onTalk && !making}
       <button
         class="small"
         title={others ? `${others} more ${others === 1 ? 'needs' : 'need'} you` : undefined}
@@ -664,6 +673,7 @@ function togglePins() {
     </div>
   {/if}
 
+  {#if isBefore}<div class="before">{@render before?.()}</div>{/if}
   {#if working && status !== 'stopped'}
     {#if src && !replaced}<iframe
       bind:this={page}
@@ -680,7 +690,7 @@ function togglePins() {
       title={tool.title}
       sandbox="allow-scripts"
       referrerpolicy="no-referrer"
-      class={{ starting: !started, flows }}
+      class={{ starting: !started, flows, later: isBefore }}
       style:height={flows ? `${height}px` : undefined}
     ></iframe>{/if}
     {#if preview}
@@ -745,6 +755,7 @@ function togglePins() {
       {conversation}
       selected={picked}
       asksBelowTool={idsAsked}
+      {making}
       onChoose={onTalk}
     />
   {/if}
@@ -900,6 +911,20 @@ function togglePins() {
 
   iframe.flows {
     flex: 1 0 auto;
+  }
+
+  /* It loads out of sight while something else is in its place. */
+  iframe.later {
+    flex: none;
+    height: 0;
+    visibility: hidden;
+  }
+
+  .before {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
   }
 
   /* Avoids a flash before the tool knows its theme. */

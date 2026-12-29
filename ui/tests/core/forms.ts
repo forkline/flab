@@ -15,7 +15,12 @@ export async function goTo(page: Page, path: string) {
   }, path)
   // Connections were a page of Tools, and their old address still leads there.
   if (path.startsWith('tools/') && !path.startsWith('tools/connect'))
-    await expect(page.getByRole('link', { name: 'All tools' })).toBeVisible()
+    await expect(
+      page
+        .getByRole('link', { name: 'All tools' })
+        // Where a tool is made, the title leads back.
+        .or(page.getByRole('heading', { level: 1 }).getByRole('link', { name: 'Tools' })),
+    ).toBeVisible()
 }
 
 /** Types what a field has to say, and leaves the field. */

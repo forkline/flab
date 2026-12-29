@@ -435,18 +435,6 @@ export interface Maker {
   model: string | null
 }
 
-export interface NewAsk {
-  text: string
-  /** The folder of the tool that should change. A new one if it's left out. */
-  tool?: string
-  /** As in `NewRun`. */
-  key: string
-  /** Who makes it, if not the one of the settings. */
-  engine?: string
-  /** The model of that engine, as it calls it. By default, its usual one. */
-  model?: string
-}
-
 /** Changing the tools of the Flab repository. Each `tool` is the name of a folder. */
 export interface Edits {
   choices(): Promise<Choices>
@@ -455,8 +443,6 @@ export interface Edits {
   /** What an agent made. Refused with 409 if there is nothing yet, or by now something else. */
   previewOf(tool: string, from: MadeIn): Promise<Preview>
   maker(): Promise<Maker>
-  /** Has an agent make a tool, or change one. That is a run. */
-  ask(ask: NewAsk): Promise<Started>
   /** Answers with a plan, and does it if `agree` is from that plan. */
   edit(tool: string, edit: Edit, agree?: string): Promise<Edited>
   changes(tool: string): Promise<{ changes: ToolChange[]; uncommitted: boolean }>

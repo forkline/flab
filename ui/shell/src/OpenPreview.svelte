@@ -31,6 +31,8 @@ interface Props {
   tag: string
   /** In a conversation, with little room: the panel and nothing beside it. */
   small?: boolean
+  /** As high as its place, which has the words about it. */
+  fills?: boolean
   extra?: Snippet | undefined
   /** It isn't one of your tools yet, also not an older one with its name. */
   isNew?: boolean
@@ -60,6 +62,7 @@ let {
   said,
   tag,
   small = false,
+  fills = false,
   extra,
   isNew = false,
   onLarge,
@@ -164,6 +167,7 @@ const isEarly = $derived(steady ? !steady.ready : false)
       preview={data}
       tag={data === 'made-up' ? 'Preview, made-up data' : tag}
       {small}
+      {fills}
       {extra}
       {isNew}
       {onLarge}
@@ -186,8 +190,8 @@ const isEarly = $derived(steady ? !steady.ready : false)
     </p>
   {/if}
 {:else}
-  <p class={['quiet', 'small', small && 'words']}>{tool && data ? said : ''}</p>
-  <div class={['slot', small && 'low']}>
+  <p class={['quiet', 'small', (small || fills) && 'words']}>{tool && data ? said : ''}</p>
+  <div class={['slot', small && 'low', fills && 'fills']}>
     <Panel title={visibly(tool?.title ?? title)} {tag} buttons={extra}>
       <div class={['ask', small && 'tight']}>
         {#if !tool}
@@ -236,6 +240,12 @@ const isEarly = $derived(steady ? !steady.ready : false)
   .slot.low {
     height: auto;
     min-height: clamp(160px, 30dvh - 60px, 320px);
+  }
+
+  .slot.fills {
+    flex: 1;
+    height: auto;
+    min-height: 0;
   }
 
   .words {

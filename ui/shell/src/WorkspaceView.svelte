@@ -29,6 +29,8 @@ interface Props {
   phone: boolean
   /** Below the title, if there is more to say than the workspace's own note. */
   note?: string
+  /** Where in the workspace this is, beside its title, which then leads back to all of it. */
+  crumb?: string | undefined
   /** After the title. */
   controls?: Snippet
   /** Where this workspace is given away, if it is one of yours. */
@@ -80,6 +82,7 @@ const {
   theme,
   phone,
   note,
+  crumb,
   controls,
   shareAt,
   instead,
@@ -342,10 +345,17 @@ function showFollower(slot: Opened, name: string) {
 </script>
 
 <header bind:this={heading}>
-  <div class="named">
-    <h1 class="page-title">{workspace.title}</h1>
-    <p class="quiet">{note ?? workspace.note}</p>
-  </div>
+  {#if crumb}
+    <div class="beside">
+      <h1 class="page-title"><a href="#{workspace.id}">{workspace.title}</a></h1>
+      <p class="quiet">{crumb}</p>
+    </div>
+  {:else}
+    <div class="named">
+      <h1 class="page-title">{workspace.title}</h1>
+      <p class="quiet">{note ?? workspace.note}</p>
+    </div>
+  {/if}
   {#if phone}
     <button aria-label="New work item" onclick={onNewWork}>
       <Icon path="M12 5v14M5 12h14" />
@@ -647,6 +657,28 @@ function showFollower(slot: Opened, name: string) {
     flex: 1 1 160px;
   }
 
+  .beside {
+    display: flex;
+    flex: 1 1 160px;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 14px;
+    min-height: 36px;
+  }
+
+  /* One line for both, so that what is below has the room. */
+  .beside h1 {
+    align-self: center;
+    margin: 0;
+    font-size: 24px;
+    letter-spacing: -0.015em;
+  }
+
+  .beside a {
+    color: inherit;
+    text-decoration: none;
+  }
+
   .actions {
     display: contents;
   }
@@ -657,6 +689,12 @@ function showFollower(slot: Opened, name: string) {
 
   header p {
     margin-top: 5px;
+  }
+
+  header .beside p {
+    flex: 0 1 auto;
+    align-self: center;
+    margin: 0;
   }
 
   header > button,

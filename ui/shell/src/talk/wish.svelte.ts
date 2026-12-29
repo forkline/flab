@@ -5,8 +5,12 @@ import type { EngineAbout, EngineCheck, NewPlace, Talks, Where } from './source.
 
 export type PlaceType = NewPlace['type']
 
+/** The engine to begin with, if it isn't the usual one of conversations, and its model. */
+type Usual = () => Promise<{ engine: string; model?: string | null }>
+
 export class Wish {
   readonly #talks: Talks
+  readonly #usual: Usual | undefined
   /**
    * What it is about: a product, empty for none, or `FLAB` for your Flab repository. Missing until
    * the person chooses, and then it is the one of the page.
@@ -32,18 +36,22 @@ export class Wish {
   #turn = 0
   #product = $state('')
 
-  constructor(talks: Talks) {
+  constructor(talks: Talks, usual?: Usual) {
     this.#talks = talks
+    this.#usual = usual
     this.learn()
   }
 
   /** What is known of the engines, which a conversation that opens changes. */
   learn() {
-    void this.#talks.engines().then(
-      (known) => {
+    void Promise.all([this.#talks.engines(), this.engine ? undefined : this.#usual?.()]).then(
+      ([known, usual]) => {
         this.engines = known.engines
         this.about = known.about ?? {}
-        this.engine ||= known.default
+        if (!this.engine) {
+          this.engine = usual?.engine ?? known.default
+          this.model = usual?.model ?? ''
+        }
         this.learned = true
         this.unlearned = undefined
       },

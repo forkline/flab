@@ -223,6 +223,7 @@ const about = (one: ConversationSummary) =>
   [
     one.product && visibly(one.product),
     stateOf(one),
+    one.makes && 'makes a tool',
     one.closing === 'remove_copy' && 'copy removed',
     one.changed && when(one.changed),
     one.size !== undefined && sizeOf(one.size),

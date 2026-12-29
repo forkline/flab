@@ -85,6 +85,8 @@ export interface NewTalk {
   key: string
   /** The id of the work item that it works on, which the person sees before they send. */
   works_on?: string | undefined
+  /** It is to make a tool, or to change the one in this folder. It allows nothing. */
+  makes?: { tool?: string } | undefined
 }
 
 /** What a private copy holds, for a branch or a run. */

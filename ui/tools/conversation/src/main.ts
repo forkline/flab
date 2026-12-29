@@ -494,6 +494,7 @@ function rowOf(one: ConversationSummary, product: string | undefined): Row {
     one.product !== product && one.product && plain(one.product),
     at > 0 && format(at, { format: Date.now() - at < 72_000_000 ? 'time' : 'date' }),
     one.folder && 'in your own folder',
+    one.makes && 'makes a tool',
   ]
   const state = stateOf(one)
   return {

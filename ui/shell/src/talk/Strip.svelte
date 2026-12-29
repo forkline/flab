@@ -20,6 +20,7 @@ import Finder from './Finder.svelte'
 import { createGuard } from './guard.svelte.ts'
 import lookPrompt from './look.md?raw'
 import Made from './Made.svelte'
+import type { Making } from './making.ts'
 import NewTalk from './NewTalk.svelte'
 import NextStep from './NextStep.svelte'
 import ShownTools from './ShownTools.svelte'
@@ -41,6 +42,8 @@ interface Props {
   selected: readonly Ref[]
   /** Flab asks something below the tool, outside this part. */
   asksBelowTool?: boolean
+  /** It is on the page that makes a tool, which shows beside it what was made. */
+  making?: Making | undefined
   /** Shows another one, or the form for a new one. */
   onChoose(conversation: Ref | null): void
 }
@@ -52,6 +55,7 @@ const {
   conversation,
   selected,
   asksBelowTool = false,
+  making,
   onChoose,
 }: Props = $props()
 const { talks, drafts } = untrack(() => services)
@@ -116,7 +120,7 @@ onDestroy(() => services.open.delete(me))
 
 // A new one
 
-const wish = untrack(() => new Wish(talks))
+const wish = untrack(() => making?.wish ?? new Wish(talks))
 const products = $derived(services.products)
 const product = $derived.by(() => {
   const name = wish.chosen ?? services.product ?? (products.length === 1 ? products[0]?.name : '')
@@ -203,10 +207,14 @@ async function chooseModel(model: string) {
 // The choices of a new one. A message is never sent with one that the person couldn't see.
 
 /** Why they can't be shown. */
-const unshown = $derived(services.productsProblem ?? wish.unlearned ?? models?.unheard)
+const unshown = $derived(
+  (making ? undefined : services.productsProblem) ?? wish.unlearned ?? models?.unheard,
+)
 /** Which engine it is, and the usual model of each. */
 const hasEngine = $derived(wish.learned && (models === undefined || models.heard))
-const isShown = $derived(services.productsRead && hasEngine && !services.notesLoading)
+const isShown = $derived(
+  hasEngine && (making !== undefined || (services.productsRead && !services.notesLoading)),
+)
 /** The engine and the model are in the field, so a message can go to them. */
 const isKnown = $derived(conversation ? talk !== undefined && !choosing : isShown)
 // When Flab is back, it is asked again.
@@ -339,7 +347,7 @@ function prepare() {
 
 // The notes of the product come with the first message.
 $effect(() => {
-  if (conversation || !live) return
+  if (conversation || !live || making) return
   const name = product
   const work = services.workOn?.ref.id
   untrack(() => services.keepNotes(name, work))
@@ -348,7 +356,7 @@ $effect(() => {
 // A conversation on a work item begins with its product.
 $effect(() => {
   const name = services.workOn?.product
-  if (!conversation && name) untrack(() => (wish.chosen = name))
+  if (!conversation && !making && name) untrack(() => (wish.chosen = name))
 })
 
 $effect(() => {
@@ -369,7 +377,7 @@ $effect(() => {
 
 let isFirst = $state(false)
 $effect(() => {
-  if (conversation) return
+  if (conversation || making) return
   const list = untrack(() =>
     watched(api, (reader) => reader.list('flab/conversation', null) as Promise<unknown[]>),
   )
@@ -381,7 +389,9 @@ $effect(() => {
 
 // The text
 
-const draftId = $derived(conversation?.id ?? newOne)
+/** Where the words of a conversation are that doesn't exist yet. */
+const fresh = $derived(making?.draft ?? newOne)
+const draftId = $derived(conversation?.id ?? fresh)
 const draft = $derived(drafts.of(draftId))
 const text = $derived(draft?.text ?? '')
 const cards = $derived(draft?.along ?? [])
@@ -399,6 +409,8 @@ let outgoing = $state.raw<{
   text: string
   along: Card[]
   key: string
+  /** It is the first message of a new one. */
+  begins?: boolean
   send(): Promise<Talked>
 }>()
 let phase = $state<'writing' | 'sending' | 'unknown'>('writing')
@@ -687,7 +699,7 @@ function send(event: Event) {
     return
   }
   const { engine, model } = wish
-  const work = services.workOn?.ref.id
+  const work = making ? undefined : services.workOn?.ref.id
   const wanted = {
     text,
     key,
@@ -700,8 +712,9 @@ function send(event: Event) {
     ...(engine && { engine }),
     ...(model && { model }),
     ...(work && { works_on: work }),
+    ...(making && { makes: { ...(making.tool && { tool: making.tool }) } }),
   }
-  outgoing = { id: newOne, text, along, key, send: () => talks.begin(wanted) }
+  outgoing = { id: fresh, text, along, key, begins: true, send: () => talks.begin(wanted) }
   void deliver()
 }
 
@@ -733,15 +746,17 @@ async function deliver() {
     drafts.sent(mine.id, mine.text, mine.along)
     outgoing = undefined
     phase = 'writing'
-    if (mine.id !== newOne) {
+    if (!mine.begins) {
       if (conversation?.id === mine.id) written = result.conversation
       return
     }
     wish.done()
     // The next conversation begins with the default again, as after “My folder”.
     if (inFlab) wish.chosen = undefined
-    services.notesSent()
-    services.dropWorkOn()
+    if (!making) {
+      services.notesSent()
+      services.dropWorkOn()
+    }
     const hadKeyboard = root?.contains(document.activeElement)
     // Unless the person went somewhere else meanwhile.
     if (!conversation) onChoose(result.conversation.ref)
@@ -755,7 +770,7 @@ async function deliver() {
   if (phase === 'unknown') return
   outgoing = undefined
   // Such as a file that isn't there any more. The person sees what there is now.
-  if (mine.id === newOne) lookAgain()
+  if (mine.begins) lookAgain()
 }
 
 // Only once each time that Flab is back: if it answers with an error, asking faster doesn't help.
@@ -785,8 +800,8 @@ $effect(() => {
   const sign = conversation ? '' : wish.sign(product)
   untrack(() => {
     if (lastWish && sign && lastWish !== sign && phase !== 'sending') {
-      drafts.renew(newOne)
-      if (outgoing?.id === newOne) {
+      drafts.renew(fresh)
+      if (outgoing?.begins) {
         outgoing = undefined
         phase = 'writing'
       }
@@ -1015,7 +1030,7 @@ const givesWay = $derived(
 <section
   class={[
     'strip',
-    !conversation && 'new',
+    !conversation && !making && 'new',
     !conversation && isFirst && 'first',
     open.length > 0 && 'asking',
     isBrief && 'brief',
@@ -1090,6 +1105,8 @@ const givesWay = $derived(
     <div class="content" bind:this={content}>
       {#if isGone}
         <p>This conversation isn’t there any more. <button onclick={() => onChoose(null)}>See all of them</button></p>
+      {:else if !conversation && making}
+        <!-- What there is to say before it is in the place of the messages. -->
       {:else if !conversation}
         <NewTalk
           id="{id}-new"
@@ -1184,7 +1201,7 @@ const givesWay = $derived(
           </ul>
         {/if}
         <!-- A question comes before everything, also before this. -->
-        {#if talk && open.length === 0}
+        {#if talk && open.length === 0 && !making}
           {#key talk.ref.id}
             <ShownTools
               {api}
@@ -1288,7 +1305,7 @@ const givesWay = $derived(
           rows="1"
           aria-label={conversation ? 'Message' : 'First message'}
           aria-describedby="{id}-hint"
-          placeholder={conversation ? 'Write to the engine' : 'What is it about?'}
+          placeholder={making?.asks ?? (conversation ? 'Write to the engine' : 'What is it about?')}
           enterkeyhint="send"
           value={text}
           onclick={() => {
@@ -1302,6 +1319,18 @@ const givesWay = $derived(
           {onkeydown}
         ></textarea>
         <div class="row">
+          {#if making && !isCompact}
+            <button
+              class="point"
+              aria-pressed={making.point.on}
+              aria-disabled={!making.point.can}
+              onclick={() => {
+                if (making.point.can) making.point.press()
+              }}
+            >
+              Point
+            </button>
+          {/if}
           <!-- It comes back with the whole field. -->
           {#if !isCompact && (!conversation || !talk || talk.engine)}
             <EngineModel

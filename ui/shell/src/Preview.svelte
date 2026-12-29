@@ -32,6 +32,8 @@ interface Props {
   extra?: Snippet | undefined
   /** Only the panel, in a low place. */
   small?: boolean
+  /** As high as its place, which has the words about it. */
+  fills?: boolean
   /** See `Slot.svelte`. */
   isNew?: boolean
   onLarge?: (() => void) | undefined
@@ -55,6 +57,7 @@ const {
   tag,
   extra,
   small = false,
+  fills = false,
   isNew = false,
   onLarge,
   onStatus,
@@ -130,8 +133,8 @@ const selected = $derived(
 )
 </script>
 
-<section class="preview" aria-label={label}>
-  <p class={['quiet', 'small', small && 'words']} role="status">{said}</p>
+<section class={['preview', fills && 'fills']} aria-label={label}>
+  <p class={['quiet', 'small', (small || fills) && 'words']} role="status">{said}</p>
   {#each small ? [] : inputs as { name, kind, things, ref } (name)}
     <label>
       <span>Try it with the {titleOfKind(kind, adds).toLowerCase()}</span>
@@ -196,6 +199,19 @@ const selected = $derived(
     height: clamp(160px, 30dvh - 60px, 320px);
   }
 
+  .preview.fills {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .fills > .slot {
+    flex: 1;
+    height: auto;
+    min-height: 0;
+  }
+
   .words {
     position: absolute;
     overflow: hidden;
@@ -209,6 +225,10 @@ const selected = $derived(
     flex-wrap: wrap;
     align-items: center;
     gap: 6px 12px;
+  }
+
+  .fills > label {
+    padding: 0 var(--flab-space-panel);
   }
 
   select {
