@@ -118,8 +118,12 @@ test('the folded line opens the map next to the conversation, and closing leads 
   await expect(page.getByRole('heading', { level: 1 })).toBeInViewport({ ratio: 1 })
   await expect(agents(page).getByRole('treeitem', { name: /^Main agent/ })).toBeFocused()
 
-  // Again, it goes to the one that is there.
+  // Again, it goes to the one that is there. Wait until the line's message has brought the keyboard
+  // there: a press on “Close” that is faster than it would be followed by the map again. The keyboard
+  // leaves the map first, because WebKit tells the page later that it went to the line.
+  await page.locator('iframe[title="Agents"]').blur()
   await line(page).click()
+  await expect(page.locator('iframe[title="Agents"]')).toBeFocused()
   await expect(page.locator('iframe[title="Agents"]')).toHaveCount(1)
 
   await slot(page, 'Agents').getByRole('button', { name: 'Close' }).click()
