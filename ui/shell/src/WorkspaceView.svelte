@@ -564,6 +564,7 @@ function showFollower(slot: Opened, name: string) {
             onTalk={(ref) => board.setTalk(slot, ref)}
             picked={slot.tool.talks ? board.picked() : []}
             onList={isTalking && slot === shown && list ? () => show(list.id) : undefined}
+            hasList={list !== undefined && !phone}
             isBare={slot === list && isFlabs(workspace.id) && !workspace.file && talksAmongOthers}
             onMenu={() => onMenu(slot)}
             onReload={() => slot.load++}

@@ -16,18 +16,18 @@
 --acc:#2563eb;--on:#fff;--sel:#e8effd;--selt:#1d4ed8;--good:#e9f8ef;--goodt:#166534;--att:#fef3e2;--attt:#92400e;--bad:#fef2f2;--badt:#b91c1c;
 --add:#ecfdf3;--addt:#166534;--nav:#f6f7f9;--navt:#374151;--navs:#e8effd;--navst:#1d4ed8;--edge:#6b7280;--dots:transparent;
 --r:18px;--rb:999px;--rf:16px;--ri:12px;--pad:16px;--gap:16px;--fs:14.5px;--bw:1px;--tl:0px;--shadow:none;--lift:0 10px 40px rgba(17,24,39,.14);
---face:Inter;--title:Inter;--h1:600 24px/1.3 Inter;--hs:-.015em;--main:16px 18px 18px}
+--face:Inter;--title:Inter;--h1:600 24px/1.3 Inter;--hs:-.015em;--main:18px}
 :root[data-theme=night]{color-scheme:dark;
 --bg:#0b1220;--panel:#0e1829;--code:#0b1220;--quiet:#172236;--line:#ffffff1a;--text:#e2ecf7;--dim:#94afd0;
 --sel:#172554;--selt:#93c5fd;--good:#22c55e21;--goodt:#86efac;--att:#f59e0b26;--attt:#fde68a;--bad:#ef444429;--badt:#fecaca;
 --add:#22c55e21;--addt:#86efac;--nav:#0b1220;--navt:#94afd0;--navs:#172554;--navst:#93c5fd;--edge:#94afd0;--dots:#ffffff0d;
---r:12px;--rb:8px;--rf:12px;--pad:14px;--gap:12px;--fs:14px;--tl:1px;--lift:0 14px 50px rgba(0,0,0,.55)}
+--r:12px;--rb:8px;--rf:12px;--pad:14px;--gap:12px;--fs:14px;--tl:1px;--lift:0 14px 50px rgba(0,0,0,.55);--main:16px}
 :root[data-theme=ink]{
 --code:#f6f7f8;--quiet:#eceef0;--line:#dfe2e6;--text:#16181d;--dim:#565b66;--acc:#0f766e;--sel:#e3f1ef;--selt:#0b5e55;--good:#e3f1ef;--goodt:#0b5e55;--att:#fbeadf;--attt:#9a3f0a;--bad:#fdeeec;--badt:#a32a1d;--add:#e6f4f1;--addt:#0b5e55;--nav:#16181d;--navt:#fff;--navs:#0f766e;--navst:#fff;
---r:0px;--rb:8px;--rf:6px;--ri:0px;--pad:0px;--gap:30px;--fs:15px;--bw:0px;--shadow:0 -1.5px 0 #16181d;--face:Geist;--title:Geist;--h1:600 44px/1.1 Geist;--hs:-.04em;--main:30px 36px}
+--r:0px;--rb:8px;--rf:6px;--ri:0px;--pad:0px;--gap:30px;--fs:15px;--bw:0px;--shadow:0 -1.5px 0 #16181d;--face:Geist;--title:Geist;--h1:600 44px/1.1 Geist;--hs:-.04em;--main:36px}
 :root[data-theme=blueprint]{
 --bg:#dfe4ea;--dots:#b6bfca;--code:#f6f8fa;--quiet:#eef1f4;--line:#e4e8ed;--text:#1c2430;--dim:#515c6a;--sel:#e6eefd;--selt:#1d4fd0;--good:#e3f4ea;--goodt:#14613f;--att:#fdeee6;--attt:#a5360a;--bad:#fdeeec;--badt:#a32a1d;--add:#e9f7ef;--addt:#14613f;--nav:#1c2430;--navt:#e4e9f0;--navs:#fff;--navst:#1c2430;
---r:12px;--rb:9px;--rf:16px;--pad:16px;--fs:14px;--bw:0px;--tl:1px;--shadow:0 1px 2px #1c243029,0 8px 22px #1c243017;--face:"Red Hat Text";--title:"Red Hat Display";--h1:800 29px/1.2 "Red Hat Display";--hs:-.02em;--main:20px 26px 26px}
+--r:12px;--rb:9px;--rf:16px;--pad:16px;--fs:14px;--bw:0px;--tl:1px;--shadow:0 1px 2px #1c243029,0 8px 22px #1c243017;--face:"Red Hat Text";--title:"Red Hat Display";--h1:800 29px/1.2 "Red Hat Display";--hs:-.02em;--main:26px}
 *{box-sizing:border-box;min-width:0}
 [hidden]{display:none!important}
 :root{--bar:54px}:root[data-bare]{--bar:0px}
@@ -48,13 +48,13 @@ code,pre,.mono{font:12.5px/1.55 "JetBrains Mono",ui-monospace,monospace}
 /* the page */
 .app{container:app/inline-size;position:relative;height:100%;background:var(--bg) radial-gradient(var(--dots) 1px,transparent 1px) 0 0/22px 22px}
 .page{display:grid;grid-template-columns:200px minmax(0,1fr);height:100%}
-nav.side{background:var(--nav);color:var(--navt);padding:16px 10px;display:flex;flex-direction:column;gap:2px;border-right:1px solid var(--line)}
+nav.side{background:var(--nav);color:var(--navt);padding:16px 10px;display:flex;flex-direction:column;gap:3px;border-right:1px solid var(--line)}
 nav.side b{font-size:19px;letter-spacing:-.02em;color:inherit;padding:2px 12px 12px}
 :root:not([data-theme=ink],[data-theme=blueprint]) nav.side b{color:var(--text)}
 nav.side a{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 12px;border-radius:var(--ri);font-weight:500;color:inherit;text-decoration:none}
 nav.side a[aria-current]{background:var(--navs);color:var(--navst);font-weight:600}
-nav.side .end{margin-top:auto}
-main{display:flex;flex-direction:column;min-height:0;padding:var(--main);gap:12px}
+nav.side .end{margin-top:auto}nav.side em{margin-left:auto;font:600 12.5px/20px var(--face);min-width:20px;text-align:center;border-radius:10px;background:var(--att);color:var(--attt)}
+main{display:flex;flex-direction:column;min-height:0;padding:var(--main);gap:var(--gap)}
 main>header{display:flex;align-items:center;gap:14px;min-height:36px;flex:none}
 h1{font:var(--h1);letter-spacing:var(--hs)}main>header button{min-height:36px;padding:0 14px}
 .cols{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) 252px;gap:var(--gap)}
@@ -213,7 +213,7 @@ const diff=`<pre class="diff"><span class="d">-  lines.iter().map(|line| round(l
 const now=(t,c)=>`<div class="now" role="status"><span class="spin"></span><span class="what">${t}</span><time>${c}</time></div>`
 const one=(t,b='')=>`<div class="one" role="status"><p>${t}</p>${b}</div>`
 const B=(t,main='',act='')=>`<button class="${main}" ${act?`data-go="${act}"`:''}>${t}</button>`
-const field=({hint='Say what to do next',model='Claude Code · Sonnet',bad='',stop,add,text='',says}={})=>`<div class="field"><textarea rows="1" aria-label="Message" placeholder="${hint}">${text}</textarea><div class="row">${add?`<button class="pick" title="Add it to your message">${icon('plus')}<span>${add}</span></button>`:''}<span class="sp"></span><button class="pick down ${bad}" data-menu="model" aria-haspopup="dialog"><span class="words">Engine and model:</span><span>${model.replace(/^(.*? · )/,'<span class="md">$1</span>')}</span></button>${stop?'<button class="stop" aria-label="Stop" title="Stop" data-go="stopped"><i></i></button>':''}<button class="send ${says?'says':''}" ${says?'':'aria-label="Send" title="Send (Enter)"'}>${says??''}${icon('up')}</button></div></div>`
+const field=({hint='Say what to do next',model='Claude Code · Sonnet',bad='',stop,add,text='',says}={})=>`<div class="field"><textarea rows="1" aria-label="Message" placeholder="${hint}">${text}</textarea><div class="row">${add?`<button class="pick" title="Add it to your message">${icon('plus')}<span>${add}</span></button>`:''}<span class="sp"></span>${model?`<button class="pick down ${bad}" data-menu="model" aria-haspopup="dialog"><span class="words">Engine and model:</span><span>${model.replace(/^(.*? · )/,'<span class="md">$1</span>')}</span></button>`:''}${stop?'<button class="stop" aria-label="Stop" title="Stop" data-go="stopped"><i></i></button>':''}<button class="send ${says?'says':''}" ${says?'':'aria-label="Send" title="Send (Enter)"'}>${says??''}${icon('up')}</button></div></div>`
 const place=(i,w)=>`<p class="where">${icon(i)}<span>${w}</span></p>`
 const where={copy:place('lock','In a private copy of shop'),
 own:place('folder','In your own folder, ~/code/shop'),
@@ -223,14 +223,14 @@ freshown:`<div class="wheres"><button class="pick down" data-menu="about">${icon
 const ask=(h,body,buttons,n='')=>`<section class="ask" aria-label="Flab asks"><div class="h"><p>${h}</p>${n?`<span class="dim">${n}</span><button class="ib" aria-label="The one before">${icon('left')}</button><button class="ib" aria-label="The next one">${icon('right')}</button>`:''}</div>${body}<div class="b">${buttons}</div></section>`
 /* What was said. */
 const wish=me('The total on a receipt is off by a cent. Find out why, and fix it.')
-const begin=wish+it('Each line is rounded before the lines are added up. I’ll round once, at the end, and add a test for it.')+step('book','Read <b>money.rs</b> and 2 more','','','<pre>src/money.rs\nsrc/receipt.rs\ntests/receipt.rs</pre>')+step('pen','Changed <b>money.rs</b>','+4 −4','',diff)+step('pen','Wrote <b>receipt_total.rs</b>','+24')
+const begin=wish+it('Each line is rounded before the lines are added up. I’ll round once, at the end, and add a test for it.')+step('book','Read <b>money.rs</b> and 2 more','','','<pre>src/money.rs\nsrc/receipt.rs\ntests/receipt.rs</pre>')+step('pen','Changed <b>money.rs</b>','+4 −3','',diff)+step('pen','Wrote <b>receipt_total.rs</b>','+24')
 const tests='cargo test --workspace receipt -- --nocapture'
 const run=(m,cls,out='')=>step('run2','Run the receipt tests',m,cls,`<pre>${tests}${out}</pre>`)
 const done=begin+run('18 s','','\n\nrunning 3 tests\ntest total_is_rounded_once ... ok\ntest refund_matches_its_receipt ... ok\ntest empty_receipt_is_zero ... ok')+it('A receipt is now rounded once, after its lines are added up. The one from the ticket gives <b>24.99</b>, as the bank does.\nOld receipts keep the total that they were printed with.')
 const title='Round totals once'
-const others=[['askd','Rate limits for the API','It asks and can’t go on','4 min'],['busy',title,'Run the receipt tests','now'],['busy','Invoices in two languages','Read invoice.de.html','6 min'],['','Export as CSV','','Tue'],['','Pages without a title','','Mon'],['','Why is the build slow?','','19 Dec']]
+const others=[['askd','Rate limits for the API','It asks and can’t go on','4 min'],['busy',title,'','now'],['busy','Invoices in two languages','','6 min'],['','Export as CSV','','Tue'],['','Pages without a title','','Mon'],['','Why is the build slow?','','19 Dec']]
 const row=([c,t,s,w],here)=>`<button class="qr ${c} ${t===here?'here':''}" data-row="${c||'done'}"><i></i><strong>${t}</strong><time>${w}</time>${s?`<small>${s}</small>`:''}</button>`
-function edge(here,is='busy',say='Run the receipt tests',items){const all=others.map(o=>o[1]===title?[is,title,say,'now']:o),h=(t,f)=>{const r=all.filter(f);return r.length?`<h3>${t}</h3>${r.map(o=>row(o,here)).join('')}`:''}
+function edge(here,is='busy',say='',items){const all=others.map(o=>o[1]===title?[is,title,say,'now']:o),h=(t,f)=>{const r=all.filter(f);return r.length?`<h3>${t}</h3>${r.map(o=>row(o,here)).join('')}`:''}
  return`<section class="panel edge" aria-label="Conversations">${h('Needs you',o=>o[0]==='askd'||o[0]==='halt')}${h('At work',o=>o[0]==='busy')}${h('Earlier',o=>!o[0])}${items?`<h3>Work items</h3>${items.map(([t,s,here])=>`<button class="qr ${here?'here':''}" data-go="item"><i></i><strong>${t}</strong><time></time>${s?`<small>${s}</small>`:''}</button>`).join('')}`:''}</section>`}
 const items=[['Round totals once','A run waits for you',1],['Gift cards','Look at it again today'],['Move the images','']]
 /* The states. `strip` is what is Flab's, from its top to its bottom. */
@@ -240,10 +240,10 @@ new:['A new one',{h:'New conversation',body:'',strip:field({hint:'Say what you w
 newown:['A new one, in your own folder',{h:'New conversation',body:'',strip:field({hint:'Say what you want to know or change',text:'Rename the module money to amounts'})+where.freshown,edge:edge('','busy')}],
 signin:['Not signed in',{h:'New conversation',body:'',strip:one('<b>Claude Code isn’t signed in.</b> Run <code>claude</code> in a terminal, and sign in there.',B('Check again'))+field({hint:'Say what you want to know or change',text:'The total on a receipt is off by a cent. Find out why, and fix it.'})+where.fresh,edge:edge('','busy')}],
 work:['At work',{body:begin+run('','work'),strip:now('Claude Code · Run the receipt tests','0:42')+field({hint:'Write, also while it works',stop:1})+where.copy,edge:edge(title)}],
-steps:['A step, opened',{body:wish+step('dots','Thought','','thought')+it('Each line is rounded before the lines are added up. I’ll round once, at the end, and add a test for it.')+step('book','Read <b>money.rs</b> and 2 more')+step('pen','Changed <b>money.rs</b>','+4 −4','open',diff)+step('pen','Wrote <b>receipt_total.rs</b>','+24')+step('run2','Run the receipt tests','exit 101','fail open',`<pre>${tests}\n\ntest total_is_rounded_once ... FAILED\n  left: 24.98\n right: 24.99</pre>`)+it('The test shows it: one line is still rounded on its own.',1),strip:now('Claude Code writes','1:06')+field({hint:'Write, also while it works',stop:1})+where.copy,edge:edge(title,'busy','Writes')}],
+steps:['A step, opened',{body:wish+step('dots','Thought','','thought')+it('Each line is rounded before the lines are added up. I’ll round once, at the end, and add a test for it.')+step('book','Read <b>money.rs</b> and 2 more')+step('pen','Changed <b>money.rs</b>','+4 −3','open',diff)+step('pen','Wrote <b>receipt_total.rs</b>','+24')+step('run2','Run the receipt tests','exit 101','fail open',`<pre>${tests}\n\ntest total_is_rounded_once ... FAILED\n  left: 24.98\n right: 24.99</pre>`)+it('The test shows it: one line is still rounded on its own.',1),strip:now('Claude Code writes','1:06')+field({hint:'Write, also while it works',stop:1})+where.copy,edge:edge(title,'busy','Writes')}],
 waits:['A message waits',{body:begin+run('','work'),strip:now('Claude Code · Run the receipt tests','0:51')+one('<b>Waits until it is done</b><span class="q">And add it to the changelog, please</span>',B('Take back')+B('Stop and send'))+field({hint:'Write, also while it works',stop:1})+where.copy,edge:edge(title)}],
-ask:['It asks to run a command',{body:begin,strip:ask('<b>May Claude Code run this command?</b> <span class="dim">“Run the receipt tests”</span>',`<pre>${tests}</pre>`,B('No','','work')+B('Allow once','','work')+B('Allow cargo test here','main','work'))+field({hint:'Or say what to do instead',stop:1})+where.copy,edge:edge(title,'askd','It asks and can’t go on')}],
-instead:['You write what to do instead',{body:begin,strip:ask('<b>May Claude Code run this command?</b> <span class="dim">“Run the receipt tests”</span>',`<pre>${tests}</pre>`,B('No','','work')+B('Allow once','','work')+B('Allow cargo test here','main','work'))+field({hint:'Or say what to do instead',stop:1,text:'Only the tests of refunds, please',says:'No, and send this'})+where.copy,edge:edge(title,'askd','It asks and can’t go on')}],
+ask:['It asks to run a command',{body:begin,strip:ask('<b>May Claude Code run this command?</b> <span class="dim">“Run the receipt tests”</span>',`<pre>${tests}</pre>`,B('No','','work')+B('Allow once','','work')+B('Allow cargo test here','main','work'))+field({hint:'Or say what to do instead',model:'',stop:1})+where.copy,edge:edge(title,'askd','It asks and can’t go on')}],
+instead:['You write what to do instead',{body:begin,strip:ask('<b>May Claude Code run this command?</b> <span class="dim">“Run the receipt tests”</span>',`<pre>${tests}</pre>`,B('No','','work')+B('Allow once','','work')+B('Allow cargo test here','main','work'))+field({hint:'Or say what to do instead',model:'',stop:1,text:'Only the tests of refunds, please',says:'No, and send this'})+where.copy,edge:edge(title,'askd','It asks and can’t go on')}],
 asklong:['A long command, not read to its end',{body:begin,strip:ask('<b>May Claude Code run this command?</b>',`<pre>${esc(`for file in $(git ls-files 'receipts/*.json'); do
   total=$(jq '[.lines[] | .price * .count] | add' "$file")
   printed=$(jq .total "$file")
@@ -255,9 +255,9 @@ wc -l differences.txt
 head -n 40 differences.txt
 git status --short
 cargo run --bin reprint -- --from differences.txt --dry-run
-rm -r target/reprint`)}</pre>`,B('No')+B('Allow once','wait')+B('Allow in this conversation','main wait')).replace('</section>','<p class="dim">Scroll to its end to allow it</p></section>')+field({hint:'Or say what to do instead',stop:1})+where.copy,edge:edge(title,'askd','It asks and can’t go on')}],
+rm -r target/reprint`)}</pre>`,B('No')+B('Allow once','wait')+B('Allow in this conversation','main wait')).replace('</section>','<p class="dim">Scroll to its end to allow it</p></section>')+field({hint:'Or say what to do instead',model:'',stop:1})+where.copy,edge:edge(title,'askd','It asks and can’t go on')}],
 choices:['A question with choices',{body:begin,strip:ask('<b>Claude Code asks:</b> how should half a cent be rounded?',`<div class="pick1">${[['Away from zero','0.005 becomes 0.01, as the bank does it'],['To the even cent','0.005 becomes 0.00, and 0.015 becomes 0.02']].map(([t,s],i)=>`<label><input type="radio" name="c" ${i?'':'checked'}><span>${t}</span><small>${s}</small></label>`).join('')}</div>`,B('Answer','main','work')+B('Skip','','work'))+field({hint:'Or say something else',stop:1})+where.copy,edge:edge(title,'askd','It asks and can’t go on')}],
-several:['Several questions',{body:begin+step('agent','Find every rounding','asks you','asks')+step('agent','Check the refunds','40 s','work'),strip:ask('<b>May “Find every rounding” read this file?</b>','<pre>~/code/tax-tables/rates.toml</pre>',B('No')+B('Allow once')+B('Allow in this conversation','main'),'1 of 3')+field({hint:'Or say what to do instead',stop:1})+where.copy,edge:edge(title,'askd','It asks 3 things')}],
+several:['Several questions',{body:begin+step('agent','Find every rounding','asks you','asks')+step('agent','Check the refunds','40 s','work'),strip:ask('<b>May “Find every rounding” read this file?</b>','<pre>~/code/tax-tables/rates.toml</pre>',B('No')+B('Allow once')+B('Allow in this conversation','main'),'1 of 3')+field({hint:'Or say what to do instead',model:'',stop:1})+where.copy,edge:edge(title,'askd','It asks 3 things')}],
 stopped:['You stopped it',{body:begin+run('stopped','')+note('You stopped it'),strip:field({})+where.copy,edge:edge(title,'','')}],
 failed:['It stopped half way',{body:begin+step('warn','<b>It stopped half way.</b> The model’s provider didn’t answer for 5 minutes.','','fail','<pre>Error 529: overloaded_error</pre>'),strip:field({hint:'Say “go on”, or what to do instead'})+where.copy,edge:edge(title,'halt','It stopped half way')}],
 model:['The model is gone',{body:done,strip:one('<b>Not sent:</b> Claude Code doesn’t have the model claude-old-model.<span class="q">And add it to the changelog, please</span>',B('Take back')+B('Choose a model','main'))+field({model:'Claude Code · claude-old-model',bad:'bad'})+where.copy,edge:edge(title,'halt','A message can’t be sent')}],
@@ -268,7 +268,7 @@ agents:['Agents that work for it',{body:begin+it('Three agents look for other pl
 long:['A long one, further up',{body:Array.from({length:3},()=>done).join(''),up:1,strip:`<button class="toend">To the end ↓</button>`+now('Claude Code · Run the receipt tests','0:42')+field({hint:'Write, also while it works',stop:1})+where.copy,edge:edge(title)}],
 own:['In your own folder',{body:begin+run('','work'),strip:now('Claude Code · Run the receipt tests','0:42')+field({hint:'Write, also while it works',stop:1})+where.own,edge:edge(title)}],
 item:['With work items',{body:done,strip:field({})+where.copy,cols:'item',edge:`<section class="panel" aria-label="Work item"><header><h2>Round totals once</h2><button class="ib" aria-label="Close" title="Close">${icon('x')}</button></header><div class="in"><p><span class="tag att">A run waits for you</span></p><p>A receipt with three lines is off by a cent, because each line is rounded on its own.</p><p class="dim">Next: ship it, and tell the shop in Graz.</p><div><button>Start a run…</button></div></div></section>`+edge(title,'','',items)}],
-list:['The list, on a phone',{body:done,strip:field({})+where.copy,cols:'list',edge:edge('','busy','Run the receipt tests',items)}],
+list:['The list, on a phone',{body:done,strip:field({})+where.copy,cols:'list',edge:edge('','busy','',items)}],
 side:['Beside a workspace',{body:begin+run('','work'),page:'Morning',strip:now('Claude Code · Run the receipt tests','0:42')+field({hint:'Write, also while it works',stop:1})+where.copy,cols:'beside',flip:1,edge:`<section class="panel" aria-label="Runs"><header><h2>Runs</h2></header><div class="edge">${[['askd','Fix receipt rounding','Accept this change?','2 h'],['busy','Gift cards','Works','6 min'],['','Search by photo','Finished','Tue']].map(o=>row(o)).join('')}</div></section>`}],
 }
 const menus={
@@ -280,9 +280,9 @@ few:()=>`<button><span>Find or delete conversations</span></button><hr><button><
 const nav=[['sun','Today'],['talk','Work'],['pulse','Runs'],['fac','Factories'],['home','Morning'],['grid','Tools'],['set','Setup','end'],['plus','New work'],['cmd','Commands'],['ws','Workspaces'],['sl','Settings']]
 let state
 function show(name){
- state=S[name]?name:'work';const [,s]=S[state],page=s.page??'Work'
+ state=S[name]?name:'work';const [,s]=S[state],page=s.page??'Work',count=((s.edge??'').match(/qr (askd|halt)/g)??[]).length
  const talk=`<section class="panel talk" aria-label="Conversation"><header><button class="ib back" aria-label="All conversations" data-go="list">${icon('left')}</button><h2>${s.h??title}</h2><button class="ib" aria-label="More" title="More" data-menu="${s.h==='New conversation'?'few':'more'}">${icon('dots')}</button></header>${s.body.startsWith('<div class="empty')?s.body:`<div class="said" tabindex="0" aria-label="Messages"><div>${s.body}</div></div>`}<div class="strip"><div>${s.strip}</div></div></section>`
- $('.app').innerHTML=`<div class="page"><nav class="side" aria-label="Workspaces"><b>Flab</b>${nav.filter(n=>n[1]!=='Morning'||page==='Morning').map(([i,t,c=''])=>`<a href="#" class="${c}" ${t===page?'aria-current="page"':''}>${icon(i)}${t}</a>`).join('')}</nav><main><header><h1>${page}</h1>${page==='Work'?'<button data-go="new">New</button><button class="quiet">Arrange</button>':''}</header><div class="cols ${s.cols??''}">${s.flip?(s.edge??'')+talk:talk+(s.edge??'')}</div></main></div>`
+ $('.app').innerHTML=`<div class="page"><nav class="side" aria-label="Workspaces"><b>Flab</b>${nav.filter(n=>n[1]!=='Morning'||page==='Morning').map(([i,t,c=''])=>`<a href="#" class="${c}" ${t===page?'aria-current="page"':''}>${icon(i)}${t}${t==='Work'&&count?`<em aria-label="${count} waiting for you">${count}</em>`:''}</a>`).join('')}</nav><main><header><h1>${page}</h1>${page==='Work'?'<button data-go="new">New</button><button class="quiet">Arrange</button>':''}</header><div class="cols ${s.cols??''}">${s.flip?(s.edge??'')+talk:talk+(s.edge??'')}</div></main></div>`
  const said=$('.said');if(said)said.scrollTop=s.up?said.scrollHeight*.4:said.scrollHeight
  const pick=$('.play select');if(pick)pick.value=state
  document.body.dataset.ready=state}

@@ -106,6 +106,8 @@ interface Props {
   onList?: (() => void) | undefined
   /** What it shows says what it is, so its bar is only there for a screen reader. */
   isBare?: boolean
+  /** The list of all conversations is beside it, and says who needs the person. */
+  hasList?: boolean
   /** What the panels here have selected, which a person can add to a message. */
   picked?: readonly Ref[]
   /** Opens what else there is to choose and do. */
@@ -156,6 +158,7 @@ const {
   onTalk,
   onList,
   isBare = false,
+  hasList = false,
   picked = [],
   onMenu,
   onReload,
@@ -568,7 +571,7 @@ function togglePins() {
         Stop
       </button>
     {/if}
-    {#if isTalk && conversation && others && !onList}
+    {#if isTalk && conversation && others && !onList && !hasList}
       <button class="others" onclick={() => onTalk?.(null)}>
         {others} more {others === 1 ? 'needs' : 'need'} you
       </button>
@@ -750,7 +753,7 @@ function togglePins() {
       title={tool.title}
       sandbox="allow-scripts"
       referrerpolicy="no-referrer"
-      class={{ starting: !started, flows }}
+      class={{ starting: !started, flows, bare: isBare }}
       style:height={flows ? `${height}px` : undefined}
     ></iframe>{/if}
     {#if preview}
@@ -960,6 +963,11 @@ function togglePins() {
     margin: 0 calc(var(--flab-space-panel) - var(--flab-space-frame));
     border: 0;
     border-radius: 0 0 var(--flab-shape-panel) var(--flab-shape-panel);
+  }
+
+  /* Nothing is above it. */
+  iframe.bare {
+    border-radius: var(--flab-shape-panel);
   }
 
   iframe.flows {

@@ -362,11 +362,14 @@ function name(bench: Bench, id: string, title: string) {
 
 /** Makes it look as if all of it had been this much earlier. */
 function age(bench: Bench, id: string, minutes: number) {
-  for (const name of ['said.jsonl', 'events.jsonl']) {
+  for (const name of ['conversation.json', 'said.jsonl', 'events.jsonl']) {
     const file = join(bench.data, 'conversations', id, name)
-    const text = readFileSync(file, 'utf8').replace(/"at":"([^"]+)"/g, (_, at) => {
-      return `"at":"${new Date(Date.parse(at) - minutes * 60_000).toISOString()}"`
-    })
+    const text = readFileSync(file, 'utf8').replace(
+      /"(at|created)": ?"([^"]+)"/g,
+      (_, name, at) => {
+        return `"${name}":"${new Date(Date.parse(at) - minutes * 60_000).toISOString()}"`
+      },
+    )
     writeFileSync(file, text)
   }
 }
@@ -463,7 +466,7 @@ async function real(state: string, scene: State) {
   bench.changeSettings({
     engines: {
       claude: bench.engine('talk', scene.turns),
-      quiet: bench.engine('quiet', [[{ say: 'Done.' }]]),
+      quiet: bench.engine('quiet', [[{ say: 'Done.' }], [{ say: 'Done.' }], [{ say: 'Done.' }]]),
       busy: bench.engine('busy', [
         [
           step({ title: 'Read invoice.de.html', kind: 'read', status: 'in_progress' }),
@@ -508,7 +511,7 @@ async function real(state: string, scene: State) {
         await page.addInitScript((theme) => {
           if (location.hostname === 'localhost') localStorage.setItem('theme', theme)
         }, theme)
-        if (scene.clock) await page.clock.setFixedTime(began + scene.clock * 1_000)
+        if (scene.clock) await page.clock.setFixedTime(began + scene.clock * 1_000 + 600)
         // What an installed Claude Code says of itself.
         await page.route(/\/api\/engine-models$/, async (route) => {
           const heard = await route.fetch()

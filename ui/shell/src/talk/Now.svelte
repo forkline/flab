@@ -1,15 +1,41 @@
 <script lang="ts">
 /** The one line of what an engine does now, with its clock. Only for the eye: a screen reader hears the state. */
-import type { Conversation } from '@forkline/flab-tool'
+import { type Conversation, type Entry, sayOperation } from '@forkline/flab-tool'
+import { untrack } from 'svelte'
+import type { FlabApi } from '../api.ts'
 import { visibly } from '../visibly.ts'
 
-const { talk, name }: { talk: Conversation; name: string } = $props()
+const { talk, name, api }: { talk: Conversation; name: string; api: FlabApi } = $props()
+
+const id = $derived(talk.ref.id)
+/** The latest thing that it said or did. */
+let latest = $state.raw<Entry>()
+$effect(() => {
+  void id
+  const end = new AbortController()
+  latest = undefined
+  const { ref } = untrack(() => talk)
+  api
+    .entries(ref, { limit: 1 }, end.signal)
+    .then(({ entries, end: after }) => {
+      latest = entries.at(-1)
+      return api.follow(ref, { after }, end.signal, async (parts) => {
+        // Text at the end of an entry doesn’t change what kind of thing it does.
+        for (const part of parts) if ('n' in part && part.n >= (latest?.n ?? 0)) latest = part
+      })
+    })
+    // It says less then, and the tool above says what is wrong.
+    .catch(() => {})
+  return () => end.abort()
+})
 
 const main = $derived(talk.agents?.find(({ id }) => id === 'main') ?? talk.agents?.[0])
 const does = $derived.by(() => {
   if (main?.waits_for)
     return main.waits_for === 1 ? 'Waits for an agent' : `Waits for ${main.waits_for} agents`
-  return main?.doing && visibly(main.doing).split('\n', 1)[0]
+  if (latest?.type !== 'tool') return
+  const own = sayOperation(latest, talk.tools)
+  return own ? [own.verb, own.title].filter(Boolean).join(' ') : visibly(latest.title).split('\n', 1)[0]
 })
 /** Since when this turn goes on, without the time in which it waited for the person. */
 const since = $derived(

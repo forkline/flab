@@ -1131,7 +1131,7 @@ $effect(() => {
     {@attach guard.enters}
   >
     {#if talk && isWorking && open.length === 0 && !isSending && !isStopping && saysNothing(talk)}
-      <Now {talk} name={engineName} />
+      <Now {talk} {api} name={engineName} />
     {/if}
     <p
       class={[

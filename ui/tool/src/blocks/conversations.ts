@@ -3,12 +3,6 @@ import { visibly } from '../visibly.ts'
 import { type Block, type BlockOptions, createBlock, hasNoRows } from './block.ts'
 import { make, setAttribute, setChildren, setText } from './dom.ts'
 
-/** A conversation in the list, and what its agent does now, if somebody read that. */
-export interface ConversationRow {
-  one: ConversationSummary
-  doing?: string | undefined
-}
-
 export interface ConversationsOptions extends BlockOptions {
   /** The id of the one that is shown beside it. */
   selected?: string | null
@@ -46,11 +40,11 @@ function agoOf(at: number, now: number) {
   })
 }
 
-function noteOf({ one, doing }: ConversationRow, product: string | undefined) {
+function noteOf(one: ConversationSummary, product: string | undefined) {
   const says = {
     asking: 'It asks and can’t go on',
     interrupted: 'It stopped half way',
-    working: doing && visibly(doing),
+    working: undefined,
     ready: undefined,
   }
   return [
@@ -66,7 +60,7 @@ function noteOf({ one, doing }: ConversationRow, product: string | undefined) {
 export function conversations(
   place: Element,
   options: ConversationsOptions = {},
-): Block<readonly ConversationRow[], ConversationsOptions> {
+): Block<readonly ConversationSummary[], ConversationsOptions> {
   const body = make('div')
   const parts = groups.map((name) => {
     const part = make('section')
@@ -101,7 +95,7 @@ export function conversations(
     return { element, button, title, time, note, one }
   }
 
-  return createBlock<readonly ConversationRow[], ConversationsOptions>(
+  return createBlock<readonly ConversationSummary[], ConversationsOptions>(
     place,
     'conversations',
     style,
@@ -115,9 +109,8 @@ export function conversations(
       draw(given, now) {
         const time = Date.now()
         const next = new Map<string, Row>()
-        const sorted = given.toSorted((a, b) => changedAt(b.one) - changedAt(a.one))
-        for (const row of sorted) {
-          const { one } = row
+        const sorted = given.toSorted((a, b) => changedAt(b) - changedAt(a))
+        for (const one of sorted) {
           const drawn = rows.get(one.ref.id) ?? newRow(one)
           drawn.one = one
           drawn.button.onclick = () => now.onSelect?.(drawn.one)
@@ -125,16 +118,16 @@ export function conversations(
           setAttribute(drawn.button, 'aria-current', one.ref.id === selected ? 'true' : undefined)
           setText(drawn.title, visibly(one.title))
           setText(drawn.time, agoOf(changedAt(one), time))
-          setText(drawn.note, noteOf(row, now.product))
+          setText(drawn.note, noteOf(one, now.product))
           next.set(one.ref.id, drawn)
         }
         rows = next
         for (const { name, part, list } of parts) {
-          const mine = sorted.filter(({ one }) => groupOf(one) === name)
+          const mine = sorted.filter((one) => groupOf(one) === name)
           part.hidden = mine.length === 0
           setChildren(
             list,
-            mine.map(({ one }) => (rows.get(one.ref.id) as Row).element),
+            mine.map((one) => (rows.get(one.ref.id) as Row).element),
           )
         }
       },
