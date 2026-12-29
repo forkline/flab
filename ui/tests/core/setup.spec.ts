@@ -176,6 +176,24 @@ test('from nothing to an accepted run', async ({ page, create }) => {
   await expect(page.getByRole('option', { name: 'Setup' })).toBeVisible()
 })
 
+test('a press isn’t lost when “Setup” comes into the navigation', async ({ page, create }) => {
+  const bench = await create()
+  await bench.serve()
+  // The core answers this later than the rest, when it has looked for Git, an engine and more.
+  const { promise, resolve: answer } = Promise.withResolvers<void>()
+  await page.route(/\/api\/ready$/, async (route) => {
+    await promise
+    await route.continue()
+  })
+  await bench.open(page)
+  await page.getByRole('button', { name: 'Commands' }).hover()
+  await page.mouse.down()
+  answer()
+  await expect(page.getByRole('link', { name: /^Setup/ })).toBeVisible()
+  await page.mouse.up()
+  await expect(page.getByRole('combobox', { name: 'Find a command' })).toBeFocused()
+})
+
 test('on a phone and with the keyboard', async ({ page, create }) => {
   const bench = await nobody(create)
   await page.setViewportSize({ width: 390, height: 844 })

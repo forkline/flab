@@ -77,6 +77,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 90 | [Which folder dialog can Flab open, and do suggestions show in the window?](0090-a-folder-dialog-from-flab.md) | GTK's, or the desktop's through a portal. The suggestions show, but not always while typing. |
 | 91 | [Why did page tests fail now and then?](0091-page-tests-that-fail-now-and-then.md) | Mostly the tests. Twice Flab: a conversation lost its place, and notes said "Saved." too early. |
 | 92 | [Can Flab's page tell a press in a frame from one beside it?](0092-was-it-pressed-in-the-preview.md) | Not from one sign alone. In Firefox a frame can take the keyboard at any time, and nothing says where somebody pressed. Outside of Firefox, only a press in the frame brings the keyboard there. A review tried nine ways around it. |
+| 93 | [Can the checks run the page tests in WebKit?](0093-page-tests-in-webkit-on-githubs-runners.md) | Yes. Six tests failed. Behind two was Flab: “Setup” moved the buttons of the navigation under a press, and a new map of the agents had the keyboard on no row in WebKit. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

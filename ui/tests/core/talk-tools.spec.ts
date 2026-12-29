@@ -151,13 +151,17 @@ test('you ask in a conversation, look at what the agent made, and it is in your 
   await expect(kept.getByRole('button').first()).toBeVisible()
   await expect(page).toHaveURL(/#mine$/)
   await expect(card(page, 'Waiting runs')).toHaveCount(0)
-  const [made, runs, talk] = await Promise.all(
-    ['Waiting runs', 'Runs', 'Conversation'].map((title) => slot(page, title).boundingBox()),
-  )
-  expect(made?.x).toBe(runs?.x)
-  expect(made?.y).toBeLessThan(runs?.y ?? 0)
-  expect(made?.height).toBeGreaterThan((runs?.height ?? 0) * 1.5)
-  expect(talk?.width).toBeGreaterThan(300)
+  // The address changes before the workspace has the new panel, and until it has, the preview passes
+  // for it. So the arrangement is measured until it is the new one.
+  await expect(async () => {
+    const [made, runs, talk] = await Promise.all(
+      ['Waiting runs', 'Runs', 'Conversation'].map((title) => slot(page, title).boundingBox()),
+    )
+    expect(made?.x).toBe(runs?.x)
+    expect(made?.y).toBeLessThan(runs?.y ?? 0)
+    expect(made?.height).toBeGreaterThan((runs?.height ?? 0) * 1.5)
+    expect(talk?.width).toBeGreaterThan(300)
+  }).toPass()
   await page.screenshot({ path: 'test-results/talk-tools-kept.png' })
   expect(log(bench)[0]).toBe('Add the tool waiting-runs: Show what waits for me')
   const main = readFileSync(bench.path('flab/tools/waiting-runs/main.ts'), 'utf8')

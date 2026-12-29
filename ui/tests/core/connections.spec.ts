@@ -261,14 +261,15 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
         page.getByRole('heading', { level: 2, name: path ? 'Add GitHub' : 'Connections' }),
       ).toBeVisible()
       await expectReadable(page)
-      expect(await sticksOut(page)).toEqual(fits)
+      // WebKit can lay the tiles out wider than their list for a moment after they come.
+      await expect.poll(() => sticksOut(page)).toEqual(fits)
       expect(await lowControls(page.mainFrame())).toEqual([])
     }
     // One press is enough for what most people want.
     await main(page).getByRole('button', { name: 'Add', exact: true }).click()
     await expect(dialog(page)).toContainText('It runs gh on your computer with your sign-ins')
     await expectReadable(page)
-    expect(await sticksOut(page)).toEqual(fits)
+    await expect.poll(() => sticksOut(page)).toEqual(fits)
   })
 }
 

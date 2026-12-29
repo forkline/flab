@@ -45,6 +45,17 @@ const { position, workspaces, current, waiting, onNewWork, onCommands, setUp, on
   </ul>
   {#if position !== 'phone'}
     <div class="more">
+      <!-- Whether something is left is known only after the page is there, and can change later. This
+        group is held at its end, so what comes first in it moves no other button under a press. -->
+      {#if setUp || (setUp !== undefined && current === 'setup')}
+        <a class="item" href="#setup" aria-current={current === 'setup' ? 'page' : undefined}>
+          <Icon path="M9 11l3 3 8-8M20 12v7a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1h11" />
+          Setup
+          {#if setUp}
+            <span class="waiting">{setUp}<span class="words">{' '}to do</span></span>
+          {/if}
+        </a>
+      {/if}
       <button class="item" onclick={onNewWork} aria-keyshortcuts="Control+I" title="Ctrl+I">
         <Icon path="M12 5v14M5 12h14" />
         <span>New work<span class="words">{' '}item</span></span>
@@ -58,15 +69,6 @@ const { position, workspaces, current, waiting, onNewWork, onCommands, setUp, on
           <Icon path="M4 4h7v16H4zM13 4h7v7h-7zM13 13h7v7h-7z" />
           Workspaces
         </button>
-      {/if}
-      {#if setUp || (setUp !== undefined && current === 'setup')}
-        <a class="item" href="#setup" aria-current={current === 'setup' ? 'page' : undefined}>
-          <Icon path="M9 11l3 3 8-8M20 12v7a1 1 0 01-1 1H5a1 1 0 01-1-1V5a1 1 0 011-1h11" />
-          Setup
-          {#if setUp}
-            <span class="waiting">{setUp}<span class="words">{' '}to do</span></span>
-          {/if}
-        </a>
       {/if}
       <a class="item" href="#settings" aria-current={current === 'settings' ? 'page' : undefined}>
         <Icon path="M4 8h9M17 8h3M4 16h3M11 16h9M15 6v4M9 14v4" />
