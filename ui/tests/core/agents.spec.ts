@@ -91,9 +91,38 @@ test('a press that takes the keys from Flab’s field still does what it was on'
   await expect(agents(page).getByRole('treeitem')).toHaveCount(5)
 })
 
+test('a new map has the keyboard, and the first key finds its tree', async ({ page, create }) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const bench = await create({ talk: [threeAgents] })
+  await bench.serve()
+  // Nothing may look into the map before the key: in WebKit, a test that does counts as somebody
+  // who has used the map, and then the map can move the keyboard by itself. So the map says here
+  // that its tree is drawn.
+  await page.addInitScript(() => {
+    if (!location.pathname.startsWith('/agents/')) return
+    new MutationObserver((_, watch) => {
+      if (!document.querySelector('[role=treeitem]')) return
+      watch.disconnect()
+      console.log('The tree is there.')
+    }).observe(document, { childList: true, subtree: true })
+  })
+  await openTalk(page, bench)
+  await write(page, 'Move the callers')
+  await expect(line(page)).toHaveText('4 agents · 2 work · 1 asks you')
+  await reads(page)
+
+  const drawn = page.waitForEvent('console', (message) => message.text() === 'The tree is there.')
+  await line(page).click()
+  await drawn
+  await expect(page.locator('iframe[title="Agents"]')).toBeFocused()
+  await page.keyboard.press('Home')
+  await expect(agents(page).getByRole('treeitem', { name: /^Main agent/ })).toBeFocused()
+})
+
 test('the folded line opens the map next to the conversation, and closing leads back', async ({
   page,
   create,
+  browserName,
 }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const bench = await create({ talk: [threeAgents] })
@@ -116,15 +145,20 @@ test('the folded line opens the map next to the conversation, and closing leads 
   await expect(slot(page, 'Agents')).toBeInViewport({ ratio: 0.99 })
   // Only the panels scroll: the heading and the navigation stay where they are.
   await expect(page.getByRole('heading', { level: 1 })).toBeInViewport({ ratio: 1 })
+  // The keyboard is in the map. In WebKit, a map that nobody has used can't put it on a row by
+  // itself, and the first key does that.
+  const map = page.locator('iframe[title="Agents"]')
+  await expect(map).toBeFocused()
+  if (browserName === 'webkit') await page.keyboard.press('Home')
   await expect(agents(page).getByRole('treeitem', { name: /^Main agent/ })).toBeFocused()
 
   // Again, it goes to the one that is there. Wait until the line's message has brought the keyboard
   // there: a press on “Close” that is faster than it would be followed by the map again. The keyboard
   // leaves the map first, because WebKit tells the page later that it went to the line.
-  await page.locator('iframe[title="Agents"]').blur()
+  await map.blur()
   await line(page).click()
-  await expect(page.locator('iframe[title="Agents"]')).toBeFocused()
-  await expect(page.locator('iframe[title="Agents"]')).toHaveCount(1)
+  await expect(map).toBeFocused()
+  await expect(map).toHaveCount(1)
 
   await slot(page, 'Agents').getByRole('button', { name: 'Close' }).click()
   await expect(line(page)).toBeFocused()
