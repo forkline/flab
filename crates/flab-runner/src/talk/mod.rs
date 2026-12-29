@@ -36,8 +36,8 @@ pub use copy::{
 pub use entries::{Entries, Long, Step, Steps, Text, change, evidence};
 pub use runner::{Context, LOOK, work};
 pub use said::{
-    Automation, Card, Choice, Conversation, ELSEWHERE, Engine, NOTES, Place, Prompt, READ_NOTES,
-    Said, What, create, load as said, mark, prompt, say, say_unchanged,
+    Automation, Card, Choice, Conversation, ELSEWHERE, Engine, Makes, NOTES, Place, Prompt,
+    READ_NOTES, Said, What, create, load as said, mark, prompt, say, say_unchanged,
 };
 pub use same::Covers;
 pub use started::Started;

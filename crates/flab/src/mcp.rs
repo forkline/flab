@@ -15,6 +15,7 @@ use flab_core::interface::Interface;
 use flab_core::tools::Replace;
 use flab_core::{ChangeNotes, Core, Part, TalkAgent};
 use flab_runner::run::{AGENT_KEY, AGENT_NOTE, say_listed};
+use flab_runner::talk::Makes;
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, Implementation,
     ListToolsResult, PaginatedRequestParams, ServerCapabilities, ServerConfig, Tool,
@@ -45,6 +46,19 @@ const TALK_INSTRUCTIONS: &str = "Flab is where the person writes to you. What th
     It sees the notes and not this conversation. If the person allowed it, you can also split up \
     the goal with `add_below`. Never write a secret into either.";
 
+/// For a conversation that a person began on the page for making a tool. It allows nothing more. It
+/// comes first, because some engines cut long instructions.
+fn made_for(makes: &Makes) -> String {
+    let what = match &makes.tool {
+        Some(tool) => format!("to change their tool `{tool}`"),
+        None => "to get a new tool".to_owned(),
+    };
+    format!(
+        "The person began this conversation in Flab {what}, so take what they write as a wish for \
+         that. They see the tool beside this conversation."
+    )
+}
+
 struct Server {
     core: Core,
     /// The library of tools, and the folder `ui` of Flab's source in a build that has none inside.
@@ -57,6 +71,8 @@ struct Server {
     blocks: bool,
     /// In a conversation: it works in the person's Flab repository.
     flab: bool,
+    /// In a conversation: what the person began it for.
+    makes: Option<Makes>,
     /// In a run: notes of the product can be read.
     notes: bool,
 }
@@ -162,6 +178,7 @@ pub async fn run(core: Core) -> anyhow::Result<()> {
         && core
             .talk_agent(&key)
             .is_ok_and(|agent| agent.in_flab_repository());
+    let makes = talks.then(|| core.talk_agent(&key).ok()?.makes()).flatten();
     let ui = crate::serve::source();
     let server = Server {
         core,
@@ -172,6 +189,7 @@ pub async fn run(core: Core) -> anyhow::Result<()> {
         blocks,
         notes,
         flab,
+        makes,
     };
     let server = server.serve(stdio()).await?;
     server.waiting().await?;
@@ -422,6 +440,16 @@ fn making_tools(
 }
 
 impl Server {
+    fn instructions(&self) -> String {
+        if !self.talks {
+            return INSTRUCTIONS.to_owned();
+        }
+        let first = self.makes.as_ref().map(made_for);
+        let last = self.blocks.then(|| flab_core::blocks::FEW.to_owned());
+        let all = [first, Some(TALK_INSTRUCTIONS.to_owned()), last];
+        all.into_iter().flatten().collect::<Vec<_>>().join("\n\n")
+    }
+
     /// Nothing is shown before it passes the same check that a person has.
     async fn show_tool(
         &self,
@@ -451,7 +479,7 @@ impl Server {
             "a change of the tool that they have"
         };
         let text = format!(
-            "The person can look at “{}” now, as {what}: a preview of it is below this \
+            "The person can look at “{}” now, as {what}: a preview of it is beside this \
              conversation. In the preview it changes nothing by itself. They keep it or not, so don't \
              say that it is in their workspace. The check doesn't open it, so go through your code once more for what only \
              shows when it runs. For a change, call `{}` again with the name `{name}`.",
@@ -590,11 +618,7 @@ impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
             .with_server_info(Implementation::new("flab", env!("CARGO_PKG_VERSION")))
-            .with_instructions(match (self.talks, self.blocks) {
-                (true, false) => TALK_INSTRUCTIONS.to_owned(),
-                (true, true) => format!("{TALK_INSTRUCTIONS}\n\n{}", flab_core::blocks::FEW),
-                (false, _) => INSTRUCTIONS.to_owned(),
-            })
+            .with_instructions(self.instructions())
     }
 
     async fn list_tools(

@@ -906,7 +906,7 @@ pub(super) fn may_edit(by: &Asker) -> Result<()> {
     Err(Error::NotAllowed(message.to_owned()))
 }
 
-pub(super) fn check_name(tool: &str) -> Result<()> {
+pub(crate) fn check_name(tool: &str) -> Result<()> {
     match check_tool_name(tool, Path::new("")) {
         None => Ok(()),
         Some(problem) => {

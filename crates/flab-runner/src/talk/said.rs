@@ -35,6 +35,17 @@ pub struct Conversation {
     /// What started it by itself, if a time did.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub automation: Option<Automation>,
+    /// The person began it to make something for Flab. It gives no right to anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub makes: Option<Makes>,
+}
+
+/// What a conversation is for, as the person began it. It is shown, and allows nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Makes {
+    /// The folder of the tool to change. Missing for a new one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
 }
 
 /// One of the person's automations, as it was when it started a conversation.

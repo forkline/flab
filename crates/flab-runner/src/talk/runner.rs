@@ -1058,6 +1058,7 @@ mod tests {
             product: None,
             place: Place::Empty,
             automation: None,
+            makes: None,
             engine: said::Engine {
                 name: "x".into(),
                 command: vec!["x".into()],

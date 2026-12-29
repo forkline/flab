@@ -236,6 +236,25 @@ impl Core {
         self.conversation(&of.id)
     }
 
+    /// A tool of the person's, for a message about it. The agent reads the other files with
+    /// `tool_guide`, and names the folder to change it.
+    pub(crate) fn tool_card(&self, name: &str) -> Result<(String, String)> {
+        check_name(name)?;
+        let files = self.flab_repository()?.now(name)?.files;
+        let about = files.get(TOOL_FILE).ok_or_else(|| {
+            Error::NotFound(format!("your Flab repository has no tool in tools/{name}"))
+        })?;
+        let about = String::from_utf8_lossy(&about.bytes);
+        let folder = self.flab_folder()?.unwrap_or_default().join("tools");
+        let title = Tool::load(&folder.join(name)).map_or_else(|_| name.to_owned(), |it| it.title);
+        let all: Vec<_> = files.keys().map(String::as_str).collect();
+        let all = all.join(", ");
+        Ok((
+            format!("Tool: {title}"),
+            format!("Folder: tools/{name}\nFiles: {all}\n\n{TOOL_FILE}:\n{about}"),
+        ))
+    }
+
     /// The Flab repository of the person, if something can be put into it now.
     fn flab_repository(&self) -> Result<Repository> {
         let folder = self.flab_folder()?.ok_or_else(|| {

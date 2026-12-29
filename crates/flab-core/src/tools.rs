@@ -89,6 +89,7 @@ pub use connections::{
     Agents, Look, Mine, Named, NewConnection, ReadyConnection, ReadyConnector, ReadyProgram,
     Repository, Saved, SetUp, Share,
 };
+pub(crate) use edit::check_name;
 pub use edit::{Draft, Edit, Edited, Plan, Preview};
 pub use extensions::{Extensions, Installed as InstalledExtension};
 pub use factories::{Listed, NewDraft, SaveFactory, Shown};

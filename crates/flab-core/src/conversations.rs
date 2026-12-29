@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 use flab_runner::asker::{self, Asker, Who};
 use flab_runner::git;
 use flab_runner::talk::{
-    self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Long, Look, Open, Place, Said,
-    Started, State, Usage, What,
+    self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Long, Look, Makes, Open, Place,
+    Said, Started, State, Usage, What,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -100,6 +100,12 @@ pub struct ConversationSummary {
     /// The work item that a person said it works on. One at most, and so one goal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work: Option<Ref>,
+    /// The person began it to make a tool. Only shown: it gives no right to anything.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub makes: Option<Makes>,
+    /// The tools that its agent made, for the person to look at.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tools: Vec<ShownTool>,
     /// What is wrong with the folder, so that nobody mistakes the rest for the whole truth.
     pub problems: Vec<String>,
 }
@@ -164,9 +170,6 @@ pub struct Details {
     /// Working copies that the engine made beside Flab's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elsewhere: Vec<flab_runner::talk::Elsewhere>,
-    /// The tools that its agent made, for the person to look at.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub tools: Vec<ShownTool>,
     /// Since when the private copy is gone.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub copy_removed: Option<CopyRemoved>,
@@ -221,6 +224,8 @@ pub struct ConversationFilter {
     pub text: Option<String>,
     /// Only those that began before this one.
     pub before: Option<String>,
+    /// Only those that a person began to make something, or only the others.
+    pub makes: Option<bool>,
     pub limit: Option<usize>,
     /// Say what each takes on the disk, which needs a look at all its files after a change.
     #[serde(default)]
@@ -260,6 +265,9 @@ pub struct NewConversation {
     pub key: Option<String>,
     /// The id of the work item that it works on. Only a person on Flab's page can say that.
     pub works_on: Option<String>,
+    /// It is to make a tool, or to change this one. Then the engine and the model of `tool_maker`
+    /// in the settings are the usual ones. Nothing else follows from it.
+    pub makes: Option<Makes>,
 }
 
 /// See `docs/decisions/0055-where-a-conversation-works.md`.
@@ -625,6 +633,9 @@ impl Core {
             };
             same(&filter.product, one.product.as_deref())
                 && same(&filter.state, state)
+                && filter
+                    .makes
+                    .is_none_or(|makes| one.makes.is_some() == makes)
                 && on.as_ref().is_none_or(|on| {
                     let work = one.work.as_ref();
                     work.is_some_and(|work| on.contains(&work.id))
@@ -846,6 +857,9 @@ impl Core {
         }
         check_key(new.key.as_deref())?;
         along::check_message(&new.text, &new.along)?;
+        if let Some(tool) = new.makes.as_ref().and_then(|makes| makes.tool.as_deref()) {
+            tools::check_name(tool)?;
+        }
         let existing = match &new.key {
             Some(key) => self.index()?.conversation_of(key)?,
             None => None,
@@ -892,6 +906,7 @@ impl Core {
         let conversation = self.conversation(id)?;
         if first != Some(message(new.text.clone(), new.along.clone()))
             || conversation.summary.product != new.product
+            || conversation.summary.makes != new.makes
         {
             return Err(used_before(id));
         }
@@ -908,7 +923,10 @@ impl Core {
         by: &Asker,
     ) -> Result<talk::Conversation> {
         let settings = self.settings()?;
-        let chosen = settings.conversation.clone();
+        let chosen = match new.makes {
+            Some(_) => settings.tool_maker.clone(),
+            None => settings.conversation.clone(),
+        };
         let default = self.engine_for(&settings, &chosen)?;
         let engine = new.engine.as_deref().unwrap_or(&default);
         let command = settings.engines.get(engine).ok_or_else(|| {
@@ -932,6 +950,7 @@ impl Core {
                 command: command.clone(),
                 model,
             },
+            makes: new.makes.clone(),
         })
     }
 
@@ -1303,6 +1322,8 @@ pub(crate) fn read(
                 size: None,
                 works_on: Vec::new(),
                 work: None,
+                makes: None,
+                tools: Vec::new(),
                 problems: vec![error.to_string()],
             };
             let more = None;
@@ -1367,6 +1388,8 @@ pub(crate) fn read(
         size: None,
         works_on: report.on,
         work: works_on::read(dir).map(|work| Ref::work(&work)),
+        makes: about.makes,
+        tools: tools::shown_in(dir),
         problems: Vec::new(),
     };
     let more = Details {
@@ -1394,7 +1417,6 @@ pub(crate) fn read(
         unasked: report.unasked,
         commands: report.commands,
         elsewhere: flab_runner::talk::elsewhere(dir),
-        tools: tools::shown_in(dir),
         copy_removed: removal::copy_removed(dir),
         kept_diff: removal::kept_diff(dir, id),
     };
