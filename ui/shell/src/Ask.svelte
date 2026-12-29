@@ -18,6 +18,7 @@ export interface Asking {
 </script>
 
 <script lang="ts">
+import { steadyIn } from './talk/steady.svelte.ts'
 import Values from './Values.svelte'
 import { inFull } from './visibly.ts'
 
@@ -25,8 +26,10 @@ const { title, text, exactly, more, yes, press, no, answer }: Asking = $props()
 
 let dialog = $state<HTMLDialogElement>()
 let agreed = false
+const steady = steadyIn(() => dialog)
 
-function agree() {
+function agree(event: Event) {
+  if (!steady.allows(event)) return
   agreed = true
   press?.()
   dialog?.close()
@@ -60,7 +63,7 @@ function show(element: HTMLDialogElement) {
   <div>
     <button class="no" onclick={() => dialog?.close()}>{no}</button>
     {#if yes}
-      <button class="yes" onclick={agree}>{yes}</button>
+      <button class="yes" aria-disabled={!steady.ready} onclick={agree}>{yes}</button>
     {/if}
   </div>
 </dialog>
@@ -104,5 +107,10 @@ function show(element: HTMLDialogElement) {
   .yes {
     background: var(--flab-accent-fill);
     color: var(--flab-accent-text);
+  }
+
+  [aria-disabled='true'] {
+    background: var(--flab-quiet);
+    color: var(--flab-text-quiet);
   }
 </style>

@@ -3,6 +3,7 @@ import { diff } from '@forkline/flab-tool/diff'
 import { type ActionValues, opensCommands } from '@forkline/flab-tool/protocol'
 import type { CommandQuestion } from './api.ts'
 import Words from './form/Words.svelte'
+import { steadyIn } from './talk/steady.svelte.ts'
 import { inFull, visibly } from './visibly.ts'
 
 interface Props {
@@ -47,7 +48,10 @@ const starts = $derived(program || question.text !== '')
 let dialog = $state<HTMLDialogElement>()
 let chosen: 'yes' | 'no' | 'later' = 'later'
 
-function choose(answer: 'yes' | 'no') {
+const steady = steadyIn(() => dialog)
+
+function choose(event: Event, answer: 'yes' | 'no') {
+  if (answer === 'yes' && !steady.allows(event)) return
   chosen = answer
   dialog?.close()
 }
@@ -194,8 +198,8 @@ function onkeydown(event: KeyboardEvent) {
     {/if}
   </p>
   <div class="buttons">
-    <button class="no" onclick={() => choose('no')}>Don’t allow</button>
-    <button class="yes" onclick={() => choose('yes')}>Allow</button>
+    <button class="no" onclick={(event) => choose(event, 'no')}>Don’t allow</button>
+    <button class="yes" aria-disabled={!steady.ready} onclick={(event) => choose(event, 'yes')}>Allow</button>
   </div>
 </dialog>
 
@@ -314,6 +318,11 @@ function onkeydown(event: KeyboardEvent) {
   .yes {
     background: var(--flab-accent-fill);
     color: var(--flab-accent-text);
+  }
+
+  [aria-disabled='true'] {
+    background: var(--flab-quiet);
+    color: var(--flab-text-quiet);
   }
 
   @media (max-width: 760px) {

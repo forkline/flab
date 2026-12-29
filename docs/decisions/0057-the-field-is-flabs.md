@@ -64,6 +64,7 @@ The keyboard is in the tool, and the person can't see the difference between a f
 The page can change in the moment in which you press something: an answer from another page, a new question, or a tool that shows another conversation.
 
 - **A button does nothing until it has been on the screen for half a second,** at the same place and with the same meaning. It looks pale until then. That is longer than between seeing something and pressing it, and than between two clicks of a double click.
+- **So does the yes in a question that a tool can have opened,** wherever it is, such as allowing a command, opening an address or ending a run. "No" and `Esc` count at once.
 - **What only takes a right away doesn't wait:** "Ask me again" for what is allowed in a conversation, and "Take it back" for the notes of a goal. Who holds the right could keep such a button waiting for as long as it likes, by writing or asking, and a press by mistake costs little. Keys that were meant for a tool still don't count.
 - Three parts wait on their own: the questions, "Stop", and "Send". What counts as another meaning is another conversation, another question, another turn, another place for a new conversation, a text from a tool, or the keyboard coming in from outside: then every button and `Enter` wait again.
 - A click or a tap that comes during a wait starts it again, so somebody who clicks on and on in one place never presses what appeared there. Slower clicks than that still count.
