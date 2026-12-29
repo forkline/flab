@@ -826,10 +826,6 @@ export interface SetOwn {
   /** The ignored files and what the repository starts by itself, as the form showed them. */
   included: string[]
   starts: ClaudeStarts[]
-  /** The form said that the engine never asked the last time. */
-  never_asked?: boolean
-  /** The form said that it asked before changes. */
-  asked_before_changes?: boolean
   /** Without it, nothing starts by itself. */
   time?: OwnTime
 }

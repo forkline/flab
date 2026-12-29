@@ -532,7 +532,7 @@ fn a_start_that_came_to_nothing_stays_until_it_runs_or_is_put_away() {
 }
 
 #[test]
-fn it_does_not_start_by_time_an_engine_that_stopped_asking() {
+fn by_hand_it_says_how_the_engine_asked_the_last_time() {
     let bench = set_up(&say_done());
     let flab = std::path::Path::new(env!("CARGO_BIN_EXE_flab"));
     let claude = flab.with_file_name("examples").join("fake-claude");
@@ -547,29 +547,15 @@ fn it_does_not_start_by_time_an_engine_that_stopped_asking() {
     bench.flab(&["talk", "Go", "--engine", "claude"]);
     let server = bench.serve();
     let page = Page::open(&bench, &server);
-    let due = (Timestamp::now() - SignedDuration::from_mins(1)).to_zoned(TimeZone::UTC);
     let own = json!({
         "message": "/eod", "engine": "claude", "place": "empty",
-        "set_at": "2026-01-01T00:00:00Z", "asked_before_changes": true,
-        "time": {"at": format!("{:02}:{:02}", due.hour(), due.minute()), "timezone": "UTC",
-                 "days": ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]},
+        "set_at": "2026-01-01T00:00:00Z",
+        // From before Flab left the mode to the person.
+        "asked_before_changes": true,
     });
     bench.write("home/data/flab/automations/eod.json", &own.to_string());
-    let mut why = Value::Null;
-    wait_until("why it didn't", || {
-        why = page.get("/api/end-of-day", None).1["last"]["why"].clone();
-        why.is_string()
-    });
-    assert!(
-        why.as_str()
-            .unwrap()
-            .contains("changed files without asking"),
-        "{why}"
-    );
     let (_, day) = page.get("/api/end-of-day", None);
     assert_eq!(day["last_mode"]["asks"], "files", "{day}");
-    assert_eq!(day["refused"]["why"], why);
-    // By hand it starts, and says the same as where a conversation is begun.
     let said = bench.flab(&["eod"]);
     assert!(
         said.contains("Last time: Changes files without asking."),
