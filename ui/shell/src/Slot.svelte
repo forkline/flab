@@ -63,9 +63,11 @@ import { guardAgainst } from './preview-keyboard.ts'
 import { openRecovery } from './recovery.ts'
 import TicketSources from './TicketSources.svelte'
 import { bringTo, isIn, mayStop } from './talk/keyboard.ts'
+import Popped from './talk/Popped.svelte'
 import Strip from './talk/Strip.svelte'
 import type { TalkServices } from './talk/services.ts'
 import ThereStrip from './talk/ThereStrip.svelte'
+import type { TalkAbout } from './talk/talk-about.ts'
 import { isThere } from './talk/there.ts'
 import { type Asked, CommandRuns } from './tool-commands.svelte.ts'
 import { extensionOf, frameOf, isAdded, keyOf, placesIn } from './tools.ts'
@@ -100,6 +102,10 @@ interface Props {
   onTogglePin(name: string): void
   /** The person wants to talk in this conversation, or in a new one. */
   onTalk?: (conversation: Ref | null) => void
+  /** On a phone: to the list that this panel came from. */
+  onList?: (() => void) | undefined
+  /** What it shows says what it is, so its bar is only there for a screen reader. */
+  isBare?: boolean
   /** What the panels here have selected, which a person can add to a message. */
   picked?: readonly Ref[]
   /** Opens what else there is to choose and do. */
@@ -148,6 +154,8 @@ const {
   onSelectByUser,
   onTogglePin,
   onTalk,
+  onList,
+  isBare = false,
   picked = [],
   onMenu,
   onReload,
@@ -213,6 +221,8 @@ const showsTickets = $derived(
 )
 
 const subject = $derived.by(() => {
+  // Below the field stands where it works, and of which product that is.
+  if (tool.talks) return
   const ref = inputs.find((input) => input.ref && !input.isQuiet)?.ref
   // The id of one of these says nothing to a person, and the tool shows its title.
   const titled = ['flab/run', 'flab/work', 'flab/conversation', 'flab/connection']
@@ -233,6 +243,15 @@ const mapped = $derived(
 const others = $derived(
   services.talk.asking.filter(({ ref }) => ref.id !== conversation?.id).length,
 )
+
+/** What Flab's own part below the tool knows of the conversation, for the bar above it. */
+let about = $state.raw<TalkAbout>()
+const isTalk = $derived(tool.talks !== undefined && onTalk !== undefined)
+/** Asks that part for one of its forms. */
+const ask = (what: 'next' | 'work-on' | 'find' | 'about', detail?: string) =>
+  panel?.querySelector('.strip')?.dispatchEvent(new CustomEvent(`flab:${what}`, { detail }))
+/** There the shell shows it, and so do its panels. */
+const isHere = $derived(!conversation || !isThere(conversation))
 
 const commands = untrack(() => new CommandRuns(services.api.commands, tool.name))
 const asked = $derived(commands.asked[0])
@@ -521,13 +540,22 @@ function togglePins() {
 
 <Panel
   title={tool.title}
+  heading={isTalk && isHere ? (about?.title ?? '') : undefined}
   {tag}
   {subject}
+  {isBare}
   id="slot-{id}"
   tabindex={-1}
   style={preview && 'position: relative; overflow: clip'}
   bind:element={panel}
 >
+  {#snippet before()}
+    {#if onList}
+      <button class="back" aria-label="All conversations" onclick={onList}>
+        <Icon path="M15 5l-7 7 7 7" />
+      </button>
+    {/if}
+  {/snippet}
   {#snippet buttons()}
     {@render extra?.()}
     {#if slow}
@@ -540,18 +568,13 @@ function togglePins() {
         Stop
       </button>
     {/if}
-    {#if tool.talks && conversation && onTalk}
-      <button
-        class="small"
-        title={others ? `${others} more ${others === 1 ? 'needs' : 'need'} you` : undefined}
-        onclick={() => onTalk(null)}
-      >
-        <span>All <span class="long">conversations</span></span>{#if others}<span class="others">{others}<span class="words">
-          {others === 1 ? 'needs' : 'need'} you</span></span>{/if}
+    {#if isTalk && conversation && others && !onList}
+      <button class="others" onclick={() => onTalk?.(null)}>
+        {others} more {others === 1 ? 'needs' : 'need'} you
       </button>
     {/if}
     <!-- One button for the panel. What each input does by itself is under "More". -->
-    {#if followable.length > 0}
+    {#if followable.length > 0 && !isTalk}
       <button
         class="small"
         aria-pressed={isPartly ? 'mixed' : isPinned}
@@ -561,12 +584,59 @@ function togglePins() {
         {isPinned ? 'Pinned' : isPartly ? 'Pin the rest' : 'Pin'}
       </button>
     {/if}
-    {#if onMenu && (isShown || Object.keys(selections).length > 0 || tool.settings?.length)}
+    {#if isTalk}
+      <div class="menu">
+        <Popped
+          id="slot-{id}-menu"
+          label="More about this conversation"
+          about="More about this conversation"
+          title="More"
+          look="icon"
+          width={270}
+        >
+          {#snippet words()}<Icon path="M5 12h.01M12 12h.01M19 12h.01" />{/snippet}
+          {#snippet children(close)}
+            {#snippet row(words: string, does: () => void)}
+              <button
+                class="pop-row"
+                onclick={() => {
+                  close()
+                  does()
+                }}>{words}</button
+              >
+            {/snippet}
+            {#if conversation}
+              {#if about?.canGoOn}{@render row('Next step…', () => ask('next'))}{/if}
+              {#if about?.isOpen}
+                {@render row(
+                  about.hasWork ? 'Another work item…' : 'Put it on a work item…',
+                  () => ask('work-on'),
+                )}
+              {/if}
+              {#if about?.isThere}{@render row('About this conversation', () => ask('about'))}{/if}
+              {@render row('New conversation', () => onTalk?.(null))}
+            {/if}
+            {#if isHere}
+              {@render row('Find or delete conversations', () => ask('find'))}
+              {#if about?.hasCopy}
+                {@render row('Remove the copy…', () => ask('find', 'remove-copy'))}
+              {/if}
+              {#if about?.isThere}{@render row('Delete…', () => ask('find', 'delete'))}{/if}
+            {/if}
+            {#if onMenu || onClose}
+              <hr>
+              {#if onMenu}{@render row('This panel…', onMenu)}{/if}
+              {#if onClose}{@render row('Close this panel', onClose)}{/if}
+            {/if}
+          {/snippet}
+        </Popped>
+      </div>
+    {:else if onMenu && (isShown || Object.keys(selections).length > 0 || tool.settings?.length)}
       <button class="menu" aria-label="More about {tool.title}" aria-haspopup="dialog" onclick={onMenu}>
         <Icon path="M5 12h.01M12 12h.01M19 12h.01" />
       </button>
     {/if}
-    {#if onClose}
+    {#if onClose && !isTalk}
       <button class="close" aria-label="Close {tool.title}" onclick={onClose}>
         <Icon path="M6 6l12 12M18 6L6 18" />
       </button>
@@ -746,6 +816,7 @@ function togglePins() {
       selected={picked}
       asksBelowTool={idsAsked}
       onChoose={onTalk}
+      bind:about
     />
   {/if}
 </Panel>
@@ -797,33 +868,26 @@ function togglePins() {
   }
 
   .others {
-    display: inline-block;
-    min-width: 22px;
-    margin-left: 8px;
-    padding: 0 7px;
+    flex: none;
+    min-height: 28px;
+    padding: 0 10px;
     border-radius: 999px;
     background: var(--flab-attention-fill);
     color: var(--flab-attention-text);
-    text-align: center;
+    font-size: 12.5px;
   }
 
-  .words {
-    position: absolute;
-    overflow: hidden;
-    width: 1px;
-    height: 1px;
-    clip-path: inset(50%);
+  div.menu {
+    width: auto;
   }
 
-  /* On a phone the title needs the room. A screen reader still gets all of it. */
-  @media (width < 760px) {
-    .long {
-      position: absolute;
-      overflow: hidden;
-      width: 1px;
-      height: 1px;
-      clip-path: inset(50%);
-    }
+  .back {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    margin-left: -12px;
+    padding: 0;
   }
 
   .notes {

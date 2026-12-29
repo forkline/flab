@@ -16,6 +16,7 @@ import {
 } from '../form/models.svelte.ts'
 import { engineTitle } from '../setup/todos.ts'
 import { visibly } from '../visibly.ts'
+import type { Mode } from './source.ts'
 
 interface Props {
   /** For the ids of elements. */
@@ -41,6 +42,12 @@ interface Props {
   onEngine(name: string): void
   /** Empty for the usual one, or else the engine’s own. Only before the first message. */
   onModel(value: string): void
+  /** What the engine offers, and the one that it uses now, if it runs already. */
+  modes: Mode[]
+  mode: Mode | undefined
+  /** The one that a person chose and the engine doesn’t use yet. */
+  chosenMode: string | undefined
+  onMode(mode: string): void
   /** It opens, so what is known of the models is read anew. */
   onOpen(): void
   /** Has the engine say its models anew. */
@@ -60,6 +67,10 @@ const {
   refuses,
   onEngine,
   onModel,
+  modes,
+  mode,
+  chosenMode,
+  onMode,
   onOpen,
   onAsk,
 }: Props = $props()
@@ -70,20 +81,16 @@ const own = $derived(known.list?.own ?? undefined)
 const current = $derived(conversation?.model)
 const value = $derived(chosen ?? current ?? '')
 
-/**
- * The words say whether it is the engine’s own, the usual one of Settings or one that was chosen
- * here. Before the first message, nothing chosen means one of the first two.
- */
-const words = $derived.by(() => {
-  if (!conversation)
-    return chosen ? nameOfModel(known, chosen) : unchosenWords(title, known, usual)
-  if (chosen === undefined) return ownWords(title, known, current ?? own)
-  return chosen === usual ? usualWords(known, chosen) : nameOfModel(known, chosen)
-})
-/** The engine’s own names the engine already. */
+/** The one that counts for the next message. Whose choice it is stands in the list. */
+const counts = $derived(chosen ?? (conversation ? (current ?? own) : (usual ?? own)))
+/** `default` is no model, and says nothing beside the engine. */
 const what = $derived(
-  visibly(words.startsWith(`${title}’s own`) ? words : `${title} · ${words}`),
+  visibly(
+    counts && counts !== 'default' ? `${title} · ${nameOfModel(known, counts)}` : title,
+  ),
 )
+/** Where there is little room, only the model. */
+const before = $derived(what.startsWith(`${visibly(title)} · `) ? `${visibly(title)} · ` : '')
 
 /**
  * The usual one, or else the engine’s own, comes first. A conversation that is there can only take a
@@ -155,7 +162,7 @@ function onkeydown(event: KeyboardEvent) {
     event.stopPropagation()
     return close(true)
   }
-  // The arrows of the engines are their own, and so is “Enter” on a button.
+  // The arrows of the engines and the modes are their own, and so is “Enter” on a button.
   if (event.target !== search && event.target !== panel) return
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     event.preventDefault()
@@ -217,7 +224,7 @@ $effect(() => {
     }}
   >
     <span class="words">Engine and model: </span>
-    <span class="what">{loading ? 'Loading…' : what}</span>
+    <span class="what">{#if loading}Loading…{:else}<span class="engine-name">{before}</span>{what.slice(before.length)}{/if}</span>
     <span class="arrow" aria-hidden="true"></span>
   </button>
   {#if open}
@@ -253,7 +260,7 @@ $effect(() => {
           {/each}
         </fieldset>
       {:else}
-        <p class="heading small quiet">{visibly(title)}</p>
+        <p class="heading small quiet">{visibly(title)}{mode?.paid ? ' · paid by use' : ''}</p>
       {/if}
       <input
         bind:this={search}
@@ -289,6 +296,24 @@ $effect(() => {
         sought={typed.trim()}
         onChoose={choose}
       />
+      {#if modes.length > 1}
+        <label class="mode">
+          <span>Mode</span>
+          <select
+            value={chosenMode ?? mode?.mode ?? ''}
+            onchange={(event) => onMode(event.currentTarget.value)}
+          >
+            {#if !conversation}<option value="">As in its settings</option>{/if}
+            {#each modes as one (one.mode)}
+              <option value={one.mode}>
+                {visibly(one.name ?? one.mode)}{one.mode === chosenMode && conversation
+                  ? ', from the next message'
+                  : ''}
+              </option>
+            {/each}
+          </select>
+        </label>
+      {/if}
       {#if onAsk}<ModelsAsked engine={title} {known} {onAsk} />{/if}
     </div>
   {/if}
@@ -312,18 +337,35 @@ $effect(() => {
     gap: 8px;
     min-width: 0;
     max-width: 100%;
-    min-height: 44px;
-    padding: 0 10px;
-    border-radius: var(--flab-shape-item);
+    min-height: 32px;
+    padding: 0 8px;
     background: none;
     color: var(--flab-text-quiet);
+    font-size: 13px;
     font-weight: 500;
   }
 
   .choice:hover,
   .choice[aria-expanded='true'] {
-    background: var(--flab-selected-fill);
-    color: var(--flab-selected-text);
+    background: var(--flab-quiet);
+    box-shadow: none;
+  }
+
+  /* Before a dot that would stand alone. A screen reader still gets it. */
+  @container strip (width < 460px) {
+    .engine-name {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+  }
+
+  @media (pointer: coarse), (width < 760px) {
+    .choice {
+      min-height: 44px;
+    }
   }
 
   .choice.refused {
@@ -365,9 +407,10 @@ $effect(() => {
     padding: 8px;
     overflow: auto;
     border: 1px solid var(--flab-line);
-    border-radius: var(--flab-shape-item);
+    border-radius: calc(var(--flab-shape-item) + 2px);
     background: var(--flab-panel);
-    box-shadow: 0 8px 28px rgb(0 0 0 / 0.25);
+    box-shadow: 0 10px 40px rgb(0 0 0 / 0.2);
+    font-size: 13.5px;
     color: var(--flab-text);
   }
 
@@ -434,6 +477,32 @@ $effect(() => {
     padding: 4px 10px 0;
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+
+  .mode {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 6px 0 0 10px;
+    border-top: 1px solid var(--flab-line);
+  }
+
+  .mode select {
+    flex: 0 1 auto;
+    min-width: 0;
+    min-height: 34px;
+    max-width: 75%;
+    border: 0;
+    background: var(--flab-quiet);
+    color: inherit;
+    font: inherit;
+  }
+
+  @media (pointer: coarse) {
+    .mode select {
+      min-height: 44px;
+    }
   }
 
   .search {

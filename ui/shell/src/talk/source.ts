@@ -79,6 +79,8 @@ export interface NewTalk {
   engine?: string | undefined
   /** As the engine calls it. By default, the usual one of the engine. */
   model?: string | undefined
+  /** As the engine calls it. By default, the one of the engine's own settings. */
+  mode?: string | undefined
   /** By default the first words of the message. */
   title?: string | undefined
   /** The same one for the same wish, so that asking again can't start a second one. */
@@ -265,6 +267,9 @@ export interface LeftOver {
 
 export type How = 'delete' | 'remove-copy'
 
+/** How much an engine does without a question, as it calls it. */
+export type Mode = NonNullable<Conversation['mode']>
+
 export interface Engines {
   engines: string[]
   default: string
@@ -276,6 +281,8 @@ export interface EngineAbout {
   kind?: 'claude' | 'opencode'
   /** The mode that it had when it last opened a session on this computer. */
   last_mode?: Conversation['mode']
+  /** What could be chosen then. */
+  modes?: Mode[]
   /** The program that it needs, if that isn't on the computer of Flab. */
   missing?: string
 }
@@ -326,7 +333,8 @@ export interface Talks {
       | { take_back: string }
       | { forget: string }
       | { works_on: string | null }
-      | { model: string | null },
+      | { model: string | null }
+      | { mode: string },
   ): Promise<Talked>
   /** The person doesn’t want this tool, as its agent shows it now. */
   putAway(id: string, tool: string, revision: number): Promise<Talked>

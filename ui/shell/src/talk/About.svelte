@@ -6,7 +6,7 @@ import { when } from '../shared.ts'
 import { visibly } from '../visibly.ts'
 import { type Watched, watched } from '../watched.svelte.ts'
 import { allowedOf } from './asks.ts'
-import type { How, Talks } from './source.ts'
+import type { Talks } from './source.ts'
 import type { Steady } from './steady.svelte.ts'
 
 interface Props {
@@ -17,13 +17,11 @@ interface Props {
   steady: Steady
   onForget(event: MouseEvent, answer: string): void
   onShow(thing: Ref): void
-  /** Opens the form that puts it on a work item. */
-  onWorkOn(): void
-  /** Opens all conversations, with what would be lost of this one if `how` is given. */
-  onFind(how?: How): void
+  onClose(): void
 }
 
-const { api, id, talk, talks, steady, onForget, onShow, onWorkOn, onFind }: Props = $props()
+const { api, id, talk, talks, steady, onForget, onShow, onClose }: Props = $props()
+let dialog = $state<HTMLDialogElement>()
 
 let notLeft = $state<string>()
 async function leave(event: MouseEvent) {
@@ -85,33 +83,17 @@ $effect(() => {
 })
 </script>
 
-<section aria-labelledby="{id}-title">
-  <h3 id="{id}-title">Place and permissions</h3>
-  <p>
-    {#if !talk.work}
-      It works on no work item.
-    {:else if item?.value}
-      It works on “{visibly(item.value.title)}”.
-    {:else}
-      It works on a work item.
-    {/if}
-  </p>
-  <!-- The first one stays in its place, whatever the press before it did. -->
-  <p class="ways">
-    {#if !talk.closing}
-      <button type="button" class="small" onclick={onWorkOn}>
-        {talk.work ? 'Another work item…' : 'Put it on a work item…'}
-      </button>
-    {/if}
-    {#if talk.work}
-      {const work = $derived(talk.work as Ref)}
-      <button type="button" class="small" onclick={() => onShow(work)}>Open the work item</button>
-      <button type="button" class="small" aria-disabled={!steady.ready} onclick={leave}>
-        Not any more
-      </button>
-    {/if}
-  </p>
-  {#if notLeft}<p class="attention" role="status">{visibly(notLeft)}</p>{/if}
+<dialog
+  bind:this={dialog}
+  {@attach (element) => element.showModal()}
+  aria-labelledby="{id}-title"
+  onclose={onClose}
+>
+  <header>
+    <h2 id="{id}-title" class="panel-title">About this conversation</h2>
+    <button type="button" onclick={() => dialog?.close()}>Close</button>
+  </header>
+  <h4>Where it works</h4>
   {#if talk.copy_removed}
     <p>
       Its private copy was removed on {when(talk.copy_removed.at)}.
@@ -123,19 +105,19 @@ $effect(() => {
     {#if kept?.value?.patch}
       <details>
         <summary>The patch</summary>
-        <pre class="patch">{visibly(kept.value.patch)}</pre>
+        <pre >{visibly(kept.value.patch)}</pre>
       </details>
     {/if}
   {:else if place?.type === 'copy'}
     <p>
       A private copy of {visibly(place.repository)}, from the commit
-      {place.commit.slice(0, 7)}. Your own files stay as they are.
+      {place.commit.slice(0, 7)}.
     </p>
     {#if place.taken?.length}
-      <p>These went along although they weren’t committed: {place.taken.map(visibly).join(', ')}.</p>
+      <p>Not committed, and went along: {place.taken.map(visibly).join(', ')}.</p>
     {/if}
     {#if place.included?.length}
-      <p>These ignored files went along: {place.included.map(visibly).join(', ')}.</p>
+      <p>Ignored, and went along: {place.included.map(visibly).join(', ')}.</p>
     {/if}
     {#each talk.elsewhere ?? [] as other (other.folder)}
       <p>
@@ -147,8 +129,7 @@ $effect(() => {
     {/each}
   {:else if place?.type === 'folder'}
     <p>
-      {place.flab ? 'Your Flab repository' : 'Your own folder'}, {visibly(place.path)}. Flab made no
-      copy and can’t take anything back. It can’t tell your changes from those of the engine.
+      {place.flab ? 'Your Flab repository' : 'Your own folder'}, {visibly(place.path)}.
       {#if place.changed?.length}
         When this began, {place.changed.length}
         {place.changed.length === 1 ? 'file wasn’t' : 'files weren’t'} committed.
@@ -163,17 +144,9 @@ $effect(() => {
   {:else}
     <p>An empty folder that belongs to this conversation.</p>
   {/if}
-  {#if !talk.closing}
-    <p class="quiet">
-      The engine decides what it asks you before it does something. OpenCode asks about very little
-      unless you set it up.
-    </p>
-  {/if}
-  <h4 id="{id}-allowed">What may happen again without a question</h4>
-  {#if allowed.length === 0}
-    <p class="quiet">Nothing. What you allow in this conversation is listed here.</p>
-  {:else}
-    <ul class="flab-aligned" aria-labelledby="{id}-allowed">
+  {#if allowed.length > 0}
+    <h4 id="{id}-allowed">What you allowed for this conversation</h4>
+    <ul aria-labelledby="{id}-allowed">
       {#each allowed as one (one.answer)}
         <li>
           <div>
@@ -187,40 +160,57 @@ $effect(() => {
             </p>
           </div>
           <!-- It only takes a right away, so it never waits. -->
-          <button class="flab-act" onclick={(event) => onForget(event, one.answer)}>
+          <button onclick={(event) => onForget(event, one.answer)}>
             Ask me again
           </button>
         </li>
       {/each}
     </ul>
   {/if}
-  <p class="ways">
-    <button class="small" onclick={() => onFind()}>Search all</button>
-    {#if talk.copy}
-      <button class="small" onclick={() => onFind('remove-copy')}>Remove the copy…</button>
-    {/if}
-    <button class="small" onclick={() => onFind('delete')}>Delete…</button>
-  </p>
-</section>
+  {#if talk.work}
+    {const work = $derived(talk.work as Ref)}
+    <h4>What it works on</h4>
+    <button type="button" class="pop-row" onclick={() => {
+        dialog?.close()
+        onShow(work)
+      }}>
+      <span>{item?.value ? visibly(item.value.title) : 'A work item'}<small>Open the work item</small></span>
+    </button>
+    <button type="button" class="pop-row" aria-disabled={!steady.ready} onclick={leave}>
+      Not any more
+    </button>
+    {#if notLeft}<p class="attention" role="status">{visibly(notLeft)}</p>{/if}
+  {/if}
+</dialog>
 
 <style>
-  section,
-  ul,
   li > div {
     display: grid;
-    gap: 6px;
+    grid-template-columns: minmax(0, 1fr);
     min-width: 0;
   }
 
-  h3,
-  h4 {
-    margin: 0;
-    font: inherit;
-    font-weight: 650;
+  dialog {
+    width: min(520px, 100vw - 24px);
+    max-height: calc(100dvh - 24px);
+    padding: 20px;
+    overflow: auto;
+    font-size: 13.5px;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
   }
 
   h4 {
-    margin-top: 6px;
+    margin: 14px 0 2px;
+    color: var(--flab-text-quiet);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
   }
 
   p {
@@ -228,39 +218,66 @@ $effect(() => {
   }
 
   li {
-    padding: 8px 10px;
-    border: 1px solid var(--flab-line);
-    border-radius: var(--flab-shape-item);
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 4px 0;
+  }
+
+  li > div {
+    flex: 1;
+  }
+
+  li p {
+    padding: 0;
   }
 
   li button {
     flex: none;
+    min-height: 34px;
+    padding: 0 12px;
+    font-size: 13px;
   }
 
   pre {
     margin: 0;
+    max-height: 30vh;
+    overflow: auto;
     overflow-wrap: anywhere;
     white-space: pre-wrap;
   }
 
-  .ways {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px;
-    margin-top: 6px;
-  }
-
   summary {
-    min-height: 44px;
-    line-height: 44px;
+    min-height: 34px;
+    line-height: 34px;
   }
 
-  .patch {
-    max-height: 30vh;
-    overflow: auto;
+  .pop-row {
+    display: block;
+    margin-top: 4px;
+    padding: 8px 14px;
+    text-align: left;
+  }
+
+  small {
+    display: block;
+    color: var(--flab-text-quiet);
+    font-weight: 400;
+  }
+
+  code {
+    font: var(--flab-type-size-code) var(--flab-type-code);
   }
 
   [aria-disabled='true'] {
     opacity: 0.6;
+  }
+
+  @media (pointer: coarse) {
+    li button,
+    summary {
+      min-height: 44px;
+      line-height: 44px;
+    }
   }
 </style>

@@ -21,7 +21,7 @@ You choose one when you start, and it stays the same, because an engine ties a s
 | **An empty folder** | A new folder inside the conversation's own | The default without a product |
 | **Your Flab repository** | [That folder itself](#your-flab-repository) | Only without a product, and only if you choose it for this conversation |
 
-The place is always on the screen, next to the field where you write. "My folder" is in the colour for warnings and shows the path. The copy is made with the first message, not when you open the form: opening something never does work.
+The place is always on the screen, in a quiet line below the field, and "In your own folder" with its path. It has no colour of danger, because you chose it. The copy is made with the first message, not when you open the form: opening something never does work.
 
 ### Only Flab
 
@@ -67,9 +67,9 @@ A branch is one commit of the files as they are then, on top of your commit, wit
 
 ### In "my folder"
 
-Flab makes no copy, no commit and no branch, and can't take anything back. It notes the commit and the changed files at the start. The screen shows what is different from the last commit, and says that it can't tell your changes from the engine's.
+Flab makes no copy, no commit and no branch, and can't take anything back. It notes the commit and the changed files at the start. The screen shows what is different from the last commit. It can't tell your changes from the engine's.
 
-Two conversations in "my folder" are allowed. The second one says so before it starts, and both show the title of the other. Flab can't keep them apart, just as it can't keep an engine apart from your editor.
+Two conversations in "my folder" are allowed. Where you choose the place, and in "About this conversation", stands which other one works there. Flab can't keep them apart, just as it can't keep an engine apart from your editor.
 
 ### When there is no copy
 
@@ -90,22 +90,22 @@ Two conversations in "my folder" are allowed. The second one says so before it s
 
 Flab never chooses an engine's "always". If an engine offers no "once", or two of them, Flab says so and offers only "No".
 
-**No limits and no sandbox.** Which requests come at all is up to the engine and its configuration ([0007](0007-acp-for-engines.md)). OpenCode asks about very little unless you set it up. The screen says so where it shows the place of the conversation.
+**No limits and no sandbox.** Which requests come at all is up to the engine and its configuration ([0007](0007-acp-for-engines.md)). OpenCode asks about very little unless you set it up. How much is chosen [where the model is](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field).
 
 ### What "the same" means
 
-It depends on the kind of the request. The engine's tool has to be the same one too. The button is "Allow here", short enough for one row of answers on a phone, and the text above the answers says in words what it means. It counts only once that text has been in view too.
+It depends on the kind of the request. The engine's tool has to be the same one too. The answers are "No", "Allow once" and "Allow in this conversation". The last one leads, because a yes that lasts spares the next question. It says what it covers when the pointer rests on it, and to a screen reader.
 
-| Kind | Has to be the same, in every character | The text says that Flab allows |
+| Kind | Has to be the same, in every character | It says that Flab allows |
 | --- | --- | --- |
-| A command (`execute`) | The command, its folder and all other settings. Only the engine's `description` may differ, because a model words it anew each time. | "exactly this command in this conversation" |
-| Reading or changing files | The kind, all full paths, and all settings that Flab doesn't know. The text may differ. | "any other change to this file in this conversation", or reading it |
-| Anything else, also moving and deleting | Everything that the tool was given | "exactly this in this conversation" |
+| A command (`execute`) | The command, its folder and all other settings. Only the engine's `description` may differ, because a model words it anew each time. | "Exactly this command" |
+| Reading or changing files | The kind, all full paths, and all settings that Flab doesn't know. The text may differ. | "Any change to this file", or reading it |
+| Anything else, also moving and deleting | Everything that the tool was given | "Exactly this" |
 
 - A title is never enough. If the engine doesn't say which tool it is or what it was given, only "once" and "No" are offered.
 - The paths of a request are meant to show where an agent works, and an engine can leave some out. So for files, what the tool was given has to name the same files. If it doesn't, everything has to be the same.
 - **A path that leads elsewhere is asked for every time.** A path is compared as text, and the same text can come to lead somewhere else: a file or a folder is replaced by a symbolic link, or there is `..` in it. So when a request comes, the runner looks at every file and folder that it names. It looks from the folder that the request says the engine is in, too. If `..` is in one of them, if it begins with `~`, or if a part of it is a link, only "once" and "No" are offered, and nothing that was allowed before counts. It writes that down with the request. The way to the folder in which the engine works may have links, because that is your own.
-- An answer also counts for other open requests that are the same. In OpenCode, one call outside the folder can ask twice, with equal requests: "Allow here" answers both, and "Allow once" only the first ([experiment 28](../experiments/0028-writing-while-agents-work.md)).
+- An answer also counts for other open requests that are the same. In OpenCode, one call outside the folder can ask twice, with equal requests: "Allow in this conversation" answers both, and "Allow once" only the first ([experiment 28](../experiments/0028-writing-while-agents-work.md)).
 - What you allowed counts for all agents of the conversation, because it is the same command in the same folder. An agent below the main one can ask too, and the question names it.
 
 ### What you see before you answer
@@ -115,22 +115,22 @@ All of it: the whole command or path, with hidden characters made visible, and t
 - No line is cut, however long, and every line of a change is there, wrapped.
 - A part of the input is left out only if its text is in the lines that are drawn. Everything else that the engine sends is shown: input that is one text or a list, a change without a path, texts and links that come with the request.
 - What can't be drawn, such as a picture, a sound or binary data, takes the "Allow" answers away, and the question says why. "No" stays.
-- "Allow" counts only once the end of what is asked has been in view. Until then the question says that there is more to read. Flab's own words about "Allow here" come after that end, and "Allow here" waits for their end.
-- The answers stay in sight while the text goes by, with "No" first, and those of a second question never appear under the first one. Where they are drawn is in [the architecture](../architecture.md#conversations).
+- "Allow" counts only once the end of what is asked has been in view. Until then the buttons are pale, and one line says "Scroll to its end to allow it". A command that fits says nothing of this.
+- The answers stay in sight while the text goes by, with "No" first. One question is shown at a time, each from its start. Where they are drawn is in [the architecture](../architecture.md#conversations).
 
 **Known limit:** somebody who jumps to the end, for example with `End` or the browser's search, has not read the middle. The same is true of anybody who scrolls fast.
 
 **The question is in two places,** above the field where you write and under "needs you". Both are drawn by Flab and not by a tool ([0057](0057-the-field-is-flabs.md)). The first answer counts.
 
-**Questions of the engine** (`elicitation/create`) work in the same way. Flab announces forms, but not opening pages. A form shows who asks and says not to enter passwords. "Skip" declines. OpenCode ends its turn then, as after "No".
+**Questions of the engine** (`elicitation/create`) work in the same way. Flab announces forms, but not opening pages. A form shows who asks. "Skip" declines. OpenCode ends its turn then, as after "No".
 
 ### Waiting, and after an answer
 
 **It waits as long as it has to,** also with the page closed or `flab serve` stopped. The runner holds the engine and has no time limit. The engine isn't ended for being idle in that time.
 
-**After "No"** you can write what to do instead. Flab sends it when the turn has ended, because OpenCode ends its turn then. The screen says what the engine did, not what we expect: "The engine stopped here" appears only if it did.
+**Instead of "No"** you can write in the field what to do instead, and send it: that is a "No" with your message. Flab sends it when the turn has ended, because OpenCode ends its turn then. The screen says what the engine did, not what we expect: "The engine stopped here" appears only if it did.
 
-**What is recorded:** the request as it came, your answer with who gave it, and for each use of a remembered answer, which one it was. The conversation shows "Allowed, as at 10:32". A list shows what is allowed here, with "take back".
+**What is recorded:** the request as it came, your answer with who gave it, and for each use of a remembered answer, which one it was. The conversation shows it at the step. "About this conversation" lists what you allowed, with "Ask me again".
 
 | What goes away | What happens to an open request |
 | --- | --- |

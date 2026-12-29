@@ -9,35 +9,42 @@ interface Props {
   id: string
   request: OpenRequest
   agents: readonly Agent[] | undefined
-  /** Where the conversation works. */
+  /** The name of the engine that the person talks to. */
+  engine: string
+  /** Where the conversation works, if that is the person's own folder. */
   folder: string | undefined
   steady: Steady
   /** The answer is on its way, or it is there and the question will go away. */
   sent: boolean
   problem: string | undefined
-  /** What to do instead, as far as it is written. */
-  instead: string
-  onInstead(text: string): void
   onAnswer(answer: Answer): void
 }
 
-const { id, request, agents, folder, steady, sent, problem, instead, onInstead, onAnswer }: Props =
-  $props()
+const {
+  id,
+  request,
+  agents,
+  engine,
+  folder,
+  steady,
+  sent,
+  problem,
+  onAnswer,
+}: Props = $props()
 
 const asked = $derived(askedOf(request.request, request.covers, folder))
 /** Nobody allows what they can't see. */
 const may = (answer: 'once' | 'conversation') =>
   !asked.hidden && request.answers?.includes(answer) === true
+/** The answer that counts for the rest of the conversation. It leads, if there is one. */
+const lasts = $derived(may('conversation') ? asked.always : undefined)
 const locked = $derived(sent || !steady.ready)
 
 /** Whether the end of the text was in sight. Nobody allows what they haven't got to. */
 let seen = $state(false)
-/** The same for what “Allow here” means, which is below that. */
-let seenMeans = $state(false)
 /** It wasn't at first, so the card says why “Allow” waits. */
 let isLong = $state(false)
 let end = $state<HTMLElement>()
-let meansEnd = $state<HTMLElement>()
 let bar = $state<HTMLElement>()
 
 function watchEnd(article: HTMLElement) {
@@ -75,17 +82,13 @@ function watchEnd(article: HTMLElement) {
       if (isInSight(end)) seen = true
       else isLong = true
     }
-    if (!seenMeans && meansEnd) {
-      if (isInSight(meansEnd)) seenMeans = true
-      else isLong = true
-    }
   }
   // These come after the page has been laid out, so the changes are drawn by then.
   const resized = new ResizeObserver(look)
   resized.observe(scroller)
   resized.observe(article)
   const sighted = new IntersectionObserver(look)
-  for (const mark of [end, meansEnd]) if (mark) sighted.observe(mark)
+  if (end) sighted.observe(end)
   addEventListener('scroll', look, { capture: true, passive: true })
   return () => {
     resized.disconnect()
@@ -97,7 +100,6 @@ function watchEnd(article: HTMLElement) {
 /** Answers only if this is what the person saw when they pressed it. */
 function press(event: MouseEvent, answer: Answer) {
   if ('answer' in answer && answer.answer !== 'no' && !seen) return
-  if ('answer' in answer && answer.answer === 'conversation' && !seenMeans) return
   if (!sent && steady.allows(event)) onAnswer(answer)
 }
 
@@ -109,34 +111,28 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
 </script>
 
 <article aria-labelledby="{id}-title" {@attach watchEnd}>
-  <h3 id="{id}-title" tabindex="-1">{agentIn(agents, request.agent)} {asked.does}</h3>
+  <h3 id="{id}-title" tabindex="-1">
+    <b>May {agentIn(agents, request.agent, engine)} {asked.does}?</b>
+    <!-- Its own words, which can say anything. -->
+    {#each asked.says as words, index (index)}
+      <span class="quiet">“{words}”</span>
+    {/each}
+  </h3>
   {#each asked.parts as { label, text }, index (index)}
     <div class={['part', label === 'Command' && 'command']}>
-      <p class="small quiet">{label}</p>
+      <p class="quiet">{label}</p>
       <pre>{text}</pre>
     </div>
   {/each}
   {#each asked.changes as change, index (index)}
     <div class="change" {@attach (place) => show(place, change)}></div>
   {/each}
-  {#each asked.says as words, index (index)}
-    <p class="small quiet">The engine says: “{words}”</p>
-  {/each}
   {#if asked.hidden}
-    <p class="small">
-      Flab can’t show all of it, such as a picture or a sound, so it doesn’t offer to allow it.
-    </p>
+    <p>Flab can’t show all of it, so it can’t be allowed here.</p>
   {:else if !may('once')}
-    <p class="small">The engine offers no way to allow only this, so you can only say no.</p>
+    <p>{engine} offers no way to allow only this.</p>
   {/if}
   <div class="end" bind:this={end}></div>
-  <!-- Flab's own words about one button, which nothing that is asked can change. -->
-  {#if may('conversation') && asked.always}
-    <p id="{id}-means" class="small quiet">
-      “{asked.always.button}”: {asked.always.means} You can take it back under “Place and permissions”.
-    </p>
-    <div class="end" bind:this={meansEnd}></div>
-  {/if}
   <!-- It stays at the bottom while the text goes by above it, and “No” is first. -->
   <div class="answers" bind:this={bar}>
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
@@ -144,56 +140,32 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
       <button aria-disabled={locked} onclick={(event) => press(event, { answer: 'no' })}>No</button>
       {#if may('once')}
         <button
+          class={{ main: !lasts }}
           aria-disabled={locked || !seen}
           onclick={(event) => press(event, { answer: 'once' })}
         >
           Allow once
         </button>
       {/if}
-      {#if may('conversation') && asked.always}
+      {#if lasts}
         <button
-          aria-disabled={locked || !seen || !seenMeans}
-          aria-describedby="{id}-means"
+          class="main"
+          aria-disabled={locked || !seen}
+          title={lasts.means}
           onclick={(event) => press(event, { answer: 'conversation' })}
         >
-          {asked.always.button}
+          {lasts.button}
         </button>
       {/if}
     </div>
     <!-- It keeps its place, so that nothing moves under a finger. -->
     {#if isLong && may('once')}
-      <p class="small" role="status">
-        {#if !seen}
-          More to read before you can allow it.
-        {:else if may('conversation') && asked.always && !seenMeans}
-          Read on to see what “{asked.always.button}” means.
-        {:else}
-          That is all of it.
-        {/if}
+      <p class={['quiet', seen && 'seen']} role="status">
+        {seen ? 'That is all of it.' : 'Scroll to its end to allow it'}
       </p>
     {/if}
+    {#if sent}<p class="hidden" role="status">Your answer is on its way.</p>{/if}
   </div>
-  <details open={instead !== ''}>
-    <summary>Say what to do instead</summary>
-    <label class="small quiet" for="{id}-instead">
-      It becomes your next message, after your “No”.
-    </label>
-    <textarea
-      id="{id}-instead"
-      rows="2"
-      value={instead}
-      oninput={(event) => onInstead(event.currentTarget.value)}
-    ></textarea>
-    <button
-      aria-disabled={locked || !instead.trim()}
-      onclick={(event) => {
-        if (instead.trim()) press(event, { answer: 'no', message: instead })
-      }}
-    >
-      Say no, and send this
-    </button>
-  </details>
-  {#if sent}<p class="small" role="status">Your answer is on its way.</p>{/if}
 </article>
 
 <style>
@@ -201,13 +173,15 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
   article {
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 8px;
     min-width: 0;
+    font-size: 13.5px;
   }
 
   .end {
     height: 1px;
     flex: none;
+    margin-top: -8px;
   }
 
   .answers {
@@ -215,8 +189,7 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
     position: relative;
     display: grid;
     gap: 6px;
-    padding-block: 6px;
-    border-top: 1px solid var(--flab-line);
+    padding-block: 2px 4px;
     background: var(--flab-panel);
   }
 
@@ -228,7 +201,6 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
   h3 {
     margin: 0;
     font: inherit;
-    font-weight: 650;
     overflow-wrap: anywhere;
   }
 
@@ -236,18 +208,33 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
     outline: none;
   }
 
+  b {
+    font-weight: 600;
+  }
+
+  /* Its name, and then what it is. */
   .part {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    min-width: 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
+
+  /* The question says that it is a command. A screen reader still gets its name. */
+  .command p,
+  .hidden {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
 
   /* As high as its text: whoever wants to allow it has gone past all of it. */
   pre {
     margin: 0;
-    padding: 8px 12px;
-    border-radius: var(--flab-shape-item);
+    padding: 9px 12px;
+    border: 1px solid var(--flab-line);
+    border-radius: 10px;
     background: var(--flab-code);
     color: var(--flab-text);
     overflow-wrap: anywhere;
@@ -257,6 +244,15 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
 
   p {
     overflow-wrap: anywhere;
+  }
+
+  /* It keeps its place, so that no answer moves under a finger. */
+  .seen {
+    visibility: hidden;
+  }
+
+  h3 .quiet {
+    font-weight: 400;
   }
 
   .change {
@@ -270,50 +266,45 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
   }
 
   button {
-    height: auto;
-    padding-block: 8px;
+    min-height: 36px;
+    padding: 7px 14px;
     text-align: left;
   }
 
-  /* One row on a phone, and little of its height. */
+  .main {
+    background: var(--flab-accent-fill);
+    color: var(--flab-accent-text);
+  }
+
+  @container strip (width < 460px) {
+    .buttons {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+    }
+
+    button {
+      text-align: center;
+    }
+
+    button:only-child,
+    button:nth-child(3) {
+      grid-column: 1 / -1;
+    }
+  }
+
+  @media (pointer: coarse), (width < 760px) {
+    button {
+      min-height: 44px;
+    }
+  }
+
   @media (width < 760px), (height < 560px) {
     article {
-      gap: 4px;
-    }
-
-    /* A short text goes beside its name, which saves a line. */
-    .part {
-      flex-direction: row;
-      flex-wrap: wrap;
-      align-items: baseline;
-      column-gap: 8px;
-    }
-
-    /* The title says that it is a command. Screen readers still get its name. */
-    .command p {
-      position: absolute;
-      overflow: hidden;
-      width: 1px;
-      height: 1px;
-      clip-path: inset(50%);
-    }
-
-    pre {
-      flex: 1 1 auto;
-      min-width: 0;
-      padding: 3px 8px;
-    }
-
-    .answers {
-      padding-block: 3px;
-    }
-
-    .buttons {
       gap: 6px;
     }
 
-    .buttons button {
-      padding-inline: 11px;
+    pre {
+      padding: 6px 10px;
     }
   }
 
@@ -326,31 +317,6 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
 
   [aria-disabled='true'] {
     opacity: 0.6;
-  }
-
-  details[open] {
-    display: grid;
-    gap: 6px;
-  }
-
-  summary {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    text-decoration: underline;
-    text-underline-offset: 3px;
-  }
-
-  textarea {
-    width: 100%;
-    padding: 9px 12px;
-    border: 1px solid var(--flab-text-quiet);
-    border-radius: var(--flab-shape-item);
-    background: var(--flab-panel);
-    color: inherit;
-    font: inherit;
-    font-size: max(16px, var(--flab-type-size));
-    resize: vertical;
   }
 
   .problem {

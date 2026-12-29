@@ -5,20 +5,29 @@ import { kindColor } from './kinds.ts'
 
 interface Props extends HTMLAttributes<HTMLElement> {
   title: string
+  /** In place of the title for the eye, such as which conversation it is. */
+  heading?: string | undefined
   /** What the person has to know about all of it, such as that it's a preview. */
   tag?: string | undefined
   /** What it is about: the word for its kind, and which one. */
   subject?: { kind: string; word: string; name: string }
   buttons?: Snippet
+  /** Only its title is there, and only for a screen reader. */
+  isBare?: boolean
+  /** Before the title: a way back. */
+  before?: Snippet | undefined
   children: Snippet
   element?: HTMLElement | undefined
 }
 
 let {
   title,
+  heading,
   tag,
   subject,
   buttons,
+  before,
+  isBare = false,
   children,
   element = $bindable(),
   ...rest
@@ -26,8 +35,12 @@ let {
 </script>
 
 <section bind:this={element} aria-label={title} {...rest}>
+  {#if isBare}
+    <h2 class="words">{title}</h2>
+  {:else}
   <header>
-    <h2 class="panel-title">{title}</h2>
+    {@render before?.()}
+    <h2 class="panel-title" title={heading}>{heading ?? title}</h2>
     {#if tag}<span class="tag">{tag}</span>{/if}
     {#if subject}
       <span class="subject" style:color={kindColor(subject.kind)}>
@@ -37,6 +50,7 @@ let {
     {/if}
     {@render buttons?.()}
   </header>
+  {/if}
   {@render children()}
 </section>
 
@@ -56,7 +70,7 @@ let {
     flex: none;
     align-items: center;
     gap: 10px;
-    min-height: 46px;
+    min-height: 44px;
     padding: 0 var(--flab-space-panel);
     border-bottom: var(--flab-shape-title-line) solid var(--flab-line);
   }
@@ -67,6 +81,14 @@ let {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .words {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
 
   .tag {

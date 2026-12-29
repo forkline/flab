@@ -7,9 +7,12 @@ import type { Conversation, Ref } from '@forkline/flab-tool'
 import { onDestroy, tick, untrack } from 'svelte'
 import { type FlabApi, Refusal } from '../api.ts'
 import { type KnownModels, ModelsOf, nameOfModel } from '../form/models.svelte.ts'
+import Icon from '../Icon.svelte'
+import { engineTitle } from '../setup/todos.ts'
 import { visibly } from '../visibly.ts'
 import { type Watched, watched } from '../watched.svelte.ts'
 import About from './About.svelte'
+import AddSelected from './AddSelected.svelte'
 import Along from './Along.svelte'
 import AskCard from './AskCard.svelte'
 import AskForm from './AskForm.svelte'
@@ -21,15 +24,17 @@ import { createGuard } from './guard.svelte.ts'
 import lookPrompt from './look.md?raw'
 import Made from './Made.svelte'
 import NewTalk from './NewTalk.svelte'
+import NewWhere from './NewWhere.svelte'
 import NextStep from './NextStep.svelte'
+import Now from './Now.svelte'
 import ShownTools from './ShownTools.svelte'
-import StartsLine from './StartsLine.svelte'
 import type { TalkServices } from './services.ts'
 import { FLAB, type SetUp, titleOf, wordsFor } from './set-up.ts'
 import type { Answer, Card, How, TakenBack, Talked } from './source.ts'
+import type { TalkAbout } from './talk-about.ts'
 import WorkOnForm from './WorkOnForm.svelte'
 import { Wish } from './wish.svelte.ts'
-import { helpFor, modeOf, refusesModel, statusOf, unreadOf, works } from './words.ts'
+import { helpFor, refusesModel, saysNothing, statusOf, unreadOf, works } from './words.ts'
 
 interface Props {
   /** For the ids of elements. The field has this one itself. */
@@ -43,9 +48,11 @@ interface Props {
   asksBelowTool?: boolean
   /** Shows another one, or the form for a new one. */
   onChoose(conversation: Ref | null): void
+  /** What the bar of the panel says of it, and offers. */
+  about?: TalkAbout | undefined
 }
 
-const {
+let {
   id,
   api,
   services,
@@ -53,6 +60,7 @@ const {
   selected,
   asksBelowTool = false,
   onChoose,
+  about = $bindable(),
 }: Props = $props()
 const { talks, drafts } = untrack(() => services)
 
@@ -138,21 +146,6 @@ function lookAgain() {
     void wish.look(inFlab ? FLAB : product, wish.where?.repository || undefined)
 }
 
-/** What the new one would start by itself, as the form says it. Nothing if it has none. */
-const starts = $derived.by(() => {
-  if (conversation || wish.about[wish.engine]?.kind !== 'claude') return
-  if ((!product && !inFlab) || wish.type(product) === 'empty') return
-  if (wish.problem) return 'failed'
-  if (!wish.where) return 'looking'
-  return wish.where.claude_starts?.length ? wish.where.claude_starts : undefined
-})
-
-function seeStarts() {
-  const list = above?.querySelector<HTMLElement>('[data-starts]')
-  list?.scrollIntoView({ block: 'nearest' })
-  list?.focus({ preventScroll: true })
-}
-
 // The engine and the model, which are chosen in the field
 
 const models = untrack(() => api.ready && new ModelsOf(api.ready))
@@ -178,15 +171,25 @@ const fromNext = $derived.by(() => {
   return `From ${from} on: ${next}.${isWorking ? ` This turn goes on with ${now}.` : ''}`
 })
 
+function chooseMode(mode: string) {
+  if (conversation) return change({ mode })
+  wish.mode = mode
+}
+
 async function chooseModel(model: string) {
   if (!conversation) {
     wish.model = model
     return
   }
+  await change({ model })
+}
+
+async function change(wanted: { model: string } | { mode: string }) {
+  if (!conversation) return
   const { id } = conversation
   choosing = true
   report(id)
-  const result = await talks.change(id, { model })
+  const result = await talks.change(id, wanted)
   choosing = false
   if (result.result === 'done') {
     if (conversation?.id === id) written = result.conversation
@@ -196,7 +199,7 @@ async function chooseModel(model: string) {
     id,
     result.reason
       ? visibly(result.reason)
-      : 'Flab didn’t answer, so nobody knows whether it has your model. The field says which one counts.',
+      : 'Flab didn’t answer, so nobody knows whether it has what you chose. The field says what counts.',
   )
 }
 
@@ -278,15 +281,9 @@ $effect(() => {
   const { what, product } = settingUp as NonNullable<typeof settingUp>
   untrack(() => {
     settingUp = undefined
-    if (suggest(wordsFor(what, product))) void seeOwnFiles()
+    suggest(wordsFor(what, product))
   })
 })
-
-/** The words make the field tall. What they would change stays in sight above it. */
-async function seeOwnFiles() {
-  await tick()
-  above?.querySelector('[data-own-files]')?.scrollIntoView({ block: 'nearest' })
-}
 
 /** The words in the field, if they are one of Flab's own that nobody changed. Those give way. */
 function ownWords() {
@@ -316,13 +313,28 @@ function suggest(words: string) {
   return true
 }
 
-/** A command asks for the form that puts this conversation on a work item. */
-const hearsWorkOn = (element: HTMLElement) => {
-  const hear = () => {
-    choosesWorkFor = which
+/** A command, or the menu on the bar of the panel, asks for one of the forms over this one. */
+const hearsMenu = (element: HTMLElement) => {
+  const hears: Record<string, (event: Event) => void> = {
+    'flab:work-on': () => {
+      choosesWorkFor = which
+    },
+    'flab:about': () => {
+      showsAbout = true
+    },
+    'flab:next': () => {
+      madeNow = ''
+      nextFor = which
+    },
+    'flab:find': (event) => {
+      const { detail: how } = event as CustomEvent<How | undefined>
+      finding = how && which ? { ask: { id: which, how } } : {}
+    },
   }
-  element.addEventListener('flab:work-on', hear)
-  return () => element.removeEventListener('flab:work-on', hear)
+  for (const [name, hear] of Object.entries(hears)) element.addEventListener(name, hear)
+  return () => {
+    for (const [name, hear] of Object.entries(hears)) element.removeEventListener(name, hear)
+  }
 }
 
 /** Puts Flab’s words into the field, to work in a private copy. Nothing is sent. */
@@ -391,8 +403,6 @@ const unknown = $derived.by(() => {
   const known = talk?.commands
   return name !== undefined && known !== undefined && !known.includes(name) ? name : undefined
 })
-/** With cards, a message that begins with `/` gets only their numbers. See `said::prompt`. */
-const command = $derived(cards.length > 0 && text.startsWith('/') ? /^\S+/.exec(text)?.[0] : undefined)
 /** What was sent and not answered yet. */
 let outgoing = $state.raw<{
   id: string
@@ -434,6 +444,48 @@ $effect(() => {
   if (choosesWorkFor !== which) choosesWorkFor = undefined
 })
 
+// What is asked, and what can be kept
+
+/** The questions that were answered here, and what went wrong with some. */
+let answered = $state.raw<ReadonlySet<string>>(new Set())
+let notes = $state.raw<Record<string, string>>({})
+const keyOf = (request: string) => `${conversation?.id} ${request}`
+
+/** One question at a time. The next one only takes its place when it is answered, or on a press. */
+let wanted = $state<string>()
+const asking = $derived(
+  open.find(({ id }) => id === wanted && !answered.has(keyOf(id))) ??
+    open.find(({ id }) => !answered.has(keyOf(id))) ??
+    open[0],
+)
+$effect(() => {
+  // So that one that comes later never takes its place.
+  const id = asking?.id
+  untrack(() => {
+    wanted = id
+  })
+})
+const at = $derived(asking ? open.indexOf(asking) : 0)
+function turn(event: MouseEvent, by: number) {
+  if (guard.refuses(event)) return
+  wanted = open[(at + by + open.length) % open.length]?.id
+}
+
+/** The engine, as a person calls it. */
+const engineName = $derived(visibly(engineTitle(engine)))
+
+/** What the last turn changed and nobody has kept, in a copy that somebody has to know about. */
+const files = $derived(
+  talk?.state === 'ready' &&
+    talk.place?.type === 'copy' &&
+    !talk.copy_removed &&
+    !talk.closing &&
+    !talk.branches?.some(({ commit }) => commit) &&
+    waiting.length === 0
+    ? (talk.files ?? 0)
+    : 0,
+)
+
 // Pressing something never does something else than what it said. See `steady.svelte.ts`.
 
 const placeOf = (element: HTMLElement | undefined) => {
@@ -452,17 +504,21 @@ const asks = guard.steady(() => placeOf(above))
 const sends = guard.steady(() => bottomOf(root))
 const stops = guard.steady(() => bottomOf(root))
 let goes = $state<HTMLElement>()
-const adds = guard.steady(() => bottomOf(goes))
+let box = $state<HTMLElement>()
+const adds = guard.steady(() => bottomOf(box))
 // Its own, because a tool can change what “Add” says as often as it likes. Where the person has
 // scrolled to inside it doesn't count.
 const removes = guard.steady(() => bottomOf(goes))
-const nexts = guard.steady(() => bottomOf(root))
 const askSign = $derived(
   JSON.stringify([
     conversation?.id,
     open.map(({ id }) => id),
+    asking?.id,
     waiting.map(({ id }) => id),
+    // “Stop and send” ends this turn, and no other.
+    waiting.length > 0 && [isWorking, talk?.turn],
     allowed.map(({ answer }) => answer),
+    files,
     talk?.tools?.map(({ name, revision }) => [name, revision]),
     showsAbout,
   ]),
@@ -470,7 +526,7 @@ const askSign = $derived(
 const sendSign = $derived(
   JSON.stringify([
     conversation?.id,
-    conversation ? talk?.chosen_model : wish.sign(product),
+    conversation ? [talk?.chosen_model, talk?.chosen_mode] : wish.sign(product),
     conversation ? '' : services.workOn?.ref.id,
     conversation ? '' : isShown,
     cards.map(({ title, text }) => [title, text]),
@@ -499,18 +555,13 @@ $effect(() => {
   void stopSign
   stops.touch()
 })
-$effect(() => {
-  // Not `conversation`: the same one is named again, and the button says the same.
-  void which
-  nexts.touch()
-})
 // The strip is below the tool in its panel. Until the tool’s frame is there, it is further up, and
 // these buttons can be ready by then.
 $effect(() => {
   const panel = root?.parentElement
   if (!panel) return
   const sizes = new ResizeObserver(() => {
-    for (const steady of [sends, stops, nexts]) steady.look()
+    for (const steady of [sends, stops]) steady.look()
   })
   // It says so once for each that it begins to watch, so also for what came or went.
   function watch() {
@@ -537,7 +588,10 @@ $effect(() => {
 $effect(() => {
   if (!below || !goes) return
   // What appears around it moves “Add what is selected”, so it shows that it waits.
-  const resized = new ResizeObserver(() => adds.touch())
+  const resized = new ResizeObserver(() => {
+    adds.touch()
+    removes.look()
+  })
   for (const part of [goes, below]) resized.observe(part, { box: 'border-box' })
   return () => resized.disconnect()
 })
@@ -625,7 +679,7 @@ async function add(event: MouseEvent) {
   if (left.length > 0) why.push(`At most ${mostCards} cards go with a message`)
   if (why.length > 0) report(id, `Not added: ${why.join('. ')}.`)
   await tick()
-  if (hadKeyboard) goes?.querySelector<HTMLElement>('.add')?.focus({ preventScroll: true })
+  if (hadKeyboard) box?.querySelector<HTMLElement>('.add')?.focus({ preventScroll: true })
 }
 
 function remove(event: MouseEvent, at: number) {
@@ -665,6 +719,7 @@ function send(event: Event) {
   // The line about the field says why.
   if (!isKnown) return
   const { text, key, along = [] } = draft
+  if (instead) return void answer(instead, { answer: 'no', message: text })
   if (conversation) {
     const { id } = conversation
     outgoing = { id, text, along, key, send: () => talks.write(id, text, key, along) }
@@ -678,7 +733,7 @@ function send(event: Event) {
         ? 'Choose where it works first. A private copy isn’t possible here.'
         : inFlab
           ? wish.problem
-            ? 'Flab can’t use your Flab repository. Set it up, or choose something else under “About”.'
+            ? 'Flab can’t use your Flab repository. Set it up, or choose something else below the field.'
             : 'Flab is still looking at your Flab repository. Send it again in a moment.'
           : wish.problem
             ? 'Flab can’t look at the folder of this product. Choose an empty folder, or no product.'
@@ -686,7 +741,7 @@ function send(event: Event) {
     )
     return
   }
-  const { engine, model } = wish
+  const { engine, model, mode } = wish
   const work = services.workOn?.ref.id
   const wanted = {
     text,
@@ -699,6 +754,7 @@ function send(event: Event) {
     ...(inFlab && titleOf(text) && { title: titleOf(text) }),
     ...(engine && { engine }),
     ...(model && { model }),
+    ...(mode && { mode }),
     ...(work && { works_on: work }),
   }
   outgoing = { id: newOne, text, along, key, send: () => talks.begin(wanted) }
@@ -848,10 +904,25 @@ function focusField() {
 }
 // Answers
 
-/** The questions that were answered here, and what went wrong with some. */
-let answered = $state.raw<ReadonlySet<string>>(new Set())
-let notes = $state.raw<Record<string, string>>({})
-const keyOf = (request: string) => `${conversation?.id} ${request}`
+/**
+ * The question that the words in the field answer, with a “No”. Only words that began while it was
+ * asked: what somebody was writing before is a message, whatever is asked meanwhile.
+ */
+let instead = $state<string>()
+$effect(() => {
+  const id = asking?.kind === 'permission' && !answered.has(keyOf(asking.id)) ? asking.id : undefined
+  const isEmpty = !text.trim() && cards.length === 0
+  untrack(() => {
+    if (!id) instead = undefined
+    else if (isEmpty) instead = id
+    // Another one than the words were for. They stay, and wait as a message does.
+    else if (instead !== id || cards.length > 0) instead = undefined
+  })
+})
+$effect(() => {
+  void instead
+  sends.touch()
+})
 
 async function answer(request: string, given: Answer) {
   if (!conversation) return
@@ -863,11 +934,9 @@ async function answer(request: string, given: Answer) {
   const { id } = conversation
   const result = await talks.answer(id, request, given)
   if (result.result === 'done') {
-    const place = `${id} ${request}`
-    const kept = drafts.of(place)?.text
-    drafts.write(place, '')
-    // Written for a “No”, and then it was another answer.
-    if (kept && !('message' in given) && !('values' in given)) drafts.putBack(id, [kept])
+    drafts.write(`${id} ${request}`, '')
+    // The words from the field went with the “No”.
+    if ('message' in given && given.message) drafts.sent(id, given.message)
     // What it was is gone, and the keyboard with it.
     await tick()
     if (root?.contains(document.activeElement) || document.activeElement === document.body)
@@ -883,23 +952,15 @@ async function answer(request: string, given: Answer) {
 /** To the next question, or else to the field. Neither does something by itself. */
 function goOn(from: string) {
   const next = open.find(({ id }) => id !== from && !answered.has(keyOf(id)))
-  if (next) document.getElementById(`${id}-${next.id}-title`)?.focus()
-  else focusField()
+  if (!next) return focusField()
+  wanted = next.id
+  void tick().then(() => document.getElementById(`${id}-${next.id}-title`)?.focus())
 }
 
-// After an answer given here, the next question is shown from its start.
-let shown: string[] = []
+// Each question is shown from its start.
 $effect(() => {
-  const now = open.map(({ id }) => keyOf(id))
-  untrack(() => {
-    const isAnswered = shown.some((key) => !now.includes(key) && answered.has(key))
-    shown = now
-    const next = above?.querySelector('.asks > :is(article, form)')
-    if (!(isAnswered && above && next)) return
-    const by = next.getBoundingClientRect().top - above.getBoundingClientRect().top
-    // Rounded down: a browser rounds half a pixel up, which cuts the top of the heading off.
-    above.scrollTop = Math.floor(above.scrollTop + by)
-  })
+  void asking?.id
+  if (above) above.scrollTop = 0
 })
 
 // What somebody wrote for a question that is gone goes into the field.
@@ -925,7 +986,7 @@ const isStopping = $derived(
 )
 
 async function stop(event: MouseEvent, andSend: boolean) {
-  if (!conversation || !talk || !stops.allows(event) || isStopping) return
+  if (!conversation || !talk || isStopping || !(andSend ? asks : stops).allows(event)) return
   const { id } = conversation
   const { turn = 0 } = talk
   const texts = waiting.map(({ text }) => text)
@@ -994,19 +1055,45 @@ async function forget(event: MouseEvent, answer: string) {
 const said = $derived(
   open
     .map(({ agent, kind, request, covers }) => {
-      const does = kind === 'form' ? 'has a question' : askedOf(request, covers).does
-      return `${agentIn(talk?.agents, agent)} ${does}.`
+      const does = kind === 'form' ? 'has a question' : `wants to ${askedOf(request, covers).does}`
+      return `${agentIn(talk?.agents, agent, engineName)} ${does}.`
     })
     .join(' '),
 )
+/** What stands in an empty field. */
+function hintFor() {
+  if (!conversation) return 'Say what you want to know or change'
+  if (instead) return 'Or say what to do instead'
+  if (isWorking) return 'Write, also while it works'
+  return 'Say what to do next'
+}
+
 const help = $derived(talk?.held ? helpFor(talk.held) : undefined)
-/**
- * Right after Flab took the keys back, the line about them stands where “It’s your turn” was, so that
- * what somebody pressed in the tool doesn't move out of sight. A screen reader still has both.
- */
-const givesWay = $derived(
-  guard.fromTool && guard.movedAt !== undefined && talk?.state === 'ready' && !talk.held && !help,
-)
+/** Where it works and how much it asks, in one line below the field. */
+const whereIs = $derived.by(() => {
+  if (!talk?.place) return ''
+  const { place, product, copy_removed: isRemoved } = talk
+  const where = isRemoved
+    ? 'Its private copy was removed'
+    : place.type === 'copy'
+      ? `In a private copy${product ? ` of ${visibly(product)}` : ''}`
+      : place.type === 'folder'
+        ? `In your ${place.flab ? 'Flab repository' : 'own folder'}, ${visibly(place.path)}`
+        : 'In an empty folder'
+  return talk.closing ? `${where} · ${visibly([talk.engine, talk.model].filter(Boolean).join(', '))}` : where
+})
+const isOwn = $derived(talk?.place?.type === 'folder')
+
+$effect(() => {
+  about = {
+    title: conversation ? (talk ? visibly(talk.title) : '') : 'New conversation',
+    canGoOn: Boolean(talk && !talk.closing && ((talk.turn ?? 0) > 0 || waiting.length > 0)),
+    hasCopy: talk?.copy === true,
+    hasWork: talk?.work !== undefined,
+    isOpen: talk !== undefined && !talk.closing,
+    isThere: talk !== undefined,
+  }
+})
 </script>
 
 <svelte:window onfocus={lookAgain} onblur={guard.onblur} />
@@ -1028,7 +1115,7 @@ const givesWay = $derived(
   {@attach guard.listen}
   {@attach hearsLook}
   {@attach hearsSetUp}
-  {@attach hearsWorkOn}
+  {@attach hearsMenu}
 >
   <p class="words" role="status">{said}</p>
   <p class="words" role="status">{guard.refusal}</p>
@@ -1043,9 +1130,16 @@ const givesWay = $derived(
     bind:this={top}
     {@attach guard.enters}
   >
-    <!-- The form for a new conversation has a heading of its own. -->
+    {#if talk && isWorking && open.length === 0 && !isSending && !isStopping && saysNothing(talk)}
+      <Now {talk} name={engineName} />
+    {/if}
     <p
-      class={['small', conversation && !isGone && 'status', (givesWay || !conversation) && 'words']}
+      class={[
+        conversation && !isGone && 'status',
+        (isGone || !conversation || (talk && !isSending && !isStopping && !help && !talk.unread && saysNothing(talk))) &&
+          'words',
+        isWorking && 'goes-on',
+      ]}
       role="status"
     >
       {#if isGone || !conversation}
@@ -1067,7 +1161,8 @@ const givesWay = $derived(
       {/if}
     </p>
     {#if guard.fromTool}
-      <p class={['small', 'keys', guard.movedAt === undefined && 'idle', !givesWay && 'later']}>
+      <!-- Over what the tool shows, so that nothing moves under a press that takes the keyboard. -->
+      <p class={['keys', (guard.movedAt !== undefined || guard.refusal) && 'shown']}>
         {#if guard.movedAt !== undefined}
           <span class="aside">Keys are here, not in the tool.</span>
         {/if}
@@ -1089,89 +1184,83 @@ const givesWay = $derived(
   <div class="above" bind:this={above}>
     <div class="content" bind:this={content}>
       {#if isGone}
-        <p>This conversation isn’t there any more. <button onclick={() => onChoose(null)}>See all of them</button></p>
+        <div class="one">
+          <p>This conversation isn’t there any more.</p>
+          <button onclick={() => onChoose(null)}>See all of them</button>
+        </div>
       {:else if !conversation}
         <NewTalk
-          id="{id}-new"
           {wish}
-          {products}
           {product}
-          onProduct={(name) => {
-            wish.chosen = name
-            lookSaid = ''
-          }}
+          {isFirst}
+          isWritten={text !== ''}
           onLook={look}
           onSetUp={services.openSetup}
           looked={looking && !product && services.productsRead
-            ? 'Choose under “About” which product, and Flab goes on.'
+            ? 'Choose below which product, and Flab goes on.'
             : looking && !services.productsRead
               ? 'Flab is still loading your products, and goes on then.'
               : lookSaid}
           workOn={services.workOn}
           onDropWorkOn={() => services.dropWorkOn()}
         />
-        <!-- Not below the field, where it would take room from the choices. -->
-        <p>
-          <button
-            class="find"
-            onclick={() => {
-              finding = {}
-            }}
-          >
-            Find or delete conversations
-          </button>
-        </p>
       {:else}
-        {#if open.length > 0}
-          <section class="asks" aria-labelledby="{id}-asks">
-            <p id="{id}-asks" class="small">
-              <strong>Flab asks you.</strong>
-              <span class="long">It only ever does that here, below the tool.</span>
-              <span class="short">Only here, below the tool.</span>
-            </p>
-            {#each open as request (request.id)}
-              {#if request.kind === 'form'}
+        {#if asking}
+          <section class="asks" aria-label="Flab asks you">
+            {#if open.length > 1}
+              <div class="turns">
+                <span class="quiet">{at + 1} of {open.length}</span>
+                <button aria-label="The question before" title="The one before" onclick={(event) => turn(event, -1)}>
+                  <Icon path="M15 5l-7 7 7 7" />
+                </button>
+                <button aria-label="The next question" title="The next one" onclick={(event) => turn(event, 1)}>
+                  <Icon path="M9 5l7 7-7 7" />
+                </button>
+              </div>
+            {/if}
+            {#key asking.id}
+              {#if asking.kind === 'form'}
                 <AskForm
-                  id="{id}-{request.id}"
-                  {request}
+                  id="{id}-{asking.id}"
+                  request={asking}
                   agents={talk?.agents}
+                  engine={engineName}
                   steady={asks}
-                  sent={answered.has(keyOf(request.id))}
-                  problem={notes[request.id]}
-                  kept={drafts.of(`${conversation.id} ${request.id}`)?.text ?? ''}
-                  onKeep={(json) => drafts.write(`${conversation.id} ${request.id}`, json)}
-                  onAnswer={(given) => answer(request.id, given)}
+                  sent={answered.has(keyOf(asking.id))}
+                  problem={notes[asking.id]}
+                  kept={drafts.of(`${conversation.id} ${asking.id}`)?.text ?? ''}
+                  onKeep={(json) => drafts.write(`${conversation.id} ${asking.id}`, json)}
+                  onAnswer={(given) => answer(asking.id, given)}
                 />
               {:else}
                 <AskCard
-                  id="{id}-{request.id}"
-                  {request}
+                  id="{id}-{asking.id}"
+                  request={asking}
                   agents={talk?.agents}
+                  engine={engineName}
                   {folder}
                   steady={asks}
-                  sent={answered.has(keyOf(request.id))}
-                  problem={notes[request.id]}
-                  instead={drafts.of(`${conversation.id} ${request.id}`)?.text ?? ''}
-                  onInstead={(text) => drafts.write(`${conversation.id} ${request.id}`, text)}
-                  onAnswer={(given) => answer(request.id, given)}
+                  sent={answered.has(keyOf(asking.id))}
+                  problem={notes[asking.id]}
+                  onAnswer={(given) => answer(asking.id, given)}
                 />
               {/if}
-            {/each}
+            {/key}
           </section>
         {/if}
         {#if waiting.length > 0}
           <ul class="waiting" aria-label="Messages that wait to be sent">
-            {#each waiting as message (message.id)}
-              <li>
-                <div>
-                  <span class="small quiet">Waits to be sent</span>
-                  <p>{visibly(message.text)}</p>
+            {#each waiting as message, index (message.id)}
+              <li class="one">
+                <p>
+                  <b>{talk?.held ? 'Not sent' : 'Waits until it is done'}</b>
+                  <span class="cut" title={visibly(message.text)}>{visibly(message.text)}</span>
                   {#if message.along?.length}
-                    <span class="small quiet">
+                    <span class="cut">
                       With it: {message.along.map(({ title }) => exactly(title)).join(', ')}
                     </span>
                   {/if}
-                </div>
+                </p>
                 <button
                   aria-disabled={!asks.ready}
                   aria-label="Take back “{visibly(message.text.slice(0, 60))}”"
@@ -1179,6 +1268,15 @@ const givesWay = $derived(
                 >
                   Take back
                 </button>
+                {#if isWorking && index === 0}
+                  <button
+                    aria-disabled={!asks.ready || isStopping}
+                    title="Ends what it does now, and sends this"
+                    onclick={(event) => stop(event, true)}
+                  >
+                    Stop and send
+                  </button>
+                {/if}
               </li>
             {/each}
           </ul>
@@ -1198,89 +1296,82 @@ const givesWay = $derived(
             <Made {api} {talk} onOpen={(thing) => services.show(thing)} />
           {/key}
         {/if}
-        {#if showsAbout && talk}
-          <About
-            {api}
-            {talk}
-            {talks}
-            id="{id}-about"
-            steady={asks}
-            onForget={forget}
-            onShow={(thing) => services.show(thing)}
-            onWorkOn={() => {
-              choosesWorkFor = talk.ref.id
-            }}
-            onFind={(how) => {
-              finding = how ? { ask: { id: talk.ref.id, how } } : {}
-            }}
-          />
+        {#if files > 0}
+          <div class="one">
+            <p>
+              <b>{files === 1 ? '1 file changed,' : `${files} files changed,`}</b> only in the
+              private copy
+            </p>
+            <button
+              class="main"
+              aria-disabled={!asks.ready}
+              onclick={(event) => {
+                if (!asks.allows(event)) return
+                madeNow = ''
+                nextFor = which
+              }}
+            >
+              Keep…
+            </button>
+          </div>
         {/if}
       {/if}
     </div>
   </div>
   {#if !isGone}
     <p class="words" role="status">{goesNow}</p>
-    <!-- Above the field. It gives way before the question does, and the field never does. -->
-    <div class={['goes', isBrief && 'brief']} bind:this={goes}>
-      <Along
-        id="{id}-along"
-        {cards}
-        selected={selected.length}
-        {naming}
-        {adding}
-        {adds}
-        {removes}
-        refuses={guard.refuses}
-        onAdd={add}
-        onRemove={remove}
-      />
-    </div>
-    <!-- Outside of what scrolls and shrinks, so that no card is forgotten. -->
-    {#if cards.length > 0}
-      <p id="{id}-along-count" class="small quiet going">
-        {cards.length === 1 ? '1 card goes along.' : `${cards.length} cards go along.`}
-      </p>
-    {/if}
     <div class="below" bind:this={below}>
       {#if draft?.from}
-        <p class="small quiet">
-          From {draft.from.replace(/^The /, 'the ')}. Read it first.
+        <p class="one">
+          <span class="quiet">From {draft.from.replace(/^The /, 'the ')}</span>
         </p>
       {/if}
       {#if drafts.lost}
-        <p class="small attention" role="alert">
-          This browser doesn’t keep what you write. It’s gone when you close this page.
+        <p class="one wrong" role="alert">
+          <span>
+            <b>This browser doesn’t keep what you write.</b> It’s gone when you close this page.
+          </span>
         </p>
       {/if}
-      {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+      {#if problem}<p class="one problem wrong" role="alert"><span>{problem}</span></p>{/if}
       {#if !conversation && !isShown && unshown}
-        <p class="problem" role="alert">
-          Flab can’t load the choices for a new conversation, so it sends nothing. What you write
-          stays here. {visibly(unshown)}
-        </p>
-      {/if}
-      {#if command !== undefined}
-        <p class="small quiet">
-          <code>{visibly(command)}</code>
-          {cards.length === 1
-            ? 'gets only the card’s number, and the agent reads the card.'
-            : 'gets only the cards’ numbers, and the agent reads the cards.'}
+        <p class="one problem wrong" role="alert">
+          <span>
+            Flab can’t load the choices for a new conversation, so it sends nothing. What you write
+            stays here. {visibly(unshown)}
+          </span>
         </p>
       {/if}
       {#if unknown !== undefined}
-        <p class="small attention" role="status">
-          The engine listed no command <code>/{visibly(unknown)}</code>.
+        <p class="one wrong" role="status">
+          <span>The engine listed no command <code>/{visibly(unknown)}</code>.</span>
         </p>
       {/if}
-      {#if starts}<StartsLine {starts} onSee={seeStarts} />{/if}
-      <p class={['small', 'from-next', !fromNext && 'words']} role="status">{fromNext}</p>
+      <!-- The field names it already, and the conversation says where it began. -->
+      <p class="words from-next" role="status">{fromNext}</p>
       <!-- Nothing more can be said once its copy or all of it goes. -->
       <!-- While a question is open, it gets the room, until somebody goes to the field. -->
       <div
         class={['field', isCompact && 'compact']}
         data-field
+        bind:this={box}
         hidden={talk?.closing !== undefined}
       >
+        <!-- It gives way before the question does, and the field never does. -->
+        <div class={['goes', isBrief && 'brief']} bind:this={goes}>
+          <Along
+            id="{id}-along"
+            {cards}
+            {removes}
+            refuses={guard.refuses}
+            onRemove={remove}
+          />
+          {#if cards.length > 0}
+            <p id="{id}-along-count" class="words">
+              {cards.length === 1 ? '1 card goes along.' : `${cards.length} cards go along.`}
+            </p>
+          {/if}
+        </div>
         <textarea
           {id}
           data-draft={draftId}
@@ -1288,7 +1379,7 @@ const givesWay = $derived(
           rows="1"
           aria-label={conversation ? 'Message' : 'First message'}
           aria-describedby="{id}-hint"
-          placeholder={conversation ? 'Write to the engine' : 'What is it about?'}
+          placeholder={hintFor()}
           enterkeyhint="send"
           value={text}
           onclick={() => {
@@ -1302,6 +1393,15 @@ const givesWay = $derived(
           {onkeydown}
         ></textarea>
         <div class="row">
+          <AddSelected
+            id="{id}-add"
+            selected={selected.length}
+            {naming}
+            {adding}
+            {adds}
+            onAdd={add}
+          />
+          <span class="space"></span>
           <!-- It comes back with the whole field. -->
           {#if !isCompact && (!conversation || !talk || talk.engine)}
             <EngineModel
@@ -1321,46 +1421,51 @@ const givesWay = $derived(
                 wish.engine = name
               }}
               onModel={chooseModel}
+              modes={conversation ? (talk?.opened?.modes ?? []) : wish.modes}
+              mode={conversation ? talk?.mode : undefined}
+              chosenMode={(conversation ? talk?.chosen_mode : wish.mode) || undefined}
+              onMode={chooseMode}
               onOpen={() => void models?.read()}
               onAsk={models && !(conversation ? undefined : wish.missing)
                 ? () => void models.ask(engine)
                 : undefined}
             />
           {/if}
-          <div class="buttons">
           {#if isWorking}
-            {#if waiting.length > 0}
-              <button
-                class="and-send"
-                aria-disabled={!stops.ready || isStopping}
-                aria-describedby="{id}-stops"
-                onclick={(event) => stop(event, true)}
-              >
-                Stop and send
-              </button>
-            {/if}
             <button
+              class="round stop"
+              aria-label="Stop"
+              title={waiting.length > 0
+                ? 'Stop. What waits comes back into this field.'
+                : 'Stop'}
               aria-disabled={!stops.ready || isStopping}
-              aria-describedby={waiting.length > 0 ? `${id}-stops` : undefined}
               onclick={(event) => stop(event, false)}
             >
-              Stop
+              <i></i>
             </button>
           {/if}
           <button
-            class="main"
+            class={['round send', instead && text.trim() && 'says']}
+            aria-label={instead && text.trim() ? undefined : 'Send'}
+            title={instead && text.trim() ? undefined : 'Send (Enter)'}
             aria-disabled={phase === 'sending' || adding || !sends.ready || !text.trim() || !isKnown}
             aria-describedby={cards.length > 0 ? `${id}-along-count` : undefined}
             onclick={send}
           >
-            Send
+            {#if instead && text.trim()}No, and send this{/if}
+            <Icon path="M12 19V5M6 11l6-6 6 6" />
           </button>
-          </div>
         </div>
       </div>
-      <p id="{id}-hint" class="small quiet hint" hidden={talk?.closing !== undefined}>
-        <!-- The line on top says it, where it is in sight. -->
-        {#if phase === 'sending' && (!isSending || givesWay)}
+      <p
+        id="{id}-hint"
+        class={[
+          'hint',
+          !(phase === 'sending' && !isSending) && !(!conversation && !isShown && !unshown) && 'words',
+        ]}
+        hidden={talk?.closing !== undefined}
+      >
+        {#if phase === 'sending' && !isSending}
           Sending…
         {:else if !conversation && !isShown && !unshown}
           Flab is loading the choices for this conversation. You can send it then.
@@ -1370,62 +1475,45 @@ const givesWay = $derived(
           Enter sends, and Shift+Enter starts a new line.
         {/if}
       </p>
-      {#if isWorking && waiting.length > 0}
-        <p id="{id}-stops" class="small quiet stops">
-          “Stop” also puts what waits back into this field. “Stop and send” ends this turn, and then
-          sends it.
+      {#if madeNow}<p class="one" role="status"><span>{madeNow}</span></p>{/if}
+      {#if !conversation}
+        <NewWhere
+          id="{id}-new"
+          {wish}
+          {products}
+          {product}
+          closeOn={draftId}
+          refuses={guard.refuses}
+          onProduct={(name) => {
+            wish.chosen = name
+            lookSaid = ''
+          }}
+          onLook={look}
+        />
+      {:else if whereIs}
+        <p class="where" title={whereIs}>
+          <Icon path={isOwn ? 'M3 6h6l2 3h10v10H3z' : 'M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z'} size={14} />
+          <span><span class="words">Where it works: </span>{whereIs}</span>
         </p>
-      {/if}
-      {#if madeNow}<p class="small" role="status">{madeNow}</p>{/if}
-      {#if talk?.place}
-        <div class={['place small', talk.place.type === 'folder' && 'attention']}>
-          <span>
-            {#if talk.copy_removed}
-              Its private copy was removed
-            {:else if talk.place.type === 'copy'}
-              Works in a private copy{talk.product ? ` of ${visibly(talk.product)}` : ''}
-            {:else if talk.place.type === 'folder'}
-              {talk.place.flab ? 'Works in your Flab repository' : 'Works in your own folder'}
-              {visibly(talk.place.path)}
-            {:else}
-              Works in an empty folder
-            {/if}
-            <!-- The field says them, and here it is gone. -->
-            {#if talk.closing}· {visibly([talk.engine, talk.model].filter(Boolean).join(', '))}{/if}
-            {#if talk.mode}
-              · <span class={[talk.mode.asks === 'never' && 'never']}>{modeOf(talk.mode)}</span>
-              {#if talk.mode.paid}· paid by use, with an API key{/if}
-            {/if}
-            {#if wish.about[talk.engine ?? '']?.kind === 'claude'}· costs at list price{/if}
-          </span>
-          <span class="acts">
-          {#if !talk.closing && ((talk.turn ?? 0) > 0 || waiting.length > 0)}
-            <button
-              aria-disabled={!nexts.ready}
-              onclick={(event) => {
-                if (!nexts.allows(event)) return
-                madeNow = ''
-                nextFor = talk.ref.id
-              }}
-            >
-              Next step
-            </button>
-          {/if}
-          <button
-            aria-expanded={showsAbout}
-            onclick={() => {
-              showsAbout = !showsAbout
-            }}
-          >
-            Place and permissions{allowed.length ? ` (${allowed.length} allowed)` : ''}
-          </button>
-          </span>
-        </div>
       {/if}
     </div>
   {/if}
 </section>
 
+{#if showsAbout && talk}
+  <About
+    {api}
+    {talk}
+    {talks}
+    id="{id}-about"
+    steady={asks}
+    onForget={forget}
+    onShow={(thing) => services.show(thing)}
+    onClose={() => {
+      showsAbout = false
+    }}
+  />
+{/if}
 {#if finding}
   <Finder
     {services}
@@ -1466,19 +1554,24 @@ const givesWay = $derived(
 {/if}
 
 <style>
-  .field[hidden],
-  .hint[hidden] {
-    display: none;
-  }
-
   .strip {
+    container: strip / inline-size;
+    position: relative;
     display: flex;
     flex: 0 1 auto;
     flex-direction: column;
+    gap: 8px;
     min-width: 0;
     min-height: 0;
     max-height: 78%;
+    padding: 10px 12px;
     border-top: 1px solid var(--flab-line);
+  }
+
+  /* In the middle, as wide as what was said above it. */
+  .strip > :is(.top, .above, .below) {
+    width: min(760px, 100%);
+    margin-inline: auto;
   }
 
   /* The question counts most, and its answers need room below it. */
@@ -1486,36 +1579,100 @@ const givesWay = $derived(
     max-height: 90%;
   }
 
-  .asking .hint {
-    display: none;
+  /* Nothing was ever said, so there is nothing above it. */
+  .first {
+    flex: 1000 1 auto;
+    max-height: none;
+    border: 0;
   }
 
-  /* There is a list of the last ones above it. */
-  .new {
-    max-height: 66%;
+  .first .above {
+    display: flex;
+    flex: 1 1 auto;
+    flex-direction: column;
   }
 
-  /* Above it are only the head of the panel and one sentence. */
-  .strip.new.first {
-    max-height: calc(100% - 140px);
+  .first .content {
+    flex: 1;
   }
 
   .top {
     flex: none;
-    padding: 6px var(--flab-space-frame) 0;
+    min-height: 0;
+    padding: 0 4px;
+    border-radius: 6px;
+    font-size: 13.5px;
     overflow-wrap: anywhere;
   }
 
-  /* As easy to hit as any button, without making its line higher. */
+  /* Only words for a screen reader, so it takes no room. */
+  .top:not(:has(> :not(.words, .keys))) {
+    margin-bottom: -8px;
+  }
+
+  .top:not(:has(> :not(.words, .keys))):focus-visible {
+    min-height: 6px;
+  }
+
+  .goes-on::before {
+    content: '';
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    margin-right: 9px;
+    border: 2px solid var(--flab-line);
+    border-top-color: var(--flab-selected-text);
+    border-radius: 50%;
+    vertical-align: -1px;
+    animation: turn 0.8s linear infinite;
+  }
+
+  @keyframes turn {
+    to {
+      transform: rotate(1turn);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .goes-on::before {
+      animation: none;
+    }
+  }
+
+  .keys {
+    position: absolute;
+    right: 12px;
+    bottom: calc(100% + 8px);
+    z-index: 2;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 14px;
+    border: 1px solid var(--flab-line);
+    border-radius: 999px;
+    background: var(--flab-panel);
+    box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+    font-size: 13px;
+  }
+
+  .top:not(:focus-within) > .keys:not(.shown) {
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
   .here {
-    min-height: 44px;
-    margin-block: -12px;
+    min-height: 32px;
     padding: 0;
     background: none;
     color: inherit;
     font-size: inherit;
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    font-weight: 600;
+  }
+
+  .here:hover {
+    box-shadow: none;
   }
 
   .above {
@@ -1524,48 +1681,43 @@ const givesWay = $derived(
     overflow-y: auto;
     /* What appears here must not pull something else under a finger. */
     overflow-anchor: none;
+    scrollbar-width: thin;
+  }
+
+  .above:not(:has(.content > *)) {
+    display: none;
   }
 
   .content {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: 14px;
-    padding: 0 var(--flab-space-frame);
-  }
-
-  .content > :global(*) {
-    margin-top: 10px;
-  }
-
-  .content > p {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
     gap: 10px;
-  }
-
-  /* What is cut off there can be scrolled to, and the line says where the form ends. */
-  .new .above {
-    border-bottom: 1px solid var(--flab-line);
-  }
-
-  .new .content {
-    padding-bottom: 8px;
+    /* The outline of a button at the edge. */
+    padding: 2px 4px;
   }
 
   .asks {
-    display: grid;
-    gap: 14px;
+    position: relative;
     min-width: 0;
-    padding: 10px 14px 12px;
-    border: 2px solid var(--flab-attention-text);
-    border-radius: var(--flab-shape-item);
   }
 
-  /* Where one question ends and the next starts. */
-  .asks > :global(:is(article, form) ~ :is(article, form)) {
-    padding-top: 10px;
-    border-top: 2px solid var(--flab-attention-text);
+  .turns {
+    display: flex;
+    float: right;
+    align-items: center;
+    gap: 2px;
+    margin: -4px -4px 0 12px;
+    font-size: 13px;
+  }
+
+  .turns button {
+    display: grid;
+    place-items: center;
+    width: 32px;
+    min-height: 30px;
+    padding: 0;
+    background: none;
+    color: var(--flab-text-quiet);
   }
 
   .waiting {
@@ -1573,108 +1725,104 @@ const givesWay = $derived(
     gap: 8px;
   }
 
-  .waiting li {
+  /* One thing to know, in one row, and at most two things to do about it. */
+  .strip :global(.one) {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 20px;
-    padding: 6px 6px 6px 14px;
-    border: 1px dashed var(--flab-text-quiet);
-    border-radius: var(--flab-shape-item);
-  }
-
-  .waiting div {
+    gap: 8px;
     min-width: 0;
-    max-width: var(--flab-reading-width);
-  }
-
-  .waiting p {
-    display: -webkit-box;
-    overflow: hidden;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 3;
-    line-clamp: 3;
+    padding: 0 0 0 4px;
+    font-size: 13.5px;
     overflow-wrap: anywhere;
-    white-space: pre-wrap;
   }
 
-  .waiting button {
+  .content > :global(.one),
+  .waiting .one {
+    padding-left: 0;
+  }
+
+  .strip :global(.one > :is(p, span)) {
+    flex: 1 1 220px;
+    min-width: 0;
+  }
+
+  .strip :global(.one b) {
+    font-weight: 600;
+  }
+
+  .strip :global(.one button) {
     flex: none;
+    min-height: 36px;
+    padding: 0 14px;
+  }
+
+  .strip :global(.one button.main) {
+    background: var(--flab-accent-fill);
+    color: var(--flab-accent-text);
+  }
+
+  .wrong {
+    color: var(--flab-attention-text);
+  }
+
+  .cut {
+    display: block;
+    overflow: hidden;
+    color: var(--flab-text-quiet);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @container strip (width < 460px) {
+    .strip :global(.one:has(button + button) > p) {
+      flex-basis: 100%;
+    }
   }
 
   .below {
     display: grid;
     flex: none;
-    gap: 6px;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
     min-width: 0;
-    padding: 8px var(--flab-space-frame) 10px;
   }
 
-  .going {
-    flex: none;
-    padding: 4px var(--flab-space-frame) 0;
-  }
-
-  .goes {
-    flex: 0 4 auto;
-    /* The row with “Add”, and the space above it. */
-    min-height: 50px;
-    overflow-y: auto;
-    padding: 6px var(--flab-space-frame) 0;
-    overflow-anchor: none;
-  }
-
-  .goes:not(:has(:global(button, p))) {
-    display: none;
-  }
-
-  /* The form for a new conversation is long. A card that was added is in sight all the same, */
-  .strip.new .goes:has(:global(.cards)) {
-    min-height: min(112px, 22dvh);
-  }
-
-  /* and one that somebody reads gets room for some lines. */
-  .strip.new .goes:has(:global([aria-expanded='true'])) {
-    flex-shrink: 1;
-    min-height: min(240px, 30dvh);
-  }
-
-
-  .below p {
-    overflow-wrap: anywhere;
-  }
-
-  .status {
-    font-weight: 600;
-  }
-
-  /* One frame around what is written, with what it goes to and what sends it below, or after it
-     where the panel is wide: a button isn't put at the far edge of one. */
   .field {
     display: flex;
-    flex-wrap: wrap;
-    align-items: flex-end;
-    justify-content: flex-end;
-    column-gap: 8px;
+    flex-direction: column;
+    gap: 6px;
     min-width: 0;
-    padding: 0 4px 4px;
-    border: 1px solid var(--flab-text-quiet);
-    border-radius: calc(var(--flab-shape-item) + 6px);
+    padding: 8px 8px 7px 14px;
+    border: 1.5px solid var(--flab-text-quiet);
+    border-radius: min(16px, calc(var(--flab-shape-item) * 1.35));
     background: var(--flab-panel);
   }
 
-  .field:not(.compact):has(textarea:focus-visible) {
-    outline: 2px solid var(--flab-selected-text);
-    outline-offset: 1px;
+  .field:has(textarea:focus) {
+    border-color: var(--flab-selected-text);
+    box-shadow: 0 0 0 3px var(--flab-selected-fill);
+  }
+
+  /* As a person sees it who uses other colours than those of the page. */
+  @media (forced-colors: active) {
+    .field:has(textarea:focus) {
+      outline: 2px solid;
+    }
+  }
+
+  .goes:not(:has(:global(li))) {
+    display: none;
   }
 
   textarea {
-    flex: 1 1 260px;
+    display: block;
+    width: 100%;
     min-width: 0;
-    min-height: 44px;
-    max-height: min(200px, 30dvh);
-    padding: 10px 12px 6px;
+    min-height: 23px;
+    max-height: min(180px, 30dvh);
+    padding: 0;
     border: 0;
-    border-radius: var(--flab-shape-item);
     outline: none;
     background: none;
     color: inherit;
@@ -1683,155 +1831,100 @@ const givesWay = $derived(
     resize: none;
   }
 
-  /* With three buttons there may be no room for the choice beside them. Then it goes above. */
-  .row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 4px 8px;
-    min-width: 0;
-    margin-left: auto;
-  }
-
   textarea::placeholder {
     color: var(--flab-text-quiet);
     opacity: 1;
   }
 
-  .buttons {
+  .row {
     display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .space {
+    flex: 1;
+  }
+
+  .round {
+    display: grid;
     flex: none;
-    gap: 8px;
-  }
-
-  .from-next {
-    overflow-wrap: anywhere;
-  }
-
-  /* One row, without the choice of engine and model. */
-  .field.compact {
-    gap: 8px;
+    place-items: center;
+    width: 36px;
+    min-height: 36px;
+    margin-left: 4px;
     padding: 0;
-    border: 0;
-    background: none;
+    border-radius: min(50%, calc(var(--flab-shape-button) + 1px));
   }
 
-  .compact textarea {
-    /* Beside its buttons also in a narrow panel, which leaves a line more for the question. */
-    flex: 1 1 120px;
-    padding-block: 10px;
-    border: 1px solid var(--flab-text-quiet);
-    background: var(--flab-panel);
-  }
-
-  .compact textarea:focus-visible {
-    outline: 2px solid var(--flab-selected-text);
-    outline-offset: 1px;
-  }
-
-  .main {
+  .send {
     background: var(--flab-accent-fill);
     color: var(--flab-accent-text);
   }
 
-  [aria-disabled='true'] {
+  .send.says {
+    grid-auto-flow: column;
+    gap: 6px;
+    width: auto;
+    padding: 0 10px 0 14px;
+    border-radius: var(--flab-shape-button);
+    font-size: 13px;
+  }
+
+  /* One thing leads. While Flab asks or offers something, that is it, and not an empty field. */
+  .strip:has(:global(.content .main)) .field:has(textarea:placeholder-shown) .send {
+    background: var(--flab-quiet);
+    color: var(--flab-text-quiet);
+  }
+
+  .stop i {
+    width: 11px;
+    height: 11px;
+    border-radius: 2px;
+    background: currentColor;
+  }
+
+  .send[aria-disabled='true']:not(.field:has(textarea:placeholder-shown) .send),
+  .stop[aria-disabled='true'],
+  :is(.waiting, .content) [aria-disabled='true'] {
     opacity: 0.6;
   }
 
-  .place {
+  .hint {
+    padding: 0 4px;
+    color: var(--flab-text-quiet);
+    font-size: 12.5px;
+  }
+
+  .where {
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 0 20px;
-  }
-
-  /* The two stay together, on the line of the place if there is room for both. */
-  .place .acts {
-    display: flex;
-    flex: 0 0 auto;
-    gap: 0 4px;
-  }
-
-  .place > span:first-child {
-    flex: 0 1 auto;
+    gap: 6px;
     min-width: 0;
-    max-width: var(--flab-reading-width);
-    overflow-wrap: anywhere;
+    min-height: 22px;
+    padding: 0 4px;
+    color: var(--flab-text-quiet);
+    font-size: 12.5px;
+
+    > span {
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+
+    > :global(svg) {
+      flex: none;
+    }
   }
 
-  .place button {
-    padding: 0 10px;
-    background: none;
-    color: inherit;
-    font-size: inherit;
-    text-decoration: underline;
-    text-underline-offset: 3px;
+  code {
+    font: var(--flab-type-size-code) var(--flab-type-code);
   }
 
-  .never {
-    display: inline-block;
-    padding: 0 6px;
-    border: 1px solid currentColor;
-    border-radius: var(--flab-shape-item);
-    background: var(--flab-attention-fill);
-    color: var(--flab-attention-text);
-    font-weight: 700;
-  }
-
-  .attention,
-  .problem {
-    padding: 6px 12px;
-    border-radius: var(--flab-shape-item);
-    background: var(--flab-attention-fill);
-    color: var(--flab-attention-text);
-  }
-
-  .short {
+  .field[hidden],
+  .hint[hidden] {
     display: none;
-  }
-
-  /*
-   * A press in a tool takes the keyboard from here as soon as it begins. A line that comes with that
-   * would make the tool lower, and what is pressed would move away before the press ends. So such a
-   * line takes its room a moment later. One that stands where another stood takes none.
-   */
-  .keys.later {
-    animation: after-the-press 0s 1s backwards;
-  }
-
-  @keyframes after-the-press {
-    from {
-      max-height: 0;
-      margin: 0;
-      overflow: hidden;
-      visibility: hidden;
-    }
-  }
-
-  /* On a phone the line with the keys has room for one thing, and a screen reader gets both. */
-  @media (width < 760px) {
-    .aside {
-      position: absolute;
-      overflow: hidden;
-      width: 1px;
-      height: 1px;
-      clip-path: inset(50%);
-    }
-  }
-
-  /*
-   * A finger can't mean anything else, so the line would only take room. A screen reader finds it,
-   * and who has a keyboard sees it while the keys are on this line.
-   */
-  @media (pointer: coarse) {
-    .top:not(:focus-within) .keys.idle {
-      position: absolute;
-      overflow: hidden;
-      width: 1px;
-      height: 1px;
-      clip-path: inset(50%);
-    }
   }
 
   .words {
@@ -1842,80 +1935,79 @@ const givesWay = $derived(
     clip-path: inset(50%);
   }
 
-  @media (width < 760px) {
+  @media (pointer: coarse), (width < 760px) {
+    .round {
+      width: 44px;
+      min-height: 44px;
+    }
+
+    .send.says {
+      width: auto;
+    }
+
+    .here,
+    .turns button,
+    .strip :global(.one button) {
+      min-height: 44px;
+    }
+
+    .turns button {
+      width: 44px;
+    }
+
     /* Smaller, and a phone makes the whole page larger when somebody writes. */
     textarea {
       font-size: 16px;
     }
   }
 
+  @media (width < 760px) {
+    .strip {
+      padding: 8px 10px 10px;
+    }
+  }
+
   /* A question counts most, and there is little room. So the field is one line until somebody goes
      there, and what stops the engine stays beside it. */
   @media (width < 760px), (height < 560px) {
-    .long {
-      display: none;
-    }
-
-    .short {
-      display: inline;
-    }
-
-    .asking .top {
-      padding-top: 0;
-      line-height: 1.3;
-    }
-
-    .asking .content {
-      padding-inline: 10px;
-    }
-
-    .asking .content > :global(*) {
-      margin-top: 4px;
-    }
-
-    .asking .asks {
+    .strip:not(.first) {
       gap: 6px;
-      padding: 4px 8px;
     }
 
-    .asking .below {
-      /* Otherwise the field is as wide as it likes, and pushes “Stop” out of the panel. */
-      grid-template-columns: minmax(0, 1fr);
-      padding-block: 3px 4px;
-    }
-
-    /* A question gets the room, and the line about the cards stays. */
     .goes.brief {
       display: none;
     }
 
     .brief .field {
-      flex-wrap: nowrap;
+      flex-direction: row;
+      align-items: center;
+      padding-block: 2px;
     }
 
-    .brief .field textarea {
+    .brief textarea {
       flex: 1 1 0;
-      height: 44px;
-      max-height: 44px;
+      height: 24px;
+      max-height: 24px;
       overflow: hidden;
       white-space: nowrap;
       field-sizing: fixed;
     }
 
-    .brief :is(.main, .and-send, .place, .stops) {
+    .brief .row {
+      flex: none;
+    }
+
+    .brief .send,
+    .brief :global(.add) {
       display: none;
     }
   }
 
-  /* The keyboard of a phone is open. What counts now is the field, in one row where there is room. */
+  /* The keyboard of a phone is open. What counts now is the field. */
   @media (height < 480px) {
+    .where,
     .hint {
       display: none;
-    }
-
-    textarea {
-      flex-basis: 200px;
-      padding-block: 10px;
     }
   }
 </style>
