@@ -8,7 +8,7 @@ use flab_factory::{
     ADDED_FILE, AddedLine, Origin, Problem, TOOL_FILE, Version, WORKSPACES, check_workspace_name,
     connectors, remove_added, write_added,
 };
-use flab_runner::asker::{Asker, Through};
+use flab_runner::asker::{Asker, Through, Who};
 use flab_runner::git::strange::{self, Which};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use super::super::commands::{compare, readable};
 use super::super::connections::only_a_person;
 use super::super::edit::hash_of;
 use super::super::{Tools, is_off, lock, on_disk, reference};
-use super::parts::{self, AddedPart, SomeoneElses, gained};
+use super::parts::{self, AddedPart, SomeoneElses, gained, runs_other};
 use super::{Line, Now, Seen, Yes, read_folder, read_list, write_whole};
 use crate::error::at;
 use crate::repository::{Edits, File, Files, Repository};
@@ -80,7 +80,22 @@ pub enum AddedAnswer {
         names: Vec<String>,
         /// Of the Flab repository, if it changed.
         commit: Option<String>,
+        /// The new versions among them, also those that nobody was asked about.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        updated: Vec<Updated>,
     },
+}
+
+/// What the person hears after an update, with the way back.
+#[derive(Debug, Serialize)]
+pub struct Updated {
+    pub name: String,
+    pub before: Before,
+    pub commit: String,
+    pub tag: Option<String>,
+    /// What to send to have the version from before again. A folder has only one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub back: Option<Value>,
 }
 
 /// The one question, about one extension or about everything that is new.
@@ -133,8 +148,10 @@ pub struct Before {
     pub tag: Option<String>,
     /// What the files of the new version have that is different.
     pub diff: String,
-    /// What it can do now and couldn't. With none of these, showing the difference is enough.
+    /// What it can do now and couldn't. With none of these, pressing "Update" is enough.
     pub asks_again: Vec<String>,
+    /// The commands that are the same and start other content, such as a changed script.
+    pub runs_other: Vec<String>,
 }
 
 /// One commit in the Flab repository, or the list of this computer.
@@ -762,6 +779,7 @@ impl Tools {
             tag: yes.tag,
             diff: short(diff),
             asks_again: gained(&old, parts),
+            runs_other: runs_other(&old, parts),
         })
     }
 
@@ -794,7 +812,20 @@ impl Tools {
                 .collect::<Vec<_>>(),
         ]);
         let hash = hash_of(&seen.to_string());
-        if agree.as_ref() != Some(&hash) {
+        let at_once = agree.is_none()
+            && !of.is_empty()
+            && goes_without_a_question(lines, &by)
+            && of.iter().zip(&ones).all(|(looked, one)| {
+                let before = one.before.as_ref();
+                let can_the_same = before.is_some_and(|before| before.asks_again.is_empty());
+                can_the_same && looked.says.is_empty() && looked.seen.named
+            })
+            && planned.as_ref().is_none_or(|(_, how)| match how {
+                // What somebody changed there by hand would go into the commit.
+                How::Commit(_, now, _) => !now.uncommitted.contains(ADDED_FILE),
+                How::Write(..) => true,
+            });
+        if !at_once && agree.as_ref() != Some(&hash) {
             return Ok(Step::Ask {
                 of: ones,
                 plan: planned.map(|(planned, _)| planned),
@@ -863,7 +894,22 @@ impl Tools {
         change.commit()?;
         drop(index);
         self.shared.news.send_replace(());
-        Ok(Step::Done(AddedAnswer::Done { names, commit }))
+        let updated = of.iter().zip(ones).filter_map(|(looked, one)| {
+            let before = one.before?;
+            let back = json!({"do": "update", "name": one.name, "to": before.commit});
+            Some(Updated {
+                name: one.name,
+                back: (!looked.here).then_some(back),
+                before,
+                commit: one.commit,
+                tag: one.tag,
+            })
+        });
+        Ok(Step::Done(AddedAnswer::Done {
+            names,
+            commit,
+            updated: updated.collect(),
+        }))
     }
 
     /// Removes what Flab built of the tools of an extension.
@@ -1142,6 +1188,13 @@ enum Step {
         plan: Option<Planned>,
         agree: String,
     },
+}
+
+/// Whoever presses "Update" on Flab's page has asked for the new version. A command in a terminal
+/// shows it first, because an agent can start one too.
+fn goes_without_a_question(lines: &Lines, by: &Asker) -> bool {
+    let is_update = matches!(lines, Lines::Stay | Lines::Write(_));
+    is_update && by.who == Who::Person && by.through != Some(Through::Command)
 }
 
 fn known<'a>(now: &'a Now, name: &str) -> Result<&'a Line> {

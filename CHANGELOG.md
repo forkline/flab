@@ -21,4 +21,5 @@ The first release.
 - Ask the agent that you talk to for a panel or another tool. Before you keep it in your workspace, you see what it made, what it may do and a preview. If it fails there, one press asks the agent to fix it.
 - "Allow in this conversation" also covers the same command with other arguments, other files of the folder and other pages of a server, and never more than the engine would remember itself. The question says what it covers. A conversation with Claude Code stays in the mode that you chose, also after a restart and after a plan.
 - A run goes on when something was refused: the agent is told to do the rest without it. With Claude Code, a worker that names no mode has your own if that is `auto` or `bypassPermissions`. On a branch from elsewhere it doesn't.
+- "Update" of an extension happens at once and says what changed, with the way back. It asks first only if the new version can do more.
 - When an engine answers with an error, such as a reached limit, you get its own sentence, and how long to wait if it says so.
