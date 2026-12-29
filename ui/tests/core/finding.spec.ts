@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
-import { click, ended, field, openTalk, press, status, strip, talk, write } from './talking.ts'
+import { ended, field, more, openTalk, press, status, strip, talk, write } from './talking.ts'
 
 const finder = (page: Page) => page.getByRole('dialog', { name: 'All conversations' })
 const sure = (page: Page) => page.getByRole('dialog', { name: /^(Delete|Remove)/ })
@@ -27,8 +27,7 @@ test('a search leads to the place, and what it quotes stays apart', async ({ pag
   })
   await bench.serve()
   await said(page, bench, 'Where is it?')
-  await click(page, /^Place and permissions/)
-  await press(page, 'Search all').click()
+  await more(page, 'Find or delete conversations')
   await finder(page).getByRole('searchbox').fill('zebr')
   const hit = finder(page).getByRole('button', { name: /The engine wrote/ })
   await expect(hit).toContainText('<img src=x>')
@@ -53,8 +52,7 @@ test('a copy is removed and then all of it, each after saying what goes', async 
   await bench.serve()
   await said(page, bench, 'Change the greeting')
   await field(page).fill('What I never sent')
-  await click(page, /^Place and permissions/)
-  await press(page, 'Remove the copy…').click()
+  await more(page, 'Remove the copy…')
   await expect(sure(page)).toContainText('greeting.txt')
   await expect(sure(page).getByRole('button', { name: 'Keep it' })).toBeVisible()
   // Too early, and twice as fast, does nothing.
@@ -84,7 +82,6 @@ test('a deletion that goes on is asked about until it is done', async ({ page, c
   const bench = await create({ talk: [[{ say: 'Done' }]] })
   await bench.serve()
   await said(page, bench, 'Say done')
-  await click(page, /^Place and permissions/)
   // As after a request that waited as long as it does: Flab is asked, and the answer says less.
   await page.route(/\/delete$/, async (route) => {
     if (!route.request().postData()?.includes('sure')) return route.fallback()
@@ -110,8 +107,7 @@ test('work in another working copy inside the copy is said to be lost with it', 
   })
   await bench.serve()
   await said(page, bench, 'Work elsewhere')
-  await click(page, /^Place and permissions/)
-  await press(page, 'Remove the copy…').click()
+  await more(page, 'Remove the copy…')
   const others = sure(page).locator('p', { hasText: 'Not committed in other working copies' })
   await expect(sure(page)).toContainText('repo.git/.claude/worktrees/one/note')
   await expect(others).toContainText('lost. No patch has them')
@@ -124,7 +120,7 @@ test('work in another working copy inside the copy is said to be lost with it', 
   // done, Flab refuses to look, and the question closes with the reason.
   await ended(bench, 2)
   // The place is still open.
-  await press(page, 'Remove the copy…').click()
+  await more(page, 'Remove the copy…')
   await expect(sure(page)).toContainText('beside/note', { timeout: 30_000 })
   await expect(others).toContainText(
     'What is under worktree/ or repo.git/ is lost. Other files stay',
@@ -147,8 +143,7 @@ test('names that look the same are all listed, also after another look', async (
     const json = { done: false, sure: 'x', changed: looks > 1, loses: { ...loses, ...counts } }
     await route.fulfill({ json })
   })
-  await click(page, /^Place and permissions/)
-  await press(page, 'Delete…').click()
+  await more(page, 'Delete…')
   const listed = sure(page).getByRole('listitem')
   await expect(listed).toHaveText(['a', 'n�', 'n�', 'z'])
   await push(page, 'Delete for good')
@@ -169,8 +164,7 @@ test('what was kept of a deleted one goes, also when the list is not all', async
     await route.fulfill({ response: answer, json: { ...(await answer.json()), more: true } })
   })
   await page.evaluate(() => localStorage.setItem('draft gone4567', '{"text":"x","key":"k"}'))
-  await click(page, /^Place and permissions/)
-  await press(page, 'Search all').click()
+  await more(page, 'Find or delete conversations')
   await expect(finder(page)).toContainText('There are older ones.')
   const kept = () => page.evaluate(() => localStorage.getItem('draft gone4567'))
   await expect.poll(kept).toBeNull()

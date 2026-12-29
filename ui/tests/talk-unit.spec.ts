@@ -23,15 +23,15 @@ test('a command is shown with its folder, and with all else that the engine send
       '/copy',
     )
   const { does, parts, says, always } = ask({ command: 'make', timeout: 5, description: 'Tests' })
-  expect(does).toBe('wants to run this command')
+  expect(does).toBe('run this command')
   expect(parts).toEqual([
     { label: 'Command', text: 'make' },
     { label: 'In the folder', text: '/copy' },
     { label: 'With', text: '{\n  "timeout": 5\n}' },
   ])
   expect(says).toEqual(['Tests'])
-  expect(always?.button).toBe('Allow here')
-  expect(always?.means).toContain('exactly this command in this conversation')
+  expect(always?.button).toBe('Allow in this conversation')
+  expect(always?.means).toContain('Exactly this command')
   const other = ask({ command: 'make', cwd: '/', workdir: '/etc' }, { locations: [{ path: '/x' }] })
   expect(other.parts.map(({ text }) => text)).toEqual([
     'make',
@@ -55,7 +55,7 @@ test('a change shows its texts once, and never leaves out one that is different'
       'change',
     )
   const same = ask({ filePath: 'a.ts', oldString: 'two', newString: '2' })
-  expect(same.does).toBe('wants to change this file')
+  expect(same.does).toBe('change this file')
   expect(same.parts).toEqual([{ label: 'File', text: 'a.ts' }])
   expect(same.changes[0]?.patch).toContain('-two\n+2')
   const different = ask({ filePath: 'b.ts', newString: 'rm -rf' })
@@ -66,7 +66,7 @@ test('a change shows its texts once, and never leaves out one that is different'
 test('what an engine doesn’t say is said too', () => {
   for (const request of [null, {}, { toolCall: 3 }, { toolCall: { title: 'Trust me' } }]) {
     const { does, parts } = askedOf(request, undefined)
-    expect(does).toBe('wants to do this')
+    expect(does).toBe('do this')
     expect(parts[0]?.label).toContain('The engine doesn’t say what')
   }
 })

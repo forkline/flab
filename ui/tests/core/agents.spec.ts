@@ -7,6 +7,8 @@ import {
   asked,
   click,
   field,
+  more,
+  openList,
   openTalk,
   press,
   status as state,
@@ -382,7 +384,7 @@ test('the tool follows the conversation, reads an agent and leads to its questio
   await openTalk(page, bench)
   await write(page, 'Move the callers')
   await asked(bench)
-  await expect(strip(page).getByRole('article', { name: /wants to/ })).toBeVisible()
+  await expect(strip(page).getByRole('article', { name: /^May / })).toBeVisible()
   await command(page, 'Open Agents')
   const map = agents(page)
   await expect(map.getByRole('treeitem')).toHaveCount(5)
@@ -402,7 +404,7 @@ test('the tool follows the conversation, reads an agent and leads to its questio
   await asking.getByRole('button', { name: 'Show the question' }).click()
   // The conversation takes the focus, and never an answer or the field.
   await expect(slot(page, 'Conversation')).toBeFocused()
-  await expect(strip(page).getByRole('article', { name: /wants to/ })).toBeInViewport()
+  await expect(strip(page).getByRole('article', { name: /^May / })).toBeInViewport()
 })
 
 test('the tool keeps showing the agents when the conversation that it follows is closed', async ({
@@ -512,10 +514,7 @@ test('a map that shows a run is not taken for the map of a conversation', async 
   await command(page, 'Open Conversation')
   // With the question open, the panel has room for the folded line only, and `choose` waits for
   // the messages.
-  await talk(page)
-    .getByRole('list', { name: 'Conversations' })
-    .getByRole('button', { name: /Move the callers/ })
-    .click()
+  await (await openList(page)).getByRole('button', { name: /Move the callers/ }).click()
   await expect(line(page)).toBeVisible()
   await command(page, 'Open Agents')
   // A run is selected there already, so the map shows that one.
@@ -601,7 +600,7 @@ test('a tool switches no conversation below a form of Flab', async ({ page, crea
   const frame = tool(page, 'Chooser')
   await reads(page)
   await frame.getByRole('button', { name: 'Let go' }).click()
-  await click(page, 'Next step')
+  await more(page, 'Next step…')
   const form = page.getByRole('dialog')
   await expect(form).toBeVisible()
   const letGo = () =>
@@ -635,7 +634,7 @@ test('runs made from the conversation are branches of its map, and appear live',
   await openTalk(page, bench)
   await write(page, 'Round once, at the total')
   await expect(state(page)).toContainText('It’s your turn.')
-  await click(page, 'Next step')
+  await more(page, 'Next step…')
   const make = page
     .getByRole('dialog', { name: 'Next step' })
     .getByRole('button', { name: 'Make the work item', exact: true })

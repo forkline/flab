@@ -4,7 +4,7 @@ import { command, resize, slot, tool } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, painted, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
-import { field, write } from './talking.ts'
+import { field, more, write } from './talking.ts'
 import { allow, asking, connect, Forkline } from './there.ts'
 import { add, choose, item, items, itemTitle, openWork, row } from './work.ts'
 
@@ -154,8 +154,9 @@ test('the links of an item, and a conversation that starts on it', async ({ page
   await expect(around(page).getByRole('button', { name: 'Start one' })).toHaveCount(0)
 
   // And it can be taken off again.
-  await strip.getByRole('button', { name: 'Place and permissions' }).click()
-  await strip.getByRole('button', { name: 'Not any more' }).click()
+  await more(page, 'About this conversation')
+  await page.getByRole('dialog').getByRole('button', { name: 'Not any more' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
   await expect(around(page).getByRole('button', { name: 'Start one' })).toBeVisible()
 })
 
@@ -320,11 +321,9 @@ test('a conversation that is there already goes on a work item, and on another o
   await command(page, 'New conversation')
   await write(page, 'Split the billing')
   const strip = slot(page, 'Conversation')
-  await expect(strip).toContainText('Works in')
+  await expect(strip).toContainText('In a private copy')
 
-  await strip.getByRole('button', { name: 'Place and permissions' }).click()
-  await expect(strip).toContainText('It works on no work item.')
-  await strip.getByRole('button', { name: 'Put it on a work item…' }).click()
+  await more(page, 'Put it on a work item…')
   const form = dialog(page)
   await expect(form.getByRole('searchbox', { name: 'Search by title' })).toBeFocused()
   // The closed one is last.

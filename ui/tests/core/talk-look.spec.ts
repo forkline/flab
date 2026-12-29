@@ -9,6 +9,7 @@ import {
   asks,
   click,
   field,
+  more,
   openTalk,
   press,
   readAll,
@@ -77,7 +78,7 @@ test.describe('on a phone', () => {
   })
 })
 
-test('the three panels of Work are next to each other on a small laptop', async ({
+test('the conversation and the list of Work are next to each other on a small laptop', async ({
   page,
   create,
 }) => {
@@ -85,9 +86,9 @@ test('the three panels of Work are next to each other on a small laptop', async 
   await bench.serve()
   await page.setViewportSize({ width: 1280, height: 720 })
   await openTalk(page, bench)
-  await expect(page.locator('main iframe:visible')).toHaveCount(3)
+  await expect(page.locator('main iframe:visible')).toHaveCount(2)
   expect(await sticksOut(page)).toEqual(fits)
-  expect(await sticksOut(await frameOf(page, 'Work items'))).toEqual(fits)
+  expect(await sticksOut(await frameOf(page, 'Conversations'))).toEqual(fits)
   expect(await sticksOut(await frameOf(page, 'Conversation'))).toEqual(fits)
 })
 
@@ -113,12 +114,15 @@ for (const theme of ['paper', 'night']) {
     await expectReadable(page)
     await write(page, 'Test it')
     await expect(strip(page).getByRole('article')).toBeVisible()
-    await expect(strip(page).getByRole('form')).toBeVisible()
-    await strip(page).getByText('Say what to do instead').click()
-    await press(page, 'Place and permissions').click()
+    await field(page).fill('Something else')
     await expect(press(page, 'Allow once')).not.toHaveAttribute('aria-disabled', 'true')
     await expectReadable(page)
     await expectReadable(await frameOf(page, 'Conversation'))
+    await press(page, 'The next question').click()
+    await expect(strip(page).getByRole('form')).toBeVisible()
+    await expectReadable(page)
+    await more(page, 'About this conversation')
+    await expectReadable(page)
   })
 }
 

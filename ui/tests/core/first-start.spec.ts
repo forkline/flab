@@ -2,10 +2,10 @@
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { command, slot, tool } from '../flab.ts'
+import { command, tool } from '../flab.ts'
 import { expectReadable, lowControls } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
-import { click, field, openTalk, press, strip, talk } from './talking.ts'
+import { chooseAbout, click, field, more, openTalk, press, strip, talk } from './talking.ts'
 import { connect, Forkline } from './there.ts'
 import { items } from './work.ts'
 
@@ -33,8 +33,8 @@ test('the button puts Flab’s words into the field, for a private copy, and you
   await click(page, button)
   await expect(field(page)).toHaveValue(prompt)
   await expect(field(page)).toBeFocused()
-  await expect(strip(page)).toContainText('From Flab. Read it first.')
-  await expect(strip(page).getByRole('radio', { name: /A private copy/ })).toBeChecked()
+  await expect(strip(page)).toContainText('From Flab')
+  await expect(press(page, /^Where it works: In a private copy/)).toBeVisible()
   // Nothing started by itself.
   expect(await conversationsOf(bench)).toEqual([])
   // It can be changed before it goes.
@@ -99,7 +99,7 @@ test('it is a command, and on the details of a product', async ({ page, create }
   await expect(field(page)).toBeFocused()
 
   await field(page).fill('')
-  await slot(page, 'Conversation').getByRole('button', { name: 'More about Conversation' }).click()
+  await more(page, 'This panel…')
   const menu = page.getByRole('dialog')
   await menu.getByRole('button', { name: 'Details' }).first().click()
   await page.getByRole('dialog').getByRole('button', { name: button }).click()
@@ -115,11 +115,11 @@ test('with two products and none chosen, it asks which one and goes on', async (
   await bench.serve()
   await openTalk(page, bench)
   await click(page, button)
-  await expect(strip(page)).toContainText('Choose under “About” which product')
+  await expect(strip(page)).toContainText('Choose below which product')
   await expect(field(page)).toHaveValue('')
-  await strip(page).getByRole('combobox', { name: 'About' }).selectOption('mail')
+  await chooseAbout(page, 'mail')
   await expect(field(page)).toHaveValue(prompt)
-  await expect(strip(page).getByRole('radio', { name: /A private copy/ })).toBeChecked()
+  await expect(press(page, /^Where it works: In a private copy/)).toBeVisible()
 })
 
 test('without a product, it goes to adding one first, and then goes on', async ({

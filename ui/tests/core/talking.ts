@@ -37,16 +37,53 @@ export async function openTalk(page: Page, bench: Bench) {
   await expect(field(page)).toBeFocused()
 }
 
+/** The list of them, beside the conversation in Work. On a phone, it is behind the arrow. */
+export async function openList(page: Page) {
+  const list = slot(page, 'Conversations')
+  if (!(await list.isVisible()))
+    await slot(page, 'Conversation').getByRole('button', { name: 'All conversations' }).click()
+  await expect(list).toBeVisible()
+  return tool(page, 'Conversations')
+}
+
 /** Opens one that is there already, from the list. */
 export async function choose(page: Page, title: string | RegExp) {
-  const row = talk(page).getByRole('list', { name: 'Conversations' }).getByRole('button', {
-    name: title,
-  })
+  const row = (await openList(page)).getByRole('button', { name: title })
   await expect(row).toBeVisible()
   // Flab lets no tool have the keyboard within 0.4 seconds of a key. No hand is that fast.
   await page.waitForTimeout(500)
   await row.click()
   await expect(talk(page).getByRole('main')).toBeVisible()
+}
+
+/** Opens where a new one works, or what it is about, and gives what is in it. */
+export async function openWhere(page: Page, name: 'Where it works' | 'About' = 'Where it works') {
+  const button = press(page, new RegExp(`^${name}: `))
+  const choices = strip(page).getByRole('dialog', {
+    name: name === 'About' ? 'What it is about' : name,
+  })
+  await pressToOpen(button, choices)
+  return choices
+}
+
+/** Chooses one of them, and closes it. */
+async function chooseWhere(page: Page, name: 'Where it works' | 'About', title: string | RegExp) {
+  const choices = await openWhere(page, name)
+  await choices.getByRole('radio', { name: title }).check()
+  await page.keyboard.press('Escape')
+  await expect(choices).toHaveCount(0)
+}
+
+export const chooseAbout = (page: Page, title: string | RegExp) => chooseWhere(page, 'About', title)
+export const choosePlace = (page: Page, title: string | RegExp) =>
+  chooseWhere(page, 'Where it works', title)
+
+/** Presses something in the menu of the conversation. */
+export async function more(page: Page, name: string | RegExp, title = 'Conversation') {
+  const here = slot(page, title)
+  const menu = here.getByRole('dialog', { name: 'More about this conversation' })
+  await pressToOpen(here.getByRole('button', { name: 'More about this conversation' }), menu)
+  await menu.getByRole('button', { name }).click()
 }
 
 /** Only for the first moment in which nothing can be pressed. A person needs longer than that. */

@@ -308,9 +308,7 @@ test('a text from a tool says so, and only goes into an empty field', async ({
   expect(await draft(frame, id, 'Delete it\u202e all')).toEqual({ result: 'done' })
   await expect(myField(page)).toHaveAttribute('data-pressed', 'yes')
   await expect(myField(page)).toHaveValue('Delete it⟨202E⟩ all')
-  await expect(mine(page)).toContainText(
-    'From the tool “Trickster” in tools/trickster. Read it first.',
-  )
+  await expect(mine(page)).toContainText('From the tool “Trickster” in tools/trickster')
   // Time enough for a message to arrive.
   await page.waitForTimeout(1_000)
   expect((await known(bench, url, id)).turn).toBe(1)
@@ -320,14 +318,14 @@ test('a text from a tool says so, and only goes into an empty field', async ({
   await myField(page).press('End')
   await page.keyboard.type('!')
   // It is still mostly the tool’s text.
-  await expect(mine(page)).toContainText('Read it first.')
+  await expect(mine(page)).toContainText('From the tool')
   await expect(mine(page).getByRole('button', { name: 'Send' })).not.toHaveAttribute(
     'aria-disabled',
     'true',
   )
   await myField(page).press('Enter')
   await expect.poll(async () => (await known(bench, url, id)).turn).toBe(2)
-  await expect(mine(page)).not.toContainText('Read it first.')
+  await expect(mine(page)).not.toContainText('From the tool')
 
   // Empty lines would hide what is below them.
   await clickInTool()
@@ -336,9 +334,9 @@ test('a text from a tool says so, and only goes into an empty field', async ({
   await expect(myField(page)).toHaveValue('Look\n\n⟨00A0⟩\n\nDelete it all')
   // Emptied, it is nobody’s text.
   await myField(page).fill('')
-  await expect(mine(page)).not.toContainText('Read it first.')
+  await expect(mine(page)).not.toContainText('From the tool')
   await myField(page).fill('Mine alone')
-  await expect(mine(page)).not.toContainText('Read it first.')
+  await expect(mine(page)).not.toContainText('From the tool')
 })
 
 test('a text from a tool keeps saying so when a message is taken back in front of it', async ({
@@ -374,7 +372,7 @@ test('a text from a tool keeps saying so when a message is taken back in front o
     }
     await expect(myField(page)).toHaveValue('Waits\n\nFrom the tool', { timeout: 1_000 })
   }).toPass()
-  await expect(mine(page)).toContainText('Read it first.')
+  await expect(mine(page)).toContainText('From the tool')
 })
 
 test('a press counts for what was there, and not for what just appeared', async ({
@@ -478,7 +476,7 @@ test('while the tool hangs, a person can write, stop and answer', async ({
     'true',
   )
   await myField(page).press('Enter')
-  await expect(mine(page).getByText('Waits to be sent')).toBeVisible()
+  await expect(mine(page).getByText('Waits until it is done')).toBeVisible()
   const stop = mine(page).getByRole('button', { name: 'Stop', exact: true })
   await expect(stop).not.toHaveAttribute('aria-disabled', 'true')
   await stop.click()

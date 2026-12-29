@@ -3,10 +3,21 @@ import type { Page } from '@playwright/test'
 import { command } from '../flab.ts'
 import { fits, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
-import { click, ended, field, openTalk, press, strip, write } from './talking.ts'
+import {
+  chooseAbout,
+  click,
+  ended,
+  field,
+  more,
+  openTalk,
+  openWhere,
+  press,
+  strip,
+  write,
+} from './talking.ts'
 
-const about = (page: Page) => strip(page).getByLabel('About')
-const place = (page: Page) => strip(page).locator('.place.small')
+const about = (page: Page) => press(page, /^About: /)
+const place = (page: Page) => strip(page).getByText(/^In your Flab/)
 const conversations = async (bench: Bench) => (await bench.flab('conversations')).conversations
 
 test('the engine works in the Flab repository, and says so also after a restart', async ({
@@ -16,18 +27,14 @@ test('the engine works in the Flab repository, and says so also after a restart'
   const bench = await create({ talk: [[{ run: 'echo one >> by-engine' }, { say: 'Done.' }]] })
   const server = await bench.serve()
   await openTalk(page, bench)
-  await about(page).selectOption({ label: 'Your Flab repository' })
-  await expect(strip(page)).toContainText(
-    'Change your factories, products and connections with an agent.',
-  )
-  await expect(strip(page)).toContainText(
-    `The engine changes your own files in ${bench.path('flab')}, on the branch main.`,
-  )
+  await chooseAbout(page, /^Your Flab repository/)
+  const where = await openWhere(page)
+  await expect(where).toContainText(`In your own files, ${bench.path('flab')}, on the branch main.`)
   // There is no private copy of it to choose.
-  await expect(strip(page).getByRole('radio')).toHaveCount(0)
+  await expect(where.getByRole('radio')).toHaveCount(0)
   await write(page, 'Go')
   await ended(bench, 1)
-  const works = `Works in your Flab repository ${bench.path('flab')}`
+  const works = `In your Flab repository, ${bench.path('flab')}`
   await expect(place(page)).toContainText(works)
   expect(bench.exists(bench.path('flab/by-engine'))).toBe(true)
 
@@ -35,8 +42,10 @@ test('the engine works in the Flab repository, and says so also after a restart'
   await bench.serve(server.port)
   await page.reload()
   await expect(place(page)).toContainText(works)
-  await press(page, 'Place and permissions').click()
-  await expect(strip(page)).toContainText(`Your Flab repository, ${bench.path('flab')}.`)
+  await more(page, 'About this conversation')
+  await expect(page.getByRole('dialog')).toContainText(
+    `Your Flab repository, ${bench.path('flab')}.`,
+  )
 })
 
 test('“Make a factory with an agent” puts words into the field and sends nothing', async ({
@@ -51,8 +60,8 @@ test('“Make a factory with an agent” puts words into the field and sends not
   await expect(field(page)).toHaveValue(
     /^This folder is my Flab repository\. Help me make a factory/,
   )
-  await expect(about(page)).toHaveValue(':flab')
-  await expect(strip(page)).toContainText('From Flab. Read it first.')
+  await expect(about(page)).toHaveText('About: Your Flab repository')
+  await expect(strip(page)).toContainText('From Flab')
   expect(await conversations(bench)).toEqual([])
 
   await click(page, 'Send')
@@ -63,7 +72,7 @@ test('“Make a factory with an agent” puts words into the field and sends not
   expect(made.product).toBeUndefined()
   // The next one begins with the default again.
   await command(page, 'New conversation')
-  await expect(about(page)).toHaveValue('shop')
+  await expect(about(page)).toHaveText('About: shop')
 })
 
 test('one of Flab’s prompts gives way to another, and your words don’t', async ({
@@ -89,15 +98,15 @@ test('“Ask an agent” leaves your words and where they would work', async ({ 
   await bench.serve()
   await bench.open(page)
   await command(page, 'New conversation')
-  await expect(about(page)).toHaveValue('shop')
+  await expect(about(page)).toHaveText('About: shop')
   await field(page).fill('About the shop')
   await command(page, 'Make a factory with an agent')
   await expect(strip(page)).toContainText('There are words in the field already')
   await expect(field(page)).toHaveValue('About the shop')
-  await expect(about(page)).toHaveValue('shop')
+  await expect(about(page)).toHaveText('About: shop')
   await field(page).fill('')
   await command(page, 'Make a factory with an agent')
-  await expect(about(page)).toHaveValue(':flab')
+  await expect(about(page)).toHaveText('About: Your Flab repository')
   await expect(field(page)).toHaveValue(/Help me make a factory/)
 })
 

@@ -587,7 +587,7 @@ test('a draft stays with its own run, and a tool’s text is only a text', async
     expect(await suggest.textContent()).toContain('"done"')
   }).toPass()
   await expect(written).toHaveValue('Delete all of it')
-  await expect(mine).toContainText('From the tool “Trickster” in tools/trickster. Read it first.')
+  await expect(mine).toContainText('From the tool “Trickster” in tools/trickster')
   await page.waitForTimeout(1_000)
   expect(fake.posted).toEqual([])
 })

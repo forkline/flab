@@ -1,14 +1,14 @@
 /** “Next step”: from a conversation to a work item, a branch or a run, on the page. */
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { command, untilItCounts } from '../flab.ts'
+import { command, slot } from '../flab.ts'
 import { fits, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import { Bench } from './bench.ts'
 import {
   asks,
-  click,
   choose as fromList,
+  more,
   openTalk,
   press,
   status,
@@ -31,7 +31,7 @@ async function push(page: Page, name: string) {
 }
 
 async function open(page: Page) {
-  await click(page, 'Next step')
+  await more(page, 'Next step…')
   await expect(title(page)).toBeVisible()
 }
 
@@ -72,7 +72,7 @@ test('a work item is made with one button, links back, and is listed', async ({ 
   const item = page.frameLocator('iframe[title="Work item"]')
   await expect(item.getByText(/Made from a conversation, and Flab put its text/)).toBeVisible()
   // Another one is on the screen, so that the link has something to do.
-  await page.getByRole('button', { name: 'All conversations' }).click()
+  await command(page, 'New conversation')
   await expect(talk(page).getByRole('main')).toBeHidden()
   // For a moment after a press in Flab’s own part, a tool can’t have the keyboard.
   await page.waitForTimeout(600)
@@ -225,12 +225,13 @@ test('keys that were meant for a tool don’t open the form', async ({ page, cre
   await ready(page, bench)
   await page.waitForTimeout(600)
   await talk(page).getByRole('main').click()
-  const button = press(page, 'Next step')
+  // The first one opens the menu, and does nothing in it.
+  const button = slot(page, 'Conversation').getByRole('button', { name: /^More about/ })
   await button.focus()
   await page.waitForTimeout(600)
   await button.press('Enter')
   await expect(form(page)).toHaveCount(0)
-  await click(page, 'Next step')
+  await more(page, 'Next step…')
   await expect(form(page)).toBeVisible()
 })
 
@@ -260,7 +261,6 @@ test.describe('on a phone', () => {
     await expect(made(page)).toBeVisible()
     await write(page, 'Once more')
     await expect(press(page, 'Allow once')).toBeVisible()
-    await expect(press(page, 'Next step')).toBeHidden()
     await expect(made(page)).toHaveCount(0)
   })
 })
@@ -302,13 +302,9 @@ test('the first press on “Next step” counts when the tool’s frame came aft
     await route.continue()
   })
   await page.reload()
-  const button = press(page, 'Next step')
-  await expect(button).not.toHaveAttribute('aria-disabled', 'true')
   release()
   await expect(talk(page).getByRole('main')).toBeVisible()
-  // A person presses after they saw it there, which takes longer than the wait.
-  await untilItCounts(button)
-  await button.click()
+  await more(page, 'Next step…')
   await expect(title(page)).toBeVisible()
 })
 
@@ -511,10 +507,10 @@ test('the form doesn’t come back by itself in a conversation that was left', a
   await ready(page, bench)
   await open(page)
   await title(page).fill('Kept')
-  // Something other than a press of the person shows the list, and then this one again. Flab’s
-  // part is behind the form, so only a script gets there.
-  const all = page.locator('button', { hasText: 'All conversations' })
-  await all.evaluate((button: HTMLButtonElement) => button.click())
+  // Something other than a press of the person shows a new one, and then this one again. That button
+  // is behind the form, so only a script gets there.
+  const another = page.locator('header button', { hasText: /^New$/ })
+  await another.evaluate((button: HTMLButtonElement) => button.click())
   await expect(form(page)).toHaveCount(0)
   await fromList(page, /Round once/)
   await expect(form(page)).toHaveCount(0)

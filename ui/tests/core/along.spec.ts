@@ -157,8 +157,8 @@ for (const [width, height] of [
     await expect(press(page, 'Send')).toBeInViewport({ ratio: 1 })
 
     bench.let('go')
-    const question = strip(page).getByRole('article', { name: /wants to/ })
-    for (const name of ['No', 'Allow once', 'Allow here'])
+    const question = strip(page).getByRole('article', { name: /^May / })
+    for (const name of ['No', 'Allow once', 'Allow in this conversation'])
       await expect(question.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
     await expect(field(page)).toBeInViewport({ ratio: 1 })
     await expect(press(page, 'Stop')).toBeInViewport({ ratio: 1 })
@@ -175,20 +175,6 @@ for (const [width, height] of [
     }
   })
 }
-
-test('that a command gets only the numbers of the cards is said at the field', async ({
-  page,
-  create,
-}) => {
-  await begin(page, create, [])
-  const said = strip(page).getByText('the agent reads the card')
-  await field(page).fill('/greet me')
-  await expect(said).toHaveCount(0)
-  await click(page, /^Add /)
-  await expect(said).toHaveText('/greet gets only the card’s number, and the agent reads the card.')
-  await field(page).fill('Why /greet?')
-  await expect(said).toHaveCount(0)
-})
 
 test('the button names what it adds, and a tool that changes it doesn’t hold “Remove” back', async ({
   page,

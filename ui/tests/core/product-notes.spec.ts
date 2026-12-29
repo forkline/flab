@@ -8,7 +8,7 @@ import { command, pressToOpen, resize, slot, tool } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, press, question, start, test, viewer } from './base.ts'
 import { approve, type Bench, write } from './bench.ts'
-import { asked, asks, click, openTalk, write as say, strip, talk } from './talking.ts'
+import { asked, asks, click, more, openTalk, write as say, strip, talk } from './talking.ts'
 import { add, choose, item, openWork } from './work.ts'
 
 export const round = `---
@@ -252,7 +252,7 @@ test('a conversation ends as a note', async ({ page, create }) => {
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(talk.getByText('We round once.')).toBeVisible()
 
-  await page.getByRole('button', { name: 'Next step' }).click()
+  await more(page, 'Next step…')
   const next = page.getByRole('dialog', { name: 'Next step' })
   await next.getByLabel('A note of a product').check()
   await expect(next.getByLabel('Text')).toHaveValue('We round once.')
