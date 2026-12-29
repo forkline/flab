@@ -7,6 +7,8 @@ import type { Wish } from './wish.svelte.ts'
 export interface Making {
   /** The folder of the tool to change. Missing for a new one. */
   tool?: string | undefined
+  /** The name of the workspace that it is about. Missing if the agent may make a new one. */
+  workspace?: string | undefined
   /** What the person wrote for it before the first message has a name of its own. */
   draft: string
   /** With the engine and the model that make tools. The page sees in it whether they can. */

@@ -33,6 +33,8 @@ export class Drafting {
   busy = $state(false)
   /** What was built of the tools that only the conversation has. */
   #built = $state.raw<Record<string, LocalTool>>({})
+  /** The revisions of the tools when they were kept, by the name of the tool. */
+  #kept = $state.raw<Record<string, number>>({})
   readonly arranger: Arranger
   /** The conversation was there before its workspace, so the first of it is news too. */
   #beganHere = false
@@ -148,6 +150,10 @@ export class Drafting {
       const { turn, seen } = this.draft
       const { api, id } = this.#of
       await api.talks.keepDraft(id, { turn, seen, base, title, opened, key })
+      const kept = this.#panels.flatMap(({ tool, shown }) =>
+        tool && shown ? [[tool, shown.revision] as const] : [],
+      )
+      this.#kept = { ...this.#kept, ...Object.fromEntries(kept) }
       await this.read()
     })
   }
@@ -176,10 +182,13 @@ export class Drafting {
 
   /**
    * The revision of this tool, if only the conversation has it. By the tool and not by its panel:
-   * while a person arranges, the layout is the one of this page, which says nothing of it.
+   * while a person arranges, the layout is the one of this page, which says nothing of it. One that
+   * was kept here stays as it is until the page is left, so that nothing in it is lost by “Keep”.
    */
   revisionOf(tool: string | undefined): number | undefined {
-    return this.#panels.find((one) => one.tool === tool && one.shown)?.shown?.revision
+    const panels = this.#panels.filter((one) => one.tool === tool)
+    const shown = panels.find((one) => one.shown)?.shown?.revision
+    return shown ?? (panels.length > 0 ? this.#kept[tool ?? ''] : undefined)
   }
 
   /** In a new workspace all is new, so nothing says so. */

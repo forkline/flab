@@ -123,9 +123,8 @@ function show() {
     workspace = undefined
     return
   }
-  for (const panel of panels) {
-    if (panel.shown && panel.tool) board.rename(panel.tool, panel.id)
-  }
+  // It has another id in the workspace than alone, also when the first step is undone.
+  board.rename(panelsIn(layout.columns))
   board.about = boards.about
   board.repository = boards.repository
   for (const panel of panelsIn(layout.columns)) panel.opened ||= opened.includes(panel.id)

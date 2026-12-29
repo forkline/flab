@@ -87,6 +87,8 @@ export interface NewTalk {
   works_on?: string | undefined
   /** It is to make a tool, or to change the one in this folder. It allows nothing. */
   makes?: { tool?: string } | undefined
+  /** The one that the agent changes as a draft. */
+  workspace?: { name: string } | undefined
 }
 
 /** What a private copy holds, for a branch or a run. */

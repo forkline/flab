@@ -114,9 +114,13 @@ for (const [width, height] of [
       await expect(tab(page, 'Runs has something new')).toBeVisible()
       await expect(tab(page, 'Counter')).toHaveAttribute('aria-pressed', 'true')
     } else {
-      const left = await panel(page, 'Runs').boundingBox()
-      const right = await panel(page, 'Counter').boundingBox()
-      expect((left?.x ?? 0) + (left?.width ?? 0)).toBeLessThanOrEqual(right?.x ?? 0)
+      // They glide to their places.
+      const gap = async () => {
+        const left = await panel(page, 'Runs').boundingBox()
+        const right = await panel(page, 'Counter').boundingBox()
+        return (right?.x ?? 0) - (left?.x ?? 0) - (left?.width ?? 0)
+      }
+      await expect.poll(gap).toBeGreaterThanOrEqual(0)
     }
     await endedTurns(bench, id, 2)
 
@@ -141,6 +145,7 @@ for (const [width, height] of [
     await press(page, 'Keep')
     await expect(bar(page)).toContainText('Kept.')
     await expect(dialog(page)).toHaveCount(0)
+    await expect(pressed).toHaveText('Pressed 1 times')
     await press(page, 'Take it back')
     await expect(bar(page)).toContainText('Not kept yet')
     await press(page, 'Keep')

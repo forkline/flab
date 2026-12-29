@@ -713,6 +713,7 @@ function send(event: Event) {
     ...(model && { model }),
     ...(work && { works_on: work }),
     ...(making && { makes: { ...(making.tool && { tool: making.tool }) } }),
+    ...(making?.workspace && { workspace: { name: making.workspace } }),
   }
   outgoing = { id: fresh, text, along, key, begins: true, send: () => talks.begin(wanted) }
   void deliver()
