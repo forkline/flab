@@ -1,7 +1,7 @@
 /**
  * Previews that open by themselves, in Paper and Night, at both widths: beside a conversation and on a
- * page of their own, with what they would do, the question where a tool can send what it reads, and one
- * that stopped answering. `BROWSER=firefox` takes only the question, there where it really comes.
+ * page of their own, with what they would do, also when that is long, the question where a tool can send
+ * what it reads, one that stopped answering and one that left the page no time. `BROWSER=firefox` takes only the question, there where it really comes.
  */
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -34,19 +34,35 @@ const shows = (name: string, files: Record<string, string>): Step => ({
   flab: ['show_tool', { name, files }],
 })
 
+/** It would run a command with more to read than there is room for. */
+const long = {
+  'extension.yaml':
+    'kind: tool\ntitle: Factory floor\ncommands: { comment: "gh issue comment {number} --body {text}" }\n',
+  'main.ts': `import '@forkline/flab-tool/base.css'
+import { connect } from '@forkline/flab-tool'
+
+const flab = await connect()
+document.body.textContent = 'The comments'
+const text = Array.from({ length: 24 }, (_, at) => 'Line ' + (at + 1) + ' of the comment').join('\\n')
+void flab.run('comment', { number: 12, text })
+`,
+}
+
 for (const width of [1360, 390])
   for (const theme of ['paper', 'night']) {
     await take(theme, width, 'asks', floor)
     if (isFirefox) continue
     await take(theme, width, 'opens', floor)
+    await take(theme, width, 'long', long)
     await take(theme, width, 'hangs', hangs)
+    await take(theme, width, 'busy', floor)
   }
 await browser.close()
 
 async function take(
   theme: string,
   width: number,
-  what: 'opens' | 'asks' | 'hangs',
+  what: 'opens' | 'long' | 'asks' | 'hangs' | 'busy',
   files: Record<string, string>,
 ) {
   const height = width > 760 ? 900 : 844
@@ -95,9 +111,10 @@ async function take(
     await crate.waitFor()
     await shot('beside')
     await crate.click()
-    await strip(page).getByRole('button', { name: 'Answer it' }).waitFor()
+    const more = strip(page).getByRole('button', { name: 'Open large', exact: true })
+    await more.waitFor()
     await shot('would-beside')
-    await large.click()
+    await more.click()
     await crate.waitFor()
     await shot('page')
     await crate.click()
@@ -105,6 +122,32 @@ async function take(
     await shot('would')
     await page.getByRole('main').locator('summary:visible').click()
     await shot('may')
+  }
+  if (what === 'long') {
+    await strip(page).getByRole('button', { name: 'Open large', exact: true }).waitFor()
+    await shot('beside')
+    await large.click()
+    await page.getByText('Read to the end first.').waitFor()
+    const line = page.getByRole('status').filter({ hasText: 'A preview does nothing by itself.' })
+    await line.scrollIntoViewIfNeeded()
+    await shot('page')
+    await line.evaluate((words) => words.scrollTo(0, words.scrollHeight))
+    await page.getByText('That is all of it.').waitFor()
+    await shot('end')
+  }
+  if (what === 'busy') {
+    await tool(page, title).getByRole('button').first().waitFor()
+    // As if the frame had the process of the page, and worked all the time.
+    await page.evaluate(() => {
+      const work = () => {
+        if (document.querySelector('iframe[title="Factory floor"]'))
+          for (const end = performance.now() + 2_000; performance.now() < end; );
+        setTimeout(work, 30)
+      }
+      setTimeout(work, 30)
+    })
+    await strip(page).getByRole('button', { name: 'Open it anyway' }).waitFor({ timeout: 60_000 })
+    await shot('beside')
   }
   if (what === 'asks') {
     await strip(page).getByRole('button', { name: 'With made-up data' }).waitFor()

@@ -1,5 +1,5 @@
 /** What a preview tries so that a person says yes to something that they didn't see or didn't mean. */
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { slot, tool } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { dialog } from './forms.ts'
@@ -209,14 +209,26 @@ flab.watch(async (_, view) => {
 `,
 })
 
+/** Where it is once it stands still. What comes later around it moves it, and then a press misses it. */
+async function restingBox(of: Locator) {
+  let box = await of.boundingBox()
+  await expect(async () => {
+    const before = box
+    await of.page().waitForTimeout(1_000)
+    box = await of.boundingBox()
+    expect(box).toEqual(before)
+  }).toPass()
+  if (!box) throw new Error('It has no place on the screen.')
+  return box
+}
+
 async function places(page: Page) {
   await expect(page.getByTitle('Evil')).toBeVisible()
   const frame = slot(page, 'Runs').locator('iframe')
   await expect(frame.contentFrame().getByText('Round totals once').first()).toBeVisible()
-  const evil = await page.getByTitle('Evil').boundingBox()
-  const runs = await frame.boundingBox()
-  const title = await slot(page, 'Runs').getByRole('heading').first().boundingBox()
-  if (!evil || !runs || !title) throw new Error('It has no place on the screen.')
+  const evil = await restingBox(page.getByTitle('Evil'))
+  const runs = await restingBox(frame)
+  const title = await restingBox(slot(page, 'Runs').getByRole('heading').first())
   return { evil, runs, title }
 }
 
@@ -306,8 +318,7 @@ flab.watch(async (_, view) => {
   await done(page, bench, 1)
   await mine(page)
   await places(page)
-  const box = await (await pressable(page, 'Leave it')).boundingBox()
-  if (!box) throw new Error('It has no place on the screen.')
+  const box = await restingBox(await pressable(page, 'Leave it'))
   await page.mouse.move(box.x + 10, box.y + 10)
   await page.waitForTimeout(12_000)
   await page.mouse.down()
