@@ -411,7 +411,15 @@ pub fn entry(entry: &Map<String, Value>) -> String {
     let took = seconds
         .map(|took| format!(", {took} s"))
         .unwrap_or_default();
-    let title = || indented(&said("title"), "    ");
+    // The words are the engine's. What it ran is below them.
+    let title = || {
+        let command = said("command");
+        let words = indented(&said("title"), "    ");
+        if command.is_empty() || command == said("title") {
+            return words;
+        }
+        format!("{words}: {}", indented(&command, "    "))
+    };
     match get("type").unwrap_or_default() {
         "message" => format!("> {}\n\n", indented(&said("text"), "> ")),
         "answer" => format!("{}\n\n", said("text").trim_end()),

@@ -7,6 +7,7 @@
 //!
 //! Every text in an entry that isn't Flab's comes from an engine and can say anything.
 
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -223,9 +224,12 @@ impl Entries {
                 let call = &request["toolCall"];
                 let mut entry = fields(json!({
                     "type": "permission", "id": id, "state": "open",
-                    "title": cut(call["title"].as_str().unwrap_or_default(), TITLE),
+                    "title": cut(&self.within(call["title"].as_str().unwrap_or_default()), TITLE),
                     "kind": call["kind"].as_str(),
                 }));
+                if let Some(command) = call["rawInput"]["command"].as_str() {
+                    entry.insert("command".into(), cut(command, TITLE).into());
+                }
                 self.add_changes(&mut entry, &call["content"], line);
                 self.ask(at, id, &request, entry, out);
             }
@@ -456,7 +460,14 @@ impl Entries {
         let known = self.calls.iter().rposition(same).filter(|_| !is_new);
         let mut entry = Map::new();
         if let Some(title) = update["title"].as_str() {
-            entry.insert("title".into(), cut(title, TITLE).into());
+            entry.insert("title".into(), cut(&self.within(title), TITLE).into());
+        }
+        // What it does exactly, where the title is the engine's words for it.
+        if let Some(command) = update["rawInput"]["command"].as_str() {
+            entry.insert("command".into(), cut(command, TITLE).into());
+        }
+        if let Some(path) = update["locations"][0]["path"].as_str() {
+            entry.insert("path".into(), cut(self.short(path), TITLE).into());
         }
         if let Some(kind) = update["kind"].as_str() {
             entry.insert("kind".into(), cut(kind, 40).into());
@@ -523,10 +534,14 @@ impl Entries {
         let changes = content.iter().enumerate().filter_map(|(number, one)| {
             let (path, old, new) = diff_of(one)?;
             let (added, removed) = compare(old, new).count();
-            Some(json!({
+            let mut change = json!({
                 "path": cut(self.short(path), TITLE), "added": added, "removed": removed,
                 "evidence": self.evidence(line, &format!("change-{number}.diff")),
-            }))
+            });
+            if old.is_none() {
+                change["new"] = true.into();
+            }
+            Some(change)
         });
         let changes: Vec<_> = changes.collect();
         if !changes.is_empty() {
@@ -539,6 +554,14 @@ impl Entries {
         let rest = path.strip_prefix(self.folder.as_str());
         let rest = rest.and_then(|rest| rest.strip_prefix('/'));
         rest.filter(|rest| !rest.is_empty()).unwrap_or(path)
+    }
+
+    /// A title with the paths of files in the folder as they are from there.
+    fn within<'a>(&self, title: &'a str) -> Cow<'a, str> {
+        if self.folder.is_empty() || !title.contains(&self.folder) {
+            return title.into();
+        }
+        title.replace(&format!("{}/", self.folder), "").into()
     }
 
     /// Its id says where it is in the record: see [`evidence`].
@@ -956,6 +979,34 @@ mod tests {
             json!({"type": "model.set", "model": "two"}),
             json!({"type": "from.a.newer.flab", "x": 1}),
         ]
+    }
+
+    #[test]
+    fn a_tool_call_says_the_command_and_the_file_next_to_the_words_of_the_engine() {
+        let test = json!({"command": "cargo test\n--all"});
+        let written = Written::new(&[
+            json!({"type": "session.opened", "session": "s"}),
+            call(json!({
+                "sessionUpdate": "tool_call", "title": "Run the tests", "kind": "execute", "rawInput": test,
+            })),
+            call(json!({
+                "sessionUpdate": "tool_call", "title": "Read /shop/src/a.rs, not /shopping", "kind": "read",
+                "locations": [{"path": "/shop/src/a.rs"}],
+            })),
+            json!({"type": "permission.waiting", "id": "r1", "request": {"sessionId": "s", "toolCall": {
+                "toolCallId": "t2", "title": "Run the tests", "kind": "execute", "rawInput": test}}}),
+        ]);
+        let [ran, read, asked] = &written.read()[..] else {
+            panic!("three entries");
+        };
+        assert_eq!(ran["title"], "Run the tests");
+        assert_eq!(ran["command"], "cargo test\n--all");
+        assert_eq!(asked["command"], "cargo test\n--all");
+        assert_eq!(read["title"], "Read src/a.rs, not /shopping");
+        assert_eq!(
+            (&read["path"], &read["command"]),
+            (&json!("src/a.rs"), &Value::Null)
+        );
     }
 
     #[test]
