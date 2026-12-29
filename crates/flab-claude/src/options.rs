@@ -13,7 +13,7 @@ const MODES: [(&str, &str, Option<&str>); 6] = [
     ("plan", "Plan", None),
     ("auto", "Auto", None),
     ("dontAsk", "Don't ask, refuse", None),
-    (BYPASS, "Warning: asks nothing", Some("never")),
+    (BYPASS, "Ask nothing", Some("never")),
 ];
 
 /// What the session uses now.

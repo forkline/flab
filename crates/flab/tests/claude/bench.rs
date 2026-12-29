@@ -82,6 +82,7 @@ impl Chat {
                 name: "claude".into(),
                 command: command.map(str::to_owned).to_vec(),
                 model: model.map(str::to_owned),
+                mode: None,
             },
         };
         talk::create(&chat.run_dir(), &about).unwrap();
@@ -105,6 +106,11 @@ impl Chat {
         let along = Vec::new();
         let text = text.to_owned();
         self.say_it(What::Message { text, along });
+    }
+
+    pub fn choose_mode(&self, mode: &str) {
+        let mode = mode.to_owned();
+        self.say_it(What::Mode { mode });
     }
 
     /// With a card whose whole text only Flab's operations can give.

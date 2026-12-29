@@ -100,6 +100,9 @@ pub struct Report {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chosen_model: Option<String>,
     pub mode: Option<Mode>,
+    /// The mode that was chosen for it, if it only counts from the next message on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chosen_mode: Option<String>,
     /// The mode that its latest session was opened with.
     pub opened: Option<Opened>,
     /// What runs although no turn is open. Missing if nothing does.
@@ -319,6 +322,8 @@ pub struct Talk {
     model: Option<String>,
     mode: Option<Mode>,
     opened: Option<Opened>,
+    /// The latest choice of a mode that the engine took.
+    mode_from: Option<String>,
     runs_on: RunsOn,
     commands: Vec<String>,
     usage: Usage,
@@ -473,6 +478,7 @@ impl Talk {
             lost: None,
             model: None,
             mode: None,
+            mode_from: None,
             opened: None,
             runs_on: RunsOn::default(),
             commands: Vec::new(),
@@ -585,8 +591,13 @@ impl Talk {
                 self.asked_to_delete.push((session, Some(reason)));
             }
             Event::ModelSet { model } => self.model = model,
-            Event::ModeSet { mode } => {
-                self.opened = mode.clone().map(|mode| Opened { at, mode });
+            Event::ModeSet {
+                mode,
+                modes,
+                chosen,
+            } => {
+                self.opened = mode.clone().map(|mode| Opened { at, mode, modes });
+                self.mode_from = chosen.or(self.mode_from.take());
                 self.mode = mode;
             }
             Event::MessageSending { message, .. } => {
@@ -961,6 +972,30 @@ impl Talk {
         self.mode.as_ref()
     }
 
+    /// The mode that a person chose last, with the id of the line that says so.
+    fn chosen_mode(&self) -> Option<(&str, &str)> {
+        let mut lines = self.said().rev();
+        let chosen = lines.find_map(|said| match &said.what {
+            What::Mode { mode } => Some((said.id.as_str(), mode.as_str())),
+            _ => None,
+        });
+        chosen.or(self.about.engine.mode.as_deref().map(|mode| ("", mode)))
+    }
+
+    /// The same, if the engine wasn't told yet. It is told once, because an engine can go on to
+    /// another mode by itself, such as after a plan.
+    pub fn wanted_mode(&self) -> Option<(&str, &str)> {
+        self.chosen_mode()
+            .filter(|(from, _)| self.mode_from.as_deref() != Some(from))
+    }
+
+    /// Whether a person chose this mode here, and the engine still has it.
+    pub fn is_chosen_mode(&self) -> bool {
+        let mode = self.mode.as_ref().map(|mode| mode.mode.as_str());
+        self.chosen_mode()
+            .is_some_and(|(_, chosen)| mode == Some(chosen))
+    }
+
     /// The model that a person wants. The outer value is missing if nobody said anything about it.
     pub fn wanted_model(&self) -> Option<&str> {
         let mut lines = self.said().rev();
@@ -1146,7 +1181,10 @@ impl Talk {
                 invalid("the message is empty")
             }
             What::Title { title } if title.trim().is_empty() => invalid("the title is empty"),
-            What::Message { .. } | What::Title { .. } | What::Model { .. } => Ok(()),
+            What::Mode { mode } if mode.trim().is_empty() => invalid("the mode is empty"),
+            What::Message { .. } | What::Title { .. } | What::Model { .. } | What::Mode { .. } => {
+                Ok(())
+            }
             What::TakeBack { message } => {
                 if self.waiting().any(|said| said.id == *message) {
                     Ok(())
@@ -1409,6 +1447,7 @@ impl Talk {
             model: self.model.clone(),
             chosen_model: self.wanted_model().map(str::to_owned),
             mode: self.mode.clone(),
+            chosen_mode: self.wanted_mode().map(|(_, mode)| mode.to_owned()),
             opened: self.opened.clone(),
             commands: self.commands.clone(),
             runs_on: (self.runs_on() && !self.has_open_turn()).then(|| self.runs_on.clone()),

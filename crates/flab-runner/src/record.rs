@@ -33,6 +33,9 @@ pub struct Opened {
     pub at: Timestamp,
     #[serde(flatten)]
     pub mode: Mode,
+    /// What it can be changed to.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<Mode>,
 }
 
 /// The mode that an engine says it uses, with what it says about it.
@@ -160,6 +163,12 @@ pub enum Event {
     ModeSet {
         #[serde(flatten)]
         mode: Option<Mode>,
+        /// All that the engine offers.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        modes: Vec<Mode>,
+        /// The id of the line in which a person chose it, if this is because of one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        chosen: Option<String>,
     },
     /// The model the engine says it uses.
     #[serde(rename = "model.set")]

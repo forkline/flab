@@ -569,6 +569,11 @@ impl Session<'_> {
         mode_of(self.options().as_deref())
     }
 
+    /// All that it can be changed to.
+    pub fn modes(&self) -> Vec<Mode> {
+        modes_of(self.options().as_deref())
+    }
+
     pub async fn set_model(&self, wanted: &str) -> acp::Result<()> {
         self.record(Event::ModelSetting {
             model: wanted.to_owned(),
@@ -749,6 +754,8 @@ impl Turn<'_> {
         }
         record(Event::ModeSet {
             mode: session.mode(),
+            modes: Vec::new(),
+            chosen: None,
         })?;
         if let Some(model) = &self.stage.model {
             session.set_model(model).await?;
@@ -938,27 +945,44 @@ fn current(options: Option<&[SessionConfigOption]>, name: &str) -> Option<String
 }
 
 fn mode_of(options: Option<&[SessionConfigOption]>) -> Option<Mode> {
-    let select = select(options, "mode")?;
-    let choices: Vec<_> = match &select.options {
-        SessionConfigSelectOptions::Ungrouped(options) => options.iter().collect(),
-        SessionConfigSelectOptions::Grouped(groups) => {
+    let current = select(options, "mode")?.current_value.to_string();
+    let known = modes_of(options)
+        .into_iter()
+        .find(|one| one.mode == current);
+    Some(known.unwrap_or(Mode {
+        mode: short(&current),
+        name: None,
+        asks: None,
+        paid: false,
+    }))
+}
+
+fn modes_of(options: Option<&[SessionConfigOption]>) -> Vec<Mode> {
+    let choices: Vec<_> = match select(options, "mode").map(|select| &select.options) {
+        Some(SessionConfigSelectOptions::Ungrouped(options)) => options.iter().collect(),
+        Some(SessionConfigSelectOptions::Grouped(groups)) => {
             groups.iter().flat_map(|group| &group.options).collect()
         }
         _ => Vec::new(),
     };
-    let choice = choices
-        .into_iter()
-        .find(|choice| choice.value == select.current_value);
-    let meta = choice.and_then(|choice| choice.meta.as_ref());
-    let meta = |key| meta.and_then(|meta| meta.get(key));
-    let short = |text: &str| text.chars().take(100).collect::<String>();
-    Some(Mode {
-        mode: short(&select.current_value.0),
-        name: choice.map(|choice| short(&choice.name)),
-        asks: meta("flab/asks").and_then(Value::as_str).map(short),
-        paid: meta("flab/paidByUse").and_then(Value::as_bool) == Some(true),
-    })
+    let modes = choices.into_iter().take(MOST_MODES).map(|choice| {
+        let meta = |key| choice.meta.as_ref().and_then(|meta| meta.get(key));
+        Mode {
+            mode: short(&choice.value.0),
+            name: Some(short(&choice.name)),
+            asks: meta("flab/asks").and_then(Value::as_str).map(short),
+            paid: meta("flab/paidByUse").and_then(Value::as_bool) == Some(true),
+        }
+    });
+    modes.collect()
 }
+
+fn short(text: &str) -> String {
+    text.chars().take(100).collect()
+}
+
+/// More than a person chooses from.
+const MOST_MODES: usize = 50;
 
 /// The mode in an update of the engine's settings.
 pub fn mode_in(update: &Value) -> Option<Mode> {

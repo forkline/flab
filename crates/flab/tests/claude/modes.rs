@@ -60,7 +60,7 @@ fn a_mode_that_never_asks_is_not_set_again_once_the_settings_dropped_it() {
     let chat = Chat::new(&script);
     chat.say("First");
     chat.work();
-    let never = mode("bypassPermissions", "Warning: asks nothing", Some("never"));
+    let never = mode("bypassPermissions", "Ask nothing", Some("never"));
     assert_eq!(chat.look().mode, Some(never));
 
     script["mode"] = "default".into();
@@ -80,4 +80,54 @@ fn an_api_key_is_said_to_be_paid_by_use() {
     chat.say("First");
     chat.work();
     assert!(chat.look().mode.unwrap().paid);
+}
+
+#[test]
+fn a_person_chooses_a_mode_from_the_next_message_on() {
+    let turns =
+        json!({"turns": [[say("One.")], [switches_to("default"), say("Two.")], [say("Three.")]]});
+    let chat = Chat::new(&turns);
+    chat.say("First");
+    chat.work();
+    let offered = chat.look().opened.unwrap().modes;
+    assert!(offered.iter().any(|one| one.mode == "plan"), "{offered:?}");
+
+    chat.choose_mode("plan");
+    assert_eq!(chat.look().chosen_mode.as_deref(), Some("plan"));
+    chat.say("Second");
+    chat.work();
+    assert_eq!(set_in_claude(&chat), ["plan"]);
+    let look = chat.look();
+    assert_eq!(look.chosen_mode, None);
+    // Claude left it by itself, and that stays.
+    assert_eq!(look.mode.unwrap().mode, "default");
+    chat.say("Third");
+    chat.work();
+    assert_eq!(set_in_claude(&chat), ["plan"]);
+}
+
+#[test]
+fn a_mode_that_never_asks_stays_if_a_person_chose_it() {
+    let chat = Chat::new(&json!({"turns": [[say("One.")], [say("Two.")]]}));
+    chat.choose_mode("bypassPermissions");
+    chat.say("First");
+    chat.work();
+    chat.say("Second");
+    chat.work();
+    // The second process begins in the mode of the settings.
+    assert_eq!(set_in_claude(&chat), ["bypassPermissions"; 2]);
+}
+
+#[test]
+fn a_mode_that_the_engine_does_not_have_holds_the_message() {
+    let chat = Chat::new(&json!({"turns": [[say("One.")]]}));
+    chat.choose_mode("dance");
+    chat.say("First");
+    chat.work();
+    let held = chat.look().held.unwrap();
+    assert!(held.contains("doesn't take the mode “dance”"), "{held}");
+    chat.choose_mode("plan");
+    chat.work();
+    assert_eq!(chat.look().held, None);
+    assert_eq!(set_in_claude(&chat), ["plan"]);
 }

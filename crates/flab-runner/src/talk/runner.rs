@@ -644,10 +644,12 @@ impl<'a> Runner<'a> {
     }
 
     /// A resumed session can start in the mode of the engine's settings, so the conversation's
-    /// is set again. One that never asks isn't: whoever took it out of the settings meant that.
+    /// is set again. One that never asks isn't, unless a person chose it here: whoever took it
+    /// out of the settings meant that.
     async fn restore_mode(&mut self, session: &Session<'_>) -> acp::Result<()> {
         let had = self.talk.mode().cloned();
-        let had = had.filter(|had| had.asks.as_deref() != Some("never"));
+        let is_chosen = self.talk.is_chosen_mode();
+        let had = had.filter(|had| is_chosen || had.asks.as_deref() != Some("never"));
         if let Some(had) = had
             && session.mode().is_some_and(|now| now.mode != had.mode)
         {
@@ -662,10 +664,44 @@ impl<'a> Runner<'a> {
             }
         }
         if let Some(mode) = session.mode() {
-            let mode = Some(mode);
-            self.record(Event::ModeSet { mode }).map_err(internal)?;
+            self.record(Event::ModeSet {
+                mode: Some(mode),
+                modes: session.modes(),
+                chosen: None,
+            })
+            .map_err(internal)?;
         }
         Ok(())
+    }
+
+    /// Tells the engine the mode that a person chose since the last message. `false` if it doesn't
+    /// take it, and then nothing is sent.
+    async fn choose_mode(&mut self, session: &Session<'_>) -> acp::Result<bool> {
+        let wanted = self.talk.wanted_mode();
+        let Some((from, wanted)) = wanted.map(|(from, mode)| (from.to_owned(), mode.to_owned()))
+        else {
+            return Ok(true);
+        };
+        if session.mode().is_none_or(|now| now.mode != wanted) {
+            let lines = self.talk.lines();
+            let set = session.set_mode(&wanted).await;
+            if session.is_closed() {
+                return Err(closed());
+            }
+            if let Err(error) = set {
+                let reason = engine::report(&self.recorder, &error);
+                let reason = format!("the engine doesn't take the mode “{wanted}” ({reason})");
+                self.hold(&reason, lines).map_err(internal)?;
+                return Ok(false);
+            }
+        }
+        self.record(Event::ModeSet {
+            mode: session.mode(),
+            modes: session.modes(),
+            chosen: Some(from),
+        })
+        .map_err(internal)?;
+        Ok(true)
     }
 
     /// Sends messages one after the other, and listens all the time.
@@ -928,6 +964,10 @@ impl<'a> Runner<'a> {
 
     /// Writes down that the next message goes out, and returns what the engine gets.
     async fn send_next(&mut self, session: &Session<'_>, live: &Live) -> acp::Result<Next> {
+        // Before the model, because a mode can come with a model of its own.
+        if !self.choose_mode(session).await? {
+            return Ok(Next::Nothing);
+        }
         if let Some(wanted) = self.talk.wanted_model().map(str::to_owned)
             && session.model().as_ref() != Some(&wanted)
         {
@@ -1062,6 +1102,7 @@ mod tests {
                 name: "x".into(),
                 command: vec!["x".into()],
                 model: None,
+                mode: None,
             },
         };
         create(&dir, &about).unwrap();

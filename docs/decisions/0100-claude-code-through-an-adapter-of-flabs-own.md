@@ -34,7 +34,7 @@ The parts that it needs are [step 27](../plans/wave-4-the-working-day.md#step-27
 | | OpenCode | Claude Code | What Flab says |
 | --- | --- | --- | --- |
 | Writing in the folder | Doesn't ask | Asks, unless the mode or your rules allow it | The mode, next to the field |
-| Writing outside | Its shell doesn't ask | Asks, except in `bypassPermissions` | That a copy isn't protection, as before. In `bypassPermissions`, a warning. |
+| Writing outside | Its shell doesn't ask | Asks, except in `bypassPermissions` | That a copy isn't protection, as before |
 | Mode at the start | Its own | The default in your settings | The same place |
 | "Reject" | Ends the turn | The agent goes on | For each engine what it does |
 | A message while it works | Flab waits | Flab waits too, although Claude Code could take it | Nothing |
@@ -118,7 +118,7 @@ Why not something stricter, by the documentation of 25 December 2026 ([flags](ht
 
 What this doesn't cover:
 
-- For a new conversation the list is in the form, which can be scrolled out of sight. A line at the message field says how many things there are, or that Flab is still looking or can't tell, and leads to the list. The forms to start a run need none for the list: in the form of its own the button is below it, and "Next step" shows it above its buttons and waits until it is there. Until Flab has looked, or if it can't, it says so above the button, in a place that it keeps also when there is nothing to say. The list itself still moves the button when it arrives.
+- For a new conversation the list is where you choose the place, behind a press, and nothing at the field speaks of it: it is a repository that you set up yourself, and a conversation asks for no more than a terminal would (changed on 29 December 2026). In the forms to start a run it is in sight: in the form of its own the button is below it, and "Next step" shows it above its buttons and waits until it is there. Until Flab has looked, or if it can't, it says so above the button, in a place that it keeps also when there is nothing to say. The list itself still moves the button when it arrives.
 - It is said where you begin, and not again. If the repository changes later, a conversation that goes on starts what is there then, and only the log says so.
 - A skill of the repository can allow tools without a question (`allowed-tools`), and can run commands when it is used. Flab doesn't list skills.
 - A conversation that begins through Flab's HTTP API gets the list only if the client asks for it (`claude_starts` of a product's place). An agent that makes a tool for you works in your own Flab repository, and there nothing is said.
@@ -133,8 +133,9 @@ From part 3:
 
 From the first piece of part 6, for every engine that offers a `mode` over ACP:
 
-- **A conversation records and shows the mode,** from the moment its session opens, which is before the message is given to the engine, and again when the engine changes it. The line of the conversation says it: "Asks before changes", "Changes files without asking" or "Never asks", with the engine's own word, and "Never asks" is marked. An engine says which of these it is with `flab/asks` on the choice (`changes`, `files`, `never`); without it, the line has the engine's name for the mode. Claude Code's `plan`, `auto` and `dontAsk` are shown by name.
-- **The mode is set again after a resume,** because `claude -p --resume` starts in the mode of the settings ([sessions](https://code.claude.com/docs/en/sessions#permission-mode-on-resume), 25 December 2026). A mode that never asks isn't set again: if the settings no longer ask for it, the conversation stays in the one that asks more. If a mode can't be set, the message is held back.
+- **A conversation records and shows the mode,** from the moment its session opens, which is before the message is given to the engine, and again when the engine changes it. It is shown, and changed, [where the model is chosen](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field), by the engine's own name for it. No mode is marked or warned of: whoever chose one meant it. An engine says how much a mode asks with `flab/asks` on the choice (`changes`, `files`, `never`), which the end of the day needs.
+- **A person can choose one of the modes that the engine offers,** also before the first message, from those that it had when it last ran. The engine gets it before the next message, and once: if it then goes on to another one by itself, that one stays. If it doesn't take the mode, the message is held, as with a model.
+- **The mode is set again after a resume,** because `claude -p --resume` starts in the mode of the settings ([sessions](https://code.claude.com/docs/en/sessions#permission-mode-on-resume), 25 December 2026). A mode that never asks is set again only if a person chose it in this conversation: otherwise it came from the settings, and if they no longer ask for it, the conversation stays in the one that asks more. If a mode can't be set, the message is held back.
 - **An API key is said to be paid by use** (`flab/paidByUse`), from `apiKeySource` of `system/init`. That message comes with the first turn, so the line says it from the first answer on, not before.
 - **Leaving plan mode leads to "asks before changes".** Allowing it sends `setMode` to `default` for this session along, so that the request can say which mode follows. It also says when there is no plan ([experiment 67](../experiments/0067-the-adapter-with-a-real-claude-code.md)).
 
@@ -152,7 +153,7 @@ From the rest of part 6:
 
 - **An installed `claude` is an engine without any setting.** Flab looks for it on `PATH`, when it starts. `FLAB_CLAUDE` names another one, and none if it is empty. An engine `claude` in `settings.json` wins.
 - **Which engine and model you talk to is only yours** ([0101](0101-shared-and-yours.md)): `"conversation": { "engine": "claude" }` in `settings.json`, next to `tool_maker`. Without it, [the usual engine](0102-first-start-without-a-tour.md#settled-while-building). The page lets you choose for each new conversation and for each tool that an agent makes. A maker that is Claude Code gets `acceptEdits`.
-- **Where you choose, Flab says** how the engine was the last time it opened a session on this computer ("Last time: Never asks", or "Shown once it starts"), and what differs about it. For Claude Code it also says the version, and whether it is signed in, from `claude --version` and the exit code of `claude auth status`. Flab reads nothing else of it, and holds nothing back: how an agent asks is up to its harness.
+- **Before the first message Flab says if Claude Code isn't signed in,** and Settings has its version, from `claude --version` and the exit code of `claude auth status`. Flab reads nothing else of it, and holds nothing back: how an agent asks is up to its harness.
 
 ### What changes something in Flab
 
