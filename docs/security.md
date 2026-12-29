@@ -72,7 +72,7 @@ This page says what Flab protects, from whom, and where that ends. How each part
 | C | **Browsers that can't keep a tool offline?** | They stay supported with a warning. A tool that you didn't keep asks there before it sees your work. |
 | D | **Flab from another device?** | No, until it has a design of its own with a review. There is no setting that opens the port. |
 | E | **A yes for a whole conversation?** | Only [as it was accepted](decisions/0016-named-commands.md#once-for-a-conversation): for commands of tools that this conversation makes, never offered first, shown while it holds, and over as soon as words of others come in. |
-| F | **Checks that somebody else changed, after a pull?** | They run when you start a run, as when you run the tests yourself after a pull. The page that starts the run shows them. |
+| F | **Checks that somebody else changed, after a pull?** | They run when you start a run, as when you run the tests yourself after a pull. New: where you start a run, Flab says that they changed. That isn't built. |
 | G | **How does somebody report a hole?** | With GitHub's private reports, and a short `SECURITY.md` that leads there. Only the newest version is fixed. |
 
 ## See also
