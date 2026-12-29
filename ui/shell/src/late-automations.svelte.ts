@@ -1,6 +1,6 @@
 /**
  * A panel that takes room only when it has something to say: what starts by itself in Runs, and the
- * notes of products in Work. Its workspace says so with `when_empty`, and without something to say
+ * work items and the notes of products in Work. Its workspace says so with `when_empty`, and without something to say
  * it is opened from Commands.
  */
 import type { AutomationSource } from '@forkline/flab-tool'
@@ -24,6 +24,7 @@ const asks: Record<string, (reader: Reader) => Promise<boolean>> = {
       .list('flab/automation', null)
       .then((sources) => (sources as AutomationSource[]).some(hasSomething)),
   'flab/notes': (reader) => reader.list('flab/note', null).then((notes) => notes.length > 0),
+  'flab/work-list': (reader) => reader.list('flab/work', null).then((work) => work.length > 0),
 }
 
 /**

@@ -113,6 +113,9 @@ const nothing = (name: string, title: string): Tool => ({
   commands: {},
 })
 
+/** The tools that show one chosen thing, and have nothing to show before. */
+const ofOne = ['flab/work-item']
+
 /** After the id of a slot: the conversation that a person talks in there. */
 const talked = '/@talk'
 
@@ -207,7 +210,17 @@ export class Board {
 
   /** Whether something here selects this kind, and a panel shows what was selected. */
   canShow(kind: string) {
-    return this.#selecting(kind).some(({ slot, name }) => this.followerOf(slot, name))
+    if (this.#selecting(kind).some(({ slot, name }) => this.followerOf(slot, name))) return true
+    // One that stays out while empty comes with the thing.
+    const kept = this.#panels.filter(
+      (panel) => panel.hidden_when_empty && !this.#closed.has(panel.id),
+    )
+    const tools = kept.flatMap(({ tool }) => this.#tools.find(({ name }) => name === tool) ?? [])
+    return (
+      tools.some((tool) => Object.values(tool.inputs).includes(kind)) &&
+      (this.#selecting(kind).length > 0 ||
+        tools.some((tool) => Object.values(tool.selects).includes(kind)))
+    )
   }
 
   #selecting(kind: string) {
@@ -220,6 +233,11 @@ export class Board {
 
   /** Selects something in the first slot that can, such as a run that was just started. */
   choose(ref: Ref) {
+    // Its list stays out as long as Flab knows of no such thing, and now there is one.
+    for (const { tool, hidden_when_empty } of this.#panels) {
+      const known = hidden_when_empty && this.#tools.find(({ name }) => name === tool)
+      if (known && Object.values(known.selects).includes(ref.kind)) this.fill(known.name, true)
+    }
     const all = this.#selecting(ref.kind)
     // One that a panel shows, if there is one.
     const found = all.find(({ slot, name }) => this.followerOf(slot, name)) ?? all[0]
@@ -315,6 +333,18 @@ export class Board {
         const slot = this.slots.find((one) => one.panel?.id === panel.id)
         if (slot) this.#remove(slot.id)
       }
+    }
+  }
+
+  /** What shows a chosen thing, such as a work item, stays out until there is one. */
+  #fillChosen() {
+    for (const { tool, hidden_when_empty } of this.#panels) {
+      if (!tool || !hidden_when_empty || !ofOne.includes(tool)) continue
+      const kinds = Object.values(this.#tools.find(({ name }) => name === tool)?.inputs ?? {})
+      const chosen = kinds.some((kind) =>
+        this.#selecting(kind).some(({ slot, name }) => this.#selections[`${slot.id}/${name}`]),
+      )
+      if (chosen) this.fill(tool, true)
     }
   }
 
@@ -464,6 +494,7 @@ export class Board {
   #put(follow: string, ref: Ref | null) {
     if (!follow.endsWith(talked)) {
       this.#selections = { ...this.#selections, [follow]: ref }
+      this.#fillChosen()
       return
     }
     const slot = this.#slotOf(follow)
@@ -472,6 +503,7 @@ export class Board {
 
   select(slot: Opened, name: string, ref: Ref | null) {
     this.#selections = { ...this.#selections, [`${slot.id}/${name}`]: ref }
+    this.#fillChosen()
   }
 
   /** Selects in the slot that this input follows. Says no if it follows none. */
@@ -712,6 +744,12 @@ export class Board {
   close(id: number) {
     const panel = this.slots.find((slot) => slot.id === id)?.panel
     if (!panel) return this.#remove(id)
+    // It comes back with the next thing that is chosen, so nothing is chosen now.
+    if (panel.hidden_when_empty && panel.tool && ofOne.includes(panel.tool)) {
+      for (const source of Object.values(this.slots.find((slot) => slot.id === id)?.inputs ?? {}))
+        if ('follow' in source) this.#put(source.follow, null)
+      return this.fill(panel.tool, false)
+    }
     this.#closed.add(panel.id)
     // What the file connected to it shows nothing, and isn't given to another panel.
     const followers = this.slots.flatMap((slot) =>

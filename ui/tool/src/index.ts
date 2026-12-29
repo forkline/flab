@@ -51,6 +51,7 @@ export {
 export * from './blocks/bars.ts'
 export type { Block, BlockOptions } from './blocks/block.ts'
 export * from './blocks/board.ts'
+export * from './blocks/conversations.ts'
 export { type DiffBlock, type DiffOptions, diff, patchOf } from './blocks/diff.ts'
 export { type Field, type FormOptions, form, type Problems, type Values } from './blocks/form.ts'
 export { calm, type Format, format } from './blocks/format.ts'

@@ -173,12 +173,12 @@ const { position, workspaces, current, waiting, onNewWork, onCommands, setUp, on
   }
 
   .side {
-    width: 216px;
-    padding: 20px 12px;
+    width: 200px;
+    padding: 16px 10px;
   }
 
   .side strong {
-    padding: 4px 12px 14px;
+    padding: 2px 12px 12px;
   }
 
   .side ul,
@@ -190,6 +190,12 @@ const { position, workspaces, current, waiting, onNewWork, onCommands, setUp, on
 
   .side .item {
     width: 100%;
+  }
+
+  @media (pointer: fine) {
+    .side .item {
+      min-height: 40px;
+    }
   }
 
   .side .more,

@@ -900,6 +900,12 @@ async function showTalk(conversation: Ref | null, byTool = false) {
   return target
 }
 
+/** A new conversation, with the keyboard in its field. */
+async function newTalk() {
+  const target = await showTalk(null)
+  target?.closest<HTMLElement>('.slot')?.querySelector<HTMLElement>('[data-draft]')?.focus()
+}
+
 /** The form that puts it on a work item, which belongs to the part below the conversation. */
 async function workOnFor(conversation: Ref) {
   const target = await showTalk(conversation)
@@ -2486,9 +2492,7 @@ $effect(() => {
 
 {#snippet workControls()}
   {@render productChoice()}
-  {#if !phone.current}
-    <button class="start" onclick={() => newWork()}>New work item</button>
-  {/if}
+  <button onclick={() => void newTalk()}>New</button>
 {/snippet}
 
 {#snippet runControls()}
@@ -2979,6 +2983,28 @@ $effect(() => {
   /* Whoever writes on a phone needs the field and what is right above it. */
   .cramped :global(:is(nav, .workspace > header, .workspace > fieldset)) {
     display: none;
+  }
+
+  /* A conversation has the whole screen of a phone. An arrow leads back to the list of them. */
+  .phone:has(> main > .workspace:not([hidden]) > :global(header.talking)) {
+    > :global(nav) {
+      display: none;
+    }
+
+    .workspace {
+      padding: 0;
+    }
+
+    .workspace :global(.slots) {
+      margin: 0;
+      padding: 0;
+    }
+
+    .workspace :global(section[id^='slot-']) {
+      border-width: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
   }
 
   .cramped .phone .workspace {

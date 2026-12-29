@@ -170,8 +170,16 @@ const isUnseen = (id: number) => flows && !isLate && !isArranging && !seen.has(i
 const settle = (id: number) =>
   requestAnimationFrame(() => requestAnimationFrame(() => answered.add(id)))
 
+/** The list of conversations has a panel of its own here, and the one that is talked in none. */
+const list = $derived(panels.find(({ tool }) => tool.name === 'flab/conversations'))
+const talksAmongOthers = $derived(list !== undefined && panels.some(({ tool }) => tool.talks))
+/** On a phone, a conversation has the whole screen then, and an arrow leads back to the list. */
+const isTalking = $derived(
+  phone && !flows && talksAmongOthers && shown?.tool.talks !== undefined && shown.tool.talks !== null,
+)
 /** A phone shows one of several panels, and a row to choose it. */
-const hasTabs = $derived(phone && !flows && panels.length > 1)
+const inTabs = $derived(talksAmongOthers ? panels.filter(({ tool }) => !tool.talks) : panels)
+const hasTabs = $derived(phone && !flows && !isTalking && inTabs.length > 1)
 
 /** How far below its cell a panel begins, where tabs are above it. */
 const bar = 50
@@ -341,15 +349,17 @@ function showFollower(slot: Opened, name: string) {
 }
 </script>
 
-<header bind:this={heading}>
+<header class={[isTalking && 'talking']} bind:this={heading}>
   <div class="named">
     <h1 class="page-title">{workspace.title}</h1>
-    <p class="quiet">{note ?? workspace.note}</p>
+    {#if note ?? workspace.note}<p class="quiet">{note ?? workspace.note}</p>{/if}
   </div>
-  {#if phone}
+  {#if phone && !talksAmongOthers}
     <button aria-label="New work item" onclick={onNewWork}>
       <Icon path="M12 5v14M5 12h14" />
     </button>
+  {/if}
+  {#if phone}
     <button aria-label="Commands" onclick={onCommands}>
       <Icon path="M11 5a6 6 0 100 12 6 6 0 000-12M15.500 15.500L20 20" />
     </button>
@@ -452,7 +462,7 @@ function showFollower(slot: Opened, name: string) {
 {:else}
   {#if hasTabs && !isArranging}
     <fieldset aria-label="Panels">
-      {#each panels as slot (slot.id)}
+      {#each inTabs as slot (slot.id)}
         <button
           aria-pressed={slot.id === shown?.id}
           onclick={() => show(slot.id)}
@@ -553,6 +563,8 @@ function showFollower(slot: Opened, name: string) {
             onTogglePin={(name) => board.togglePin(slot, name)}
             onTalk={(ref) => board.setTalk(slot, ref)}
             picked={slot.tool.talks ? board.picked() : []}
+            onList={isTalking && slot === shown && list ? () => show(list.id) : undefined}
+            isBare={slot === list && isFlabs(workspace.id) && !workspace.file && talksAmongOthers}
             onMenu={() => onMenu(slot)}
             onReload={() => slot.load++}
             onClose={() => close(slot)}
@@ -645,6 +657,11 @@ function showFollower(slot: Opened, name: string) {
 
   .named {
     flex: 1 1 160px;
+  }
+
+  /* The conversation has the whole screen. */
+  header.talking {
+    display: none;
   }
 
   .actions {
@@ -837,9 +854,18 @@ function showFollower(slot: Opened, name: string) {
     text-decoration: none;
   }
 
+  /* For now and then, so it doesn't look like what a page is for. */
   header .arrange {
     width: auto;
-    padding: 0 19px;
+    padding: 0 12px;
+    background: none;
+    color: var(--flab-text-quiet);
+    font-weight: 500;
+  }
+
+  header .arrange:hover {
+    background: var(--flab-quiet);
+    box-shadow: none;
   }
 
   /* With room, the buttons follow the title, and what the workspace says is below both. Without,
@@ -863,6 +889,17 @@ function showFollower(slot: Opened, name: string) {
     header .share,
     header .arrange {
       align-self: center;
+    }
+  }
+
+  @media (width >= 760px) and (pointer: fine) {
+    header :global(button),
+    header .share {
+      min-height: 36px;
+    }
+
+    .actions > :global(button) {
+      padding: 0 14px;
     }
   }
 

@@ -1,12 +1,13 @@
 # Flab's own Work. The page reads this file when it is built.
 title: Work
-phone: [list, talk, item, notes]
+phone: [talk, talks, list, item, notes]
 layout:
   columns:
     - panels:
-        - { id: list, tool: flab/work-list, height: 3 }
+        - { id: talk, tool: flab/conversation, settings: { list: beside } }
+    - panels:
+        - { id: item, tool: flab/work-item, when_empty: hidden }
+    - panels:
+        - { id: talks, tool: flab/conversations, height: 3 }
+        - { id: list, tool: flab/work-list, height: 2, when_empty: hidden }
         - { id: notes, tool: flab/notes, height: 2, when_empty: hidden }
-    - panels:
-        - { id: talk, tool: flab/conversation }
-    - panels:
-        - { id: item, tool: flab/work-item }

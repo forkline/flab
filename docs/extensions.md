@@ -1077,7 +1077,7 @@ An entry of `panels` is one of these:
 | `tabs: [ … ]` | Tools and panels in one place. The first one is in front. What you select brings the tab that shows it to the front, and a tab says if its panel asks for something or has a mistake. |
 | `columns: [ … ]` | Columns again, up to three deep. So a wide panel can be above two narrow ones. |
 
-`title` can also be given to a tool, for when there are two of the same. `height` can also be given to `tabs` and `columns`. `flab/automations` and `flab/notes` can have `when_empty: hidden`: the panel stays out while there is nothing to show.
+`title` can also be given to a tool, for when there are two of the same. `height` can also be given to `tabs` and `columns`. `flab/automations`, `flab/notes`, `flab/work-list` and `flab/work-item` can have `when_empty: hidden`: the panel stays out while there is nothing to show.
 
 What an input shows is said by the name that the tool gives it:
 

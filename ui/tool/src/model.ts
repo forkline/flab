@@ -1008,6 +1008,10 @@ export interface ConversationDetails {
    * says it uses, which can still be the one before.
    */
   chosen_model?: string
+  /** The mode that was chosen for it, if its engine only gets it with the next message. */
+  chosen_mode?: string
+  /** The mode that its latest session was opened with, and what it can be changed to. */
+  opened?: { at: string; mode: string; modes?: { mode: string; name?: string }[] }
   /** The messages that weren't sent yet. They become entries when they are. */
   /** Their cards by name only. Who takes a message back gets all of them. */
   waiting: {
@@ -1210,6 +1214,10 @@ export type Entry = {
   | {
       type: 'tool'
       title: string
+      /** The command that it ran, word for word. The title can be the engine's words for it. */
+      command?: string
+      /** The file that it is about, from the folder in which the conversation works. */
+      path?: string
       /** In ACP's words, such as `execute` or `edit`. */
       kind?: string
       /** In ACP's words. `unknown` if its end was never seen. */
@@ -1264,6 +1272,8 @@ export type Entry = {
 
 export interface FileChange {
   path: string
+  /** The file wasn't there before, as far as the engine says it. */
+  new?: true
   added: number
   removed: number
   evidence: Ref<'flab/evidence'>
