@@ -204,17 +204,17 @@ test('the line fits on a phone, can be read, and stands still for who wants that
     // It has no room here, so what opens it large is in sight, as a whole.
     await crate(page).click()
     const more = await pressable(page, 'Open large')
-    await expect(more).toBeInViewport({ ratio: 0.95 })
+    await expect(more).toBeInViewport({ ratio: 1 })
     // It stays there when something around it takes its room.
     await page.setViewportSize({ width: 390, height: 800 })
     await page.waitForTimeout(300)
-    await expect(more).toBeInViewport({ ratio: 0.95 })
+    await expect(more).toBeInViewport({ ratio: 1 })
     // And who scrolls it away has it away.
     await line(page).evaluate((words) => {
       for (let box = words.parentElement; box; box = box.parentElement) box.scrollTop = 0
     })
     await page.waitForTimeout(300)
-    await expect(more).not.toBeInViewport({ ratio: 0.95 })
+    await expect(more).not.toBeInViewport({ ratio: 1 })
     await page.setViewportSize({ width: 390, height: 844 })
     await more.scrollIntoViewIfNeeded()
     await page.waitForTimeout(700)
@@ -311,7 +311,6 @@ test('a preview that hung isn’t opened again by itself, but its next version i
     [shows('floor', floor), { say: 'Repaired.' }],
   ])
   await done(page, bench, 1)
-  await expect(tool(page, 'Factory floor').getByText('One moment')).toBeVisible()
   await expect(card(page, 'Factory floor')).toContainText('This tool isn’t responding.')
   await again(page)
   await expect(card(page, 'Factory floor')).toContainText(
@@ -336,8 +335,11 @@ test('one that hung opens when you say so', async ({ page, create, browserName }
   await done(page, bench, 1)
   await expect(card(page, 'Factory floor')).toContainText('This tool isn’t responding.')
   await again(page)
+  await expect(page.getByTitle('Factory floor')).toHaveCount(0)
   await click(page, 'Open it anyway')
-  await expect(tool(page, 'Factory floor').getByText('One moment')).toBeVisible()
+  // One that hangs answers nothing, also not what a test asks it. So Flab's page has to say it.
+  await expect(page.getByTitle('Factory floor')).toBeVisible()
+  await expect(card(page, 'Factory floor')).toContainText('This tool isn’t responding.')
 })
 
 test('where a tool can send what it reads, Flab asks once for each conversation', async ({

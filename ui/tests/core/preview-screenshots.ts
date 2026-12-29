@@ -115,11 +115,12 @@ async function take(
     const more = strip(page).getByRole('button', { name: 'Open large', exact: true })
     await more.or(strip(page).getByRole('button', { name: 'Answer it' })).waitFor()
     await shot('would-beside')
-    const next = (await more.isVisible()) ? more : large
-    await next.scrollIntoViewIfNeeded()
-    // A button that has just moved doesn't count yet.
-    await page.waitForTimeout(700)
-    await next.click()
+    if (await more.isVisible()) {
+      // Playwright's own press scrolls first, and a button that has just moved doesn't count yet.
+      const box = await more.boundingBox()
+      if (!box) throw new Error('It has no place on the screen.')
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+    } else await large.click()
     await page.getByRole('heading', { name: 'What the agent made' }).waitFor()
     await page.waitForTimeout(700)
     await crate.waitFor()
@@ -168,7 +169,6 @@ async function take(
   }
   if (what === 'hangs') {
     await large.click()
-    await tool(page, title).getByText('One moment').waitFor()
     await page.getByText('This tool isn’t responding.').waitFor()
     await shot('stuck')
     await page.reload()

@@ -241,6 +241,8 @@ function large(event: Event) {
     align-items: center;
     justify-content: flex-end;
     gap: 8px;
+    /* Not right at the edge of what scrolls. */
+    scroll-margin: 6px;
   }
 
   /* As wide as the buttons, whatever it says. */
