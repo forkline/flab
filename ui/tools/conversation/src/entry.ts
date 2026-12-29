@@ -1,5 +1,6 @@
 import {
   type Block,
+  type Conversation,
   diff,
   type Entry,
   type Evidence,
@@ -7,6 +8,7 @@ import {
   log,
   plain,
   type Ref,
+  sayOperation,
   type TextOptions,
   text,
   type View,
@@ -44,6 +46,8 @@ export interface Uses {
   open(address: string): void
   /** Shows what another agent said and did, until `signal` aborts. */
   agent(place: HTMLElement, id: string, signal: AbortSignal): void
+  /** Calls `hear` with the tools that its agent made, now and after each change, until `signal` aborts. */
+  tools(hear: (tools: Conversation['tools']) => void): void
   /** It goes on elsewhere, so each answer says when it was. */
   elsewhere?: boolean
   /** Opens Flab's form for a decision of the product: a question, its options and the answer. */
@@ -193,7 +197,7 @@ function wentAlong(
 }
 
 /** A picture before a line, which `style.css` draws. */
-type Mark = 'read' | 'edit' | 'run' | 'find' | 'web' | 'agent' | 'thought' | 'other'
+type Mark = 'read' | 'edit' | 'run' | 'find' | 'web' | 'show' | 'agent' | 'thought' | 'other'
 
 interface Line {
   mark: Mark
@@ -297,6 +301,8 @@ const verbs: Record<string, [Mark, string, string]> = {
 }
 const marksOf: Record<string, Mark> = { execute: 'run', search: 'find', fetch: 'web' }
 
+const size = (bytes: number) =>
+  bytes < 1_024 ? `${bytes} bytes` : `${Math.round(bytes / 1_024)} KB`
 const fileOf = (path: string) => path.split('/').findLast(Boolean) ?? path
 
 function toolCall(first: Entry, uses: Uses): Drawn {
@@ -311,6 +317,16 @@ function toolCall(first: Entry, uses: Uses): Drawn {
   const changes = changesIn(element, uses)
   let latest: Entry = first
   let whole = ''
+  let tools: Conversation['tools']
+  let listens = false
+  /** The title of a tool is only in the conversation, and can come after the step. */
+  function listen() {
+    listens = true
+    uses.tools((made) => {
+      tools = made
+      show(latest)
+    })
+  }
 
   function show(entry: Entry) {
     if (entry.type !== 'tool') return
@@ -318,7 +334,11 @@ function toolCall(first: Entry, uses: Uses): Drawn {
     const { state, exit, seconds: time, title, kind = '', command, path, all_output } = entry
     const isBad = state === 'failed' || state === 'unknown' || Boolean(exit)
     const works = state === 'pending' || state === 'in_progress'
-    const [mark, does, did] = (path && verbs[kind]) || [marksOf[kind] ?? 'other']
+    if (entry.operation && entry.about !== undefined && !listens) listen()
+    const own = sayOperation(entry, tools)
+    const [mark, does, did]: [Mark, string?, string?] = own
+      ? [own.kind, own.verb, own.verb]
+      : (path && verbs[kind]) || [marksOf[kind] ?? 'other']
     // A file that is done with says less than the time that it took, which is next to nothing.
     const isLong = time !== undefined && time >= 1
     say({
@@ -327,16 +347,20 @@ function toolCall(first: Entry, uses: Uses): Drawn {
       isBad,
       works,
       verb: works ? does : did,
-      title: did && path ? fileOf(path) : title,
-      whole: did && path ? path : title,
+      title: own ? (own.title ?? '') : did && path ? fileOf(path) : title,
+      whole: own ? (own.title ?? '') : did && path ? path : title,
       more: [
         exit ? `exit ${exit}` : state === 'unknown' && 'Nobody saw its end',
         isLong && seconds(time),
+        own?.kind === 'read' && state === 'completed' && entry.bytes !== undefined && size(entry.bytes),
       ],
     })
     const whatExactly = command ?? (did ? path : undefined) ?? title
     setText(exact, plain(whatExactly))
-    exact.hidden = plain(whatExactly) === plain(title) && !title.includes('\n') && title.length < 60
+    // The engine's name for an operation of Flab is for the agent.
+    exact.hidden =
+      own !== undefined ||
+      (plain(whatExactly) === plain(title) && !title.includes('\n') && title.length < 60)
     const text = entry.output ? plain(entry.output) : ''
     setText(output, text)
     output.hidden = text === ''
@@ -344,7 +368,7 @@ function toolCall(first: Entry, uses: Uses): Drawn {
     output.tabIndex = text.split('\n', 16).length > 15 ? 0 : -1
     // Its files say all of it, each in a line of its own.
     details.hidden = did !== undefined && state === 'completed' && (entry.changes?.length ?? 0) > 0
-    if (kind === 'read' && state === 'completed') element.dataset.read = ''
+    if (kind === 'read' && !own && state === 'completed') element.dataset.read = ''
     if (all_output && all_output.id !== whole) {
       whole = all_output.id
       all.replaceChildren(

@@ -307,6 +307,9 @@ flab.watch('product', (ref, view) => {
   if (isKnown && !current) void loadList()
 })
 
+/** The steps that say the title of a tool that the agent made. */
+const hearTools = new Set<(tools: Conversation['tools']) => void>()
+
 function begin(ref: Ref<'flab/conversation'>, view: View) {
   showing?.abort()
   showing = new AbortController()
@@ -326,6 +329,7 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   main.replaceChildren()
   readRuns.stop()
   lastHead = undefined
+  hearTools.clear()
   runsMissing = false
   runs = []
   top = undefined
@@ -366,6 +370,10 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
     elsewhere: ref.connection !== 'local',
     keep: ref.connection === 'local' ? keepDecision : undefined,
     open: (address: string) => void flab.open(address),
+    tools(hear: (tools: Conversation['tools']) => void) {
+      hearTools.add(hear)
+      if (lastHead?.tools) hear(lastHead.tools)
+    },
     agent: (place: HTMLElement, id: string, inside: AbortSignal) =>
       void showAgent(place, ref, id, uses, AbortSignal.any([signal, inside])),
   }
@@ -406,7 +414,10 @@ async function loadHead(ref: Ref<'flab/conversation'>, view: View) {
 }
 
 function showHead(now: Conversation) {
+  const made = JSON.stringify(now.tools)
+  const isNew = made !== JSON.stringify(lastHead?.tools)
   lastHead = now
+  if (isNew) for (const hear of hearTools) hear(now.tools)
   // What a service lists is whole, or was cut there. Nothing of it still arrives.
   const goes = now.ref.connection === 'local' && (now.state === 'working' || now.state === 'asking')
   arriving.head(goes, now.turn)
@@ -446,7 +457,7 @@ async function loadList() {
       (one) => !product || !one.product || one.state === 'asking' || one.product === product.id,
     )
     talks.change({ product: product?.id })
-    talks.show(mine.map((one) => ({ one })))
+    talks.show(mine)
   } catch (error) {
     talks.fail(`The conversations can’t be read. ${(error as Error).message}`, '', loadList)
   }

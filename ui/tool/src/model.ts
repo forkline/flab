@@ -1218,6 +1218,10 @@ export type Entry = {
       command?: string
       /** The file that it is about, from the folder in which the conversation works. */
       path?: string
+      /** It is one of Flab’s own operations, such as `show_tool`. `sayOperation` has the words for it. */
+      operation?: string
+      /** What that operation is about, in the agent’s words, such as the folder of a tool. */
+      about?: string
       /** In ACP's words, such as `execute` or `edit`. */
       kind?: string
       /** In ACP's words. `unknown` if its end was never seen. */
@@ -1228,6 +1232,8 @@ export type Entry = {
       output?: string
       /** All of it, if `output` isn't. */
       all_output?: Ref<'flab/evidence'>
+      /** How long all of it is, for an operation of Flab. */
+      bytes?: number
       changes?: FileChange[]
     }
   | {

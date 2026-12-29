@@ -167,6 +167,11 @@ main > div > .box:nth-last-child(-n + 2) > article,
   background: var(--flab-selected-fill);
 }
 
+/* Its width follows from its words, so nothing in it may be as wide as there is room. */
+.message .flab-text.flab-block {
+  container-type: normal;
+}
+
 /* Where another one began to be about something else. */
 .box:not(:first-child) > .message:first-child,
 article + .message {
@@ -230,6 +235,10 @@ summary::before {
 
 [data-mark="web"] {
   --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Cpath d='M4 12h16M12 4c5 5 5 11 0 16M12 4c-5 5-5 11 0 16'/%3E%3C/svg%3E");
+}
+
+[data-mark="show"] {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
 }
 
 [data-mark="agent"] {

@@ -83,6 +83,9 @@ struct Call {
     id: String,
     at: Timestamp,
     open: bool,
+    /// It is an operation of Flab.
+    #[serde(default)]
+    own: bool,
 }
 
 /// An agent that has an entry where it began.
@@ -472,6 +475,21 @@ impl Entries {
         if let Some(kind) = update["kind"].as_str() {
             entry.insert("kind".into(), cut(kind, 40).into());
         }
+        let names = [&update["name"], &update["title"]];
+        let own = names
+            .into_iter()
+            .find_map(|name| own_operation(name.as_str()?));
+        if let Some(operation) = own {
+            entry.insert("operation".into(), cut(operation, 40).into());
+        }
+        let is_own = own.is_some() || known.is_some_and(|index| self.calls[index].own);
+        if is_own {
+            let input = &update["rawInput"];
+            let about = input["title"].as_str().or_else(|| input["name"].as_str());
+            if let Some(about) = about {
+                entry.insert("about".into(), cut(about, 200).into());
+            }
+        }
         let status = update["status"].as_str().map(|status| cut(status, 40));
         if let Some(status) = &status {
             entry.insert("state".into(), status.as_str().into());
@@ -485,6 +503,9 @@ impl Entries {
             let start = (start..=output.len()).find(|at| output.is_char_boundary(*at));
             let end = &output[start.unwrap_or_default()..];
             entry.insert("output".into(), end.into());
+            if is_own {
+                entry.insert("bytes".into(), output.len().into());
+            }
             // `null` takes away what an earlier update said.
             let all = (end.len() < output.len()).then(|| self.evidence(line, "output.txt"));
             entry.insert("all_output".into(), json!(all));
@@ -509,6 +530,7 @@ impl Entries {
                     id: id.to_owned(),
                     at,
                     open: true,
+                    own: own.is_some(),
                 });
                 self.calls.len() - 1
             }
@@ -719,6 +741,16 @@ fn is_no(what: &What) -> bool {
 fn seconds(start: Timestamp, end: Timestamp) -> Value {
     let seconds = end.duration_since(start).as_secs_f64().max(0.0);
     json!((seconds * 10.0).round() / 10.0)
+}
+
+/// The operation of Flab, if this names one as an engine does. The names that engines give them say
+/// nothing to a person.
+fn own_operation(name: &str) -> Option<&str> {
+    let operation = name
+        .strip_prefix("mcp__flab__")
+        .or_else(|| name.strip_prefix("flab_"))?;
+    let is_name = |c: char| c.is_ascii_lowercase() || c == '_';
+    (!operation.is_empty() && operation.chars().all(is_name)).then_some(operation)
 }
 
 /// At most so many bytes, with a sign that something is missing.
@@ -979,6 +1011,37 @@ mod tests {
             json!({"type": "model.set", "model": "two"}),
             json!({"type": "from.a.newer.flab", "x": 1}),
         ]
+    }
+
+    #[test]
+    fn a_call_to_flab_says_which_operation_it_is_and_what_it_is_about() {
+        for name in ["mcp__flab__show_tool", "flab_show_tool"] {
+            let written = Written::new(&[
+                json!({"type": "session.opened", "session": "s"}),
+                call(
+                    json!({"sessionUpdate": "tool_call", "name": name, "title": name, "status": "pending"}),
+                ),
+                call(
+                    json!({"rawInput": {"name": "cost-by-run", "files": {}}, "status": "in_progress"}),
+                ),
+                call(json!({"status": "completed", "rawOutput": {"output": "It works."}})),
+                call(
+                    json!({"sessionUpdate": "tool_call", "name": "flab_team_find", "title": "find"}),
+                ),
+                call(
+                    json!({"sessionUpdate": "tool_call", "name": "mcp__other__show_tool", "title": "x"}),
+                ),
+            ]);
+            let [own, similar, other] = &written.read()[..] else {
+                panic!("three entries");
+            };
+            assert_eq!(
+                (&own["operation"], &own["about"], &own["bytes"]),
+                (&json!("show_tool"), &json!("cost-by-run"), &json!(9))
+            );
+            assert_eq!(similar["operation"], "team_find");
+            assert_eq!(other["operation"], Value::Null);
+        }
     }
 
     #[test]
