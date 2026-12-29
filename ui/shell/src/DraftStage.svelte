@@ -86,7 +86,7 @@ let opened = $state.raw<string[]>([])
 /** The tool that is the only one, and nothing was arranged. */
 const alone = $derived.by(() => {
   if (!name) return
-  if (draft && (draft.name || panels.length !== 1 || !panels[0]?.shown)) return
+  if (draft?.name || panels.length > 1 || (panels[0] && !panels[0].shown)) return
   return name
 })
 const one = (tool: string): FileWorkspace => ({

@@ -1,6 +1,6 @@
 # 0031. An agent in a run reads its own run over MCP, with a key for one turn
 
-**Accepted** on 23 December 2026. Accepted on 28 December 2026, and not built: [two operations for a workspace, and what a preview says](#two-operations-for-a-workspace-and-what-a-preview-says).
+**Accepted** on 23 December 2026. Accepted on 28 December 2026: [two operations for a workspace, and what a preview says](#two-operations-for-a-workspace-and-what-a-preview-says), of which the workspace ones are built.
 
 ## Context
 
@@ -55,16 +55,17 @@ Accepted on 26 December 2026. **A conversation can show the person a tool that i
 
 ### Two operations for a workspace, and what a preview says
 
-**Accepted on 28 December 2026, not built.** Only a conversation in ["Only Flab"](0055-where-a-conversation-works.md#only-flab) has them, and there it has nothing else.
+**Accepted on 28 December 2026.** Every conversation has the first two. What a preview says is not built.
 
 | Operation | What it does |
 | --- | --- |
-| `read_workspace` | How the workspace of this conversation is made: panels, tools, settings, places, what follows what, and which steps a person took back |
-| `change_workspace` | One step in the draft of this conversation ([0099](0099-a-workspace-is-a-file.md#with-an-agent)). It names the turn that it saw. |
-| `show_tool`, with more | Takes a title and a sketch first (`soon`). With files, it waits up to 10 seconds for what the page saw, and says it [in Flab's words](0015-three-ways-to-make-a-tool.md#what-fails-reaches-the-agent-in-its-own-turn). |
+| `read_workspace` | How the workspace of this conversation is made, as it is now, with its turn and what the person did since the agent's last change, and the tools that can be in it. In a conversation about none, the workspaces that there are, and with a `name` one of them. |
+| `show_workspace` | The whole workspace as the next step of the draft of this conversation ([0099](0099-a-workspace-is-a-file.md#with-an-agent)). It names the turn that it saw. |
+| `show_tool`, with more (not built) | Takes a title and a sketch first (`soon`). With files, it waits up to 10 seconds for what the page saw, and says it [in Flab's words](0015-three-ways-to-make-a-tool.md#what-fails-reaches-the-agent-in-its-own-turn). |
 
-- **None takes the name of a workspace or of a conversation.** It is the one that a person opened them for.
+- **A name only chooses once.** While a conversation is about no workspace, `show_workspace` can name one that the person has, after it read it. After that, only the person changes which one it is.
 - **None keeps, allows, answers or sends.** Those stay with a person on Flab's page.
+- **Neither needs a yes,** like `show_tool`, because they change nothing of the person's.
 - **What the page saw goes through a file** in the conversation's folder, as `shown.jsonl` does, so `flab mcp` still needs no server. Only Flab's page can write it. If no page has the preview open, the answer comes at once and says so.
 
 ### The formats of definitions

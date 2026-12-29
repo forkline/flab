@@ -23,6 +23,7 @@ use tokio::time::{Instant, sleep};
 use crate::conversations::{Conversation, ConversationSummary, may_talk, state_name};
 use crate::error::at;
 use crate::model::Ref;
+use crate::tools::{DRAFT_FILES, forget_draft};
 use crate::{Core, Error, Result, runner};
 
 /// The file that says that the copy is gone.
@@ -38,7 +39,7 @@ const LEFT: &str = "left.json";
 const FILES: usize = 200;
 /// What Flab itself puts into the folder of a conversation, besides the copy or the folder of its
 /// own.
-const FLABS: [&str; 13] = [
+const FLABS: [&str; 16] = [
     "runner.log",
     "conversation.json",
     "said.jsonl",
@@ -52,6 +53,9 @@ const FLABS: [&str; 13] = [
     talk::KEPT_DIFF,
     COPY_REMOVED,
     REMOVING,
+    DRAFT_FILES[0],
+    DRAFT_FILES[1],
+    DRAFT_FILES[2],
 ];
 /// How long a request waits for the runner to end and the engine to answer. It goes on after that.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -235,6 +239,10 @@ fn remove_text(all: &Path, name: &str) {
         let _ = remove::file(&dir, file);
     }
     let _ = remove::folder_in(all, name, "engine");
+    for file in &DRAFT_FILES[..2] {
+        let _ = remove::file(&dir, file);
+    }
+    let _ = remove::folder_in(all, name, DRAFT_FILES[2]);
 }
 
 /// Writes a file in one step, through no link that somebody put there.
@@ -887,6 +895,7 @@ impl Core {
         // All that Flab wrote goes first, which is all of the text, so that it is gone also if
         // something else stays. What doesn't go here is said below.
         remove_text(&all, &name);
+        forget_draft(self, id);
         let left = remove::folder(&all, &name)?;
         if !left.is_empty() {
             let stayed = Stayed {

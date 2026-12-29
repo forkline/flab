@@ -27,9 +27,17 @@ use crate::model::Ref;
 use crate::off::Extension;
 use crate::{Error, Result, index};
 
+mod draft;
 mod made;
 mod save;
 
+pub use draft::{
+    DraftChange, DraftKept, KeepDraft, READ_WORKSPACE, SHOW_WORKSPACE, TakeBack, TalkWorkspace,
+    WishNew, WorkspaceWish,
+};
+pub(crate) use draft::{
+    FILES as DRAFT_FILES, forget as forget_draft, set_in, summary as draft_summary,
+};
 pub use made::{NewWorkspace, Order, OrderChange, RemovedWorkspace};
 pub use save::{FileEdit, Tick, WorkspaceEdit, WorkspaceSaved, YourValue};
 
@@ -610,8 +618,7 @@ impl Tools {
     }
 
     fn read_kept(&self, name: &str) -> Option<Kept> {
-        let json = fs::read(self.kept_file(name)).ok()?;
-        serde_json::from_slice(&json).ok()
+        read_kept(self.shared.core.data(), name)
     }
 
     fn keep_workspace(&self, name: &str, kept: &Kept) -> Result<()> {
@@ -660,7 +667,13 @@ impl Tools {
         }
         let flab = self.shared.core.flab_folder()?;
         let data = self.shared.core.data().join(WORKSPACES);
-        let stamp = format!("{}{}", stamp(flab.as_deref()), kept_stamp(&data));
+        let drafted = draft::drafted_folder(self.shared.core.data());
+        let stamp = format!(
+            "{}{}{}",
+            stamp(flab.as_deref()),
+            kept_stamp(&data),
+            kept_stamp(&drafted)
+        );
         let mut known = lock(&self.shared.file_panels);
         if known.0 != stamp {
             let mut found = Vec::new();
@@ -690,6 +703,15 @@ impl Tools {
                     if found.iter().all(|(known, ..)| *known != tool) {
                         found.push((tool, self.panel_folder(&name), Some(own)));
                     }
+                }
+            }
+            // Those that only the draft of a conversation has.
+            for stem in made::kept_names(&drafted) {
+                let own = draft::drafted_panels(&drafted, &stem);
+                for (tool, own) in made::kept_panels(&stem, &own) {
+                    let tool = tool.trim_start_matches("local/").to_owned();
+                    let file = drafted.join(format!("{stem}.json"));
+                    found.push((tool, file, Some(own)));
                 }
             }
             *known = (stamp, found);
@@ -788,6 +810,12 @@ impl Tools {
         }
         self.tell_about_workspaces()
     }
+}
+
+/// What the data folder keeps about a workspace.
+fn read_kept(data: &Path, name: &str) -> Option<Kept> {
+    let json = fs::read(data.join(WORKSPACES).join(format!("{name}.json"))).ok()?;
+    serde_json::from_slice(&json).ok()
 }
 
 /// An input that the file leaves open follows the first panel that selects such a thing, so the

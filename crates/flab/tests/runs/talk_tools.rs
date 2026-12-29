@@ -12,15 +12,15 @@ use crate::edits::Flab;
 const COST: &str = "# Of all factories\nkind: tool\ntitle: Cost by factory\nquery:\n  from: flab/run\n  \
                     group: factory\n  measure: { sum: cost }\nshow: bars\n";
 
-struct Talk {
-    flab: Flab,
-    server: Value,
-    id: String,
+pub struct Talk {
+    pub flab: Flab,
+    pub server: Value,
+    pub id: String,
 }
 
 impl Talk {
     /// Its engine waits, so that its key works until [`Bench::let_go`].
-    fn begin(files: &[(&str, &str)]) -> Self {
+    pub fn begin(files: &[(&str, &str)]) -> Self {
         let bench = Bench::talking(&json!([]));
         let kept = bench.path("server.json");
         bench.change_settings(|settings| {
@@ -40,7 +40,7 @@ impl Talk {
         Self { flab, server, id }
     }
 
-    fn call(&self, operation: &str, arguments: Value) -> Result<String, String> {
+    pub fn call(&self, operation: &str, arguments: Value) -> Result<String, String> {
         let answer = call(&self.flab.bench, &self.server, operation, arguments);
         let text = text_of(&answer).to_owned();
         match answer["result"]["isError"].as_bool() {
@@ -49,12 +49,12 @@ impl Talk {
         }
     }
 
-    fn show(&self, name: &str, text: &str) -> Result<String, String> {
+    pub fn show(&self, name: &str, text: &str) -> Result<String, String> {
         let files = json!({"extension.yaml": text});
         self.call("show_tool", json!({"name": name, "files": files}))
     }
 
-    fn tools(&self) -> Value {
+    pub fn tools(&self) -> Value {
         let path = format!("/api/conversations/{}", self.id);
         self.flab.server.get(&path)["tools"].clone()
     }
@@ -67,7 +67,7 @@ impl Talk {
         json!({"do": "take", "conversation": self.of(revision), "base": null})
     }
 
-    fn kept(&self, name: &str) -> String {
+    pub fn kept(&self, name: &str) -> String {
         self.flab.read(&format!("flab/tools/{name}/extension.yaml"))
     }
 }

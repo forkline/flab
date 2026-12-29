@@ -32,7 +32,7 @@ use sha2::{Digest, Sha256};
 
 use super::{Found, Tools, files_of, hex, is_off, lock, on_disk};
 use crate::error::at;
-use crate::{Error, Result};
+use crate::{Core, Error, Result};
 
 pub use change::{
     AddedAnswer, AddedList, AddedOne, AddedPlan, AddedQuestion, AddedState, Broken, ChangeAdded,
@@ -236,68 +236,16 @@ impl Tools {
     }
 
     fn read_what_counts(&self) -> Now {
-        let mut now = Now::default();
-        let flab = self.shared.core.flab_folder().ok().flatten();
-        let lists = [(flab.as_deref(), false), (Some(self.core().data()), true)];
-        for (folder, here) in lists {
-            let Some(folder) = folder else { continue };
-            let (lines, problems) = list_in(folder, here);
-            now.problems.extend(problems);
-            now.lines.extend(lines.into_iter().map(|line| {
-                let yes = self.yes(&line.name).filter(|yes| yes.is_for(&line.origin));
-                let whole = yes.as_ref().is_some_and(|yes| self.has_files(&yes.content));
-                Line {
-                    line,
-                    here,
-                    yes,
-                    whole,
-                    other: false,
-                }
-            }));
-        }
-        for place in 0..now.lines.len() {
-            let one = &now.lines[place];
-            let name = one.line.name.clone();
-            let is_twin = |other: &&Line| other.line.name == name;
-            if one.yes.is_some() || now.lines.iter().filter(is_twin).count() < 2 {
-                continue;
-            }
-            now.problems.push(Problem {
-                file: ADDED_FILE.into(),
-                line: Some(one.line.line),
-                message: format!(
-                    "Two addresses here would both be called {name}, so only the one that you \
-                     said yes to is used."
-                ),
-                fix: "Remove one of the two lines.".to_owned(),
-            });
-            now.lines[place].other = true;
-        }
-        for line in &now.lines {
-            let Some(yes) = line.yes.as_ref().filter(|_| line.whole) else {
-                continue;
-            };
-            let folder = self.files_folder(&yes.content);
-            let contents = parts::contents(&folder, &line.line.name);
-            now.loaded.push(Loaded {
-                name: line.line.name.clone(),
-                from: line.line.origin.text(),
-                folder,
-                tools: contents.tools,
-                connectors: contents.connectors,
-            });
-        }
-        now
+        what_counts(self.core())
     }
 
     fn yes_file(&self, name: &str) -> PathBuf {
-        let folder = self.added_folder().join("yes");
-        folder.join(format!("{}.json", on_disk(name)))
+        yes_file(self.core(), name)
     }
 
     /// Without a file that can be read, nobody said yes.
     pub(super) fn yes(&self, name: &str) -> Option<Yes> {
-        serde_json::from_slice(&fs::read(self.yes_file(name)).ok()?).ok()
+        yes_of(self.core(), name)
     }
 
     fn say_yes(&self, name: &str, yes: &Yes) -> Result<()> {
@@ -328,7 +276,7 @@ impl Tools {
     }
 
     pub(super) fn files_folder(&self, content: &str) -> PathBuf {
-        self.added_folder().join("files").join(content)
+        files_folder(self.core(), content)
     }
 
     /// Whether this folder is in one of the versions, and all of that one is as it was.
@@ -359,10 +307,7 @@ impl Tools {
     }
 
     fn files_as_kept(&self, content: &str) -> Option<BTreeMap<String, Vec<u8>>> {
-        let is_hash = content.len() == 64 && content.bytes().all(|byte| byte.is_ascii_hexdigit());
-        let read = is_hash.then(|| read_folder(&self.files_folder(content)).ok());
-        let read = read.flatten().filter(|files| files.left.is_empty())?;
-        (content_of(&read.files) == content).then_some(read.files)
+        files_as_kept(self.core(), content)
     }
 
     /// Keeps the files under the hash of their content, and what the commit has. A folder has no
@@ -474,6 +419,92 @@ fn stamp_of_files(now: &Now) -> String {
 }
 
 /// The lines in this folder, and what is wrong with the file.
+fn yes_file(core: &Core, name: &str) -> PathBuf {
+    let folder = core.data().join(PLACE).join("yes");
+    folder.join(format!("{}.json", on_disk(name)))
+}
+
+fn yes_of(core: &Core, name: &str) -> Option<Yes> {
+    serde_json::from_slice(&fs::read(yes_file(core, name)).ok()?).ok()
+}
+
+fn files_folder(core: &Core, content: &str) -> PathBuf {
+    core.data().join(PLACE).join("files").join(content)
+}
+
+fn files_as_kept(core: &Core, content: &str) -> Option<BTreeMap<String, Vec<u8>>> {
+    let is_hash = content.len() == 64 && content.bytes().all(|byte| byte.is_ascii_hexdigit());
+    let read = is_hash.then(|| read_folder(&files_folder(core, content)).ok());
+    let read = read.flatten().filter(|files| files.left.is_empty())?;
+    (content_of(&read.files) == content).then_some(read.files)
+}
+
+fn what_counts(core: &Core) -> Now {
+    let mut now = Now::default();
+    let flab = core.flab_folder().ok().flatten();
+    let lists = [(flab.as_deref(), false), (Some(core.data()), true)];
+    for (folder, here) in lists {
+        let Some(folder) = folder else { continue };
+        let (lines, problems) = list_in(folder, here);
+        now.problems.extend(problems);
+        now.lines.extend(lines.into_iter().map(|line| {
+            let yes = yes_of(core, &line.name).filter(|yes| yes.is_for(&line.origin));
+            let whole = yes
+                .as_ref()
+                .is_some_and(|yes| files_as_kept(core, &yes.content).is_some());
+            Line {
+                line,
+                here,
+                yes,
+                whole,
+                other: false,
+            }
+        }));
+    }
+    for place in 0..now.lines.len() {
+        let one = &now.lines[place];
+        let name = one.line.name.clone();
+        let is_twin = |other: &&Line| other.line.name == name;
+        if one.yes.is_some() || now.lines.iter().filter(is_twin).count() < 2 {
+            continue;
+        }
+        now.problems.push(Problem {
+            file: ADDED_FILE.into(),
+            line: Some(one.line.line),
+            message: format!(
+                "Two addresses here would both be called {name}, so only the one that you \
+                 said yes to is used."
+            ),
+            fix: "Remove one of the two lines.".to_owned(),
+        });
+        now.lines[place].other = true;
+    }
+    for line in &now.lines {
+        let Some(yes) = line.yes.as_ref().filter(|_| line.whole) else {
+            continue;
+        };
+        let folder = files_folder(core, &yes.content);
+        let contents = parts::contents(&folder, &line.line.name);
+        now.loaded.push(Loaded {
+            name: line.line.name.clone(),
+            from: line.line.origin.text(),
+            folder,
+            tools: contents.tools,
+            connectors: contents.connectors,
+        });
+    }
+    now
+}
+
+/// The tools of the extensions of others that count and aren't off, each by its name and folder.
+/// For an agent, which has no [`Tools`] to ask.
+pub(super) fn loaded_tools(core: &Core) -> Vec<(String, PathBuf)> {
+    let off = core.off().unwrap_or_default();
+    let now = what_counts(core);
+    let on = now.loaded.into_iter().flat_map(|one| one.tools);
+    on.filter(|(name, _)| !is_off(&off, name)).collect()
+}
+
 fn list_in(folder: &Path, here: bool) -> (Vec<AddedLine>, Vec<Problem>) {
     let shown = if here {
         folder.join(ADDED_FILE)

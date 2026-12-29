@@ -25,7 +25,7 @@ use crate::folder::{Limit, end_of_part};
 use crate::map::{self, MapAgent};
 use crate::model::{About, Content, Ref};
 use crate::removal::{self, CopyRemoved, LeftOver};
-use crate::tools::{self, ShownTool};
+use crate::tools::{self, ShownTool, TalkWorkspace, WorkspaceWish};
 use crate::work::WorkFilter;
 use crate::{Core, Error, Result, along, new_id, runner, works_on};
 
@@ -106,6 +106,9 @@ pub struct ConversationSummary {
     /// The tools that its agent made, for the person to look at.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<ShownTool>,
+    /// The workspace that it is about, which its agent and the person change as a draft.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workspace: Option<TalkWorkspace>,
     /// What is wrong with the folder, so that nobody mistakes the rest for the whole truth.
     pub problems: Vec<String>,
 }
@@ -268,6 +271,9 @@ pub struct NewConversation {
     /// It is to make a tool, or to change this one. Then the engine and the model of `tool_maker`
     /// in the settings are the usual ones. Nothing else follows from it.
     pub makes: Option<Makes>,
+    /// It is about this workspace. Only a person on Flab's page can say that. Its engine and model
+    /// are those of `tool_maker` too.
+    pub workspace: Option<WorkspaceWish>,
 }
 
 /// See `docs/decisions/0055-where-a-conversation-works.md`.
@@ -855,6 +861,9 @@ impl Core {
         if new.works_on.is_some() {
             self.may_work_on(new.works_on.as_deref(), by)?;
         }
+        if new.workspace.is_some() {
+            tools::may_edit(by)?;
+        }
         check_key(new.key.as_deref())?;
         along::check_message(&new.text, &new.along)?;
         if let Some(tool) = new.makes.as_ref().and_then(|makes| makes.tool.as_deref()) {
@@ -884,6 +893,9 @@ impl Core {
         if let Some(work) = &new.works_on {
             works_on::write(&prepared, Some(work), by)?;
         }
+        if let Some(wish) = &new.workspace {
+            tools::set_workspace_in(self, &prepared, wish, &[])?;
+        }
         let added = self
             .index()?
             .add_conversation(&id, &prepared, new.key.as_deref())?;
@@ -907,6 +919,10 @@ impl Core {
         if first != Some(message(new.text.clone(), new.along.clone()))
             || conversation.summary.product != new.product
             || conversation.summary.makes != new.makes
+            || new.workspace.as_ref().is_some_and(|wish| {
+                let bound = conversation.summary.workspace.as_ref();
+                bound.is_none_or(|bound| wish.name.is_some() && bound.name != wish.name)
+            })
         {
             return Err(used_before(id));
         }
@@ -923,9 +939,10 @@ impl Core {
         by: &Asker,
     ) -> Result<talk::Conversation> {
         let settings = self.settings()?;
-        let chosen = match new.makes {
-            Some(_) => settings.tool_maker.clone(),
-            None => settings.conversation.clone(),
+        let chosen = if new.makes.is_some() || new.workspace.is_some() {
+            settings.tool_maker.clone()
+        } else {
+            settings.conversation.clone()
         };
         let default = self.engine_for(&settings, &chosen)?;
         let engine = new.engine.as_deref().unwrap_or(&default);
@@ -1324,6 +1341,7 @@ pub(crate) fn read(
                 work: None,
                 makes: None,
                 tools: Vec::new(),
+                workspace: None,
                 problems: vec![error.to_string()],
             };
             let more = None;
@@ -1390,6 +1408,7 @@ pub(crate) fn read(
         work: works_on::read(dir).map(|work| Ref::work(&work)),
         makes: about.makes,
         tools: tools::shown_in(dir),
+        workspace: tools::draft_summary(dir),
         problems: Vec::new(),
     };
     let more = Details {

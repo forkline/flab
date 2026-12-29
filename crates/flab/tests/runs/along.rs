@@ -142,7 +142,13 @@ fn of_more_than_20_kb_the_engine_reads_the_rest_and_nothing_that_is_on_no_card()
         .map(|one| one["name"].as_str().unwrap())
         .collect();
     let of_goal = ["read_notes", "write_notes", "add_below", "read_note"];
-    let of_tools = ["tool_guide", "show_tool", "blocks_in_answers"];
+    let of_tools = [
+        "tool_guide",
+        "show_tool",
+        "read_workspace",
+        "show_workspace",
+        "blocks_in_answers",
+    ];
     let expected = [&["read_along"][..], &of_goal, &of_tools].concat();
     assert_eq!(names, expected);
 

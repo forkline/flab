@@ -206,7 +206,7 @@ async fn run() -> anyhow::Result<ExitCode> {
         Command::ClaudeAcp { claude } => {
             let writing = flab_claude::Writing {
                 operations: &flab_core::WRITES,
-                free: &[flab_core::tools::SHOW],
+                free: &[flab_core::tools::SHOW, flab_core::tools::SHOW_WORKSPACE],
                 may: may_write,
             };
             let ended_well = flab_claude::run(claude, writing).await?;

@@ -170,14 +170,14 @@ pub(super) struct Copied {
     by: Asker,
 }
 
-struct Planned {
-    plan: Plan,
-    edits: Edits,
-    now: Now,
+pub(super) struct Planned {
+    pub(super) plan: Plan,
+    pub(super) edits: Edits,
+    pub(super) now: Now,
 }
 
 /// What an edit comes to.
-enum Wanted {
+pub(super) enum Wanted {
     Edits {
         /// All files that the tool should have.
         files: Files,
@@ -295,7 +295,7 @@ impl Tools {
     }
 
     /// The files that the tool should have after an edit.
-    fn wanted(
+    pub(super) fn wanted(
         &self,
         repository: &Repository,
         tool: &str,
@@ -410,7 +410,7 @@ impl Tools {
     }
 
     /// Remembers which tool takes the place of one of Flab's.
-    fn note(
+    pub(super) fn note(
         &self,
         tool: &str,
         (edit, made): (&Edit, Option<&Made>),
@@ -679,7 +679,7 @@ fn is_made(name: &str) -> bool {
 }
 
 /// Nothing if the tool already has exactly these files.
-fn plan(
+pub(super) fn plan(
     repository: &Repository,
     tool: &str,
     now: Now,
@@ -898,7 +898,7 @@ fn quoted(text: &str) -> String {
 }
 
 /// Only the person, on the page: no tool, no agent and no program.
-pub(super) fn may_edit(by: &Asker) -> Result<()> {
+pub(crate) fn may_edit(by: &Asker) -> Result<()> {
     if by.who == Who::Person {
         return Ok(());
     }

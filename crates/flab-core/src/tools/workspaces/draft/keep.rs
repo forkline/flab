@@ -1,0 +1,562 @@
+//! "Keep": the tools of the conversation that the draft uses, and the arrangement as the person's
+//! own, or a new workspace. All of it or nothing.
+//!
+//! The tools go into the Flab repository as one commit. What the data folder keeps of the workspace
+//! is written first, because putting that back is one file, and a commit that fails leaves nothing
+//! behind.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+
+use flab_factory::{MOST_TOOL_SETTINGS, Workspace, WorkspaceFile, workspace_files};
+use flab_runner::asker::Asker;
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
+use super::{
+    About, Actor, Before, Did, Draft, Keeping, KeptMark, Step, check, drafted_of, hash_of, known,
+    last_entry, live, read, write_drafted,
+};
+use crate::interface::Interface;
+use crate::repository::{Edits, Now, Repository};
+use crate::tools::edit::{Edit, Planned, Wanted, may_edit, plan};
+use crate::tools::shown::{self, InTalk};
+use crate::tools::workspaces::made::{Made, keep_panels, slug};
+use crate::tools::workspaces::{
+    Arrangement, Kept, LARGEST_ARRANGED, MOST_ARRANGED_PANELS, MOST_SET_PANELS, SharedSettings,
+    each_panel, key_of, read_kept, remember, wiring_of,
+};
+use crate::tools::{Tools, lock};
+use crate::{Error, Result};
+
+/// As long as one can be.
+const LONGEST_KEY: usize = 100;
+
+/// What a person presses "Keep" with.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeepDraft {
+    /// The `turn` of the draft that they saw.
+    pub turn: u64,
+    /// The `turn` of what they arranged in the workspace itself, which they saw.
+    #[serde(default)]
+    pub seen: u64,
+    /// What the page calls what an arrangement of this workspace began from. Not for a new one.
+    #[serde(default)]
+    pub base: Option<String>,
+    /// For a new workspace that has none.
+    #[serde(default)]
+    pub title: Option<String>,
+    /// The ids of panels whose tools the person had opened.
+    #[serde(default)]
+    pub opened: Vec<String>,
+    /// New for each press, and the same when it's sent again.
+    pub key: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct DraftKept {
+    /// Of the workspace.
+    pub name: String,
+    /// The tools of the conversation that were kept with it.
+    pub tools: Vec<String>,
+    /// The commit that has them.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// Of the draft now.
+    pub turn: u64,
+}
+
+/// The tools of the conversation that go into the Flab repository.
+struct ToolsToKeep {
+    /// Each with its revision.
+    all: Vec<(String, u64)>,
+    planned: Vec<(String, Planned)>,
+}
+
+impl Tools {
+    /// Only a person does this, on Flab's page. `flab` has Flab's own tools.
+    pub async fn keep_draft(
+        &self,
+        id: &str,
+        wanted: KeepDraft,
+        flab: Interface,
+        by: &Asker,
+    ) -> Result<DraftKept> {
+        may_edit(by)?;
+        if wanted.key.is_empty() || wanted.key.len() > LONGEST_KEY {
+            return Err(Error::Invalid("`key` is missing or too long".to_owned()));
+        }
+        let by = by.clone();
+        self.blocking(id, move |tools, id| {
+            tools.try_keep_draft(id, &wanted, &flab, &by)
+        })
+        .await
+    }
+
+    fn try_keep_draft(
+        &self,
+        id: &str,
+        wanted: &KeepDraft,
+        flab: &Interface,
+        by: &Asker,
+    ) -> Result<DraftKept> {
+        // Two pages of this process wait for each other. Others meet at Git's own lock.
+        let _one = lock(&self.shared.editing);
+        let core = self.core();
+        let dir = core.conversation_folder(id)?;
+        let mut draft = Draft::open(&dir)?;
+        let Some(About {
+            name: bound,
+            set_by,
+        }) = &draft.meta.about
+        else {
+            let message = "this conversation is about no workspace";
+            return Err(Error::NotFound(message.to_owned()));
+        };
+        let (bound, set_by) = (bound.clone(), *set_by);
+        if let Some(kept) = draft
+            .meta
+            .kept
+            .as_ref()
+            .filter(|kept| kept.key == wanted.key)
+        {
+            return Ok(DraftKept {
+                name: kept.name.clone(),
+                tools: kept.tools.clone(),
+                commit: kept.commit.clone(),
+                turn: kept.turn,
+            });
+        }
+        if wanted.turn != draft.meta.turn {
+            let message = "the draft changed meanwhile. Look at it again";
+            return Err(Error::Conflict(message.to_owned()));
+        }
+        // One that was begun and didn't end goes on, with what it chose.
+        let resumed = draft
+            .meta
+            .keeping
+            .clone()
+            .filter(|one| one.key == wanted.key);
+        let stem = draft.stem(id);
+        let text = draft.now()?;
+        let mut workspace = read(&text, &stem);
+        let is_new = bound.is_none();
+        // The one that the person gives counts for a new one, also over the agent's.
+        let given = wanted.title.as_deref().map(str::trim);
+        let given = given.filter(|one| is_new && !one.is_empty());
+        let title = given.map(str::to_owned).or_else(|| workspace.title.clone());
+        let name = match (&bound, &resumed) {
+            (Some(name), _) => name.clone(),
+            (None, Some(resumed)) => resumed.name.clone(),
+            (None, None) => {
+                let title = title.as_deref().ok_or_else(|| {
+                    Error::Conflict("the new workspace needs a title first".to_owned())
+                })?;
+                if title.chars().count() > 60 || title.lines().count() > 1 {
+                    let message = "a title is one line of at most 60 characters";
+                    return Err(Error::Invalid(message.to_owned()));
+                }
+                let files = core.flab_folder()?;
+                let files: Vec<WorkspaceFile> = files
+                    .as_deref()
+                    .map(|flab| workspace_files(flab).0)
+                    .unwrap_or_default();
+                self.free_name(&slug(title), &files)?
+            }
+        };
+        let live = bound.as_deref().map(|name| live(core, name)).transpose()?;
+        let now_shown = live.as_ref().map(|live| read(&live.text, &stem));
+        let file = live.as_ref().and_then(|live| live.file.clone());
+        // What the draft began from, to tell what the agent changed.
+        let base = read(&draft.content(draft.meta.base_turn)?, &stem);
+        let kept = read_kept(core.data(), &name).unwrap_or_default();
+
+        let tools = self.tools_to_keep(id, &draft, &workspace, now_shown.as_ref(), flab)?;
+        if !is_new && draft.is_clean() && tools.all.is_empty() {
+            let message = "there is nothing to keep in this draft";
+            return Err(Error::Conflict(message.to_owned()));
+        }
+
+        // What is different from the workspace as it is, which is not the case after a part of
+        // this "Keep" was done before.
+        let changes_workspace = is_new || live.as_ref().is_some_and(|live| live.text != text);
+        let own = drafted_of(&text, &stem, now_shown.as_ref());
+        let title = title.unwrap_or_else(|| name.clone());
+        each_panel(&mut workspace.columns, &mut |panel| {
+            if panel.own.is_some() {
+                panel.tool = Some(format!("local/{name}.{}", panel.id));
+            }
+        });
+        let next = changes_workspace
+            .then(|| {
+                let next = NextKept {
+                    name: &name,
+                    title: &title,
+                    is_titled: workspace.title.is_some(),
+                    workspace: &workspace,
+                    base: &base,
+                    file: file.as_deref().map(|text| read(text, &stem)),
+                    own,
+                    is_new,
+                };
+                next.of(kept, wanted)
+            })
+            .transpose()?;
+        if let Some((_, turn_before)) = &next
+            && wanted.seen != *turn_before
+        {
+            let message = "the workspace was arranged meanwhile, outside of this draft. Look at it \
+                           again, and keep it if the draft is still what you want";
+            return Err(Error::Conflict(message.to_owned()));
+        }
+
+        // Before anything is written, so that another Git command stops it early.
+        let repository = (!tools.planned.is_empty())
+            .then(|| -> Result<_> {
+                let flab = core
+                    .flab_folder()?
+                    .ok_or_else(|| Error::Conflict("there is no Flab repository".to_owned()))?;
+                let repository = Repository::open_at_top(&flab)?;
+                repository.check()?;
+                let held = repository.hold()?;
+                Ok((repository, held))
+            })
+            .transpose()?;
+
+        draft.meta.keeping = Some(Keeping {
+            key: wanted.key.clone(),
+            name: name.clone(),
+        });
+        draft.save()?;
+        let kept_file = self.kept_file(&name);
+        let before = fs::read(&kept_file).ok();
+        if let Some((next, _)) = &next {
+            let _one = lock(&self.shared.opening);
+            self.keep_workspace(&name, next)?;
+        }
+        let was = Before {
+            name: bound.clone(),
+            base_turn: draft.meta.base_turn,
+            base_hash: draft.meta.base_hash.clone(),
+            file: before
+                .clone()
+                .and_then(|bytes| String::from_utf8(bytes).ok()),
+            marks: next.as_ref().map(|(next, _)| marks(next)),
+            committed: tools.planned.iter().map(|(tool, _)| tool.clone()).collect(),
+        };
+        let commit = match repository {
+            Some((repository, held)) => {
+                match commit(&repository, &held, &name, &tools.planned, None) {
+                    Ok(commit) => Some(commit),
+                    Err(error) => {
+                        // Nothing was committed, so the workspace goes back too.
+                        if next.is_some() {
+                            let _one = lock(&self.shared.opening);
+                            let put_back = match &before {
+                                Some(before) => fs::write(&kept_file, before),
+                                None => fs::remove_file(&kept_file),
+                            };
+                            put_back.map_err(crate::error::at(&kept_file))?;
+                        }
+                        draft.meta.keeping = None;
+                        draft.save()?;
+                        return Err(error);
+                    }
+                }
+            }
+            None => None,
+        };
+        for (tool, revision) in &tools.all {
+            let of = InTalk {
+                id: id.to_owned(),
+                revision: *revision,
+            };
+            let made = shown::made(core, tool, &of)?;
+            let edit = Edit::Take {
+                run: None,
+                conversation: Some(of),
+                base: None,
+            };
+            self.note(tool, (&edit, Some(&made)), flab, by)?;
+        }
+        let names: Vec<_> = tools.all.iter().map(|(name, _)| name.clone()).collect();
+        draft.meta.about = Some(About {
+            name: Some(name.clone()),
+            set_by,
+        });
+        draft.meta.keeping = None;
+        // The draft goes on from the workspace as it is now.
+        let now = super::live(core, &name)?.text;
+        let turn = draft.meta.turn + 1;
+        draft.meta.kept = Some(KeptMark {
+            turn,
+            key: wanted.key.clone(),
+            name: name.clone(),
+            at: Timestamp::now(),
+            tools: names.clone(),
+            commit: commit.clone(),
+            before: was,
+        });
+        draft.meta.base_turn = turn;
+        draft.meta.base_hash = hash_of(&now);
+        let step = Step {
+            by: Actor::Person,
+            did: Did::Kept,
+            source: None,
+            message: 0,
+            after: last_entry(core, id),
+            known: &known::known(core, &dir, &flab.manifests()?),
+        };
+        draft.push(&now, &name, step)?;
+        write_drafted(core, id, &draft)?;
+        self.tell_about_workspaces()?;
+        self.want();
+        Ok(DraftKept {
+            name,
+            tools: names,
+            commit,
+            turn,
+        })
+    }
+
+    /// What is in the draft and only in the conversation, and how it goes into the Flab repository.
+    /// Fails if a tool of the draft isn't there, or was changed meanwhile.
+    fn tools_to_keep(
+        &self,
+        id: &str,
+        draft: &Draft,
+        workspace: &Workspace,
+        live: Option<&Workspace>,
+        flab: &Interface,
+    ) -> Result<ToolsToKeep> {
+        let core = self.core();
+        let known = known::known(core, &draft.dir, &flab.manifests()?);
+        let diff = check::diff(&live.cloned().unwrap_or_default(), workspace);
+        let is_news = |id: &String| diff.new.contains(id) || diff.changed.contains(id);
+        let shown = known::shown_tools(&draft.dir);
+        let mut wanted = BTreeMap::new();
+        for panel in workspace.panels() {
+            let Some(tool) = panel.tool.as_deref().filter(|_| panel.own.is_none()) else {
+                continue;
+            };
+            if let Some((name, revision)) = tool
+                .strip_prefix("local/")
+                .and_then(|name| shown.get_key_value(name))
+            {
+                wanted.insert(name.clone(), *revision);
+            } else if !tool.starts_with("flab/") && !known.contains_key(tool) && is_news(&panel.id)
+            {
+                return Err(Error::Conflict(format!(
+                    "the draft has a panel with the tool {tool}, which isn't there. Ask the agent \
+                     to change that"
+                )));
+            }
+        }
+        let mut planned = Vec::new();
+        let repository = (!wanted.is_empty())
+            .then(|| self.repository())
+            .transpose()?;
+        for (tool, revision) in &wanted {
+            let repository = repository.as_ref().expect("there are tools");
+            repository.check()?;
+            let of = InTalk {
+                id: id.to_owned(),
+                revision: *revision,
+            };
+            let made = shown::made(core, tool, &of)?;
+            let now = repository.now(tool)?;
+            let edit = Edit::Take {
+                run: None,
+                conversation: Some(of),
+                base: None,
+            };
+            match self.wanted(repository, tool, (&edit, Some(&made)), &now, flab)? {
+                Wanted::Edits {
+                    files,
+                    message,
+                    lost,
+                } => {
+                    let one = plan(repository, tool, now, files, message, lost)?;
+                    planned.extend(one.map(|one| (tool.clone(), one)));
+                }
+                Wanted::Changed { .. } => {
+                    return Err(Error::Conflict(format!(
+                        "the tool {tool} was changed since the agent made its change. Keep that \
+                         tool by itself first, which shows you both"
+                    )));
+                }
+            }
+        }
+        Ok(ToolsToKeep {
+            all: wanted.into_iter().collect(),
+            planned,
+        })
+    }
+}
+
+/// What of a workspace's file in the data folder "Keep" writes.
+pub(super) fn marks(kept: &Kept) -> String {
+    let marks = json!([kept.turn, kept.yours, kept.made, kept.own, kept.settings]);
+    hash_of(&marks.to_string())
+}
+
+/// All tools in one commit, so that it's all of them or none.
+pub(super) fn commit(
+    repository: &Repository,
+    held: &crate::repository::Held,
+    workspace: &str,
+    planned: &[(String, Planned)],
+    message: Option<String>,
+) -> Result<String> {
+    let mut edits = Edits::new();
+    for (tool, one) in planned {
+        let own = one.edits.iter();
+        edits.extend(own.map(|(name, file)| (format!("{tool}/{name}"), file.clone())));
+    }
+    let now = Now::of_all(planned.iter().map(|(tool, one)| (tool.as_str(), &one.now)));
+    let names: Vec<_> = planned.iter().map(|(tool, _)| tool.as_str()).collect();
+    let names = names.join(", ");
+    let keep = format!("Keep what was changed by hand in {names}");
+    let message = match (planned, message) {
+        (_, Some(message)) => message,
+        ([(_, one)], None) => one.plan.commits.last().cloned().unwrap_or_default(),
+        _ => format!("Keep the tools {names} of the workspace {workspace}"),
+    };
+    repository.change(held, "tools", &now, &edits, [&keep, &message])
+}
+
+/// What the data folder keeps of a workspace after "Keep".
+struct NextKept<'a> {
+    name: &'a str,
+    title: &'a str,
+    /// The draft says a title.
+    is_titled: bool,
+    workspace: &'a Workspace,
+    base: &'a Workspace,
+    file: Option<Workspace>,
+    own: BTreeMap<String, serde_json::Value>,
+    is_new: bool,
+}
+
+impl NextKept<'_> {
+    /// With the `turn` that it had before.
+    fn of(self, mut kept: Kept, wanted: &KeepDraft) -> Result<(Kept, u64)> {
+        let turn_before = kept.turn;
+        let mut columns = self.workspace.columns.clone();
+        let mut ids = Vec::new();
+        each_panel(&mut columns, &mut |panel| {
+            panel.own = None;
+            panel.settings.clear();
+            ids.push(panel.id.clone());
+        });
+        let base = match (&wanted.base, self.is_new) {
+            (_, true) => "new".to_owned(),
+            (Some(base), false) => base.clone(),
+            (None, false) => {
+                return Err(Error::Invalid("`base` is missing".to_owned()));
+            }
+        };
+        let arranged = Arrangement {
+            base,
+            columns,
+            phone: self.workspace.phone.clone(),
+        };
+        let written = json!(&arranged);
+        if ids.len() > MOST_ARRANGED_PANELS || written.to_string().len() > LARGEST_ARRANGED {
+            return Err(Error::Invalid(
+                "that is more than a workspace can keep".to_owned(),
+            ));
+        }
+        keep_panels(self.name, &mut kept, &self.own)?;
+        let changed_settings = self.settings(&mut kept)?;
+        if self.is_new {
+            kept.made = Some(Made::new(
+                self.title.to_owned(),
+                self.workspace.icon.clone(),
+                self.workspace.flows,
+                self.workspace.note.clone(),
+            ));
+        } else if let (Some(made), None) = (&mut kept.made, &self.file) {
+            if self.is_titled {
+                made.title = self.title.to_owned();
+            }
+            made.icon.clone_from(&self.workspace.icon);
+            made.note.clone_from(&self.workspace.note);
+            made.flows = self.workspace.flows;
+        }
+
+        // Which panels the person had opened, as when they arrange.
+        let shared = SharedSettings::of_workspace(self.file.as_ref());
+        let mut seen = Workspace {
+            columns: arranged.columns.clone(),
+            ..Workspace::default()
+        };
+        each_panel(&mut seen.columns, &mut |panel| {
+            panel.settings = shared.of(panel)
+        });
+        let wiring = wiring_of(&seen);
+        for panel in seen.panels() {
+            let key = key_of(panel, &wiring);
+            // A tool with commands gets no other value of the agent's without a new yes.
+            if changed_settings.contains(&panel.id) {
+                kept.opened.retain(|one| *one != key);
+            }
+            if wanted.opened.contains(&panel.id) {
+                remember(&mut kept.opened, key);
+            }
+        }
+
+        kept.turn += 1;
+        let was = kept.yours.replace(written);
+        if was.is_some() {
+            kept.before = was;
+        }
+        Ok((kept, turn_before))
+    }
+
+    /// The settings that the agent gave become the person's own. Says in which panels.
+    fn settings(&self, kept: &mut Kept) -> Result<BTreeSet<String>> {
+        let mut changed = BTreeSet::new();
+        let before = self.base.panels();
+        for panel in self.workspace.panels() {
+            let was = before
+                .iter()
+                .find(|one| one.id == panel.id && (one.own.is_some() || one.tool == panel.tool));
+            let in_file = self.file.as_ref().and_then(|file| {
+                let panels = file.panels();
+                panels.into_iter().find(|one| one.id == panel.id)
+            });
+            let mut values = kept.settings.remove(&panel.id).unwrap_or_default();
+            for (name, value) in &panel.settings {
+                if was.and_then(|was| was.settings.get(name)) == Some(value) {
+                    continue;
+                }
+                changed.insert(panel.id.clone());
+                if in_file.and_then(|one| one.settings.get(name)) == Some(value) {
+                    values.remove(name);
+                } else {
+                    values.insert(name.clone(), value.clone());
+                }
+            }
+            for name in was.into_iter().flat_map(|was| was.settings.keys()) {
+                if !panel.settings.contains_key(name) {
+                    values.remove(name);
+                    changed.insert(panel.id.clone());
+                }
+            }
+            if values.len() > MOST_TOOL_SETTINGS
+                || (kept.settings.len() >= MOST_SET_PANELS && !values.is_empty())
+            {
+                return Err(Error::Invalid(
+                    "that is more than a workspace can keep".to_owned(),
+                ));
+            }
+            if !values.is_empty() {
+                kept.settings.insert(panel.id.clone(), values);
+            }
+        }
+        Ok(changed)
+    }
+}
