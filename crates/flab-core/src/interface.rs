@@ -62,11 +62,12 @@ impl Interface {
         )))
     }
 
-    /// Only the library of the `ui` folder of Flab's source, for a build that has none inside.
+    /// Only the library of the `ui` folder of Flab's source, and what its tools are, for a build that
+    /// has none inside.
     pub fn only_library(ui: &Path) -> Self {
         Self {
             page: Source::BuiltIn(&[], ""),
-            tools: Source::BuiltIn(&[], ""),
+            tools: Source::Folder(ui.join("tools")),
             library: Source::Folder(ui.join("tool")),
         }
     }

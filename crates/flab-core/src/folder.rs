@@ -184,6 +184,7 @@ pub fn talk_stamp(dir: &Path) -> Stamp {
         crate::removal::COPY_REMOVED,
         crate::works_on::FILE,
         crate::tools::SHOWN_FILE,
+        crate::tools::DRAFT_FILES[0],
     ];
     stamp_with(dir, &others)
 }

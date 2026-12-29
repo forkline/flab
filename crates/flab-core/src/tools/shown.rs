@@ -83,6 +83,9 @@ enum Event {
     Kept,
     #[serde(rename = "tool.put_away")]
     PutAway,
+    /// What was kept isn't any more, so the person can decide again.
+    #[serde(rename = "tool.taken_back")]
+    TakenBack,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -155,6 +158,12 @@ fn tools_in(bytes: &[u8]) -> Vec<ShownTool> {
             }
             Event::Kept => Decided::Kept,
             Event::PutAway => Decided::PutAway,
+            Event::TakenBack => {
+                if let Some(known) = known.filter(|known| known.revision == line.revision) {
+                    known.decided = None;
+                }
+                continue;
+            }
         };
         if let Some(known) = known.filter(|known| known.revision == line.revision) {
             known.decided = Some(decided);
@@ -163,7 +172,7 @@ fn tools_in(bytes: &[u8]) -> Vec<ShownTool> {
     all
 }
 
-fn place(dir: &Path, name: &str, revision: u64) -> PathBuf {
+pub(super) fn place(dir: &Path, name: &str, revision: u64) -> PathBuf {
     dir.join(SHOWN).join(name).join(revision.to_string())
 }
 
@@ -202,6 +211,25 @@ pub(super) fn keep(core: &Core, name: &str, of: &InTalk, files: &Files, by: &Ask
         put_folder(folder, |new| write_files(new, files))?;
     }
     decide(core, name, of, Decided::Kept, by)
+}
+
+/// The person took back that they kept this revision.
+pub(super) fn take_back(core: &Core, name: &str, of: &InTalk, by: &Asker) -> Result<()> {
+    let line = Line {
+        at: Timestamp::now(),
+        event: Event::TakenBack,
+        tool: name.to_owned(),
+        revision: of.revision,
+        by: Some(by.clone()),
+    };
+    let path = core.conversation_folder(&of.id)?.join(FILE);
+    lines::change(&path, |bytes| {
+        let known = tools_in(bytes).into_iter().find(|tool| tool.name == name);
+        let is_news = known.is_some_and(|known| {
+            known.revision == of.revision && known.decided == Some(Decided::Kept)
+        });
+        Ok(is_news.then(|| to_line(&line)))
+    })
 }
 
 /// Writes down what the person decided.

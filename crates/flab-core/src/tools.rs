@@ -89,8 +89,8 @@ pub use connections::{
     Agents, Look, Mine, Named, NewConnection, ReadyConnection, ReadyConnector, ReadyProgram,
     Repository, Saved, SetUp, Share,
 };
-pub(crate) use edit::check_name;
 pub use edit::{Draft, Edit, Edited, Plan, Preview};
+pub(crate) use edit::{check_name, may_edit};
 pub use extensions::{Extensions, Installed as InstalledExtension};
 pub use factories::{Listed, NewDraft, SaveFactory, Shown};
 pub use process::IN_TOOL;
@@ -103,10 +103,12 @@ pub use shown::{Decided, InTalk, Replace, SHOW, ShownTool};
 pub(crate) use shown::{FILE as SHOWN_FILE, read as shown_in};
 pub use there::ThereEntries;
 pub use workspaces::{
-    Arrangement, Change, FileEdit, ListedWorkspace, NewWorkspace, Order, OrderChange,
-    PanelSettings, Refused, RemovedWorkspace, SetSettings, Tick, WorkspaceEdit, WorkspaceSaved,
-    Workspaces, YourValue, Yours,
+    Arrangement, Change, DraftChange, DraftKept, FileEdit, KeepDraft, ListedWorkspace,
+    NewWorkspace, Order, OrderChange, PanelSettings, READ_WORKSPACE, Refused, RemovedWorkspace,
+    SHOW_WORKSPACE, SetSettings, TakeBack, TalkWorkspace, Tick, WishNew, WorkspaceEdit,
+    WorkspaceSaved, WorkspaceWish, Workspaces, YourValue, Yours,
 };
+pub(crate) use workspaces::{DRAFT_FILES, draft_summary, forget_draft, set_in as set_workspace_in};
 
 /// The tools that didn't come with Flab. Cloning it is cheap.
 #[derive(Clone)]

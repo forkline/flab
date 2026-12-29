@@ -197,7 +197,7 @@ Together about 9,500 lines.
 ### 8. At the side of any workspace
 
 - **Page:** a side of the page that isn't a panel, with the conversation tool and its strip, as wide as a person drags it. "Change with an agent" in three places. The navigation becomes narrow while it is open. "Point" for a panel. On a phone, "Talk" and "Look".
-- **Core:** the conversation knows its workspace.
+- **Core (built):** the conversation knows its workspace.
 - **What it makes appears in the workspace,** at a place that you pointed at or on top of the widest column, marked "New", with "Keep" and "Put it away". One panel at a time. The others glide. Changing what is there comes with part 14.
 - From Tools, "Keep" leads here.
 - **Tests:** no frame of the workspace loads again when it opens, closes or changes its width.
@@ -243,10 +243,10 @@ What it is for, and why it isn't a second kind of conversation, is in [0019](../
 
 ### 14. The agent changes the workspace
 
-- **Core:** `read_workspace`, `change_workspace`, the draft with its turn and its steps, and the limits. It uses the code of arranging for the six operations.
+- **Core (built):** `read_workspace`, `show_workspace`, the draft with its turns and its steps, "Undo", "Keep", "Take it back" and the limits. The agent sends the whole workspace and Flab works out what is different ([0099](../decisions/0099-a-workspace-is-a-file.md#with-an-agent)).
 - **Page:** the draft on top, the marks, one line of steps, "Back to before", "Undo", "Keep" and "Take it back". What was taken out stays loaded.
-- **Can be split:** first adding and moving, then changing and taking out.
-- **Tests:** 30 random steps of two sides and as many undos give the first layout, letter by letter. Nothing in the data folder of the workspace changes before "Keep". A step under a drag waits. A title with an instruction arrives between marks.
+- **Can be split:** first the draft on the board with "Keep", then the side of any workspace, then from one tool to a workspace.
+- **Tests:** nothing in the data folder of the workspace changes before "Keep". A "Keep" that fails in the middle keeps nothing. A step under a drag waits. A title with an instruction arrives between marks.
 
 ### 15. A swap without a flash
 
