@@ -100,6 +100,7 @@ flab.watch('conversation', async (conversation, view) => {
 - **Begin once for each conversation.** It goes on when `watch` runs again with `view.isUpdate`, and ends when the input points at another one.
 - **Nothing piles up.** While `show` works, what is new is put together. If it gives back a promise, Flab waits for that too.
 - **Older entries** come with `{ before: entries[0].n }`, as long as `more` is true.
+- **A step that is one of Flab's own operations** has `operation`, such as `show_tool`, and `about`, such as the name of the tool. The engine's name for it is for the agent, so `sayOperation` gives the words for people. `path`, `command`, `new` and `bytes` are there if the engine says them.
 - **Other agents** are one entry each. `{ agent: id }` gives the entries of that one, and `{ agent: 'all' }` those of all.
 - **All texts come from a person, a model or a program.** Show them as text, and never as HTML.
 

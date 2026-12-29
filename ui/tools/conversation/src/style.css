@@ -322,18 +322,8 @@ summary > .step > .state {
   background: var(--flab-bad-text);
 }
 
-.bad > details > summary > .more {
-  color: var(--flab-bad-text);
-  font-weight: 600;
-}
-
 .asks > details > summary::before {
   background: var(--flab-attention-text);
-}
-
-.asks > details > summary > .more {
-  color: var(--flab-attention-text);
-  font-weight: 600;
 }
 
 .thought summary {

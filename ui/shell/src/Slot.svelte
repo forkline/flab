@@ -249,7 +249,7 @@ const others = $derived(
 
 /** What Flab's own part below the tool knows of the conversation, for the bar above it. */
 let about = $state.raw<TalkAbout>()
-const isTalk = $derived(tool.talks !== undefined && onTalk !== undefined)
+const isTalk = $derived(!!tool.talks && onTalk !== undefined)
 /** Asks that part for one of its forms. */
 const ask = (what: 'next' | 'work-on' | 'find' | 'about', detail?: string) =>
   panel?.querySelector('.strip')?.dispatchEvent(new CustomEvent(`flab:${what}`, { detail }))

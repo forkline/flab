@@ -22,6 +22,7 @@ const results = {
   in_progress: 'runs',
   completed: 'done',
   failed: 'failed',
+  stopped: 'stopped',
   unknown: 'its end wasn’t seen',
 }
 

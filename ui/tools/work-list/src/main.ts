@@ -56,9 +56,9 @@ const flab = await connect<{
 }>()
 
 const bar = document.createElement('div')
-bar.id = 'filters'
-bar.setAttribute('role', 'group')
-bar.setAttribute('aria-label', 'Which work items')
+bar.id = 'find'
+const which = document.createElement('select')
+which.setAttribute('aria-label', 'Which work items')
 const search = document.createElement('input')
 search.type = 'search'
 search.placeholder = 'Find'
@@ -73,7 +73,8 @@ write.type = 'button'
 write.textContent = 'New work item'
 write.hidden = true
 write.onclick = () => flab.newWork()
-document.body.append(bar, search, place, others)
+bar.append(search, which)
+document.body.append(bar, place, others)
 
 /** The items whose lower ones the person wants to see. */
 const unfolded = new Set<string>()
@@ -105,18 +106,18 @@ let isByFlab = false
 /** What was taken from what this tool keeps. Another window may have chosen it last. */
 let taken: string | undefined
 
-const buttons = Object.entries(filters).map(([name, words]) => {
-  const button = document.createElement('button')
-  button.type = 'button'
-  button.onclick = () => {
-    filter = name as Filter
-    draw()
-    // Only for the next visit, so it doesn't matter if Flab can't keep it. So below.
-    flab.store.set('filter', filter).catch(() => {})
-  }
-  bar.append(button)
-  return { name: name as Filter, words, button }
+const choices = Object.entries(filters).map(([name, words]) => {
+  const choice = document.createElement('option')
+  choice.value = name
+  which.append(choice)
+  return { name: name as Filter, words, choice }
 })
+which.onchange = () => {
+  filter = which.value as Filter
+  draw()
+  // Only for the next visit, so it doesn't matter if Flab can't keep it. So below.
+  flab.store.set('filter', filter).catch(() => {})
+}
 search.oninput = () => draw()
 
 flab.onSelected('work', (ref) => {
@@ -177,11 +178,14 @@ function draw() {
   others.textContent = left
     ? `${left} more ${left === 1 ? 'belongs' : 'belong'} to other products.`
     : ''
-  for (const { name, words, button } of buttons) {
-    const count = mine.filter((work) => fits(work, name, now)).length
-    button.textContent = `${words} ${count}`
-    button.setAttribute('aria-pressed', String(name === filter))
+  for (const { name, words, choice } of choices) {
+    const says = `${words} ${mine.filter((work) => fits(work, name, now)).length}`
+    // Writing the same again would close it under somebody's finger.
+    if (choice.textContent !== says) choice.textContent = says
   }
+  which.value = filter
+  // Without any, there is nothing to find.
+  bar.hidden = works.length === 0
 
   const words = search.value.toLowerCase().split(/\s+/).filter(Boolean)
   const found = mine

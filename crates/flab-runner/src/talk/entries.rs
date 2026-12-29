@@ -301,7 +301,13 @@ impl Entries {
                 stop_reason, error, ..
             } => {
                 self.silence(MAIN);
-                self.lose_calls(Some(MAIN), out);
+                // The engine said that the turn is over, because somebody wanted it to be.
+                let state = if stop_reason == "cancelled" {
+                    "stopped"
+                } else {
+                    "unknown"
+                };
+                self.end_calls(Some(MAIN), state, out);
                 // The rest is what somebody wanted.
                 if !matches!(stop_reason.as_str(), "end_turn" | "cancelled") {
                     let text = error.unwrap_or(stop_reason);
@@ -625,7 +631,7 @@ impl Entries {
     /// The engine is gone, or whoever held it. Nobody will see how these end.
     fn lose(&mut self, at: Timestamp, out: &mut Vec<Step>) {
         self.texts.clear();
-        self.lose_calls(None, out);
+        self.end_calls(None, "unknown", out);
         for (_, n) in std::mem::take(&mut self.asked) {
             let fields = fields(json!({"state": "lost"}));
             out.push(Step::Change { n, fields });
@@ -635,11 +641,11 @@ impl Entries {
     }
 
     /// Of one agent, or of all. If the engine still says something about one, that counts.
-    fn lose_calls(&mut self, agent: Option<&str>, out: &mut Vec<Step>) {
+    fn end_calls(&mut self, agent: Option<&str>, state: &str, out: &mut Vec<Step>) {
         for call in &mut self.calls {
             if call.open && agent.is_none_or(|agent| call.agent == agent) {
                 call.open = false;
-                let fields = fields(json!({"state": "unknown"}));
+                let fields = fields(json!({"state": state}));
                 out.push(Step::Change { n: call.n, fields });
             }
         }
@@ -1107,7 +1113,7 @@ mod tests {
         let second = &entries[5];
         assert_eq!(
             (&second["title"], &second["state"]),
-            (&json!("edit"), &json!("unknown"))
+            (&json!("edit"), &json!("stopped"))
         );
         let changes = &second["changes"][0];
         assert_eq!(changes["path"], "src/a.rs");

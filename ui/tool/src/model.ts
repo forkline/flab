@@ -1240,7 +1240,8 @@ export type Entry = {
       /** In ACP's words, such as `execute` or `edit`. */
       kind?: string
       /** In ACP's words. `unknown` if its end was never seen. */
-      state: 'pending' | 'in_progress' | 'completed' | 'failed' | 'unknown'
+      /** `stopped`: it had no end when somebody stopped the turn, and `unknown`: nobody saw its end. */
+      state: 'pending' | 'in_progress' | 'completed' | 'failed' | 'stopped' | 'unknown'
       exit?: number
       seconds?: number
       /** The end of what it printed. */

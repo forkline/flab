@@ -131,7 +131,8 @@ function place() {
   panel.style.bottom = isBelow ? 'auto' : `${innerHeight - around.top + 4}px`
 }
 
-async function show() {
+/** Also from a notice about the model. */
+export async function show() {
   open = true
   typed = ''
   onOpen()

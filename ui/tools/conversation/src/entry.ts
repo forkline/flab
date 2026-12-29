@@ -351,7 +351,7 @@ function toolCall(first: Entry, uses: Uses): Drawn {
       title: own ? (own.title ?? '') : did && path ? fileOf(path) : title,
       whole: own ? (own.title ?? '') : did && path ? path : title,
       more: [
-        exit ? `exit ${exit}` : state === 'unknown' && 'Nobody saw its end',
+        exit ? `exit ${exit}` : (state === 'unknown' || state === 'stopped') && toolStates[state],
         isLong && seconds(time),
         own?.kind === 'read' &&
           state === 'completed' &&

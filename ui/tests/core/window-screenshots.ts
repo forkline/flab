@@ -8,6 +8,7 @@
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { type BrowserContext, chromium, expect, type Page } from '@playwright/test'
+import { toDos } from '../../shell/src/setup/todos.ts'
 import { command, slot } from '../flab.ts'
 import { Bench, type Step, type Turns } from './bench.ts'
 import { field, press, strip, talk, write } from './talking.ts'
@@ -136,6 +137,15 @@ wc -l differences.txt
 head -n 40 differences.txt
 git status --short
 cargo run --bin reprint -- --from differences.txt --dry-run
+cargo run --bin reprint -- --from differences.txt --apply
+git add receipts
+git commit --message 'Print the receipts again'
+for file in $(git ls-files 'receipts/*.html'); do
+  grep --quiet 'total' "$file" || echo "$file has no total"
+done >> differences.txt
+if [ -s differences.txt ]; then
+  cargo run --bin report -- --from differences.txt --to report.html
+fi
 rm -r target/reprint`
 const child = (id: string, title: string, state: string): Step => ({
   send: [
@@ -210,7 +220,10 @@ const states: Record<string, State> = {
   steps: {
     turns: [
       [
-        update({ sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Hm.' } }),
+        update({
+          sessionUpdate: 'agent_thought_chunk',
+          content: { type: 'text', text: 'Is it one line, or the sum?' },
+        }),
         ...begin,
         testing(
           'failed',
@@ -223,8 +236,8 @@ const states: Record<string, State> = {
     ],
     clock: 66,
     async show(page) {
-      await talk(page).locator('summary', { hasText: 'Changed money.rs' }).click()
-      await talk(page).locator('summary', { hasText: 'Run the receipt tests' }).click()
+      await talk(page).locator('summary:visible', { hasText: 'Changed money.rs' }).click()
+      await talk(page).locator('summary:visible', { hasText: 'Run the receipt tests' }).click()
     },
   },
   waits: {
@@ -330,9 +343,10 @@ const states: Record<string, State> = {
   item: {
     turns: [done],
     async prepare(bench) {
-      await add(bench, 'Round totals once', '--product', 'shop')
       await add(bench, 'Gift cards', '--product', 'shop')
       await add(bench, 'Move the images', '--product', 'shop')
+      const id = await add(bench, 'Round totals once', '--product', 'shop')
+      await bench.flab('change', id, '--next', 'Ship it, and tell the shop in Graz')
     },
     async show(page) {
       await slot(page, 'Work items')
@@ -537,6 +551,10 @@ async function real(state: string, scene: State) {
           Object.assign(now.git, { ok: true })
           Object.assign(now.steps, { talked: true })
           for (const one of now.products) one.folder ??= '/home/someone/code/shop'
+          for (const one of now.engines) one.default = one.name === 'claude'
+          for (const one of ['conversation', 'tool_maker'])
+            for (const its of ['engine', 'model']) now.settings.values[`${one}.${its}`].set = false
+          for (const todo of toDos(now)) console.log('Left to set up:', todo.title)
           await route.fulfill({ response: heard, json: now })
         })
         await page.goto(await bench.link())

@@ -204,7 +204,11 @@ test('the lasting answer says in a few words what it covers', () => {
 
 test('a step that is an operation of Flab says what it did, and never its name', () => {
   const step = { type: 'tool', n: 1, at: '', agent: 'main', title: 'mcp__flab__x' } as const
-  const says = (operation: string, about?: string, state: 'completed' | 'in_progress' = 'completed') => {
+  const says = (
+    operation: string,
+    about?: string,
+    state: 'completed' | 'in_progress' = 'completed',
+  ) => {
     const tools = [{ name: 'cost-by-run', title: 'What my runs cost', revision: 1, at: '' }]
     const { verb, title } =
       sayOperation({ ...step, operation, state, ...(about && { about }) }, tools) ?? {}

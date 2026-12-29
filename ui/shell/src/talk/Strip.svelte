@@ -35,7 +35,7 @@ import type { Answer, Card, How, TakenBack, Talked } from './source.ts'
 import type { TalkAbout } from './talk-about.ts'
 import WorkOnForm from './WorkOnForm.svelte'
 import { Wish } from './wish.svelte.ts'
-import { helpFor, refusesModel, saysNothing, statusOf, unreadOf, works } from './words.ts'
+import { helpFor, reasonOf, refusesModel, saysNothing, statusOf, unreadOf, works } from './words.ts'
 
 interface Props {
   /** For the ids of elements. The field has this one itself. */
@@ -161,6 +161,7 @@ const noModels: KnownModels = { list: undefined, asking: false, problem: undefin
 const known = $derived(models?.of(engine) ?? noModels)
 /** Another model is on its way to Flab. Nothing is sent meanwhile, or it could go to the old one. */
 let choosing = $state(false)
+let chooser = $state<EngineModel>()
 const refused = $derived(waiting.length > 0 && refusesModel(talk?.held))
 
 /** From which message on another model counts, while the engine still has the one before. */
@@ -1143,7 +1144,7 @@ $effect(() => {
     <p
       class={[
         conversation && !isGone && 'status',
-        (isGone || !conversation || (talk && !isSending && !isStopping && !help && !talk.unread && saysNothing(talk))) &&
+        (isGone || !conversation || (talk && !isSending && !isStopping && !talk.unread && ((!help && saysNothing(talk)) || (talk.held && waiting.length > 0 && !talk.lost)))) &&
           'words',
         isWorking && 'goes-on',
       ]}
@@ -1260,7 +1261,16 @@ $effect(() => {
             {#each waiting as message, index (message.id)}
               <li class="one">
                 <p>
-                  <b>{talk?.held ? 'Not sent' : 'Waits until it is done'}</b>
+                  {#if !talk?.held}
+                    <b>Waits until it is done</b>
+                  {:else if index > 0}
+                    <b>Not sent either</b>
+                  {:else}
+                    <b>Not sent:</b>
+                    {refused && talk.chosen_model
+                      ? `${engineName} doesn’t have the model ${visibly(talk.chosen_model)}.`
+                      : [`${reasonOf(talk.held)}.`, help].filter(Boolean).join(' ')}
+                  {/if}
                   <span class="cut" title={visibly(message.text)}>{visibly(message.text)}</span>
                   {#if message.along?.length}
                     <span class="cut">
@@ -1275,6 +1285,9 @@ $effect(() => {
                 >
                   Take back
                 </button>
+                {#if refused && index === 0}
+                  <button class="main" onclick={() => void chooser?.show()}>Choose a model</button>
+                {/if}
                 {#if isWorking && index === 0}
                   <button
                     aria-disabled={!asks.ready || isStopping}
@@ -1410,8 +1423,9 @@ $effect(() => {
           />
           <span class="space"></span>
           <!-- It comes back with the whole field. -->
-          {#if !isCompact && (!conversation || !talk || talk.engine)}
+          {#if !isCompact && open.length === 0 && (!conversation || !talk || talk.engine)}
             <EngineModel
+              bind:this={chooser}
               id="{id}-engine"
               {engine}
               engines={conversation
@@ -1587,9 +1601,10 @@ $effect(() => {
     margin-inline: max(-4px, (100% - 768px) / 2);
   }
 
-  /* The question counts most, and its answers need room below it. */
+  /* The question counts most, and its answers need room below it. What was said last stays in view
+     if there is room for both. */
   .asking {
-    max-height: 90%;
+    max-height: max(78%, min(90%, 480px));
   }
 
   /* Nothing was ever said, so there is nothing above it. */

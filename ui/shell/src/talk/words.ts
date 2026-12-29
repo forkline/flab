@@ -32,7 +32,7 @@ export function checkOf({ version, tried, signed_in }: EngineCheck) {
 export const works = ({ state }: Conversation) => state === 'working' || state === 'asking'
 
 /** The core's reasons begin with a small letter and have no full stop. */
-const reasonOf = (text: string) => visibly(text).replace(/[.\s]+$/, '')
+export const reasonOf = (text: string) => visibly(text).replace(/[.\s]+$/, '')
 
 /** Whether the runner holds a message because the engine doesn't take the chosen model. */
 export const refusesModel = (reason: string | undefined) =>

@@ -83,7 +83,7 @@ item.id = 'item'
 document.body.append(message, item)
 
 const title = make('h2', '', 'panel-title')
-const state = make('span', '', 'label')
+const state = make('span', 'Closed', 'label')
 const made = make('p', '', 'small quiet')
 const source = make('p', '', 'small')
 const header = make('header')
@@ -331,7 +331,8 @@ function draw() {
   const { work } = shown
   const isOpen = work.state === 'open'
   title.textContent = work.title
-  state.textContent = isOpen ? 'Open' : 'Closed'
+  // Nearly all that somebody looks at are open, so that needs no word.
+  state.hidden = isOpen
   drawMade(work)
   drawSource(work)
   problems.hidden = work.problems.length === 0
@@ -359,7 +360,7 @@ function draw() {
   }
 
   drawFacts(work)
-  facts.hidden = isEditing
+  facts.hidden = isEditing || !facts.hasChildNodes()
   // Its first line is the title, which is there already.
   const text = work.text.trim()
   const more = text.startsWith(work.title) ? text.slice(work.title.length) : text
@@ -372,6 +373,7 @@ function draw() {
     noted.draw({ ...shown, looked: see(), runs: shown.runsBelow })
   }
 
+  runsPart.hidden = shown.runs.length === 0
   runs.show(
     shown.runs.map((run) => ({
       ...run,
@@ -391,10 +393,9 @@ const addedBy = ({ created_by: by }: Work) =>
 
 function drawMade(work: Work) {
   const id = addedBy(work)
-  if (!id) {
-    made.textContent = `Made ${time(work.created)}, ${by(work.created_by)}`
-    return
-  }
+  // Who made it otherwise stands in its history.
+  made.hidden = !id
+  if (!id) return
   const ref: Ref<'flab/conversation'> = { connection: 'local', kind: 'flab/conversation', id }
   const talk = [...shown.talks, ...(madeBy ? [madeBy] : [])].find((one) => one.ref.id === id)
   const sign = `${id} ${work.created} ${talk?.title}`
@@ -462,10 +463,8 @@ function drawFacts(work: Work) {
     ['Product', work.product],
   ]
   facts.replaceChildren(
-    ...rows.flatMap(([name, value]) => [
-      make('dt', name),
-      make('dd', value ?? 'Nothing yet', value === undefined ? 'quiet' : ''),
-    ]),
+    // What nobody wrote down yet stands in the form, and not here.
+    ...rows.flatMap(([name, value]) => (value ? [make('dt', name), make('dd', value)] : [])),
   )
 }
 

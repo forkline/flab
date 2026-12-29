@@ -159,7 +159,7 @@ A provider can speak anything:
 | A node for each tool call | Hundreds of them hide the few that matter. They are in the agent's own view. |
 | Wait until Flab has a foreman of its own | What the map needs is the same, and it's useful with the agents of today. Flab no longer plans such a foreman. |
 | **Where the folded line opens it** | |
-| Inside of the conversation | It has no room when it matters: while an agent asks something, Flab's part below the conversation takes nearly all of its panel, and the tool keeps about one line. That is when "1 asks you" is pressed. |
+| Inside of the conversation | It has little room when it matters: while an agent asks something with a long command, Flab's part below the conversation takes half of its panel. That is when "1 asks you" is pressed. |
 | Flab's part gives the conversation more room while the map is open | The question and its answers would have to shrink, and they count most |
 | A new message, such as `flab.open('agents')` | A way for a tool to open tools. `show` names a thing, and Flab knows where it is shown. |
 | The map covers the conversation | It would cover the question, or have no room next to it |

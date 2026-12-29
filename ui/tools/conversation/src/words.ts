@@ -7,6 +7,7 @@ export const toolStates: Record<Of<'tool'>['state'], string> = {
   in_progress: 'Running',
   completed: 'Done',
   failed: 'Failed',
+  stopped: 'Stopped',
   unknown: 'Nobody saw its end',
 }
 
