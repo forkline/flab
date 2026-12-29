@@ -30,7 +30,7 @@ A panel is a tool without code: one query and one block. The query has `from`, `
 - **A missing value is unknown, and never 0.** A measure leaves it out and says how many it left out: "$3.05, and 2 runs with unknown cost". A sum never contains a number that Flab knows to be too low, and amounts in two currencies aren't added up.
 - **A day is a day where the person is, and a week begins on Monday,** everywhere (ISO 8601). Browsers don't agree on what a country uses, and two people should see the same bars.
 - **A command never runs by itself.** It runs when the panel opens or its file changed, when an input that it uses points at something else, and when somebody presses "Run again". The panel says how old the output is. A command can be slow, cost money or change something, and Flab can't know.
-- **A panel asks before its command like any tool** ([0016](0016-named-commands.md)). Changing `query` or `show` doesn't ask again, because the command is the same.
+- **A panel asks before its command like any tool** ([0016](0016-named-commands.md)). It asks once, and not again when the file changes.
 - **A wrong field is explained.** Flab's own kinds have a fixed list of fields, so `flab check` can say which one was probably meant. For kinds that tools add and for what a command prints, the panel names each field that no row has.
 - **A panel is built like any tool.** Flab makes a page from its file and the library, so versions, frames, reloading and removing work as they do for code. A tool has either `query` or `main.ts`.
 
@@ -118,7 +118,7 @@ A request needs a copy to work in, a check, limits, a record, something to look 
 
 In the form, you chose the rights of the tool yourself. Here an agent did.
 
-**Before a preview opens, Flab lists what is new:** the kinds, actions, events and commands that your saved tool doesn't have and that you haven't seen for this request. The kinds that it reads are in that list, also those that it only follows or saves ([0017](0017-tools-communicate-through-flab.md)). "Show the preview" opens it. If a later round adds something, Flab lists that. Running a command still asks on its own ([0016](0016-named-commands.md)).
+**Before a preview opens, Flab lists what is new:** the kinds, actions, events and commands that your saved tool doesn't have and that you haven't seen for this request. The kinds that it reads are in that list, also those that it only follows or saves ([0017](0017-tools-communicate-through-flab.md)). "Show the preview" opens it. If a later round adds something, Flab lists that. Running a command asks on its own, once for everything that this run or conversation makes ([0016](0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands)).
 
 **Keeping is one more kind of edit,** with the same plan, the same agreement and the same single commit as in the form. The page names the run, and Flab takes the files from the run's record. Only files in the tool's folder count, and links are refused. So are more than 500 files or 20 MB. What was made for one tool can't be kept as another one.
 
@@ -126,7 +126,7 @@ In the form, you chose the rights of the tool yourself. Here an agent did.
 
 **If you changed the tool meanwhile,** Flab puts both together file by file. A file that only one of you changed is taken from that one. A file that both changed differently is taken from neither: you see the difference, and choose. If you removed the tool, nothing is taken, and you can have all of the agent's files.
 
-**The approval of a command belongs to the name of the folder,** which a new tool gets when you look at it.
+**Keeping a tool allows its commands too** ([0016](0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands)). The plan of the edit names them next to the button, and nothing asks when the kept tool runs them.
 
 ### The agent that you talk to can make one too
 
@@ -182,7 +182,7 @@ Today Flab lists what a tool may do before its preview opens, since "it can stil
 | Selects something | Reaches other panels only after a press in the preview, and never a tool with commands, a conversation or the field |
 | Shows or opens something in Flab | Only after a press in the preview, as now |
 | Answers a run, starts one, opens an address, runs an action | **Doesn't happen.** A line of Flab's says what would: "It would answer “ship” to “Round totals once”", with "Answer it". That press asks as always. |
-| Runs a command | Waits for your yes to exactly this command ([0016](0016-named-commands.md)), or for [the one for this conversation](0016-named-commands.md#once-for-a-conversation) |
+| Runs a command | Waits for your yes, [once for this conversation](0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands) |
 
 - **"Preview" is always on the bar,** which is Flab's and outside of the frame. What the tool may do once it is kept is one press away, under "It may", and in words next to "Keep".
 - **In a browser where a frame isn't fully offline,** Firefox and unknown ones, the first preview of a conversation asks once: "This browser can't keep a tool from sending what it reads. Show it with your work, or with made-up data?" It doesn't ask again in that conversation.

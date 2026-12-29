@@ -362,9 +362,8 @@ mod tests {
             false,
         )
         .unwrap();
-        for command in ["send", "pass", "burn"] {
-            allow(&tools, command).await;
-        }
+        // The yes is for the others too.
+        allow(&tools, "send").await;
         (dir, tools)
     }
 
@@ -467,7 +466,7 @@ mod tests {
     async fn an_action_never_runs_a_command_that_nobody_allowed() {
         let (_dir, tools) = tools().await;
         let person = Asker::page(None);
-        tools.withdraw("notes", "burn", &person).await.unwrap();
+        tools.withdraw("notes", None, &person).await.unwrap();
         let burn = || ask("acme/note.burn", true, json!({}));
         let answer = tools.act(burn(), person.clone(), never).await.unwrap();
         // Agreeing to the action isn't enough, and the journal knows nothing about it.
@@ -484,7 +483,7 @@ mod tests {
         let answer = tools
             .act(burn(), person, async move |order| {
                 let by = Asker::page(None);
-                performing.withdraw("notes", "burn", &by).await.unwrap();
+                performing.withdraw("notes", None, &by).await.unwrap();
                 perform(performing, order).await
             })
             .await;

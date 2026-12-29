@@ -68,6 +68,26 @@ impl Bench {
         fs::write(file, before + text).unwrap();
     }
 
+    fn replace(&self, file: &str, from: &str, to: &str) {
+        let file = self.dir.path().join("flab").join(file);
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains(from), "{text}");
+        fs::write(file, text.replace(from, to)).unwrap();
+    }
+
+    /// A person says yes to it as it is now.
+    async fn allow(&self) {
+        let asked = self.asks().await.expect("it asks");
+        let person = Asker {
+            who: Who::Person,
+            through: None,
+        };
+        let content = asked["content"].as_str().unwrap();
+        let allow = self.tools.allow_connection("c", content, &person);
+        allow.await.unwrap();
+        assert_eq!(self.asks().await, None);
+    }
+
     /// What the person would see, if they are asked at all.
     async fn asks(&self) -> Option<Value> {
         let person = Asker {
@@ -170,6 +190,67 @@ async fn the_code_counts(by: &str, main: &str) {
     }
 }
 
+/// Whatever makes it reach more asks again, and nothing else does.
+#[tokio::test]
+async fn a_yes_holds_until_the_connection_reaches_more() {
+    let settings = json!({"token": "/nowhere/token", "server": "https://a.example"});
+    let one = connector(
+        "['{server}', 'https://b.example']",
+        Some("{server}"),
+        BY_CODE,
+    );
+    let yaml = "connectors/it/extension.yaml";
+    let allowed = async || {
+        let bench = Bench::new(&one, settings.clone());
+        bench.allow().await;
+        bench
+    };
+
+    let bench = allowed().await;
+    bench.change("connectors/it/main.ts", "// Another.\n");
+    assert_eq!(bench.asks().await, None, "its code");
+    bench.replace("connections/c.yaml", "https://c.example", "another project");
+    assert_eq!(bench.asks().await, None, "a filter");
+
+    for (what, file, from, to) in [
+        (
+            "the server",
+            "connections/c.yaml",
+            "a.example",
+            "evil.example",
+        ),
+        (
+            "the token",
+            "connections/c.yaml",
+            "/nowhere/token",
+            "/nowhere/other",
+        ),
+        (
+            "one more server",
+            yaml,
+            "'https://b.example'",
+            "'https://b.example', 'https://evil.example'",
+        ),
+        (
+            "where the token goes",
+            yaml,
+            "server: '{server}'",
+            "server: 'https://b.example'",
+        ),
+        (
+            "a program",
+            yaml,
+            "settings:",
+            "runs: { gh: 'Install it' }\nsettings:",
+        ),
+        ("changes", yaml, "settings:", "changes: true\nsettings:"),
+    ] {
+        let bench = allowed().await;
+        bench.replace(file, from, to);
+        assert!(bench.asks().await.is_some(), "{what}");
+    }
+}
+
 /// Nobody can read a component, and the person is told so.
 #[tokio::test]
 async fn what_is_compiled_is_said_to_be() {
@@ -239,28 +320,15 @@ async fn ids_go_only_after_a_persons_yes_to_the_connection_as_it_is() {
     let other = bench.tools.allow_ids("c", "another", None, &person).await;
     assert!(other.is_err());
     assert!(!may_get_ids(&bench));
-    for (file, more) in [
-        ("connections/c.yaml", None),
-        ("connectors/it/main.ts", Some("// more\n")),
-    ] {
-        let key = bench.tools.one_connection("c").unwrap().key;
-        bench
-            .tools
-            .allow_ids("c", &key, None, &person)
-            .await
-            .unwrap();
-        assert!(may_get_ids(&bench));
-        match more {
-            Some(more) => bench.change(file, more),
-            // Another server.
-            None => {
-                let file = bench.dir.path().join("flab").join(file);
-                let text = fs::read_to_string(&file).unwrap();
-                fs::write(file, text.replace("a.example", "b.example")).unwrap();
-            }
-        }
-        assert!(!may_get_ids(&bench), "{file}");
-    }
+    let key = bench.tools.one_connection("c").unwrap().key;
+    let yes = bench.tools.allow_ids("c", &key, None, &person).await;
+    yes.unwrap();
+    assert!(may_get_ids(&bench));
+    // Its code only reaches that server, also after it changed.
+    bench.change("connectors/it/main.ts", "// more\n");
+    assert!(may_get_ids(&bench));
+    bench.replace("connections/c.yaml", "a.example", "b.example");
+    assert!(!may_get_ids(&bench));
     let key = bench.tools.one_connection("c").unwrap().key;
     bench
         .tools

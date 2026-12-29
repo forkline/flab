@@ -105,18 +105,18 @@ Flab asks `gh` for that account's token and gives it to the `gh` that it starts 
 
 A yes stands for the values as they are after both files are put together. One thing is new:
 
-> **As soon as a value of your own is used, and somebody else can change where it goes** (there is a shared file, or the connector isn't Flab's own), **Flab needs your yes.** It covers the values, the server and the connector's code, and Flab asks again when one of them is different.
+> **As soon as a value of your own is used, and somebody else can change where it goes** (there is a shared file, or the connector isn't Flab's own), **Flab needs your yes.** Setting the value on Flab's page is that yes. It covers where the values can go, so Flab asks again when a server is different, and not for another version of the connector's code ([0075](0075-where-typescript-runs.md#what-needs-a-yes)).
 
 Without that, a connector that only reads one server without a token needs no yes, and a stranger's repository with a connection of the same name would get your values. A connection without values of your own is as before.
 
 | What happens | What Flab does |
 | --- | --- |
 | A `git pull` changes a value that you have set yourself | Nothing. You still use yours. |
-| It changes one that you use, and that the yes is about | It asks again, says that the value comes from the shared file, and shows the difference |
+| It changes one that you use | Nothing, if it is a filter. For a server, or a word of a command, it asks again, says that the value comes from the shared file, and shows the difference |
 | It changes the server, and the token's file is yours | It asks again before the token goes anywhere. That is already so. |
 | It changes `uses`, and yours was made for another connector | Yours isn't put on top any more, and Flab says so. An account or a token's file for one tracker never reaches another. "Not here" still holds. |
 | A connector in the repository takes the place of Flab's and makes a token's file of yours a plain value | The connection is broken, and nothing is asked. What is about you in Flab's connector stays so in the other one. |
-| You change yours, and the yes is about it | It asks again, as today |
+| You change yours on Flab's page | Nothing. Saving it is the yes. If a colleague changed where it goes before that, the question about their change stays |
 | The shared file is renamed or gone | Yours stays, with what it says itself. Flab says that the shared one is gone and what is missing. "Keep it as mine" or "Remove". |
 
 ### 4. Settings of a tool: "different behaviour at X"
@@ -171,7 +171,7 @@ show: list
 
 ### 6. Settled while building parts 1 and 2
 
-- **Yours holds only what differs.** Saving writes a value to your file if it isn't what the shared file (or the connector) says, or if you had it there already. "Back to the file" takes it out. Saving in the page makes no commit and shows no plan; Flab asks for your yes right after.
+- **Yours holds only what differs.** Saving writes a value to your file if it isn't what the shared file (or the connector) says, or if you had it there already. "Back to the file" takes it out. Saving in the page makes no commit, shows no plan and asks nothing after it.
 - **The title of a shared connection is changed in the file,** not in the page, as its name is shared.
 - **About you are** a token's file, what is marked `yours: true`, and `mcp_server`, which is the name in your harness. Flab knows that one itself: marking it in the connector would ask everybody with Forkline for a yes again.
 - **Every needed setting that a shared file leaves out** is a note of `flab check`, not only those about a person. Until it's set, nothing is asked, and the connection says "It needs your own: …".

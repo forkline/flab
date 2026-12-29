@@ -207,7 +207,7 @@ fn a_connector_in_webassembly_gives_tickets() {
 }
 
 #[test]
-fn every_change_of_what_runs_asks_again() {
+fn another_command_or_connector_asks_again_and_a_new_version_does_not() {
     let bench = Bench::simple();
     connection(&bench, "work", ONE);
     let server = bench.serve();
@@ -222,14 +222,15 @@ fn every_change_of_what_runs_asks_again() {
         assert_ne!(about(&server, "work")["state"], "asks", "{what}");
     };
 
+    // It had the person's whole account before, so another version of it can't do more.
     bench.write("flab/connectors/work/tickets.sh", &format!("# New\n{ONE}"));
-    asks_with("+# New");
-    set_up(&bench, "work", "work", "somewhere");
-    asks_with("+run: bash tickets.sh from=somewhere");
     let file = "flab/connectors/work/extension.yaml";
     let text = fs::read_to_string(bench.path(file)).unwrap();
     bench.write(file, &text.replace("megabytes: 1", "megabytes: 2"));
-    asks_with("+megabytes: 2");
+    assert_eq!(question(&server, "work"), Value::Null);
+    wait_for(&server, "work", "ready");
+    set_up(&bench, "work", "work", "somewhere");
+    asks_with("+run: bash tickets.sh from=somewhere");
     connector(&bench, "other", ONE);
     set_up(&bench, "work", "other", "somewhere");
     assert_eq!(about(&server, "work")["state"], "asks");
@@ -517,9 +518,9 @@ fn a_person_sets_one_up_in_the_form() {
     assert_eq!(save("work", &new), (200, json!({"result": "kept"})));
     assert!(!bench.path("flab/connections").exists());
     assert_eq!(bench.git("flab", &["status", "--porcelain"]), "");
-    // Writing it allows nothing.
-    assert_eq!(about(&server, "work")["state"], "asks");
-    allowed(&bench, &server, &["work"]);
+    // A person set it up, so nothing asks them again.
+    assert_eq!(question(&server, "work"), Value::Null);
+    assert_ne!(about(&server, "work")["state"], "asks");
 
     // It is there now, so whoever thinks that it isn't doesn't replace it.
     assert_eq!(save("work", &new).0, 409);

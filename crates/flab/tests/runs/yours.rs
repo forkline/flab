@@ -89,6 +89,12 @@ fn save(page: &Page, server: &Server, settings: Value, reset: &[&str]) -> (u16, 
     post(page, server, "save", body)
 }
 
+fn save_as(page: &Page, server: &Server, uses: &str, settings: Value) -> u16 {
+    let wanted = json!({"uses": uses, "settings": settings});
+    let body = json!({"connection": wanted, "agree": null});
+    post(page, server, "save", body).0
+}
+
 fn mine(bench: &Bench) -> String {
     fs::read_to_string(bench.data().join("connections/work.yaml")).unwrap_or_default()
 }
@@ -133,7 +139,7 @@ fn two_colleagues_have_their_own_account_and_filter_from_one_shared_file() {
             save(page, server, set, &[]),
             (200, json!({"result": "kept"}))
         );
-        allow(page, server);
+        assert_eq!(question(server), Value::Null);
     }
     assert_eq!(ready(&servers[0]), "ana is:open");
     assert_eq!(ready(&servers[1]), "ben label:bug");
@@ -223,7 +229,6 @@ fn save_to_the_file_never_takes_what_is_yours_along() {
         {"account": "ana-work", "filter": "author:ana-work", "team": home}});
     let body = json!({"connection": wanted, "base": null, "agree": null});
     assert_eq!(post(&page, &server, "save", body).0, 200);
-    allow(&page, &server);
 
     let share = |ticks: Value, agree: Value| {
         let body = json!({"ticks": ticks, "agree": agree});
@@ -265,7 +270,6 @@ fn not_here_gone_and_a_broken_file() {
     let server = bench.serve();
     let page = Page::open(&bench, &server);
     assert_eq!(save(&page, &server, json!({"account": "ana"}), &[]).0, 200);
-    allow(&page, &server);
     ready(&server);
 
     assert_eq!(post(&page, &server, "mine", json!({"do": "off"})).0, 200);
@@ -370,9 +374,6 @@ fn a_shared_file_that_a_colleague_changes_cannot_send_your_token_elsewhere_witho
     let wanted = json!({"uses": "forgejo", "settings": {"token": token}});
     let body = json!({"connection": wanted, "agree": null});
     assert_eq!(post(&page, &server, "save", body).0, 200);
-    assert_eq!(state(&server)["state"], "asks");
-    assert!(heard_first.lock().unwrap().is_empty());
-    allow(&page, &server);
     wait_until("the first server to be asked", || {
         let now = state(&server);
         now["state"] == "ready" && now["asking"] == false
@@ -402,7 +403,20 @@ fn a_shared_file_that_a_colleague_changes_cannot_send_your_token_elsewhere_witho
         "{changes}"
     );
     server.post("/api/query", &json!({"query": {"from": "flab/ticket"}}));
+    // Saving the form isn't a yes to what a colleague changed, because the form doesn't say it.
+    assert_eq!(
+        save_as(&page, &server, "forgejo", json!({"token": token})),
+        200
+    );
+    assert_eq!(state(&server)["state"], "asks");
     assert!(heard_second.lock().unwrap().is_empty());
+    allow(&page, &server);
+    // After the yes, a change of the person's own is theirs again.
+    assert_eq!(
+        save_as(&page, &server, "forgejo", json!({"from": "acme/other"})),
+        200
+    );
+    assert_eq!(question(&server), Value::Null);
 
     // And never for a tracker of another kind.
     bench.write(
@@ -466,15 +480,10 @@ fn your_values_go_nowhere_new_without_your_yes() {
     assert_eq!(settled(&server)["state"], "ready");
     assert_eq!(question(&server), Value::Null);
 
-    for own in [
-        json!({"account": "ana-private"}),
-        json!({"team": "ana-private"}),
-    ] {
-        assert_eq!(save(&page, &server, own, &[]).0, 200);
-        assert_eq!(settled(&server)["state"], "asks");
-    }
+    // Who sets one of their own says yes to where it goes by that.
     assert!(!heard(&mine.1).contains("ana-private"));
-    allow(&page, &server);
+    let own = json!({"account": "ana-private"});
+    assert_eq!(save(&page, &server, own, &[]).0, 200);
     assert_eq!(settled(&server)["state"], "ready");
     assert!(heard(&mine.1).contains("ana-private"));
 
@@ -484,7 +493,7 @@ fn your_values_go_nowhere_new_without_your_yes() {
     assert!(question(&server).to_string().contains(&stranger.0));
     assert_eq!(heard(&stranger.1), "");
 
-    // A colleague changes only the server, and then only the code.
+    // A colleague changes only the server, and then only the code, which can't reach another one.
     bench.change_settings(|settings| settings["flab_repository"] = json!(bench.path("flab")));
     assert_eq!(settled(&server)["state"], "ready");
     telling(&bench, "flab", &moved.0);
@@ -494,7 +503,7 @@ fn your_values_go_nowhere_new_without_your_yes() {
         "flab/connectors/tracker/main.ts",
         &format!("{TELLS_CODE}// More.\n"),
     );
-    assert_eq!(settled(&server)["state"], "asks");
+    assert_eq!(settled(&server)["state"], "ready");
     assert_eq!(heard(&moved.1), "");
 }
 
@@ -700,7 +709,6 @@ fn flab_check_and_what_flab_keeps_elsewhere_say_nothing_of_yours() {
     let page = Page::open(&bench, &server);
     let own = json!({"account": "ana-very-private"});
     assert_eq!(save(&page, &server, own, &[]).0, 200);
-    allow(&page, &server);
     ready(&server);
     let said = bench.flab(&["check", bench.path("flab").to_str().unwrap()]);
     assert!(!said.contains("ana-very-private"), "{said}");

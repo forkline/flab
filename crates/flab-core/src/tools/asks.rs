@@ -345,7 +345,9 @@ impl Tools {
         if let Err(problems) = built {
             return Ok(preview.with(&folder, problems));
         }
-        preview.tool = Some(self.keep_preview(tool, about, new, folder).await?);
+        let (MadeIn::Run(id) | MadeIn::Conversation(InTalk { id, .. })) = from;
+        let kept = self.keep_preview(tool, about, new, folder, Some(id.clone()));
+        preview.tool = Some(kept.await?);
         Ok(preview)
     }
 
@@ -361,18 +363,22 @@ impl Tools {
     }
 
     /// Gives a built preview its place, and describes it like a tool in the list. The files of its
-    /// commands come from `source`.
+    /// commands come from `source`, and `made_in` is the conversation or the run of an agent's.
     pub(super) async fn keep_preview(
         &self,
         tool: &str,
         about: Tool,
         new: TempDir,
         source: std::path::PathBuf,
+        made_in: Option<String>,
     ) -> Result<Value> {
         self.blocking(tool, move |tools, tool| {
             super::commands::copy_files(&about, &source, new.path())?;
             let dir = tools.previews().join(tool);
             let version = keep(new, &dir, &about)?;
+            if let Some(id) = made_in {
+                tools.note_maker(tool, &version, &id)?;
+            }
             super::forget_previews(&dir, &version);
             let folder = tools.folder_of(tool);
             let folder = folder.unwrap_or_else(|_| tools.shared.core.data().join("no-folder"));

@@ -1,6 +1,6 @@
 # Making by talking, live, and the queue
 
-**Decided on 28 December 2026,** as what comes after 0.1.0-rc.4. **Of the parts, only [the third](#3-engine-and-model-in-the-field) is built,** and the times below are aims or estimates unless they say that they were measured. [How the queue works](../decisions/0019-today.md#the-queue-one-after-the-other) is still proposed.
+**Decided on 28 December 2026,** as what comes after 0.1.0-rc.4. **Of the parts, only [the third](#3-engine-and-model-in-the-field) and the core of [16](#16-commands-of-this-conversation) are built,** and the times below are aims or estimates unless they say that they were measured. [How the queue works](../decisions/0019-today.md#the-queue-one-after-the-other) is still proposed.
 
 **You talk, and what you talk about takes shape beside you:** a tool in Tools, or any workspace, at its place, with your data. And while agents work on other things, one page brings you the next one that needs you. How it looks can be played: [a tool](../design/prototypes/live-tools.html), [a workspace](../design/prototypes/live-workspace.html), [the queue](../design/prototypes/live-queue.html), [on a phone](../design/prototypes/live-phone.html).
 
@@ -9,7 +9,7 @@
 | One way to ask an agent, previews that open at once, failures that reach the agent, "Keep" with one press | [0015](../decisions/0015-three-ways-to-make-a-tool.md#making-by-talking-live) |
 | A place where the agent has only Flab | [0055](../decisions/0055-where-a-conversation-works.md#only-flab) |
 | A workspace that an agent changes | [0099](../decisions/0099-a-workspace-is-a-file.md#with-an-agent) |
-| Commands once for a conversation | [0016](../decisions/0016-named-commands.md#once-for-a-conversation) |
+| Commands once for a conversation | [0016](../decisions/0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands) |
 | The queue | [0019](../decisions/0019-today.md#the-queue-one-after-the-other), [0057](../decisions/0057-the-field-is-flabs.md#staying-or-one-after-the-other) |
 | Another engine in the middle, and what a list says | [0061](../decisions/0061-a-conversation.md#another-engine-in-the-middle) |
 
@@ -20,7 +20,7 @@ What others do is in [Making things by talking](../research/making-by-conversati
 On 28 December 2026:
 
 - **"Keep" commits with one press,** and the plan is beside the button instead of behind it ([0015](../decisions/0015-three-ways-to-make-a-tool.md#keep-with-one-press)).
-- **A yes to commands may hold for one conversation.** It is never the first button, and it ends when the words of others come in ([0016](../decisions/0016-named-commands.md#once-for-a-conversation)).
+- **A yes to commands holds for one conversation,** and "Keep" is a yes too ([0016](../decisions/0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands)).
 - **Making comes first, and the queue after it.** It begins with parts 1 to 3.
 
 What has to be measured is [still open](#measure-first), and a part that needs a measurement waits for it.
@@ -251,8 +251,7 @@ What it is for, and why it isn't a second kind of conversation, is in [0019](../
 
 ### 16. Commands of this conversation
 
-- The third answer, its list of ends, the lines and "Stop that".
-- **Tests:** each thing that ends it, one by one. A kept tool asks again.
+**Built in the core on 29 December 2026,** in the simpler form of [0016](../decisions/0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands): one yes for all tools of the conversation, and "Keep" is the yes for the kept one. What is left is how the conversation shows it.
 
 ### 17. Another engine, and the mode
 

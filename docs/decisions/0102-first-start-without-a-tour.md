@@ -62,7 +62,7 @@ That showed everything, and so hid what mattered. With all set up, the page was 
 - **On a phone** the list of parts is a page, and each part leads back to it.
 - **Every address still works.** `#setup/<part>` leads to the step while that is left, and else to the part of Settings. `#tools/connect` and all below it lead to `#settings/connections`, and the old names of the parts of Settings to where they are now.
 
-**A connection begins with what you want to see.** A connector can [offer](../connectors.md#what-most-people-want) a few choices, such as "Issues assigned to me", so for GitHub one press and the yes to what it may do are enough. The other fields are behind "Something else…" and "More options". A program that is missing is a step of its own before the form, with its command to copy. After the yes, the line says how many were found.
+**A connection begins with what you want to see.** A connector can [offer](../connectors.md#what-most-people-want) a few choices, such as "Issues assigned to me", so for GitHub one press and "Save" are enough. The other fields are behind "Something else…" and "More options". A program that is missing is a step of its own before the form, with its command to copy. After that, the line says how many were found.
 
 How the forms look and what they say is in [the design](../design/README.md#forms), and what others do in [Settings and forms of others](../research/settings-and-forms.md).
 

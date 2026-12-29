@@ -16,7 +16,9 @@ use flab_runner::asker::Asker;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::{Asked, Everything, FOLDER, How, check_name, describe, made_plain, said, titles_of};
+use super::{
+    Asked, Everything, FOLDER, How, approvals_of, check_name, describe, made_plain, said, titles_of,
+};
 use crate::error::at;
 use crate::repository::{Edits, File, Repository};
 use crate::tools::commands::compare;
@@ -367,8 +369,8 @@ impl Tools {
         Ok(about)
     }
 
-    /// Keeps what a person set in their own file, or removes a connection. The command still has to
-    /// be allowed. Removing a shared one first answers with a plan, and does it when `agree` names
+    /// Keeps what a person set in their own file, or removes a connection. That is their yes to it,
+    /// unless somebody else changed what they had allowed. Removing a shared one first answers with a plan, and does it when `agree` names
     /// that plan.
     pub async fn save_connection(
         &self,
@@ -381,15 +383,23 @@ impl Tools {
         let Some(wanted) = new.connection else {
             return self.remove_connection(name, new.base, new.agree).await;
         };
+        let by = by.clone();
         self.blocking(name, move |tools, name| {
-            tools.save(name, wanted, new.base.as_deref())
+            match tools.save(name, wanted, new.base.as_deref())? {
+                Some(asked) => {
+                    let kind = asked.kind;
+                    tools.change_allowed(name, Some((kind, asked.yes(by))))
+                }
+                None => Ok(()),
+            }
         })
         .await?;
         self.shared.connections.news.send_replace(());
         Ok(Saved::Kept {})
     }
 
-    fn save(&self, name: &str, wanted: Wanted, base: Option<&str>) -> Result<()> {
+    /// Returns what the person said yes to by this, if it needs one.
+    fn save(&self, name: &str, wanted: Wanted, base: Option<&str>) -> Result<Option<Asked>> {
         // Two pages of this process wait for each other.
         let _one = lock(&self.shared.editing);
         let files = self.files(name)?;
@@ -456,9 +466,20 @@ impl Tools {
         if !merged.made_plain.is_empty() {
             return Err(said(&[made_plain(file, &merged)]));
         }
-        self.current_connection(name, &merged, &files.connectors)
+        let asked = self
+            .current_connection(name, &merged, &files.connectors)
             .map_err(|problem| said(&[*problem]))?;
-        self.keep_yours(name, &side, files.yours.as_deref())
+        // The form doesn't show what somebody else changed since the yes, so that is asked for.
+        let had_yes = self.approvals(&approvals_of(name)).contains_key(asked.kind);
+        let before = merge(name, shared, files.your_side(), &files.connectors);
+        let before = before.filter(|before| before.connection.lacks.is_empty());
+        let before = before.and_then(|before| {
+            let before = self.current_connection(name, &before, &files.connectors);
+            before.ok()
+        });
+        let is_theirs = !had_yes || before.is_some_and(|before| self.may(name, &before));
+        self.keep_yours(name, &side, files.yours.as_deref())?;
+        Ok((asked.needs_yes && is_theirs).then_some(asked))
     }
 
     /// Turns a shared one off or on for this person, or keeps theirs when the shared one is gone.
@@ -680,6 +701,7 @@ impl Tools {
             _ => "changed",
         };
         let plan = Plan {
+            runs: Vec::new(),
             agree: agreed,
             folder: flab,
             files: vec![Touched {
