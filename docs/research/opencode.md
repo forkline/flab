@@ -13,6 +13,7 @@ Read and tried on 23 December 2026 with version 2.6.6, and again on 30 December 
 - `opencode serve` runs it in the foreground, and `opencode service` manages one in the background. The terminal, desktop and web clients all use the same server.
 - It listens on localhost with a password. `opencode pair` makes a single-use link for a browser.
 - The API reference lists over 200 operations and calls itself experimental. There is no stated compatibility policy.
+- Going back to a message with its files, and a fork from a message or into another folder, are only here, not in ACP. A short `opencode serve` on the same data did both between turns ([experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). **Flab doesn't use it:** [0007](../decisions/0007-acp-for-engines.md#alternatives) rejects this API. Whether these two become an exception is decided there, with the part of the plan that needs them (H12).
 - A resumable session log exists, marked experimental: it takes the last sequence number seen, and can follow new entries.
 - `GET /api/credential` returns secrets. Never pass that API through to a tool.
 
@@ -44,7 +45,6 @@ Read and tried on 23 December 2026 with version 2.6.6, and again on 30 December 
 | `_session/steering` puts a message into the running turn. If the turn is then cancelled, the model gets it with the next one. | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
 | `session/close` with the id of a subagent stops only that one. One below it goes on, and wakes it again when it is done. | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
 | `session/fork` copies a whole session. With the folder of a clone it succeeds, and the fork still works in the first folder. | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
-| Going back to a message with its files, and a fork from a message, are only in its HTTP API. A short `opencode serve` on the same data can do both between turns. | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
 | It never sends ACP's `plan`. A list of tasks is an experimental setting, and then an ordinary tool call. | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
 | It says nothing about a limit before one is reached | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
 | It looks for skills in the folders above the project too, past the root of the repository | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |

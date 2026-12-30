@@ -144,7 +144,7 @@ What a second engine had to answer. OpenCode 2.6.6 is from the tests above, Clau
 | A fork | The whole session, in the same folder. From a message or into another folder only over HTTP. | From any message, also into another folder |
 | Going back with files | Over HTTP, in a Git repository, also what a shell changed | Only files that `Write` and `Edit` changed |
 | Stopping one subagent | `session/close`. Those below it go on. | `stop_task`. Those below it go on. |
-| Limits | Only when one is reached | With a subscription, with each answer |
+| Limits | Only when one is reached | With a subscription, also before one is reached. Seen with one real prompt and a scripted model. The documentation names the event only for a limit that is met. |
 | Tests without an account | Yes | Yes, with a model that speaks `/v1/messages` |
 
 ## Claude Code

@@ -89,7 +89,8 @@ A message can carry text for the model alone (`"annotations": {"audience": ["ass
 | Tried | What happened |
 | --- | --- |
 | Going back: `revert/stage` with a message and `files: true` | The files were as before that message, **also those that a shell command had changed or deleted**. It answers with a diff. `DELETE …/revert` brought everything back, `revert/commit` made it last. The next message also makes it last. |
-| What it leaves alone | Files outside the folder, ignored files, commits that the agent made, and new files of the person |
+| The same with `files: false`, then `revert/commit` | Every file stayed as it was. The open `opencode acp` went on, and its model got only what came before that message. |
+| What it leaves alone, with files | Files outside the folder, ignored files, commits that the agent made, and new files of the person |
 | A person's later change in a file that the agent had changed too | **It's gone** after going back, and there again after `DELETE …/revert` |
 | In a folder without Git | It says that it worked, with `"files": []`, and no file changes |
 | While it works | 409, `SessionBusyError` |
@@ -111,7 +112,9 @@ Starting it, a fork, a move and ending it took 0.5 s together.
 
 ## What follows
 
-**An adapter over HTTP isn't worth it.** What we expected only there works over ACP, but for two operations: a fork from a message or into another folder, and going back. Both happen between turns, so a short `opencode serve` on the same data can do each of them. It listens only on localhost, with a password that Flab makes, and Flab ends it through its handle.
+**An adapter over HTTP isn't worth it.** What we expected only there works over ACP, but for two operations: a fork from a message or into another folder, and going back. Both happen between turns, so a short `opencode serve` on the same data could do each of them. It would listen only on localhost, with a password that Flab makes, and Flab would end it through its handle.
+
+**That isn't allowed yet.** [0007](../decisions/0007-acp-for-engines.md#alternatives) rejects this API twice: for driving OpenCode, and for asking whether it still works. Its reasons still hold: it is one engine, and the API is experimental. An exception for these two operations is decided there, with the first part that needs it (H12). Going back (W14) needs it too. Until then this is only what the try showed.
 
 The names are those of the parts in the plan for harnesses.
 
@@ -127,7 +130,7 @@ The names are those of the parts in the plan for harnesses.
 | H11, stopping one agent | Possible, over ACP | Those below it have to be closed first |
 | H12, going on in a second conversation | Possible with a limit | Over ACP only in the same folder. For a private copy it needs `fork` and `move` over HTTP. **Never `session/fork` with the copy's folder:** it succeeds and works in the first one. |
 | H13, `flab opencode-acp` | Not needed | See above |
-| W14, going back with the files | Possible with a limit | Over HTTP and in a Git repository. It takes a person's later change of the same file along. |
+| W14, going back with the files | Possible with a limit | Over HTTP. With its own files only in a Git repository, and it takes a person's later change of the same file along. It can also go back without them, so Flab's own trees can bring the files. |
 | H14, another engine in the middle | Possible, as far as OpenCode goes | What was said before can go along for the model alone |
 
 [OpenCode](../research/opencode.md) has what we rely on.

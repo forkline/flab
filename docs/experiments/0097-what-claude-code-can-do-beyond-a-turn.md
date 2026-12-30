@@ -85,9 +85,17 @@ Nothing lists sessions: there is no request for it, and `claude agents --json` w
 | Compaction | `status: compacting`, then `compact_result`, and `compact_boundary` with `trigger` (`manual` or `auto`), `pre_tokens` and `post_tokens`. The summary comes as a user message. `/compact` works as a message. A failure gives `compact_error`. | Partly documented |
 | Limits | See below | |
 
-**The size of the context isn't the model's.** `modelUsage.contextWindow`, which the adapter passes on as `size`, said 1,000,000. `get_context_usage` said 400,000 in the same session, and that it summarizes at 367,000. With a real account and Haiku, `get_context_usage` said 400,000 with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`, and 1,000,000 with 967,000 without that variable, once each. So `size` can be far too large, and `get_context_usage` is the one to ask.
+**The size of the context can be smaller than the model's:**
 
-**Limits, with a real account:** a `rate_limit_event` came with an ordinary answer, long before any limit. With a scripted model and a made-up token it was the same, up to the limit:
+| Session | `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` | `get_context_usage` | Summarizes at |
+| --- | --- | --- | --- |
+| Scripted model, made-up key | Not set | 400,000, while `modelUsage.contextWindow` said 1,000,000 | 367,000 |
+| Real account, Haiku, once | `1` | 400,000 | 367,000 |
+| Real account, Haiku, once | Not set, as Flab starts it | 1,000,000 | 967,000 |
+
+The adapter passes on `contextWindow` as `size`, and of all models that were used it takes the largest. So `size` can be too large, as it would have been in the first session. It could also be that of a subagent's model with a larger window, which we didn't try. We didn't see it with a real account started as Flab does. Nobody sees it today, because the runner keeps only the cost of `usage_update`. `get_context_usage` is the one to ask.
+
+**Limits, with a real account:** a `rate_limit_event` came with an ordinary answer, with `status: allowed`. That was one prompt. With a scripted model and a made-up token it was the same, up to the limit:
 
 ```json
 {"type": "rate_limit_event", "rate_limit_info": {
@@ -97,7 +105,9 @@ Nothing lists sessions: there is no request for it, and `claude agents --json` w
     "seven_day": {"utilization": 0.3, "resetsAt": 1798737360, "status": "allowed"}}}}
 ```
 
-Before that, `status` was `allowed`, and `allowed_warning` near the limit. The turn then ended with "You've hit your 5-hour limit · resets …". `get_usage` tells the same without a prompt, but not with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. With an API key there is no such event, only `api_retry` with `retry_delay_ms` or a failed turn. The event is documented, but not `unifiedWindows`.
+Before that, `status` was `allowed` in two answers of two, and `allowed_warning` when the server said that a threshold was passed. The turn then ended with "You've hit your 5-hour limit · resets …". `get_usage` tells the same without a prompt, but not with `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1`. With an API key there is no such event, only `api_retry` with `retry_delay_ms` or a failed turn. The event is documented, but not `unifiedWindows`.
+
+**This differs from the documentation,** which says that the event is "emitted when the session encounters a rate limit" ([`SDKRateLimitEvent`](https://code.claude.com/docs/en/agent-sdk/typescript#sdkratelimitevent)). It lists `allowed` as a status too. So Flab may use an early event, and mustn't count on it.
 
 **For another engine in the middle:** a message with `"shouldQuery": false` asked the model nothing, and went along with the next one. It gives a `result` of its own. Documented.
 
@@ -107,12 +117,12 @@ The names are those of the parts in the plan for harnesses.
 
 | Part | | Limit |
 | --- | --- | --- |
-| H3, one set of tests | Possible | The real `claude` can take part without an account, if a fake model speaks `/v1/messages` |
-| H5, context | Possible | From `get_context_usage`, not from `contextWindow`: the adapter's `size` can be too large today |
+| H3, one set of tests | Possible | The real `claude` can take part without an account, if a fake model speaks `/v1/messages`. **Today [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md#decision) says that tests never use the real one.** That changes with H3, or this stays unused. |
+| H5, context | Possible | From `get_context_usage`, not from `contextWindow`: the adapter's `size` can be too large |
 | H5, tasks | Possible with a limit | Only with a variable that Flab sets, and that gives the model tools it lacks by default |
 | H5, what a command does | Possible | It is there already |
 | H7, "Summarized here" | Possible | |
-| H7, limits | Possible | Only with a subscription. Also before one is reached. |
+| H7, limits | Possible | Only with a subscription. An event came before a limit too, which isn't documented. |
 | H9, pictures | Possible | |
 | H10, a message in the turn | Possible | While the model writes, it becomes the next turn. "Stop" needs `cancel_queued`. The adapter has to send a `uuid` and expect a second `result`. |
 | H11, stopping one agent | Possible | Those below it have to be stopped too |
