@@ -264,6 +264,7 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | 78 | A page of use, limits, and "Resume" ([usage](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/usage.md)) | **Lacks**: a panel can add up cost and tokens. Limits don't arrive. | Medium | H7, and otherwise |
 | 79 | Messages on a schedule and from outside ([project-settings](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/project-settings.md#scheduled-tasks-and-webhooks)) | **In part**: your own end of the day starts a conversation at a time. Automations of a product come with V3, [0021](../decisions/0021-triggers-in-products.md). | Medium | Later: V3 |
 | 80 | A first start that installs an agent and signs you in ([welcome-page](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/welcome-page.md)) | **In part**: finds engines, says where to get one and tries it, `ui/shell/src/setup/EngineStep.svelte`. You install it and sign in yourself: Flab never touches a sign-in, [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md). | Low: once | H4, and otherwise |
+
 **Flab has what these rows don't show,** because T3 Code lacks it: factories, your own checks on a pull request, Today, and tools and workspaces that you or an agent make.
 
 ## What we couldn't establish
