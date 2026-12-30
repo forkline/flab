@@ -99,19 +99,19 @@ core → runner, one for each run or conversation → engine, its only direct ch
 
 ### What the two engines can do, and what reaches Flab
 
-"T3 Code uses it" shows that the engine can do it. What `opencode acp` or `claude -p` then really does has to be tried, and is part 0c of the plan.
+"T3 Code uses it" shows that the engine can do it. What `opencode acp` and `claude -p` really do was tried afterwards: [experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) for OpenCode, [experiment 97](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md) for Claude Code. The table says what reached Flab before that.
 
 | | Claude Code | OpenCode | ACP, schema 1.26.1 |
 | --- | --- | --- | --- |
 | Start, go on, stop a turn | Yes | Yes. Subagents go on, so Flab ends the engine. | Yes |
-| Add to a turn that runs | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts#L18794). | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/packages/provider-opencode/src/server/v2/adapter.ts#L3292) over HTTP. Over ACP there is `_session/steering`, which Flab uses only to ask who works. | No |
-| Fork | Not yet | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/packages/provider-opencode/src/server/v2/adapter.ts#L7572) over HTTP. | Unstable |
-| Go back to a message | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts#L1370). | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/packages/provider-opencode/src/server/v2/adapter.ts#L5617) over HTTP. | Unstable |
-| Stop one subagent | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts#L2592). | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/packages/provider-opencode/src/server/v2/adapter.ts#L6272) over HTTP. | Only if the agent says so |
+| Add to a turn that runs | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts#L18794). | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/packages/provider-opencode/src/server/v2/adapter.ts#L3292) over HTTP. Over ACP there is `_session/steering`, which Flab uses only to ask who works. It works ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). | No |
+| Fork | Not yet. It can, from any message ([97](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md)). | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/packages/provider-opencode/src/server/v2/adapter.ts#L7572) over HTTP. Over ACP only the whole session, in the same folder ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). | Unstable |
+| Go back to a message | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts#L1370). | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/packages/provider-opencode/src/server/v2/adapter.ts#L5617) over HTTP. ACP can't ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). | Unstable |
+| Stop one subagent | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/apps/server/src/orchestration-v2/Adapters/ClaudeAdapter.ts#L2592). | Not yet. T3 Code [uses it](https://github.com/pingdotgg/t3code/blob/35ab401/packages/provider-opencode/src/server/v2/adapter.ts#L6272) over HTTP. Over ACP `session/close` does it ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). | Only if the agent says so |
 | Permission modes | Shown | Shown, as its agents | Yes |
 | Model | Yes | Yes | Yes |
 | Effort | The adapter offers it, and the runner doesn't pass it on | Not looked at | Yes, as an option |
-| The agent's list of tasks | An ordinary tool call | Dropped, if it is sent | `plan` |
+| The agent's list of tasks | An ordinary tool call, off by default ([97](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md)) | OpenCode never sends `plan`. Its list is off by default, and then an ordinary tool call ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). | `plan` |
 | How full the context is | **Dropped** by the runner | **Dropped** by the runner | `usage_update` |
 | Limits of the account | **Dropped** by the adapter | T3 Code [reads them](https://github.com/pingdotgg/t3code/blob/35ab401/packages/provider-opencode/src/server/v2/usageLimits.ts#L79) from an experimental address | Unstable |
 | That the history was summarized | Dropped | Not looked at | `compaction_update`, if the client asks for it |

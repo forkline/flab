@@ -1,6 +1,6 @@
 # A workspace like T3 Code's, and harnesses in depth
 
-**Agreed on 30 December 2026.** Nothing here is built yet. [The order of work](#the-order-of-work) says what comes when, and [what is still open](#what-is-still-open) what has to be decided before which part.
+**Agreed on 30 December 2026.** Nothing here is built yet, but the engines were tried: records [96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) and [97](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md). [The order of work](#the-order-of-work) says what comes when, and [what is still open](#what-is-still-open) what has to be decided before which part.
 
 **The goal:** what a person does in [T3 Code](https://t3.codes) on the desktop in a day, they can do in Flab, with Claude Code and OpenCode in equal depth. Other harnesses come later, without changing the core or the page.
 
@@ -45,6 +45,7 @@ The branch `conversation-window` already makes the conversation the page of Work
 - What Flab knows about a harness is in one module, `crates/flab-runner/src/harness/`.
 - **Each harness describes itself:** what it can do, what it can't and why, who holds the permission mode, and how well this version was tried. The core and the page read that, and never ask for a name.
 - An operation that a harness lacks is refused with its reason. Flab never imitates a permission mode.
+- **One exception is proposed, for OpenCode:** a short `opencode serve` between turns, only to fork from a message, to move the fork into another folder, and to go back without the files. ACP has none of them ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). [0007](../decisions/0007-acp-for-engines.md) rejects that API today, so it is decided there, with H12.
 
 The other way was a driver for each harness inside the runner, with ACP as one of them. T3 Code does that ([the comparison](../research/t3-code.md#the-two-ways)). It would need a second form of the record, or drivers that make up ACP messages, and it puts each harness's faults into the process that keeps the record.
 
@@ -58,10 +59,11 @@ Each question has a proposal, and is decided before the part that needs it. That
 | D7 | [The plan](../plan.md#v3) has notifications in V3, and [0108](../decisions/0108-the-desktop-app.md) lets a page show none and reach nothing in the window. May they come now, on your own computer only? | Yes, without the text of the conversation. | [0108](../decisions/0108-the-desktop-app.md), [the plan](../plan.md) | W4 |
 | D8 | May a product name commands that prepare each private copy? 0055 left them out: they need one decision for conversations and runs, because a run records everything that affects its result. | Yes, for both, allowed once, and again when they change. A run records them. | [0055](../decisions/0055-where-a-conversation-works.md), [0008](../decisions/0008-one-runner-per-run.md) | W9 |
 | D9 | May Flab push and open a pull request? | Yes, by a person's press, which shows what goes where. It never merges. | [0008](../decisions/0008-one-runner-per-run.md), [0055](../decisions/0055-where-a-conversation-works.md), [0070](../decisions/0070-providers-and-connections.md) | W10 |
-| D10 | A message during a turn waits today. May you add it to the turn? | Yes, as a second choice beside waiting | [0061](../decisions/0061-a-conversation.md), [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | H10 |
+| D10 | A message during a turn waits today. May you add it to the turn? | Yes, as a second choice beside waiting. The page says what differs: Claude Code makes it the next turn if it is writing its answer, and in OpenCode it stays after "Stop". | [0061](../decisions/0061-a-conversation.md), [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | H10 |
 | D11 | A terminal in Flab's page? | Yes, as a part of Flab and never as a tool. When it closes, Flab ends the shell that it started and names what still runs. | [0002](../decisions/0002-small-core.md), [0016](../decisions/0016-named-commands.md), [0081](../decisions/0081-every-way-of-working.md) | W12 |
 | D12 | A web preview inside the window, and not only in your browser? | Only if the week in Flab shows that it's missed | [0108](../decisions/0108-the-desktop-app.md) | After the week in Flab |
 | D13 | May people use Flab with their Claude subscription? | Somebody asks Anthropic before the next release that says so. Until then as now: only the installed program, and never its token. | [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | The next release |
+| D14 | May Flab switch on the engines' lists of tasks? Both have them off by default. Claude Code needs a variable, and OpenCode a setting that it calls experimental. Either gives the model a tool that it lacks otherwise. | Yes | [0007](../decisions/0007-acp-for-engines.md), [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | The list in H5 |
 
 A decision record changes in the same pull request as the part that needs it.
 
@@ -77,7 +79,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | --- | --- | --- | --- | --- |
 | 0a | The research page about T3 Code: the table of 80 rows, and how both connect harnesses. This page. | Docs | – | Merged |
 | 0b | The open branches are finished, as far as they are built, and merged, with the page of `fewer-questions`. Likely order: `preview-opens`, `fewer-questions` with `security-design`, `conversation-window`, `ask-agent` with `workspace-agent` | – | – | Open |
-| 0c | Tries with real engines, each with a record. Does OpenCode take a message in a running turn, a fork and a list over ACP? Can it go back, say its limits and stop one agent over HTTP? Does Claude Code run with the fake model and an empty home folder? | Small | – | Open |
+| 0c | Tries with real engines, each with a record: [OpenCode](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) and [Claude Code](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md). What they mean for a part is said there. | Small | – | Merged |
 
 **Between the branches:**
 
@@ -95,7 +97,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | W4 | A notification of the system when a conversation asks or comes back, and not while you look at it | 300 | D7, 0b for its message. The window can begin now. | Waits for D7 |
 | H1 | The module for harnesses, and the description in the record and the API | 500 | 0b | Open |
 | H2 | The core, the page and the terminal read the description | 400 | H1 | Open |
-| H3 | One set of tests for all harnesses. What a description promises has to pass, and what it denies has to be refused. The checks on GitHub install OpenCode, and there a test that is skipped fails. | 500 | H1 | Open |
+| H3 | One set of tests for all harnesses. What a description promises has to pass, and what it denies has to be refused. The checks on GitHub install OpenCode, and there a test that is skipped fails. The real `claude` takes part without an account, with a scripted model that speaks `/v1/messages`. That changes [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md), whose tests never use the real one. | 500 | H1 | Open |
 | H4 | Version and sign-in of every engine, and how well that version was tried | 300 | H1 | Open |
 
 **You can:** leave five agents working, look away, and be called to the right one. **Then somebody works with it for a day.**
@@ -108,9 +110,9 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | W6 | A tool that shows it: files, one or two columns, white space, find. It follows the conversation that is open. | 400 | W5 | Open |
 | W7 | The queue: what W2 leaves of parts 10 to 12 of making by talking | 3 parts, 1,750 | W2 | Open |
 | W8 | Comments on lines, which collect as cards at the field and go as one message, and which files you have seen | 500 | W6 | Open |
-| H5 | How full the context is, the agent's list of tasks, and what each command does | 2 parts, 500 | H2. Real | Open |
-| H6 | Recordings of real sessions, without private data, that the tests play again | 400 | H3. Real | Open |
-| H7 | "Summarized here", and "limit until 15:00" where the engine says it | 300 | H5. Real | Open |
+| H5 | How full the context is, the agent's list of tasks, and what each command does. For Claude Code the context comes from `get_context_usage`. The size that the adapter passes on today can be too large, and is repaired here. | 2 parts, 500 | H2, and D14 for the list. Real | Open |
+| H6 | Recordings of real sessions, without private data, that the tests play again. With scripted models, both engines can make them without an account. | 400 | H3. Real | Open |
+| H7 | "Summarized here", and "limit until 15:00" where the engine says it. Flab has to announce `session.compaction` to OpenCode, which says a limit only once it is reached. | 300 | H5. Real | Open |
 | H8 | Effort beside the model, and the mode, as far as `conversation-window` left something open | 250 | H2 | Open |
 
 **You can:** read a change, comment on it and send it back, with both engines. **Then comes [the week in Flab](wave-5-living-in-it.md#step-21-a-week-in-flab).** Its list of why we left decides the order of all that follows.
@@ -122,8 +124,8 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | W9 | Commands that prepare a private copy, and from which branch it starts | 400 | D8 | Waits for D8 |
 | W10 | Commit, push, open a pull request, see its checks and comments, and send what failed to the agent with a press | 4 parts, 1,100 | D9, W6 | Waits for D9 |
 | W11 | Old conversations in the palette, a menu at `/` and `@`, keys, and a title that you change or the engine gives | 2 parts, 600 | H5 for the words at `/` | Open |
-| H9 | Pictures in a message, and the field takes them | 500 | H2. Real | Open |
-| H10 | Add a message to the turn that works: Claude Code, then OpenCode | 2 parts, 750 | D10, 0c, H3. Real | Waits for D10 |
+| H9 | Pictures in a message, and the field takes them. OpenCode doesn't say which models take pictures. | 500 | H2. Real | Open |
+| H10 | Add a message to the turn that works: Claude Code, then OpenCode. While Claude Code writes its answer, the message becomes the next turn. For Claude Code, "Stop" has to take it back with `cancel_queued`. In OpenCode it stays, and the model gets it with the next message. | 2 parts, 750 | D10, 0c, H3. Real | Waits for D10 |
 | W15 | Reading: fold or hide steps, coloured code, find in a conversation, and put a passage on a card | 2 parts, 700 | 0b | Open |
 
 ### Milestone 4. The rest of the day
@@ -132,11 +134,11 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | --- | --- | --- | --- | --- |
 | W12 | A terminal in the folder of the conversation | 3 parts, 1,000 | D11 | Waits for D11 |
 | W13 | An address in what a command printed is a link, such as that of a server that it started. In an answer it is one already, and it opens in your browser, also from the window. | 100 | 0b | Open |
-| H11 | Stop one agent of several, where the engine can | 250 | H3. Real | Open |
-| H12 | Go on from here in a second conversation, with its own private copy, also for a question on the side | 500 | 0c, W5. Real | Open |
-| H13 | `flab opencode-acp`, if 0c shows that OpenCode's HTTP is worth it | Its own plan | 0c, H6. Real | Waits for 0c |
-| W14 | Go back to a message, with its files. Nothing is lost: what was there stays as a tree. | 2 parts | W5, H12, and H13 for OpenCode, if it is built. Without H13, W14 is built for Claude Code alone. Real | Open |
-| H14 | Another engine in the middle: part 17 of making by talking | 500 | H2 | Open |
+| H11 | Stop one agent of several. Both engines can, and ACP is enough. In OpenCode the agents below it are stopped first, because one that ends wakes it again. | 250 | H3. Real | Open |
+| H12 | Go on from here in a second conversation, with its own private copy, also for a question on the side. OpenCode needs `fork` and `move` over HTTP for it. Never `session/fork` with the folder of the copy: it succeeds, and works in the first folder. | 500 | 0c, W5, and the exception in [0007](../decisions/0007-acp-for-engines.md). Real | Open |
+| H13 | `flab opencode-acp`, an adapter over OpenCode's HTTP | – | – | Dropped: nearly all that we expected only there works over ACP. What is left happens between turns, and is in H12 ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). |
+| W14 | Go back to a message, with its files, for both engines. The files come from the trees of W5, and nothing is lost: what was there stays as a tree. The engines' own ways aren't enough: OpenCode's overwrites what a person changed later in the same file, and Claude Code's knows only what its own tools changed. OpenCode can go back without them, over HTTP as in H12. | 2 parts | W5, H12. Real | Open |
+| H14 | Another engine in the middle: part 17 of making by talking. Both can take what was said before without answering it. Claude Code sends one `result` more for it. | 500 | H2 | Open |
 | W16 | One message to several models, each in its own private copy, and their changes side by side | 400 | W6, H2 | Open |
 
 ### Rows of medium value without a part
