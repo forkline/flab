@@ -122,6 +122,8 @@ test('you ask in a conversation, look at what the agent made, and it is in your 
     'Read: Run',
     'Ask for this: answer a run',
   ])
+  expect(await sticksOut(page)).toEqual(fits)
+  await expectReadable(page)
   await card(page, 'Waiting runs').getByText('It may…').click()
   expect(existsSync(bench.path('flab/tools'))).toBe(false)
   await ended(bench, 1)
@@ -324,6 +326,21 @@ test('with the keyboard alone, on a phone, and with a long name', async ({ page,
   await page.screenshot({ path: 'test-results/talk-tools-phone.png' })
   expect(await sticksOut(page)).toEqual(fits)
   expect(await lowControls(page)).toEqual([])
+  const may = card(page, title).getByText('It may…')
+  await may.focus()
+  await page.keyboard.press('Enter')
+  await expect(card(page, title).getByRole('listitem')).toHaveText(['Read: Run'])
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 640 })
+    await expect(card(page, title).getByRole('listitem')).toBeVisible()
+    expect(await sticksOut(page)).toEqual(fits)
+    expect(await lowControls(page)).toEqual([])
+    await expectReadable(page)
+  }
+  await may.focus()
+  await page.keyboard.press('Enter')
+  await expect(card(page, title).getByRole('listitem')).toHaveCount(0)
+  await expect(show).not.toHaveAttribute('aria-disabled', 'true')
   await show.focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { name: 'What the agent made' })).toBeFocused()
