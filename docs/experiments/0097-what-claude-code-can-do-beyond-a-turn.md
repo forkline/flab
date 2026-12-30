@@ -113,7 +113,7 @@ Before that, `status` was `allowed` in two answers of two, and `allowed_warning`
 
 ## What follows
 
-The names are those of the parts in the plan for harnesses.
+The names are those of the parts in [the plan](../plans/workspace-and-harnesses.md#the-parts).
 
 | Part | | Limit |
 | --- | --- | --- |

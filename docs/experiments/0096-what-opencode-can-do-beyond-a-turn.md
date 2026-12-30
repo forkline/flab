@@ -116,7 +116,7 @@ Starting it, a fork, a move and ending it took 0.5 s together.
 
 **That isn't allowed yet.** [0007](../decisions/0007-acp-for-engines.md#alternatives) rejects this API twice: for driving OpenCode, and for asking whether it still works. Its reasons still hold: it is one engine, and the API is experimental. An exception for these two operations is decided there, with the first part that needs it (H12). Going back (W14) needs it too. Until then this is only what the try showed.
 
-The names are those of the parts in the plan for harnesses.
+The names are those of the parts in [the plan](../plans/workspace-and-harnesses.md#the-parts).
 
 | Part | | Limit |
 | --- | --- | --- |
