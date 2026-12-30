@@ -3,11 +3,12 @@
  * size, theme and content, so that somebody can lay one over the other. The real page has a real core
  * and an engine that follows a script.
  *
- * STATES, WIDTHS and THEMES choose some, with commas between them. ONLY is `real` or `prototype`.
+ * STATES, WIDTHS and THEMES choose some, with commas between them. ONLY is `real` or `prototype`, and
+ * HEIGHT what is left of a real page in the end, such as with the keyboard of a phone open.
  */
 import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { type BrowserContext, chromium, expect, type Page } from '@playwright/test'
+import { type BrowserContext, chromium, expect, type Locator, type Page } from '@playwright/test'
 import { toDos } from '../../shell/src/setup/todos.ts'
 import { command, slot } from '../flab.ts'
 import { Bench, type Step, type Turns } from './bench.ts'
@@ -116,7 +117,9 @@ const result =
   'A receipt is now rounded once, after its lines are added up. The one from the ticket gives **24.99**, as the bank does.\n\nOld receipts keep the total that they were printed with.'
 const done: Step[] = [...begin, testing('completed', passed), { say: result }]
 /** Files that are really there, so that Flab counts them. */
-const inCopy: Step[] = []
+const inCopy: Step[] = [
+  { run: 'mkdir -p src tests && echo round > src/money.rs && echo test > tests/receipt_total.rs' },
+]
 const asksFor = (command: string, title = 'Run the receipt tests'): Step => ({
   request: {
     toolCallId: `r${++calls}`,
@@ -335,8 +338,11 @@ const states: Record<string, State> = {
   stopped: {
     turns: [[...begin, testing('in_progress'), 'until_cancelled']],
     async show(page) {
-      await press(page, 'Stop').click()
-      await expect(press(page, 'Stop')).toHaveCount(0)
+      // On the next page it has stopped already.
+      const ended = talk(page).getByText('You stopped it.')
+      await oneOf(press(page, 'Stop'), ended)
+      if (!(await ended.isVisible())) await press(page, 'Stop').click()
+      await expect(ended).toBeVisible()
     },
   },
   failed: { turns: [[...begin, { fail: 'The model’s provider didn’t answer for 5 minutes.' }]] },
@@ -402,6 +408,13 @@ const states: Record<string, State> = {
     turns: [],
     isNew: true,
     async routes(page) {
+      // Of an engine that only plays it, Flab doesn't know what it is.
+      await page.route(/\/api\/engines$/, async (route) => {
+        const heard = await route.fetch()
+        const all = await heard.json()
+        all.about = { ...all.about, claude: { ...all.about?.claude, kind: 'claude' } }
+        await route.fulfill({ response: heard, json: all })
+      })
       await page.route(/\/engines\/claude$/, (route) =>
         route.fulfill({ json: { version: '2.0.0', tried: true, signed_in: false } }),
       )
@@ -416,8 +429,9 @@ const states: Record<string, State> = {
     async show(page) {
       const keep = press(page, 'Keep…')
       const note = talk(page).getByText(/^You made the branch|The branch .* was made/)
-      await expect(keep.or(note).first()).toBeVisible()
+      await oneOf(keep, note)
       if (await note.isVisible()) return
+      await expect(keep).not.toHaveAttribute('aria-disabled', 'true')
       await keep.click()
       const form = page.getByRole('dialog', { name: 'Next step' })
       await form.getByRole('radio', { name: 'Only a branch' }).check()
@@ -443,6 +457,13 @@ const states: Record<string, State> = {
       await bench.flab('change', id, '--next', 'Ship it, and tell the shop in Graz')
     },
     async show(page) {
+      // On a phone they are behind the conversation.
+      const all = page.getByRole('button', { name: 'All conversations' })
+      if (await all.isVisible()) {
+        await all.click()
+        const tabs = page.getByRole('group', { name: 'Panels' })
+        await tabs.getByRole('button', { name: 'Work items' }).click()
+      }
       await slot(page, 'Work items')
         .locator('iframe')
         .contentFrame()
@@ -458,10 +479,18 @@ const states: Record<string, State> = {
       await add(bench, 'Gift cards', '--product', 'shop')
     },
     async show(page) {
-      await page.getByRole('button', { name: 'All conversations' }).click()
+      // Where there is room, it stands beside the conversation.
+      const all = page.getByRole('button', { name: 'All conversations' })
+      if (await all.isVisible()) await all.click()
     },
   },
 }
+
+/** One is in the page, and the other one in a frame. */
+const oneOf = (...all: Locator[]) =>
+  expect
+    .poll(async () => (await Promise.all(all.map((one) => one.isVisible()))).includes(true))
+    .toBe(true)
 
 /** The title that a person gave it, as Flab writes that down. */
 function name(bench: Bench, id: string, title: string) {
@@ -663,6 +692,7 @@ async function real(state: string, scene: State) {
           await page.screenshot({ path: path(state, width, theme, 'failed') })
           throw error
         }
+        if (process.env.HEIGHT) await page.setViewportSize({ width, height: +process.env.HEIGHT })
         await page.mouse.move(1, 1)
         // The last animation ends, and buttons that appeared count.
         await page.waitForTimeout(1_300)
