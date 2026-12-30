@@ -1,6 +1,6 @@
 # Making by talking, live, and the queue
 
-**Decided on 28 December 2026,** as what comes after 0.1.0-rc.4. **Of the parts, only [the third](#3-engine-and-model-in-the-field) and the core of [16](#16-commands-of-this-conversation) are built,** and the times below are aims or estimates unless they say that they were measured. [How the queue works](../decisions/0019-today.md#the-queue-one-after-the-other) is still proposed.
+**Decided on 28 December 2026,** as what comes after 0.1.0-rc.4. **Of the parts, [the first](#1-a-preview-opens-by-itself), [the third](#3-engine-and-model-in-the-field) and [16](#16-commands-of-this-conversation) are built,** and the times below are aims or estimates unless they say that they were measured. [How the queue works](../decisions/0019-today.md#the-queue-one-after-the-other) is still proposed.
 
 **You talk, and what you talk about takes shape beside you:** a tool in Tools, or any workspace, at its place, with your data. And while agents work on other things, one page brings you the next one that needs you. How it looks can be played: [a tool](../design/prototypes/live-tools.html), [a workspace](../design/prototypes/live-workspace.html), [the queue](../design/prototypes/live-queue.html), [on a phone](../design/prototypes/live-phone.html).
 
@@ -21,7 +21,7 @@ On 28 December 2026:
 
 - **"Keep" commits with one press,** and the plan is beside the button instead of behind it ([0015](../decisions/0015-three-ways-to-make-a-tool.md#keep-with-one-press)).
 - **A yes to commands holds for one conversation,** and "Keep" is a yes too ([0016](../decisions/0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands)).
-- **Making comes first, and the queue after it.** It begins with parts 1 to 3.
+- **Making comes first, and the queue after it.** It begins with parts 1 and 3, then 4, and part 2 after it.
 
 What has to be measured is [still open](#measure-first), and a part that needs a measurement waits for it.
 
@@ -33,7 +33,7 @@ What has to be measured is [still open](#measure-first), and a part that needs a
 | --- | --- | --- | --- |
 | One second of waiting | 63 to 116 s of nothing but names of operations | Something in each stretch of time, [below](#what-you-see-while-you-wait). The whole takes as long as before, or some seconds longer. | 2, 5 |
 | The panel is there, large | A card below the conversation, then another page | It grows at its place in the workspace | 8 |
-| "Show the preview" | A press | **Gone.** A preview can't do anything. | 1 |
+| "Show the preview" | Was a press until part 1 | **Gone.** A preview can't do anything. | 1, built |
 | "Keep it…", then the plan, then "Keep it" | Two presses and a page to read | **One.** It stays, because it puts code into your repository. The plan is beside the button. | 7 |
 | "ship", then "Send this answer" | Two presses | **Both stay.** The first is in a frame that an agent wrote, which can show one thing and ask for another. The second is Flab's, with the true words, and an answer to a run can't be taken back. In a preview it is a line in the panel and no box over the page. | 1 |
 | A camera that shows where to look | The eye has to find it | [What moves](#what-moves), one thing at a time | 8, 15 |
@@ -110,11 +110,11 @@ Each is an experiment with a record, before the part that needs it.
 
 ## The parts
 
-Sizes are changed lines with tests, estimated. Each can be built, tested and merged alone. The order is what a person gets most from, first.
+Sizes are changed lines with tests, estimated. Each can be built, tested and merged alone. The order is what a person gets most from, first, except that part 4 comes before part 2.
 
 | Part | Lines | Needs |
 | --- | --- | --- |
-| 1. [A preview opens by itself](#1-a-preview-opens-by-itself) | 600 |  |
+| 1. [A preview opens by itself](#1-a-preview-opens-by-itself), built | 600 |  |
 | 2. [A plain version first](#2-a-plain-version-first) | 200 | 1, a measurement |
 | 3. [Engine and model in the field](#3-engine-and-model-in-the-field), built | 300 |  |
 | 4. ["Ask an agent" is a conversation](#4-ask-an-agent-is-a-conversation) | 900 | 1 |
@@ -141,6 +141,10 @@ Together about 9,500 lines.
 - **Parts 1, 2 and 3 can go into a release by themselves,** each alone, and so can 4 with 5, and 9 to 12 together. The first three are built first.
 
 ### 1. A preview opens by itself
+
+**Built on 28 December 2026.** From the shown tool to a kept one it is now 2 presses, "Keep it…" and "Keep it", and was 3. With "ship" and "Answer it" it is 4, and was 5. The other one goes with [part 7](#7-keep-with-one-press).
+
+**A review on 29 December 2026** tried to get past the line, and found ways around it. They are closed, and each is a test ([experiment 92](../experiments/0092-was-it-pressed-in-the-preview.md#what-a-review-tried)). A yes to a command counted for one time then. Since [part 16](#16-commands-of-this-conversation) it counts for the conversation.
 
 **Result:** a tool that an agent showed in a conversation, or in a run, is on the screen without "Show the preview".
 

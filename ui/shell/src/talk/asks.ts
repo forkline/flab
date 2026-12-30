@@ -1,21 +1,6 @@
 /** What an engine asks for, in Flab's words, and all of what counts, so that nobody allows more than they see. */
 import type { Agent, Covers } from '@forkline/flab-tool'
-import { visibly } from '../visibly.ts'
-
-/**
- * What `visibly` leaves and a person can't tell from a space or from nothing: other spaces, which a
- * shell doesn't take for one, the blank Braille pattern, the blanks of some scripts and of music, and
- * what no font has to draw (private use, and what is no character).
- */
-const looksBlank =
-  /[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\u2800\u{13441}\u{13442}\u{16fe4}\u{1d159}\p{Co}\p{Cn}]/gu
-
-/** Every character that counts can be seen. */
-export const exactly = (text: string) =>
-  visibly(text).replace(
-    looksBlank,
-    (character) => `⟨${character.codePointAt(0)?.toString(16).toUpperCase().padStart(4, '0')}⟩`,
-  )
+import { exactly, visibly } from '../visibly.ts'
 
 export interface Part {
   label: string

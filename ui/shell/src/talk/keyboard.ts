@@ -22,6 +22,13 @@ const times = new WeakMap<Element, number[]>()
 /** Says how to stop the tool in this frame. */
 export const mayStop = (frame: Element, stop: () => void) => void stops.set(frame, stop)
 
+/** This one took the keyboard, and no person can have meant that. It is stopped if it goes on. */
+export function tookIt(frame: Element, time: number) {
+  const now = [...(times.get(frame) ?? []), time].filter((one) => one > time - rightOfClick)
+  times.set(frame, now)
+  if (now.length >= mostTimes) stops.get(frame)?.()
+}
+
 /**
  * The tool that Flab last took the keyboard from although the person may have pressed something in it,
  * and the place where the keyboard went. The tool lost it only because of Flab.
@@ -50,6 +57,27 @@ export function isIn(frame: Element) {
   if (activeElement === frame) return true
   return taken?.frame === frame && activeElement === taken.place && performance.now() < taken.until
 }
+
+/** The tool that Flab itself brings the keyboard to now. */
+let meant: HTMLIFrameElement | undefined
+
+/** For who pressed something of Flab's beside a tool, and goes on in it. No guard takes that back. */
+export function bringTo(frame: HTMLIFrameElement | undefined) {
+  meant = frame
+  frame?.contentWindow?.focus()
+  // In Firefox, that does nothing when what had the keyboard goes in the same moment.
+  setTimeout(() => {
+    if (meant === frame && document.activeElement === document.body) frame?.focus()
+  }, 20)
+  setTimeout(() => {
+    if (meant === frame) meant = undefined
+  }, 100)
+}
+
+export const isBrought = (frame: Element) => frame === meant
+
+/** What a guard did about a `blur`. Another one that hears of the same leaves it at that. */
+const answered = new WeakMap<Event, 'back' | 'aside'>()
 
 /** `aside` is the place where no key does anything. */
 export function createKeyboardGuard(aside: () => HTMLElement | undefined) {
@@ -81,18 +109,16 @@ export function createKeyboardGuard(aside: () => HTMLElement | undefined) {
      * For `blur` of the window. If the keyboard comes back now: `back` to where it was, because a
      * tool took it, or `aside`, because nobody knows whether the person wanted to be in the tool.
      */
-    takeBack({ timeStamp }: Event): 'back' | 'aside' | undefined {
+    takeBack(event: Event): 'back' | 'aside' | undefined {
+      const known = answered.get(event)
+      if (known) return known
+      const { timeStamp } = event
       const frame = document.activeElement
       const since = timeStamp - last
-      if (!(frame instanceof HTMLIFrameElement) || since > (writes ? rightOfClick : letGo)) return
+      if (!(frame instanceof HTMLIFrameElement) || frame === meant) return
+      if (since > (writes ? rightOfClick : letGo)) return
       // Only what no person can have meant counts against the tool.
-      if (since <= letGo) {
-        const now = [...(times.get(frame) ?? []), timeStamp].filter(
-          (time) => time > timeStamp - rightOfClick,
-        )
-        times.set(frame, now)
-        if (now.length >= mostTimes) stops.get(frame)?.()
-      }
+      if (since <= letGo) tookIt(frame, timeStamp)
       const isAtOnce = since <= letGo
       const quiet = isAtOnce ? undefined : aside()
       const [back, then, didWrite] = [quiet ?? place, last, writes]
@@ -104,6 +130,7 @@ export function createKeyboardGuard(aside: () => HTMLElement | undefined) {
         // Giving it back is nothing that the person did, so the time goes on from their key.
         ;[place, last, writes] = [back, then, didWrite]
       })
+      answered.set(event, isAtOnce ? 'back' : 'aside')
       return isAtOnce ? 'back' : 'aside'
     },
   }

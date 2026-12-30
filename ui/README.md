@@ -35,7 +35,7 @@ pnpm screenshots  # every theme and width, into screenshots/ or $SCREENSHOTS. "p
 - Tools from the Flab repository work here too. The core builds and serves them, and the development server passes that on.
 - To try things without touching your own Flab, start it with a data folder of its own: `FLAB_DATA_DIR=/tmp/try-flab flab serve --port=7400`. `flab open` and `flab run` need the same variable.
 
-Sample data is a build of its own (`dist-sample`), with a line at the top that says so. The page inside `flab` doesn't contain it.
+Sample data is a build of its own (`dist-sample`), with a line at the top that says so. The page inside `flab` has the same data in a file of its own, which it only loads for a preview [with made-up data](../docs/decisions/0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything).
 
 ## Making a tool
 
@@ -210,6 +210,10 @@ Without the library, the theme is `theme` in the first message, and later messag
 | The pages of the Tools workspace                             | `shell/src/ToolsRoom.svelte`                                                 |
 | The form for panels                                          | `shell/src/panel-form.svelte.ts`, `PanelPage.svelte` and `Preview.svelte`    |
 | Asking an agent for a tool, and what comes back              | `shell/src/AskTool.svelte`, `AskedTool.svelte` and `asked.ts`                |
+| The preview of what an agent made, which opens by itself     | `shell/src/OpenPreview.svelte` and `opening.svelte.ts`                       |
+| What such a preview can do                                   | `inPreview` in `shell/src/host.ts`, `preview-copy.ts` and `WouldLine.svelte` |
+| Keeping the keyboard out of it, and what a press in it is    | `shell/src/preview-keyboard.ts`                                              |
+| Closing one that leaves the page no time                     | `shell/src/page-time.ts` and `opening.svelte.ts`                             |
 | What a tool may do, in words                                 | `shell/src/rights.ts`                                                        |
 | Choosing a part of a tool                                    | `tool/src/point.ts`                                                          |
 | Asking before something in the Flab repository changes       | `shell/src/editor.svelte.ts` and `EditPlan.svelte`                           |
@@ -228,7 +232,7 @@ The address says which workspace is open, such as `#runs`, and which page of it,
 4. **One message port per tool.** The port is the tool's identity. The shell checks each message and compares it with what `extension.yaml` declares.
 5. **A heartbeat.** After about four seconds without an answer the slot offers a reload. Closing or reloading ends the process.
 
-`Connection-Allowlist` needs Chromium 152 or later. In other browsers a tool can still send data out through host names or WebRTC, and the page warns about that once. See [experiment 13](../docs/experiments/0013-tools-in-firefox.md) for Firefox.
+`Connection-Allowlist` needs Chromium 152 or later. In other browsers a tool can still send data out through host names or WebRTC, the page warns about that once, and a preview asks before it opens. See [experiment 13](../docs/experiments/0013-tools-in-firefox.md) for Firefox.
 
 ## Tests with a real core
 
@@ -236,7 +240,7 @@ The address says which workspace is open, such as `#runs`, and which page of it,
 
 - A core ends when its stdin closes. No test sends a signal to a process.
 - A test takes `test` from `base.ts` or `pressing.ts`, never from Playwright. Then each press into a tool waits until the browser has drawn it there ([experiment 72](../docs/experiments/0072-presses-before-a-tool-is-drawn.md)).
-- `node tests/core/panel-screenshots.ts` takes pictures of panels, `edit-screenshots.ts` of the Tools workspace, and `ask-screenshots.ts` of asking an agent and the three example tools, `tickets-screenshots.ts` of the board of tickets, and `today-screenshots.ts` of Today.
+- `node tests/core/panel-screenshots.ts` takes pictures of panels, `edit-screenshots.ts` of the Tools workspace, and `ask-screenshots.ts` of asking an agent and the three example tools, `preview-screenshots.ts` of previews that open by themselves, `tickets-screenshots.ts` of the board of tickets, and `today-screenshots.ts` of Today.
 - `node tests/core/screenshots.ts` takes a picture of every state of a real run, in Paper and Night, at both widths.
 - `node tests/core/measure.ts` measures how far the page is behind, `measure-panels.ts` what the queries of panels take, `measure-edits.ts` how long a preview and a change take, `measure-asks.ts` what Flab adds when an agent makes a tool, and `measure-today.ts` how soon Today is there.
 - `pnpm ask-a-model` asks a real model for the tools in [`tests/requests`](tests/requests/README.md) and judges them. Without `--start` it only says what it would do.
@@ -253,12 +257,18 @@ The project is only there with `FLAB_WEBKIT` set, so `pnpm test` doesn't run it.
 
 Playwright's WebKit is newer than any that a system has. So in this project the page and the tools lack what WebKitGTK 2.42 lacks (`tests/oldest.ts`), and `tool/src/engine.ts` fills it in ([experiment 86](../docs/experiments/0086-what-the-oldest-webkitgtk-lacks.md)). In every project, a test fails if a tool of Flab's own shows an error.
 
-**A test with a tool in a loop must not run in WebKit.** There the page and all its tools share one process, so nothing ends the loop, and what the tool sends piles up, about 500 MB each second ([experiment 84](../docs/experiments/0084-what-the-tests-found-in-webkit.md)). Skip it with `oneProcess` from `flab.ts`.
+**A test with a tool in a loop must not run in WebKit.** There the page and all its tools share one process, so nothing ends the loop, and what the tool sends piles up, about 500 MB each second ([experiment 84](../docs/experiments/0084-what-the-tests-found-in-webkit.md)). Skip it with `oneProcess` from `flab.ts`. In `preview-tricks.spec.ts`, two tests do have a tool there that works in turns with pauses, on purpose: Flab closes such a preview within 30 seconds, and that is what they are about.
 
 | Left out                                                                         | Why                                                                                |
 | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `stuck.spec.ts`, and one test each in `adding.spec.ts` and `talk-tricks.spec.ts` | A tool in a loop                                                                   |
+| `previews.spec.ts`: a preview that hung, two tests | A tool in a loop |
+| `previews.spec.ts`: with which data a preview opens | The app's window keeps tools offline itself, so Flab doesn't ask there |
 | `isolation.spec.ts`: nothing a tool does reaches the network                     | It starts a Chromium of its own, and reads its net log                             |
 | `isolation.spec.ts`: WebRTC cannot send anything                                 | WebKit lets a tool send through WebRTC. The app's window switches that off itself. |
 | `arranging-drag.spec.ts`: with a finger                                          | The finger is moved with the DevTools protocol of Chromium                         |
 | `stranger.spec.ts`: a program that keeps its connection                          | An open fault ([0027](../docs/decisions/0027-signing-in-a-page.md#consequences))   |
+
+## Tests in Firefox
+
+Firefox can't keep a tool offline, and lets it take the keyboard at any time ([experiment 92](../docs/experiments/0092-was-it-pressed-in-the-preview.md)). `FLAB_FIREFOX=1 pnpm exec playwright test --project=firefox` runs the tests of previews and of early presses there, after `pnpm build:tests` and once `pnpm exec playwright install firefox`. The checks don't.

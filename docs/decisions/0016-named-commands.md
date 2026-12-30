@@ -58,7 +58,8 @@ How a command is written, with every field and number, is in [Extending Flab](..
 ### The question belongs to Flab
 
 - **A tool can't put a dialog in front of you.** A line in its panel says that it wants to run something, and the question opens when you press the button there. So a tool can also ask right after it opens.
-- **It is short, and the rest is behind a press:** the command, the names of the others that the yes is for, and that they can do whatever you can. Its files in full, the folder, the values that the tool chooses and what it gets from your environment are there for who wants them. Characters that draw nothing appear as their code, such as `⟨200B⟩`.
+- **It is short, and the rest is behind a press:** the command, the names of the others that the yes is for, and that they can do whatever you can. Its files in full, the folder, the values that the tool chooses and what it gets from your environment are there for who wants them. Characters that draw nothing appear as their code, such as `⟨200B⟩`, and so do spaces that only look like one. Each value has a box of its own, and more than three empty lines in a row are one that says how many.
+- **"Allow" counts after half a second,** as every button that appears by itself does ([0057](0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared)). The question of an action comes right after a press in the tool, and the next press there would be on its way already. "Don't allow" and `Esc` count at once, and the way back has the focus.
 - **Without your answer, the tool waits.**
 - **After a "no", the tool gets no for that command until it's opened or loaded again,** or the command changes. So it can't ask until you give in.
 
