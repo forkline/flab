@@ -8,7 +8,7 @@ import type {
   Work,
 } from '@forkline/flab-tool'
 import { expect, test } from '@playwright/test'
-import type { Listener, Source } from '../shell/src/api.ts'
+import type { Listener, Reader, Source } from '../shell/src/api.ts'
 import { createData } from '../shell/src/data.ts'
 import { needsYou, readFacts } from '../tool/src/attention.ts'
 import { stateWord } from '../tool/src/checked.ts'
@@ -398,25 +398,51 @@ test('a connection is asked only while somebody has it on the screen', async () 
 test('after a change, the page asks for a few of many answers at a time', async () => {
   let core: Listener | undefined
   let [now, most, asked] = [0, 0, 0]
-  const source = {
-    async query() {
+  const answers =
+    <T>(gives: T) =>
+    async () => {
       asked++
       most = Math.max(most, ++now)
       await new Promise((resolve) => setTimeout(resolve, 5))
       now--
-      return { rows: [], more: 0, missing: [] }
-    },
+      return gives
+    }
+  const source = {
+    query: answers({ rows: [], more: 0, missing: [] }),
+    list: answers([]),
+    read: answers({}),
     follow(listener: Listener) {
       core = listener
       listener.connection('live')
       return () => {}
     },
   } as unknown as Source
-  const reader = createData(source).reader(() => {})
-  for (let limit = 1; limit <= 100; limit++) await reader.query({ from: 'flab/run', limit })
+  const ways: Record<string, (reader: Reader, n: number) => Promise<unknown>> = {
+    query: (reader, n) => reader.query({ from: 'flab/run', limit: n + 1 }),
+    list: (reader, n) => reader.list('flab/run', ref('flab/product', `p${n}`)),
+    read: (reader) => reader.read(ref('flab/run', 'r1')),
+  }
+  const data = createData(source)
+  for (const [way, get] of Object.entries(ways)) {
+    const reader = data.reader(() => {})
+    const count = way === 'read' ? 1 : 100
+    for (let n = 0; n < count; n++) await get(reader, n)
+    ;[most, asked] = [0, 0]
+    core?.changed('run.changed', ref('flab/run', 'r1'))
+    await expect.poll(() => asked, way).toBe(count)
+    expect(most, way).toBeLessThanOrEqual(20)
+    reader.close()
+  }
+  // And all of them together, with some that are asked elsewhere.
+  const reader = data.reader(() => {})
+  for (let n = 0; n < 50; n++) {
+    await ways.query?.(reader, n)
+    await ways.list?.(reader, n)
+    await reader.list('flab/connection', ref('flab/conversation', `c${n}`))
+  }
   ;[most, asked] = [0, 0]
-  core?.changed('run.changed', ref('flab/run', 'r1'))
-  await expect.poll(() => asked).toBe(100)
+  core?.reset()
+  await expect.poll(() => asked).toBe(150)
   expect(most).toBeLessThanOrEqual(20)
   reader.close()
 })

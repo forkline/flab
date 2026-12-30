@@ -71,8 +71,13 @@ const pauseThere = 4_000
 const pauseAsking = 10_000
 /** How often the page looks at what starts by itself, while it is on the screen. */
 const pauseOfAutomations = 60_000
-/** So many of them are asked again at a time, so the rest of the page isn't behind all of them. */
-const mostQueries = 20
+/**
+ * After a change, so many answers are asked for again at a time, whatever they are. So the rest of the
+ * page isn't behind all that a tool has read.
+ */
+const mostAgain = 20
+/** Of those, so many go to a connection, which can be slow. The others don't wait for them. */
+const mostThere = 5
 /** Nobody has the services asked more often than this, whatever a tool says is good enough. */
 const leastWithin = 60
 /** Under which name the page keeps when each conversation was last on the screen. */
@@ -103,7 +108,8 @@ export function createData(source: Source): FlabApi {
         if (entry.kind === 'flab/ticket' || entry.kind === 'flab/repository') outdated(entry)
     })
   const following = createFollowing(source.news)
-  const inTurn = createGate(mostQueries)
+  const inTurn = createGate(mostAgain - mostThere)
+  const inTurnThere = createGate(mostThere)
 
   function entryFor(
     key: string,
@@ -291,7 +297,8 @@ export function createData(source: Source): FlabApi {
         version = entry.version
         return entry.readers.size === 0 ? undefined : ask(entry)
       }
-      const answer = await (entry.pause === undefined ? now() : inTurn(now))
+      const gate = entry.isElsewhere || entry.slow ? inTurnThere : inTurn
+      const answer = await gate(now)
       if (!answer) break
       const { text } = answer
       for (const [reader, got] of [...entry.readers]) {
