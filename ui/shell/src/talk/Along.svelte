@@ -5,7 +5,7 @@
  */
 import { tick } from 'svelte'
 import Icon from '../Icon.svelte'
-import { exactly } from './asks.ts'
+import { exactly } from '../visibly.ts'
 import type { Card } from './source.ts'
 import type { Steady } from './steady.svelte.ts'
 import { sizeOf } from './words.ts'

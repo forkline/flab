@@ -38,18 +38,18 @@ let {
   {#if isBare}
     <h2 class="words">{title}</h2>
   {:else}
-  <header>
-    {@render before?.()}
-    <h2 class="panel-title" title={heading}>{heading ?? title}</h2>
-    {#if tag}<span class="tag">{tag}</span>{/if}
-    {#if subject}
-      <span class="subject" style:color={kindColor(subject.kind)}>
-        <!-- The space is outside: at the end of an element, Svelte drops it. -->
-        <span><span class="kind">{subject.word}</span> {subject.name}</span>
-      </span>
-    {/if}
-    {@render buttons?.()}
-  </header>
+    <header>
+      {@render before?.()}
+      <h2 class="panel-title" title={heading}>{heading ?? title}</h2>
+      {#if tag}<span class="tag">{tag}</span>{/if}
+      {#if subject}
+        <span class="subject" style:color={kindColor(subject.kind)}>
+          <!-- The space is outside: at the end of an element, Svelte drops it. -->
+          <span><span class="kind">{subject.word}</span> {subject.name}</span>
+        </span>
+      {/if}
+      {@render buttons?.()}
+    </header>
   {/if}
   {@render children()}
 </section>
@@ -81,6 +81,11 @@ let {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* What is hidden from the eye is placed within it, so it can’t widen the page. */
+  section:has(> .words) {
+    position: relative;
   }
 
   .words {

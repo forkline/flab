@@ -106,14 +106,15 @@ flab.watch('run', async (run, view) => {
 | `flab.describe(kind)` | What some tool says about a kind |
 | `flab.show(ref)` | Goes to where Flab shows this run, work item or other thing. A `flab/agent` opens the map of the agents of the conversation that your panel shows, next to it. Only after a click or a key. |
 | `flab.newWork(below)` | Opens Flab’s own field for a new work item, and the person decides. With a work item, the new one is below it. Only after a click or a key, such as a button in an empty place. |
-| `flab.open(address)` | Opens a link, after asking the person |
+| `flab.open(address)` | Opens a link. Flab asks once for each server, and not for the links of a ticket. Only after a click or a key. |
 | `flab.store.get(key)`, `flab.store.set(key, value)` | Small things that only this tool reads |
 | `flab.settings`, `flab.onSettings(hear)` | The values of your `settings` as they are now, and when one changed |
 
 A setting is something that a colleague may want a little different. Declare it in `extension.yaml`: `settings: { period: { title: From the last, choices: [7d, 30d] } }`. It is one line of text, or one of `choices` of which the first is the usual one; the other words are `hint`, `advice` (what to choose and why, in a sentence) and `optional`. Never a secret. The workspace file and the person set values, and `flab.settings.period` is the one that counts. In a panel without code `"{period}"` in `where` and `since` stands for it. A value is never part of a command line.
 
+- **Call `request` right after a click or a key,** before anything that takes time. Then it happens at once, and Flab says what was done and how to take it back, so ask nothing yourself. Without a click, the answer is `refused`; only `flab/factory.draft` needs none. Cancelling a run asks the person, an answer with a `message` too, and so does what opens a form of Flab’s.
 - `request`, `run`, `create`, `change` and `remove` don't throw when it goes wrong. Look at `result`: only `done` means that it happened, and the others have a `reason` to show.
-- **A run that waits for the person can be answered where you show it.** It has `state: 'waiting'` and a `question` with `id`, `text`, `options` and the `stage` that asks. Put a button for each option next to the question: `flab.request('flab/run.answer', run.ref, { question: run.question.id, answer: option })`, with `flab/run.answer` in `requests`. Flab asks the person whether to send it, and `watch` runs again when it was sent. Make it easy to see that something waits.
+- **A run that waits for the person can be answered where you show it.** It has `state: 'waiting'` and a `question` with `id`, `text`, `options` and the `stage` that asks. Put a button for each option next to the question: `flab.request('flab/run.answer', run.ref, { question: run.question.id, answer: option })`, with `flab/run.answer` in `requests`. The press sends it, so say on the button what it answers, and `watch` runs again when it was sent. Make it easy to see that something waits.
 - `view.list('flab/run')` has the newest first, and says no more than `RunSummary`. Where a run is, is in `await view.read(run.ref)`: `stages` has all stages of its factory in order, and `visits` what happened, with the current one last. Read only those that you show, such as the open ones and the last few that ended. What a run cost is there too, in `usage.cost?.amount`, and for many runs at once in the rows of `view.query({ from: 'flab/run', limit: 100 })`. What is missing isn't known, and isn't 0.
 - **When an agent makes a tool in a run, that is a run too,** with `run.tool` and without a product. Leave those out of a view of the person's work: `runs.filter((run) => !run.tool)`.
 - `flab/work.create` makes a work item from the thing `ref`: `flab.request('flab/work.create', ref, { text, url })`. The first line of the text is its title, and `url` is the address of the thing, if it has one. Flab shows the person all of it first. If there is one for this thing already, Flab offers to open that.
@@ -177,7 +178,7 @@ commands:
 
 - There is no shell: no pipes, no variables and no `*`. Put those into a script in the tool's folder, and run it with `bash report.sh`.
 - `{name}` is a value that the code gives. It stays one word, and can't begin with a dash, so write `--namespace={namespace}`.
-- The person sees the command and its scripts, and has to allow them. Keep both short.
+- The person allows the commands of a tool once, all together, and can read them and their scripts. Keep both short.
 - It runs in an empty folder with the files that it names. `seconds` is 30 if you don't say, and at most 600. `megabytes` is 5, and at most 16.
 - The answer has `output` when it ended. A command with `follows: true` has no limits and ends when the tool is closed or the selection changes. Its output arrives in pieces: `view.run('logs', { pod }, { onText: (text) => lines.add(text) })`.
 - In a panel, a command prints JSON: a list, or an object with one list in it. Each input with the name of a value gives it.

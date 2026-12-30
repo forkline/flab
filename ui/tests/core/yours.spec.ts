@@ -5,10 +5,11 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { command, resize, tool } from '../flab.ts'
+import { command, counts, resize, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
+import { saysWhatItMayDo } from './forms.ts'
 import { addTickets, filters, setTickets, sources, ticket } from './tickets.ts'
 
 const main = (page: Page) => page.getByRole('main')
@@ -54,7 +55,7 @@ async function byKeyboard(
 }
 
 const press = async (page: Page, role: 'button' | 'link' | 'checkbox', name: string) => {
-  await byKeyboard(page, role, name)
+  await counts(await byKeyboard(page, role, name))
   await page.keyboard.press(role === 'checkbox' ? 'Space' : 'Enter')
 }
 
@@ -86,10 +87,11 @@ test('a colleague sets up what is missing, and nothing changes for the others', 
   await fitsAPhone(page)
   await byKeyboard(page, 'textbox', 'Search, as on GitHub')
   await page.keyboard.type('is:open assignee:@me')
+  await saysWhatItMayDo(page)
   await page.keyboard.press('Enter')
 
-  await expect(dialog(page)).toContainText('Allow “Work”?')
-  await press(page, 'button', 'Allow')
+  await expect(page.getByText('Saved the connection “Work”.')).toBeVisible()
+  await expect(dialog(page)).toHaveCount(0)
   await command(page, 'Go to Runs')
   await expect(tool(page, 'Tickets').getByText('#1 Ticket 1')).toBeVisible()
   expect(filters(bench)).toEqual(['is:issue is:open assignee:@me'])
@@ -127,9 +129,10 @@ test('each value says where it is from, can go back, and can be saved to the fil
   // Its name is the file's.
   await expect(main(page).getByRole('textbox', { name: 'Name', exact: true })).toHaveCount(0)
   await main(page).getByRole('textbox', { name: 'Others in my team' }).fill('noor')
+  await saysWhatItMayDo(page)
   await press(page, 'button', 'Save')
-  await expect(dialog(page)).toContainText('Only here, from your own file')
-  await press(page, 'button', 'Allow')
+  await expect(page.getByText('Saved the connection “Work”.')).toBeVisible()
+  await expect(dialog(page)).toHaveCount(0)
 
   await more()
   await expect(row.locator('dl')).toContainText('Search, as on GitHub, Others in my team')
@@ -147,8 +150,9 @@ test('each value says where it is from, can go back, and can be saved to the fil
   await page.keyboard.press('Enter')
   await expect(team).toHaveValue('kim')
   await expect(team).toBeFocused()
+  await saysWhatItMayDo(page)
   await press(page, 'button', 'Save')
-  await press(page, 'button', 'Allow')
+  await expect(row).toBeVisible()
   await more()
   await expect(row.locator('dl')).toContainText('Search, as on GitHub')
   await expect(row.locator('dl')).not.toContainText('Others in my team')
@@ -242,6 +246,7 @@ test('what can be left empty is not set up, and a lost reply is not called saved
   })
   await main(page).getByText('More options').click()
   await main(page).getByRole('textbox', { name: 'With one of these labels' }).fill('bug')
+  await saysWhatItMayDo(page)
   await main(page).getByRole('button', { name: 'Save' }).click()
   await expect(page.getByText('Flab doesn’t answer').first()).toBeVisible()
   await expect(page.getByText(/\bSaved\b/)).toHaveCount(0)

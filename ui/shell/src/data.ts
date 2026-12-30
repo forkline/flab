@@ -11,6 +11,7 @@ import type {
 } from './api.ts'
 import { createLooking } from './connections.ts'
 import { createFollowing } from './following.ts'
+import { createGate } from './gate.ts'
 import { createDelivery } from './shared.ts'
 import { isThere } from './talk/there.ts'
 
@@ -28,7 +29,8 @@ interface Entry {
   slow?: Slow
   /** Goes up each time it may have changed. */
   version: number
-  checking: boolean
+  /** In whose turns it is read again now. */
+  checking: Set<Turns>
   /** Milliseconds between two looks, for what is expensive. Missing means right away. */
   pause?: number
   /** When it was asked for last. */
@@ -44,7 +46,19 @@ interface Told {
   tell(): void
   /** Whether it is on the screen. */
   isSeen(): boolean
+  isTool: boolean
 }
+
+interface Turns {
+  here: ReturnType<typeof createGate>
+  /** For what is asked elsewhere. */
+  there: ReturnType<typeof createGate>
+}
+
+const createTurns = ({ all, there }: typeof mostAgain): Turns => ({
+  here: createGate(all - there),
+  there: createGate(there),
+})
 
 interface Slow {
   /** Milliseconds between two looks. */
@@ -70,6 +84,18 @@ const pauseThere = 4_000
 const pauseAsking = 10_000
 /** How often the page looks at what starts by itself, while it is on the screen. */
 const pauseOfAutomations = 60_000
+/**
+ * After a change, so many answers are asked for again at a time, whatever they are, and `there` of
+ * those go to a connection, which can be slow. The others don't wait for them.
+ */
+const mostAgain = { all: 20, there: 5 }
+/**
+ * What only tools read has its own turns, so nothing that they read, and nothing in it that hangs,
+ * holds up what Flab itself shows. A browser has six connections to Flab, and these leave some free.
+ */
+const mostAgainForTools = { all: 4, there: 2 }
+/** Nobody has the services asked more often than this, whatever a tool says is good enough. */
+const leastWithin = 60
 /** Under which name the page keeps when each conversation was last on the screen. */
 const opened = ['flab/opened', 'conversations'] as const
 /** So many are kept. */
@@ -98,6 +124,8 @@ export function createData(source: Source): FlabApi {
         if (entry.kind === 'flab/ticket' || entry.kind === 'flab/repository') outdated(entry)
     })
   const following = createFollowing(source.news)
+  const turns = createTurns(mostAgain)
+  const turnsOfTools = createTurns(mostAgainForTools)
 
   function entryFor(
     key: string,
@@ -105,7 +133,7 @@ export function createData(source: Source): FlabApi {
   ) {
     let entry = entries.get(key)
     if (!entry) {
-      entry = { ...make(), version: 0, checking: false, asked: -Infinity, readers: new Map() }
+      entry = { ...make(), version: 0, checking: new Set(), asked: -Infinity, readers: new Map() }
       entries.set(key, entry)
     }
     return entry
@@ -275,21 +303,28 @@ export function createData(source: Source): FlabApi {
 
   /** Reads it again, and tells whoever has another answer. */
   async function check(entry: Entry) {
-    if (entry.checking) return
-    entry.checking = true
-    let version: number
+    const mine = [...entry.readers.keys()].every(({ isTool }) => isTool) ? turnsOfTools : turns
+    // Flab doesn't wait behind the tools for what one of them asked for before it.
+    if (entry.checking.has(mine)) return
+    entry.checking.add(mine)
+    let version = entry.version
     do {
       const early = entry.asked + (entry.pause ?? 0) - performance.now()
       if (early > 0) await new Promise((resolve) => setTimeout(resolve, early))
-      version = entry.version
-      if (entry.readers.size === 0) break
-      const { text } = await ask(entry)
+      const now = async () => {
+        version = entry.version
+        return entry.readers.size === 0 ? undefined : ask(entry)
+      }
+      const gate = entry.isElsewhere || entry.slow ? mine.there : mine.here
+      const answer = await gate(now)
+      if (!answer) break
+      const { text } = answer
       for (const [reader, got] of [...entry.readers]) {
         // Without an answer yet, it gets this one or looks again itself.
         if (got !== undefined && got !== text) reader.tell()
       }
     } while (version !== entry.version)
-    entry.checking = false
+    entry.checking.delete(mine)
   }
 
   source.follow({
@@ -368,11 +403,12 @@ export function createData(source: Source): FlabApi {
     return answer
   }
 
-  function reader(changed: () => void, isSeen = () => true): Reader {
+  function reader(changed: () => void, isSeen = () => true, isTool = false): Reader {
     let open = true
     const mine = new Set<Entry>()
     const me: Told = {
       isSeen,
+      isTool,
       tell() {
         if (!open) return
         close()
@@ -420,11 +456,15 @@ export function createData(source: Source): FlabApi {
           })),
         )
       },
-      list(kind, of) {
+      list(kind, asked) {
+        const isWithin = kind === 'flab/connection' && asked?.kind === 'flab/within'
+        const seconds = Math.ceil(Number(asked?.id)) || leastWithin
+        const within = Math.min(Math.max(leastWithin, seconds), 86_400)
+        const of = isWithin ? { ...asked, id: String(within) } : asked
         const key = JSON.stringify(['list', kind, of?.connection, of?.kind, of?.id])
         const slow =
-          kind === 'flab/connection' && of?.kind === 'flab/within'
-            ? slowEntry(key, Number(of.id) * 1_000, kind, of, notAsked)
+          isWithin && of
+            ? slowEntry(key, within * 1_000, kind, of, notAsked)
             : kind === 'flab/automation'
               ? // Flab's core asks a connection less often than the page looks.
                 slowEntry(key, pauseOfAutomations, kind, null, async () => [])
@@ -502,6 +542,7 @@ export function createData(source: Source): FlabApi {
     changeNotes: (id, text, revision) => written(id, source.changeNotes(id, text, revision)),
     allowNotes: (id, allowed) => written(id, source.allowNotes(id, allowed)),
     commands: source.commands,
+    links: source.links,
     talks: source.talks,
     agentBlocks: source.agentBlocks,
     endOfDay: source.endOfDay,

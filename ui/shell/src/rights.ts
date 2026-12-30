@@ -1,8 +1,7 @@
 /** What a tool may do, in plain words. */
 import type { Tool } from './board.svelte.ts'
 import { type Adds, titleOfKind } from './shared.ts'
-import { isAdded } from './tools.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 
 const requests: Record<string, string> = {
   'flab/branch.check': 'open the form to run a pull request’s code here',
@@ -12,7 +11,7 @@ const requests: Record<string, string> = {
   'flab/factory.draft': 'keep a draft of a factory',
   'flab/factory.save': 'save a factory, which you see first',
   'flab/note.edit': 'open the form for a note of a product, which only you can commit',
-  'flab/note.confirm': 'ask you whether a note of a product is still right',
+  'flab/note.confirm': 'say that a note of a product is still right, and commit that',
   'flab/run.answer': 'answer a run',
   'flab/run.cancel': 'cancel a run',
   'flab/run.resume': 'go on with a run',
@@ -25,6 +24,10 @@ const requests: Record<string, string> = {
   'flab/work.notes': 'open the form for the notes of a goal',
   'flab/work.reopen': 'open a closed work item again',
 }
+
+/** All but a draft of a factory, which nothing runs before somebody saves it. */
+export const needsPress = (action: string) => action !== 'flab/factory.draft'
+const asSentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}`
 
 export const requestIn = (action: string) => requests[action] ?? visibly(action)
 
@@ -59,7 +62,10 @@ const rightsOf = (tool: Tool, adds: Adds): Right[] => [
   })),
   ...tool.requests.map((action) => ({
     key: `requests ${action}`,
-    words: `Ask for this: ${requestIn(action)}`,
+    // It is only kept, so a tool does that while somebody types.
+    words: needsPress(action)
+      ? `With your press in it: ${requestIn(action)}`
+      : asSentence(requestIn(action)),
   })),
   ...tool.events.map((event) => ({
     key: `events ${event}`,
@@ -71,9 +77,7 @@ const rightsOf = (tool: Tool, adds: Adds): Right[] => [
   })),
   ...Object.entries(tool.commands).map(([name, text]) => ({
     key: `commands ${name} ${text}`,
-    words: isAdded(tool.name)
-      ? `Run “${visibly(name)}” on your computer`
-      : `Run “${visibly(name)}” on your computer, after you allow it`,
+    words: `Run ${quoted(name)} on your computer`,
     exactly: visibly(text),
   })),
 ]
@@ -93,13 +97,15 @@ const list = new Intl.ListFormat('en', { type: 'conjunction' })
 /** All of it in one sentence, for beside the button that keeps the tool. */
 export function inWords({ reads, writes, requests, commands, events }: Tool, adds: Adds) {
   const kinds = (all: readonly string[]) => some(all.map((kind) => several(kind, adds)))
-  const asks = requests.map((action) => requestIn(action).replace(/^ask you/, 'say'))
+  const does = requests.filter(needsPress).map(requestIn)
+  const alone = requests.filter((action) => !needsPress(action)).map(requestIn)
   const count = Object.keys(commands).length
   const parts = [
     reads.length > 0 && `reads ${kinds(reads)}`,
     writes.length > 0 && `can change ${kinds(writes)}`,
-    asks.length > 0 && `may ask you to ${some(asks)}`,
-    count > 0 && `wants to run ${count === 1 ? 'a command' : `${count} commands`} on your computer`,
+    alone.length > 0 && `can ${some(alone)}`,
+    does.length > 0 && `can ${some(does)} when you press something in it`,
+    count > 0 && `runs ${count === 1 ? 'a command' : `${count} commands`} on your computer`,
     events.length > 0 && 'tells other tools what happens in it',
   ].filter((part) => part !== false)
   return parts.length > 0 ? `It ${list.format(parts)}.` : 'It reads nothing from Flab.'
@@ -116,12 +122,14 @@ const some = (all: string[]) =>
 function several(kind: string, adds: Adds) {
   if (kind === 'flab/day') return 'your daily file'
   if (kind === 'flab/evidence') return 'evidence'
-  if (!kind.startsWith('flab/')) return `“${visibly(titleOfKind(kind, adds))}”`
+  if (!kind.startsWith('flab/')) return quoted(titleOfKind(kind, adds))
   return `${titleOfKind(kind, adds).toLowerCase()}s`.replace(/ys$/, 'ies')
 }
 
 /** The full name too, because a title is only what some tool says. */
 function named(kind: string, adds: Adds) {
   const title = titleOfKind(kind, adds)
-  return title === kind || kind.startsWith('flab/') ? visibly(title) : `${title} (${visibly(kind)})`
+  return title === kind || kind.startsWith('flab/')
+    ? visibly(title)
+    : `${quoted(title)} (${visibly(kind)})`
 }

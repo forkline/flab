@@ -3,7 +3,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync } from 'node:f
 import { delimiter, join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { command, tool } from '../flab.ts'
-import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
+import { expectReadable, fits, forMouse, lowControls, sticksOut } from '../look.ts'
 import { makes } from './asking.ts'
 import { type Bench, expect, test, viewer } from './base.ts'
 import type { Turns } from './bench.ts'
@@ -260,7 +260,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
       await begin(page, bench)
       const sound = async () => {
         await expectReadable(page)
-        expect(await lowControls(page)).toEqual([])
+        expect(await lowControls(page, width < 760 ? undefined : forMouse)).toEqual([])
         expect(await sticksOut(page)).toEqual(fits)
       }
       await expect(step(page, 'An engine')).toBeVisible()

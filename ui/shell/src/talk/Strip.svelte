@@ -9,14 +9,14 @@ import { type FlabApi, Refusal } from '../api.ts'
 import { type KnownModels, ModelsOf, nameOfModel } from '../form/models.svelte.ts'
 import Icon from '../Icon.svelte'
 import { engineTitle } from '../setup/todos.ts'
-import { visibly } from '../visibly.ts'
+import { exactly, visibly } from '../visibly.ts'
 import { type Watched, watched } from '../watched.svelte.ts'
 import About from './About.svelte'
 import AddSelected from './AddSelected.svelte'
 import Along from './Along.svelte'
 import AskCard from './AskCard.svelte'
 import AskForm from './AskForm.svelte'
-import { agentIn, askedOf, exactly } from './asks.ts'
+import { agentIn, askedOf } from './asks.ts'
 import { mostCards, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
 import Finder from './Finder.svelte'
@@ -563,7 +563,7 @@ $effect(() => {
   const panel = root?.parentElement
   if (!panel) return
   const sizes = new ResizeObserver(() => {
-    for (const steady of [sends, stops]) steady.look()
+    for (const steady of [asks, sends, stops, adds, removes]) steady.look()
   })
   // It says so once for each that it begins to watch, so also for what came or went.
   function watch() {
@@ -681,7 +681,9 @@ async function add(event: MouseEvent) {
   if (left.length > 0) why.push(`At most ${mostCards} cards go with a message`)
   if (why.length > 0) report(id, `Not added: ${why.join('. ')}.`)
   await tick()
-  if (hadKeyboard) box?.querySelector<HTMLElement>('.add')?.focus({ preventScroll: true })
+  // Unless the person went somewhere else meanwhile, such as into the field.
+  if (hadKeyboard && document.activeElement === document.body)
+    box?.querySelector<HTMLElement>('.add')?.focus({ preventScroll: true })
 }
 
 function remove(event: MouseEvent, at: number) {
@@ -689,6 +691,11 @@ function remove(event: MouseEvent, at: number) {
   const title = cards[at]?.title ?? ''
   drafts.detach(draftId, at)
   goesNow = `Removed: ${exactly(title)}.`
+  // With the last one, the keyboard would be nowhere.
+  requestAnimationFrame(() => {
+    if (cards.length === 0 && document.activeElement === document.body)
+      box?.querySelector<HTMLElement>('.add')?.focus({ preventScroll: true })
+  })
   return true
 }
 
@@ -941,14 +948,18 @@ async function answer(request: string, given: Answer, words?: string) {
   const { [request]: _, ...others } = notes
   notes = others
   const { id } = conversation
+  const card = document.activeElement?.closest('.asks > :is(article, form)')
   const result = await talks.answer(id, request, given)
   if (result.result === 'done') {
     drafts.write(`${id} ${request}`, '')
     if (words) drafts.sent(id, words)
     // What it was is gone, and the keyboard with it.
     await tick()
-    if (root?.contains(document.activeElement) || document.activeElement === document.body)
-      goOn(request)
+    // Unless the person went somewhere else meanwhile, such as into the field. A button of the next
+    // question isn't that: the second click of a double click landed there.
+    const at = document.activeElement
+    const isOnNext = at?.closest('.asks > :is(article, form) button')
+    if (at === document.body || card?.contains(at) || isOnNext) goOn(request)
     return
   }
   answered = new Set([...answered].filter((one) => one !== key))
@@ -1369,6 +1380,12 @@ $effect(() => {
       {/if}
       <!-- The field names it already, and the conversation says where it began. -->
       <p class="words from-next" role="status">{fromNext}</p>
+      <!-- In sight only where a question takes the room of the cards. -->
+      {#if cards.length > 0}
+        <p id="{id}-along-count" class="going words">
+          {cards.length === 1 ? '1 card goes along.' : `${cards.length} cards go along.`}
+        </p>
+      {/if}
       <!-- Nothing more can be said once its copy or all of it goes. -->
       <!-- While a question is open, it gets the room, until somebody goes to the field. -->
       <div
@@ -1386,11 +1403,6 @@ $effect(() => {
             refuses={guard.refuses}
             onRemove={remove}
           />
-          {#if cards.length > 0}
-            <p id="{id}-along-count" class="words">
-              {cards.length === 1 ? '1 card goes along.' : `${cards.length} cards go along.`}
-            </p>
-          {/if}
         </div>
         <textarea
           {id}
@@ -1632,13 +1644,12 @@ $effect(() => {
     overflow-wrap: anywhere;
   }
 
-  /* Only words for a screen reader, so it takes no room. */
+  /* Only words for a screen reader, so it takes no room. Its few pixels above what follows are for the
+     outline when the keyboard is there. They are always there: whatever changes its size here makes
+     every answer wait again. */
   .top:not(:has(> :not(.words, .keys))) {
-    margin-bottom: -8px;
-  }
-
-  .top:not(:has(> :not(.words, .keys))):focus-visible {
     min-height: 6px;
+    margin: -6px auto -8px;
   }
 
   .goes-on::before {
@@ -2003,6 +2014,15 @@ $effect(() => {
 
     .goes.brief {
       display: none;
+    }
+
+    .brief .going {
+      position: static;
+      width: auto;
+      height: auto;
+      clip-path: none;
+      color: var(--flab-text-quiet);
+      font-size: 12.5px;
     }
 
     .brief .field {

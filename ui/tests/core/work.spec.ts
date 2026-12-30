@@ -1,7 +1,7 @@
 /** Work items: the field that makes one, the Work workspace, and what a tool can do to one. */
 import type { Page } from '@playwright/test'
-import { chooseProduct, command, pressToOpen, resize, slot, tool } from '../flab.ts'
-import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
+import { chooseProduct, command, resize, slot, tool } from '../flab.ts'
+import { expectReadable, fits, forMouse, frameOf, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, question, runsOf, state, test, viewer } from './base.ts'
 import { approve, type Turns, write } from './bench.ts'
 import {
@@ -168,6 +168,11 @@ test('no work items, and one', async ({ page, create }) => {
   const bench = await create()
   await bench.serve(undefined, [])
   await openWork(page, bench)
+  // Nothing is there that would be empty, until somebody opens it.
+  await expect(page.getByText('What should be done?')).toBeVisible()
+  await expect(slot(page, 'Work items')).toHaveCount(0)
+  await command(page, 'Open Work items')
+  await command(page, 'Open Work item')
   await expect(items(page).getByText('No work items yet. Press Ctrl+I')).toBeVisible()
   // There is no list to choose from yet.
   await expect(item(page).getByText('to write down the first one')).toBeVisible()
@@ -610,7 +615,10 @@ test('titles from strangers are only text', async ({ page, create }) => {
   expect(await sticksOut(await frameOf(page, 'Work item'))).toEqual(fits)
 })
 
-test('a tool of the person asks before it changes a work item', async ({ page, create }) => {
+test('a tool of the person changes a work item with one press, and starts nothing', async ({
+  page,
+  create,
+}) => {
   const bench = await create()
   const id = await add(bench, 'Fix the rounding')
   const asks = (requests: string) => `kind: tool
@@ -651,36 +659,33 @@ document.body.append(said)
   const changer = tool(page, 'Changer')
   const button = (name: string) => changer.getByRole('button', { name, exact: true })
   const click = (name: string) => button(name).click()
-  await click('Next')
-  await expect(dialog(page)).toContainText('Change: “Fix the rounding”?')
-  await expect(dialog(page)).toContainText('tools/changer')
-  await expect(dialog(page)).toContainText('Next step: Give in')
-  await dialog(page).getByRole('button', { name: 'Leave it as it is' }).click()
-  await expect(changer.locator('output')).toHaveText('{"result":"declined"}')
-  expect((await workOf(bench))[0].revision).toBe(1)
-
-  // No more than two questions in three seconds, so each step here takes its time.
-  const agree = async (press: string, yes: string) => {
-    await pressToOpen(button(press), dialog(page))
-    await dialog(page).getByRole('button', { name: yes, exact: true }).click()
+  // A tool does two things in three seconds at most, so each step here takes its time.
+  const does = async (name: string, answer: string) => {
+    await page.waitForTimeout(3_100)
+    await click(name)
+    await expect(changer.locator('output')).toContainText(answer)
+    await expect(dialog(page)).toHaveCount(0)
   }
-  await agree('Bad date', 'Change it')
-  await expect(changer.locator('output')).toContainText('Flab can’t read the date “soon”')
-  await agree('Next', 'Change it')
-  await expect(changer.locator('output')).toHaveText('{"result":"done"}')
+  // Flab's own page was pressed a moment ago, and that press isn't for the tool.
+  await page.waitForTimeout(6_500)
+  await does('Bad date', 'Flab can’t read the date “soon”')
+  expect((await workOf(bench))[0].revision).toBe(1)
+  await does('Next', '{"result":"done"}')
+  await expect(page.getByText('“Fix the rounding” was changed.')).toBeVisible()
   // The tool saw an older one.
   await bench.flab('change', id, '--next', 'Go on')
-  await agree('Next', 'Change it')
-  await expect(changer.locator('output')).toContainText('"result":"outdated"')
+  await does('Next', '"result":"outdated"')
   expect((await workOf(bench))[0]).toMatchObject({ next_step: 'Go on', revision: 3 })
-  await agree('Start', 'Close')
-  await expect(changer.locator('output')).toHaveText('{"result":"declined"}')
-  await agree('Close', 'Close it')
-  await expect(changer.locator('output')).toHaveText('{"result":"done"}')
+  await does('Close', '{"result":"done"}')
   expect((await workOf(bench))[0]).toMatchObject({
     state: 'closed',
     changed_by: { who: 'tool', claimed_name: 'local/changer' },
   })
+  // A run starts only in Flab's own form.
+  await page.waitForTimeout(3_100)
+  await click('Start')
+  await dialog(page).getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(changer.locator('output')).toHaveText('{"result":"declined"}')
   await click('Show')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Work')
   await expect(itemTitle(page)).toHaveText('Fix the rounding')
@@ -725,48 +730,65 @@ test('the whole workspace with the keyboard alone', async ({ page, create }) => 
 })
 
 for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
-  test(`everything can be read, and fits on a phone, in ${theme}`, async ({ page, create }) => {
-    await page.addInitScript((theme) => {
-      if (location.hostname === 'localhost') localStorage.setItem('theme', theme)
-    }, theme)
-    const bench = await create({ products: ['shop', 'billing'] })
-    const id = await add(bench, 'Fix the rounding\n\nIt is one cent off.', '--product', 'shop')
-    await bench.flab('change', id, '--next', 'Ask Kim', '--look-again', '2026-01-01')
-    await bench.serve(undefined, [])
-    await openWork(page, bench)
-    await expect(itemTitle(page)).toHaveText('Fix the rounding')
-    const check = async (target: Parameters<typeof expectReadable>[0]) => {
+  test.describe(`in ${theme}`, () => {
+    const begin = async (page: Page, create: () => Promise<Bench>) => {
+      await page.addInitScript((theme) => {
+        if (location.hostname === 'localhost') localStorage.setItem('theme', theme)
+      }, theme)
+      const bench = await create()
+      const id = await add(bench, 'Fix the rounding\n\nIt is one cent off.', '--product', 'shop')
+      await bench.flab('change', id, '--next', 'Ask Kim', '--look-again', '2026-01-01')
+      await bench.serve(undefined, [])
+      await openWork(page, bench)
+      await expect(itemTitle(page)).toHaveText('Fix the rounding')
+      await history(page).locator('summary').click()
+      return { list: await frameOf(page, 'Work items'), one: await frameOf(page, 'Work item') }
+    }
+    const checkOf = (least?: number) => async (target: Parameters<typeof expectReadable>[0]) => {
       await expectReadable(target)
-      expect(await lowControls(target)).toEqual([])
+      expect(await lowControls(target, least)).toEqual([])
       expect(await sticksOut(target)).toEqual(fits)
     }
-    const list = await frameOf(page, 'Work items')
-    const one = await frameOf(page, 'Work item')
-    await history(page).locator('summary').click()
-    for (const target of [page, list, one]) await check(target)
-    await press(page, 'Change')
-    await check(one)
 
-    await resize(page, { width: 390, height: 844 })
-    await page
-      .getByRole('group', { name: 'Panels' })
-      .getByRole('button', { name: 'Work item', exact: true })
-      .click()
-    await expect(slot(page, 'Work item')).toBeVisible()
-    await check(one)
-    await press(page, 'Don’t save')
-    await check(one)
-    await page
-      .getByRole('group', { name: 'Panels' })
-      .getByRole('button', { name: 'Work items' })
-      .click()
-    await check(list)
-    await page.getByRole('button', { name: 'New work item' }).click()
-    await field(page).fill('Send the report tomorrow at 3')
-    await expect(read(page)).toContainText('No date yet')
-    await check(page)
-    await field(page).fill('Send the report tomorrow at 15:00')
-    await expect(read(page)).toContainText('Flab reads')
-    await check(page)
+    test('everything can be read', async ({ page, create }) => {
+      const { list, one } = await begin(page, () => create({ products: ['shop', 'billing'] }))
+      const check = checkOf(forMouse)
+      for (const target of [page, list, one]) await check(target)
+      await press(page, 'Change')
+      await check(one)
+    })
+
+    test.describe('on a phone', () => {
+      test.use({ hasTouch: true })
+
+      test('everything can be read, and fits', async ({ page, create }) => {
+        const { list, one } = await begin(page, () => create({ products: ['shop', 'billing'] }))
+        const check = checkOf()
+        const panel = (name: string) =>
+          page
+            .getByRole('group', { name: 'Panels' })
+            .getByRole('button', { name, exact: true })
+            .click()
+        await resize(page, { width: 390, height: 844 })
+        // The conversation has the whole screen until somebody leaves it.
+        await slot(page, 'Conversation').getByRole('button', { name: 'All conversations' }).click()
+        await panel('Work item')
+        await expect(slot(page, 'Work item')).toBeVisible()
+        await check(one)
+        await press(page, 'Change')
+        await check(one)
+        await press(page, 'Don’t save')
+        await check(one)
+        await panel('Work items')
+        await check(list)
+        await command(page, 'New work item')
+        await field(page).fill('Send the report tomorrow at 3')
+        await expect(read(page)).toContainText('No date yet')
+        await check(page)
+        await field(page).fill('Send the report tomorrow at 15:00')
+        await expect(read(page)).toContainText('Flab reads')
+        await check(page)
+      })
+    })
   })
 }

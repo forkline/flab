@@ -113,6 +113,8 @@ test('a tool that isn’t committed is said, as others wouldn’t have it', asyn
 test('one of Flab’s own gets its file, and counts here at once', async ({ page, create }) => {
   const bench = await create()
   bench.commit('flab')
+  // The list stays out while there is nothing for it.
+  await bench.flab('add', 'Move billing', '--as-is')
   arrange(bench, 'work', [column(panel('list', 'flab/work-list'))])
   await open(page, bench, 'work')
   await save(page)
@@ -143,7 +145,7 @@ test('one of Flab’s own gets its file, and counts here at once', async ({ page
   await yes(page, 'Remove the file')
   await expect(dialog(page)).toContainText('Flab makes one commit')
   await yes(page, 'Remove the file')
-  await expect(slot(page, 'Work item')).toBeVisible()
+  await expect(slot(page, 'Conversations')).toBeVisible()
   expect(existsSync(bench.path('flab/workspaces/work.yaml'))).toBe(false)
   expect(bench.git('flab', 'status', '--porcelain')).toBe('')
 })

@@ -19,7 +19,7 @@ import { type Board, isSameSource, type Opened, titleOf } from './board.svelte.t
 import SettingsForm from './SettingsForm.svelte'
 import { type Adds, titleOfKind } from './shared.ts'
 import { settingsOf } from './tool-settings.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 
 interface Props {
   board: Board
@@ -101,7 +101,7 @@ function leave(then: () => void) {
   {:else}
   {#each inputs as { name, source, kind, choices } (name)}
     <fieldset>
-      <legend>{isAlone ? 'Shows' : `Shows as “${name}”`} the {kind.toLowerCase()} of</legend>
+      <legend>{isAlone ? 'Shows' : `Shows as ${quoted(name)}`} the {kind.toLowerCase()} of</legend>
       {#each choices as choice (JSON.stringify(choice.source))}
         <label class={{ quiet: choice.isCircle }}>
           <input

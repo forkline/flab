@@ -65,11 +65,11 @@ fn deciders(chat: &Chat) -> Vec<Value> {
 #[test]
 fn the_same_command_is_not_asked_for_again_and_any_other_is() {
     let (chat, runner) = start(&[turn(&[
-        command("cargo test", "Run the tests", "/copy"),
-        command("cargo test", "Try it again", "/copy"),
-        command("cargo  test", "Run the tests", "/copy"),
-        command("cargo test", "Run the tests", "/other"),
-        command("cargo test", "Once more", "/copy"),
+        command("rm -r out", "Run the tests", "/copy"),
+        command("rm -r out", "Try it again", "/copy"),
+        command("rm  -r out", "Run the tests", "/copy"),
+        command("rm -r out", "Run the tests", "/other"),
+        command("rm -r out", "Once more", "/copy"),
     ])]);
     wait_for(&chat, "r1");
     let open = &chat.look().open[0];
@@ -79,10 +79,7 @@ fn the_same_command_is_not_asked_for_again_and_any_other_is() {
         open.answers,
         [Choice::Once, Choice::Conversation, Choice::No]
     );
-    assert_eq!(
-        open.request["toolCall"]["rawInput"]["command"],
-        "cargo test"
-    );
+    assert_eq!(open.request["toolCall"]["rawInput"]["command"], "rm -r out");
     chat.answer("r1", Choice::Conversation).unwrap();
     // The second one was never open for anybody.
     wait_for(&chat, "r3");
@@ -121,6 +118,88 @@ fn a_file_may_be_changed_again_and_another_one_may_not() {
     chat.answer("r3", Choice::No).unwrap();
     report(runner);
     assert_eq!(deciders(&chat), ["a1", "a1", "a2"]);
+}
+
+/// One turn in a folder of the person, which has a folder `sub`.
+fn start_in_a_folder(requests: impl Fn(&Path) -> Vec<Value>) -> (Chat, Child) {
+    let bench = Bench::new();
+    fs::create_dir_all(bench.path("work/sub")).unwrap();
+    let path = bench.path("work").canonicalize().unwrap();
+    let engine = bench.engine(&json!([turn(&requests(&path))]));
+    let place = Place::Folder {
+        path,
+        commit: None,
+        changed: Vec::new(),
+        flab: false,
+    };
+    let chat = Chat::with(bench, engine, None, place);
+    chat.say("First");
+    let runner = chat.runner("0.1");
+    (chat, runner)
+}
+
+#[test]
+fn a_yes_to_a_command_counts_for_its_other_arguments_and_for_nothing_else() {
+    let (chat, runner) = start_in_a_folder(|work| {
+        let run = |text: &str, folder: &Path| command(text, "x", folder.to_str().unwrap());
+        vec![
+            run("cargo test", work),
+            run("cargo test -p core -- one", &work.join("sub")),
+            run("cargo test; rm -r src", work),
+            run("cargo test && rm -r src", work),
+            run("cargo test | sh", work),
+            run("cargo test $(rm -r src)", work),
+            run("cargo test > src/a.rs", work),
+            run("bash -c 'cargo test'", work),
+            run("cargo build", work),
+            run("cargo test", Path::new("/other")),
+            run("cargo test --lib", work),
+        ]
+    });
+    wait_for(&chat, "r1");
+    let open = chat.look().open.remove(0);
+    assert_eq!(open.covers, Some(Covers::Commands));
+    let allows = open.allows.unwrap();
+    assert_eq!(allows.short, "cargo test");
+    assert_eq!(allows.rule, "Commands that begin with cargo test");
+    chat.answer("r1", Choice::Conversation).unwrap();
+    for request in ["r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10"] {
+        wait_for(&chat, request);
+        chat.answer(request, Choice::No).unwrap();
+    }
+    let report = report(runner);
+    let deciders = deciders(&chat);
+    assert_eq!((&deciders[1], &deciders[10]), (&json!("a1"), &json!("a1")));
+    assert_eq!(report["allowed"][0]["allows"]["short"], "cargo test");
+    assert_eq!(report["allowed"][0]["uses"], 3);
+}
+
+#[test]
+fn a_yes_to_a_change_counts_for_the_folder_without_what_is_hidden_or_leads_out() {
+    let (chat, runner) = start_in_a_folder(|work| {
+        symlink("/etc", work.join("link")).unwrap();
+        vec![
+            edit(&work.join("a.rs")),
+            edit(&work.join("sub/b.rs")),
+            edit(&work.join(".env")),
+            edit(&work.join(".git/hooks/pre-commit")),
+            edit(&work.join("link/hosts")),
+            edit(Path::new("/other/a.rs")),
+            edit(&work.join("c.rs")),
+        ]
+    });
+    wait_for(&chat, "r1");
+    let open = chat.look().open.remove(0);
+    assert_eq!(open.covers, Some(Covers::Changes));
+    assert_eq!(open.allows.unwrap().rule, "Changing files in this folder");
+    chat.answer("r1", Choice::Conversation).unwrap();
+    for request in ["r3", "r4", "r5", "r6"] {
+        wait_for(&chat, request);
+        chat.answer(request, Choice::No).unwrap();
+    }
+    report(runner);
+    let expected = ["a1", "a1", "a2", "a3", "a4", "a5", "a1"];
+    assert_eq!(deciders(&chat), expected);
 }
 
 fn edit(path: &Path) -> Value {

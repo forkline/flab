@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
-import { ended, field, more, openTalk, press, status, strip, talk, write } from './talking.ts'
+import { ended, field, more, openTalk, status, strip, talk, write } from './talking.ts'
 
 const finder = (page: Page) => page.getByRole('dialog', { name: 'All conversations' })
 const sure = (page: Page) => page.getByRole('dialog', { name: /^(Delete|Remove)/ })
@@ -63,11 +63,14 @@ test('a copy is removed and then all of it, each after saying what goes', async 
   await finder(page).getByRole('button', { name: 'Close' }).click()
   await expect(status(page)).toContainText('You can read it, but not go on.')
   await expect(field(page)).toBeHidden()
-  await expect(press(page, 'Next step')).toHaveCount(0)
-  await strip(page).getByText('The patch').click()
-  await expect(strip(page).locator('.patch')).toContainText('+changed')
+  await more(page, 'About this conversation')
+  const facts = page.getByRole('dialog', { name: 'About this conversation' })
+  await facts.getByText('The patch', { exact: true }).click()
+  await expect(facts).toContainText('+changed')
+  await page.keyboard.press('Escape')
+  await expect(facts).toHaveCount(0)
 
-  await press(page, 'Delete…').click()
+  await more(page, 'Delete…')
   await expect(sure(page)).toContainText('1 message of yours')
   await push(page, 'Delete for good')
   await expect(finder(page)).toContainText('The conversation is deleted.')
@@ -88,7 +91,7 @@ test('a deletion that goes on is asked about until it is done', async ({ page, c
     await route.fetch()
     await route.fulfill({ json: { done: false, going_on: true } })
   })
-  await press(page, 'Delete…').click()
+  await more(page, 'Delete…')
   await push(page, 'Delete for good')
   await expect(finder(page)).toContainText('Flab is deleting the conversation.')
   await expect(finder(page)).toContainText('The conversation is deleted.')

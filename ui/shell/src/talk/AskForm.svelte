@@ -1,7 +1,8 @@
 <script lang="ts">
 import type { Agent, OpenRequest } from '@forkline/flab-tool'
 import { untrack } from 'svelte'
-import { agentIn, exactly } from './asks.ts'
+import { exactly } from '../visibly.ts'
+import { agentIn } from './asks.ts'
 import { formOf, type Value, valuesOf } from './form.ts'
 import type { Answer } from './source.ts'
 import type { Steady } from './steady.svelte.ts'

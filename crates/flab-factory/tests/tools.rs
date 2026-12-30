@@ -305,6 +305,48 @@ fn mistakes_in_what_a_tool_adds() {
     }
 }
 
+#[test]
+fn a_tool_can_list_only_so_many() {
+    let names = |count: usize, of: &str| {
+        let names: Vec<_> = (0..count)
+            .map(|n| of.replace('#', &n.to_string()))
+            .collect();
+        names.join(", ")
+    };
+    let tool = |text: &str| format!("kind: tool\ntitle: x\n{text}");
+    for field in ["inputs", "selects"] {
+        let with = |count| tool(&format!("{field}: {{ {} }}", names(count, "i#: flab/run")));
+        assert!(Tool::parse(&with(20), Path::new("x")).is_ok(), "{field}");
+        assert_eq!(
+            problem(&with(60)),
+            format!(
+                "3: `{field}` has 60 entries. A tool can have 20 there. Remove some. To show many things, read them with one list or query."
+            )
+        );
+    }
+    for (field, of) in [
+        ("listens", "a/b#.done"),
+        ("events", "a/b#.done"),
+        ("reads", "a/b#"),
+    ] {
+        let with = |count| tool(&format!("{field}: [{}]", names(count, of)));
+        assert!(Tool::parse(&with(50), Path::new("x")).is_ok(), "{field}");
+        assert_eq!(
+            problem(&with(51)),
+            format!(
+                "3: `{field}` has 51 entries. A tool can have 50 there. Remove some, or make more than one tool of this one."
+            )
+        );
+    }
+    assert_eq!(
+        problem(&tool(&format!(
+            "commands: {{ {} }}",
+            names(51, "c#: echo hello")
+        ))),
+        "3: `commands` has 51 entries. A tool can have 50 there. Remove some, or make more than one tool of this one."
+    );
+}
+
 fn together(tools: &[(&str, &str)]) -> (Registry, Vec<String>) {
     let parsed: Vec<_> = tools
         .iter()

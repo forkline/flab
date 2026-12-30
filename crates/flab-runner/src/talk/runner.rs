@@ -20,6 +20,7 @@ use super::form;
 use super::said::{self, Pen, Place, Prompt, What, prompt};
 use super::same;
 use super::state::{Answer, Closing, Talk};
+use super::wide::Wide;
 use crate::access::{self, Access, Server};
 use crate::engine::{
     self, Asked, Connected, Deletion, End, Engine, NoSession, Session, TurnEnd, Wanted, internal,
@@ -644,13 +645,9 @@ impl<'a> Runner<'a> {
     }
 
     /// A resumed session can start in the mode of the engine's settings, so the conversation's
-    /// is set again. One that never asks isn't, unless a person chose it here: whoever took it
-    /// out of the settings meant that.
+    /// is set again, also one that never asks: the person chose it for this conversation.
     async fn restore_mode(&mut self, session: &Session<'_>) -> acp::Result<()> {
-        let had = self.talk.mode().cloned();
-        let is_chosen = self.talk.is_chosen_mode();
-        let had = had.filter(|had| is_chosen || had.asks.as_deref() != Some("never"));
-        if let Some(had) = had
+        if let Some(had) = self.talk.mode().cloned()
             && session.mode().is_some_and(|now| now.mode != had.mode)
         {
             let lines = self.talk.lines();
@@ -872,11 +869,16 @@ impl<'a> Runner<'a> {
             responder,
         });
         self.record(match what {
-            Wanted::Permission => Event::PermissionWaiting {
-                id,
-                leads_away: same::leads_away(&params, &self.folder()),
-                request: params,
-            },
+            Wanted::Permission => {
+                let folder = self.folder();
+                let leads_away = same::leads_away(&params, &folder);
+                Event::PermissionWaiting {
+                    id,
+                    leads_away,
+                    wide: Wide::of(&params, &folder).filter(|_| !leads_away),
+                    request: params,
+                }
+            }
             Wanted::Form => Event::FormWaiting {
                 id,
                 request: params,

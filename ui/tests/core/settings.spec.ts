@@ -3,11 +3,11 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { command } from '../flab.ts'
-import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
+import { expectReadable, fits, forMouse, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import { goTo } from './forms.ts'
 import { withModels } from './setup-states.ts'
-import { choice, click, field, menu, openChoice, openTalk, strip } from './talking.ts'
+import { choice, click, field, menu, openChoice, openTalk, openWhere, strip } from './talking.ts'
 
 const file = (bench: Bench) => JSON.parse(readFileSync(join(bench.data, 'settings.json'), 'utf8'))
 
@@ -200,15 +200,18 @@ test('a new conversation can take another model of its engine', async ({ page, c
   await page.setViewportSize({ width: 390, height: 844 })
   await openTalk(page, bench)
   // A product with a long name makes nothing wider than the panel.
-  const about = strip(page).getByLabel('About')
-  await expect(about.getByRole('option', { name: LONG })).toHaveCount(1)
+  const about = await openWhere(page, 'About')
+  const long = about.getByRole('radio', { name: LONG })
+  await expect(long).toBeVisible()
   const outer = await strip(page).boundingBox()
-  const box = await about.boundingBox()
+  const box = await long.locator('xpath=ancestor::label').boundingBox()
   expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThan((outer?.x ?? 0) + (outer?.width ?? 0))
-  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Usual: openai/small')
+  await page.keyboard.press('Escape')
+  await expect(about).toHaveCount(0)
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · openai/small')
   await openChoice(page)
   await menu(page).getByRole('button', { name: 'Ask OpenCode for its models' }).click()
-  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Usual: OpenAI Small')
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · OpenAI Small')
   const model = menu(page).getByRole('combobox', { name: 'Model' })
   await model.fill('anthropic large')
   await model.press('Enter')
@@ -321,7 +324,7 @@ for (const colorScheme of ['light', 'dark'] as const) {
         await parts.getByRole('link', { name }).click()
         await expect(part(page)).toHaveText(name)
         await expectReadable(page)
-        expect(await lowControls(page)).toEqual([])
+        expect(await lowControls(page, width < 760 ? undefined : forMouse)).toEqual([])
         expect(await sticksOut(page)).toEqual(fits)
         // On a phone, the way back leads to the list.
         if (width < 760) await page.getByRole('link', { name: 'Settings', exact: true }).click()

@@ -264,6 +264,13 @@ let isKnown = false
 let showing: AbortController | undefined
 let products: { ref: Ref<'flab/product'> | null; view: View } | undefined
 
+/** What was read last with no input, for the blocks that ask. A change asks them again. */
+let asking: View | undefined
+let blocks: Lives | undefined
+/** The steps that say something that is only in the conversation, such as the title of a tool. */
+const hearHead = new Set<(now: Conversation) => void>()
+
+// With a conversation that is known already, this begins at once: what it needs is above.
 flab.watch('conversation', (ref, view) => {
   const isOther = !isKnown || ref?.id !== current?.id || ref?.connection !== current?.connection
   isKnown = true
@@ -285,9 +292,6 @@ flab.watch('conversation', (ref, view) => {
   }
   void loadHead(ref, view)
 })
-/** What was read last with no input, for the blocks that ask. A change asks them again. */
-let asking: View | undefined
-let blocks: Lives | undefined
 flab.watch((_, view) => {
   asking = view
   if (view.isUpdate) blocks?.changed()
@@ -306,9 +310,6 @@ flab.watch('product', (ref, view) => {
   products = { ref, view }
   if (isKnown && !current) void loadList()
 })
-
-/** The steps that say something that is only in the conversation, such as the title of a tool. */
-const hearHead = new Set<(now: Conversation) => void>()
 
 function begin(ref: Ref<'flab/conversation'>, view: View) {
   showing?.abort()

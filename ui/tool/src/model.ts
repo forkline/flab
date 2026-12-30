@@ -1161,9 +1161,17 @@ export interface There {
 
 /**
  * What "Allow in this conversation" allows: this command, reading or changing these files, or only
- * exactly the same again.
+ * exactly the same again. The others are wider: commands that begin like this one, reading or changing
+ * files in the folder of the conversation, or one server. {@link Allows} has it in words.
  */
-export type Covers = 'command' | 'read' | 'change' | 'exactly'
+export type Covers =
+  'command' | 'read' | 'change' | 'exactly' | 'commands' | 'reads' | 'changes' | 'server'
+
+/** What a lasting answer covers: in a few words, such as `cargo test`, and as the exact rule. */
+export interface Allows {
+  short: string
+  rule: string
+}
 
 /** What a lasting answer covers: in a few words, such as `cargo test`, and as the exact rule. */
 export interface Allows {

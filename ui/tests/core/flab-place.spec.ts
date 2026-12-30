@@ -1,6 +1,6 @@
 /** A conversation in your Flab repository, and asking an agent to set something up there. */
 import type { Page } from '@playwright/test'
-import { command } from '../flab.ts'
+import { command, slot } from '../flab.ts'
 import { fits, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import {
@@ -17,7 +17,7 @@ import {
 } from './talking.ts'
 
 const about = (page: Page) => press(page, /^About: /)
-const place = (page: Page) => strip(page).getByText(/^In your Flab/)
+const place = (page: Page) => strip(page).getByText(/^Where it works:\s*In your Flab/)
 const conversations = async (bench: Bench) => (await bench.flab('conversations')).conversations
 
 test('the engine works in the Flab repository, and says so also after a restart', async ({
@@ -131,14 +131,14 @@ test.describe('on a phone', () => {
     await bench.open(page)
     await command(page, 'Set up a product’s checks with an agent')
     await expect(field(page)).toHaveValue(/Help me set up the checks/)
-    await expect(strip(page)).toContainText(
-      'Change your factories, products and connections with an agent.',
-    )
+    await expect(about(page)).toHaveText('About: Your Flab repository')
     expect(await sticksOut(page)).toEqual(fits)
     expect(await lowControls(page)).toEqual([])
     await expect(field(page)).toBeInViewport()
-    // With all of Flab’s words in the field, it still says what they would change.
-    await expect(strip(page).getByText('The engine changes your own files')).toBeInViewport()
+    // With all of Flab’s words in the field, it still says where they would change something.
+    await expect(strip(page).getByText(/^In your own folder, /)).toBeInViewport()
+    // A conversation has the whole screen, so Flab's bar comes back with the list.
+    await slot(page, 'Conversation').getByRole('button', { name: 'All conversations' }).click()
     await command(page, 'Go to Factories')
     await expect(page.getByRole('button', { name: 'Make a factory with an agent' })).toBeVisible()
     expect(await sticksOut(page)).toEqual(fits)

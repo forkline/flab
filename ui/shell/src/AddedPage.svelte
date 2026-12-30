@@ -1,8 +1,10 @@
 <!-- Adding an extension that somebody else wrote, and what there is already. -->
 <script lang="ts">
-import { untrack } from 'svelte'
+import { diff } from '@forkline/flab-tool/diff'
+import { tick, untrack } from 'svelte'
 import AddedQuestion from './AddedQuestion.svelte'
 import { type Adding, gettingIt } from './added.svelte.ts'
+import type { Updated } from './added.ts'
 import ProblemList from './ProblemList.svelte'
 import { visibly } from './visibly.ts'
 
@@ -20,9 +22,33 @@ const states = {
   other: 'Not used, because another one has this name.',
 }
 
+function showDiff({ name, before }: Updated) {
+  return (place: HTMLElement) => {
+    const block = diff(place, { label: `What changed in ${visibly(name)}`, files: true, whole: true })
+    block.show(visibly(before.diff))
+    return () => block.remove()
+  }
+}
+
 function act(what: 'update' | 'mine' | 'remove', name: string) {
   const words = what === 'update' ? gettingIt : 'Flab looks at it.'
   void adding.ask({ do: what, name }, words)
+}
+
+let news = $state<HTMLElement>()
+
+/** What was pressed goes away with it. The keyboard goes on where Flab says what came of it. */
+async function goOnAfter(work?: Promise<void>) {
+  await tick()
+  hold()
+  await work
+  await tick()
+  hold()
+}
+
+/** Unless the person went somewhere else meanwhile, or a question has it. */
+function hold() {
+  if (document.activeElement === document.body) news?.focus({ preventScroll: true })
 }
 
 function look(event: Event) {
@@ -42,8 +68,11 @@ function look(event: Event) {
     <AddedQuestion
       {...adding.asked}
       busy={adding.busy}
-      onYes={() => void adding.yes()}
-      onNo={() => adding.no()}
+      onYes={() => void goOnAfter(adding.yes())}
+      onNo={() => {
+        adding.no()
+        void goOnAfter()
+      }}
     />
   {:else}
     <form novalidate onsubmit={look}>
@@ -65,10 +94,37 @@ function look(event: Event) {
     </form>
   {/if}
   <!-- Always there, so that a screen reader says it when it appears. -->
-  <div role="status">
+  <div role="status" tabindex="-1" bind:this={news}>
     {#if adding.busy && !adding.asked}<p>{adding.busy}</p>{/if}
     {#if adding.said}<p class="said">{visibly(adding.said)}</p>{/if}
   </div>
+  {#each adding.updated as one (one.name)}
+    <section class="updated" aria-label="What changed in {visibly(one.name)}">
+      <p>
+        From <code>{visibly(one.before.tag ?? one.before.commit.slice(0, 12))}</code> to
+        <code>{visibly(one.tag ?? one.commit.slice(0, 12))}</code>.
+        {#if one.before.asks_again.length === 0}It can do nothing that it couldn’t before.{/if}
+      </p>
+      {#if one.before.runs_other.length > 0}
+        <p>
+          These commands start something else now, because their files changed:
+          {#each one.before.runs_other as command, at (at)}<code>{visibly(command)}</code>{' '}{/each}
+        </p>
+      {/if}
+      {#if one.before.diff}
+        <details>
+          <summary>What changed in its files</summary>
+          {#key one}<div class="changes" {@attach showDiff(one)}></div>{/key}
+        </details>
+      {/if}
+      {#if one.back}
+        {const back = $derived(one.back)}
+        <button aria-disabled={!!adding.busy} onclick={() => void goOnAfter(adding.ask(back, gettingIt))}>
+          Back to the version from before
+        </button>
+      {/if}
+    </section>
+  {/each}
   {#if adding.broken}
     <div class="attention" role="alert">
       <p>It can’t be used as it is, so nothing changed.</p>
@@ -166,6 +222,20 @@ function look(event: Event) {
     gap: 4px;
     padding: 12px 0;
     border-top: var(--flab-shape-border) solid var(--flab-line);
+  }
+
+  .updated {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .updated button {
+    justify-self: start;
+  }
+
+  .changes {
+    min-width: 0;
   }
 
   .buttons {

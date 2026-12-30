@@ -40,7 +40,7 @@ Without a conversation, the same strip starts one.
 
 - **Before the first message** it has the engines, and the models of the chosen one. **Afterwards only the models,** because a session belongs to its engine ([0061](0061-a-conversation.md#another-engine-in-the-middle) has what is to come).
 - **The field has the name of the model that counts. The list says whose choice it is:** "OpenCode’s own (…)", "Usual: …" for the [one of your settings](0101-shared-and-yours.md#the-model-of-each-engine), or the name of one that you chose.
-- **The mode is below the models,** if the engine says which ones it has, such as "Ask", "Accept edits" or "Ask nothing". It counts from your next message, and stays after a restart if you chose it here. The engine can still leave it by itself, as after a plan. Flab warns of none of them.
+- **The mode is below the models,** if the engine says which ones it has, such as "Ask", "Accept edits" or "Asks nothing". It counts from your next message, and stays after a restart. The engine can still leave it by itself, as after a plan. Flab warns of none of them.
 - **Another model counts from your next message.** As long as the engine still has the one before, a line says from which message on, and with which one a turn that works goes on.
 - **A model that the engine doesn't take holds the message.** The line says so, the choice is marked, and choosing another one sends what waits.
 - **It is one of Flab's buttons:** after the keyboard was in a tool, no key opens it or chooses in it.
@@ -52,6 +52,7 @@ The keyboard is in the tool, and the person can't see the difference between a f
 - The first that `Tab` reaches in the strip is the line that says how the conversation is. No key does anything there.
 - **After the keyboard was in a tool, no key counts in the strip until the person says that they are here:** `Enter` on that first line, or a press of the mouse or a finger in the strip, which counts at once because it can't be meant for something else. Time alone doesn't do it, because a form that the tool drew can be gone through as slowly as one likes. The line says so, also to a screen reader.
 - **A line that comes with a press waits for its end.** A press in a tool takes the keyboard from the field as soon as it begins. The line that then says where the keys went takes its room a second later: at once, it would make the tool lower, and what is pressed would move away before the press ends ([experiment 84](../experiments/0084-what-the-tests-found-in-webkit.md)).
+- **When Flab's answer to a press arrives, the keyboard only moves if the person didn't take it elsewhere.** After an answer it goes on to the next question, or else to the field, if it is still in the card that was answered, or nowhere. After "Add" it stays where it is. Somebody who writes in the field by then goes on writing: the rest of their words went nowhere before ([experiment 98](../experiments/0098-four-more-page-tests-that-fail-now-and-then.md)).
 - If a tool shows a conversation with `flab.show`, the keyboard goes to the panel, never into the field. It goes to the field only if the person opened the conversation on Flab's own page, which also counts as being here. When Flab puts the keyboard into the field by itself, a tool that gets it right after may have been clicked into, so it goes to the first line and not back into the field.
 
 **A tool can't take the keyboard** from somebody who writes in Flab's part.
@@ -68,6 +69,7 @@ The keyboard is in the tool, and the person can't see the difference between a f
 The page can change in the moment in which you press something: an answer from another page, a new question, or a tool that shows another conversation.
 
 - **A button does nothing until it has been on the screen for half a second,** at the same place and with the same meaning. It looks pale until then. That is longer than between seeing something and pressing it, and than between two clicks of a double click.
+- **So does the yes in a question that a tool can have opened,** wherever it is, such as allowing a command, opening an address or ending a run. "No" and `Esc` count at once.
 - **What only takes a right away doesn't wait:** "Ask me again" for what is allowed in a conversation, and "Take it back" for the notes of a goal. Who holds the right could keep such a button waiting for as long as it likes, by writing or asking, and a press by mistake costs little. Keys that were meant for a tool still don't count.
 - Three parts wait on their own: the questions, "Stop", and "Send". What counts as another meaning is another conversation, another question, another turn, another place for a new conversation, a text from a tool, or the keyboard coming in from outside: then every button and `Enter` wait again.
 - A click or a tap that comes during a wait starts it again, so somebody who clicks on and on in one place never presses what appeared there. Slower clicks than that still count.
@@ -225,7 +227,7 @@ How this is done is in [the plan](../plans/wave-4-the-working-day.md#9-next-step
 - `Tab` goes from the tool into the strip, and needs one press more to reach the field. `Ctrl+F` finds text in both.
 - Somebody who is very fast has to press a second time. The button says why by looking pale.
 - A tool of your own that lists conversations works too: it calls `flab.show(conversation)`, or selects one that the panel follows.
-- `flab/run.answer` stays as it is. A run's question has fixed answers, and Flab asks for tools that aren't its own ([0035](0035-one-file-for-a-tool.md)).
+- `flab/run.answer` stays as it is. A run's question has fixed answers, and it needs a press in the tool ([0014](0014-isolated-tools.md#what-you-press-in-a-tool-happens)).
 - A question about a run takes no typing of ids, and sending has no surprises.
 - Text from a log or a tool can contain instructions. You can read it before you send it. The person sees the beginning and the end of a long card. The middle reaches the engine only if it asks, and can hold what nobody read. The marks and the warning don't make a stranger's text harmless.
 - **Flab filters no secrets out of run logs, evidence or files** that go on a card. A token that a command printed is on the card, and goes to the engine and its provider. Reading the card before sending is the only guard.

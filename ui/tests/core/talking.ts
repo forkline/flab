@@ -66,17 +66,20 @@ export async function openWhere(page: Page, name: 'Where it works' | 'About' = '
   return choices
 }
 
-/** Chooses one of them, and closes it. */
-async function chooseWhere(page: Page, name: 'Where it works' | 'About', title: string | RegExp) {
-  const choices = await openWhere(page, name)
+/** A press on one of them has chosen, and closes them. */
+export async function chooseAbout(page: Page, title: string | RegExp) {
+  const choices = await openWhere(page, 'About')
+  await choices.getByRole('radio', { name: title }).click()
+  await expect(choices).toHaveCount(0)
+}
+
+/** This one stays open, because there is more to choose in it. */
+export async function choosePlace(page: Page, title: string | RegExp) {
+  const choices = await openWhere(page)
   await choices.getByRole('radio', { name: title }).check()
   await page.keyboard.press('Escape')
   await expect(choices).toHaveCount(0)
 }
-
-export const chooseAbout = (page: Page, title: string | RegExp) => chooseWhere(page, 'About', title)
-export const choosePlace = (page: Page, title: string | RegExp) =>
-  chooseWhere(page, 'Where it works', title)
 
 /** Presses something in the menu of the conversation. */
 export async function more(page: Page, name: string | RegExp, title = 'Conversation') {
@@ -84,6 +87,15 @@ export async function more(page: Page, name: string | RegExp, title = 'Conversat
   const menu = here.getByRole('dialog', { name: 'More about this conversation' })
   await pressToOpen(here.getByRole('button', { name: 'More about this conversation' }), menu)
   await menu.getByRole('button', { name }).click()
+}
+
+/** The work item that it goes on, among what there is to know about the conversation. */
+export async function worksOn(page: Page, title: string) {
+  await more(page, 'About this conversation')
+  const facts = page.getByRole('dialog', { name: 'About this conversation' })
+  await expect(facts.getByRole('button', { name: `${title} Open the work item` })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(facts).toHaveCount(0)
 }
 
 /** Only for the first moment in which nothing can be pressed. A person needs longer than that. */

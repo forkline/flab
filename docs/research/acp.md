@@ -57,9 +57,9 @@ From the ACP pages, and from watching OpenCode 2.6.6 with a fake model and a cli
 
 So for step 13:
 
-- "This session" can't be OpenCode's "Always allow". Lab has to remember it itself and answer "Allow once" each time, compared with the full command or path, never with the title alone.
+- "This session" can't be OpenCode's "Always allow". Flab has to remember it itself and answer "Allow once" each time, never by the title alone. How far each engine's "always" goes was measured later ([experiment 94](../experiments/0094-what-an-engine-offers-to-remember.md)).
 - Show the command or path in full, and make hidden characters visible. The title is text from the agent.
-- A request blocks the turn until it's answered. It isn't part of the history that `session/load` repeats, so Lab's own record is the only place that knows it.
+- A request blocks the turn until it's answered. It isn't part of the history that `session/load` repeats, so Flab's own record is the only place that knows it.
 - Tell the user that rejecting ends the turn in OpenCode, so the next message has to say how to go on.
 
 ### Tool calls
@@ -91,7 +91,7 @@ Read on 24 December 2026: [subagents in version 1](https://agentclientprotocol.c
 | A client says `subagents: {}` when it connects. In version 2 every client has to understand them. | Ignored it. It has an option of its own, `opencode/child-session-updates`. |
 | The parent announces a child with `subagent_update`: id, title, description, folder and state. Then the child's updates come with its own `sessionId`. | Sends `opencode/session/child_update`, with nearly the same in it |
 | Every child has exactly one parent, and can have children itself | The same |
-| The client can't prompt a child. It can stop one only if the agent says so (`cancel`). | Says nothing about stopping one |
+| The client can't prompt a child. It can stop one only if the agent says so (`cancel`). | Doesn't say so, but `session/close` with its id stops one ([experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)) |
 | A request for permission carries the id of the child | It carries the id of the main session. The child is in `_meta`. |
 | The end of the parent's turn doesn't mean that its children stopped. The parent can go on without a new prompt. | The same. Neither says when the parent is done. |
 | The cost of the main session includes its children | It does, until the end of the turn. Nothing comes afterwards. |
@@ -129,7 +129,7 @@ The security page treats everything from an agent as untrusted: no scripts or ra
 
 ## The two engines
 
-What a second engine had to answer. OpenCode 2.6.6 is from the tests above, Claude Code from [experiment 64](../experiments/0064-can-claude-code-be-an-engine.md), on 25 December 2026.
+What a second engine had to answer. OpenCode 2.6.6 is from the tests above, Claude Code from [experiment 64](../experiments/0064-can-claude-code-be-an-engine.md), on 25 December 2026. The rows from "A message in a running turn" on are from [experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) and [experiment 97](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md), on 30 December.
 
 | Question | OpenCode | Claude Code |
 | --- | --- | --- |
@@ -140,6 +140,12 @@ What a second engine had to answer. OpenCode 2.6.6 is from the tests above, Clau
 | A structured question | A form | A form, over the adapter |
 | How far "always" goes | Further than one session, and its name doesn't say it | A rule in the project's settings, and it can switch to `acceptEdits` |
 | Does rejecting end the turn | Yes | No |
+| A message in a running turn | `_session/steering` | Yes, but while the model writes it becomes the next turn |
+| A fork | The whole session, in the same folder. From a message or into another folder only over HTTP. | From any message, also into another folder |
+| Going back with files | Over HTTP, in a Git repository, also what a shell changed | Only files that `Write` and `Edit` changed |
+| Stopping one subagent | `session/close`. Those below it go on. | `stop_task`. Those below it go on. |
+| Limits | Only when one is reached | With a subscription, also before one is reached. Seen with one real prompt and a scripted model. The documentation names the event only for a limit that is met. |
+| Tests without an account | Yes | Yes, with a model that speaks `/v1/messages` |
 
 ## Claude Code
 

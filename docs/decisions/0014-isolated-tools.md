@@ -1,4 +1,4 @@
-# 0014. Every tool runs in its own isolated frame, and the shell asks before a tool does what can't be undone
+# 0014. Every tool runs in its own isolated frame, and what you press in it happens
 
 **Accepted** on 23 December 2026. Pointing at a part of a tool came on 24 December 2026.
 
@@ -9,7 +9,7 @@ Agents will write many of the tools, some of them while following text that they
 Isolation leaves three things to settle:
 
 - **The shell never sees the keys that you press inside a tool,** and that is where the keyboard is most of the time.
-- **Some things that a tool can ask for can't be undone.** Cancelling a run ends the work of an agent. Opening a link sends the whole address to someone else's server, so a tool could put what it has read into it.
+- **Some things that a tool can ask for can't be undone.** Cancelling a run ends the work of an agent. Opening a link sends the whole address to someone else's server, so a tool could put what it has read into it. Everything else can be put right, and there a question only teaches people to say yes.
 - **The shell can't look into a tool's frame,** and "make this wider" needs a "this".
 
 ## Decision
@@ -34,22 +34,38 @@ The parts are in [Flab UI](../../ui/README.md#how-isolation-works).
 - **A tool can open it at most twice in three seconds,** unless you ran a command in between. So a tool that keeps asking leaves you time to close it.
 - When the palette closes, the keyboard goes back to the same place in the tool.
 
-### The shell asks before a tool cancels a run or opens a link
+### What you press in a tool happens
 
-**The shell asks, in its own dialog and with its own words.** The tool never sees the dialog and can't answer it.
+**Changed on 29 December 2026.** Before, Flab's page asked again for nearly everything, in a dialog. You had just pressed the button, so the dialog said nothing new, and people stop reading those.
 
-| A tool asks for | The shell shows |
-| --- | --- |
-| `flab/run.cancel` | The title of the run as Flab knows it, and that it can't be undone |
-| Opening a link | The full address. Only `http` and `https`. It opens from your press on the dialog's button, because WebKit opens nothing later, in a new tab that doesn't know where it came from. |
-
-- **Only while the tool has the keyboard,** which means that you just did something in it. Otherwise the answer is no.
-- **At most twice in three seconds,** together with the command palette. It may have been your press that was one too many, so the page says that nothing opened and that you can press again.
-- **The way back has the focus,** so pressing Enter by accident changes nothing.
-- **For the tool, "no" is an answer like any other.**
-- **Answering and resuming don't ask again when the tool came with Flab.** They are what you came for, and the question is already on the screen. For every other tool the shell asks before these too ([0035](0035-one-file-for-a-tool.md)). The core takes only one answer to a question.
+- **Only from your press, and only what the tool declared.** The tool has the keyboard, and the press is a few seconds old at most. Otherwise the answer is no. A press on Flab's page beside the tool isn't one, and neither is a key or a closing dialog that brings the keyboard into it.
+- **Where Flab can't tell for certain that you pressed in the tool, it asks in a dialog.** That is so in Firefox, where a tool can take the keyboard by itself, in Safari, which nobody has measured, and in every browser for some seconds after a press on Flab's page ([experiment 92](../experiments/0092-was-it-pressed-in-the-preview.md)). Flab's own tools don't need that.
+- **Answering and resuming a run, and making, changing, closing and reopening a work item happen at once.** The same for confirming a note. Flab's page says what happened, with the title that Flab knows, and has the way back or the way there. If one press did two things, it says both. The words lie beside the title of the workspace, or stand at the end of the page where there is no room for them, so nothing moves away under your next press, and after a press on their button the keyboard is in the tool again.
+- **An answer to a run with a message asks,** unless the tool is Flab's own. The next worker takes the message for your words, and it can't be taken back, so the dialog shows all of it.
+- **Cancelling a run still asks,** because an agent's work ends and nothing brings it back. The dialog has the title of the run as Flab knows it, and the way back has the focus. That counts at once, and [the yes after half a second](0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared), so a press that was for the tool is no yes.
+- **A draft of a factory needs no press,** because nothing runs it before you save it in Flab's own form ([0004](0004-factories-in-yaml.md#a-tool-keeps-a-draft-and-only-you-save-it)). So a tool can keep it while you type.
+- **What has a form of Flab's still opens it:** a new conversation, a run, a check of a branch, a file of the Flab repository. The form is where you say what you want, and not a second question.
+- **At most twice in three seconds, a tool does or asks something,** together with the command palette. After that the page says what happened, that the rest didn't, and that you can press again. So a tool can't do ten things with one press.
 - **When nobody knows whether an action happened, its result is `unknown`:** the reply got lost, or the core failed half way. The tool says so plainly and doesn't guess.
 - **Starting a run belongs to the shell,** not to a tool. What it sends stays the same until you change what you wrote, so sending it again after a lost reply never starts a second run.
+
+What you risk: a tool that you kept can do one of these things when you press something else in it. You see it, and only what its file declares is possible.
+
+This is for a tool that you have. A preview holds all of it in a line: see [0015](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything).
+
+### A link opens with the press
+
+An address can carry out what a tool has read: `https://example.com/?text=…`. So this is a wall, and in the usual case nobody notices it.
+
+- **Only `http` and `https`,** only from your press, and in a new tab that doesn't know where it came from.
+- **It is held to a press in that tool,** as what a tool does is. Where Flab can't tell for certain that you pressed there, it asks with the whole address, also for a server that you allowed. That is so in Firefox and Safari, and in every browser for some seconds after a press on Flab's page.
+- **A tool of Flab's own opens every address.**
+- **Any other tool opens at once what is in a ticket that Flab gave it,** if it is exactly that address. The tool can choose among them, but can't put anything into one. Your notes on the work item of a ticket don't count, because a tool can write those.
+- **For an address that the tool put together, Flab asks once for each server and tool,** and shows all of the address. "Open links to github.com from this tool" lasts. You take it back where the rights of the tool are, and another tool or extension that gets the same name asks for itself.
+- **Only you on Flab's page can say yes.** Neither the tool nor an agent can.
+- **WebKit needs the press itself** ([experiment 95](../experiments/0095-does-a-press-in-a-tool-open-a-window.md)). So the library sends a word without content to the page's window, right before it asks for an address. If that comes too late, a dialog has the address and a button. One press opens one address.
+
+What you risk: after that yes, the tool can put what it reads into addresses of this server, each time you press something in it. The server's owner could see that in a log.
 
 ### The tool's own page says what you point at
 
@@ -78,9 +94,12 @@ What the agent gets exactly is in [Extending Flab](../extensions.md#ask-an-agent
 | **Asking** | |
 | The tool asks by itself | A tool that means harm wouldn't |
 | Ask for every action | People stop reading, and then the question protects nothing |
-| Undo instead of asking | An agent's turn can't be taken back |
+| Undo instead of asking, for everything | A cancelled run and an opened address can't be taken back |
+| Ask before every link, with its whole address | It was like that. A tool that shows tickets asked with each of them, so nobody read it. |
+| One yes for all links of a tool | Then any server could get what the tool reads, and nobody would see which one |
+| Know the addresses that a command printed | The tool gives values to a command, and one that prints them again would let it put anything into an address |
 | Let the sandbox open windows (`allow-popups`) | A tool could send out everything it reads in one address, without anyone seeing it |
-| Show only the host of a link | What leaves your computer is in the rest of the address |
+| Show only the host of a link that a tool put together | What leaves your computer is in the rest of the address |
 | **Pointing** | |
 | Send a picture | Not every model can read one, and it can show more than you meant |
 | Give the shell access to the frame | It would end the isolation |
@@ -95,7 +114,6 @@ What the agent gets exactly is in [Extending Flab](../extensions.md#ask-an-agent
 - Menus and pop-ups inside a tool are limited to its panel.
 - Flab keeps Ctrl+K for itself, and a tool can't use it. Another shortcut goes the same way, with its own message and the same check.
 - A tool without the library doesn't pass the keys on, unless it sends the message itself. It also can't be pointed at. You can still describe the part in words.
-- A link takes two clicks.
 - An action that a tool adds says itself whether Flab asks before it ([0017](0017-tools-communicate-through-flab.md)).
 - Flab records which tool answered a question ([0027](0027-signing-in-a-page.md)).
 - A tool could lie about its part. The agent then looks in the wrong place, and you see that in the preview.

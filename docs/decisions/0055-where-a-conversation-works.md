@@ -1,6 +1,6 @@
-# 0055. A conversation works in a private copy unless you choose your own folder, and what you allow there counts for the whole command or path
+# 0055. A conversation works in a private copy unless you choose your own folder, and a yes there counts for what the engine itself would remember
 
-**Accepted** on 24 December 2026. **Accepted** on 28 December 2026, and not built: [Only Flab](#only-flab).
+**Accepted** on 24 December 2026. **Accepted** on 28 December 2026, and not built: [Only Flab](#only-flab). **Changed** on 29 December 2026: [what "Allow here" is for](#what-allow-here-is-for).
 
 ## Context
 
@@ -21,7 +21,7 @@ You choose one when you start, and it stays the same, because an engine ties a s
 | **An empty folder** | A new folder inside the conversation's own | The default without a product |
 | **Your Flab repository** | [That folder itself](#your-flab-repository) | Only without a product, and only if you choose it for this conversation |
 
-The place is always on the screen, in a quiet line below the field, and "In your own folder" with its path. It has no colour of danger, because you chose it. The copy is made with the first message, not when you open the form: opening something never does work.
+The place is always on the screen, in a quiet line below the field, and "In your own folder" with its path. It has no colour of danger, because you chose it ([security](../security.md#walls-before-questions)). The copy is made with the first message, not when you open the form: opening something never does work.
 
 ### Only Flab
 
@@ -85,28 +85,44 @@ Two conversations in "my folder" are allowed. Where you choose the place, and in
 | Answer | What Flab tells the engine | How long it counts |
 | --- | --- | --- |
 | **Allow once** | Allow once | This request |
-| **Allow in this conversation** | Allow once, each time that the same request comes | Until you take it back or delete the conversation. Also after a restart. |
+| **Allow … here** | Allow once, each time that [what it is for](#what-allow-here-is-for) comes | Until you take it back or delete the conversation. Also after a restart. |
 | **No** | Reject once | This request |
 
 Flab never chooses an engine's "always". If an engine offers no "once", or two of them, Flab says so and offers only "No".
 
 **No limits and no sandbox.** Which requests come at all is up to the engine and its configuration ([0007](0007-acp-for-engines.md)). OpenCode asks about very little unless you set it up. How much is chosen [where the model is](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field).
 
-### What "the same" means
+### What "Allow here" is for
 
-It depends on the kind of the request. The engine's tool has to be the same one too. The answers are "No", "Allow once" and "Allow in this conversation". The last one leads, because a yes that lasts spares the next question. It says what it covers when the pointer rests on it, and to a screen reader.
+It is never wider than what both engines offer to remember themselves ([experiment 94](../experiments/0094-what-an-engine-offers-to-remember.md)), and wide enough that the next step of the same work doesn't ask. The core puts it into words, a short one for the button and the whole rule, so every place says the same.
 
-| Kind | Has to be the same, in every character | It says that Flab allows |
+The answers are "No", "Allow once" and, such as for `cargo test`, "Allow cargo test here". The last one leads, because a yes that lasts spares the next question. The whole rule stands directly above the answers: "Commands that begin with cargo test, for all agents of this conversation." It is there for as long as the button is, also on a phone, where nothing can rest on a button to read more.
+
+| Request | A yes is for | Such as |
 | --- | --- | --- |
-| A command (`execute`) | The command, its folder and all other settings. Only the engine's `description` may differ, because a model words it anew each time. | "Exactly this command" |
-| Reading or changing files | The kind, all full paths, and all settings that Flab doesn't know. The text may differ. | "Any change to this file", or reading it |
-| Anything else, also moving and deleting | Everything that the tool was given | "Exactly this" |
+| **A command of a known program and part** | All commands that begin like this, in the conversation's folder or below | `cargo test`, `git commit`, `npm run lint` |
+| **Changing a file in the folder** | Changing files there | |
+| **Reading a file in the folder** | Reading files there. Neither engine asks for that unless you set it up. | |
+| **Reading a web page** | That server | `https://docs.rs` |
+| **Another command** | Exactly this command, with its folder and its other settings. Only the engine's `description` may differ, because a model words it anew each time. | `rm -r out` |
+| **Another file** | Changing or reading exactly this file. The text may differ. | |
+| **Anything else,** also moving and deleting | Exactly this | |
 
+**A command is only "exactly this"** if a shell would do more with it than start this one program with these words, or if it can be used to run anything:
+
+- `;`, `&&`, `||`, `|`, `&`, `$()`, backticks, `<`, `>`, a variable, a pattern such as `*`, or a second line.
+- A program that runs what it is given, such as `bash -c`, `sh`, `python -c`, `env`, `xargs` or `sudo`. There is no list of these. There is a list of those that may be wider, and all others aren't on it.
+- An option that names a program, a configuration or a file to write, or that gives code to run, and a path out of the folder. Such as `--config`, `--upload-pack` and `--output`, `--node-options` of npm, `-p:` of `dotnet`, and `-ldflags` of Go. The list has them for each program, and an ordinary option of a test stays covered.
+
+**A file is only "exactly this"** if it is outside of the folder, or if a part of its path begins with a dot. Such files can hold secrets, or say what Git, shells and engines run.
+
+- **What a yes is for is written down when the request comes.** A later Flab with other rules doesn't make an older yes wider.
+- **"Exactly this" is compared in every character,** and the engine's tool has to be the same one too.
 - A title is never enough. If the engine doesn't say which tool it is or what it was given, only "once" and "No" are offered.
 - The paths of a request are meant to show where an agent works, and an engine can leave some out. So for files, what the tool was given has to name the same files. If it doesn't, everything has to be the same.
-- **A path that leads elsewhere is asked for every time.** A path is compared as text, and the same text can come to lead somewhere else: a file or a folder is replaced by a symbolic link, or there is `..` in it. So when a request comes, the runner looks at every file and folder that it names. It looks from the folder that the request says the engine is in, too. If `..` is in one of them, if it begins with `~`, or if a part of it is a link, only "once" and "No" are offered, and nothing that was allowed before counts. It writes that down with the request. The way to the folder in which the engine works may have links, because that is your own.
-- An answer also counts for other open requests that are the same. In OpenCode, one call outside the folder can ask twice, with equal requests: "Allow in this conversation" answers both, and "Allow once" only the first ([experiment 28](../experiments/0028-writing-while-agents-work.md)).
-- What you allowed counts for all agents of the conversation, because it is the same command in the same folder. An agent below the main one can ask too, and the question names it.
+- **A path that leads elsewhere is asked for every time.** A path is compared as it is written, and the same text can come to lead somewhere else: a file or a folder is replaced by a symbolic link, or there is `..` in it. So when a request comes, the runner looks at every file and folder that it names. It looks from the folder that the request says the engine is in, too. If `..` is in one of them, if it begins with `~`, or if a part of it is a link, only "once" and "No" are offered, and nothing that was allowed before counts. It writes that down with the request. The way to the folder in which the engine works may have links, because that is your own.
+- An answer also counts for other open requests that are the same. In OpenCode, one call outside the folder can ask twice, with equal requests: "Allow this here" answers both, and "Allow once" only the first ([experiment 28](../experiments/0028-writing-while-agents-work.md)).
+- What you allowed counts for all agents of the conversation, as in the engines. An agent below the main one can ask too, and the question names it.
 
 ### What you see before you answer
 
@@ -159,8 +175,10 @@ All of it: the whole command or path, with hidden characters made visible, and t
 | A second model that judges each request | Others say themselves that it is no security boundary, and nobody could say why it said yes |
 | **What is allowed** | |
 | Pass on the engine's "always" | In OpenCode it allowed another command too, in every later session |
-| Patterns, such as "all `git` commands" | `git` can run any program. A pattern looks narrow and isn't. |
-| Ignore spaces or the order of options | Flab would have to understand each shell. Being asked once more costs less than a mistake. |
+| Only the same request in every character, as until 29 December 2026 | `cargo test` for one package and then for another asked twice, and so did each file of a change. Who is asked all the time says yes without reading ([security](../security.md#walls-before-questions)). |
+| A whole program, such as all `git` commands, as OpenCode offers for some | `git -c` and others run any program. A pattern looks narrow and isn't. |
+| Whatever the engine offers with each request | Claude Code offers `cargo test` for `cargo test > file`, and OpenCode every command of `python3`. The narrower of the two is easy to say in a few words. |
+| `make test` with other arguments, as both engines offer | An argument of `make` can replace each program that it starts, and one of `just` can name another recipe. The same `make test` is asked about once anyway. |
 | Remember for a product or for ever | That is what the engine's own configuration is for |
 | Answer "No" when nobody comes, after a time | In a conversation you are there, or you come back. Runs reject by themselves, because nobody watches them. |
 | Let the conversation tool draw the buttons | A tool could show one command and allow another |
@@ -173,11 +191,11 @@ All of it: the whole command or path, with hidden characters made visible, and t
 - What is in a submodule stays behind, as in runs. If there are files that no commit of it has, “Next step” says so and Flab makes no branch; looking at the copy and removing it work as always ([0008](0008-one-runner-per-run.md#a-private-copy-and-a-branch-as-the-result)).
 - Copies need space. The list of conversations shows how much, and you can remove the copy and keep the text ([0061](0061-a-conversation.md)).
 - Runs don't read `.worktreeinclude`. That would make their result depend on files that nobody recorded.
-- The same command can do something else the second time, for example if it starts a script that has changed. Flab can't see into it. The same goes for a path inside the command that has become a link.
+- **What you risk with "Allow here":** a command that you allowed can do something else the next time. `cargo test` and `npm run lint` run what the files say, and the agent can change these files. In the terminal of both engines it is the same. A path inside of a command can also have become a link.
 - Flab looks when the request comes, and the engine acts later. A link that is made in between is followed.
 - If a folder above your home is itself a link, files outside the conversation's folder are asked for every time.
 - "Allow once" for a path that is a link doesn't say where it leads.
-- A command that differs a little, such as a commit message, asks each time.
+- A command with a pipe, a second command or a redirect asks each time that it differs. Both engines are wider there.
 - An engine that waits keeps its memory, about as much as we measured in [experiment 25](../experiments/0025-what-a-conversation-needs.md).
 
 ## See also

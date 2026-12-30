@@ -238,7 +238,14 @@ test('the title, the answer and a form of an engine are never HTML', async ({ pa
   await expect(strip(page).getByLabel(bad)).not.toHaveCount(0)
   await expect(answers(page).first()).toContainText('<b>bold</b>')
   for (const frame of page.frames()) {
-    expect(await frame.locator('img, b').count()).toBe(0)
+    expect(await frame.locator('img').count()).toBe(0)
+    // Flab's own words have bold ones too.
+    expect(
+      await frame
+        .locator('b')
+        .filter({ hasText: /^bold$/ })
+        .count(),
+    ).toBe(0)
   }
   await click(page, 'Skip')
   await expect(answers(page).last()).toContainText('decline')
@@ -352,12 +359,13 @@ test('a card shows all of a long change, and nothing of it scrolls sideways', as
   await expect(card).toContainText('line 299')
   await expect(card).toContainText('line 0')
   await expect(card).toContainText('the very end')
-  const wider = await card.evaluate(
-    (article) =>
-      [article, ...article.querySelectorAll('*')].filter((e) => e.scrollWidth > e.clientWidth + 1)
-        .length,
+  const wider = await card.evaluate((article) =>
+    [article, ...article.querySelectorAll('*')]
+      // What only a screen reader gets is one pixel wide.
+      .filter((e) => e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1)
+      .map((e) => e.outerHTML.slice(0, 200)),
   )
-  expect(wider).toBe(0)
+  expect(wider).toEqual([])
 })
 
 test('what can’t be shown can’t be allowed', async ({ page, create }) => {
@@ -403,7 +411,7 @@ for (const [where, width, height] of [
     const card = strip(page).getByRole('article')
     const no = card.getByRole('button', { name: 'No', exact: true })
     const once = card.getByRole('button', { name: 'Allow once' })
-    const always = card.getByRole('button', { name: 'Allow in this conversation' })
+    const always = card.getByRole('button', { name: 'Allow this command here' })
     await expect(no).not.toHaveAttribute('aria-disabled', 'true')
     for (const button of [no, once, always]) expect(await isThere(button)).toBe(true)
     await expect(card.getByRole('button').first()).toHaveText('No')
@@ -450,6 +458,8 @@ test('a button that was scrolled to counts at the next press', async ({ page, cr
   const bench = await create({ talk: [['answered']] })
   await bench.serve()
   await openTalk(page, bench)
+  // Its keyboard is open.
+  await resize(page, { width: 360, height: 300 })
   await field(page).fill('Run it')
   const send = strip(page).getByRole('button', { name: 'Send', exact: true })
   await expect(send).not.toHaveAttribute('aria-disabled', 'true')
@@ -485,7 +495,7 @@ for (const [width, height] of [
     const answers = [
       card.getByRole('button', { name: 'No', exact: true }),
       once,
-      card.getByRole('button', { name: 'Allow in this conversation' }),
+      card.getByRole('button', { name: 'Allow this command here' }),
     ]
     await expect(once).not.toHaveAttribute('aria-disabled', 'true')
     for (const button of answers) expect(await isThere(button)).toBe(true)
@@ -502,22 +512,21 @@ for (const [width, height] of [
 
     // The field is one line, and what stops the engine stays.
     await expect(press(page, 'Stop')).toBeVisible()
-    await expect(choice(page)).toHaveCount(0)
+    await expect(press(page, 'Send')).toBeHidden()
     await field(page).click()
     await expect(press(page, 'Send')).toBeVisible()
-    await expect(choice(page)).toBeVisible()
     await field(page).fill('Kept')
 
     // What was written stays, and a key on the one line sends none of it.
     await page.reload()
     // Whoever is in the field before the question comes keeps all of it.
     await expect(once).toBeVisible()
-    await expect(choice(page)).toHaveCount(0)
+    await expect(press(page, 'Send')).toBeHidden()
     await expect(field(page)).toHaveValue('Kept')
     await field(page).focus()
     await page.waitForTimeout(1_000)
     await field(page).press('Enter')
-    await expect(choice(page)).toBeVisible()
+    await expect(press(page, 'Send')).toBeVisible()
     await page.waitForTimeout(1_000)
     await expect(field(page)).toHaveValue('Kept')
     await expect(strip(page).getByRole('list', { name: /wait to be sent/ })).toHaveCount(0)
@@ -565,7 +574,7 @@ test('after a tool, what Flab opens takes keys, and a mouse counts at once', asy
   const bench = await create({ talk: [[asks('make'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
-  const tool = page.locator('iframe[title="Conversation"]')
+  const tool = page.locator('iframe[title="Conversations"]')
   await page.waitForTimeout(600)
   await tool.click()
   await command(page, 'New conversation')
@@ -647,7 +656,10 @@ test('what is allowed for the conversation is asked once, and can be taken back'
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Test it')
-  await click(page, 'Allow in this conversation')
+  await expect(strip(page)).toContainText(
+    '“Allow this command here”: Exactly this command, for all agents of this conversation.',
+  )
+  await click(page, 'Allow this command here')
   await expect(status(page)).toContainText('It’s your turn.')
   await more(page, 'About this conversation')
   const about = page.getByRole('dialog', { name: 'About this conversation' })
@@ -658,7 +670,7 @@ test('what is allowed for the conversation is asked once, and can be taken back'
   await write(page, 'Again')
   await expect(press(page, 'Allow once')).toBeVisible()
   await click(page, 'No')
-  await expect(talk(page).getByText('Not allowed')).toBeVisible()
+  await expect(talk(page).getByText('You didn’t allow')).toBeVisible()
 })
 
 test('what is allowed is taken back also while the agent goes on asking', async ({
@@ -671,7 +683,7 @@ test('what is allowed is taken back also while the agent goes on asking', async 
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Test it')
-  await click(page, 'Allow in this conversation')
+  await click(page, 'Allow this command here')
   await more(page, 'About this conversation')
   const back = page.getByRole('button', { name: 'Ask me again' })
   await expect(back).toBeVisible()
@@ -747,7 +759,12 @@ test('another page answers first, and nothing here is pressed by accident', asyn
   const other = await context.newPage()
   await openTalk(other, bench)
   await choose(other, 'Test it')
-  await click(other, 'Allow once')
+  // What comes in late around the button moves it, and then a press doesn't count (0057). This is
+  // about the first page, so the other one presses again, as a person does.
+  await expect(async () => {
+    await click(other, 'Allow once')
+    await expect(press(other, 'Allow once')).toHaveCount(0, { timeout: 2_000 })
+  }).toPass()
   await expect(press(page, 'Allow once')).toHaveCount(0)
   await expect(answers(page)).toContainText('allow_once')
 })
@@ -810,9 +827,9 @@ test('a hundred tool calls are one line each, and open to what they printed', as
   await expect(lines).toHaveCount(100)
   await expect(lines.last().locator('summary')).toContainText(/Failed.*exit 1/)
   await lines.last().locator('summary').click()
-  await expect(lines.last().locator('pre')).toHaveText('red 99')
+  await expect(lines.last().locator('pre:not(.exact)')).toHaveText('red 99')
   // All of them are found in the page, although they are folded.
-  await expect(lines.nth(3).locator('pre')).toHaveText('red 3')
+  await expect(lines.nth(3).locator('pre:not(.exact)')).toHaveText('red 3')
 })
 
 test('an engine that doesn’t start is explained, and the message isn’t lost', async ({
@@ -1017,6 +1034,35 @@ test('a new text that begins with the words on their way stays whole', async ({ 
   await expect(field(page)).toHaveValue('Deploy not before Monday')
 })
 
+test('one yes is for commands that begin alike, and the question says so', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [
+      [asks('cargo test', '.'), 'answered', asks('cargo test --lib one', '.'), 'answered'],
+      [asks('cargo publish', '.'), 'answered'],
+    ],
+  })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Test it')
+  await expect(strip(page)).toContainText(
+    '“Allow cargo test here”: Commands that begin with cargo test, for all agents of this conversation.',
+  )
+  await click(page, 'Allow cargo test here')
+  await expect(status(page)).toContainText('It’s your turn.')
+  await more(page, 'About this conversation')
+  const about = page.getByRole('dialog', { name: 'About this conversation' })
+  await expect(about).toContainText('Commands that begin with cargo test')
+  await expect(about).toContainText('Used 2 times.')
+  await about.getByRole('button', { name: 'Close' }).click()
+  // Another command of the same program is another question.
+  await write(page, 'Publish it')
+  await expect(press(page, 'Allow once')).toBeVisible()
+  await click(page, 'No')
+})
+
 test('how much an engine asks is chosen where its model is, and nothing warns of it', async ({
   page,
   create,
@@ -1028,17 +1074,33 @@ test('how much an engine asks is chosen where its model is, and nothing warns of
   await write(page, 'Hello')
   await expect(answers(page).last()).toHaveText('One.')
   await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: 'Mode' })
+  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
   await expect(menu(page)).toContainText('paid by use')
   await expect(mode).toHaveValue('default')
-  await mode.selectOption({ label: 'Ask nothing' })
-  await expect(mode.locator('option:checked')).toHaveText('Ask nothing, from the next message')
+  await mode.selectOption({ label: 'Asks nothing' })
+  await expect(mode.locator('option:checked')).toHaveText('Asks nothing, from the next message')
+  // Who chose it knows it. The colour of a warning is for what somebody has to do something about.
+  const colours = () =>
+    strip(page).evaluate((element) =>
+      [element, ...element.querySelectorAll('*')].map(
+        (one) => getComputedStyle(one).backgroundColor,
+      ),
+    )
+  const attention = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'))
+    probe.style.backgroundColor = 'var(--flab-attention-fill)'
+    const { backgroundColor } = getComputedStyle(probe)
+    probe.remove()
+    return backgroundColor
+  })
+  expect(await colours()).not.toContain(attention)
   await page.keyboard.press('Escape')
   await write(page, 'Go on')
   await expect(answers(page).last()).toHaveText('Two.')
   const [one] = await conversationsOf(bench)
   expect((await bench.flab('show', one.ref.id)).mode.mode).toBe('bypassPermissions')
   await expect(strip(page)).not.toContainText(/never|nothing/i)
+  expect(await colours()).not.toContain(attention)
 
   // A new one can begin with it.
   await command(page, 'New conversation')
@@ -1335,7 +1397,9 @@ test('a message that the engine never got is said to be not sent, and nothing el
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Deploy')
-  await expect(talk(page).getByText(/^Interrupted: Your message wasn't sent: /)).toBeVisible()
+  await expect(
+    talk(page).getByText(/^It was interrupted: Your message wasn't sent: /),
+  ).toBeVisible()
   await expect(talk(page).getByText('Nobody knows whether')).toHaveCount(0)
   await expect(strip(page).getByText('may have')).toHaveCount(0)
 })

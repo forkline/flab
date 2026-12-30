@@ -8,7 +8,7 @@ import { resize, tool, untilItCounts } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench, Turns } from './bench.ts'
-import { strip, write } from './talking.ts'
+import { openList, strip, write } from './talking.ts'
 import { asking, box, button, connect, Forkline, openThere, show } from './there.ts'
 import { add, choose, item, itemTitle, openWork } from './work.ts'
 
@@ -318,68 +318,72 @@ test('a foreman elsewhere gets the goal and its notes into the field', async ({ 
   await page.screenshot({ path: `${pictures}/notes-there.png` })
 })
 
-for (const theme of ['paper', 'night']) {
-  test(`notes can be read, and fit, in ${theme}`, async ({ page, create }) => {
-    await page.addInitScript((theme) => {
-      if (location.hostname === 'localhost') localStorage.setItem('theme', theme)
-    }, theme)
-    await page.setViewportSize({ width: 1440, height: 900 })
-    const bench = await create()
-    const goal = await begin(page, bench, true)
-    await post(page, `/api/work/${goal}/notes/change`, { text: 'Euros first.\n', revision: 0 })
-    await post(page, `/api/work/${goal}/notes/allow`, {})
-    await item(page).getByRole('button', { name: 'Start one' }).click()
-    await expect(strip(page)).toContainText('Notes of the goal')
-    await write(page, 'Look at the taxes')
-    await expect(news(page)).toContainText('The notes changed once')
-    // For 5 seconds after somebody sent something, Flab does no action that a tool asks for.
-    await page.waitForTimeout(5_500)
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true })
+  for (const theme of ['paper', 'night']) {
+    test(`notes can be read, and fit, in ${theme}`, async ({ page, create }) => {
+      await page.addInitScript((theme) => {
+        if (location.hostname === 'localhost') localStorage.setItem('theme', theme)
+      }, theme)
+      await page.setViewportSize({ width: 1440, height: 900 })
+      const bench = await create()
+      const goal = await begin(page, bench, true)
+      await post(page, `/api/work/${goal}/notes/change`, { text: 'Euros first.\n', revision: 0 })
+      await post(page, `/api/work/${goal}/notes/allow`, {})
+      await item(page).getByRole('button', { name: 'Start one' }).click()
+      await expect(strip(page)).toContainText('Notes of the goal')
+      await write(page, 'Look at the taxes')
+      await expect(news(page)).toContainText('The notes changed once')
+      // For 5 seconds after somebody sent something, Flab does no action that a tool asks for.
+      await page.waitForTimeout(5_500)
 
-    const check = async (target: Parameters<typeof expectReadable>[0]) => {
-      await expectReadable(target)
-      expect(await lowControls(target)).toEqual([])
-      expect(await sticksOut(target)).toEqual(fits)
-    }
-    const panels = page.getByRole('group', { name: 'Panels' })
-    for (const [width, height] of [
-      [1440, 900],
-      [1280, 720],
-      [390, 844],
-    ] as const) {
-      await resize(page, { width, height })
-      const isPhone = width < 500
-      if (isPhone) await panels.getByRole('button', { name: 'Work item', exact: true }).click()
-      const one = await frameOf(page, 'Work item')
-      await top(page)
-      await check(one)
-      await page.screenshot({ path: `${pictures}/goal-${theme}-${width}.png` })
-      await inNotes(page, 'Versions').scrollIntoViewIfNeeded()
-      await page.screenshot({ path: `${pictures}/goal-${theme}-${width}-notes.png` })
-      await openForm(page, 'Write notes')
-      await expect(typing(page)).toBeVisible()
-      await check(page)
-      await page.screenshot({ path: `${pictures}/form-${theme}-${width}.png` })
-      await typing(page).fill('Euros first.\nMine.\n')
-      const now = await page.evaluate(async (goal) => {
-        const headers = { Authorization: `Bearer ${localStorage.getItem('key')}` }
-        return (await fetch(`/api/work/${goal}/notes`, { headers })).json()
-      }, goal)
-      await post(page, `/api/work/${goal}/notes/change`, {
-        text: `${now.text}Theirs at ${width}.\n`,
-        revision: now.revision,
-      })
-      await expect(dialog(page).getByRole('alert')).toBeVisible()
-      await check(page)
-      await page.screenshot({ path: `${pictures}/both-${theme}-${width}.png` })
-      await dialog(page).getByRole('button', { name: 'Take theirs' }).click()
-      await dialog(page).getByRole('button', { name: 'Close' }).click()
-      await openForm(page, 'Take back the yes')
-      await check(page)
-      await page.screenshot({ path: `${pictures}/writers-${theme}-${width}.png` })
-      await dialog(page).getByRole('button', { name: 'Close' }).click()
-    }
-  })
-}
+      const check = async (target: Parameters<typeof expectReadable>[0]) => {
+        await expectReadable(target)
+        expect(await lowControls(target)).toEqual([])
+        expect(await sticksOut(target)).toEqual(fits)
+      }
+      const panels = page.getByRole('group', { name: 'Panels' })
+      for (const [width, height] of [
+        [1440, 900],
+        [1280, 720],
+        [390, 844],
+      ] as const) {
+        await resize(page, { width, height })
+        const isPhone = width < 500
+        if (isPhone) await openList(page)
+        if (isPhone) await panels.getByRole('button', { name: 'Work item', exact: true }).click()
+        const one = await frameOf(page, 'Work item')
+        await top(page)
+        await check(one)
+        await page.screenshot({ path: `${pictures}/goal-${theme}-${width}.png` })
+        await inNotes(page, 'Versions').scrollIntoViewIfNeeded()
+        await page.screenshot({ path: `${pictures}/goal-${theme}-${width}-notes.png` })
+        await openForm(page, 'Write notes')
+        await expect(typing(page)).toBeVisible()
+        await check(page)
+        await page.screenshot({ path: `${pictures}/form-${theme}-${width}.png` })
+        await typing(page).fill('Euros first.\nMine.\n')
+        const now = await page.evaluate(async (goal) => {
+          const headers = { Authorization: `Bearer ${localStorage.getItem('key')}` }
+          return (await fetch(`/api/work/${goal}/notes`, { headers })).json()
+        }, goal)
+        await post(page, `/api/work/${goal}/notes/change`, {
+          text: `${now.text}Theirs at ${width}.\n`,
+          revision: now.revision,
+        })
+        await expect(dialog(page).getByRole('alert')).toBeVisible()
+        await check(page)
+        await page.screenshot({ path: `${pictures}/both-${theme}-${width}.png` })
+        await dialog(page).getByRole('button', { name: 'Take theirs' }).click()
+        await dialog(page).getByRole('button', { name: 'Close' }).click()
+        await openForm(page, 'Take back the yes')
+        await check(page)
+        await page.screenshot({ path: `${pictures}/writers-${theme}-${width}.png` })
+        await dialog(page).getByRole('button', { name: 'Close' }).click()
+      }
+    })
+  }
+})
 
 test('the notes with the keyboard alone', async ({ page, create }) => {
   const bench = await create()

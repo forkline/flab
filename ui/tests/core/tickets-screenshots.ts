@@ -43,12 +43,9 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
     await page.screenshot({ path: join(folder, `tickets-${name}-${theme}.png`) })
     // The same ticket as a work item, with a run that asks something.
     await board.getByRole('button', { name: 'Make a work item' }).click()
-    const make = page.getByRole('button', { name: 'Make the work item' })
-    await make.waitFor()
-    await page.waitForTimeout(300)
-    await page.screenshot({ path: join(folder, `question-${name}-${theme}.png`) })
-    await make.click()
     await board.getByRole('button', { name: 'Open the work item' }).waitFor()
+    await page.waitForTimeout(300)
+    await page.screenshot({ path: join(folder, `made-${name}-${theme}.png`) })
     const [item] = (await bench.flab('work')).work
     await bench.flab('change', item.ref.id, '--product', 'shop')
     const { ref } = await bench.flab('run', '--work', item.ref.id)

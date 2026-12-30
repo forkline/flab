@@ -165,7 +165,7 @@ export async function panel(definition: PanelDefinition) {
     }
   }
 
-  /** Flab shows the person all of the text first, and says itself where it comes from. */
+  /** Flab says on its own page what was made, or shows all of the text first where it has to ask. */
   async function makeWork({ ref, data }: Shown) {
     if (!ref) return
     try {

@@ -15,6 +15,7 @@ use super::form;
 use super::said::{Card, Choice, Conversation, Place, SAID, Said, Tail, What};
 use super::same::{Covers, Same};
 use super::started::{Started, Starts};
+use super::wide::Wide;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
 use crate::engine;
 use crate::record::{self, Cost, Event, Mode, Opened, Tokens};
@@ -177,8 +178,19 @@ pub struct Open {
     /// What "Allow in this conversation" would allow.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub covers: Option<Covers>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub allows: Option<Allows>,
     /// It is a form with a field that Flab doesn't know.
     pub only_skip: bool,
+}
+
+/// What "Allow in this conversation" counts for, in the same words wherever somebody is asked.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Allows {
+    /// For a button, such as `cargo test`, `changing files` or `this command`.
+    pub short: String,
+    /// Whole, such as `Commands that begin with cargo test`.
+    pub rule: String,
 }
 
 /// Something that an engine may do again without asking.
@@ -188,6 +200,8 @@ pub struct Allowed {
     pub answer: String,
     pub at: Timestamp,
     pub covers: Covers,
+    #[serde(default)]
+    pub allows: Allows,
     /// The request that it was given for.
     pub request: Value,
     /// How often it was used, the first time included.
@@ -254,6 +268,8 @@ struct Asked {
     kind: Kind,
     request: Value,
     same: Option<Same>,
+    /// What the runner said that a yes would count for, if that is more than the same request.
+    wide: Option<Wide>,
     end: AskedEnd,
     /// When it was answered.
     answered: Option<Timestamp>,
@@ -341,6 +357,48 @@ pub struct Talk {
 }
 
 impl Asked {
+    /// What "Allow in this conversation" counts for. Nothing if it isn't possible.
+    fn covers(&self) -> Option<Covers> {
+        let same = self.same.as_ref()?;
+        Some(match &self.wide {
+            None => same.covers,
+            Some(Wide::Commands { .. }) => Covers::Commands,
+            Some(Wide::Reads) => Covers::Reads,
+            Some(Wide::Changes) => Covers::Changes,
+            Some(Wide::Server { .. }) => Covers::Server,
+        })
+    }
+
+    fn allows(&self) -> Option<Allows> {
+        let (short, rule) = match (&self.wide, self.covers()?) {
+            (Some(Wide::Commands { begin }), _) => {
+                (begin.clone(), format!("Commands that begin with {begin}"))
+            }
+            (Some(Wide::Server { address }), _) => {
+                let name = address.split_once("://").map_or("", |(_, name)| name);
+                (name.to_owned(), format!("Reading from {address}"))
+            }
+            (_, covers) => {
+                let (short, rule) = match covers {
+                    Covers::Reads => ("reading files", "Reading files in this folder"),
+                    Covers::Changes => ("changing files", "Changing files in this folder"),
+                    Covers::Command => ("this command", "Exactly this command"),
+                    Covers::Read => ("this file", "Reading this file"),
+                    Covers::Change => ("this file", "Changing this file"),
+                    Covers::Exactly | Covers::Commands | Covers::Server => ("this", "Exactly this"),
+                };
+                (short.to_owned(), rule.to_owned())
+            }
+        };
+        Some(Allows { short, rule })
+    }
+
+    /// Whether a yes to this one for the conversation is a yes to the other one too.
+    fn is_yes_to(&self, other: &Self) -> bool {
+        let is_same = self.same.is_some() && self.same == other.same;
+        is_same || (self.wide.is_some() && self.wide == other.wide)
+    }
+
     fn report(&self) -> Open {
         let mut answers = Vec::new();
         let mut only_skip = false;
@@ -366,7 +424,8 @@ impl Asked {
             kind: self.kind,
             request: self.request.clone(),
             answers,
-            covers: self.same.as_ref().map(|same| same.covers),
+            covers: self.covers(),
+            allows: self.allows(),
             only_skip,
         }
     }
@@ -732,12 +791,16 @@ impl Talk {
                 id,
                 request,
                 leads_away,
+                wide,
             } => {
                 // What was allowed before says nothing about where this one leads.
                 let same = Same::of(&request).filter(|_| !leads_away);
                 // Without it, "Allow in this conversation" isn't possible for this one.
                 let same = same.filter(|_| option(&request, ONCE).is_some());
                 self.add_asked(id, at, Kind::Permission, request, same);
+                if let Some(asked) = self.asked.last_mut() {
+                    asked.wide = wide.filter(|_| asked.same.is_some());
+                }
             }
             Event::FormWaiting { id, request } => {
                 self.add_asked(id, at, Kind::Form, request, None);
@@ -787,6 +850,7 @@ impl Talk {
             kind,
             request,
             same,
+            wide: None,
             end: AskedEnd::Open,
             answered: None,
         });
@@ -875,9 +939,8 @@ impl Talk {
             _ => None,
         });
         own.or_else(|| {
-            let same = asked.same.as_ref()?;
             let mut allowed = self.allowed();
-            let (said, _) = allowed.find(|(_, before)| before.same.as_ref() == Some(same))?;
+            let (said, _) = allowed.find(|(_, before)| before.is_yes_to(asked))?;
             let option = option(&asked.request, ONCE)?.to_owned();
             Some((said.id.as_str(), Answer::Permission(Some(option))))
         })
@@ -987,13 +1050,6 @@ impl Talk {
     pub fn wanted_mode(&self) -> Option<(&str, &str)> {
         self.chosen_mode()
             .filter(|(from, _)| self.mode_from.as_deref() != Some(from))
-    }
-
-    /// Whether a person chose this mode here, and the engine still has it.
-    pub fn is_chosen_mode(&self) -> bool {
-        let mode = self.mode.as_ref().map(|mode| mode.mode.as_str());
-        self.chosen_mode()
-            .is_some_and(|(_, chosen)| mode == Some(chosen))
     }
 
     /// The model that a person wants. The outer value is missing if nobody said anything about it.
@@ -1399,7 +1455,8 @@ impl Talk {
             Some(Allowed {
                 answer: said.id.clone(),
                 at: said.at,
-                covers: asked.same.as_ref()?.covers,
+                covers: asked.covers()?,
+                allows: asked.allows()?,
                 request: asked.request.clone(),
                 uses: self.asked.iter().filter(|one| one.end == by).count(),
             })

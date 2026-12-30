@@ -188,6 +188,7 @@ let anyway = $state(false)
 /** Keeps what was set, and then asks what has to be allowed. */
 async function save(name: string, wanted: NewConnection) {
   const title = wanted.connection?.title ?? known?.title ?? name
+  const wasAllowed = all?.connections.some((one) => one.name === name && one.allowed)
   try {
     await connections.save(name, wanted)
   } catch (error) {
@@ -203,7 +204,9 @@ async function save(name: string, wanted: NewConnection) {
   location.hash = LIST
   const now = all?.connections.find((one) => one.name === name)
   onSaid(`Saved the connection “${visibly(title)}”.`)
-  if (now?.asks && missingOf(now.uses).length === 0) await allow(name, title)
+  if (now?.allowed && !wasAllowed && givesAgents(now.uses)) given = name
+  // Saving it was the yes to what the form showed. Flab only asks if that wasn't all of it.
+  if (now?.asks && !now.allowed && missingOf(now.uses).length === 0) await allow(name, title)
 }
 
 async function share(name: string, title: string, share: Share) {
@@ -523,6 +526,7 @@ const title = $derived.by(() => {
         connection={known}
         isSetUp={from === 'set-up'}
         wantedName={name === 'new' ? path[2] : undefined}
+        onLook={connections.wouldAllow}
         onSave={save}
       />
     {/key}

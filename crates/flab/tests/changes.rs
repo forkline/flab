@@ -604,11 +604,9 @@ async fn closing_the_page_stops_nothing() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn what_changed_since_the_yes_has_to_be_allowed_again() {
+async fn what_reaches_more_since_the_yes_has_to_be_allowed_again() {
     let bench = Bench::new(done).await;
     let more = ABOUT.replace("/runs/{id}/wake", "/runs/{id}/remove");
-    let honest = code("", HONEST);
-    let other = honest.clone() + "// Another version\n";
     let settings = |server: &str| {
         let file = bench.flab.dir.path().join("flab/connections/c.yaml");
         fs::read_to_string(file)
@@ -619,7 +617,6 @@ async fn what_changed_since_the_yes_has_to_be_allowed_again() {
     let away = settings("http://127.0.0.1:9");
     for (file, changed, before) in [
         ("connectors/it/extension.yaml", &more, ABOUT),
-        ("connectors/it/main.ts", &other, &honest),
         ("connections/c.yaml", &away, &same),
     ] {
         bench.flab.write(file, changed);
@@ -654,6 +651,10 @@ async fn what_changed_since_the_yes_has_to_be_allowed_again() {
         .unwrap();
     // Nothing was sent, so it's still the same press.
     assert_eq!(result(&bench.pressed(reply(1)).await), "done");
+    // Other code with the same reach goes on with that yes.
+    let other = code("", HONEST) + "// Another version\n";
+    bench.flab.write("connectors/it/main.ts", &other);
+    assert_eq!(result(&bench.pressed(reply(2)).await), "done");
     // And after the yes is taken back, nothing goes out.
     bench
         .flab
@@ -661,8 +662,8 @@ async fn what_changed_since_the_yes_has_to_be_allowed_again() {
         .withdraw_connection("c", &by)
         .await
         .unwrap();
-    assert_eq!(result(&bench.pressed(reply(2)).await), "asks");
-    assert_eq!(bench.sent(), 1);
+    assert_eq!(result(&bench.pressed(reply(3)).await), "asks");
+    assert_eq!(bench.sent(), 2);
 
     // One that its file doesn't name isn't there.
     let less = ABOUT.replace("  wake: { send: \"POST /runs/{id}/wake\" }\n", "");

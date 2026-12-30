@@ -19,15 +19,19 @@ import {
   type Manifest,
   noInput,
   type Part,
+  pressed,
   type Request,
   type Settings,
   type Start,
   type Theme,
 } from '@forkline/flab-tool/protocol'
 import { type ActionAsks, type FlabApi, type Reader, Refusal } from './api.ts'
+import { createGate } from './gate.ts'
 import { parseMessage } from './messages.ts'
+import { createPresses } from './press.ts'
 import { copyOf } from './preview-copy.ts'
-import { isPressedIn } from './preview-keyboard.ts'
+import { isPressedIn, notePresses } from './preview-keyboard.ts'
+import { needsPress } from './rights.ts'
 import { inOrder } from './shared.ts'
 import { isIn } from './talk/keyboard.ts'
 import { isThere } from './talk/there.ts'
@@ -42,14 +46,24 @@ const longestAnswer = 2_000
 const beatsUntilStuck = 3
 const maxMessagesPerBeat = 5_000
 /**
- * What a tool reads with one binding is asked for again each time that something changes, so there is
- * an end to it. The tools of this repository that read most have about 100, one for each run.
+ * What a tool reads is asked for again each time that something changes, so there is an end to it,
+ * over all its inputs together. The tools of this repository that read most have about 100, one for
+ * each run.
  */
 const mostReads = 500
+/** Each of them asks again at every word that a conversation gets. */
+const mostFollowed = 20
 /** Also with older bindings. The browser has few connections, and the rest of the page needs them too. */
 const mostUnanswered = 1_000
+/**
+ * Of those, so many are with Flab at a time, and the others wait for their turn. So whatever a tool
+ * asks for, and however often, the rest of the page gets its own answers in between.
+ */
+const mostAsked = 20
 /** Each of them is kept on the disk. */
 const maxWritesPerMinute = 1_000
+/** Of addresses. Then it begins anew, with what the tool reads next. */
+const mostGiven = 20_000
 /** The fields of a ticket that are notes of the person, so they're of `flab/work`. */
 const ofWork = [
   'work',
@@ -63,34 +77,26 @@ const ofWork = [
 ]
 
 /**
- * What the shell asks about itself, because a tool could leave that out: what can't be undone, what
- * brings in a text that someone else may have written, and what costs money. The others are only asked
- * for a tool that didn't come with Flab.
+ * What the page has a part in, whichever tool wants it: a question about what can't be undone, a form
+ * of Flab's in which only the person can say yes, or a look at whether it is what it says.
  */
-export const asksAlways = [
-  // It never happens without the person: they see the text, and send it or not.
-  'flab/conversation.draft',
-  // These open a form of Flab's, and only the person can say yes there.
+const goesThroughPage = [
   'flab/branch.check',
+  'flab/conversation.draft',
   'flab/conversation.start',
-  'flab/work.attach',
-  'flab/work.link',
-  'flab/work.notes',
   'flab/factory.save',
-  'flab/note.edit',
   'flab/note.confirm',
+  'flab/note.edit',
   'flab/panel.make',
   'flab/run.cancel',
   'flab/run.start',
+  'flab/work.attach',
   'flab/work.create',
+  'flab/work.link',
+  'flab/work.notes',
 ]
-const asksForOthers = [
-  'flab/run.answer',
-  'flab/run.resume',
-  'flab/work.change',
-  'flab/work.close',
-  'flab/work.reopen',
-]
+/** The one thing that Flab asks about, for every tool: nothing brings back the work that ends. */
+export const asksFirst = 'flab/run.cancel'
 
 /**
  * What each thing that a tool can ask for does in a preview, where code runs that nobody has read:
@@ -123,6 +129,8 @@ export const inPreview = {
   notes: 'happens',
   query: 'happens',
   read: 'happens',
+  // It waits for a yes, once for all that the conversation or the run of the preview makes.
+  run: 'happens',
   // Writing
   change: 'inside',
   create: 'inside',
@@ -138,12 +146,26 @@ export const inPreview = {
   // What can't be taken back, or leaves Flab
   act: 'line',
   open: 'line',
-  run: 'line',
 } as const satisfies Record<FromTool['type'], 'happens' | 'inside' | 'press' | 'line'>
 
 /** Missing for what has no rule. */
 export const ruleOf = (type: string) =>
   Object.hasOwn(inPreview, type) ? inPreview[type as keyof typeof inPreview] : undefined
+
+/** What goes with a question, below words of Flab's. */
+export interface More {
+  label: string
+  /** Shown in full and as it is. */
+  text?: string
+  /** Each has a box of its own, so that none can look like two. */
+  values?: { name?: string; value: string }[]
+}
+
+/** What a tool gives to a command or an action. */
+export function valuesOf(values: ActionValues = {}): More | undefined {
+  const all = Object.entries(values).map(([name, value]) => ({ name, value: String(value) }))
+  return all.length ? { label: 'With these values:', values: all } : undefined
+}
 
 /** What a preview would do, for the line that asks whether it may. */
 export interface Would {
@@ -153,8 +175,7 @@ export interface Would {
   text?: string | undefined
   /** Shown in full and as it is, such as a question or an address. */
   exactly?: string | undefined
-  /** One more text like that. */
-  more?: { label: string; text: string } | undefined
+  more?: More | undefined
   /** The words on the button that does it. Without them, there is only a way back. */
   yes?: string | undefined
   /** Done in the press on that button itself, such as opening a window. */
@@ -190,12 +211,16 @@ interface Options {
   onNewWork(below?: Ref): void
   /** The tool wants to go to where Flab shows this. True if it did. */
   onShow(ref: Ref): Promise<boolean>
-  /** Asks the person if that's needed. Gives back why it doesn't happen, or how it can go on. */
+  /**
+   * Asks the person if that's needed. Gives back why it doesn't happen, or how it can go on. `isSure`:
+   * they pressed something in the tool for it.
+   */
   onConfirm(
     action: string,
     target: Ref,
     values: ActionValues | undefined,
-    hold?: Hold,
+    hold: Hold | undefined,
+    isSure: boolean,
   ): Promise<Consent>
   /** The command of an action isn't allowed yet. True if the person allows it now. */
   onAllow(asks: ActionAsks, agreed: boolean): Promise<boolean>
@@ -212,12 +237,22 @@ interface Options {
     values: ActionValues,
     signal: AbortSignal,
     onText?: (text: string) => Promise<void>,
-    hold?: Hold,
   ): Promise<CommandResult>
   /** The person chose a part of the tool, or changed their mind. */
   onPointed?(part: Part | null): void
-  /** Shows an address to the person. True if they opened it. */
-  onOpen(address: string, hold?: Hold): Promise<boolean>
+  /** Opens an address, or shows it to the person first. True if it was opened. */
+  onOpen(address: string, link: Link): Promise<boolean>
+}
+
+/** How an address can be opened. */
+export interface Link {
+  /** It is in a ticket that Flab gave the tool, exactly like this. */
+  isGiven(href: string): boolean
+  /** Opens it with the press in the tool. False if it's too late for that. */
+  open(href: string): boolean
+  /** They pressed something in the tool for it. Otherwise it may have been a press on Flab's page. */
+  isSure: boolean
+  hold?: Hold | undefined
 }
 
 /** An agent of a connection, as its list has it. */
@@ -226,8 +261,9 @@ type ElsewhereRow = NonNullable<ConnectionAgents['agents']>[number] & {
   url?: unknown
 }
 
-/** `agreed` is whether a person was asked. */
-export type Consent = AddedActionResult | { agreed: boolean }
+/** `agreed` is whether a person was asked. `after` hears how it ended. */
+export type Consent =
+  AddedActionResult | { agreed: boolean; after?: (result: AddedActionResult) => void }
 
 export interface Host {
   setInput(name: string, ref: Ref | null): void
@@ -248,6 +284,7 @@ export interface Host {
  */
 export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   const { manifest, onStatus, onSelect } = options
+  const isOwn = manifest.from === 'flab'
   const isPreview = options.hold !== undefined
   const api = isPreview ? copyOf(options.api, manifest.name, options.isNew) : options.api
   const inputs: Record<string, Bound> = {}
@@ -278,6 +315,15 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   let writes: number[] = []
   /** The requests that it waits for. */
   let unanswered = 0
+  let followed = 0
+  const limited = createLimit()
+  const asked = createGate(mostAsked)
+  /** For where the person goes with a press, which doesn't wait until all is read. */
+  const goes = createGate(mostAsked)
+  const presses = createPresses()
+  const forgetPresses = notePresses(frame)
+  /** The addresses in the tickets that the tool got. */
+  const given = new Set<string>()
   /** Whether it sent anything since it was last asked whether it is still there. */
   let heard = false
   let check: ReturnType<typeof setTimeout> | undefined
@@ -299,6 +345,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         () => bind(name, inputs[name]?.ref ?? null),
         // Another workspace takes the frame off the screen.
         () => frame.checkVisibility(),
+        true,
       ),
     )
     const bound = { binding: ++bindings, ref }
@@ -407,6 +454,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         return !((begins[request.input] ?? Infinity) <= request.binding)
       return binding !== undefined && readerOf(binding) === undefined
     }
+    const isOver = () => status === 'stopped' || outdated()
     if (outdated()) return
     if (unanswered >= mostUnanswered) {
       const message = `Refused: ${inNumbers(mostUnanswered)} requests of this tool have no answer yet. Wait for them before you ask for more.`
@@ -414,7 +462,14 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     }
     unanswered++
     try {
-      const value = await perform(request)
+      // One that waited can be for something that isn't there any more.
+      const work = async () => (isOver() ? undefined : perform(request))
+      const gate = lasting.includes(request.type)
+        ? undefined
+        : going.includes(request.type)
+          ? goes
+          : asked
+      const value = await (gate ? gate(work) : work())
       if (!outdated()) send({ type: 'reply', id, value })
     } catch (error) {
       if (outdated()) return
@@ -424,7 +479,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         ref?.kind === 'flab/connection' ||
         (ref?.kind === 'flab/conversation' && isThere(ref))
       // What the core says about a connection can name its server.
-      const isHidden = isElsewhere && manifest.from !== 'flab' && error instanceof Refusal
+      const isHidden = isElsewhere && !isOwn && error instanceof Refusal
       const message = isHidden ? 'It can’t be read.' : messageOf(error)
       send({ type: 'error', id, message })
     } finally {
@@ -450,10 +505,10 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   function told(kind: string, value: unknown): unknown {
     if (!value) return value
     if (kind === 'flab/ticket') {
-      return Array.isArray(value) ? value.map(withoutNotes) : withoutNotes(value)
+      return Array.isArray(value) ? value.map(ticketFor) : ticketFor(value)
     }
     // No address and no words of another side for a tool that isn't Flab's own.
-    if (kind === 'flab/automation' && manifest.from !== 'flab' && Array.isArray(value)) {
+    if (kind === 'flab/automation' && !isOwn && Array.isArray(value)) {
       return (value as AutomationSource[]).map(plainAutomations)
     }
     // The text and the notes of a work item, as the workers of the run got them.
@@ -467,7 +522,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       const { service, container, seen, word, can } = there
       return { ...(value as Conversation), there: { service, container, seen, word, can } }
     }
-    if (kind !== 'flab/connection' || manifest.from === 'flab') return value
+    if (kind !== 'flab/connection' || isOwn) return value
     const plain = ({
       ref,
       title,
@@ -501,6 +556,16 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     return Object.fromEntries(all.filter(([name]) => !ofWork.includes(name)))
   }
 
+  /** The tool can open the addresses in it from now on. */
+  function ticketFor(ticket: object) {
+    if (given.size > mostGiven) given.clear()
+    for (const [name, value] of Object.entries(ticket)) {
+      // What a tool can write itself opens nothing.
+      if (!ofWork.includes(name)) for (const one of addressesIn(value)) given.add(one)
+    }
+    return withoutNotes(ticket)
+  }
+
   /** Also what only filters or sorts would tell what a note says. */
   async function queryTickets(query: Query, ask: () => Promise<QueryAnswer> | undefined) {
     const { where, group, measure, sort } = query
@@ -518,7 +583,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     return (
       found && {
         ...found,
-        rows: found.rows.map((row) => ({ ...row, data: withoutNotes(row.data) })),
+        rows: found.rows.map((row) => ({ ...row, data: ticketFor(row.data) })),
       }
     )
   }
@@ -565,8 +630,17 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       }
       case 'follow':
         declared(manifest.reads.includes(request.ref.kind), 'reads', request.ref.kind)
-        await mayAsk(request.ref, request.agent)
-        return follow(request)
+        if (followed >= mostFollowed)
+          throw new Error(
+            `Refused: a tool can follow ${mostFollowed} at once, and end one with its \`signal\`.`,
+          )
+        followed++
+        try {
+          await mayAsk(request.ref, request.agent)
+          return await follow(request)
+        } finally {
+          followed--
+        }
       case 'list':
         declared(manifest.reads.includes(request.kind), 'reads', request.kind)
         return told(request.kind, await readerOf(request.binding)?.list(request.kind, request.of))
@@ -614,10 +688,9 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         return act(request.action, request.target, request.values)
       case 'run':
         declared(Object.hasOwn(manifest.commands, request.command), 'commands', request.command)
-        return run(request, isPreview ? await pressedNow() : undefined)
+        return run(request)
       case 'open':
-        if (isPreview) return options.onOpen(request.address, holdFor(await pressedNow()))
-        return (await wasPressed()) && options.onOpen(request.address)
+        return open(request.address)
       case 'create': {
         const { kind, json, as } = request
         declared(manifest.writes.includes(kind), 'writes', kind)
@@ -657,7 +730,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   async function eventsBefore(name: string | null) {
     if (name !== null) declared(manifest.listens.includes(name), 'listens', name)
     const names = name === null ? manifest.listens : [name]
-    const events: Published[] = (await Promise.all(names.map(api.events))).flat()
+    const events: Published[] = []
+    for (const one of names) events.push(...(await api.events(one)))
     return inOrder(events)
   }
 
@@ -689,20 +763,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     }
   }
 
-  function run(
-    { id, command, values, binding, follow }: Request & { type: 'run' },
-    pressed: boolean | 'perhaps' | undefined,
-  ) {
+  function run({ id, command, values, binding, follow }: Request & { type: 'run' }) {
     const mine: Ongoing = { end: new AbortController(), binding }
     const onText = (text: string) => handOver(mine, { type: 'text', id, text })
     return keep(id, mine, () =>
-      options.onRun(
-        command,
-        values,
-        mine.end.signal,
-        follow ? onText : undefined,
-        pressed === undefined ? undefined : holdFor(pressed),
-      ),
+      options.onRun(command, values, mine.end.signal, follow ? onText : undefined),
     )
   }
 
@@ -712,34 +777,58 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     return keep(id, mine, () => api.follow(ref, { after, agent }, mine.end.signal, onParts))
   }
 
+  /** Only right after a press. The browser opens nothing otherwise, and one window for each press. */
+  async function open(address: string) {
+    const link = { isGiven: (href: string) => given.has(href), open: presses.open }
+    if (isPreview) {
+      const hold = holdFor(await pressedNow())
+      return options.onOpen(address, { ...link, open: () => false, isSure: false, hold })
+    }
+    if (!(await wasPressed()) || !navigator.userActivation?.isActive) return false
+    const isSure = isOwn || isPressedIn(frame) === true
+    // What says so comes by another way than the address, sometimes after it.
+    await presses.arrived()
+    return options.onOpen(address, { ...link, isSure })
+  }
+
   async function act(
     action: string,
     target: Ref,
     values?: ActionValues,
   ): Promise<AddedActionResult> {
-    const asks = manifest.from === 'flab' ? asksAlways : [...asksAlways, ...asksForOthers]
-    let agreed = false
+    // Whoever asks the person looks up what this is about, with no right that the tool declared.
+    if (!(await mayPoint(target)))
+      return { result: 'refused', reason: 'No look at this connection has listed it.' }
+    let consent: Consent = { agreed: false }
     if (isPreview) {
-      const hold = holdFor(await pressedNow())
-      const consent = await options.onConfirm(action, target, values, hold)
-      if ('result' in consent) return consent
-      agreed = consent.agreed
+      const pressed = await pressedNow()
+      consent = await whileLookedUp(pressed === true ? goes : asked, holdFor(pressed), (hold) =>
+        options.onConfirm(action, target, values, hold, false),
+      )
       // Those that a tool added have rules of their own.
-    } else if (asks.includes(action) || !action.startsWith('flab/')) {
+    } else if (
+      (!isOwn && needsPress(action)) ||
+      goesThroughPage.includes(action) ||
+      !action.startsWith('flab/')
+    ) {
+      const isPressed = (await hasKeyboard()) && (isOwn || isPressedIn(frame))
       // Not right after somebody typed in Flab's own part, and then the tool can say why.
-      if (!(await hasKeyboard())) {
+      if (!isPressed) {
         return {
           result: 'refused',
           reason:
             'Flab only does this after a click in the tool. Right after you typed or sent something, that takes a few seconds.',
         }
       }
-      const consent = await options.onConfirm(action, target, values)
-      if ('result' in consent) return consent
-      agreed = consent.agreed
+      consent = await options.onConfirm(action, target, values, undefined, isPressed === true)
     }
+    if ('result' in consent) return consent
+    const { agreed, after } = consent
     const wanted = { name: action, target, values, agreed }
-    return askFlab(api, manifest.name, wanted, (asks) => options.onAllow(asks, agreed))
+    const allow = (asks: ActionAsks) => options.onAllow(asks, agreed)
+    const result = await askFlab(api, manifest.name, wanted, allow)
+    after?.(result)
+    return result
   }
 
   /**
@@ -759,15 +848,39 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   const wasPressed = () => hasKeyboard(() => isIn(frame))
 
   /**
-   * The same for a preview, which opens by itself. That the keyboard is in it isn't enough there, since
-   * it stays for as long as nobody goes elsewhere: a key or a click has to be a few seconds old at
-   * most.
+   * The same for a preview, which opens by itself, and for what happens at once. That the keyboard is
+   * in it isn't enough there, since it stays for as long as nobody goes elsewhere: a key or a click has
+   * to be a few seconds old at most.
    */
   const pressedNow = async () => (await hasKeyboard()) && isPressedIn(frame)
 
   /** For what the person sees at once, and doesn't have to agree to. */
   const mayGo = async (type: FromTool['type']) =>
     !isPreview ? wasPressed() : ruleOf(type) === 'press' && (await pressedNow()) === true
+
+  /**
+   * A preview can ask for an action at any time, and Flab looks up what it is about before there is a
+   * line. So that takes its turn like what the tool reads, until the person is asked.
+   */
+  const whileLookedUp = <T>(
+    gate: ReturnType<typeof createGate>,
+    hold: Hold,
+    work: (hold: Hold) => Promise<T>,
+  ) =>
+    new Promise<T>((resolve, reject) => {
+      void gate(
+        () =>
+          new Promise<void>((free) => {
+            const asks: Hold = (what) => {
+              free()
+              return hold(what)
+            }
+            work(asks)
+              .then(resolve, reject)
+              .finally(() => free())
+          }),
+      )
+    })
 
   const holdFor =
     (pressed: boolean | 'perhaps'): Hold =>
@@ -776,7 +889,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
 
   // Tools have no reason to post to the shell's window, and could flood it that way.
   function rejectWindowMessage(event: MessageEvent) {
-    if (event.source === frame.contentWindow) stop('It sent a message outside its channel.')
+    if (event.source !== frame.contentWindow) return
+    if (event.data !== pressed) return stop('It sent a message outside its channel.')
+    if (++messages > maxMessagesPerBeat) return stop('It sent too many messages.')
+    // It lets this page use the press, and says nothing.
+    if (!isPreview) presses.came()
   }
 
   // Counts beats instead of time, so a sleeping laptop doesn't make every tool look stuck.
@@ -790,6 +907,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     clearInterval(timer)
     clearTimeout(check)
     removeEventListener('message', rejectWindowMessage)
+    presses.close()
+    forgetPresses()
     frame.removeEventListener('load', start)
     port?.close()
     deaf()
@@ -831,40 +950,57 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
 
 const inNumbers = (count: number) => count.toLocaleString('en')
 
-/** Counts what is kept for one binding. A piece of evidence isn't: nobody reads it again. */
-function limited(reader: Reader): Reader {
-  const known = new Set<string>()
-  function count(...what: unknown[]) {
-    const key = JSON.stringify(what)
-    if (known.has(key)) return
-    if (known.size >= mostReads)
-      throw new Error(
-        `Refused: this is more than ${inNumbers(mostReads)} different things to read at once. A list or a query has many in one.`,
-      )
-    known.add(key)
-  }
-  return {
-    ...reader,
-    read(ref, offset) {
-      if (ref.kind !== 'flab/evidence') count('read', ref)
-      return reader.read(ref, offset)
-    },
-    list(kind, of) {
-      count('list', kind, of)
-      return reader.list(kind, of)
-    },
-    history(ref) {
-      count('history', ref)
-      return reader.history(ref)
-    },
-    notes(ref, before) {
-      count('notes', ref, before)
-      return reader.notes(ref, before)
-    },
-    query(query) {
-      count('query', query)
-      return reader.query(query)
-    },
+/** These last until the person or the tool ends them, or wait for an answer of the person. */
+const lasting: Request['type'][] = ['act', 'follow', 'open', 'run']
+const going: Request['type'][] = ['choose', 'select', 'show']
+
+/**
+ * Counts what is kept for all the bindings of a tool together, or one with many inputs could read as
+ * often as much. A piece of evidence isn't counted: nobody reads it again.
+ */
+function createLimit() {
+  let all = 0
+  return (reader: Reader): Reader => {
+    const known = new Set<string>()
+    let isOpen = true
+    function count(...what: unknown[]) {
+      const key = JSON.stringify(what)
+      if (known.has(key) || !isOpen) return
+      if (all >= mostReads)
+        throw new Error(
+          `Refused: this is more than ${inNumbers(mostReads)} different things to read at once. A list or a query has many in one.`,
+        )
+      known.add(key)
+      all++
+    }
+    return {
+      ...reader,
+      read(ref, offset) {
+        if (ref.kind !== 'flab/evidence') count('read', ref)
+        return reader.read(ref, offset)
+      },
+      list(kind, of) {
+        count('list', kind, of)
+        return reader.list(kind, of)
+      },
+      history(ref) {
+        count('history', ref)
+        return reader.history(ref)
+      },
+      notes(ref, before) {
+        count('notes', ref, before)
+        return reader.notes(ref, before)
+      },
+      query(query) {
+        count('query', query)
+        return reader.query(query)
+      },
+      close() {
+        if (isOpen) all -= known.size
+        isOpen = false
+        reader.close()
+      },
+    }
   }
 }
 
@@ -915,6 +1051,14 @@ const plainAutomations = ({
     starts: starts?.map(({ why, url, left, conversation, ...start }) => start),
   })),
 })
+
+/** The web addresses that are all of a text in this, as the browser writes them. */
+function addressesIn(value: unknown): string[] {
+  if (typeof value === 'object' && value !== null)
+    return Object.values(value).flatMap((one) => addressesIn(one))
+  if (typeof value !== 'string' || !/^https?:/i.test(value) || !URL.canParse(value)) return []
+  return [new URL(value).href]
+}
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error))
 

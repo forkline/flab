@@ -61,17 +61,22 @@ export function isIn(frame: Element) {
 /** The tool that Flab itself brings the keyboard to now. */
 let meant: HTMLIFrameElement | undefined
 
+/** Flab puts the keyboard into this tool now, and nobody pressed anything in it. */
+export function brings(frame: HTMLIFrameElement | undefined) {
+  meant = frame
+  setTimeout(() => {
+    if (meant === frame) meant = undefined
+  }, 100)
+}
+
 /** For who pressed something of Flab's beside a tool, and goes on in it. No guard takes that back. */
 export function bringTo(frame: HTMLIFrameElement | undefined) {
-  meant = frame
+  brings(frame)
   frame?.contentWindow?.focus()
   // In Firefox, that does nothing when what had the keyboard goes in the same moment.
   setTimeout(() => {
     if (meant === frame && document.activeElement === document.body) frame?.focus()
   }, 20)
-  setTimeout(() => {
-    if (meant === frame) meant = undefined
-  }, 100)
 }
 
 export const isBrought = (frame: Element) => frame === meant

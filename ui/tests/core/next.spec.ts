@@ -10,6 +10,7 @@ import {
   choose as fromList,
   more,
   openTalk,
+  openWhere,
   press,
   status,
   strip,
@@ -140,9 +141,8 @@ test('a run from the copy shows what goes along and what stays', async ({ page, 
   bench.write('shop/other.txt', 'not taken\n')
   await bench.serve()
   await openTalk(page, bench)
-  await strip(page)
-    .getByRole('checkbox', { name: /notes\.txt/ })
-    .check()
+  await (await openWhere(page)).getByRole('checkbox', { name: /notes\.txt/ }).check()
+  await page.keyboard.press('Escape')
   await write(page, 'Change the greeting')
   await expect(status(page)).toContainText('It’s your turn.')
   await open(page)
@@ -435,9 +435,10 @@ test('names of files can’t say something about themselves, and the text field 
   bench.write('shop/a⟨000A⟩b added, taken along.txt', 'y\n')
   await bench.serve()
   await openTalk(page, bench)
-  const boxes = strip(page).getByRole('checkbox', { name: /taken along/ })
+  const boxes = (await openWhere(page)).getByRole('checkbox', { name: /taken along/ })
   await expect(boxes).toHaveCount(2)
   for (const box of await boxes.all()) await box.check()
+  await page.keyboard.press('Escape')
   await write(page, 'Round once')
   await expect(status(page)).toContainText('It’s your turn.')
   await open(page)

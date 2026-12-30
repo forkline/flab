@@ -4,7 +4,7 @@ import { tool } from '../flab.ts'
 import { type Bench, expect } from './base.ts'
 import { approve, type Step } from './bench.ts'
 import { goTo } from './forms.ts'
-import { click, ended, field, strip, write } from './talking.ts'
+import { click, ended, field, talk as said, strip, write } from './talking.ts'
 
 const workspace = `title: Morning
 layout:
@@ -43,6 +43,8 @@ export async function begin(page: Page, create: Create, talk: Step[][], isPhone 
       .click()
   await expect(field(page)).toBeVisible()
   await write(page, 'Show my runs as a factory floor')
+  // Until then, what somebody types belongs to the conversation that isn't there yet.
+  await expect(field(page)).toHaveAccessibleName('Message')
   return { bench, run }
 }
 
@@ -53,6 +55,12 @@ export async function begin(page: Page, create: Create, talk: Step[][], isPhone 
 export async function done(page: Page, bench: Bench, turns: number) {
   await ended(bench, turns)
   await expect(strip(page)).toContainText('No engine is running')
+}
+
+/** Opens one that is there already. This workspace has no list beside, so the tool shows it. */
+export async function choose(page: Page, title: RegExp) {
+  await said(page).getByRole('button', { name: title }).click()
+  await expect(said(page).getByRole('main')).toBeVisible()
 }
 
 /** Where Flab asks first with which data. */

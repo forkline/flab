@@ -150,7 +150,7 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 
 **Rules that hold here too:**
 
-- **A tool with `commands` waits with "Open it"** where the agent put it, unless commands [run without asking here](0016-named-commands.md#once-for-a-conversation).
+- **A tool with `commands` waits with "Open it"** where the agent put it, unless you [allowed the tool](0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands) before.
 - **Nothing moves under your hand.** A step waits while you drag, press or type in a panel, for two seconds at most, then it says that it waits. For half a second after something moved, no press counts there.
 - **One draft for each workspace.** A second conversation is told so, and you choose which goes on.
 - **If the file or yours changes meanwhile,** the draft goes on, with the line that arranging has for this.

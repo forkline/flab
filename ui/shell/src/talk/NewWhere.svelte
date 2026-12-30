@@ -110,8 +110,11 @@ const subject = $derived(subjects.find(({ value }) => value === chosen))
               checked={value === chosen}
               onchange={() => onProduct(value)}
               onclick={(event) => {
-                // An arrow key goes through them, and only a press has chosen.
-                if (event.detail > 0) close()
+                // An arrow key goes through them, and only a press has chosen. Once the list is
+                // closed, the browser no longer says that the choice changed.
+                if (event.detail === 0) return
+                onProduct(value)
+                close()
               }}
             >
           </label>

@@ -79,6 +79,16 @@ impl Fields {
         self.entries.iter().any(|entry| entry.key == name)
     }
 
+    /// How many values a field has that takes several.
+    pub fn count(&self, name: &str) -> usize {
+        let entry = self.entries.iter().find(|entry| entry.key == name);
+        entry.map_or(0, |entry| match &entry.value.value {
+            Value::Map(entries) => entries.len(),
+            Value::List(items) => items.len(),
+            Value::Text(_) | Value::Invalid => 0,
+        })
+    }
+
     pub fn take(&mut self, name: &str) -> Option<Node> {
         let entry = self.entries.iter_mut().find(|entry| entry.key == name)?;
         let taken = Node {

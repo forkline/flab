@@ -1,8 +1,8 @@
 /** Asking an agent for a tool: what the person points at, and the words for it. See decision 0015. */
 import type { Run } from '@forkline/flab-tool'
 import type { Part } from '@forkline/flab-tool/protocol'
-import type { Commands, Place } from './api.ts'
-import { visibly } from './visibly.ts'
+import type { Place } from './api.ts'
+import { quoted, visibly } from './visibly.ts'
 
 /** A part of a tool that the person chose, and where the tool makes it, if Flab knows. */
 export interface Chosen {
@@ -28,7 +28,7 @@ export function describe({ part, place, isPanel }: Chosen) {
 /** A short name for the person. */
 export function nameOf({ part }: Chosen) {
   const name = part.label || part.text.slice(0, 60)
-  return name ? `${part.what}: “${name}”` : part.what
+  return name ? `${part.what}: ${quoted(name)}` : part.what
 }
 
 export const wishWith = (text: string, chosen: Chosen | undefined) =>
@@ -69,11 +69,3 @@ export const rounds = ({ visits }: Run) =>
 /** Flab asks whether the tool is right, and nothing else, such as whether to go on. */
 export const isReady = (run: Run) =>
   run.state === 'waiting' && run.question?.about === 'stage' && run.question.stage === 'look'
-
-/** The same commands, but those of a preview. */
-export const commandsOf = (commands: Commands, version: string): Commands => ({
-  run: (tool, command, values, signal, more) =>
-    commands.run(tool, command, values, signal, { ...more, preview: version }),
-  allow: (tool, question) => commands.allow(tool, question, version),
-  withdraw: commands.withdraw,
-})

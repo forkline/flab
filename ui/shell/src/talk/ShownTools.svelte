@@ -8,10 +8,11 @@ import { untrack } from 'svelte'
 import type { FlabApi, LocalTool, Preview } from '../api.ts'
 import Icon from '../Icon.svelte'
 import { keepNext, type ShownTool, waitingTools } from '../made-in-talk.ts'
+import { takesBack } from '../made-yes.svelte.ts'
 import OpenPreview from '../OpenPreview.svelte'
 import Rights from '../Rights.svelte'
 import { inWords, newRights, rightsNow } from '../rights.ts'
-import { visibly } from '../visibly.ts'
+import { quoted, visibly } from '../visibly.ts'
 import type { TalkServices } from './services.ts'
 import type { Steady } from './steady.svelte.ts'
 
@@ -98,12 +99,12 @@ async function putAway(event: Event, { name, revision }: ShownTool) {
 </script>
 
 {#each cards as { tool, title, answer, made, fresh }, index (tool.name)}
-  <section aria-label="Preview of “{title}”" {@attach seen}>
+  <section aria-label={`Preview of ${quoted(title)}`} {@attach seen}>
     {#snippet larger()}
       <button
         class="close"
         title="Open it large"
-        aria-label="Open “{title}” large"
+        aria-label={`Open ${quoted(title)} large`}
         aria-disabled={!steady.ready}
         onclick={(event) => open(event, tool)}
       >
@@ -122,7 +123,7 @@ async function putAway(event: Event, { name, revision }: ShownTool) {
         tool={isSeen ? (made ?? undefined) : undefined}
         {title}
         waits={answer === undefined || made ? 'Flab is building it.' : whyNot(answer)}
-        said="A preview of “{title}” is open below the conversation, with your real data."
+        said={`A preview of ${quoted(title)} is open below the conversation, with your real data.`}
         tag="Preview, not kept"
         small
         extra={larger}
@@ -150,7 +151,7 @@ async function putAway(event: Event, { name, revision }: ShownTool) {
         Put it away
       </button>
       {#if made && index === 0}
-        <div class="may small"><Rights rights={rightsNow(made, adds)} {fresh} /></div>
+        <div class="may small"><Rights rights={rightsNow(made, adds)} {fresh} onWithdraw={takesBack(api, made)} /></div>
       {/if}
     </div>
     {#if made && index === 0}

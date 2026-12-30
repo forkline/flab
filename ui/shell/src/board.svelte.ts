@@ -12,7 +12,7 @@ import type {
 import { panelsIn } from './layout.ts'
 import { isSameRef } from './shared.ts'
 import { nameIn } from './tools.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 
 /**
  * An input follows another slot's selection or what the workspace is about, or it is pinned to one
@@ -666,12 +666,22 @@ export class Board {
     for (const other of this.ordered()) {
       if (slot && this.#dependsOn(other, slot)) continue
       for (const [name, selected] of Object.entries(other.tool.selects)) {
-        if (selected === kind) return `${other.id}/${name}`
+        // Two panels that are talked in don't share a list unasked, or they'd always show the same.
+        if (selected === kind && !(talks && this.#isTalkedFrom(`${other.id}/${name}`, slot)))
+          return `${other.id}/${name}`
       }
       // The conversation that a person talks in can be followed like a selection. One that they
       // can talk in itself doesn't do that unasked, or it could never show another one.
       if (kind === 'flab/conversation' && other.tool.talks && !talks) return `${other.id}${talked}`
     }
+  }
+
+  /** Whether another panel that is talked in shows what is selected there. */
+  #isTalkedFrom(follow: string, but?: Opened) {
+    return this.slots.some((slot) => {
+      const source = slot !== but && slot.tool.talks ? slot.inputs[slot.tool.talks] : undefined
+      return !!source && 'follow' in source && source.follow === follow
+    })
   }
 
   /** Whether this is the same slot, or one that follows it, also by way of others. */
@@ -818,7 +828,7 @@ export class Board {
       const what = source.follow.endsWith(talked)
         ? 'the conversation that is talked in'
         : 'what is selected in'
-      const said = `${what} “${titleOf(on)}” (${on.tool.name})`
+      const said = `${what} ${quoted(titleOf(on))} (${on.tool.name})`
       if (nearest.includes(id)) return said
       if (nearest.length === 3) {
         further.add(id)

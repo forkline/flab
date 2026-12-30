@@ -138,6 +138,12 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
   <!-- It stays at the bottom while the text goes by above it, and “No” is first. -->
   <div class="answers" bind:this={bar}>
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+    <!-- Flab's own words. They are where the button is, so nobody allows it without them. -->
+    {#if lasts}
+      <p id="{id}-means" class="small quiet">
+        “{lasts.button}”: {lasts.means}, for all agents of this conversation.
+      </p>
+    {/if}
     <div class="buttons">
       <button aria-disabled={locked} onclick={(event) => press(event, { answer: 'no' })}>No</button>
       {#if may('once')}
@@ -153,7 +159,7 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
         <button
           class="main"
           aria-disabled={locked || !seen}
-          title={lasts.means}
+          aria-describedby="{id}-means"
           onclick={(event) => press(event, { answer: 'conversation' })}
         >
           {lasts.button}

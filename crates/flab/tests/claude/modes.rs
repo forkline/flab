@@ -55,23 +55,20 @@ fn the_mode_is_recorded_before_the_first_message_and_set_again_after_a_resume() 
 }
 
 #[test]
-fn a_mode_that_never_asks_is_not_set_again_once_the_settings_dropped_it() {
+fn a_mode_that_never_asks_is_set_again_as_any_other() {
     let mut script = json!({"mode": "bypassPermissions", "turns": [[say("One.")], [say("Two.")]]});
     let chat = Chat::new(&script);
     chat.say("First");
     chat.work();
-    let never = mode("bypassPermissions", "Ask nothing", Some("never"));
-    assert_eq!(chat.look().mode, Some(never));
+    let never = mode("bypassPermissions", "Asks nothing", Some("never"));
+    assert_eq!(chat.look().mode.as_ref(), Some(&never));
 
     script["mode"] = "default".into();
     fs::write(chat.path("script.json"), script.to_string()).unwrap();
     chat.say("Second");
     chat.work();
-    assert!(set_in_claude(&chat).is_empty());
-    assert_eq!(
-        chat.look().mode,
-        Some(mode("default", "Ask", Some("changes")))
-    );
+    assert_eq!(set_in_claude(&chat), ["bypassPermissions"]);
+    assert_eq!(chat.look().mode, Some(never));
 }
 
 #[test]

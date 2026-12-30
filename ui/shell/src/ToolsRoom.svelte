@@ -22,7 +22,7 @@ import ThingHistory from './ThingHistory.svelte'
 import ToolHistory from './ToolHistory.svelte'
 import ToolList from './ToolList.svelte'
 import { nameIn } from './tools.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 import { type Watched, watched } from './watched.svelte.ts'
 
 interface Props {
@@ -167,24 +167,24 @@ function change(tool: Tool, edit: 'copy' | 'remove') {
   const folder = nameIn(tool.name)
   // Until a copy has been built for the first time, only its folder is known.
   const original = tool.original && own.find(({ name }) => nameIn(name) === folder)
-  const title = visibly(tool.version ? tool.title : (original || tool).title)
+  const title = quoted(tool.version ? tool.title : (original || tool).title)
   if (edit === 'copy') {
     const about =
-      'The copy is a tool of yours. You can change everything in it, and it takes the place of Flab’s tool in the workspaces. Flab asks you before it answers or continues a run, as for every tool that didn’t come with Flab. When Flab brings a newer version of its tool, your copy stays as it is.'
-    const wish = { tool: folder, edit: { do: 'copy' }, title: `Make your own copy of “${title}”?`, yes: 'Make the copy', about } as const
-    return run(wish, `Your copy of “${title}” is in tools/${folder}.`)
+      'The copy is a tool of yours. You can change everything in it, and it takes the place of Flab’s tool in the workspaces. Flab asks you once for its commands and for each server that it opens links to, as for every tool that didn’t come with Flab. When Flab brings a newer version of its tool, your copy stays as it is.'
+    const wish = { tool: folder, edit: { do: 'copy' }, title: `Make your own copy of ${title}?`, yes: 'Make the copy', about } as const
+    return run(wish, `Your copy of ${title} is in tools/${folder}.`)
   }
   const isCopy = tool.original !== undefined
   const wish: Wish = {
     tool: folder,
     edit: { do: 'remove' },
-    title: isCopy ? `Go back to Flab’s own “${title}”?` : `Remove “${title}”?`,
+    title: isCopy ? `Go back to Flab’s own ${title}?` : `Remove ${title}?`,
     yes: isCopy ? 'Remove my copy' : 'Remove it',
     about: isCopy
       ? 'This removes the files of your copy, and Flab’s own tool takes its place again. What the tool stored stays.'
       : 'This removes the files of the tool. What it stored stays, and so do the things that it shared.',
   }
-  return run(wish, isCopy ? `“${title}” is Flab’s own again. Your copy is in the history of tools/${folder}.` : `Removed “${title}”. You can bring it back in its history.`)
+  return run(wish, isCopy ? `${title} is Flab’s own again. Your copy is in the history of tools/${folder}.` : `Removed ${title}. You can bring it back in its history.`)
 }
 </script>
 
@@ -200,7 +200,11 @@ function change(tool: Tool, edit: 'copy' | 'remove') {
     {asked}
     onEdit={edits && change}
     onLookAgain={() => api.lookAgain()}
-    onWithdraw={(tool, command) => void api.commands.withdraw(tool.name, command)}
+    onWithdraw={(tool, what) => {
+      const [command = ''] = Object.keys(tool.commands)
+      if (what === 'links') void api.links?.withdraw(tool.name)
+      else void api.commands.withdraw(tool.name, command)
+    }}
   />
 {:else}
   <nav aria-label="Back">
@@ -299,7 +303,7 @@ function change(tool: Tool, edit: 'copy' | 'remove') {
             {
               tool: name,
               edit: { do: 'go_back', commit },
-              title: `Go back to “${visibly(message)}”?`,
+              title: `Go back to ${quoted(message)}?`,
               yes: 'Go back to this',
             },
             `tools/${name} is as it was at ${commit.slice(0, 7)}.`,

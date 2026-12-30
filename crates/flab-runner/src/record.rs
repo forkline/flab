@@ -21,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 use crate::agents::{AgentState, Agents, Speaker};
 use crate::asker::{self, Asker};
 use crate::run::{Branch, Question, RunResult};
+use crate::talk::Wide;
 use crate::{Error, Result, at};
 
 pub const EVENTS: &str = "events.jsonl";
@@ -242,6 +243,9 @@ pub enum Event {
         /// A path of it led somewhere else than its text says, when it came.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         leads_away: bool,
+        /// What "Allow in this conversation" counts for, if it is more than the same request.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        wide: Option<Wide>,
     },
     /// It wants to know something. As it came.
     #[serde(rename = "form.waiting")]

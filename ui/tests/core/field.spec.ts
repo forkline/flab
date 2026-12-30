@@ -11,6 +11,7 @@ import {
   field,
   menu,
   openChoice,
+  openList,
   openTalk,
   press,
   status,
@@ -163,9 +164,9 @@ test('another model counts from the next message, also while a turn works', asyn
   await expect.poll(async () => (await only(bench)).runner).toBe(false)
   await write(page, 'Third')
   await expect(talk(page).getByText('Three.')).toBeVisible()
-  await expect(talk(page).getByText(/^Model: /)).toHaveText('Model: anthropic/large')
+  await expect(talk(page).getByText(/ from here on$/)).toHaveText('anthropic/large from here on')
   const said = await talk(page).getByRole('main').innerText()
-  const at = ['Done.', 'Model: anthropic/large', 'Second'].map((one) => said.indexOf(one))
+  const at = ['Done.', 'anthropic/large from here on', 'Second'].map((one) => said.indexOf(one))
   expect(at).toEqual([...at].sort((a, b) => a - b))
 })
 
@@ -230,11 +231,13 @@ test('nothing is sent until the engine and the model are known', async ({ page, 
   await expect(status(page)).toContainText('It’s your turn.')
   await command(page, 'New conversation')
   const read = await hold(page, /\/api\/conversations\/[^/?]+$/, 'GET')
-  // The tool reads it the same way, so only the row is waited for.
-  const row = talk(page).getByRole('button', { name: /Good morning/ })
+  const row = (await openList(page)).getByRole('button', { name: /Good morning/ })
   await expect(row).toBeVisible()
   await page.waitForTimeout(500)
   await row.click()
+  // The tool asks Flab to show it, which Flab only does while the keyboard is still in the tool. No
+  // hand is in the field before that.
+  await expect(choice(page)).toHaveText('Engine and model: Loading…')
   await field(page).fill('And now?')
   await settled(page)
   await expect(choice(page)).toHaveText('Engine and model: Loading…')
@@ -338,9 +341,7 @@ test('a key that was meant for a tool doesn’t open the choice', async ({ page,
   await openTalk(page, bench)
   await expect(choice(page)).not.toHaveAttribute('aria-disabled', 'true')
   await page.waitForTimeout(500)
-  await talk(page)
-    .locator('body')
-    .click({ position: { x: 5, y: 5 } })
+  await (await openList(page)).locator('body').click({ position: { x: 5, y: 5 } })
   await expect(strip(page)).toContainText('Press Enter to use the keys here')
   await choice(page).press('Enter')
   await expect(

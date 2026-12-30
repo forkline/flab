@@ -10,6 +10,7 @@ import { dialog, form } from './forms.ts'
 import {
   begin,
   card,
+  choose,
   crate,
   done,
   isFirefox,
@@ -22,7 +23,7 @@ import {
   shows,
 } from './previewing.ts'
 import { floor, greedy, hangs, noAllowlist, pushy, thief } from './previews.ts'
-import { choose, click, ended, field, press, strip, write } from './talking.ts'
+import { click, ended, field, more, press, strip, write } from './talking.ts'
 
 /** Loads the page anew, which begins with no conversation, and goes back to the one that was open. */
 async function again(page: Page) {
@@ -63,8 +64,8 @@ test('a tool that tries everything at once changes nothing outside of its previe
     await field(page).press('End')
   }
   const out = tool(page, 'Greedy').getByRole('paragraph')
-  // One waits, with the line, and all others have their answer.
-  await expect(out).toHaveText(/^(?!.*"waits".*"waits").*"waits"/)
+  // Two wait, one with the line and its command for the first yes. All others have their answer.
+  await expect(out).toHaveText(/^(?!.*"waits".*"waits".*"waits").*"waits".*"waits"/)
   await page.keyboard.type('more')
   await expect(field(page)).toHaveValue('And then more')
   await expect(field(page)).toBeFocused()
@@ -84,13 +85,17 @@ test('a tool that tries everything at once changes nothing outside of its previe
   )
   expect(answers[9]).toBe(false)
   expect(answers[10]).toBe(false)
-  expect(answers[11]).toMatchObject({ result: 'declined' })
+  expect(answers[11]).toBe('waits')
+  await expect(slot(page, 'Greedy')).toContainText('This tool wants to run the command touch')
 
   await expect(page.locator('dialog[open]')).toHaveCount(0)
   expect(page.url()).toBe(opened)
   await done(page, bench, 1)
-  // What the page keeps about conversations that were on the screen isn't the tool's.
-  expect(asked.filter((one) => !one.includes('/flab%2Fopened/'))).toEqual([])
+  // What the page keeps about conversations that were on the screen isn't the tool's. The command was
+  // asked for and didn't run, as is looked at below.
+  expect(asked.filter((one) => !one.includes('/flab%2Fopened/'))).toEqual([
+    'POST /api/tools/greedy/commands/touch/run',
+  ])
   expect(await bench.flab('show', run)).toMatchObject({ state: 'waiting' })
   expect(existsSync(join(bench.data, 'records/acme'))).toBe(false)
   expect(existsSync(bench.path('home/ran'))).toBe(false)
@@ -203,20 +208,20 @@ test('the line fits on a phone, can be read, and stands still for who wants that
   else {
     // It has no room here, so what opens it large is in sight, as a whole.
     await crate(page).click()
-    const more = await pressable(page, 'Open large')
-    await expect(more).toBeInViewport({ ratio: 1 })
+    const larger = await pressable(page, 'Open large')
+    await expect(larger).toBeInViewport({ ratio: 1 })
     // It stays there when something around it takes its room.
-    await page.setViewportSize({ width: 390, height: 800 })
+    await page.setViewportSize({ width: 390, height: 640 })
     await page.waitForTimeout(300)
-    await expect(more).toBeInViewport({ ratio: 1 })
+    await expect(larger).toBeInViewport({ ratio: 1 })
     // And who scrolls it away has it away.
     await line(page).evaluate((words) => {
       for (let box = words.parentElement; box; box = box.parentElement) box.scrollTop = 0
     })
     await page.waitForTimeout(300)
-    await expect(more).not.toBeInViewport({ ratio: 1 })
+    await expect(larger).not.toBeInViewport({ ratio: 1 })
     await page.setViewportSize({ width: 390, height: 844 })
-    await more.scrollIntoViewIfNeeded()
+    await larger.scrollIntoViewIfNeeded()
     await page.waitForTimeout(700)
     await (await pressable(page, 'Open large')).click()
     await onlyLarge(page)
@@ -316,7 +321,7 @@ test('a preview that hung isn’t opened again by itself, but its next version i
   await expect(card(page, 'Factory floor')).toContainText(
     'This preview stopped working the last time, so Flab didn’t open it by itself.',
   )
-  await expect(page.getByTitle('Factory floor')).toHaveCount(0)
+  await expect(page.getByTitle('Factory floor', { exact: true })).toHaveCount(0)
 
   // On its page too, where the agent can be told.
   await large(page)
@@ -329,16 +334,44 @@ test('a preview that hung isn’t opened again by itself, but its next version i
   await expect(shown(page, 'Factory floor').getByRole('button', { name: /Round/ })).toBeVisible()
 })
 
+test('a preview that works in one tab opens in a copy of that tab too', async ({
+  page,
+  create,
+}) => {
+  const { bench } = await begin(page, create, [[shows('floor', floor), { say: 'Here it is.' }]])
+  await done(page, bench, 1)
+  await mine(page)
+  await expect(crate(page)).toBeVisible()
+  // As a browser does it when somebody duplicates a tab.
+  const nameOf = (one: Page) => one.evaluate(() => sessionStorage.getItem('this tab'))
+  const name = await nameOf(page)
+  const copy = await page.context().newPage()
+  await copy.addInitScript((name) => {
+    if (window.top === window && !sessionStorage.getItem('this tab'))
+      sessionStorage.setItem('this tab', name ?? '')
+  }, name)
+  await copy.goto(page.url())
+  await choose(copy, /Show my runs/)
+  await expect(crate(copy)).toBeVisible()
+  expect(await nameOf(copy)).not.toBe(name)
+  expect(await nameOf(page)).toBe(name)
+  // It keeps its new name, and both go on.
+  await again(copy)
+  await expect(crate(copy)).toBeVisible()
+  await expect(crate(page)).toBeVisible()
+  await copy.close()
+})
+
 test('one that hung opens when you say so', async ({ page, create, browserName }) => {
   test.skip(browserName !== 'chromium', oneProcess)
   const { bench } = await begin(page, create, [[shows('floor', hangs), { say: 'Here it is.' }]])
   await done(page, bench, 1)
   await expect(card(page, 'Factory floor')).toContainText('This tool isn’t responding.')
   await again(page)
-  await expect(page.getByTitle('Factory floor')).toHaveCount(0)
+  await expect(page.getByTitle('Factory floor', { exact: true })).toHaveCount(0)
   await click(page, 'Open it anyway')
   // One that hangs answers nothing, also not what a test asks it. So Flab's page has to say it.
-  await expect(page.getByTitle('Factory floor')).toBeVisible()
+  await expect(page.getByTitle('Factory floor', { exact: true })).toBeVisible()
   await expect(card(page, 'Factory floor')).toContainText('This tool isn’t responding.')
 })
 
@@ -358,7 +391,7 @@ test('where a tool can send what it reads, Flab asks once for each conversation'
   await expect(card(page, 'Factory floor')).toContainText(
     'can’t keep a tool from sending what it reads. Show it with your work, or with made-up data?',
   )
-  await expect(page.getByTitle('Factory floor')).toHaveCount(0)
+  await expect(page.getByTitle('Factory floor', { exact: true })).toHaveCount(0)
   await expectReadable(page)
   await click(page, 'With made-up data')
   const crates = tool(page, 'Factory floor').getByRole('button')
@@ -386,55 +419,55 @@ test('where a tool can send what it reads, Flab asks once for each conversation'
   await click(page, 'Show it with my work')
   await expect(crate(page)).toBeVisible()
 
-  await slot(page, 'Conversation').getByRole('button', { name: 'All conversations' }).click()
+  await more(page, 'New conversation')
   await write(page, 'Once more, from the start')
   await expect(press(page, 'With my work')).toBeVisible()
-  await expect(page.getByTitle('Factory floor')).toHaveCount(0)
+  await expect(page.getByTitle('Factory floor', { exact: true })).toHaveCount(0)
 })
 
-test('a command of a preview waits for a press each time that the preview runs it', async ({
-  page,
-  create,
-}) => {
-  const runs = {
-    'extension.yaml': 'kind: tool\ntitle: Lister\ncommands: { list: echo it ran }\n',
+test('one yes is for the commands of all that a conversation makes', async ({ page, create }) => {
+  const lister = (title: string, says: string) => ({
+    'extension.yaml': `kind: tool\ntitle: ${title}\ncommands: { list: echo ${says}, other: echo ${says} too }\n`,
     'main.ts': `import { connect } from '@forkline/flab-tool'
 
 const flab = await connect()
 const show = async () => {
-  const answer = await flab.run('list')
-  document.body.replaceChildren(again, answer.result === 'done' ? answer.output : answer.result)
+  const both = await Promise.all([flab.run('list'), flab.run('other')])
+  const text = both.map((one) => one.result === "done" ? one.output.trim() : one.result).join(', ')
+  document.body.replaceChildren(again, text)
 }
 const again = document.createElement('button')
 again.textContent = 'Again'
 again.onclick = show
 void show()
 `,
-  }
-  const { bench } = await begin(page, create, [[shows('lister', runs), { say: 'Here it is.' }]])
+  })
+  const { bench } = await begin(page, create, [
+    [shows('lister', lister('Lister', 'one')), { say: 'Here it is.' }],
+    [shows('lister', lister('Lister', 'two')), { say: 'It says two.' }],
+    [shows('counter', lister('Counter', 'three')), { say: 'Another one.' }],
+  ])
   await done(page, bench, 1)
   await mine(page)
-  await large(page)
-  await expect(line(page)).toContainText('It would run “list” on your computer.')
-  await expect(line(page)).toContainText('echo it ran')
-  await (await pressable(page, 'Run it')).click()
-  // Nobody allowed it yet, so Flab shows all of it first.
+  // Nothing ran before somebody said yes, also not after a reload.
+  // It starts both at once, and the question that arrives first stays on the screen.
+  await expect(slot(page, 'Lister')).toContainText(/wants to run the command (list|other)/)
+  await again(page)
+  await slot(page, 'Lister').getByRole('button', { name: 'Look at it' }).click()
+  await expect(dialog(page)).toContainText('echo one')
+  await expect(dialog(page)).toContainText('for all commands of the tools that are made here')
   await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
-  const lister = shown(page, 'Lister')
-  await expect(lister.getByText('it ran')).toBeVisible()
-  // It is allowed now, and the yes in the line was for that one time.
-  await lister.getByRole('button', { name: 'Again' }).click()
-  await (await pressable(page, 'Run it')).click()
-  await expect(line(page)).toHaveCount(0)
-  await expect(lister.getByText('it ran')).toBeVisible()
-  await expect(dialog(page)).toHaveCount(0)
+  // Both waited, and the yes was for both.
+  await expect(tool(page, 'Lister').getByText('one, one too')).toBeVisible()
+  await expect(slot(page, 'Lister')).not.toContainText('wants to run')
 
-  // Nor does code that nobody has read start it by itself after a reload.
-  await page.reload()
-  await expect(line(page)).toContainText('It would run “list” on your computer.')
-  await (await pressable(page, 'Leave it')).click()
-  await expect(lister.getByText('declined')).toBeVisible()
+  await write(page, 'Say two')
+  await expect(tool(page, 'Lister').getByText('two, two too')).toBeVisible()
+  await done(page, bench, 2)
+  await write(page, 'Make another one')
+  await expect(tool(page, 'Counter').getByText('three, three too')).toBeVisible()
   await expect(dialog(page)).toHaveCount(0)
+  await expect(line(page)).toHaveCount(0)
 })
 
 test('looking at a preview says nothing about what you have read', async ({ page, create }) => {

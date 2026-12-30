@@ -259,7 +259,7 @@ flab.watch('run', async (ref, view) => {
 declare global { interface Window { wrong?: number } }
 `
 
-test('Flab asks before a tool of yours answers a run, and not for its own viewer', async ({
+test('a tool of yours sends a message to a run only after you read it', async ({
   page,
   create,
 }) => {
@@ -334,10 +334,10 @@ test('the Tools workspace says where each one is from and what it may do', async
   const own = page.getByRole('region', { name: 'From Flab' })
   await expect(mine.getByRole('heading', { name: '<b>Run</b> $&{{x}}' })).toBeVisible()
   await expect(mine.locator('b')).toHaveCount(0)
-  await expect(mine).toContainText('answer a run, after Flab asks you')
+  await expect(mine).toContainText('answer a run')
   await expect(mine).toContainText('tools/broken/extension.yaml:1')
   await expect(mine).toContainText('tools/bad name')
-  await expect(own.getByRole('listitem')).toHaveCount(22)
+  await expect(own.getByRole('listitem')).toHaveCount(23)
   await expect(own).toContainText(
     'answer a run; cancel a run, after Flab asks you; go on with a run',
   )

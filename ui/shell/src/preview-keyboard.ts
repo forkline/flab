@@ -6,6 +6,8 @@
  * clicked can take it. So what a preview takes from a field of Flab's goes back, and in Firefox also
  * what it takes from anywhere else. See `talk/keyboard.ts`, which does this for the field of a
  * conversation, and experiment 0092.
+ *
+ * In a tool that the person has, what they press happens at once. So the second part is for every tool.
  */
 import { on } from 'svelte/events'
 import { guardsKeyboard } from './offline.ts'
@@ -25,6 +27,8 @@ let last = { time: -Infinity, isKey: false, isTab: false }
 const surelyOver = rightOfClick + 1_000
 /** The frame that the keyboard went into. */
 let went: { frame: Element; time: number } | undefined
+/** The frames of all tools, previews or not. */
+const noted = new Set<Element>()
 
 function touch(event: Event) {
   const { target } = event
@@ -58,7 +62,6 @@ function goesInto(event: Event) {
   const { activeElement } = document
   if (!activeElement || !open.has(activeElement)) return
   const isMeant = isBrought(activeElement)
-  if (!isMeant) went = { frame: activeElement, time: event.timeStamp }
   // A form that has just closed has no field to go back to.
   const isBack = field?.checkVisibility() && guard.takeBack(event)
   const isByTab = last.isTab && event.timeStamp - last.time < atOnce
@@ -67,7 +70,45 @@ function goesInto(event: Event) {
 }
 
 /**
- * Whether the person pressed something in this preview in the last seconds. The browser only says that
+ * The keyboard went into a tool. Right after a press on Flab's page it was that press: a Tab, or a
+ * dialog that closed and gave the keyboard back.
+ */
+function entered(event: Event) {
+  const { activeElement: frame } = document
+  if (!frame || !noted.has(frame) || isBrought(frame)) return
+  if (event.timeStamp - last.time > atOnce) went = { frame, time: event.timeStamp }
+}
+
+let forgets: (() => void)[] = []
+
+/** So that {@link isPressedIn} can tell for this tool. Gives back how to end it. */
+export function notePresses(frame: Element) {
+  if (noted.size === 0) {
+    // What was pressed before nobody noted.
+    last = { time: performance.now(), isKey: false, isTab: false }
+    forgets = [
+      ...(['pointerdown', 'keydown', 'pointerup', 'keyup', 'click'] as const).map((type) =>
+        on(window, type, note, { capture: true }),
+      ),
+      on(window, 'blur', (event) => {
+        // In Firefox, the frame only has it one task later.
+        if (document.activeElement === document.body) setTimeout(() => entered(event))
+        else entered(event)
+      }),
+    ]
+  }
+  noted.add(frame)
+  return () => {
+    noted.delete(frame)
+    if (went?.frame === frame) went = undefined
+    if (noted.size > 0) return
+    for (const forget of forgets) forget()
+    forgets = []
+  }
+}
+
+/**
+ * Whether the person pressed something in this tool in the last seconds. The browser only says that
  * somebody pressed something, and not where: it can have been beside the frame, or in another tool. A
  * frame that got the keyboard after the last press on Flab's page was pressed in, but only where no
  * frame can take the keyboard by itself. Everywhere else, and within a few seconds of a press on
@@ -86,8 +127,10 @@ function isSurelyIn(frame: Element) {
 
 // Where a frame can take the keyboard at any time
 
-/** Often enough that not much of what somebody types goes to the wrong place. */
-const pause = 30
+/** Often enough that hardly a key of somebody who types goes to the wrong place. */
+const pause = 10
+/** The browser can say a moment later that somebody pressed something. */
+const patience = 30
 /** So long after a Tab, the keyboard goes where that Tab went. */
 const atOnce = 150
 /** After Flab put the keyboard aside, somebody who types goes on, and notices. */
@@ -119,14 +162,16 @@ function watch() {
   if (at && at !== was && open.has(at) && !isBrought(at)) {
     const now = performance.now()
     if (doubt?.frame !== at) doubt = { frame: at, since: now }
-    if (!isActive && under === at && now - doubt.since < pause) return
+    // Who was in another tool can type its next key at any moment, and that would look like a press in
+    // this one. So it goes back there at once.
+    const wasInTool = was instanceof HTMLIFrameElement && !open.has(was)
+    if (!isActive && under === at && !wasInTool && now - doubt.since < patience) return
     doubt = undefined
     // Nobody pressed anything, or the pointer is somewhere else.
     if (!isActive || under !== at) return giveBack(at, was)
     // Somebody pressed something. It can have been in the tool where the keyboard was, or a key here.
-    const isElsewhere = (was instanceof HTMLIFrameElement && !open.has(was)) || last.isKey
     const isAgain = put !== undefined && now - put.time < quiet
-    if ((isElsewhere && wasActive) || isAgain) return putAside(at)
+    if (((wasInTool || last.isKey) && wasActive) || isAgain) return putAside(at)
   }
   before = { at, wasActive: isActive }
 }
@@ -154,14 +199,9 @@ let offs: (() => void)[] = []
 /** For as long as the frame is there. */
 export function guardAgainst(frame: Element, aside: () => HTMLElement | undefined) {
   if (open.size === 0) {
-    // What was pressed before nobody noted.
-    last = { time: performance.now(), isKey: false, isTab: false }
     offs = [
       ...(['pointerdown', 'keydown', 'focusin'] as const).map((type) =>
         on(window, type, touch, { capture: true }),
-      ),
-      ...(['pointerup', 'keyup', 'click'] as const).map((type) =>
-        on(window, type, note, { capture: true }),
       ),
       on(window, 'blur', onblur),
       ...(guardsKeyboard ? [] : looksAgain()),
@@ -180,7 +220,7 @@ export function guardAgainst(frame: Element, aside: () => HTMLElement | undefine
     if (open.size > 0) return
     for (const off of offs) off()
     offs = []
-    went = before = under = put = doubt = undefined
+    before = under = put = doubt = undefined
   }
 }
 

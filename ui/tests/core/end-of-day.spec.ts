@@ -171,12 +171,14 @@ test('the form says how much the engine asked the last time, and what stays behi
   const id = await bench.talk('Hello')
   await expect.poll(async () => (await bench.flab('show', id)).state).toBe('ready')
   await button(page, 'Use my own').click()
-  await expect(form(page).locator('.attention')).toHaveText('Last time: Never asks.')
+  // The mode is the person's own choice, so it is said and not warned about.
+  await expect(form(page)).toContainText('Last time: Never asks.')
+  await expect(form(page).locator('.attention')).toHaveCount(0)
   await field(page).fill('/eod')
   await form(page).getByRole('button', { name: 'Save' }).click()
   await expect(form(page)).toBeHidden()
   const file = readFileSync(bench.path('home/data/flab/automations/eod.json'), 'utf8')
-  expect(JSON.parse(file)).toMatchObject({ engine: 'claude', never_asked: true })
+  expect(JSON.parse(file)).toMatchObject({ engine: 'claude' })
 })
 
 test('eod in Commands works from any workspace and follows it to its end', async ({
@@ -237,7 +239,10 @@ test('what it asks is said where you pressed, at 390 px and with the keyboard', 
   expect(await lowControls(page)).toEqual([])
   await picture(page, 'asks-390')
   await run(page).getByRole('button', { name: 'Answer' }).press('Enter')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Work')
+  // On a phone, the conversation with the question has the whole screen.
+  await expect(
+    slot(page, 'Conversation').getByRole('button', { name: 'All conversations' }),
+  ).toBeVisible()
   await expect(run(page)).toBeHidden()
 })
 

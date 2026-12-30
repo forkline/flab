@@ -8,7 +8,7 @@ import { command, pressToOpen, resize, slot, tool } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, press, question, start, test, viewer } from './base.ts'
 import { approve, type Bench, write } from './bench.ts'
-import { asked, asks, click, more, openTalk, write as say, strip, talk } from './talking.ts'
+import { asked, asks, click, field, more, openTalk, write as say, strip, talk } from './talking.ts'
 import { add, choose, item, openWork } from './work.ts'
 
 export const round = `---
@@ -51,7 +51,7 @@ test('Work has no panel for notes while there are none', async ({ page, create }
   await bench.serve()
   await bench.openToday(page)
   await page.goto(new URL('/#work', page.url()).href)
-  await expect(slot(page, 'Work items')).toBeVisible()
+  await expect(slot(page, 'Conversations')).toBeVisible()
   await expect(slot(page, 'Product notes')).toHaveCount(0)
 
   // One that was written in an editor comes by itself, and isn't committed yet.
@@ -193,11 +193,11 @@ test('a note says which files changed since it was confirmed, and one press ends
   await expect(shown).toContainText('Nobody has confirmed it yet.')
   await expect(shown).toContainText('No file matches “old/gone.rs”.')
 
-  const ask = page.getByRole('dialog', { name: 'Is “Round once” still right?' })
   const stillRight = note(page).getByRole('button', { name: 'Still right' })
   await stillRight.focus()
   await page.keyboard.press('Enter')
-  await ask.getByRole('button', { name: 'Still right' }).click()
+  await expect(page.getByText('“Round once” is still right, and that is committed.')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(shown).toContainText('No file that this is about changed since')
   await expect(stillRight).toHaveCount(0)
   expect(log(bench)).toBe('Confirm the note round of shop\n\nproducts/shop/notes/round.md')
@@ -248,7 +248,7 @@ test('a conversation ends as a note', async ({ page, create }) => {
   await bench.openToday(page)
   await page.goto(new URL('/#work', page.url()).href)
   const talk = tool(page, 'Conversation')
-  await page.getByPlaceholder('What is it about?').fill('How do we round?')
+  await field(page).fill('How do we round?')
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(talk.getByText('We round once.')).toBeVisible()
 
@@ -442,7 +442,7 @@ test('a new conversation has the notes of its product on a card, which can be ta
   const card = page.getByText('Notes of shop')
   await expect(card).toBeVisible()
   await picture(page, 'talk-card')
-  await page.getByPlaceholder('What is it about?').fill('How do we round?')
+  await field(page).fill('How do we round?')
   await page.getByRole('button', { name: 'Send' }).click()
   await expect(tool(page, 'Conversation').getByText('Fine.')).toBeVisible()
   await expect.poll(() => readFileSync(bench.path('talk.json'), 'utf8')).toContain('- money')
@@ -571,7 +571,7 @@ test('a first message waits for the card with the notes', async ({ page, create 
     await route.continue()
   })
   await page.goto(new URL('/#work', page.url()).href)
-  await page.getByPlaceholder('What is it about?').fill('How do we round?')
+  await field(page).fill('How do we round?')
   const send = page.getByRole('button', { name: 'Send' })
   await expect(page.getByText('Flab is loading the choices')).toBeVisible()
   await expect(send).toHaveAttribute('aria-disabled', 'true')
@@ -667,7 +667,14 @@ test('a permission that was refused is kept as a decision', async ({ page, creat
   await asked(bench)
   await click(page, 'No')
   await expect(strip(page).getByRole('article')).toHaveCount(0)
-  await openFrom(page, talk(page).getByRole('button', { name: 'Keep as a decision' }))
+  // The button is quiet until somebody looks at that line, and each press begins with that.
+  const line = talk(page).getByRole('article', { name: /^You didn’t allow/ })
+  await expect(async () => {
+    if (await form(page).isVisible()) return
+    await line.hover({ timeout: 5_000 })
+    await line.getByRole('button', { name: 'Keep as a decision' }).click({ timeout: 5_000 })
+    await expect(form(page)).toBeVisible({ timeout: 2_000 })
+  }).toPass({ timeout: 30_000 })
   await expect(form(page).getByLabel('Question')).toHaveValue(/^Allow this: .+\?$/)
   await expect(form(page).getByLabel('Options, one on each line')).toHaveValue('Allow\nDon’t allow')
   await expect(form(page).getByLabel('Answer. Without one, it is still open')).toHaveValue(

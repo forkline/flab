@@ -14,6 +14,9 @@ const prompt = readFileSync(
   'utf8',
 ).trim()
 const button = 'Look at this repository with me'
+/** The same, in the conversation, which knows which one it is. */
+const look = 'Look at shop with me'
+const lookAtOne = 'Look at a repository with me'
 const choice = `\`\`\`flab\n${JSON.stringify({
   show: 'choice',
   label: 'What first?',
@@ -30,7 +33,7 @@ test('the button puts Flab’s words into the field, for a private copy, and you
   const bench = await create({ talk: answers })
   await bench.serve()
   await openTalk(page, bench)
-  await click(page, button)
+  await click(page, look)
   await expect(field(page)).toHaveValue(prompt)
   await expect(field(page)).toBeFocused()
   await expect(strip(page)).toContainText('From Flab')
@@ -66,7 +69,7 @@ test('pressed before the products are there, it goes on when they are', async ({
     await route.continue()
   })
   await openTalk(page, bench)
-  await strip(page).getByRole('button', { name: button }).click()
+  await strip(page).getByRole('button', { name: lookAtOne }).click()
   await expect(strip(page)).toContainText('Flab is still loading your products')
   arrive()
   await expect(field(page)).toHaveValue(prompt)
@@ -78,14 +81,16 @@ test('words that somebody typed are never replaced', async ({ page, create }) =>
   await bench.serve()
   await openTalk(page, bench)
   await field(page).fill('Why is the build slow?')
-  await click(page, button)
+  // The offer makes room for them, so only the command is left.
+  await expect(press(page, look)).toHaveCount(0)
+  await command(page, button)
   await expect(strip(page)).toContainText('There are words in the field already')
   await expect(field(page)).toHaveValue('Why is the build slow?')
   await field(page).fill('')
-  await click(page, button)
+  await click(page, look)
   await expect(field(page)).toHaveValue(prompt)
-  // Pressing it again with its own words there is no complaint.
-  await click(page, button)
+  // Asking for it again with its own words there is no complaint.
+  await command(page, button)
   await expect(field(page)).toHaveValue(prompt)
   await expect(strip(page)).not.toContainText('There are words in the field already')
 })
@@ -114,7 +119,7 @@ test('with two products and none chosen, it asks which one and goes on', async (
   const bench = await create({ products: ['shop', 'mail'] })
   await bench.serve()
   await openTalk(page, bench)
-  await click(page, button)
+  await click(page, lookAtOne)
   await expect(strip(page)).toContainText('Choose below which product')
   await expect(field(page)).toHaveValue('')
   await chooseAbout(page, 'mail')
@@ -158,7 +163,7 @@ test('without the program of the engine, it says what is missing', async ({ page
   await bench.serve()
   await openTalk(page, bench)
   await expect(strip(page)).toContainText('Flab can’t find flab-has-no-such-program')
-  await expect(strip(page)).toContainText('engines in settings.json')
+  await expect(press(page, 'Open Setup')).toBeVisible()
 })
 
 test('on a phone and with the keyboard', async ({ page, create }) => {
@@ -166,9 +171,9 @@ test('on a phone and with the keyboard', async ({ page, create }) => {
   await bench.serve()
   await page.setViewportSize({ width: 390, height: 844 })
   await openTalk(page, bench)
-  const look = press(page, button)
-  await look.focus()
-  await expect(look).not.toHaveAttribute('aria-disabled', 'true')
+  const offer = press(page, look)
+  await offer.focus()
+  await expect(offer).not.toHaveAttribute('aria-disabled', 'true')
   await page.keyboard.press('Enter')
   await expect(field(page)).toHaveValue(prompt)
   await expect(field(page)).toBeFocused()
@@ -194,6 +199,9 @@ test('empty places say what belongs there, and one button fills them', async ({ 
   await expect(tool(page, 'Needs you').getByRole('button')).toHaveCount(0)
 
   await command(page, 'Go to Work')
+  await expect(strip(page).getByRole('heading', { name: 'What should be done?' })).toBeVisible()
+  await expect(strip(page).getByRole('button', { name: look })).toBeVisible()
+  await command(page, 'Open Work items')
   await expect(items(page).getByText('No work items yet.')).toBeVisible()
   const dialog = page.getByRole('dialog')
   await items(page).getByRole('button', { name: 'New work item' }).click()
@@ -269,7 +277,7 @@ test('a press in a tool right after typing opens its form', async ({ page, creat
   const bench = await create()
   await bench.serve()
   await openTalk(page, bench)
-  await command(page, 'Go to Work')
+  await command(page, 'Open Work items')
   await field(page).click()
   await field(page).pressSequentially('Mine')
   const now = items(page).getByRole('button', { name: 'New work item' })
@@ -328,7 +336,7 @@ test('words that were changed name the conversation as any message does', async 
   const bench = await create({ talk: answers })
   await bench.serve()
   await openTalk(page, bench)
-  await click(page, button)
+  await click(page, look)
   await field(page).fill(`Speak plainly. ${prompt}`)
   await click(page, 'Send')
   await expect.poll(async () => (await conversationsOf(bench)).length).toBe(1)
@@ -345,9 +353,9 @@ test('before the first conversation, all of the offer is seen on a phone', async
   await page.setViewportSize({ width: 390, height: 800 })
   await openTalk(page, bench)
   for (const part of [
-    talk(page).getByText('No conversations yet.'),
-    press(page, button),
-    strip(page).getByText('It works in a private copy.'),
+    strip(page).getByRole('heading', { name: 'What should be done?' }),
+    strip(page).getByText('An agent works on it, in a copy of your files.'),
+    press(page, look),
     field(page),
     press(page, 'Send'),
   ]) {
@@ -356,7 +364,7 @@ test('before the first conversation, all of the offer is seen on a phone', async
   // Nothing of the offer is cut by what scrolls around it.
   await expect(async () => {
     const hidden = await strip(page)
-      .getByText('It works in a private copy.')
+      .getByText('An agent works on it, in a copy of your files.')
       .evaluate((hint) => {
         const box = hint.closest('.above')?.getBoundingClientRect()
         return hint.getBoundingClientRect().bottom - (box?.bottom ?? 0)
@@ -364,5 +372,5 @@ test('before the first conversation, all of the offer is seen on a phone', async
     expect(hidden).toBeLessThanOrEqual(0)
   }).toPass()
   // One heading is enough.
-  await expect(strip(page).getByRole('heading', { name: 'New conversation' })).toBeVisible()
+  await expect(strip(page).getByRole('heading')).toHaveCount(1)
 })

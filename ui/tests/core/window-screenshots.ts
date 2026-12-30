@@ -19,7 +19,7 @@ const list = (name: string) => process.env[name]?.split(',')
 const folder = process.env.SCREENSHOTS ?? join(import.meta.dirname, '../../screenshots/window')
 mkdirSync(folder, { recursive: true })
 const prototype = `file://${join(import.meta.dirname, '../../../docs/design/prototypes/conversation.html')}`
-const heights: Record<string, number> = { 390: 844, 1360: 820 }
+const heights: Record<string, number> = { 320: 640, 390: 844, 1360: 820 }
 
 // What the engine does
 

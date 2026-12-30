@@ -192,10 +192,9 @@ test('on a phone, the map is a tab of its own, and closing it leads back', async
   await expect(tabs.getByRole('button', { name: 'Agents' })).toHaveAttribute('aria-pressed', 'true')
   await expect(page.locator('iframe[title="Conversation"]')).toBeHidden()
   await slot(page, 'Agents').getByRole('button', { name: 'Close' }).click()
-  await expect(tabs.getByRole('button', { name: 'Conversation' })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
+  // The conversation has the whole screen, without tabs above it.
+  await expect(page.locator('iframe[title="Conversation"]')).toBeVisible()
+  await expect(tabs).toHaveCount(0)
   await expect(line(page)).toBeFocused()
 })
 
@@ -418,7 +417,7 @@ test('the tool keeps showing the agents when the conversation that it follows is
   await asked(bench)
   await command(page, 'Open Agents')
   await expect(agents(page).getByRole('treeitem')).toHaveCount(5)
-  await slot(page, 'Conversation').getByRole('button', { name: 'Close' }).click()
+  await more(page, 'Close this panel')
   await expect(page.locator('iframe[title="Conversation"]')).toHaveCount(0)
   await expect(agents(page).getByRole('treeitem')).toHaveCount(5)
 })
@@ -432,6 +431,7 @@ test('on a phone, the selected agent stays in sight above what is said about it'
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Move the callers')
+  await openList(page)
   await command(page, 'Open Agents')
   const row = agents(page).getByRole('treeitem', { name: /^Change billing/ })
   await row.click()
@@ -514,7 +514,10 @@ test('a map that shows a run is not taken for the map of a conversation', async 
   await command(page, 'Open Conversation')
   // With the question open, the panel has room for the folded line only, and `choose` waits for
   // the messages.
-  await (await openList(page)).getByRole('button', { name: /Move the callers/ }).click()
+  // This workspace has no panel with the list, so the tool has it.
+  await talk(page)
+    .getByRole('button', { name: /^Move the callers/ })
+    .click()
   await expect(line(page)).toBeVisible()
   await command(page, 'Open Agents')
   // A run is selected there already, so the map shows that one.
@@ -595,7 +598,7 @@ test('a tool switches no conversation below a form of Flab', async ({ page, crea
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Round once')
-  await expect(strip(page).getByRole('button', { name: 'Next step' })).toBeVisible()
+  await expect(slot(page, 'Conversation')).toContainText('Round once')
   await command(page, 'Open Chooser')
   const frame = tool(page, 'Chooser')
   await reads(page)

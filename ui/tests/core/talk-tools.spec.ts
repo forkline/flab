@@ -114,14 +114,16 @@ test('you ask in a conversation, look at what the agent made, and it is in your 
   await expect(tool(page, 'Waiting runs').getByRole('button').first()).toBeVisible()
   await expect(card(page, 'Waiting runs')).toContainText('Preview, not kept')
   await expect(card(page, 'Waiting runs')).toContainText(
-    'New tool. It reads runs and may ask you to answer a run.',
+    'New tool. It reads runs and can answer a run when you press something in it.',
   )
   await expect(card(page, 'Waiting runs').getByRole('listitem')).toHaveCount(0)
   await card(page, 'Waiting runs').getByText('It may…').click()
   await expect(card(page, 'Waiting runs').getByRole('listitem')).toHaveText([
     'Read: Run',
-    'Ask for this: answer a run',
+    'With your press in it: answer a run',
   ])
+  expect(await sticksOut(page)).toEqual(fits)
+  await expectReadable(page)
   await card(page, 'Waiting runs').getByText('It may…').click()
   expect(existsSync(bench.path('flab/tools'))).toBe(false)
   await ended(bench, 1)
@@ -167,9 +169,10 @@ test('you ask in a conversation, look at what the agent made, and it is in your 
   const main = readFileSync(bench.path('flab/tools/waiting-runs/main.ts'), 'utf8')
   expect(main).toBe(answers['main.ts'].replace('Nothing waits.', 'All is quiet.'))
 
-  // It answers the run, after Flab asked.
+  // It answers the run with that press, and Flab says so.
   await tool(page, 'Waiting runs').getByRole('button').first().click()
-  await dialog(page).getByRole('button', { name: 'Send this answer' }).click()
+  await expect(page.getByText('for “Greet”.')).toBeVisible()
+  await expect(dialog(page)).toHaveCount(0)
   await expect(tool(page, 'Waiting runs').getByText('All is quiet.')).toBeVisible()
 })
 
@@ -199,7 +202,7 @@ test('a later change is one of your tool, and new rights are shown again', async
   await expect(card(page, 'Waiting runs')).toContainText('A change of your tool.')
   await card(page, 'Waiting runs').getByText('It may… 1 new').click()
   await expect(card(page, 'Waiting runs').getByRole('listitem')).toHaveText([
-    'Ask for this: answer a run',
+    'With your press in it: answer a run',
     'Read: Run',
   ])
   await ended(bench, 2)
@@ -324,6 +327,21 @@ test('with the keyboard alone, on a phone, and with a long name', async ({ page,
   await page.screenshot({ path: 'test-results/talk-tools-phone.png' })
   expect(await sticksOut(page)).toEqual(fits)
   expect(await lowControls(page)).toEqual([])
+  const may = card(page, title).getByText('It may…')
+  await may.focus()
+  await page.keyboard.press('Enter')
+  await expect(card(page, title).getByRole('listitem')).toHaveText(['Read: Run'])
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 640 })
+    await expect(card(page, title).getByRole('listitem')).toBeVisible()
+    expect(await sticksOut(page)).toEqual(fits)
+    expect(await lowControls(page)).toEqual([])
+    await expectReadable(page)
+  }
+  await may.focus()
+  await page.keyboard.press('Enter')
+  await expect(card(page, title).getByRole('listitem')).toHaveCount(0)
+  await expect(show).not.toHaveAttribute('aria-disabled', 'true')
   await show.focus()
   await page.keyboard.press('Enter')
   await expect(page.getByRole('heading', { name: 'What the agent made' })).toBeFocused()

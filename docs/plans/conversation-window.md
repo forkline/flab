@@ -24,7 +24,7 @@ The normal state is an agent that works by itself. So nothing on the screen is k
 | The panel's own menu and "Close" | In "⋯" too |
 | Each step in a box with "Done" | One line: a sign, what it did, and a quiet value such as "+22 −9" |
 | Folded steps of a turn that has ended | One line for all, "5 steps" |
-| A question: who asks, twice; what "Allow here" means; "More to read"; "Say what to do instead" | One line, the command, two or three buttons. The field is where you say what else to do. |
+| A question: who asks, twice; what "Allow here" means; "More to read"; "Say what to do instead" | One line, the command, two or three buttons, and one line about the yes that lasts. The field is where you say what else to do. |
 | Several questions, one below the other | One at a time, "1 of 3" |
 | New conversation: a form with product, repository, three places, files, folders that go along, what the engine does, what it starts | The field, and two quiet choices below it: about what, and where |
 | Work: an empty list of work items, the conversations, an empty work item | The conversation and the list. Work items when there are some, one of them when you choose it. |
@@ -42,7 +42,7 @@ While an agent works, 21 things were in sight in the panel besides the messages,
 - "A model reads your answer, so don't enter passwords or keys."
 - that a command gets only the number of a card
 - "Nothing. What you allow in this conversation is listed here."
-- what "Allow in this conversation" covers, as a paragraph. It is on the button.
+- what a yes for the whole conversation covers, as a paragraph, and how to take it back. The button names it, such as "Allow cargo test here", and one line above it has the whole rule ([0055](../decisions/0055-where-a-conversation-works.md#what-allow-here-is-for)).
 
 **What stays has a reason:** it says that something didn't happen, or keeps an answer from being given by accident.
 

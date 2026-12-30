@@ -1,21 +1,6 @@
 /** What an engine asks for, in Flab's words, and all of what counts, so that nobody allows more than they see. */
 import type { Agent, Allows, Covers } from '@forkline/flab-tool'
-import { visibly } from '../visibly.ts'
-
-/**
- * What `visibly` leaves and a person can't tell from a space or from nothing: other spaces, which a
- * shell doesn't take for one, the blank Braille pattern, the blanks of some scripts and of music, and
- * what no font has to draw (private use, and what is no character).
- */
-const looksBlank =
-  /[\u00a0\u1680\u2000-\u200a\u202f\u205f\u3000\u2800\u{13441}\u{13442}\u{16fe4}\u{1d159}\p{Co}\p{Cn}]/gu
-
-/** Every character that counts can be seen. */
-export const exactly = (text: string) =>
-  visibly(text).replace(
-    looksBlank,
-    (character) => `⟨${character.codePointAt(0)?.toString(16).toUpperCase().padStart(4, '0')}⟩`,
-  )
+import { exactly, visibly } from '../visibly.ts'
 
 export interface Part {
   label: string
@@ -165,32 +150,33 @@ const texts = [
   'new_text',
 ]
 
-/** See `docs/decisions/0055-where-a-conversation-works.md#three-answers-to-a-request`. */
+/**
+ * Flab decides what a yes covers when the request comes, and says it in these words: a short one for
+ * the button, and the whole rule, which stands above it. See
+ * `docs/decisions/0055-where-a-conversation-works.md#what-allow-here-is-for`.
+ */
 function alwaysOf(covers: Covers, count: number, allows: Allows | undefined) {
   if (allows) {
     // A name in it can come from an agent, and be as long as that likes.
-    const short = visibly(allows.short)
+    const short = exactly(allows.short)
     const cut = short.length > 40 ? `${short.slice(0, 39)}…` : short
-    return { button: `Allow ${cut} here`, means: visibly(allows.rule) }
+    return { button: `Allow ${cut} here`, means: exactly(allows.rule) }
   }
+  // A runner from before that has only these.
   const files = count === 1 ? 'this file' : 'these files'
-  const means = {
+  const means: Partial<Record<Covers, string>> = {
     command: 'Exactly this command',
     read: `Reading ${files}, and not changing`,
     change: `Any change to ${files}`,
-  } as Record<string, string>
-  return {
-    button: 'Allow in this conversation',
-    means: `${(covers && means[covers]) ?? 'Exactly this'}, for all of its agents`,
   }
+  return { button: 'Allow here', means: means[covers] ?? 'Exactly this' }
 }
 
 /** One line for a list of what is allowed. */
 export function allowedOf(request: unknown, covers: Covers) {
   const { parts } = askedOf(request, covers)
-  const verbs: Record<string, string> = { command: 'Run', read: 'Read', change: 'Change' }
-  const verb = verbs[covers] ?? 'Do'
-  return { verb, parts }
+  const verbs: Partial<Record<Covers, string>> = { command: 'Run', read: 'Read', change: 'Change' }
+  return { verb: verbs[covers] ?? 'Do', parts }
 }
 
 const around = 3

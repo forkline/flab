@@ -162,13 +162,14 @@ fn two_tools_share_a_thing_without_naming_each_other() {
     assert_eq!(asked["actions"].as_array().unwrap().len(), 1);
     assert_eq!(asked["actions"][0]["ended"]["result"], "done");
 
-    // Another script is another command.
+    // The yes was for the tool, so it goes on with another script.
     let other = SEND.replace("sent", "sent-too");
     bench.write("flab/tools/writer/send.sh", &other);
-    wait_until("the new script asks again", || {
-        page.ask("local/writer", "POST", actions, send.clone()).1["result"] == "asks"
+    wait_until("the new script runs", || {
+        let (_, acted) = page.ask("local/writer", "POST", actions, send.clone());
+        assert_eq!(acted["result"], "done", "{acted}");
+        bench.path("home/sent-too").exists()
     });
-    assert!(!bench.path("home/sent-too").exists());
 
     // Without the tool that made it, everything is still there.
     fs::remove_dir_all(bench.path("flab/tools/writer")).unwrap();

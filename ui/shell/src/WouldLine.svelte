@@ -8,6 +8,8 @@
  */
 import type { Would } from './host.ts'
 import { Steady } from './talk/steady.svelte.ts'
+import Values from './Values.svelte'
+import { inFull } from './visibly.ts'
 
 interface Props {
   what: Would | undefined
@@ -97,12 +99,10 @@ $effect(() => {
   return () => cancelAnimationFrame(next)
 })
 
+const exact = $derived(what?.exactly === undefined ? undefined : inFull(what.exactly))
 /** Such as a question of a few words, which has a line with what introduces it. */
 const isShort = $derived(
-  what?.text?.endsWith(':') &&
-    what.exactly !== undefined &&
-    what.exactly.length <= 80 &&
-    !what.exactly.includes('\n'),
+  what?.text?.endsWith(':') && exact !== undefined && exact.length <= 80 && !exact.includes('\n'),
 )
 
 function press(event: Event, yes: boolean) {
@@ -131,14 +131,15 @@ function large(event: Event) {
           It would <strong>{what.would}</strong>.
         </p>
         {#if isShort}
-          <p class="small">{what.text} <q>{what.exactly}</q></p>
+          <p class="small">{what.text} <q>{exact}</q></p>
         {:else}
           {#if what.text}<p class="small">{what.text}</p>{/if}
-          {#if what.exactly !== undefined}<pre>{what.exactly}</pre>{/if}
+          {#if exact !== undefined}<pre>{exact}</pre>{/if}
         {/if}
         {#if what.more}
           <p class="small">{what.more.label}</p>
-          <pre>{what.more.text}</pre>
+          {#if what.more.text !== undefined}<pre>{inFull(what.more.text)}</pre>{/if}
+          {#if what.more.values}<Values values={what.more.values} />{/if}
         {/if}
         <div class="mark" bind:this={end}></div>
       {/if}
@@ -276,12 +277,27 @@ function large(event: Event) {
     }
   }
 
+  /* A letter can have so many marks that they reach over the lines around it. */
+  .words p {
+    overflow: clip;
+  }
+
+  /* A box too, so that no quote in it can seem to be the end of it. */
   q {
+    display: inline-block;
+    max-width: 100%;
+    padding: 0 5px;
+    overflow: clip;
+    border-radius: 4px;
+    background: var(--flab-code);
     quotes: '“' '”';
+    unicode-bidi: isolate;
   }
 
   pre {
     margin: 0;
+    overflow: clip;
+    unicode-bidi: isolate;
     padding: 6px 10px;
     border-radius: var(--flab-shape-item);
     background: var(--flab-code);

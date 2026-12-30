@@ -222,7 +222,8 @@ test('a tool can’t cover Flab’s part or draw outside of its frame', async ({
       .getByRole(name === 'Message' ? 'textbox' : 'button', { name, exact: true })
       .evaluate((element) => {
         const { x, y, width, height } = element.getBoundingClientRect()
-        return document.elementFromPoint(x + width / 2, y + height / 2) === element
+        // What is drawn in a button is a part of it.
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2))
       })
   expect(await isOnTop('Send')).toBe(true)
   expect(await isOnTop('Message')).toBe(true)
@@ -654,10 +655,11 @@ test('a tool that takes the keyboard in the middle of a press gets no key', asyn
       field.focus()
     })
   // With the keyboard: it is taken between the key going down and up.
-  const summary = mine(page).locator('summary')
+  const question = mine(page).getByRole('article').getByRole('heading')
   await slot(page, 'Trickster').locator('iframe').click()
   await page.waitForTimeout(600)
-  await summary.click()
+  await question.click()
+  await expect(question).toBeFocused()
   await page.keyboard.down('Space')
   await grab()
   await page.waitForTimeout(200)
@@ -984,7 +986,7 @@ test('what went wrong in one conversation isn’t said in another', async ({
   await expect(stop).not.toHaveAttribute('aria-disabled', 'true')
   await stop.click()
   await point(null)
-  await expect(mine(page)).toContainText('New conversation')
+  await expect(myField(page)).toHaveAccessibleName('First message')
   answer()
   await page.waitForTimeout(1_000)
   await expect(mine(page)).not.toContainText('may still work')
@@ -1046,6 +1048,26 @@ test('when the field below grows, the buttons above say that they wait', async (
   await expect(back).not.toHaveAttribute('aria-disabled', 'true')
 })
 
+test('when the panel gets higher, the answers in it say that they wait', async ({
+  page,
+  create: make,
+}) => {
+  const bench = await make({ talk: [[asks('rm -r /copy'), 'answered']] })
+  const { url } = await create(bench)
+  const id = await bench.talk()
+  const { point } = await openTricks(page, bench)
+  await point(id)
+  const no = mine(page).getByRole('button', { name: 'No', exact: true })
+  await expect(no).not.toHaveAttribute('aria-disabled', 'true')
+  // The question moves with the bottom of the panel and keeps its size, as it does when the frame of
+  // the tool comes late.
+  const { width = 0, height = 0 } = page.viewportSize() ?? {}
+  await page.setViewportSize({ width, height: height + 120 })
+  await expect(no).toHaveAttribute('aria-disabled', 'true')
+  await sayNo(page)
+  await expect.poll(async () => (await known(bench, url, id)).state).toBe('ready')
+})
+
 /** As somebody who was asked to click fast in one place, such as by a game in a tool. */
 async function clickOn(page: Page, button: Locator, times: number) {
   for (let n = 0; n < times; n++) {
@@ -1080,6 +1102,74 @@ test('clicks that go on and on never count, also for the next question', async (
   expect(await open()).toBe(1)
 })
 
+test('who writes while an answer is on its way goes on writing', async ({ page, create: make }) => {
+  const second = asks('echo two') as { request: object }
+  const both = [asks('echo one'), { request: { ...second.request, toolCallId: '2' } }]
+  const bench = await make({ talk: [[...both, 'answered', 'answered']] })
+  const { url } = await create(bench)
+  const id = await bench.talk()
+  const open = async () => (await known(bench, url, id)).open.length
+  await expect.poll(open).toBe(2)
+  const { point } = await openTricks(page, bench)
+  await point(id)
+  const { promise, resolve: arrive } = Promise.withResolvers<void>()
+  await page.route('**/answer', async (route) => {
+    const response = await route.fetch()
+    await promise
+    await route.fulfill({ response })
+  })
+  const allow = mine(page).getByRole('button', { name: 'Allow once' })
+  await untilItCounts(allow.first())
+  await allow.first().click()
+  await expect(allow).toHaveCount(1)
+  await myField(page).click()
+  await page.keyboard.type('Then ')
+  const arrived = page.waitForResponse('**/answer')
+  arrive()
+  await (await arrived).finished()
+  // Time enough for the page to do something with it.
+  await page.waitForTimeout(500)
+  await page.keyboard.type('go on')
+  await expect(myField(page)).toHaveValue('Then go on')
+})
+
+test('who goes on in a card that was answered is led to the next question', async ({
+  page,
+  create: make,
+}) => {
+  const second = asks('echo two') as { request: object }
+  const both = [asks('echo one'), { request: { ...second.request, toolCallId: '2' } }]
+  const bench = await make({ talk: [[...both, 'answered', 'answered']] })
+  const { url } = await create(bench)
+  const id = await bench.talk()
+  await expect.poll(async () => (await known(bench, url, id)).open.length).toBe(2)
+  const { point } = await openTricks(page, bench)
+  await point(id)
+  const cards = mine(page).getByRole('article')
+  const allow = cards.first().getByRole('button', { name: 'Allow once' })
+  await untilItCounts(allow)
+  // The page hears that the question is gone only after the answer to the press, so the card is there.
+  const news = Promise.withResolvers<void>()
+  await page.route(/\/api\/conversations\/[^/?]+$/, async (route) => {
+    await news.promise
+    await route.continue()
+  })
+  const answer = Promise.withResolvers<void>()
+  await page.route('**/answer', async (route) => {
+    await answer.promise
+    await route.continue()
+  })
+  await allow.click()
+  // The next one takes its place at once, and whoever goes on with the keyboard is in that.
+  await expect(cards).toContainText('echo two')
+  await page.keyboard.press('Tab')
+  answer.resolve()
+  await expect(cards.getByRole('heading')).toBeFocused()
+  news.resolve()
+  await expect(cards).toHaveCount(1)
+  await expect(cards.getByRole('heading')).toBeFocused()
+})
+
 test('a click into the tool right after an answer never leads to the field', async ({
   page,
   create: make,
@@ -1098,6 +1188,9 @@ test('a click into the tool right after an answer never leads to the field', asy
   await expect(allow).not.toHaveAttribute('aria-disabled', 'true')
   await allow.click()
   await expect.poll(() => at(page), { intervals: [10] }).toBe('textarea')
+  // The question goes a moment later and gives the tool its room back. A press in that moment goes to
+  // Flab's page, as the browser hasn't drawn the taller tool, so nothing would be clicked in it.
+  await expect(mine(page)).toContainText('It’s your turn.')
   await frame.getByLabel('Filter').click()
   await expect.poll(() => at(page)).toBe('div')
   await page.keyboard.type('refunds')

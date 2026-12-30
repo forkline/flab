@@ -446,6 +446,22 @@ pre {
   clip-path: inset(50%);
 }
 
+/* Beside the words, where there is room, so that nothing moves when the pointer goes by. */
+@media (width >= 620px) and (pointer: fine) {
+  .request:has(> .keep) {
+    position: relative;
+  }
+
+  .request:is(:hover, :focus-within) > .keep {
+    position: absolute;
+    top: 10px;
+    right: 0;
+    margin: 0;
+    background: var(--flab-panel);
+    transform: translateY(-50%);
+  }
+}
+
 .wrong > p {
   position: relative;
   padding-left: 28px;
@@ -479,7 +495,8 @@ pre {
     top: calc(50% - 8px);
   }
 
-  #to-end {
+  #to-end,
+  .request > .keep {
     min-height: 44px;
   }
 }

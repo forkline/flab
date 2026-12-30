@@ -2,7 +2,7 @@
 
 ## Step 4. Join
 
-**Result:** the run list and run viewer show real runs instead of sample data. **Done.** See decisions [33](../decisions/0017-tools-communicate-through-flab.md#when-something-a-tool-has-read-is-different-its-watch-runs-again) and [34](../decisions/0014-isolated-tools.md#the-shell-asks-before-a-tool-cancels-a-run-or-opens-a-link), and [experiment 16](../experiments/0016-real-runs-in-the-page.md).
+**Result:** the run list and run viewer show real runs instead of sample data. **Done.** See decisions [33](../decisions/0017-tools-communicate-through-flab.md#when-something-a-tool-has-read-is-different-its-watch-runs-again) and [34](../decisions/0014-isolated-tools.md#what-you-press-in-a-tool-happens), and [experiment 16](../experiments/0016-real-runs-in-the-page.md).
 
 | Part | What |
 | --- | --- |
