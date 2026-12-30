@@ -952,7 +952,7 @@ impl TalkAgent<'_> {
             is_first: draft.meta.versions.iter().all(|one| one.by != Actor::Agent),
         })?;
         if !is_unbound && content == current {
-            return Ok(format!("It already is like this. It is turn {}.", turn));
+            return Ok(format!("It already is like this. It is turn {turn}."));
         }
         if is_unbound {
             draft.meta.about = Some(About {
@@ -972,7 +972,7 @@ impl TalkAgent<'_> {
         };
         draft.push(content, &stem, step)?;
         write_drafted(core, &self.id, &draft)?;
-        Ok(told(&draft, &known, &read(content, &stem))?)
+        told(&draft, &known, &read(content, &stem))
     }
 }
 

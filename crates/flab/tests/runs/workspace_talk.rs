@@ -309,6 +309,32 @@ fn the_agent_changes_a_draft_and_only_the_person_keeps_it_and_takes_it_back() {
 }
 
 #[test]
+fn a_panel_without_code_is_built_for_the_draft_and_goes_into_the_workspace() {
+    let talk = Talk::begin(&[]);
+    let new = "title: Plain\nlayout:\n  columns:\n    - panels:\n        - id: spent\n          \
+               title: Spent\n          \
+               query: { from: flab/run, group: factory, measure: { sum: cost } }\n          \
+               show: bars\n";
+    talk.workspace(new, 0).unwrap();
+    let panel = || talk.draft()["columns"][0]["panels"][0].clone();
+    wait_until("the panel of the draft", || {
+        panel()["own"]["version"].is_string()
+    });
+    let name = panel()["tool"].as_str().unwrap().to_owned();
+    assert!(
+        name.starts_with("local/draft-") && name.ends_with(".spent"),
+        "{name}"
+    );
+    talk.done("/keep", &keep(1, "press"));
+    let all = talk.flab.server.get("/api/workspaces");
+    let yours = all["yours"].as_array().unwrap().iter();
+    let yours = yours.clone().find(|one| one["name"] == "plain").unwrap();
+    let kept = yours["columns"][0]["panels"][0].clone();
+    assert_eq!(kept["tool"], "local/plain.spent");
+    assert_eq!(kept["own"]["title"], "Spent", "{kept}");
+}
+
+#[test]
 fn a_keep_that_fails_in_the_middle_keeps_nothing() {
     let talk = Talk::begin(&[]);
     talk.show("cost", COST).unwrap();

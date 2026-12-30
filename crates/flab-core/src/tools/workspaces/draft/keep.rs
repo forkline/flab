@@ -470,6 +470,7 @@ impl NextKept<'_> {
             ));
         }
         keep_panels(self.name, &mut kept, &self.own)?;
+        let changed_own: BTreeSet<_> = self.own.keys().cloned().collect();
         let changed_settings = self.settings(&mut kept)?;
         if self.is_new {
             kept.made = Some(Made::new(
@@ -499,8 +500,9 @@ impl NextKept<'_> {
         let wiring = wiring_of(&seen);
         for panel in seen.panels() {
             let key = key_of(panel, &wiring);
-            // A tool with commands gets no other value of the agent's without a new yes.
-            if changed_settings.contains(&panel.id) {
+            // A tool with commands gets no other value of the agent's, and no other command, without
+            // a new yes.
+            if changed_settings.contains(&panel.id) || changed_own.contains(&panel.id) {
                 kept.opened.retain(|one| *one != key);
             }
             if wanted.opened.contains(&panel.id) {
