@@ -18,6 +18,7 @@ import { openRecovery } from './recovery.ts'
 import Slot, { heightKeyOf, type Services } from './Slot.svelte'
 import type { Adds } from './shared.ts'
 import { settingsOf, valuesOf } from './tool-settings.ts'
+import { quoted } from './visibly.ts'
 import { isFlabs, type Workspace } from './workspaces.ts'
 import YoursLine from './YoursLine.svelte'
 
@@ -291,7 +292,7 @@ export async function showArranged(id: number, wasOpen: boolean) {
   await tick()
   const slot = board.slots.find((one) => one.id === id)
   if (!slot) return false
-  if (wasOpen && arranger) arranger.said = `${titleOf(slot)} is open already.`
+  if (wasOpen && arranger) arranger.said = `${quoted(titleOf(slot))} is open already.`
   await arranging?.focus(idOf(slot))
   return true
 }

@@ -358,7 +358,9 @@ fn a_conversation_names_the_cards_that_wait_and_only_who_takes_them_back_gets_th
     let card = along(&server, &[&item])["cards"][0].clone();
     let own = id(&server.post("/api/conversations", &json!({"text": "Go", "key": "a"})));
     wait_until("the turn", || {
-        server.get(&format!("/api/conversations/{own}"))["state"] == "working"
+        let now = server.get(&format!("/api/conversations/{own}"));
+        // It is also `working` while the engine starts, and the first message waits then.
+        now["turns"] == 1 && now["waiting"] == json!([])
     });
     let path = format!("/api/conversations/{own}");
     let message = json!({"text": "Then this", "key": "b", "along": [card]});
