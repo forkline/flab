@@ -358,6 +358,28 @@ function pageOnScreen() {
   }
 }
 
+/**
+ * A page in the back, for what looks at connections every few seconds. Giving it back waits for the
+ * last look, which finds that nobody reads any more, or it would come in the middle of another test.
+ */
+function pageInTheBack() {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  let looked = () => {}
+  const document = {
+    get visibilityState() {
+      looked()
+      return 'hidden'
+    },
+  }
+  Object.assign(globalThis, { document })
+  return async (readers: Reader[]) => {
+    for (const reader of readers) reader.close()
+    await new Promise<void>((resolve) => (looked = resolve))
+    if (had) Object.defineProperty(globalThis, 'document', had)
+    else Reflect.deleteProperty(globalThis, 'document')
+  }
+}
+
 test('a connection is asked only while somebody has it on the screen', async () => {
   let core: Listener | undefined
   let asked = 0
@@ -422,6 +444,7 @@ test('after a change, the page asks for a few of many answers at a time', async 
     list: (reader, n) => reader.list('flab/run', ref('flab/product', `p${n}`)),
     read: (reader) => reader.read(ref('flab/run', 'r1')),
   }
+  const giveBack = pageInTheBack()
   const data = createData(source)
   for (const [way, get] of Object.entries(ways)) {
     const reader = data.reader(() => {})
@@ -444,7 +467,89 @@ test('after a change, the page asks for a few of many answers at a time', async 
   core?.reset()
   await expect.poll(() => asked).toBe(150)
   expect(most).toBeLessThanOrEqual(20)
-  reader.close()
+  await giveBack([reader])
+})
+
+/** Reads whatever `hangs` says never come back. Counts what is on its way, by where it goes. */
+function slowly() {
+  let core: Listener | undefined
+  const going = { here: 0, there: 0 }
+  const seen: string[] = []
+  const state = { hangs: (_id: string) => false, version: 0 }
+  const source = {
+    async list(kind: string, of: { id: string } | null) {
+      const id = of?.id ?? ''
+      const where = kind === 'flab/connection' ? 'there' : 'here'
+      seen.push(id)
+      going[where]++
+      if (state.hangs(id)) await new Promise(() => {})
+      await new Promise((resolve) => setTimeout(resolve, 1))
+      going[where]--
+      return [state.version]
+    },
+    follow(listener: Listener) {
+      core = listener
+      listener.connection('live')
+      return () => {}
+    },
+  } as unknown as Source
+  const here = (reader: Reader, id: string) => reader.list('flab/run', ref('flab/product', id))
+  const there = (reader: Reader, id: string) =>
+    reader.list('flab/connection', ref('flab/conversation', id))
+  /** Everything may have changed, and has. */
+  const change = () => {
+    seen.length = 0
+    state.version++
+    core?.reset()
+  }
+  return { data: createData(source), state, going, seen, here, there, change }
+}
+
+test('after a change, connections that hang hold up nothing else', async () => {
+  const giveBack = pageInTheBack()
+  const { data, state, going, here, there, change } = slowly()
+  let told = 0
+  const slow = data.reader(() => {})
+  for (let n = 0; n < 30; n++) {
+    await there(slow, `c${n}`)
+    await here(
+      data.reader(() => told++),
+      `p${n}`,
+    )
+  }
+  state.hangs = (id) => id.startsWith('c')
+  change()
+  await expect.poll(() => told).toBe(30)
+  expect(going).toEqual({ here: 0, there: 5 })
+  await giveBack([slow])
+})
+
+test('after a change, nothing that tools read holds up what Flab shows', async () => {
+  const giveBack = pageInTheBack()
+  const { data, state, going, seen, here, there, change } = slowly()
+  const told: string[] = []
+  const reader = (what: string, isTool: boolean) =>
+    data.reader(() => told.push(what), undefined, isTool)
+  const ofTool = reader('tool', true)
+  for (let n = 0; n < 100; n++) {
+    await here(ofTool, `t${n}`)
+    await there(ofTool, `t${n}`)
+  }
+  await here(reader('run', false), 'mine')
+  await there(reader('connection', false), 'mine')
+  state.hangs = (id) => id.startsWith('t')
+  change()
+  await expect.poll(() => told.toSorted()).toEqual(['connection', 'run'])
+  // A browser has six connections to Flab.
+  expect(going.here + going.there).toBeLessThanOrEqual(4)
+
+  // What a tool waits for in its turn is Flab's as soon as Flab shows it too.
+  expect(seen).not.toContain('t99')
+  state.hangs = (id) => id.startsWith('t') && id !== 't99'
+  await here(reader('both', false), 't99')
+  change()
+  await expect.poll(() => told).toContain('both')
+  await giveBack([ofTool])
 })
 
 test('no tool has a connection asked more often than once in a minute', async () => {
