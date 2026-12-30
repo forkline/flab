@@ -144,6 +144,7 @@ A setting is something that a colleague may want a little different. Declare it 
 | `diff` | What `git diff` prints |
 | `form` | Fields: `{ fields: [{ name, label, type, required }], submit, onSubmit }` |
 | `stages` | The stages of a factory, with a run on them |
+| `conversations` | Conversations in three parts: needs you, at work and earlier. Takes `view.list('flab/conversation')` as it is |
 | `agents` | Agents as a tree: who works, who asks, what failed, who started whom. Takes `conversation.agents` or the `agents` of a run's visits as they are |
 
 - `it.show(data)`, `it.loading()`, `it.fail(what, todo, again)`, `it.change(options)`. A block says "Loading…" until the first `show`, also for a `form`.

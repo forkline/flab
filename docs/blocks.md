@@ -21,6 +21,7 @@ Blocks are the pieces that panels and tools are made of. They come with the libr
 | `diff` | Files with added and removed lines | The output of `git diff` |
 | `form` | Labelled fields, with what is wrong next to each | The values to start with |
 | `stages` | A factory as a drawing, with the state of a run on it | `{ start, stages, visits }`, or the plan of a factory |
+| `conversations` | Those that need you, those at work and the earlier ones | Conversations as they are |
 | `agents` | Agents as a tree or as lanes over time: who works, who asks you, what failed, and who started whom | A list of agents, each with its `parent` |
 
 ## How they work
