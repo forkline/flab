@@ -126,7 +126,7 @@ The ids of those calls are what Flab hands a connector as `find`, so that it rea
 
 **A tool can read this too** (`reads: [flab/connection]`), as it can other kinds, and a tool needs it also for a conversation of a connection, next to `flab/conversation`. So do Flab's own. For one that isn't Flab's own, the person sees what that means in the Tools workspace, and before it runs if an agent made it: it sees the titles and questions of their agents on Forkline and other connections. It gets no token, no address of the connection and no words of an error. No tool gets more of a conversation there than what stands above its messages.
 
-**A tool can't have Flab ask for what it made up.** It reads, chooses and shows only what a look has listed or what somebody has opened. And each connection has one budget of 60 looks a minute, for its lists and its conversations together, whoever asks.
+**A tool can't have Flab ask for what it made up.** It reads, chooses, shows and asks for something about only what a look has listed or what somebody has opened. And each connection has one budget of 60 looks a minute, for its lists and its conversations together, whoever asks.
 
 ### Talking
 

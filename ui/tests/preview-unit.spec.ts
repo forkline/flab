@@ -194,7 +194,7 @@ const manifest = {
  */
 async function preview(
   person: { isIn: boolean; pressed: boolean },
-  other: { manifest?: object; api?: object } = {},
+  other: { manifest?: object; api?: object; looksUp?: () => Promise<unknown> } = {},
 ) {
   const did: string[] = []
   const lines: { would: string; pressed: boolean | 'perhaps' }[] = []
@@ -246,6 +246,7 @@ async function preview(
     // As Flab's page does it.
     async onConfirm(action, _target, _values, hold) {
       if (!hold) did.push('asked in a dialog')
+      await other.looksUp?.()
       return (await hold?.({ would: action })) ? { agreed: true } : { result: 'declined' }
     },
     onAllow: says('allow', true),
@@ -369,6 +370,32 @@ test('of what a tool asks for, only a few are with Flab at once, and it follows 
     type: 'error',
     message: expect.stringContaining('can follow 20 at once'),
   })
+  close()
+})
+
+test('what an action is about is looked up for a few at once, and not for an id that nobody listed', async () => {
+  let [now, most, all] = [0, 0, 0]
+  const looksUp = async () => {
+    most = Math.max(most, ++now)
+    all++
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    now--
+  }
+  const listed = async ({ id }: Ref) => id === 'known'
+  const { ask, lines, close } = await preview(
+    { isIn: false, pressed: false },
+    { looksUp, api: { connections: { listed } } },
+  )
+  const act = (about: Ref) => ask({ type: 'act', action: 'acme/note.archive', target: about })
+  await Promise.all(Array.from({ length: 100 }, () => act(ref('a'))))
+  expect(all).toBe(100)
+  expect(most).toBeLessThanOrEqual(20)
+
+  const there = (id: string) => ({ connection: 'forkline', kind: 'flab/conversation', id })
+  expect(await act(there('all that it read'))).toMatchObject({ value: { result: 'refused' } })
+  expect(all).toBe(100)
+  expect(await act(there('known'))).toMatchObject({ value: { result: 'declined' } })
+  expect(lines).toHaveLength(101)
   close()
 })
 
