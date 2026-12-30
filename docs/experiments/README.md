@@ -87,6 +87,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 100 | [Why did the test with the real shells time out on a busy computer?](0100-the-test-with-the-real-shells.md) | Bash ran a completion file of an installed package, which looks through all processes and can stand still. The test leaves those files out. |
 | 101 | [What sets off WebKit's notice about a ResizeObserver?](0101-where-webkits-notice-about-resizeobserver-comes-from.md) | The observer that says how high a tool is, which changes nothing. Page tests leave out this one notice in WebKit. |
 | 102 | [What holds up installing the browser on GitHub's runners?](0102-what-holds-up-installing-the-browser-on-github.md) | The packages of the system, which the runner's mirror sometimes gives at under 100 kB/s. The browser takes seconds. |
+| 103 | [Why did Flab ask about a press that was real?](0103-presses-that-flab-wasnt-sure-of.md) | It went by the time since a press on its own page. It now goes by what was pressed: only a Tab and Flab's own calls bring the keyboard into a tool without a press there. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

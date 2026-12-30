@@ -81,6 +81,7 @@ import { openedFolder, readFolder, type Wanted } from './opened-folder.svelte.ts
 import PanelMenu, { type Thing } from './PanelMenu.svelte'
 import { newPanelPlace, panelFrom, seedPanel } from './panel-seed.ts'
 import { openWindow } from './press.ts'
+import { isActivated } from './preview-keyboard.ts'
 import { requestIn } from './rights.ts'
 import Said from './Said.svelte'
 import type { Services } from './Slot.svelte'
@@ -998,7 +999,8 @@ async function askAgent(what: SetUp, product?: string) {
  * that just happened.
  */
 async function showMap(by: number) {
-  if (!navigator.userActivation.isActive) return false
+  const asks = document.querySelector(`#slot-${by} iframe`)
+  if (!asks || !(await isActivated(asks))) return false
   const board = rooms.find(({ workspace }) => workspace.id === current)?.board
   const tool = own.find(({ name }) => name === 'flab/agents')
   const before = board?.slots.length

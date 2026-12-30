@@ -299,6 +299,14 @@ async function preview(
     activate: () => Object.assign(userActivation, { isActive: true }),
     /** They press something on Flab's own page, which doesn't take the keyboard. */
     pressBeside: () => page.dispatchEvent(new Event('pointerdown')),
+    /** They press Tab on Flab's own page. It goes to something there, or on into a tool. */
+    tab(stays: boolean) {
+      page.dispatchEvent(Object.assign(new Event('keydown'), { key: 'Tab' }))
+      if (stays) page.dispatchEvent(new Event('focusin'))
+      page.dispatchEvent(Object.assign(new Event('keyup'), { key: 'Tab' }))
+    },
+    /** The keyboard goes from Flab's page into the frame. */
+    enter: () => page.dispatchEvent(new Event('blur')),
     leave: () => Object.assign(document, { activeElement: null }),
     close() {
       host.close()
@@ -683,4 +691,41 @@ test('what is pressed elsewhere while Flab waits doesn’t count', async () => {
     leave()
   })
   expect(inOther).toEqual(nothing)
+})
+
+// Flab is sure of a press if the keyboard went into the tool after the last press on Flab's page.
+
+/** Whether Flab is sure of a press, after what happens on its page and then in the frame. */
+async function isSureAfter(happens: (there: There) => unknown) {
+  const there = await preview({ isIn: true, pressed: true })
+  await happens(there)
+  await there.ask(wants[0] as object)
+  there.close()
+  return there.lines[0]?.pressed
+}
+
+test('a press in a tool counts, however soon after one on Flab’s page', async () => {
+  const got = await isSureAfter(({ pressBeside, enter }) => {
+    pressBeside()
+    enter()
+  })
+  expect(got).toBe(true)
+  expect(await isSureAfter(({ pressBeside }) => pressBeside())).toBe('perhaps')
+})
+
+test('a Tab into a tool is no press there', async () => {
+  const got = await isSureAfter(({ tab, enter }) => {
+    tab(false)
+    enter()
+  })
+  expect(got).toBe('perhaps')
+})
+
+test('after a Tab to something on Flab’s page, a press in a tool counts', async () => {
+  const got = await isSureAfter(async ({ tab, enter }) => {
+    tab(true)
+    await after(10)
+    enter()
+  })
+  expect(got).toBe(true)
 })
