@@ -4,7 +4,7 @@ import type { Connection, LocalTool } from '../api.ts'
 import type { Services } from '../Slot.svelte'
 import type { Adds } from '../shared.ts'
 import type { Drafts } from './drafts.svelte.ts'
-import type { Talks } from './source.ts'
+import type { Card, Talks } from './source.ts'
 
 /** What the page around the strips knows, for all of them. */
 export interface TalkServices {
@@ -28,6 +28,8 @@ export interface TalkServices {
   /** The new conversation is about this product, and works on this item. */
   keepNotes(product: string, work: string | undefined): void
   notesSent(): void
+  /** A card with notes that Flab put there by itself, which is for a new conversation. */
+  isNotes(card: Card): boolean
   /** The cards with the notes aren’t there yet. */
   readonly notesLoading: boolean
   /** Takes the person to where a product is added, and then goes on to look at it with them. */

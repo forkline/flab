@@ -32,6 +32,23 @@ export const test = base.extend<{ create: typeof Bench.create }>({
 export { type Bench, expect }
 
 /**
+ * WebKit says this as if the page had thrown, when a size that a `ResizeObserver` watches changed
+ * again in the frame in which it heard of one, and it hears of the new one in the next frame. In
+ * another browser it still counts.
+ */
+const lateSize = 'ResizeObserver loop completed with undelivered notifications.'
+
+/** What the page or a tool in it throws from now on. */
+export function errorsOf(page: Page) {
+  const errors: string[] = []
+  const isWebKit = page.context().browser()?.browserType().name() === 'webkit'
+  page.on('pageerror', ({ message }) => {
+    if (!isWebKit || message !== lateSize) errors.push(message)
+  })
+  return errors
+}
+
+/**
  * Waits until the page would let itself be left: Flab has what it was sent. A test that reloads
  * right after a change would take the change along, because it answers the browser's question.
  */

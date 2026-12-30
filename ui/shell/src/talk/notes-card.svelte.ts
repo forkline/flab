@@ -6,6 +6,7 @@
 import type { Ref } from '@forkline/flab-tool'
 import type { FlabApi } from '../api.ts'
 import { type Drafts, newOne } from './drafts.svelte.ts'
+import type { Card } from './source.ts'
 
 export function createNotesCard(api: FlabApi, drafts: Drafts, failed: (why: string) => void) {
   /** What the cards were last put there for. Taken off, one stays off until this changes. */
@@ -58,6 +59,10 @@ export function createNotesCard(api: FlabApi, drafts: Drafts, failed: (why: stri
       } finally {
         if (id === last) isLoading = false
       }
+    },
+    /** Whether this is one that was put there by itself. */
+    has({ about }: Card) {
+      return about?.kind === 'flab/note' && added.includes(about.id)
     },
     /** The message went, so the next one gets them again. */
     sent() {
