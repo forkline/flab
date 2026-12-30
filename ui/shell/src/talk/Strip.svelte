@@ -1333,7 +1333,8 @@ const givesWay = $derived(
           {/if}
           <div class="buttons">
           {#if isWorking}
-            {#if waiting.length > 0}
+            <!-- Before the first turn there is none that it could end. -->
+            {#if waiting.length > 0 && talk?.turn}
               <button
                 class="and-send"
                 aria-disabled={!stops.ready || isStopping}
@@ -1376,8 +1377,8 @@ const givesWay = $derived(
       </p>
       {#if isWorking && waiting.length > 0}
         <p id="{id}-stops" class="small quiet stops">
-          “Stop” also puts what waits back into this field. “Stop and send” ends this turn, and then
-          sends it.
+          “Stop” also puts what waits back into this field.
+          {#if talk?.turn}“Stop and send” ends this turn, and then sends it.{/if}
         </p>
       {/if}
       {#if madeNow}<p class="small" role="status">{madeNow}</p>{/if}

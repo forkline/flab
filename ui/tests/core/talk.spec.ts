@@ -83,6 +83,28 @@ test('Stop takes a waiting message back, and Stop and send lets it go', async ({
   ).toHaveText('Second.')
 })
 
+test('before the engine has started there is no turn that “Stop and send” could end', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  // It starts when the test says so, and ends by itself if the test fails before that.
+  const gate = bench.path('go')
+  const wait = `for i in $(seq 3000); do test -e '${gate}' && break; sleep 0.02; done; exec "$0" "$@"`
+  const fake = bench.engine('talk', [['until_cancelled']])
+  bench.changeSettings({ engines: { opencode: ['sh', '-c', wait, ...fake] } })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'First')
+  await expect(status(page)).toContainText('starts the engine.')
+  await expect(strip(page).getByText('Waits to be sent')).toBeVisible()
+  await expect(press(page, 'Stop')).toBeVisible()
+  await expect(press(page, 'Stop and send')).toHaveCount(0)
+  await expect(strip(page)).not.toContainText('ends this turn')
+  bench.let('go')
+  await expect(status(page)).toHaveText('It works.')
+})
+
 /** Holds what goes to an address until it is let go. */
 async function hold(page: Page, address: RegExp, method: 'GET' | 'POST') {
   const { promise, resolve: release } = Promise.withResolvers<void>()

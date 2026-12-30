@@ -494,12 +494,17 @@ impl<'a> Runner<'a> {
         leave_branch(&self.recorder, &leave, Content::Only(&tree)).await
     }
 
-    /// Waits for a "Stop" while a message is about to go out. Returns why it didn't.
+    /// Waits for a "Stop" that leaves nothing to send, while a message is about to go out. Returns
+    /// why it didn't.
     async fn stop_before_sending(&mut self) -> Result<String> {
         loop {
             self.read()?;
             if self.talk.open_stops().next().is_some() {
-                return Ok("you stopped before it was sent".into());
+                if self.talk.next_message().is_none() {
+                    return Ok("you stopped before it was sent".into());
+                }
+                // "Stop and send" leaves what waits, and there is no turn yet that it could end.
+                self.finish_stops()?;
             }
             sleep(POLL).await;
         }
