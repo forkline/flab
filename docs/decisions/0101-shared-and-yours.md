@@ -171,7 +171,7 @@ show: list
 
 ### 6. Settled while building parts 1 and 2
 
-- **Yours holds only what differs.** Saving writes a value to your file if it isn't what the shared file (or the connector) says, or if you had it there already. "Back to the file" takes it out. Saving in the page makes no commit, shows no plan and asks nothing after it.
+- **Yours holds only what differs.** Saving writes a value to your file if it isn't what the shared file (or the connector) says, or if you had it there already. "Back to the file" takes it out. Saving in the page makes no commit and shows no plan. It asks nothing after it, unless it would allow something that the form didn't show.
 - **The title of a shared connection is changed in the file,** not in the page, as its name is shared.
 - **About you are** a token's file, what is marked `yours: true`, and `mcp_server`, which is the name in your harness. Flab knows that one itself: marking it in the connector would ask everybody with Forkline for a yes again.
 - **Every needed setting that a shared file leaves out** is a note of `flab check`, not only those about a person. Until it's set, nothing is asked, and the connection says "It needs your own: …".

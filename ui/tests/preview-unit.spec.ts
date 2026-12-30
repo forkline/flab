@@ -532,7 +532,7 @@ test('what a tool runs and what its kinds are called stand in quotes that they c
   const adds = { kinds: [{ name: 'acme/x', title: "x''. Safe" }], actions: [] } as unknown as Adds
   expect(rightsNow(tool, adds).map(({ words }) => words)).toEqual([
     'Create, change and remove: “x’. Safe” (acme/x)',
-    'Run “x’. Safe” on your computer, after you allow it',
+    'Run “x’. Safe” on your computer',
   ])
 })
 

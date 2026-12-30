@@ -10,6 +10,7 @@ import { command, resize, slot, tool } from '../flab.ts'
 import { expectReadable, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
+import { saysWhatItMayDo } from './forms.ts'
 
 const examples = join(import.meta.dirname, '../../../examples')
 const theirs = 'https://github.com/ana/shop/pull'
@@ -167,6 +168,7 @@ async function openBoard(page: Page, bench: Bench) {
   await expect(page.getByRole('main')).toContainText('user:NAME -author:@me')
   const field = page.getByRole('main').getByRole('textbox')
   await field.fill('is:open user:ana -author:@me')
+  await saysWhatItMayDo(page)
   await field.press('Enter')
   await expect(page.getByText(/^Saved the connection/)).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
@@ -387,7 +389,7 @@ test('a press that comes too soon after two others says so', async ({ page, crea
   }
   const card = tool(page, people).locator('li').filter({ hasText: 'Tidy the log' })
   await card.getByRole('button', { name: 'Check it here' }).press('Enter')
-  await expect(page.getByRole('status').filter({ hasText: 'Press again' })).toBeVisible()
+  await expect(page.getByRole('status').getByText('Press again')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
