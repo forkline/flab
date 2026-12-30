@@ -77,6 +77,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 90 | [Which folder dialog can Flab open, and do suggestions show in the window?](0090-a-folder-dialog-from-flab.md) | GTK's, or the desktop's through a portal. The suggestions show, but not always while typing. |
 | 91 | [Why did page tests fail now and then?](0091-page-tests-that-fail-now-and-then.md) | Mostly the tests. Twice Flab: a conversation lost its place, and notes said "Saved." too early. |
 | 93 | [Can the checks run the page tests in WebKit?](0093-page-tests-in-webkit-on-githubs-runners.md) | Yes. Six tests failed. Behind two was Flab: “Setup” moved the buttons of the navigation under a press, and a new map of the agents had the keyboard on no row in WebKit. |
+| 98 | [Why did four more page tests fail now and then?](0098-four-more-page-tests-that-fail-now-and-then.md) | Twice Flab: a late answer took the keyboard out of the field in the middle of a word, and a page was told that something failed because Flab stopped. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
