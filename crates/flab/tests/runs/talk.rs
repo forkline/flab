@@ -429,7 +429,7 @@ fn a_conversation_from_a_terminal() {
     for part in [
         "> Why is it wrong?\n",
         "I need to look.\n",
-        "Asked: Run it (open",
+        "Asked: Run it: rm -rf \\u{202e}src (open",
         "It asks (r1): Run it\n    rm -rf \\u{202e}src\n",
         &format!(
             "  flab allow {own} once\n  flab allow {own} conversation\n  flab allow {own} no\n"
