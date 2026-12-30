@@ -43,6 +43,13 @@ async function openWith(
   return { bench, board: await openTickets(page, bench) }
 }
 
+/**
+ * Until Flab has kept a choice with these words. What is on the screen changes before that, and no hand
+ * is so fast that it closes the page in between.
+ */
+const kept = (page: Page, words: string) =>
+  page.waitForResponse((response) => response.request().postData()?.includes(`"${words}"`) ?? false)
+
 test('Flab asks first, and shows the whole question', async ({ page, create }) => {
   const bench = await create()
   addTickets(bench)
@@ -333,15 +340,11 @@ test('the person chooses what makes the columns', async ({ page, create }) => {
   await prefix.press('Enter')
   await expectColumns(page, ['No such label 9', 'urity 1'])
   // Each thing is kept by a request of its own, and one that is slow could overtake the next.
-  const kept = (words: string) =>
-    page.waitForResponse(
-      (response) => response.request().postData()?.includes(`"${words}"`) ?? false,
-    )
-  const first = kept('SIGN bug')
+  const first = kept(page, 'SIGN bug')
   await board.getByLabel('With these words').fill('SIGN bug')
   await expect(board.getByText('No ticket has these words.')).toBeVisible()
   await first
-  const saved = kept('SIGN ana')
+  const saved = kept(page, 'SIGN ana')
   await board.getByLabel('With these words').fill('SIGN ana')
   await expectColumns(page, ['urity 1'])
   await expect(board.getByText('1 of 10 tickets.')).toBeVisible()
@@ -365,9 +368,11 @@ test('the status of a project needs one more right, and says how to get it', asy
   const errors = JSON.stringify({ errors: [{ type: 'INSUFFICIENT_SCOPES', message }] })
   breakGh(bench, `gh: ${message}`, 1, errors, 'statuses')
   const board = await openTickets(page, bench)
+  const saved = kept(page, 'status')
   await board.getByLabel('A column for each').selectOption('status')
   await expectColumns(page, ['No status 3'])
   await expect(board.getByText('gives the status only if it says so')).toBeVisible()
+  await saved
   connect(bench, 'work', 'My work', { filter: 'is:open assignee:@me', projects: 'yes' })
   await page.reload()
   await command(page, 'Open Tickets')
@@ -412,8 +417,10 @@ test('two trackers on one board, and one of them is broken', async ({ page, crea
   await expect(details).toContainText('Our forge')
   await expect(board.locator('[aria-current="true"]')).toHaveCount(1)
   // Only one of them, also after the page was closed.
+  const saved = kept(page, 'forge')
   await board.getByLabel('Tickets of').selectOption({ label: 'Our forge' })
   await expectColumns(page, ['To do 2', 'In progress 0', 'Needs you 0', 'In review 0', 'Done 0'])
+  await saved
   await page.reload()
   await command(page, 'Open Tickets')
   await expect(board.getByRole('listitem')).toHaveCount(2)
