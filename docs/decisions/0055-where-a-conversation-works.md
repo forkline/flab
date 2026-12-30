@@ -21,7 +21,7 @@ You choose one when you start, and it stays the same, because an engine ties a s
 | **An empty folder** | A new folder inside the conversation's own | The default without a product |
 | **Your Flab repository** | [That folder itself](#your-flab-repository) | Only without a product, and only if you choose it for this conversation |
 
-The place is always on the screen, next to the field where you write. "My folder" is in the colour for warnings and shows the path. The copy is made with the first message, not when you open the form: opening something never does work.
+The place is always on the screen, next to the field where you write. "My folder" shows the path, and not in the colour for warnings, because you chose it ([security](../security.md#walls-before-questions)). The copy is made with the first message, not when you open the form: opening something never does work.
 
 ### Only Flab
 

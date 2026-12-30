@@ -361,7 +361,7 @@ for (const [where, width, height] of [
     const card = strip(page).getByRole('article')
     const no = card.getByRole('button', { name: 'No', exact: true })
     const once = card.getByRole('button', { name: 'Allow once' })
-    const always = card.getByRole('button', { name: 'Allow here' })
+    const always = card.getByRole('button', { name: 'Allow this command here' })
     await expect(no).not.toHaveAttribute('aria-disabled', 'true')
     for (const button of [no, once, always]) expect(await isThere(button)).toBe(true)
     await expect(card.getByRole('button').first()).toHaveText('No')
@@ -443,7 +443,7 @@ for (const [width, height] of [
     const answers = [
       card.getByRole('button', { name: 'No', exact: true }),
       once,
-      card.getByRole('button', { name: 'Allow here' }),
+      card.getByRole('button', { name: 'Allow this command here' }),
     ]
     await expect(once).not.toHaveAttribute('aria-disabled', 'true')
     for (const button of answers) expect(await isThere(button)).toBe(true)
@@ -641,8 +641,8 @@ test('what is allowed for the conversation is asked once, and can be taken back'
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Test it')
-  await expect(strip(page)).toContainText('as long as each character, the folder and the rest are')
-  await click(page, 'Allow here')
+  await expect(strip(page)).toContainText('without another question: Exactly this command.')
+  await click(page, 'Allow this command here')
   await expect(talk(page).getByText('Allowed before')).toBeVisible()
   await expect(status(page)).toContainText('It’s your turn.')
   await press(page, 'Place and permissions (1 allowed)').click()
@@ -667,7 +667,7 @@ test('what is allowed is taken back also while the agent goes on asking', async 
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Test it')
-  await click(page, 'Allow here')
+  await click(page, 'Allow this command here')
   await press(page, 'Place and permissions (1 allowed)').click()
   const back = strip(page).getByRole('button', { name: 'Ask me again' })
   await expect(back).toBeVisible()
@@ -1013,7 +1013,37 @@ test('a new text that begins with the words on their way stays whole', async ({ 
   await expect(field(page)).toHaveValue('Deploy not before Monday')
 })
 
-test('the line of a conversation says how much its engine asks, and marks never', async ({
+test('one yes is for commands that begin alike, and the question says so', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [
+      [asks('cargo test'), 'answered', asks('cargo test --lib one'), 'answered'],
+      [asks('cargo publish'), 'answered'],
+    ],
+  })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Test it')
+  await expect(strip(page)).toContainText(
+    '“Allow cargo test here” is for this conversation and all of its agents, without another question: Commands that begin with cargo test.',
+  )
+  await click(page, 'Allow cargo test here')
+  await expect(talk(page).getByText('Allowed before')).toBeVisible()
+  await expect(status(page)).toContainText('It’s your turn.')
+  await press(page, 'Place and permissions (1 allowed)').click()
+  const about = strip(page).getByRole('region', { name: 'Place and permissions' })
+  await expect(about).toContainText('Commands that begin with cargo test')
+  await expect(about).toContainText('Used 2 times.')
+  await press(page, 'Place and permissions (1 allowed)').click()
+  // Another command of the same program is another question.
+  await write(page, 'Publish it')
+  await expect(press(page, 'Allow once')).toBeVisible()
+  await click(page, 'No')
+})
+
+test('the line of a conversation says how much its engine asks, and doesn’t warn', async ({
   page,
   create,
 }) => {
@@ -1029,7 +1059,18 @@ test('the line of a conversation says how much its engine asks, and marks never'
   const line = strip(page).locator('div.place')
   await expect(line).toContainText('Never asks (bypassPermissions)')
   await expect(line).toContainText('paid by use, with an API key')
-  await expect(line.locator('.never')).toHaveText('Never asks (bypassPermissions)')
+  // Who chose it knows it. The colour of a warning is for what somebody has to do something about.
+  const colours = await line.evaluate((element) =>
+    [element, ...element.querySelectorAll('*')].map((one) => getComputedStyle(one).backgroundColor),
+  )
+  const attention = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'))
+    probe.style.backgroundColor = 'var(--flab-attention-fill)'
+    const { backgroundColor } = getComputedStyle(probe)
+    probe.remove()
+    return backgroundColor
+  })
+  expect(colours).not.toContain(attention)
 })
 
 /** A repository that starts and uses things, and an installed Claude Code to choose. */

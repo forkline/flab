@@ -24,7 +24,7 @@ interface Props {
 const { id, request, agents, folder, steady, sent, problem, instead, onInstead, onAnswer }: Props =
   $props()
 
-const asked = $derived(askedOf(request.request, request.covers, folder))
+const asked = $derived(askedOf(request.request, request.covers, folder, request.allows))
 /** Nobody allows what they can't see. */
 const may = (answer: 'once' | 'conversation') =>
   !asked.hidden && request.answers?.includes(answer) === true
@@ -32,7 +32,7 @@ const locked = $derived(sent || !steady.ready)
 
 /** Whether the end of the text was in sight. Nobody allows what they haven't got to. */
 let seen = $state(false)
-/** The same for what “Allow here” means, which is below that. */
+/** The same for what the lasting answer means, which is below that. */
 let seenMeans = $state(false)
 /** It wasn't at first, so the card says why “Allow” waits. */
 let isLong = $state(false)
@@ -133,7 +133,8 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
   <!-- Flab's own words about one button, which nothing that is asked can change. -->
   {#if may('conversation') && asked.always}
     <p id="{id}-means" class="small quiet">
-      “{asked.always.button}”: {asked.always.means} You can take it back under “Place and permissions”.
+      “{asked.always.button}” is for this conversation and all of its agents, without another question:
+      {asked.always.means}. You can take it back under “Place and permissions”.
     </p>
     <div class="end" bind:this={meansEnd}></div>
   {/if}

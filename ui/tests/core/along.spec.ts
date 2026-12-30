@@ -158,7 +158,7 @@ for (const [width, height] of [
 
     bench.let('go')
     const question = strip(page).getByRole('article', { name: /wants to/ })
-    for (const name of ['No', 'Allow once', 'Allow here'])
+    for (const name of ['No', 'Allow once', 'Allow this command here'])
       await expect(question.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
     await expect(field(page)).toBeInViewport({ ratio: 1 })
     await expect(press(page, 'Stop')).toBeInViewport({ ratio: 1 })
