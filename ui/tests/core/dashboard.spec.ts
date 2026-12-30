@@ -150,16 +150,12 @@ test('the requests of others, in the columns of the decision', async ({ page, cr
   await expect(board.locator('.flab-column .flab-pill:visible').getByText('open')).toHaveCount(0)
   await page.screenshot({ path: `${process.env.PICTURES ?? 'test-results'}/desktop.png` })
 
-  // Each card that no work item is known for can become one, and Flab asks first.
+  // Each card that no work item is known for can become one, and Flab says so.
   const made = column(board, 'New').getByRole('button', { name: /^Make a work item/ })
   await expect(column(board, 'Accepted').getByRole('button', { name: /^Make a/ })).toHaveCount(1)
   await made.click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('Make this a work item?')
-  await expect(dialog).toContainText('workspaces/requests.yaml')
-  await expect(dialog).toContainText('Orders are sent twice')
-  await expect(dialog).toContainText(address(41))
-  await dialog.getByRole('button', { name: 'Make the work item' }).click()
+  await expect(page.getByText('“Orders are sent twice” is in your work.')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(made).toHaveCount(0)
   await command(page, 'Go to Work')
   await expect(page.getByText('Orders are sent twice').first()).toBeVisible()

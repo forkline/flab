@@ -374,7 +374,7 @@ fn it_does_not_start_in_your_folder_while_another_conversation_works_there() {
 }
 
 #[test]
-fn it_does_not_start_an_engine_that_never_asks_unless_you_saw_that() {
+fn it_starts_an_engine_that_never_asks_too_because_that_is_your_own_mode() {
     let bench = talking();
     let flab = Path::new(env!("CARGO_BIN_EXE_flab"));
     let claude = flab.with_file_name("examples").join("fake-claude");
@@ -394,16 +394,6 @@ fn it_does_not_start_an_engine_that_never_asks_unless_you_saw_that() {
     });
     server.stop();
     timed(&bench, 1, json!({"engine": "claude"}));
-    let server = bench.serve();
-    let page = Page::open(&bench, &server);
-    let why = "the engine’s last conversation never asked before it acted";
-    assert_eq!(last(&page)["why"], why);
-    assert_eq!(conversations(&server).len(), 1);
-    server.stop();
-
-    // The person saw it in the form when they saved. As if this day hadn't been tried yet.
-    fs::remove_file(bench.data().join("automations/eod.jsonl")).unwrap();
-    timed(&bench, 1, json!({"engine": "claude", "never_asked": true}));
     let server = bench.serve();
     let page = Page::open(&bench, &server);
     assert!(last(&page)["conversation"].is_object());

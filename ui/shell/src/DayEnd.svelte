@@ -76,11 +76,6 @@ const isToday = $derived(at !== undefined && at >= startOfDay(now))
 const today = $derived(shown?.today)
 const begun = $derived(today?.conversation)
 const startedAt = $derived(readWhen(today?.at)?.start)
-/** The engine asks less than it did when the person saved. */
-const asksLess = $derived(
-  (shown?.last_mode?.asks === 'never' && !own?.never_asked) ||
-    (shown?.last_mode?.asks === 'files' && own?.asked_before_changes === true),
-)
 const started = $derived.by(() => {
   if (startedAt === undefined) return ''
   const by = last?.by?.who === 'flab' ? 'Started by itself' : 'Started'
@@ -152,11 +147,8 @@ async function start() {
       <p class="small quiet about">
         To {visibly(own.engine)}{own.product ? `, about ${visibly(own.product)}` : ''}, in
         {places[own.place]}.
-        {shown.last_mode && !asksLess ? `Last time: ${lastModeOf(shown.last_mode)}.` : ''}
+        {shown.last_mode ? `Last time: ${lastModeOf(shown.last_mode)}.` : ''}
       </p>
-      {#if shown.last_mode && asksLess}
-        <p class="attention small">Last time: {lastModeOf(shown.last_mode)}.</p>
-      {/if}
       {#if !today}
         <p class="small">Run it when you finish for the day, before you close your laptop.</p>
       {/if}

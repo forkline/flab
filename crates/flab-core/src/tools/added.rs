@@ -36,7 +36,7 @@ use crate::{Error, Result};
 
 pub use change::{
     AddedAnswer, AddedList, AddedOne, AddedPlan, AddedQuestion, AddedState, Broken, ChangeAdded,
-    Listed as AddedListed,
+    Listed as AddedListed, Updated,
 };
 pub use parts::{AddedPart, SomeoneElses, Starts};
 

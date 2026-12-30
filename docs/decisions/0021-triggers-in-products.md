@@ -57,7 +57,7 @@ One tool, on the page of a repository and, when there is something, in Runs, lis
 - **A time is an extra,** such as 17:30 on workdays, and only works while the computer is awake and Flab runs. What follows is about that.
 - It runs on your computer while Flab does. If it couldn't start, it says so, and never catches up by itself. Up to 30 minutes late counts.
 - It starts once a day at most, and not while the one before still works or waits for you.
-- **What a person would have to decide, it doesn't decide.** If the repository starts something else by itself than when you set the time, or the engine asks less than it did then, it doesn't start at its time, and "Needs you" says why.
+- **What a person would have to decide, it doesn't decide.** If the repository starts something else by itself than when you set the time, it doesn't start at its time, and "Needs you" says why.
 - The record says that `flab` started it, with the automation and who set it. Its message never looks as if you had just typed it.
 - It has no more rights than the same conversation begun by hand, and what it asks waits for you.
 - **Its message goes to an engine with your rights.** So only a person on Flab's page can write it: no tool, no agent, and no program with Flab's token. It is run by a press on that page, or by `flab eod` or the yes to `flab serve` in your terminal, or to Flab's window. A command may start any conversation already, so this gives it nothing more. It is refused inside of a tool and of a run or conversation, as `flab talk` is. Flab's form shows the message, the engine, the product and the place, and exactly that is sent.

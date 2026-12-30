@@ -142,9 +142,7 @@ const others = $derived(where?.in_folder ?? [])
     <p class="small">
       {#if about.last_mode}
         Last time:
-        <span class={[about.last_mode.asks === 'never' && 'never']}>
-          {lastModeOf(about.last_mode)}</span
-        >
+        {lastModeOf(about.last_mode)}
       {:else}
         What it asks first: shown once it starts
       {/if}
@@ -161,7 +159,7 @@ const others = $derived(where?.in_folder ?? [])
       </p>
       {#if onSetUp}<p><button type="button" onclick={onSetUp}>Open Setup</button></p>{/if}
     {:else if flab}
-      <p class="small attention" data-own-files>
+      <p class="small" data-own-files>
         The engine changes your own files in {visibly(flab.folder)}{flab.branch
           ? `, on the branch ${visibly(flab.branch)}`
           : ''}. {count === 0
@@ -183,7 +181,7 @@ const others = $derived(where?.in_folder ?? [])
       <legend>Where it works</legend>
       {#each places as place (place.type)}
         {const isImpossible = $derived(place.type === 'copy' && where?.no_copy !== undefined)}
-        <label class={['place', place.type === 'folder' && type === 'folder' && 'attention']}>
+        <label class="place">
           <input
             type="radio"
             name="{id}-place"
@@ -277,16 +275,6 @@ const others = $derived(where?.in_folder ?? [])
     grid-template-columns: minmax(0, 1fr);
     gap: 8px;
     min-width: 0;
-  }
-
-  .never {
-    display: inline-block;
-    padding: 0 6px;
-    border: 1px solid currentColor;
-    border-radius: var(--flab-shape-item);
-    background: var(--flab-attention-fill);
-    color: var(--flab-attention-text);
-    font-weight: 700;
   }
 
   a {
@@ -391,7 +379,7 @@ const others = $derived(where?.in_folder ?? [])
     display: block;
   }
 
-  .place:not(.attention) .about {
+  .place .about {
     color: var(--flab-text-quiet);
   }
 

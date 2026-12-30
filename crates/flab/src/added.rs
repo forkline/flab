@@ -142,7 +142,7 @@ async fn ask(core: &Core, change: ChangeAdded, json: bool) -> anyhow::Result<Exi
                 print("There is nothing new.\n")?;
                 return Ok(ExitCode::SUCCESS);
             }
-            AddedAnswer::Done { names, commit } => {
+            AddedAnswer::Done { names, commit, .. } => {
                 let commit = commit.as_ref().map_or(String::new(), |commit| {
                     format!(" The commit is {}.", &commit[..12])
                 });
@@ -254,6 +254,9 @@ fn about(one: &AddedOne) -> String {
                 let _ = writeln!(text, "  - {new}");
             }
             text.push('\n');
+        }
+        for other in &before.runs_other {
+            let _ = writeln!(text, "{other}.\n");
         }
         let _ = writeln!(text, "{}\n", before.diff.trim_end());
     }

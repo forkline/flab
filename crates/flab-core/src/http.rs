@@ -36,7 +36,8 @@
 //! | `GET /api/connections/{name}/question` | What a person has to see before the connection can run, or `null`. Not for tools |
 //! | `POST /api/connections/{name}/allow` | Allows the `content` of such a question. Only for Flab's page |
 //! | `POST /api/connections/{name}/withdraw` | Takes that back. Not for tools |
-//! | `POST /api/connections/{name}/save` | Keeps a [`crate::tools::NewConnection`] in the person's own file. Removing a shared one first answers with a plan. Only for Flab's page |
+//! | `POST /api/connections/{name}/would-allow` | What saving this `connection` would allow, with the `base` that was seen: a `question` as in `/question`, or nothing. `asks_after` says that Flab asks once it is saved. Writes nothing. Only for Flab's page |
+//! | `POST /api/connections/{name}/save` | Keeps a [`crate::tools::NewConnection`] in the person's own file. `saw`, the `content` of what `/would-allow` showed, is the yes to it. Removing a shared one first answers with a plan. Only for Flab's page |
 //! | `POST /api/connections/{name}/mine` | Turns a shared one off or on for the person, or keeps theirs when it is gone. Only for Flab's page |
 //! | `POST /api/connections/{name}/share` | Writes some of the person's values into the shared file, after a plan. Only for Flab's page |
 //! | `POST /api/connections/{name}/change` | Answers, writes to, wakes or cancels an agent of the connection, with [`crate::tools::NewChange`]. Only for Flab's page. See [`connections`] |

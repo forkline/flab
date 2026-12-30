@@ -2,7 +2,8 @@
 //! `docs/decisions/0055-where-a-conversation-works.md#three-answers-to-a-request`.
 //!
 //! This decides what an engine may do without asking again. So everything that isn't known to be
-//! harmless makes two requests different. Being asked once more costs less than a mistake.
+//! harmless makes two requests different. What a yes counts for beyond the same request is in
+//! [`wide`](super::wide).
 
 use std::collections::BTreeSet;
 use std::io::ErrorKind;
@@ -13,7 +14,7 @@ use serde_json::{Map, Value};
 
 /// What the tools of engines call the text of a change, or the part of a file to read. It may
 /// differ. A field with another name may not.
-const TEXTS: [&str; 13] = [
+pub(super) const TEXTS: [&str; 13] = [
     "content",
     "oldString",
     "newString",
@@ -41,6 +42,14 @@ pub enum Covers {
     Change,
     /// Exactly this, whatever it is.
     Exactly,
+    /// Commands that begin the same.
+    Commands,
+    /// Reading files in the folder.
+    Reads,
+    /// Changing files in the folder.
+    Changes,
+    /// Reading from the same server.
+    Server,
 }
 
 /// What has to be equal, in every character. The order of fields doesn't count.
@@ -142,13 +151,13 @@ fn is_folder(name: &str) -> bool {
     ["workdir", "dir", "directory", "parentdir", "folder"].contains(&name.as_str())
 }
 
-fn is_path(name: &str) -> bool {
+pub(super) fn is_path(name: &str) -> bool {
     let name = name.to_lowercase();
     name.contains("path") || name.contains("file")
 }
 
 /// All files that the request names itself. Nothing if one of them can't be read.
-fn paths(call: &Value) -> Option<BTreeSet<String>> {
+pub(super) fn paths(call: &Value) -> Option<BTreeSet<String>> {
     let list = |name: &str| match &call[name] {
         Value::Null => Some(&[] as &[Value]),
         list => list.as_array().map(Vec::as_slice),
@@ -165,7 +174,7 @@ fn paths(call: &Value) -> Option<BTreeSet<String>> {
 ///
 /// The paths of a request are meant for showing where the agent works, and an engine can leave some
 /// out. So the input has to name a file too, and it has to be one of them.
-fn are_all(paths: &BTreeSet<String>, input: &Map<String, Value>) -> bool {
+pub(super) fn are_all(paths: &BTreeSet<String>, input: &Map<String, Value>) -> bool {
     let is_plain = |path: &Path| {
         let mut parts = path.components();
         parts.all(|part| matches!(part, Component::RootDir | Component::Normal(_)))

@@ -59,7 +59,7 @@ Tools never call each other. The fields and calls are in [Extending Flab](../ext
 It is a command of the tool that brings it ([0016](0016-named-commands.md)). `flab check` says so if the action names one that isn't there.
 
 - **The command gets what it names:** fields of the record, its `id`, and everything that the asking tool added. A tool can't replace a value that the record has, and can't add one that the command doesn't know.
-- **Agreeing to an action doesn't allow its command.** That is a question of its own, the same as for any command. Until a person allowed the command as it is now, nothing runs and nothing is written down. Then Flab asks for the action again by itself.
+- **Agreeing to an action doesn't allow the tool that has its command.** That is a question of its own, [once for each tool](0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands). Until then nothing runs and nothing is written down. Then Flab asks for the action again by itself.
 - **That question opens at once,** and not as a line in a panel, because an action always begins with a person who presses something. The tool that asks counts against the two questions in three seconds.
 - **The command runs in the name of the tool that has it,** whoever asked. The journal says who did.
 

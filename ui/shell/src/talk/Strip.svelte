@@ -1391,7 +1391,7 @@ const givesWay = $derived(
       {/if}
       {#if madeNow}<p class="small" role="status">{madeNow}</p>{/if}
       {#if talk?.place}
-        <div class={['place small', talk.place.type === 'folder' && 'attention']}>
+        <div class="place small">
           <span>
             {#if talk.copy_removed}
               Its private copy was removed
@@ -1406,7 +1406,7 @@ const givesWay = $derived(
             <!-- The field says them, and here it is gone. -->
             {#if talk.closing}· {visibly([talk.engine, talk.model].filter(Boolean).join(', '))}{/if}
             {#if talk.mode}
-              · <span class={[talk.mode.asks === 'never' && 'never']}>{modeOf(talk.mode)}</span>
+              · {modeOf(talk.mode)}
               {#if talk.mode.paid}· paid by use, with an API key{/if}
             {/if}
             {#if wish.about[talk.engine ?? '']?.kind === 'claude'}· costs at list price{/if}
@@ -1780,16 +1780,6 @@ const givesWay = $derived(
     font-size: inherit;
     text-decoration: underline;
     text-underline-offset: 3px;
-  }
-
-  .never {
-    display: inline-block;
-    padding: 0 6px;
-    border: 1px solid currentColor;
-    border-radius: var(--flab-shape-item);
-    background: var(--flab-attention-fill);
-    color: var(--flab-attention-text);
-    font-weight: 700;
   }
 
   .attention,

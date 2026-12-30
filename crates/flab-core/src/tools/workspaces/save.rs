@@ -319,6 +319,7 @@ impl Tools {
             (None, _) => "new",
         };
         let plan = Plan {
+            runs: Vec::new(),
             agree,
             folder: flab,
             files: vec![Touched {

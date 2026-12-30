@@ -13,6 +13,7 @@ import {
 } from './asked.ts'
 import Conflict from './Conflict.svelte'
 import type { Editor } from './editor.svelte.ts'
+import { takesBack } from './made-yes.svelte.ts'
 import OpenPreview from './OpenPreview.svelte'
 import { folderFor } from './panel-form.svelte.ts'
 import Rights from './Rights.svelte'
@@ -291,7 +292,7 @@ const status = $derived.by(() => {
         </div>
         <div class="small">
           <p>{inWords(tool, adds)}</p>
-          <Rights rights={rightsNow(tool, adds)} {fresh} />
+          <Rights rights={rightsNow(tool, adds)} {fresh} onWithdraw={takesBack(api, tool)} />
         </div>
       {/if}
 

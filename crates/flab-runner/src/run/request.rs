@@ -135,6 +135,8 @@ impl Request {
                 .unwrap_or_default(),
             model: worker.and_then(|worker| worker.model.clone()),
             mode: worker.and_then(|worker| worker.mode.clone()),
+            // What a stranger wrote doesn't get more than writing files, unless the worker says so.
+            own_mode: !self.is_fetched,
             prompt,
             permissions: match self.allowed_commands.as_slice() {
                 [] => Permissions::Reject,
@@ -194,11 +196,10 @@ pub(crate) fn short_name(title: &str) -> String {
 mod tests {
     use super::*;
 
-    #[test]
-    fn a_branch_is_named_after_the_first_line_of_the_work_item() {
+    fn request() -> Request {
         let factory =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/factories/feature");
-        let mut request = Request {
+        Request {
             factory: Factory::load(&factory).unwrap(),
             checks: Vec::new(),
             repository: PathBuf::new(),
@@ -212,7 +213,25 @@ mod tests {
             allowed_commands: Vec::new(),
             continue_counts_all_stages: true,
             is_fetched: false,
-        };
+        }
+    }
+
+    #[test]
+    fn what_came_from_elsewhere_does_not_get_the_persons_own_mode() {
+        let mut request = request();
+        for worker in request.factory.workers.values() {
+            let command = vec!["an-engine".to_owned()];
+            request.engines.insert(worker.engine.clone(), command);
+        }
+        let stage = request.factory.stages[0].clone();
+        assert!(request.attempt(&stage, String::new()).own_mode);
+        request.is_fetched = true;
+        assert!(!request.attempt(&stage, String::new()).own_mode);
+    }
+
+    #[test]
+    fn a_branch_is_named_after_the_first_line_of_the_work_item() {
+        let mut request = request();
         for (work_item, title, name) in [
             (
                 "\n# Fix receipt rounding\nMore",

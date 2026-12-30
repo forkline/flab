@@ -8,6 +8,7 @@ import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
 import { connectorInTheGuide } from './docs.ts'
+import { saysWhatItMayDo } from './forms.ts'
 import { addTickets, asked, connect, filters, setTickets, sources, ticket } from './tickets.ts'
 
 const main = (page: Page) => page.getByRole('main')
@@ -54,22 +55,22 @@ test('a tool without a connection says so, and Flab sets one up in a form', asyn
   await expect(name).toHaveValue('offene-bugs-shop')
   await name.fill('Shop Bugs')
   await main(page).getByLabel(FILTER).fill('is:open label:"bug" #1')
+  await saysWhatItMayDo(page)
   await main(page).getByRole('button', { name: 'Add', exact: true }).click()
   // What is wrong is said at its field, which has the keyboard.
   await expect(name).toBeFocused()
   await expect(name).toHaveAccessibleDescription(/Use small letters/)
   await name.fill('shop-bugs')
+  await saysWhatItMayDo(page)
   await main(page).getByRole('button', { name: 'Add', exact: true }).click()
 
-  // It is the person's own at first, so there is no file to plan. Flab asks what it may run.
-  await expect(dialog(page)).toContainText('Allow “Öffene Bugs: shop!”?')
-  await expect(dialog(page)).toContainText('It runs gh on your computer with your sign-ins')
+  // It is the person's own at first, so there is no file to plan. Setting it up was the yes.
+  await expect(page.getByText('Saved the connection “Öffene Bugs: shop!”.')).toBeVisible()
   expect(existsSync(file(bench, 'shop-bugs'))).toBe(false)
   const mine = bench.path('home/data/flab/connections/shop-bugs.yaml')
   expect(readFileSync(mine, 'utf8')).toContain('uses: github')
-  expect(asked(bench)).toEqual([])
-  await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
   await expect(line(page, 'Öffene Bugs: shop!')).toContainText('1 found')
+  await expect(dialog(page)).toHaveCount(0)
   await command(page, 'Go to Runs')
   await expect(tool(page, 'Tickets').getByText('#1 Ticket 1')).toBeVisible()
   expect(filters(bench)).toEqual(['is:issue is:open label:"bug" #1'])
@@ -95,15 +96,16 @@ test('a connection is changed and removed in the form too', async ({ page, creat
     main(page).getByRole('button', { name: 'Don’t allow My work any more' }),
   ).toBeVisible()
 
-  // Another filter is asked for again.
+  // Who changes it here isn't asked again.
   await main(page).getByRole('link', { name: 'Change My work' }).click()
   const filter = main(page).getByRole('textbox', { name: FILTER })
   await expect(filter).toHaveValue('is:open')
   await filter.fill('is:closed')
+  await saysWhatItMayDo(page)
   await main(page).getByRole('button', { name: 'Save' }).click()
-  await expect(dialog(page)).toContainText('“My work” has changed. Allow it again?')
-  await dialog(page).getByRole('button', { name: 'Don’t allow' }).click()
-  await expect(main(page).getByRole('button', { name: 'Allow My work…' })).toBeVisible()
+  await expect(page.getByText('Saved the connection “My work”.')).toBeVisible()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(main(page).getByRole('button', { name: 'Allow My work…' })).toHaveCount(0)
   // The file for everybody is as it was, and the new filter is only here.
   const text = readFileSync(file(bench, 'work'), 'utf8')
   expect(text).toContain('filter: is:open # for now')
@@ -118,6 +120,7 @@ test('a connection is changed and removed in the form too', async ({ page, creat
   await main(page).getByRole('link', { name: 'Change My work' }).click()
   await filter.fill('is:open label:x')
   bench.write('flab/connections/work.yaml', text.replace('My work', 'By hand'))
+  await saysWhatItMayDo(page)
   await main(page).getByRole('button', { name: 'Save' }).click()
   await expect(main(page).getByRole('alert')).toContainText('has changed since you saw it')
   // What was typed is still there after a look at the list.
@@ -133,8 +136,8 @@ test('a connection is changed and removed in the form too', async ({ page, creat
     'Keep what was changed by hand in the connection work',
   ])
   // Only what was allowed was asked, for the number in the list.
-  expect(asked(bench).filter((one) => !one.includes('is:issue is:open'))).toEqual([])
-  expect(asked(bench).join()).not.toMatch(/is:closed|label:x/)
+  expect(asked(bench).filter((one) => !/is:issue is:(open|closed)/.test(one))).toEqual([])
+  expect(asked(bench).join()).not.toMatch(/label:x/)
 })
 
 test('the connector for Forkline comes with Flab, and asks as one for agents', async ({
@@ -145,10 +148,13 @@ test('the connector for Forkline comes with Flab, and asks as one for agents', a
   await openWithout(page, bench)
   bench.write('token', 'made-up-token\n')
   chmodSync(bench.path('token'), 0o600)
+  // From a file that somebody else wrote, so it waits for a yes.
+  bench.write(
+    'flab/connections/forkline.yaml',
+    `uses: forkline\ntitle: Forkline\nsettings: { token: ${JSON.stringify(bench.path('token'))} }\n`,
+  )
   await command(page, 'Connections')
-  await add(page, 'Forkline')
-  await main(page).getByLabel('File with your Forkline token').fill(bench.path('token'))
-  await main(page).getByRole('button', { name: 'Add', exact: true }).click()
+  await main(page).getByRole('button', { name: 'Allow Forkline…' }).click()
 
   // Nothing is asked of the real server: the person doesn't allow it.
   await expect(dialog(page)).toContainText('while you look at its agents')
@@ -242,6 +248,54 @@ settings:
   await expect(dialog(page)).toContainText('it can do whatever you can')
   await expect(dialog(page)).toContainText('/nowhere/token')
   await expect(dialog(page)).not.toContainText('see the token')
+
+  // The form says the same before saving it is a yes, and follows what is typed.
+  await dialog(page).getByRole('button', { name: 'Don’t allow' }).click()
+  await command(page, 'Connections')
+  await openLine(page, 'A program')
+  await main(page).getByRole('link', { name: 'Change A program' }).click()
+  const allows = main(page).getByRole('region', { name: 'With “Save” you allow this' })
+  await expect(allows).toContainText('it can do whatever you can')
+  await expect(allows).toContainText('python3 -c pass')
+  await expect(allows).toContainText('/nowhere/token')
+  await expect(allows).toContainText('https://tasks.example')
+  await main(page).getByLabel('Server').fill('https://other.example')
+  await expect(allows).toContainText('https://other.example')
+  // Looking writes nothing and allows nothing.
+  const kept = bench.path('home/data/flab/connections/program.yaml')
+  expect(existsSync(kept)).toBe(false)
+  await saysWhatItMayDo(page)
+  await main(page).getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByText('Saved the connection “A program”.')).toBeVisible()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(main(page).getByRole('button', { name: 'Allow A program…' })).toHaveCount(0)
+  expect(readFileSync(kept, 'utf8')).toContain('https://other.example')
+})
+
+test('somebody who saves before the form says what that allows is asked after it', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await openWithout(page, bench)
+  await command(page, 'Connections')
+  let answer = () => {}
+  const held = new Promise<void>((done) => {
+    answer = done
+  })
+  await page.route('**/would-allow', async (route) => {
+    await held
+    await route.continue()
+  })
+  await add(page, 'GitHub')
+  const allows = main(page).getByRole('region', { name: 'What it may do' })
+  await expect(allows).toContainText('Flab is looking…')
+  await main(page).getByRole('button', { name: 'Add', exact: true }).click()
+  answer()
+  await expect(dialog(page)).toContainText('Allow “Issues assigned to me”?')
+  await expect(page.getByText('Saved the connection “Issues assigned to me”.')).toBeAttached()
+  await dialog(page).getByRole('button', { name: 'Don’t allow' }).click()
+  await expect(line(page, 'Issues assigned to me')).toContainText('Waits for your yes')
 })
 
 for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
@@ -265,9 +319,13 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
       await expect.poll(() => sticksOut(page)).toEqual(fits)
       expect(await lowControls(page.mainFrame())).toEqual([])
     }
-    // One press is enough for what most people want.
+    // One press is enough for what most people want, and the form says that it is a yes.
+    await expect(
+      main(page).getByRole('heading', { name: 'With “Add” you allow this' }),
+    ).toBeVisible()
+    await saysWhatItMayDo(page)
     await main(page).getByRole('button', { name: 'Add', exact: true }).click()
-    await expect(dialog(page)).toContainText('It runs gh on your computer with your sign-ins')
+    await expect(page.getByText(/^Saved the connection/)).toBeVisible()
     await expectReadable(page)
     await expect.poll(() => sticksOut(page)).toEqual(fits)
   })
@@ -289,8 +347,8 @@ test('a connection whose reply is lost is never called declined', async ({ page,
   await add(page, 'GitHub')
   await main(page).getByText('More options').click()
   await main(page).getByLabel('File name').fill('lost')
+  await saysWhatItMayDo(page)
   await main(page).getByRole('button', { name: 'Add', exact: true }).click()
-  await dialog(page).getByRole('button', { name: 'Don’t allow' }).click()
   await openLine(page, 'Issues assigned to me')
   await line(page, 'Issues assigned to me').getByText('More', { exact: true }).click()
   await main(page)
@@ -333,8 +391,8 @@ test('one press adds what most people want, and the draft of one’s own stays',
 
   await main(page).getByLabel('Issues assigned to me').check()
   await expect(main(page).getByLabel(FILTER)).toHaveCount(0)
+  await saysWhatItMayDo(page)
   await main(page).getByRole('button', { name: 'Add', exact: true }).click()
-  await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
   await expect(line(page, 'Issues assigned to me')).toContainText('Only here')
   await expect(line(page, 'Issues assigned to me')).toContainText('1 found')
   const mine = 'home/data/flab/connections/issues-assigned-to-me.yaml'

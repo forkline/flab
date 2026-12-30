@@ -329,7 +329,11 @@ test('hostile text stays text', async ({ page, create }) => {
   expect(requests.filter((host) => !host.endsWith('localhost'))).toEqual([])
 })
 
-test('a link opens only after its whole address was shown', async ({ page, create, context }) => {
+test('a link in what an agent wrote opens with a press, and knows nothing of Flab', async ({
+  page,
+  create,
+  context,
+}) => {
   const address = 'https://example.com/a?secret=1'
   await context.route('https://example.com/**', (route) => route.fulfill({ body: 'elsewhere' }))
   const bench = await create({
@@ -344,16 +348,8 @@ test('a link opens only after its whole address was shown', async ({ page, creat
     .first()
     .click()
   const link = viewer(page).locator('.report').getByText('the manual', { exact: true })
-  await link.click()
-  await expect(page.getByRole('dialog')).toContainText(address)
-  await page.getByRole('button', { name: 'Don’t open it' }).click()
   expect(context.pages()).toHaveLength(1)
-
-  await link.click()
-  const [other] = await Promise.all([
-    context.waitForEvent('page'),
-    page.getByRole('button', { name: 'Open it', exact: true }).click(),
-  ])
+  const [other] = await Promise.all([context.waitForEvent('page'), link.click()])
   await expect(other.locator('body')).toHaveText('elsewhere')
   expect(other.url()).toBe(address)
   expect(await other.evaluate(() => [window.opener, document.referrer])).toEqual([null, ''])

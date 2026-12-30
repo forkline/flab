@@ -177,6 +177,10 @@ $effect(() => {
       {#each allowed as one (one.answer)}
         <li>
           <div>
+            {#if one.allows}
+              <p>{visibly(one.allows.rule)}</p>
+              <p class="small quiet">First asked for:</p>
+            {/if}
             {#each one.parts as { label, text }, index (index)}
               <span class="small quiet">{index === 0 ? one.verb : label}</span>
               <pre>{text}</pre>
