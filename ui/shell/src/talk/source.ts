@@ -492,7 +492,11 @@ export const noTalks: Talks = {
   make: async () => ({ result: 'refused', reason }),
   summarize: async () => ({ result: 'refused', reason }),
   summary: async () => ({ state: 'failed', reason }),
-  along: async () => ({ result: 'refused', reason }),
+  // Products have no notes here, and nobody asked for those.
+  along: async (things) =>
+    things.every(({ kind }) => kind === 'flab/note')
+      ? { result: 'done', cards: [], left_out: [] }
+      : { result: 'refused', reason },
   write: refused,
   answer: refused,
   stop: refused,

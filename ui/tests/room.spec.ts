@@ -15,8 +15,8 @@ for (const width of [1360, 1920]) {
     await page.goto('/#work')
     await expect(tool(page, 'Work items').getByRole('button').first()).toBeVisible()
     expect(await isWhole(page, 'Work items', 'h2')).toBe(true)
-    // What it is about is whole where there is room, and next to the list too if it is seen.
-    expect(await isWhole(page, 'Conversation', '.subject > span')).toBe(true)
+    expect(await isWhole(page, 'Conversation', 'h2')).toBe(true)
+    // What it is about is next to the title if there is room.
     const about = slot(page, 'Work items').locator('.subject > span')
     if (await about.isVisible()) expect((await about.boundingBox())?.width).toBeGreaterThan(40)
   })
@@ -46,15 +46,20 @@ for (const width of [1280, 1360]) {
 
 test('closing a panel leaves the keyboard on the page', async ({ page }) => {
   await page.goto('/#work')
+  await tool(page, 'Work items').locator('#list').getByRole('button').first().click()
+  await expect(slot(page, 'Work item')).toBeVisible()
   for (const [name, next] of [
-    ['Work items', 'Conversation'],
-    ['Work item', 'Conversation'],
+    ['Work items', 'Work item'],
+    ['Work item', 'Conversations'],
   ]) {
     await slot(page, name as string)
       .getByRole('button', { name: `Close ${name}`, exact: true })
       .press('Enter')
     await expect(slot(page, next as string)).toBeFocused()
   }
-  await page.getByRole('button', { name: 'Close Conversation' }).press('Enter')
+  await page.goto('/#runs')
+  await page.getByRole('button', { name: 'Close Run', exact: true }).press('Enter')
+  await expect(slot(page, 'Runs')).toBeFocused()
+  await page.getByRole('button', { name: 'Close Runs', exact: true }).press('Enter')
   await expect(page.getByRole('button', { name: 'Open a tool' })).toBeFocused()
 })

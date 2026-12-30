@@ -28,6 +28,12 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
     for (const target of [page, frames[0] as Frame]) await check(target)
     for (const name of ['Today', 'Work', 'Factories', 'Tools']) {
       await command(page, `Go to ${name}`)
+      if (name === 'Work') {
+        // The conversation has the whole screen, and an arrow leads to the list of all.
+        await expect(slot(page, 'Conversation')).toBeVisible()
+        await check(page)
+        await page.getByRole('button', { name: 'All conversations' }).tap()
+      }
       await expect(page.getByRole('heading', { name, level: 1, exact: true })).toBeVisible()
       await check(page)
     }
@@ -73,8 +79,10 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
   test(`${theme}: the names of the three panels of Work are all in sight`, async ({ page }) => {
     await page.addInitScript((theme) => localStorage.setItem('theme', theme), theme)
     await page.goto('/#work')
+    // The conversation is behind the list of them, and has no tab.
+    await page.getByRole('button', { name: 'All conversations' }).tap()
     const tabs = page.getByRole('group', { name: 'Panels' }).getByRole('button')
-    await expect(tabs).toHaveText(['Work items', 'Conversation', 'Work item'])
+    await expect(tabs).toHaveText(['Conversations', 'Work items', 'Work item'])
     for (const tab of await tabs.all()) await expect(tab).toBeInViewport({ ratio: 1 })
   })
 }

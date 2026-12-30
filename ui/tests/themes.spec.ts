@@ -27,7 +27,7 @@ const paper = {
   color: 'rgb(17, 24, 39)',
   font: 'Inter',
   loaded: true,
-  families: ['Inter', 'Source Serif 4', 'JetBrains Mono'],
+  families: ['Inter', 'JetBrains Mono'],
 }
 const night = {
   id: 'night',
