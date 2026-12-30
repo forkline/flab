@@ -451,7 +451,6 @@ void show()
   // Nothing ran before somebody said yes, also not after a reload.
   await expect(slot(page, 'Lister')).toContainText('wants to run the command list')
   await again(page)
-  await mine(page)
   await slot(page, 'Lister').getByRole('button', { name: 'Look at it' }).click()
   await expect(dialog(page)).toContainText('echo one')
   await expect(dialog(page)).toContainText('for all commands of the tools that are made here')
