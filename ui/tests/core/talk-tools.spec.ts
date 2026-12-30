@@ -1,6 +1,6 @@
 /** Tools that the agent of a conversation makes. It follows a script, so no model is involved. */
 import { existsSync, readFileSync } from 'node:fs'
-import type { Locator, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { slot, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
@@ -302,57 +302,6 @@ test('what fails in a preview goes to the agent with one press, and only then', 
   await expect(keepIt(page)).toHaveClass(/yes/)
   await expect(fix).toHaveCount(0)
 })
-
-/** How much of the card can be seen, of what scrolls below the tool. */
-const inSight = (one: Locator) =>
-  one.evaluate((element) => {
-    const card = element.getBoundingClientRect()
-    const room = element.closest('.above')?.getBoundingClientRect()
-    return room ? Math.min(card.bottom, room.bottom) - Math.max(card.top, room.top) : 0
-  })
-
-for (const width of [320, 390]) {
-  test(`below a conversation, a new tool keeps room for its card, ${width} wide`, async ({
-    page,
-    create,
-  }) => {
-    await page.setViewportSize({ width, height: 640 })
-    const bench = await create({
-      talk: [
-        [shows('cost', { 'extension.yaml': cost }), Benches.until('ready'), { say: 'Here it is.' }],
-      ],
-    })
-    await begin(page, bench, 'What does each factory cost?', true)
-    await expect(strip(page).getByText('New tool.')).toBeAttached()
-    const made = card(page, 'Cost by factory')
-    /** The keyboard is in the field, all of which is shown, and a button of the card fits above. */
-    const both = async () => {
-      await field(page).focus()
-      await expect(press(page, 'Send')).toBeInViewport({ ratio: 1 })
-      await expect(field(page)).toBeInViewport({ ratio: 1 })
-      await expect.poll(() => inSight(made)).toBeGreaterThanOrEqual(44)
-    }
-    // While the engine works, and when it is the person's turn.
-    await expect(press(page, 'Stop')).toBeVisible()
-    await both()
-    bench.let('ready')
-    await ended(bench, 1)
-    await expect(press(page, 'Stop')).toHaveCount(0)
-    await both()
-    // With the keyboard from the field, and each can be pressed where it then is.
-    for (const name of ['Put it away', 'Keep it…']) {
-      const button = made.getByRole('button', { name })
-      for (let i = 0; i < 8; i++) {
-        if (await button.evaluate((one) => one === document.activeElement)) break
-        await page.keyboard.press('Shift+Tab')
-      }
-      await expect(button).toBeFocused()
-      // All but a part of a pixel, by which a browser can leave what it scrolled to.
-      await expect(button).toBeInViewport({ ratio: 0.95 })
-      await button.click({ trial: true })
-    }
-  })
-}
 
 test('with the keyboard alone, on a phone, and with a long name', async ({ page, create }) => {
   await page.setViewportSize({ width: 320, height: 640 })

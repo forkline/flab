@@ -98,7 +98,7 @@ async function putAway(event: Event, { name, revision }: ShownTool) {
 </script>
 
 {#each cards as { tool, title, answer, made, fresh }, index (tool.name)}
-  <section aria-label={`Preview of ${quoted(title)}`} data-shown-tool {@attach seen}>
+  <section aria-label={`Preview of ${quoted(title)}`} {@attach seen}>
     {#snippet larger()}
       <button
         class="close"

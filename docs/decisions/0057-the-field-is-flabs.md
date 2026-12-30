@@ -79,8 +79,6 @@ The same rule holds for the other forms that start an engine: "Ask an agent" wai
 
 **A question gets the room.** While one is open, of the engine, of Flab below the tool, or about [the data of a preview](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything), the field has no choice of engine and model. On a narrow or low screen it is also one line with "Stop" beside it, and "Send" and the line about the place are gone. Going to the field brings them back. What was written stays, and `Enter` on the one line opens it and sends nothing.
 
-**A new tool that waits keeps room for its card.** The status, the field and the lines below it can fill a small panel by themselves, and then the card below the conversation had no height. On a narrow or low screen, the lines below the field now scroll, and "It's your turn" is there for a screen reader only. The card scrolls above the field. This holds as far as the panel reaches: a phone of 320 by 640 shows one row of the card, and one that is lower shows less, or nothing while the keyboard is in the field. More would need another layout for a conversation on a small phone, where the heading of the workspace and its buttons take a third of the screen.
-
 ### The conversation is in Work
 
 - `flab/conversation` is between the list of work items and the work item. It gets the most room.
