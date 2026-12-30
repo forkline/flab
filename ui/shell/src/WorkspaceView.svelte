@@ -661,6 +661,14 @@ function showFollower(slot: Opened, name: string) {
     flex: 1 1 160px;
   }
 
+  /* What Flab says after a press lies over these words, and has two lines on a phone. See
+     `said-place.ts`. */
+  @media (width < 760px) {
+    .named:has(p) {
+      padding-bottom: 12px;
+    }
+  }
+
   /* The conversation has the whole screen. */
   header.talking {
     display: none;
