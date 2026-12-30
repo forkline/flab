@@ -36,6 +36,19 @@ A version such as `0.2.0-rc.1` goes to the npm tag `next`, any other to `latest`
 
 **To try it without publishing,** run the workflow by hand, from any branch: Actions, Release, Run workflow. The packed packages are its artifact `npm-packages`.
 
+## The checks
+
+The workflow ["Check"](../.github/workflows/check.yml) runs for every pull request, for a merge queue and for every push to `main`. The ruleset of `main` requires one of its checks, `All checks`.
+
+A pull request that changes only documents skips the slow jobs: `rust`, `window`, `ui` and `webkit`. `lint` still runs, with the tests that check the links of all documents. Documents are:
+
+- Markdown and pictures below `docs/`,
+- Markdown files at the root.
+
+The tests or the release read some of them, so these count as code: `docs/blocks-in-answers.md`, `docs/connectors.md`, `docs/design/README.md`, `docs/extensions.md` and `CHANGELOG.md`. [`only-documents.sh`](../.github/only-documents.sh) sorts the files, and whatever comes to read another document adds it there. Everything else is code, Markdown in other folders too.
+
+A push to `main` and a merge queue always run everything, so what is released has passed all of them. `All checks` fails if a job failed or was cancelled, and if one was skipped, except for those four after the files were sorted and were all documents.
+
 ## Updates of dependencies
 
 [Renovate](https://docs.renovatebot.com) opens pull requests for new versions, as [renovate.json5](../renovate.json5) says. Patch and minor updates merge by themselves once `All checks` passed, so they are in the next release. That includes Rust: a new lint of clippy fails the checks.

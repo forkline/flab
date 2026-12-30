@@ -35,7 +35,7 @@ import type { Answer, Card, How, TakenBack, Talked } from './source.ts'
 import type { TalkAbout } from './talk-about.ts'
 import WorkOnForm from './WorkOnForm.svelte'
 import { Wish } from './wish.svelte.ts'
-import { helpFor, reasonOf, refusesModel, saysNothing, statusOf, unreadOf, works } from './words.ts'
+import { hasTurn, helpFor, reasonOf, refusesModel, saysNothing, statusOf, unreadOf, works } from './words.ts'
 
 interface Props {
   /** For the ids of elements. The field has this one itself. */
@@ -114,6 +114,7 @@ const open = $derived(talk?.open ?? [])
 const waiting = $derived(talk?.waiting ?? [])
 const allowed = $derived(talk?.allowed ?? [])
 const isWorking = $derived(talk !== undefined && works(talk))
+const isRunning = $derived(talk !== undefined && hasTurn(talk))
 const live = $derived(services.connection === 'live')
 const folder = $derived(talk?.place?.type === 'folder' ? talk.place.path : undefined)
 
@@ -518,7 +519,7 @@ const askSign = $derived(
     asking?.id,
     waiting.map(({ id }) => id),
     // “Stop and send” ends this turn, and no other.
-    waiting.length > 0 && [isWorking, talk?.turn],
+    waiting.length > 0 && [isWorking, isRunning, talk?.turn],
     allowed.map(({ answer }) => answer),
     files,
     talk?.tools?.map(({ name, revision }) => [name, revision]),
@@ -536,7 +537,7 @@ const sendSign = $derived(
 )
 const isFromTool = $derived(draft?.from !== undefined)
 const stopSign = $derived(
-  JSON.stringify([conversation?.id, isWorking, talk?.turn, waiting.length > 0]),
+  JSON.stringify([conversation?.id, isWorking, isRunning, talk?.turn, waiting.length > 0]),
 )
 $effect(() => {
   void askSign
@@ -1000,8 +1001,15 @@ $effect(() => {
 
 /** The turn that was stopped from here, until it has ended. */
 let stopping = $state.raw<{ id: string; turn: number }>()
+/**
+ * Once no turn runs and something waits to be sent, nothing is stopping any more: the engine starts
+ * for it, which may take long, and “Stop” has to work then.
+ */
 const isStopping = $derived(
-  isWorking && stopping?.id === conversation?.id && stopping?.turn === talk?.turn,
+  isWorking &&
+    stopping?.id === conversation?.id &&
+    stopping?.turn === talk?.turn &&
+    (isRunning || waiting.length === 0),
 )
 
 async function stop(event: MouseEvent, andSend: boolean) {
@@ -1273,7 +1281,7 @@ $effect(() => {
               <li class="one">
                 <p>
                   {#if !talk?.held}
-                    <b>Waits until it is done</b>
+                    <b>{isRunning ? 'Waits until it is done' : 'Waits for the engine'}</b>
                   {:else if index > 0}
                     <b>Not sent either</b>
                   {:else}
@@ -1299,7 +1307,8 @@ $effect(() => {
                 {#if refused && index === 0}
                   <button class="main" onclick={() => void chooser?.show()}>Choose a model</button>
                 {/if}
-                {#if isWorking && index === 0}
+                <!-- While the engine only starts, there is no turn that it could end. -->
+                {#if isRunning && index === 0}
                   <button
                     aria-disabled={!asks.ready || isStopping}
                     title="Ends what it does now, and sends this"

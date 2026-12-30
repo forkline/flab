@@ -194,11 +194,16 @@ const manifest = {
 
 /**
  * A preview in a frame that is no real one. `person` is where the keyboard is, and whether they
- * pressed something in the last seconds.
+ * pressed something in the last seconds, or do so later. `isKept` is for a tool that they have.
  */
 async function preview(
-  person: { isIn: boolean; pressed: boolean },
-  other: { manifest?: object; api?: object; looksUp?: () => Promise<unknown> } = {},
+  person: { isIn: boolean; pressed: boolean | 'later' },
+  other: {
+    manifest?: object
+    api?: object
+    looksUp?: () => Promise<unknown>
+    isKept?: boolean
+  } = {},
 ) {
   const did: string[] = []
   const lines: { would: string; pressed: boolean | 'perhaps' }[] = []
@@ -229,20 +234,20 @@ async function preview(
   })
   const page = new EventTarget()
   Object.assign(globalThis, { window: page })
-  Object.defineProperty(globalThis, 'navigator', {
-    configurable: true,
-    value: { userActivation: { isActive: person.pressed } },
-  })
+  const userActivation = { isActive: person.pressed === true }
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { userActivation } })
   const { api } = there()
   const host = hostTool(frame as unknown as HTMLIFrameElement, {
     manifest: { ...manifest, ...other.manifest },
     api: { ...api, ...other.api, act: says('act', { result: 'done' }) } as unknown as FlabApi,
     theme: {} as Theme,
     inputs: { run: target },
-    async hold({ would }, pressed) {
-      lines.push({ would, pressed })
-      return false
-    },
+    ...(!other.isKept && {
+      async hold({ would }: { would: string }, pressed: boolean | 'perhaps') {
+        lines.push({ would, pressed })
+        return false
+      },
+    }),
     onStatus: () => {},
     onSelect: () => did.push('select'),
     onChoose: () => did.push('choose') > 0,
@@ -290,6 +295,11 @@ async function preview(
       return replies.get(mine) as { type: string; value?: unknown; message?: string }
     },
     say: (message: object) => tool.postMessage(message),
+    /** The browser says that somebody pressed something. */
+    activate: () => Object.assign(userActivation, { isActive: true }),
+    /** They press something on Flab's own page, which doesn't take the keyboard. */
+    pressBeside: () => page.dispatchEvent(new Event('pointerdown')),
+    leave: () => Object.assign(document, { activeElement: null }),
     close() {
       host.close()
       tool.close()
@@ -607,4 +617,70 @@ test('after a press in it, a preview selects and shows, and still only says the 
   expect(lines).toHaveLength(5)
   expect(lines.every(({ pressed }) => pressed === true)).toBe(true)
   close()
+})
+
+// The browser says by another way than the tool that somebody pressed something, and sometimes later.
+
+const wants = [
+  { type: 'act', action: 'flab/run.answer', target, values: { question: 1, answer: 'ship' } },
+  { type: 'open', address: 'https://example.com/?runs=all' },
+]
+const after = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+type There = Awaited<ReturnType<typeof preview>>
+
+/** What came of all that it wants, in a preview and in a tool that the person has. */
+async function whileAsked(happens: (there: There) => unknown) {
+  const got = []
+  for (const isKept of [false, true]) {
+    const there = await preview({ isIn: true, pressed: 'later' }, { isKept })
+    const answers = Promise.all(wants.map(there.ask))
+    await happens(there)
+    got.push({ did: there.did, lines: there.lines, answers: await answers })
+    there.close()
+  }
+  const [shown, kept] = got
+  return {
+    pressed: shown?.lines.map(({ pressed }) => pressed),
+    did: kept?.did.toSorted(),
+    answer: kept?.answers[0]?.value,
+  }
+}
+
+const nothing = {
+  pressed: [false, false],
+  did: [],
+  answer: { result: 'refused', reason: expect.stringContaining('after a click in the tool') },
+}
+
+test('a press counts that the browser says a moment after the request', async () => {
+  const got = await whileAsked(async ({ activate }) => {
+    await after(50)
+    activate()
+  })
+  expect(got).toEqual({
+    pressed: [true, true],
+    did: ['asked in a dialog', 'open'],
+    answer: { result: 'declined' },
+  })
+})
+
+test('without a press nothing counts, however long Flab waits for it', async () => {
+  expect(await whileAsked(() => {})).toEqual(nothing)
+})
+
+test('what is pressed elsewhere while Flab waits doesn’t count', async () => {
+  const beside = await whileAsked(async ({ activate, pressBeside }) => {
+    await after(50)
+    activate()
+    pressBeside()
+  })
+  expect(beside).toEqual(nothing)
+  // In another tool: the keyboard goes there a moment later.
+  const inOther = await whileAsked(async ({ activate, leave }) => {
+    await after(50)
+    activate()
+    await after(50)
+    leave()
+  })
+  expect(inOther).toEqual(nothing)
 })

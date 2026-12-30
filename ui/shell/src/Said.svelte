@@ -1,5 +1,7 @@
 <script lang="ts">
+import { untrack } from 'svelte'
 import { lieBeside } from './said-place.ts'
+import { Steady } from './talk/steady.svelte.ts'
 
 /** What just happened because the person asked for it. */
 interface Props {
@@ -12,19 +14,45 @@ interface Props {
 
 const { said, does, onNext, onHide }: Props = $props()
 
+let box = $state<HTMLElement>()
+
+/**
+ * They come right after a press. Below the page, they take their room from it, so the next press can
+ * land on a button here that wasn't there yet when somebody decided on it.
+ */
+const steady = new Steady(
+  () => {
+    const { left, right, bottom } = box?.getBoundingClientRect() ?? new DOMRect()
+    return [left, right, bottom].map(Math.round).join(' ')
+  },
+  () => false,
+)
+$effect(() => {
+  void does
+  if (said) untrack(() => steady.touch())
+})
+
 /** Other words need another place. */
 function lie(words: HTMLElement) {
   void [said, does]
-  return lieBeside(words)
+  return lieBeside(words, () => steady.look())
+}
+
+function press(event: Event, go: () => void) {
+  if (steady.allows(event)) go()
 }
 </script>
 
 <!-- Always there, so that a screen reader says it when it appears. -->
 <div role="status">
   {#if said}
-    <div class="said" {@attach lie}><p>{said}</p>
-      {#if does}<button onclick={onNext}>{does}</button>{/if}
-      <button onclick={onHide}>Hide</button></div>
+    <div class="said" bind:this={box} {@attach lie}><p>{said}</p>
+      {#if does}
+        <button aria-disabled={!steady.ready} onclick={(event) => press(event, onNext)}>
+          {does}
+        </button>
+      {/if}
+      <button aria-disabled={!steady.ready} onclick={(event) => press(event, onHide)}>Hide</button></div>
   {/if}
 </div>
 
@@ -62,5 +90,10 @@ function lie(words: HTMLElement) {
   button {
     background: var(--flab-panel);
     color: var(--flab-text);
+  }
+
+  [aria-disabled='true'] {
+    background: var(--flab-quiet);
+    color: var(--flab-text-quiet);
   }
 </style>

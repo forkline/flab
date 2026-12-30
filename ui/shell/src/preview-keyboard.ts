@@ -125,6 +125,33 @@ function isSurelyIn(frame: Element) {
   return went?.frame === frame && went.time >= last.time
 }
 
+/** As long as for the keyboard, which comes by another way too. */
+const lateBy = 150
+/** A press in another tool can count first, and move the keyboard there some milliseconds later. */
+const settles = 100
+
+/**
+ * Whether a press counts now. That somebody pressed something comes to this page by another way than
+ * what the tool wants, and in Chromium often later. So this waits a moment for it. What comes in that
+ * time counts only if the keyboard stays in this tool, and if nobody pressed anything on Flab's page.
+ * See `docs/experiments/0098-four-more-page-tests-that-fail-now-and-then.md`.
+ */
+export async function isActivated(frame: Element) {
+  const isActive = () => navigator.userActivation?.isActive === true
+  if (isActive()) return true
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  const onPage = last
+  const isStillIn = () => document.activeElement === frame && last === onPage
+  const until = performance.now() + lateBy
+  while (isStillIn() && performance.now() < until) {
+    await wait(pause)
+    if (!isActive()) continue
+    await wait(settles)
+    return isStillIn() && isActive()
+  }
+  return false
+}
+
 // Where a frame can take the keyboard at any time
 
 /** Often enough that hardly a key of somebody who types goes to the wrong place. */

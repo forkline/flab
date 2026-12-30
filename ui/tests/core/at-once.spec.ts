@@ -163,6 +163,45 @@ test('what Flab says moves nothing, and the keyboard goes back into the tool', a
   }
 })
 
+test('a second quick press does nothing in what Flab says below the page', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  const id = await add(bench, 'Fix the login')
+  await begin(
+    page,
+    bench,
+    buttons('reads: [flab/work]\nrequests: [flab/work.close]\n', {
+      Close: `say(await flab.request('flab/work.close', work('${id}')))`,
+    }),
+  )
+  // So low that the page scrolls, and the words have no place beside the title.
+  await page.setViewportSize({ width: 390, height: 420 })
+  const words = page.getByRole('status').filter({ hasText: '“Fix the login” is' })
+  // Both buttons are pressed as soon as they are there. No test is that fast from outside.
+  await page.evaluate(() => {
+    const look = () => {
+      const all = [...document.querySelectorAll<HTMLElement>('.said button')]
+      if (all.length < 2) return requestAnimationFrame(look)
+      for (const one of all)
+        one.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+      document.body.dataset.pressed = all.map((one) => one.textContent?.trim()).join()
+    }
+    look()
+  })
+  await press(page, 'Close')
+  await expect(page.locator('body')).toHaveAttribute('data-pressed', 'Open it again,Hide')
+  const said = words.locator('.said')
+  await expect(said).not.toHaveClass(/over/)
+  const open = words.getByRole('button', { name: 'Open it again' })
+  await expect(open).toHaveAttribute('aria-disabled', 'false')
+  await expect(words).toContainText('“Fix the login” is closed.')
+  expect(await bench.flab('show', id)).toMatchObject({ state: 'closed' })
+  await open.click()
+  await expect(words).toContainText('“Fix the login” is open again.')
+})
+
 test('the keyboard stays where somebody went after a word of Flab', async ({ page, create }) => {
   const bench = await create()
   const id = await add(bench, 'Fix the login')

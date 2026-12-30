@@ -254,7 +254,7 @@ Run `pnpm build:tests` before these.
 
 The desktop app's window is WebKit, not Chromium ([experiment 81](../docs/experiments/0081-can-flab-be-a-desktop-app-with-tauri.md)). `pnpm test:webkit` runs the `core` tests in Playwright's WebKit, which says that it is the app. Once before that: `pnpm exec playwright install webkit`. It isn't the WebKit of your system, and the window isn't tried by it.
 
-The project is only there with `FLAB_WEBKIT` set, so `pnpm test` doesn't run it. It runs two tests at a time. The checks on GitHub run it for every pull request, in 6 parts beside those of Chromium ([experiment 93](../docs/experiments/0093-page-tests-in-webkit-on-githubs-runners.md)).
+The project is only there with `FLAB_WEBKIT` set, so `pnpm test` doesn't run it. It runs two tests at a time. The checks on GitHub run it for every pull request that changes [more than documents](../docs/releasing.md#the-checks), in 6 parts beside those of Chromium ([experiment 93](../docs/experiments/0093-page-tests-in-webkit-on-githubs-runners.md)).
 
 Playwright's WebKit is newer than any that a system has. So in this project the page and the tools lack what WebKitGTK 2.42 lacks (`tests/oldest.ts`), and `tool/src/engine.ts` fills it in ([experiment 86](../docs/experiments/0086-what-the-oldest-webkitgtk-lacks.md)). In every project, a test fails if a tool of Flab's own shows an error.
 

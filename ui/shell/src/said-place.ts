@@ -26,14 +26,17 @@ const meet = (one: Box, other: Box) =>
   one.top < other.bottom + beside &&
   other.top < one.bottom + beside
 
-/** Finds the place again whenever the page beside it changes. */
-export function lieBeside(words: HTMLElement) {
+/** Finds the place again whenever the page beside it changes, and says so each time. */
+export function lieBeside(words: HTMLElement, onPut: () => void) {
   const room = words.closest<HTMLElement>('.room')
   if (!room) return
   let asked = 0
   const again = () => {
     cancelAnimationFrame(asked)
-    asked = requestAnimationFrame(() => put(words, room))
+    asked = requestAnimationFrame(() => {
+      put(words, room)
+      onPut()
+    })
   }
   put(words, room)
   const sizes = new ResizeObserver(again)
