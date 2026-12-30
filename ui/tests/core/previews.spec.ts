@@ -211,7 +211,7 @@ test('the line fits on a phone, can be read, and stands still for who wants that
     const larger = await pressable(page, 'Open large')
     await expect(larger).toBeInViewport({ ratio: 1 })
     // It stays there when something around it takes its room.
-    await page.setViewportSize({ width: 390, height: 640 })
+    await page.setViewportSize({ width: 390, height: 560 })
     await page.waitForTimeout(300)
     await expect(larger).toBeInViewport({ ratio: 1 })
     // And who scrolls it away has it away.
