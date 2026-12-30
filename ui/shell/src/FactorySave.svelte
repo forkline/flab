@@ -6,7 +6,7 @@ import { type FlabApi, NoReply, Refusal } from './api.ts'
 import Conflict from './Conflict.svelte'
 import EditPlan from './EditPlan.svelte'
 import { Editor } from './editor.svelte.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 
 /** Saving a factory: the plan, or both sides if the file changed. See decision 0004. */
 const { api }: { api: FlabApi } = $props()
@@ -47,7 +47,7 @@ async function ask(tool: string, target: Ref, wanted: Wanted): Promise<ActionRes
     edit: wanted,
     title: `Save the factory “${visibly(target.id)}”?`,
     yes: 'Save it',
-    about: `The tool “${visibly(tool)}” asks for this. Runs that start from now on can use it.`,
+    about: `The tool ${quoted(tool)} asks for this. Runs that start from now on can use it.`,
   })
   if (how === 'done' || how === 'same') return { result: 'done' }
   if (how === 'no') return { result: 'declined' }

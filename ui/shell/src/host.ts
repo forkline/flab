@@ -791,10 +791,15 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     target: Ref,
     values?: ActionValues,
   ): Promise<AddedActionResult> {
+    // Whoever asks the person looks up what this is about, with no right that the tool declared.
+    if (!(await mayPoint(target)))
+      return { result: 'refused', reason: 'No look at this connection has listed it.' }
     let consent: Consent = { agreed: false }
     if (isPreview) {
-      const hold = holdFor(await pressedNow())
-      consent = await options.onConfirm(action, target, values, hold, false)
+      const pressed = await pressedNow()
+      consent = await whileLookedUp(pressed === true ? goes : asked, holdFor(pressed), (hold) =>
+        options.onConfirm(action, target, values, hold, false),
+      )
       // Those that a tool added have rules of their own.
     } else if (!isOwn || goesThroughPage.includes(action) || !action.startsWith('flab/')) {
       const isPressed = (await hasKeyboard()) && (isOwn || isPressedIn(frame))
@@ -843,6 +848,30 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   /** For what the person sees at once, and doesn't have to agree to. */
   const mayGo = async (type: FromTool['type']) =>
     !isPreview ? wasPressed() : ruleOf(type) === 'press' && (await pressedNow()) === true
+
+  /**
+   * A preview can ask for an action at any time, and Flab looks up what it is about before there is a
+   * line. So that takes its turn like what the tool reads, until the person is asked.
+   */
+  const whileLookedUp = <T>(
+    gate: ReturnType<typeof createGate>,
+    hold: Hold,
+    work: (hold: Hold) => Promise<T>,
+  ) =>
+    new Promise<T>((resolve, reject) => {
+      void gate(
+        () =>
+          new Promise<void>((free) => {
+            const asks: Hold = (what) => {
+              free()
+              return hold(what)
+            }
+            work(asks)
+              .then(resolve, reject)
+              .finally(() => free())
+          }),
+      )
+    })
 
   const holdFor =
     (pressed: boolean | 'perhaps'): Hold =>

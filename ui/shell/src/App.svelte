@@ -5,6 +5,7 @@ import type {
   ConnectionAgents,
   ConversationSummary,
   Day,
+  Factory,
   Product,
   ProductNote,
   Ref,
@@ -105,7 +106,7 @@ import { loadTheme } from './themes.ts'
 import { act as askFlab } from './tool-commands.svelte.ts'
 import { folderOf, isAdded, nameIn } from './tools.ts'
 import { keepUnsent, unsent } from './unsent.ts'
-import { exactly, visibly } from './visibly.ts'
+import { exactly, quoted, visibly } from './visibly.ts'
 import Where from './Where.svelte'
 import WorkspaceFile from './WorkspaceFile.svelte'
 import Workspaces from './Workspaces.svelte'
@@ -1099,9 +1100,50 @@ async function nameOfThing(ref: Ref) {
   if (ref.kind === 'flab/ticket') return `${ref.id} ${((await readOnce(ref)) as Ticket).title}`
   // Reading one would ask its service.
   if (ref.kind === 'flab/connection')
-    return followable.value?.find((one) => one.ref.id === ref.id)?.title ?? ref.id
-  if (ref.kind.startsWith('flab/')) return ref.id
-  return rowOf((await readOnce(ref)) as SharedRecord, adds).name
+    return followable.value?.find((one) => one.ref.id === ref.id)?.title
+  // The id of these two is their name.
+  if (ref.kind === 'flab/factory') return ((await readOnce(ref)) as Factory).name
+  if (ref.kind === 'flab/product') return (await productNamed(ref.id))?.name
+  if (ref.kind.startsWith('flab/')) return
+  const { name } = rowOf((await readOnce(ref)) as SharedRecord, adds)
+  // Without one, it is the id.
+  return name === ref.id ? undefined : name
+}
+
+/** As Flab has it now, since the list on the page can still be on its way. */
+async function productNamed(name: string) {
+  const reader = api.reader(() => {})
+  try {
+    const all = (await reader.list('flab/product', null)) as Product[]
+    return all.find((one) => one.ref.id === name)
+  } finally {
+    reader.close()
+  }
+}
+
+/** Flab always knows these, so an id that it doesn't know is one that a tool made up. */
+const alwaysKnown = ['flab/run', 'flab/factory', 'flab/product']
+
+/**
+ * How a question about an action that a tool added names what it is for. An id is what a tool says,
+ * so without a name it stands in a box and not in the sentence.
+ */
+async function inQuestion(ref: Ref, values: ActionValues = {}) {
+  const known = await nameOfThing(ref).catch(() => undefined)
+  const title = titleOfKind(ref.kind, adds)
+  const kind = ref.kind.startsWith('flab/') ? title.toLowerCase() : quoted(title)
+  const more = valuesOf(values)
+  if (known) return { known, kind, thing: `the ${kind} ${quoted(known)}`, more }
+  const given = more?.values ?? []
+  return {
+    known,
+    kind,
+    thing: `the ${kind} with this id`,
+    more: {
+      label: given.length > 0 ? 'With this id and these values:' : 'With this id:',
+      values: [{ name: 'Its id', value: ref.id }, ...given],
+    },
+  }
 }
 
 /** What some panels show and what is selected in them, each once. */
@@ -1134,13 +1176,15 @@ async function openThing(ref: Ref, byTool = false) {
 
 /** The person pressed Flab's own button for an action that a tool added. */
 async function act(action: AddedAction, ref: Ref) {
-  const { kind, name } = await thingOf(ref)
+  const { known, thing, more } = await inQuestion(ref)
   const title = visibly(action.title)
+  const heading = known ? `${title}: ${quoted(known)}` : title
   if (action.confirm) {
     const question = {
-      title: `${title}: “${name}”?`,
-      text: `The tool in ${folderNamed(action.from)} does this to the ${kind.toLowerCase()} “${name}”, and wants you to agree first.`,
+      title: `${heading}?`,
+      text: `The tool in ${folderNamed(action.from)} does this to ${thing}, and wants you to agree first.`,
       exactly: action.name,
+      more,
       yes: title,
       no: 'Don’t do it',
     }
@@ -1150,7 +1194,7 @@ async function act(action: AddedAction, ref: Ref) {
   const result = await askFlab(api, null, wanted, (asks) => allowCommand(asks, true))
   if (result.result === 'declined') return
   if (result.result === 'done') {
-    said = `${title}: done for “${name}”.`
+    said = known ? `${title}: done for ${quoted(known)}.` : `${title}: done.`
     return
   }
   const what = {
@@ -1179,18 +1223,20 @@ async function askForAdded(
     return { result: 'refused', reason: `${name} is for ${action.on}, not for ${target.kind}.` }
   }
   if (!hold && !action.confirm && action.from === tool.name) return { agreed: false }
-  const { kind, name: thing } = await thingOf(target)
+  const { known, kind, thing, more } = await inQuestion(target, values)
+  if (!known && alwaysKnown.includes(target.kind))
+    return { result: 'refused', reason: `Flab knows no such ${kind}.` }
   const title = visibly(action.title)
   const others = action.from === tool.name ? '' : ` The tool in ${folderNamed(action.from)} does it.`
   const agreed = await askIn(hold, {
-    title: `${title}: “${thing}”?`,
-    text: `The tool “${visibly(tool.title)}” in ${folderOf(tool)} wants to do this to the ${kind.toLowerCase()} “${thing}”.${others}`,
+    title: known ? `${title}: ${quoted(known)}?` : `${title}?`,
+    text: `The tool ${quoted(tool.title)} in ${folderOf(tool)} wants to do this to ${thing}.${others}`,
     exactly: action.name,
-    more: valuesOf(values),
+    more,
     yes: title,
     no: 'Don’t do it',
     line: {
-      would: `do “${title}” to the ${kind.toLowerCase()} “${thing}”`,
+      would: `do ${quoted(action.title)} to ${thing}`,
       text: others.trim() || undefined,
     },
   })
@@ -1849,13 +1895,13 @@ async function confirmForTool(tool: Tool, target: Ref, way: Way): Promise<Action
   }
   const changed = (note.changed ?? []).map(({ path, now }) => (now ? `${path}, now ${now}` : path))
   const declined = await askOr({
-    title: `Is “${visibly(note.title)}” still right?`,
-    text: `Flab writes into the note that it is right with the files as they are now, and commits that line. The tool “${visibly(tool.title)}” asks for this.`,
+    title: `Is ${quoted(note.title)} still right?`,
+    text: `Flab writes into the note that it is right with the files as they are now, and commits that line. The tool ${quoted(tool.title)} asks for this.`,
     exactly: changed.length ? visibly(changed.join('\n')) : undefined,
     yes: 'Still right',
     no: 'Not now',
     line: {
-      would: `say that the note “${visibly(note.title)}” is still right`,
+      would: `say that the note ${quoted(note.title)} is still right`,
       text: 'Flab writes into the note that it is right with the files as they are now, and commits that line.',
     },
   }, way)
@@ -2035,7 +2081,8 @@ async function openInstead(
   if (!known) return
   const question = {
     title: 'There is a work item for this already',
-    text: `“${visibly(known.title)}” was made from ${visibly(id)}, and is ${known.state}. Flab doesn’t make a second one.`,
+    text: `${quoted(known.title)} is ${known.state}. Flab doesn’t make a second one from this:`,
+    exactly: id,
     yes: 'Open it',
     no: 'Close',
     line: { would: 'make a work item, and there is one for this already' },
@@ -2069,14 +2116,16 @@ async function askForNewWork(
     if (ticket.url !== url)
       return { result: 'refused', reason: 'The `url` has to be the address of the ticket.' }
   }
+  if (product && !(await productNamed(String(product)).catch(() => undefined)))
+    return { result: 'refused', reason: 'Flab knows no such product.' }
   const { hold, now } = way
   if (now && !now()) return { result: 'declined' }
   const instead = await openInstead(target, url, now !== undefined, hold)
   if (instead || now) return instead
-  const forProduct = product ? `, for the product “${visibly(String(product))}”` : ''
+  const forProduct = product ? `, for the product ${quoted(String(product))}` : ''
   const answer = await askOr({
     title: 'Make this a work item?',
-    text: `The tool “${visibly(tool.title)}” in ${folderOf(tool)} wants to add this to your work${forProduct}. Nothing starts by itself.`,
+    text: `The tool ${quoted(tool.title)} in ${folderOf(tool)} wants to add this to your work${forProduct}. Nothing starts by itself.`,
     exactly: visibly(String(text)),
     more: {
       label: 'It will say that it was made from:',
@@ -2121,13 +2170,13 @@ async function askForWork(
     return { name, value: String(value) }
   })
   return askOr({
-    title: `${verb}: “${visibly(work.title)}”?`,
-    text: `The tool “${visibly(tool.title)}” in ${folderOf(tool)} wants to do this. What it said before stays in its history.`,
+    title: `${verb}: ${quoted(work.title)}?`,
+    text: `The tool ${quoted(tool.title)} in ${folderOf(tool)} wants to do this. What it said before stays in its history.`,
     more: verb === 'Change' ? { label: 'After that it says:', values: changes } : undefined,
     yes: verb === 'Change' ? 'Change it' : verb === 'Close' ? 'Close it' : 'Open it again',
     no: 'Leave it as it is',
     line: {
-      would: `${verb === 'Open again' ? 'open' : verb.toLowerCase()} “${visibly(work.title)}”${verb === 'Open again' ? ' again' : ''}`,
+      would: `${verb === 'Open again' ? 'open' : verb.toLowerCase()} ${quoted(work.title)}${verb === 'Open again' ? ' again' : ''}`,
       text: 'What it said before stays in its history.',
     },
   }, way)
@@ -2147,16 +2196,17 @@ async function askForOther(
   } catch (error) {
     return { result: 'refused', reason: String(error) }
   }
-  const who = `The tool “${visibly(tool.title)}” in ${folderOf(tool)} wants to do this.`
+  const who = `The tool ${quoted(tool.title)} in ${folderOf(tool)} wants to do this.`
+  if (target.kind !== 'flab/run') return { result: 'refused', reason: 'This needs a run.' }
   if (action === 'flab/run.resume') {
     if (run.state !== 'unknown') return { result: 'refused', reason: 'The run doesn’t need this.' }
     return askOr({
-      title: `Go on with “${visibly(run.title)}”?`,
+      title: `Go on with ${quoted(run.title)}?`,
       text: `${who} The run stopped without a result. Flab starts its current stage again.`,
       yes: 'Go on',
       no: 'Leave it',
       line: {
-        would: `go on with “${visibly(run.title)}”`,
+        would: `go on with ${quoted(run.title)}`,
         text: 'The run stopped without a result. Flab starts its current stage again.',
       },
     }, way)
@@ -2168,15 +2218,15 @@ async function askForOther(
   }
   const { message } = values
   return askOr({
-    title: `Answer “${visibly(answer)}” for “${visibly(run.title)}”?`,
-    text: `${who} The stage “${visibly(question?.stage ?? '')}” asks:`,
+    title: `Answer ${quoted(answer)} for ${quoted(run.title)}?`,
+    text: `${who} The stage ${quoted(question?.stage ?? '')} asks:`,
     exactly: visibly(question?.text ?? ''),
     more: message === undefined ? undefined : { label: 'With this message for the next worker:', text: visibly(String(message)) },
     yes: 'Send this answer',
     no: 'Don’t answer',
     line: {
-      would: `answer “${visibly(answer)}” to “${visibly(run.title)}”`,
-      text: `The stage “${visibly(question?.stage ?? '')}” asks:`,
+      would: `answer ${quoted(answer)} to ${quoted(run.title)}`,
+      text: `The stage ${quoted(question?.stage ?? '')} asks:`,
       yes: 'Answer it',
     },
   }, way)
@@ -2190,30 +2240,35 @@ interface Done {
   go(): void
 }
 
+/** Words of somebody else that Flab says in one line. They can be as long as a tool likes. */
+const named = (text: string) => quoted(text.length > 80 ? `${text.slice(0, 79)}…` : text)
+
 /** What Flab says after a tool did this, so that nothing happens unseen. */
 async function doneBy(action: string, target: Ref, values: ActionValues): Promise<Done | undefined> {
   const back = (what: 'close' | 'reopen') => () => void takeBack(what, target)
   const see = { does: 'Open it', go: () => void openThing(target) }
   if (action === 'flab/run.answer' || action === 'flab/run.resume') {
-    const title = visibly((await titleOf(target)) ?? target.id)
+    const title = await titleOf(target)
+    const run = title ? named(title) : 'a run'
     return action === 'flab/run.resume'
-      ? { words: `“${title}” goes on.`, ...see }
-      : { words: `You answered “${visibly(String(values.answer))}” for “${title}”.`, ...see }
+      ? { words: `${title ? run : 'A run'} goes on.`, ...see }
+      : { words: `You answered ${named(String(values.answer))} for ${run}.`, ...see }
   }
   const thing = (await readOnce(target).catch(() => undefined)) as { title?: string } | undefined
-  const title = visibly(thing?.title || target.id)
+  // An id is what the tool says. Without a title there is no such thing, and Flab does nothing to it.
+  const title = thing?.title ? named(thing.title) : 'It'
   switch (action) {
     case 'flab/work.close':
-      return { words: `“${title}” is closed.`, does: 'Open it again', go: back('reopen') }
+      return { words: `${title} is closed.`, does: 'Open it again', go: back('reopen') }
     case 'flab/work.reopen':
-      return { words: `“${title}” is open again.`, does: 'Close it', go: back('close') }
+      return { words: `${title} is open again.`, does: 'Close it', go: back('close') }
     case 'flab/work.change':
-      return { words: `“${title}” was changed.`, ...see }
+      return { words: `${title} was changed.`, ...see }
     case 'flab/note.confirm':
-      return { words: `“${title}” is still right, and that is committed.`, ...see }
+      return { words: `${title} is still right, and that is committed.`, ...see }
     case 'flab/work.create':
       return {
-        words: `“${visibly(String(values.text).trim().split('\n')[0] ?? '')}” is in your work.`,
+        words: `${named(String(values.text).trim().split('\n')[0] ?? '')} is in your work.`,
         does: 'Open it',
         go: () => void openMadeFrom(target, values.url),
       }
@@ -2277,7 +2332,7 @@ function draftFor(tool: Tool, target: Ref, { text = '', instead }: ActionValues 
   // What nobody sees would be sent too.
   // Where a tool of your own is, so that it can't pass for one of Flab's with the same title.
   const where = tool.from === 'flab' ? '' : ` in ${folderOf(tool)}`
-  const from = `the tool “${visibly(tool.title)}”${where}`
+  const from = `the tool ${quoted(tool.title)}${where}`
   // Without empty lines that would push a part of it out of sight.
   const asWritten = (words: string | number) =>
     exactly(String(words).trim())
@@ -2395,19 +2450,24 @@ const services: Services = {
     const way = { hold, ...(isSure && !hold && { now }) }
     if (hold && !asksInLine.includes(action)) {
       // Its question is a form of Flab's, or there is none. So this says first what would happen.
-      const would = action === 'flab/factory.draft' ? `keep a draft of the factory “${visibly(target.id)}”` : requestIn(action)
+      const isDraft = action === 'flab/factory.draft'
+      const factory = isDraft && target.kind === 'flab/factory' ? await nameOfThing(target).catch(() => undefined) : undefined
+      if (isDraft && !factory) return { result: 'refused', reason: 'Flab knows no such factory.' }
+      const does = values?.text === undefined ? 'throw away the draft' : 'keep a draft'
+      const would = factory ? `${does} of the factory ${quoted(factory)}` : requestIn(action)
       if (!(await hold({ would, more: valuesOf(values), yes: 'Go on' }))) return { result: 'declined' }
-      if (action === 'flab/factory.draft') return { agreed: true }
+      if (isDraft) return { agreed: true }
     }
     // The shell's own words for the run, because a tool could name another one.
     if (action === 'flab/run.cancel') {
-      const title = await titleOf(target)
+      const title = target.kind === 'flab/run' ? await titleOf(target) : undefined
+      if (title === undefined) return { result: 'refused', reason: 'Flab knows no such run.' }
       const instead = await askOr({
-        title: title ? `Cancel “${visibly(title)}”?` : `Cancel the run ${target.id}?`,
+        title: `Cancel ${quoted(title)}?`,
         text: 'Its agent stops, and the run ends as cancelled. You can’t undo that. What it did so far stays in Flab.',
         yes: 'Cancel the run',
         no: 'Keep it',
-        line: { would: title ? `cancel “${visibly(title)}”` : `cancel the run ${target.id}` },
+        line: { would: `cancel ${quoted(title)}` },
       }, { hold })
       return instead ?? { agreed: true }
     }
@@ -2453,7 +2513,7 @@ const services: Services = {
     const lasts = !hold && !isAllowed && api.links !== undefined
     const agreed = await askIn(hold, {
       title: lasts ? `Open links to ${url.host} from this tool?` : `Open ${url.host}?`,
-      text: `The tool “${visibly(tool.title)}” wants to open this address in ${inApp ? 'your browser' : 'a new tab'}. Whoever is there can read all of it.${lasts ? ` After your yes, Flab doesn’t ask again for ${url.host} and this tool, and the tool can put what it reads into such an address.` : ''}`,
+      text: `The tool ${quoted(tool.title)} wants to open this address in ${inApp ? 'your browser' : 'a new tab'}. Whoever is there can read all of it.${lasts ? ` After your yes, Flab doesn’t ask again for ${url.host} and this tool, and the tool can put what it reads into such an address.` : ''}`,
       exactly: url.href,
       yes: lasts ? 'Open them' : 'Open it',
       // From the press itself: WebKit opens nothing once the dialog has closed.

@@ -10,7 +10,7 @@ import type { FlabApi, LocalTool } from './api.ts'
 import type { Chosen, Failure } from './asked.ts'
 import { commandsOf } from './made-yes.svelte.ts'
 import { browserName } from './offline.ts'
-import { dataOf, didHang, madeUpData, opens, showWith } from './opening.svelte.ts'
+import { dataOf, didHang, isUnsure, madeUpData, opens, showWith } from './opening.svelte.ts'
 import Panel from './Panel.svelte'
 import Preview from './Preview.svelte'
 import { requestIn } from './rights.ts'
@@ -83,8 +83,11 @@ const key = $derived(`${of} ${tool?.name}`)
 let anyway = $state<string>()
 /** The version that left the page almost no time, so Flab took it away. */
 let hogged = $state<string>()
+/** For a moment after the page was loaded, nobody knows yet. */
+const unsure = $derived(tool !== undefined && anyway !== version && isUnsure(key, version))
 const hung = $derived(
   tool !== undefined &&
+    !unsure &&
     (hogged === version || (didHang(key, version) && anyway !== version)),
 )
 const silence = $derived(
@@ -105,7 +108,9 @@ $effect(() => {
 /** Nothing of the person's work is in it. Only where a mistake is, Flab still looks up. */
 const source = $derived(data === 'made-up' ? made && { ...made, where: api.where } : api)
 
-const isOpen = $derived(tool !== undefined && data !== undefined && !hung && source !== undefined)
+const isOpen = $derived(
+  tool !== undefined && data !== undefined && !unsure && !hung && source !== undefined,
+)
 $effect.pre(() => {
   shown = isOpen
 })
@@ -207,6 +212,8 @@ const isEarly = $derived(steady ? !steady.ready : false)
             </button>
           </div>
           <p class="small quiet">Flab asks this once in a conversation.</p>
+        {:else if unsure}
+          <p class="quiet" role="status">Flab looks whether another tab has this preview open.</p>
         {:else if hung}
           <p>
             {hogged === version

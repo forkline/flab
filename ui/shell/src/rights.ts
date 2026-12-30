@@ -1,7 +1,7 @@
 /** What a tool may do, in plain words. */
 import type { Tool } from './board.svelte.ts'
 import { type Adds, titleOfKind } from './shared.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 
 const requests: Record<string, string> = {
   'flab/branch.check': 'open the form to run a pull request’s code here',
@@ -113,7 +113,7 @@ const some = (all: string[]) =>
 function several(kind: string, adds: Adds) {
   if (kind === 'flab/day') return 'your daily file'
   if (kind === 'flab/evidence') return 'evidence'
-  if (!kind.startsWith('flab/')) return `“${visibly(titleOfKind(kind, adds))}”`
+  if (!kind.startsWith('flab/')) return quoted(titleOfKind(kind, adds))
   return `${titleOfKind(kind, adds).toLowerCase()}s`.replace(/ys$/, 'ies')
 }
 

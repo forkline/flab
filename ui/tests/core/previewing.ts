@@ -43,6 +43,8 @@ export async function begin(page: Page, create: Create, talk: Step[][], isPhone 
       .click()
   await expect(field(page)).toBeVisible()
   await write(page, 'Show my runs as a factory floor')
+  // Until then, what somebody types belongs to the conversation that isn't there yet.
+  await expect(field(page)).toHaveAccessibleName('Message')
   return { bench, run }
 }
 

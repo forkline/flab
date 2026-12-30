@@ -20,7 +20,7 @@ import Rights from './Rights.svelte'
 import { inWords, newRights, rightsNow } from './rights.ts'
 import type { Services } from './Slot.svelte'
 import { type Adds, when } from './shared.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 import WishForm from './WishForm.svelte'
 import { watched } from './watched.svelte.ts'
 
@@ -195,11 +195,11 @@ const keep = (base: string | null = null) =>
   doing(async () => {
     if (!tool) return
     conflict = undefined
-    const title = visibly(tool.title)
+    const title = quoted(tool.title)
     const how = await editor.do({
       tool: folder,
       edit: { do: 'take', run: id, base },
-      title: asked?.new ? `Add “${title}” to your tools?` : `Change “${title}”?`,
+      title: asked?.new ? `Add ${title} to your tools?` : `Change ${title}?`,
       yes: 'Keep it',
       about: `An agent wrote these files. Flab hasn’t judged what they do. ${inWords(tool, adds)}`,
     })
@@ -216,7 +216,7 @@ const keep = (base: string | null = null) =>
     onKept(
       how === 'same'
         ? `tools/${folder} already has exactly this.`
-        : `“${title}” is in tools/${folder}. You can take that back in its history.`,
+        : `${title} is in tools/${folder}. You can take that back in its history.`,
     )
   })
 

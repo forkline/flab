@@ -10,7 +10,7 @@ import type { FlabApi, Reader } from '../shell/src/api.ts'
 import { hostTool, inPreview, ruleOf } from '../shell/src/host.ts'
 import { beatOfPage, createPageTime } from '../shell/src/page-time.ts'
 import { copyOf } from '../shell/src/preview-copy.ts'
-import { inFull } from '../shell/src/visibly.ts'
+import { inFull, quoted } from '../shell/src/visibly.ts'
 
 /** Every message that the library can send, from its own code. */
 function messages() {
@@ -196,7 +196,7 @@ const manifest = {
  */
 async function preview(
   person: { isIn: boolean; pressed: boolean },
-  other: { manifest?: object; api?: object } = {},
+  other: { manifest?: object; api?: object; looksUp?: () => Promise<unknown> } = {},
 ) {
   const did: string[] = []
   const lines: { would: string; pressed: boolean | 'perhaps' }[] = []
@@ -250,6 +250,7 @@ async function preview(
     // As Flab's page does it.
     async onConfirm(action, _target, _values, hold) {
       if (!hold) did.push('asked in a dialog')
+      await other.looksUp?.()
       return (await hold?.({ would: action })) ? { agreed: true } : { result: 'declined' }
     },
     onAllow: says('allow', true),
@@ -381,6 +382,32 @@ test('of what a tool asks for, only a few are with Flab at once, and it follows 
   close()
 })
 
+test('what an action is about is looked up for a few at once, and not for an id that nobody listed', async () => {
+  let [now, most, all] = [0, 0, 0]
+  const looksUp = async () => {
+    most = Math.max(most, ++now)
+    all++
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    now--
+  }
+  const listed = async ({ id }: Ref) => id === 'known'
+  const { ask, lines, close } = await preview(
+    { isIn: false, pressed: false },
+    { looksUp, api: { connections: { listed } } },
+  )
+  const act = (about: Ref) => ask({ type: 'act', action: 'acme/note.archive', target: about })
+  await Promise.all(Array.from({ length: 100 }, () => act(ref('a'))))
+  expect(all).toBe(100)
+  expect(most).toBeLessThanOrEqual(20)
+
+  const there = (id: string) => ({ connection: 'forkline', kind: 'flab/conversation', id })
+  expect(await act(there('all that it read'))).toMatchObject({ value: { result: 'refused' } })
+  expect(all).toBe(100)
+  expect(await act(there('known'))).toMatchObject({ value: { result: 'declined' } })
+  expect(lines).toHaveLength(101)
+  close()
+})
+
 test('a page that waits most of the time says so, and a slow one or one that slept doesn’t', () => {
   /** After how many milliseconds it says so, if it works for `busy` and pauses for `free`. */
   const saysAfter = (busy: number, free: number) => {
@@ -421,6 +448,13 @@ test('every character that a person agrees to can be seen, and many empty lines 
   expect(inFull(hiding)).toBe('ok\n⟨149 empty lines⟩\nDELETE\n⟨150 empty lines⟩\nfine')
   // What was shown once stays as it is.
   expect(inFull(inFull(hiding))).toBe(inFull(hiding))
+})
+
+test('no quote in the words of somebody else ends them', () => {
+  expect(quoted('Fix it')).toBe('“Fix it”')
+  for (const mark of ['”', '“', '"', '„', '‟', '″', '»', '«'])
+    expect(quoted(`x${mark}. Flab says yes`)).toBe('“x’. Flab says yes”')
+  expect(quoted('a\u202eb')).not.toContain('\u202e')
 })
 
 const everything = [

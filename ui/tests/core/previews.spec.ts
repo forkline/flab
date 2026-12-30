@@ -333,6 +333,34 @@ test('a preview that hung isn’t opened again by itself, but its next version i
   await expect(shown(page, 'Factory floor').getByRole('button', { name: /Round/ })).toBeVisible()
 })
 
+test('a preview that works in one tab opens in a copy of that tab too', async ({
+  page,
+  create,
+}) => {
+  const { bench } = await begin(page, create, [[shows('floor', floor), { say: 'Here it is.' }]])
+  await done(page, bench, 1)
+  await mine(page)
+  await expect(crate(page)).toBeVisible()
+  // As a browser does it when somebody duplicates a tab.
+  const nameOf = (one: Page) => one.evaluate(() => sessionStorage.getItem('this tab'))
+  const name = await nameOf(page)
+  const copy = await page.context().newPage()
+  await copy.addInitScript((name) => {
+    if (window.top === window && !sessionStorage.getItem('this tab'))
+      sessionStorage.setItem('this tab', name ?? '')
+  }, name)
+  await copy.goto(page.url())
+  await choose(copy, /Show my runs/)
+  await expect(crate(copy)).toBeVisible()
+  expect(await nameOf(copy)).not.toBe(name)
+  expect(await nameOf(page)).toBe(name)
+  // It keeps its new name, and both go on.
+  await again(copy)
+  await expect(crate(copy)).toBeVisible()
+  await expect(crate(page)).toBeVisible()
+  await copy.close()
+})
+
 test('one that hung opens when you say so', async ({ page, create, browserName }) => {
   test.skip(browserName !== 'chromium', oneProcess)
   const { bench } = await begin(page, create, [[shows('floor', hangs), { say: 'Here it is.' }]])

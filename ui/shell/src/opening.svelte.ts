@@ -71,13 +71,39 @@ const longestSilence = 6_000
 /** In a hidden tab, browsers let one beat through in a minute. */
 const longestHidden = 130_000
 
+const tabPlace = 'this tab'
+
+function nameTab(id: string) {
+  sessionStorage.setItem(tabPlace, id)
+  return id
+}
+
 /** This tab, also after it was loaded anew. */
-const tab = (() => {
-  const place = 'this tab'
-  const known = sessionStorage.getItem(place) ?? crypto.randomUUID()
-  sessionStorage.setItem(place, known)
-  return known
-})()
+let tab = $state.raw(nameTab(sessionStorage.getItem(tabPlace) ?? crypto.randomUUID()))
+
+/**
+ * A browser copies the name to a tab that somebody duplicates. So this asks whether another page
+ * answers to it, and takes a new one then. One that hangs doesn't answer, and neither does the page
+ * that this tab had before it was loaded anew.
+ */
+let isAlone = $state(false)
+/** Longer than a page needs to answer that has much to do. */
+const longestAnswer = 1_000
+
+type Word = { asks: string; page: string } | { to: string }
+
+const thisPage = crypto.randomUUID()
+const tabs = new BroadcastChannel('flab-tabs')
+tabs.onmessage = ({ data }: MessageEvent<Word>) => {
+  if ('asks' in data) {
+    if (data.asks === tab) tabs.postMessage({ to: data.page } satisfies Word)
+  } else if (data.to === thisPage) {
+    tab = nameTab(crypto.randomUUID())
+    isAlone = true
+  }
+}
+tabs.postMessage({ asks: tab, page: thisPage } satisfies Word)
+setTimeout(() => (isAlone = true), longestAnswer)
 
 const marks = () => kept<Record<string, Mark>>(marksPlace, {})
 
@@ -128,6 +154,12 @@ function leave() {
 function comeBack() {
   isLeaving = false
   markOpen()
+}
+
+/** What was open here before says so, or a tab that this one is a copy of. That takes a moment. */
+export function isUnsure(key: string, version: string) {
+  const known = marks()[key]
+  return !isAlone && known?.tab === tab && !known.hung && didHang(key, version)
 }
 
 /** Whether this version stopped answering the last time that it was open, or took its page along. */
