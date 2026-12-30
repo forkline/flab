@@ -41,6 +41,7 @@ How a command is written, with every field and number, is in [Extending Flab](..
 | **It is an extension of somebody else** | The one when you added it ([0072](0072-what-an-extension-is-made-of.md#trust)) | As for a tool that you kept |
 
 - **A command or a script that changes doesn't ask again,** and neither does a new command of the same tool. Whoever changes it is you, your agent, or somebody whose changes you pull, as with everything else in the repository.
+- **A form is different while you write in it.** The page makes its preview again with every few letters, so there a command runs only if it is what the tool has already, or what you allowed last in the form ([0015](0015-three-ways-to-make-a-tool.md)).
 - **A yes belongs to a folder.** A tool of the same name in another repository asks for itself.
 - **A preview goes by the conversation that made it.** An agent can show a new version of any tool without a question, also of one that you kept long ago. So your yes to that tool says nothing about the preview, and the yes of one conversation nothing about another. Asking for a tool on the page works like a conversation of its own.
 - **Only a page that is signed in can allow something.** A program with Flab's token can't, and neither can an agent or a page in the name of a tool. Whoever has the token can run what you allowed. The mark that says which conversation made a preview is written by Flab, and no agent can choose it.

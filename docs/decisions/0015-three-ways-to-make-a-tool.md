@@ -80,15 +80,15 @@ You write a panel by hand, or with the form. If you do both, the form must not t
 
 **Flab builds the preview like a saved tool,** with the same code, and opens it in the same kind of frame with the same rights. Only its place is another one, in Flab's data folder. The text that you see is the one that would be saved, down to the last letter.
 
-**A command in a preview asks like any other.** The approval belongs to the tool's folder, the command's name and its content, so saving the panel doesn't ask again. You can take it back in the list of tools once the panel is saved.
+**A command in the preview of a form asks once for what is written there.** That is also the yes to the tool, so saving the panel doesn't ask again, and you can take it back in the list of tools once it is saved. The other way round it doesn't count: the yes to a tool that you have is none to a command that you are still writing.
 
-**A command runs once for the same text and the same values.** The page keeps the output for as long as the form is open, and the core never has it. While you write the command, nothing runs: a new text has to be allowed first, and Flab doesn't ask by itself.
+**A command runs once for the same text and the same values.** The page keeps the output for as long as the form is open, and the core never has it. While you write the command, nothing runs: a new text has to be allowed first, also in a tool that you allowed long ago, and Flab doesn't ask by itself. Otherwise a preview, which follows each few letters, would run what is half written.
 
 ### Your copy of a Flab tool is your tool, and takes the place of the original
 
 **A copy is a tool in your Flab repository with the same name:** `flab/run-viewer` becomes `local/run-viewer` in `tools/run-viewer/`. The copy is a commit, like every other change.
 
-**It has the rights of your tools, not those of Flab's.** Flab trusts its own run viewer to pass on your answer to a question. For your copy it asks again before it answers or continues a run ([0035](0035-one-file-for-a-tool.md#where-flab-found-a-tool-says-whose-it-is)).
+**It has the rights of your tools, not those of Flab's.** Flab trusts its own run viewer to pass on your answer to a question. What your copy does with a press, Flab's page says with the name that Flab knows ([0014](0014-isolated-tools.md#what-you-press-in-a-tool-happens)), and it asks before it opens a server that you haven't allowed it.
 
 **It takes the place of the original in the workspaces,** as soon as it works once. That you want this is noted in Flab's data folder on this computer, and not in the repository. Otherwise somebody could give you another run viewer with a `git pull`.
 

@@ -1010,6 +1010,12 @@ fn remove_takes_everything_with_it_and_a_copy_is_yours() {
     agree(&page, &asked);
     ready(&server, "acme/tasks.pods");
 
+    let github = json!({"server": "https://github.com"});
+    let links = "/api/tools/acme%2Ftasks.pods/links/allow";
+    assert_eq!(page.post(links, None, &github).0, 200);
+    let opens = |server: &Server| ready(server, "acme/tasks.pods")["opens"].clone();
+    assert_eq!(opens(&server), json!(["https://github.com"]));
+
     let mine = json!({"do": "mine", "name": "acme/tasks"});
     let asked = ask(&page, &mine);
     let plan = &asked["question"]["plan"];
@@ -1056,6 +1062,11 @@ fn remove_takes_everything_with_it_and_a_copy_is_yours() {
         .map(|it| it.file_name().into_string().unwrap())
         .collect();
     assert!(!built.iter().any(|name| name.contains("acme")), "{built:?}");
+
+    // Whoever has this name next asks for itself, also for the servers of links.
+    let again = add(&page, URL);
+    agree(&page, &again);
+    assert_eq!(opens(&server), json!([]));
 }
 
 #[test]

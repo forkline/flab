@@ -33,6 +33,7 @@ use crate::{Error, Result, index, may_change};
 const FILES: &str = "commands";
 /// In the folder of a preview: the id of the conversation or the run that made it.
 const MADE_IN: &str = "made-in";
+const TYPED: &str = "typed";
 /// The entry that stands for all commands. No command can be called like that.
 const ALL: &str = "*";
 /// A folder that is older and that nobody holds was left behind by a crash.
@@ -451,6 +452,7 @@ impl Tools {
                 Some(id) => tools.approvals(&made_in(id)).contains_key(ALL),
                 // One yes was for all of the extension, and `current` gives nothing else. See 0072.
                 None if is_added(tool) => true,
+                None if preview.is_some() => tools.may_run_typed(tool, &name, &current),
                 None => is_allowed(&tools.approvals(tool), &name, &current.folder),
             };
             Ok((current, may_run))
@@ -482,11 +484,34 @@ impl Tools {
                     "the command `{name}` has changed since you saw it, so it isn't allowed"
                 )));
             }
-            let place = current.made_in.as_deref().map(made_in);
-            let place = place.as_deref().unwrap_or(tool);
-            tools.allow_all(place, tool, current.folder, by)
+            if let Some(id) = &current.made_in {
+                return tools.allow_all(&made_in(id), tool, current.folder, by);
+            }
+            let folder = current.folder.clone();
+            if preview.is_some() {
+                let event = ("tool.changed", &reference(tool));
+                tools.change_approvals(&typed(tool), event, |approvals| {
+                    approvals.insert(name, Approval::new(current, by.clone()));
+                })?;
+            }
+            tools.allow_all(tool, tool, folder, by)
         })
         .await
+    }
+
+    /// Whether a command in the preview of a form may run. The page makes a new preview with every
+    /// few letters, so the yes to the tool isn't one to what is half written: it has to be what the
+    /// tool has already, or what the person allowed last in the form.
+    fn may_run_typed(&self, tool: &str, name: &str, current: &Current) -> bool {
+        let same = |content: &str| content == current.content;
+        is_allowed(&self.approvals(tool), name, &current.folder)
+            && (self
+                .approvals(&typed(tool))
+                .get(name)
+                .is_some_and(|yes| same(&yes.content))
+                || self
+                    .current(tool, name, None)
+                    .is_ok_and(|saved| same(&saved.content)))
     }
 
     /// `place` is where the yes is kept.
@@ -510,7 +535,10 @@ impl Tools {
 
     /// Another tool of this name asks for itself.
     pub(super) fn forget_yes(&self, tool: &str) -> Result<()> {
-        self.change_approvals(tool, ("tool.changed", &reference(tool)), BTreeMap::clear)?;
+        let of = reference(tool);
+        for place in [tool.to_owned(), typed(tool)] {
+            self.change_approvals(&place, ("tool.changed", &of), BTreeMap::clear)?;
+        }
         self.forget_links(tool)
     }
 
@@ -525,9 +553,14 @@ impl Tools {
         let preview = preview.map(str::to_owned);
         self.blocking(tool, move |tools, tool| {
             let made = preview.and_then(|version| tools.made_in(tool, &version));
-            let place = made.map_or_else(|| tool.to_owned(), |id| made_in(&id));
+            let places = made.map_or_else(
+                || vec![tool.to_owned(), typed(tool)],
+                |id| vec![made_in(&id)],
+            );
             let of = reference(tool);
-            tools.change_approvals(&place, ("tool.changed", &of), BTreeMap::clear)
+            places.iter().try_for_each(|place| {
+                tools.change_approvals(place, ("tool.changed", &of), BTreeMap::clear)
+            })
         })
         .await
     }
@@ -653,6 +686,16 @@ impl Tools {
             return commands.map(|(name, _)| name.clone()).collect();
         }
         let made = version.and_then(|version| self.made_in(&found.name, version));
+        let of_form = version
+            .filter(|version| made.is_none() && !self.place_of(&found.name).join(version).is_dir());
+        if of_form.is_some() {
+            let may_run = |name: &&String| {
+                let current = self.current(&found.name, name, of_form);
+                current.is_ok_and(|current| self.may_run_typed(&found.name, name, &current))
+            };
+            let names = about.commands.iter().map(|(name, _)| name);
+            return names.filter(may_run).cloned().collect();
+        }
         let approvals = self.approvals(&made.as_deref().map_or(found.name.clone(), made_in));
         let commands = about.commands.iter().map(|(name, _)| name);
         let allowed = commands.filter(|name| match made {
@@ -766,6 +809,11 @@ fn is_allowed(approvals: &BTreeMap<String, Approval>, name: &str, folder: &Path)
 /// Where the yes to what a conversation or a run makes is kept.
 fn made_in(id: &str) -> String {
     format!("{MADE_IN}/{id}")
+}
+
+/// Where the commands are kept that a person allowed in a form, each as it was.
+fn typed(tool: &str) -> String {
+    format!("{TYPED}/{tool}")
 }
 
 fn file_of(data: &Path, name: &str) -> PathBuf {

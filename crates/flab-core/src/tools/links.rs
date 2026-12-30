@@ -4,11 +4,13 @@
 //! They are in the data folder, in `approvals/links/<tool>.json`. The page asks, and holds a tool to it:
 //! an address that a tool put together can carry out what it read.
 
+use std::fs;
 use std::path::Path;
 
 use flab_factory::check_tool_name;
 use flab_runner::asker::{Asker, Who};
 
+use super::added::extension_of;
 use super::commands::Approval;
 use super::{Found, Tools, is_added, reference};
 use crate::{Error, Result, may_change};
@@ -57,6 +59,26 @@ impl Tools {
     pub(super) fn forget_links(&self, tool: &str) -> Result<()> {
         let event = ("tool.changed", &reference(tool));
         self.change_approvals(&place(tool), event, |servers| servers.clear())
+    }
+
+    /// The same for all tools of an extension, so that another one of its name asks for itself.
+    pub(super) fn forget_links_of(&self, extension: &str) -> Result<()> {
+        let Some((author, _)) = extension.split_once('/') else {
+            return Ok(());
+        };
+        let folder = self.shared.core.data().join("approvals").join(LINKS);
+        for entry in fs::read_dir(folder.join(author))
+            .into_iter()
+            .flatten()
+            .flatten()
+        {
+            let file = entry.file_name().to_string_lossy().into_owned();
+            let tool = format!("{author}/{}", file.trim_end_matches(".json"));
+            if extension_of(&tool) == Some(extension) {
+                self.forget_links(&tool)?;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn opens(&self, found: &Found) -> Vec<String> {

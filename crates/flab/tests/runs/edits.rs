@@ -576,6 +576,59 @@ fn a_command_in_a_preview_asks_once_for_the_preview_and_the_panel() {
     assert_eq!(ran["result"], "done");
 }
 
+/// The page makes a preview of the form again and again while somebody writes in it.
+#[test]
+fn a_half_written_command_never_runs_with_the_yes_to_the_tool() {
+    let flab = Flab::new();
+    let draft = |words: &[&str]| {
+        json!({
+            "kind": "tool",
+            "title": "Pods",
+            "commands": {"pods": words},
+            "query": {"from": "pods"},
+            "show": {"list": {"title": "name"}},
+        })
+    };
+    let path = |what| format!("/api/tools/pods/commands/pods/{what}");
+    let run = |words: &[&str]| {
+        let look = json!({"draft": draft(words)});
+        let (_, preview) = flab.page().post("/api/tools/pods/preview", None, &look);
+        let version = preview["tool"]["version"].clone();
+        let body = json!({"values": {}, "preview": version});
+        let (status, ran) = flab.page().post(&path("run"), None, &body);
+        assert_eq!(status, 200, "{ran}");
+        (version, ran, preview["tool"]["allowed"].clone())
+    };
+    let allow = |(version, asked, _): &(Value, Value, Value)| {
+        let body = json!({"content": asked["question"]["content"], "preview": version});
+        assert_eq!(flab.page().post(&path("allow"), None, &body).0, 200);
+    };
+    allow(&run(&["echo", "[]"]));
+    assert_eq!(run(&["echo", "[]"]).1["result"], "done");
+    flab.edit(
+        "pods",
+        &json!({"do": "save", "draft": draft(&["echo", "[]"]), "base": null}),
+    );
+    ready(&flab.server, "pods");
+
+    // The tool may run whatever its command becomes, but not while somebody still writes it.
+    let half = run(&["echo", "[1]"]);
+    assert_eq!((&half.1["result"], &half.2), (&json!("asks"), &json!([])));
+    let saved = run(&["echo", "[]"]);
+    assert_eq!(
+        (&saved.1["result"], &saved.2),
+        (&json!("done"), &json!(["pods"]))
+    );
+    // Only what was on the screen is allowed, and once is enough.
+    allow(&half);
+    assert_eq!(run(&["echo", "[1]"]).1["result"], "done");
+    assert_eq!(run(&["echo", "[1, 2]"]).1["result"], "asks");
+    // Taking it back is for both.
+    assert_eq!(flab.page().post(&path("withdraw"), None, &json!({})).0, 200);
+    assert_eq!(run(&["echo", "[1]"]).1["result"], "asks");
+    assert_eq!(run(&["echo", "[]"]).1["result"], "asks");
+}
+
 #[test]
 fn a_panel_turns_into_code_that_flab_can_build() {
     let flab = Flab::new();

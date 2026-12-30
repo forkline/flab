@@ -871,6 +871,7 @@ impl Tools {
                 .is_some_and(|was| !was.is_for(&line.origin))
             {
                 self.shared.core.forget_stored(&line.name)?;
+                self.forget_links_of(&line.name)?;
             }
             self.say_yes(&line.name, &yes)?;
             names.push(line.name.clone());
@@ -878,6 +879,7 @@ impl Tools {
         match lines {
             Lines::Remove(name) => {
                 self.take_yes_back(name)?;
+                self.forget_links_of(name)?;
                 self.shared.core.forget_stored(name)?;
                 self.forget_built(name)?;
                 names.push(name.clone());
