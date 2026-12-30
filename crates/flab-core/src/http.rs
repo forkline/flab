@@ -220,10 +220,22 @@ pub async fn serve(
     interface: Interface,
     tools: Tools,
 ) -> io::Result<()> {
-    let Listeners { port, v4, v6 } = listeners;
-    let this = ThisServe::new(port).map_err(io::Error::other)?;
+    let this = ThisServe::new(listeners.port).map_err(io::Error::other)?;
     let forgetting = core.clone().keep_forgetting_looks();
     let router = router(core, interface, tools.clone(), this, token);
+    tokio::select! {
+        served = answer_on(listeners, router) => served,
+        () = tools.watch() => Ok(()),
+        () = forgetting => Ok(()),
+    }
+}
+
+/// Answers until the returned future is dropped.
+async fn answer_on(listeners: Listeners, router: Router) -> io::Result<()> {
+    let Listeners { v4, v6, .. } = listeners;
+    // Gone as soon as this future is, which is before the runtime cuts off what still works.
+    let serving = Arc::new(());
+    let router = failing_only_while(&serving, router);
     let first = axum::serve(v4, router.clone()).into_future();
     let second = async {
         match v6 {
@@ -231,11 +243,27 @@ pub async fn serve(
             None => Ok(()),
         }
     };
-    tokio::select! {
-        served = async { tokio::try_join!(first, second) } => served.map(|_| ()),
-        () = tools.watch() => Ok(()),
-        () = forgetting => Ok(()),
-    }
+    tokio::try_join!(first, second).map(|_| ())
+}
+
+/// Holds back that something failed when Flab stops meanwhile.
+///
+/// Work that is cut off then fails for no reason of its own. A page that is told so takes it for the
+/// state of things, such as products that can't be read, and puts away what it shows. Without an
+/// answer it knows that Flab is gone, keeps what it has and asks again later.
+fn failing_only_while(serving: &Arc<()>, router: Router) -> Router {
+    let serving = Arc::downgrade(serving);
+    router.layer(middleware::from_fn(move |request: Request, next: Next| {
+        let serving = serving.clone();
+        async move {
+            let response = next.run(request).await;
+            if response.status().is_server_error() && serving.strong_count() == 0 {
+                // The connection closes with the runtime.
+                std::future::pending::<()>().await;
+            }
+            response
+        }
+    }))
 }
 
 /// The secret that clients of this data folder need, and the file it is in. It is made once.
@@ -907,4 +935,48 @@ fn to_events(changes: Changes) -> VecDeque<Event> {
         event.data(data.to_string())
     });
     changes.collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpStream;
+    use tokio::sync::Notify;
+
+    use super::*;
+
+    /// What a request is told whose work is cut off, such as a read that the runtime cancels.
+    async fn told(stops: bool) -> Option<String> {
+        let (begun, cut_off) = (Arc::new(Notify::new()), Arc::new(Notify::new()));
+        let (begins, ends) = (begun.clone(), cut_off.clone());
+        let work = async move || -> Reply {
+            begins.notify_one();
+            ends.notified().await;
+            Err(Error::Failed("task 332 was cancelled".to_owned()))
+        };
+        let listeners = Listeners::bind(0).await.unwrap();
+        let address = (Ipv4Addr::LOCALHOST, listeners.port());
+        let served = tokio::spawn(answer_on(listeners, Router::new().route("/", get(work))));
+        let mut asking = TcpStream::connect(address).await.unwrap();
+        let request = b"GET / HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n";
+        asking.write_all(request).await.unwrap();
+        begun.notified().await;
+        if stops {
+            served.abort();
+            assert!(served.await.unwrap_err().is_cancelled());
+        }
+        cut_off.notify_one();
+        let mut answer = String::new();
+        let read = asking.read_to_string(&mut answer);
+        let read = tokio::time::timeout(Duration::from_secs(1), read).await;
+        read.ok().map(|_| answer)
+    }
+
+    #[tokio::test]
+    async fn what_fails_because_flab_stops_isnt_told() {
+        assert_eq!(told(true).await, None);
+        let answer = told(false).await.unwrap();
+        assert!(answer.starts_with("HTTP/1.1 500"), "{answer}");
+        assert!(answer.contains("task 332 was cancelled"), "{answer}");
+    }
 }
