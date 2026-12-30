@@ -75,8 +75,8 @@ test('a work item is made with one button, links back, and is listed', async ({ 
   // Another one is on the screen, so that the link has something to do.
   await command(page, 'New conversation')
   await expect(talk(page).getByRole('main')).toBeHidden()
-  // For a moment after a press in Flab’s own part, a tool can’t have the keyboard.
-  await page.waitForTimeout(600)
+  // Flab put the keyboard into the field, and keeps it there for some seconds.
+  await page.waitForTimeout(6_500)
   await item.getByRole('button', { name: 'Open the conversation' }).click()
   await expect(talk(page).getByRole('article', { name: /^You, / })).toContainText('Round once')
 
