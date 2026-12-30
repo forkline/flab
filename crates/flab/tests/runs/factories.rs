@@ -593,14 +593,8 @@ fn nothing_is_read_from_a_linked_folder_of_workers() {
     );
 }
 
-#[test]
-fn a_claude_worker_writes_in_a_run_and_a_refused_command_shows() {
-    let builder = json!({"turns": [[
-        {"write": "right"},
-        {"ask": {"id": "a1", "tool_name": "Bash", "tool_use_id": "use-1",
-            "input": {"command": "deploy now"}}},
-        {"say": "Done."},
-    ]]});
+/// A bench whose builder is Claude Code with this script.
+fn with_claude(builder: &Value) -> Bench {
     let bench = Bench::new(json!([]), approve(1));
     let flab = std::path::Path::new(env!("CARGO_BIN_EXE_flab"));
     let claude = flab.with_file_name("examples").join("fake-claude");
@@ -622,7 +616,36 @@ fn a_claude_worker_writes_in_a_run_and_a_refused_command_shows() {
              checks: {{ test: 'cat answer; grep -q right answer' }}\n"
         ),
     );
+    bench
+}
 
+#[test]
+fn a_claude_worker_has_the_mode_of_the_person_if_it_asks_less_than_writing_files() {
+    for (own, changes) in [
+        ("bypassPermissions", false),
+        ("auto", false),
+        ("default", true),
+        ("plan", true),
+        ("dontAsk", true),
+    ] {
+        let turn = json!([{"write": "right"}, {"say": "Done."}]);
+        let bench = with_claude(&json!({"mode": own, "turns": [turn]}));
+        let run = bench.start();
+        let shown = bench.wait_for(&run, "waiting");
+        assert_eq!(shown["visits"][0]["outcome"], "passed", "{shown}");
+        let got = fs::read_to_string(bench.path("claude/got.jsonl")).unwrap();
+        assert_eq!(got.contains("acceptEdits"), changes, "{own}: {got}");
+    }
+}
+
+#[test]
+fn a_claude_worker_writes_in_a_run_and_a_refused_command_shows() {
+    let bench = with_claude(&json!({"turns": [[
+        {"write": "right"},
+        {"ask": {"id": "a1", "tool_name": "Bash", "tool_use_id": "use-1",
+            "input": {"command": "deploy now"}}},
+        {"say": "Done."},
+    ]]}));
     let run = bench.start();
     let shown = bench.wait_for(&run, "waiting");
     let build = &shown["visits"][0];

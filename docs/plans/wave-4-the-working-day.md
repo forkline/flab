@@ -86,7 +86,7 @@ said.jsonl
 ### 3. Permissions and forms
 
 - A request becomes `permission.waiting` with all that the engine sent. The runner waits for a line in `said.jsonl`.
-- A remembered answer has the kind, the tool's name, and what [the record](../decisions/0055-where-a-conversation-works.md#what-the-same-means) says for that kind, from `rawInput` and `locations`. The order of fields doesn't count.
+- A remembered answer has the kind, the tool's name, and what [the record](../decisions/0055-where-a-conversation-works.md#what-allow-here-is-for) says for that kind, from `rawInput` and `locations`. The order of fields doesn't count.
 - Without `rawInput` or the tool's name, `conversation` is refused as an answer.
 - "Stop" answers all open requests with `cancelled`.
 - `initialize` announces `elicitation.form`. A form with a field type that Flab doesn't know can only be skipped.
@@ -189,7 +189,7 @@ An entry:
 **Built.** The tool is in `ui/tools/conversation`, and the strip in `ui/shell/src/talk`. For the next parts:
 
 - Where conversations are, and what a press counts for: [0057](../decisions/0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared).
-- "Allow here" isn't offered, and doesn't count, for a request with `..` or a symbolic link in a path ([0055](../decisions/0055-where-a-conversation-works.md#what-the-same-means)).
+- "Allow here" isn't offered, and doesn't count, for a request with `..` or a symbolic link in a path ([0055](../decisions/0055-where-a-conversation-works.md#what-allow-here-is-for)).
 - What goes along comes above the field in `Strip.svelte`. `source.ts` has every request to the core.
 - "Needs you" is a number at Work, in the title of the page and at "All conversations", and a command for each one that asks. The list of all of them comes with [Today](#step-16-today).
 - The entries of a conversation and evidence still arrive if the conversation changes meanwhile. Before, an answer on its way was dropped.

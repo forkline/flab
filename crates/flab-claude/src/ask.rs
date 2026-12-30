@@ -1,7 +1,7 @@
 //! What `claude` asks the person: whether a tool may run, and questions of its own.
 //!
 //! An answer never says to remember anything, so nothing is written into anybody's settings. The
-//! one thing that it sets is the mode after plan mode, to the one that asks. What can't be
+//! one thing that it sets is the mode after plan mode, to the one before it. What can't be
 //! understood is refused.
 
 use std::path::Path;
@@ -29,8 +29,8 @@ pub struct Open {
 enum What {
     /// What the tool was given.
     Permission(Value),
-    /// To leave plan mode.
-    Plan(Value),
+    /// To leave plan mode, and the mode after it.
+    Plan(Value, String),
     Questions(Value),
 }
 
@@ -47,6 +47,8 @@ pub struct From<'a> {
     pub place: &'a Path,
     /// The folder in which `claude` says that it works.
     pub folder: Option<&'a str>,
+    /// The mode that the session had before plan mode.
+    pub mode: &'a str,
 }
 
 pub fn allow(input: &Value) -> Value {
@@ -58,10 +60,10 @@ pub fn deny(why: &str) -> Value {
 }
 
 /// Leaves plan mode. Which mode follows is said here, so that the person can be told before.
-fn leave_plan_mode(input: &Value) -> Value {
+fn leave_plan_mode(input: &Value, mode: &str) -> Value {
     let mut answer = allow(input);
     answer["updatedPermissions"] =
-        json!([{"type": "setMode", "mode": "default", "destination": "session"}]);
+        json!([{"type": "setMode", "mode": mode, "destination": "session"}]);
     answer
 }
 
@@ -116,11 +118,11 @@ pub fn ask(
         let params = permission(from, id, tool, request);
         let method = "session/request_permission";
         let what = if tool == "ExitPlanMode" {
-            What::Plan
+            What::Plan(input.clone(), from.mode.to_owned())
         } else {
-            What::Permission
+            What::Permission(input.clone())
         };
-        (what(input.clone()), Request { method, params })
+        (what, Request { method, params })
     };
     open.push(Open {
         ours,
@@ -139,22 +141,8 @@ fn permission(from: &From, id: &str, tool: &str, request: &Value) -> Value {
     let mut call = tools::call(id, tool, input);
     // Leaving plan mode happens in no folder.
     let in_a_folder = tool != "ExitPlanMode";
-    // Claude Code names one path, where a link leads. The same command can lead elsewhere later.
-    let may_lead_elsewhere = request["blocked_path"].as_str().is_some_and(|path| {
-        input["command"]
-            .as_str()
-            .is_some_and(|command| !names_only(command, path, from.place))
-    });
     if in_a_folder {
         call.insert("rawInput".into(), shown(input, folder).into());
-        if folder.is_none() {
-            // Without the tool's name, Flab offers to remember nothing and lets nothing that it
-            // remembers answer this.
-            call.remove("name");
-        }
-    }
-    if may_lead_elsewhere {
-        call.remove("name");
     }
     call.insert("status".into(), "pending".into());
     let mut content = Vec::new();
@@ -170,13 +158,10 @@ fn permission(from: &From, id: &str, tool: &str, request: &Value) -> Value {
             Some(plan) => say(plan.to_owned()),
             None => say("The plan is missing: Claude Code sent none.".into()),
         }
-        say("If you allow this, it leaves plan mode and then asks before changes.".into());
-    }
-    if in_a_folder && folder.is_none() {
-        say("Flab doesn't know in which folder this would run, so it remembers no answer.".into());
-    }
-    if may_lead_elsewhere {
-        say("It can lead elsewhere the next time, so Flab remembers no answer.".into());
+        let then = crate::options::after_plan(from.mode);
+        say(format!(
+            "If you allow this, it leaves plan mode and {then}."
+        ));
     }
     if let Some(why) = request["decision_reason"].as_str() {
         say(format!("Claude Code says: {}", tools::cut(why, 2000)));
@@ -213,41 +198,6 @@ fn permission(from: &From, id: &str, tool: &str, request: &Value) -> Value {
 
 /// The input as the person sees it, with the folder. It is never what `claude` gets back. A `cwd`
 /// that the tool was given itself moves aside, so that it can't pass for the folder.
-/// Whether `path` is all that the command names, as it is written and with no link on the way.
-///
-/// Flab doesn't read a shell. So it takes only one program with flags and this path: no other word,
-/// quote, pattern or second command.
-fn names_only(command: &str, path: &str, place: &Path) -> bool {
-    let plain = |word: &str| {
-        word.chars()
-            .all(|one| one.is_alphanumeric() || "/._-+,@:=".contains(one))
-    };
-    let mut words = command.split(' ').filter(|word| !word.is_empty());
-    let program = words.next();
-    let mut named = false;
-    let only = words.all(|word| {
-        let is_it = word == path;
-        named |= is_it;
-        is_it || (word.starts_with('-') && !word.contains('/') && plain(word))
-    });
-    let written = Path::new(path);
-    let no_link = written
-        .ancestors()
-        .filter(|part| !place.starts_with(part))
-        .all(|part| match part.symlink_metadata() {
-            Ok(found) => !found.is_symlink(),
-            Err(error) => error.kind() == std::io::ErrorKind::NotFound,
-        });
-    only && named
-        && program.is_some_and(|one| plain(one) && !one.contains(['/', '=']))
-        && plain(path)
-        && written.is_absolute()
-        && !written
-            .components()
-            .any(|part| part == std::path::Component::ParentDir)
-        && no_link
-}
-
 fn shown(input: &Value, folder: Option<&str>) -> Map<String, Value> {
     let mut shown = input.as_object().cloned().unwrap_or_default();
     if let Some(given) = shown.remove("cwd") {
@@ -349,11 +299,11 @@ impl Open {
     /// What `claude` hears, from the runner's answer. Without a result, the runner couldn't ask.
     pub fn answer(&self, result: &Value) -> Value {
         match &self.what {
-            What::Permission(input) | What::Plan(input) => {
+            What::Permission(input) | What::Plan(input, _) => {
                 let outcome = &result["outcome"];
                 match (outcome["outcome"].as_str(), outcome["optionId"].as_str()) {
-                    (Some("selected"), Some("allow")) => match self.what {
-                        What::Plan(_) => leave_plan_mode(input),
+                    (Some("selected"), Some("allow")) => match &self.what {
+                        What::Plan(_, mode) => leave_plan_mode(input, mode),
                         _ => allow(input),
                     },
                     (Some("cancelled"), _) => stop(),

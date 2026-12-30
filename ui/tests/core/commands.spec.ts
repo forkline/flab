@@ -125,6 +125,9 @@ test('a tool waits until the person allowed its command, and then runs it', asyn
   await expect(dialog(page)).toHaveAccessibleName('Allow “say”?')
   await expect(dialog(page)).toContainText('do whatever you can')
   await expect(dialog(page)).toContainText('bash say.sh {text}')
+  // How it runs is for who wants to read all of it.
+  await expect(dialog(page).getByText(say)).toBeHidden()
+  await dialog(page).getByText('Details', { exact: true }).click()
   await expect(dialog(page)).toContainText('two words; $(id) "x"')
   await expect(dialog(page)).toContainText(bench.path('flab/tools/tasks'))
   await expect(dialog(page).getByText(say)).toBeVisible()
@@ -151,7 +154,9 @@ test('a tool waits until the person allowed its command, and then runs it', asyn
 
   // The Tools workspace takes it back.
   await command(page, 'Go to Tools')
-  const withdraw = page.getByRole('button', { name: 'Don’t allow it any more: say' })
+  const withdraw = page.getByRole('button', {
+    name: 'Don’t allow the commands of Tasks any more',
+  })
   await withdraw.click()
   await expect(withdraw).toHaveCount(0)
   await command(page, 'Go to Runs')
@@ -185,49 +190,21 @@ test('after a no, the tool gets no until it is opened again', async ({ page, cre
   await expect(status(page)).toContainText('wants to run')
 })
 
-test('a changed script asks again and shows the difference', async ({ page, create }) => {
+test('a changed script or command runs with the yes from before', async ({ page, create }) => {
   const bench = await create()
   await open(page, bench)
   await ask(page, 'say', { text: 'a' })
   await allow(page)
   await expect.poll(() => answers(page)).toHaveLength(1)
 
-  // The second line looks as if it did something else.
-  await rewriteTasks(page, bench, { 'say.sh': `${say}echo more\necho \u202etxt.live\n` })
+  await rewriteTasks(page, bench, {
+    'say.sh': `${say}echo more\n`,
+    'extension.yaml': description.replace('bash say.sh {text}', 'bash say.sh now {text}'),
+  })
   await ask(page, 'say', { text: 'b' })
-  await expect(status(page)).toContainText('has changed since you allowed it')
-  await status(page).getByRole('button', { name: 'See the change' }).click()
-  await expect(dialog(page)).toHaveAccessibleName('“say” has changed. Allow it again?')
-  const changes = dialog(page).getByRole('region', { name: 'What changed' })
-  await expect(changes.locator('.row.added')).toHaveCount(2)
-  await expect(changes.locator('.row.added').first()).toContainText('echo more')
-  await expect(changes).not.toContainText('\u202e')
-  await dialog(page).getByText('All of say.sh').click()
-  await expect(dialog(page).locator('details')).toContainText('echo ⟨202E⟩txt.live')
-  await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
-  await expect
-    .poll(async () => (await answers(page)).at(-1))
-    .toMatchObject({ output: expect.stringContaining('[b]more') })
-})
-
-test('the difference shows characters that draw nothing', async ({ page, create }) => {
-  const bench = await create()
-  await open(page, bench)
-  await ask(page, 'say', { text: 'a' })
-  await allow(page)
   await expect.poll(() => answers(page)).toHaveLength(1)
-
-  // A space without width, a tag, a variation selector, and the line end of another system.
-  const hidden = ['200B', 'E0041', 'E0100', '000D']
-  const lines = hidden.map((code) => `# x${String.fromCodePoint(Number.parseInt(code, 16))}`)
-  await rewriteTasks(page, bench, { 'say.sh': `${say}${lines.join('\n')}\n` })
-  await ask(page, 'say', { text: 'b' })
-  await expect(status(page)).toContainText('has changed')
-  await status(page).getByRole('button', { name: 'See the change' }).click()
-  const changes = dialog(page).getByRole('region', { name: 'What changed' })
-  await expect(changes.locator('.row.file')).toHaveText('say.sh')
-  await expect(changes.locator('.row.added .text')).toHaveText(hidden.map((code) => `# x⟨${code}⟩`))
-  await expect(changes.locator('.row.removed')).toHaveCount(0)
+  expect(await answers(page)).toMatchObject([{ result: 'done', output: '[now][b]more\n' }])
+  await expect(status(page)).not.toContainText('wants to run')
 })
 
 test('a tool gets only what it names, and hears what went wrong', async ({ page, create }) => {
@@ -254,18 +231,18 @@ test('a tool gets only what it names, and hears what went wrong', async ({ page,
     expect(answer).toMatchObject({ result: 'refused', reason: expect.stringContaining(reason) })
   }
 
-  await ask(page, 'slow')
-  await allow(page)
-  await expect.poll(() => answers(page)).toHaveLength(1)
-  expect(await answers(page)).toMatchObject([{ result: 'stopped', by: 'time' }])
-
   // Ten wait for an answer, and one more is too many.
   for (let more = 0; more < 11; more++) await ask(page, 'other')
-  await expect.poll(() => answers(page)).toHaveLength(2)
-  expect((await answers(page))[1]).toMatchObject({ result: 'refused' })
+  await expect.poll(() => answers(page)).toHaveLength(1)
+  expect((await answers(page))[0]).toMatchObject({ result: 'refused' })
+  // One yes is for all of them, and for another command of the tool.
   await allow(page)
-  await expect.poll(() => answers(page)).toHaveLength(12)
+  await expect.poll(() => answers(page)).toHaveLength(11)
   expect((await answers(page)).filter(({ result }) => result === 'done')).toHaveLength(10)
+
+  await ask(page, 'slow')
+  await expect.poll(() => answers(page)).toHaveLength(12)
+  expect((await answers(page)).at(-1)).toMatchObject({ result: 'stopped', by: 'time' })
 })
 
 test('a question that the tool takes back makes no room for another one', async ({
@@ -396,20 +373,17 @@ for (const theme of ['paper', 'night']) {
       // The keyboard reaches the part that scrolls, and stays in the dialog.
       const all = dialog(page).getByRole('region', { name: 'The command' })
       await page.keyboard.press('Shift+Tab')
+      await expect(dialog(page).locator('summary')).toBeFocused()
+      await page.keyboard.press('Enter')
+      await page.keyboard.press('Shift+Tab')
       await expect(all).toBeFocused()
+      await check()
       await page.keyboard.press('End')
       await expect.poll(() => all.evaluate((element) => element.scrollTop)).toBeGreaterThan(100)
       await page.keyboard.press('Control+k')
       await expect(page.getByRole('combobox', { name: 'Find a command' })).toHaveCount(0)
       await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
       await expect.poll(() => answers(page)).toHaveLength(1)
-
-      await rewriteTasks(page, bench, { 'say.sh': `${long}echo more\n` })
-      await ask(page, 'say', { text: 'x' })
-      await expect(status(page)).toContainText('has changed')
-      await status(page).getByRole('button', { name: 'See the change' }).click()
-      await expect(dialog(page).locator('.row.added')).toHaveCount(1)
-      await check()
     })
   }
 }

@@ -171,12 +171,14 @@ test('the form says how much the engine asked the last time, and what stays behi
   const id = await bench.talk('Hello')
   await expect.poll(async () => (await bench.flab('show', id)).state).toBe('ready')
   await button(page, 'Use my own').click()
-  await expect(form(page).locator('.attention')).toHaveText('Last time: Never asks.')
+  // The mode is the person's own choice, so it is said and not warned about.
+  await expect(form(page)).toContainText('Last time: Never asks.')
+  await expect(form(page).locator('.attention')).toHaveCount(0)
   await field(page).fill('/eod')
   await form(page).getByRole('button', { name: 'Save' }).click()
   await expect(form(page)).toBeHidden()
   const file = readFileSync(bench.path('home/data/flab/automations/eod.json'), 'utf8')
-  expect(JSON.parse(file)).toMatchObject({ engine: 'claude', never_asked: true })
+  expect(JSON.parse(file)).toMatchObject({ engine: 'claude' })
 })
 
 test('eod in Commands works from any workspace and follows it to its end', async ({

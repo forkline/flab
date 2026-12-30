@@ -216,12 +216,6 @@ pub struct Own {
     /// Missing until the person sets one. Then nothing starts by itself.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time: Option<OwnTime>,
-    /// The form said that the last conversation of the engine never asked before it acted.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub never_asked: bool,
-    /// The form said that it asked before changes.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub asked_before_changes: bool,
 }
 
 /// What Flab's form saves.
@@ -241,12 +235,6 @@ pub struct SetOwn {
     pub starts: Vec<flab_claude::Starts>,
     #[serde(default)]
     pub time: Option<OwnTime>,
-    /// The form showed that the engine never asked the last time.
-    #[serde(default)]
-    pub never_asked: bool,
-    /// The form showed that it asked before changes.
-    #[serde(default)]
-    pub asked_before_changes: bool,
 }
 
 /// A press of the button.
@@ -477,8 +465,6 @@ impl Core {
             set_by: Some(by.clone()),
             set_at: at_time,
             time: new.time,
-            never_asked: new.never_asked,
-            asked_before_changes: new.asked_before_changes,
         };
         let dir = self.automations_dir();
         let made = DirBuilder::new().recursive(true).mode(0o700).create(&dir);
@@ -633,16 +619,6 @@ impl Core {
         let check = self.engine_check(&own.engine).await?;
         if check.is_some_and(|check| check.signed_in == Some(false)) {
             return Ok(Some("Claude Code isn’t signed in".to_owned()));
-        }
-        let asks = self.last_mode(&own.engine)?.and_then(|mode| mode.asks);
-        if !own.never_asked && asks.as_deref() == Some("never") {
-            let why = "the engine’s last conversation never asked before it acted";
-            return Ok(Some(why.to_owned()));
-        }
-        if own.asked_before_changes && asks.as_deref() == Some("files") {
-            let why = "the engine’s last conversation changed files without asking, and it asked \
-                       before changes when you saved. Look at it and save again";
-            return Ok(Some(why.to_owned()));
         }
         let Some(product) = &own.product else {
             return Ok(None);
@@ -953,8 +929,6 @@ mod tests {
                 included: Vec::new(),
                 starts: Vec::new(),
                 time,
-                never_asked: false,
-                asked_before_changes: false,
             };
             let by = Asker::page(None);
             let set = self.core.set_end_of_day_at(new, &by, at.parse().unwrap());

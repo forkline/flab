@@ -31,8 +31,8 @@ test('a command is shown with its folder, and with all else that the engine send
     { label: 'With', text: '{\n  "timeout": 5\n}' },
   ])
   expect(says).toEqual(['Tests'])
-  expect(always?.button).toBe('Allow here')
-  expect(always?.means).toContain('exactly this command in this conversation')
+  // From a runner that didn't say yet what the yes is for.
+  expect(always).toEqual({ button: 'Allow here', means: 'Exactly this command' })
   const other = ask({ command: 'make', cwd: '/', workdir: '/etc' }, { locations: [{ path: '/x' }] })
   expect(other.parts.map(({ text }) => text)).toEqual([
     'make',
@@ -40,6 +40,22 @@ test('a command is shown with its folder, and with all else that the engine send
     '/x',
     '{\n  "workdir": "/etc"\n}',
   ])
+})
+
+test('what a lasting yes is for is said in the words of Flab, with nothing hidden in them', () => {
+  const lasting = (short: string, rule: string) =>
+    askedOf({ toolCall: { kind: 'execute', rawInput: { command: 'x' } } }, 'commands', '/', {
+      short,
+      rule,
+    }).always
+  expect(lasting('cargo test', 'Every command that begins with “cargo test”')).toEqual({
+    button: 'Allow cargo test here',
+    means: 'Every command that begins with “cargo test”',
+  })
+  // Part of both can be the name of a server or a file.
+  const bad = lasting(`a\u202e${'b'.repeat(80)}`, 'Only \u200bthis')
+  expect(bad?.button).toBe(`Allow a⟨202E⟩${'b'.repeat(32)}… here`)
+  expect(bad?.means).toBe('Only ⟨200B⟩this')
 })
 
 test('a change shows its texts once, and never leaves out one that is different', () => {

@@ -23,6 +23,7 @@ use tokio::time::{Instant, sleep};
 use crate::conversations::{Conversation, ConversationSummary, may_talk, state_name};
 use crate::error::at;
 use crate::model::Ref;
+use crate::tools::forget_maker;
 use crate::{Core, Error, Result, runner};
 
 /// The file that says that the copy is gone.
@@ -884,6 +885,7 @@ impl Core {
         let by = deleter(&dir).or(by);
         self.log_deleted(id, by, kept.is_some(), unknown)?;
         self.forget_conversation(id)?;
+        forget_maker(self.data(), id);
         // All that Flab wrote goes first, which is all of the text, so that it is gone also if
         // something else stays. What doesn't go here is said below.
         remove_text(&all, &name);

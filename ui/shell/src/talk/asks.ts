@@ -1,5 +1,5 @@
 /** What an engine asks for, in Flab's words, and all of what counts, so that nobody allows more than they see. */
-import type { Agent, Covers } from '@forkline/flab-tool'
+import type { Agent, Allows, Covers } from '@forkline/flab-tool'
 import { exactly, visibly } from '../visibly.ts'
 
 export interface Part {
@@ -40,7 +40,12 @@ const isPath = (name: string) => /path|file/i.test(name)
 const folders = ['cwd', 'workdir', 'directory']
 
 /** `folder` is where the conversation works, if that is known. */
-export function askedOf(request: unknown, covers: Covers | undefined, folder?: string): Asked {
+export function askedOf(
+  request: unknown,
+  covers: Covers | undefined,
+  folder?: string,
+  allows?: Allows,
+): Asked {
   const call = fieldsOf(fieldsOf(request).toolCall)
   const { rawInput } = call
   const input = fieldsOf(rawInput)
@@ -95,7 +100,7 @@ export function askedOf(request: unknown, covers: Covers | undefined, folder?: s
     parts,
     changes,
     says,
-    ...(covers && { always: alwaysOf(covers, paths.length) }),
+    ...(covers && { always: alwaysOf(covers, paths.length, allows) }),
     ...(hidden && { hidden }),
   }
 }
@@ -141,42 +146,34 @@ const texts = [
   'new_text',
 ]
 
-/** See `docs/decisions/0055-where-a-conversation-works.md#three-answers-to-a-request`. */
-function alwaysOf(covers: Covers, count: number) {
-  const files = count === 1 ? 'this file' : 'these files'
-  // Short, so that the answers are one row on a phone. What it means is in the text above.
-  const button = 'Allow here'
-  switch (covers) {
-    case 'command':
-      return {
-        button,
-        means:
-          'then Flab allows exactly this command in this conversation by itself, for all agents here, as long as each character, the folder and the rest are the same.',
-      }
-    case 'read':
-      return {
-        button,
-        means: `then Flab allows reading ${files} in this conversation by itself, for all agents here. Not changing.`,
-      }
-    case 'change':
-      return {
-        button,
-        means: `then Flab allows any other change to ${files} in this conversation by itself, for all agents here.`,
-      }
-    default:
-      return {
-        button,
-        means:
-          'then Flab allows exactly this in this conversation by itself, for all agents here, as long as all of it is the same.',
-      }
+/**
+ * Flab decides what a yes covers when the request comes, and says it in these words. See
+ * `docs/decisions/0055-where-a-conversation-works.md#what-allow-here-is-for`.
+ */
+function alwaysOf(covers: Covers, count: number, allows: Allows | undefined) {
+  if (allows) {
+    // A name in it can come from an agent, and be as long as that likes.
+    const short = visibly(allows.short)
+    const cut = short.length > 40 ? `${short.slice(0, 39)}…` : short
+    // Only these say more than what is asked. The others are short, so that all answers are in one row.
+    const isNamed = covers === 'commands' || covers === 'server'
+    return { button: isNamed ? `Allow ${cut} here` : 'Allow here', means: visibly(allows.rule) }
   }
+  // A runner from before that has only these.
+  const files = count === 1 ? 'this file' : 'these files'
+  const means: Partial<Record<Covers, string>> = {
+    command: 'Exactly this command',
+    read: `Reading ${files}, and not changing`,
+    change: `Any change to ${files}`,
+  }
+  return { button: 'Allow here', means: means[covers] ?? 'Exactly this' }
 }
 
 /** One line for a list of what is allowed. */
 export function allowedOf(request: unknown, covers: Covers) {
   const { parts } = askedOf(request, covers)
-  const verb = { command: 'Run', read: 'Read', change: 'Change', exactly: 'Do' }[covers]
-  return { verb, parts }
+  const verbs: Partial<Record<Covers, string>> = { command: 'Run', read: 'Read', change: 'Change' }
+  return { verb: verbs[covers] ?? 'Do', parts }
 }
 
 const around = 3

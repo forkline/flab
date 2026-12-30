@@ -47,7 +47,7 @@ use ids::Ids;
 pub use ids::IdsAsk;
 pub use ready::{ReadyConnection, ReadyConnector, ReadyProgram};
 pub use repositories::Repository;
-pub use yours::{Mine, NewConnection, Saved, SetUp, Share};
+pub use yours::{Mine, NewConnection, Saved, SetUp, Share, Wanted, WouldAllow};
 
 /// What there is in the files.
 pub(super) struct Everything {
@@ -302,6 +302,8 @@ enum Can {
 /// How a connection is asked, and what a person has to allow of it.
 pub(super) struct Asked {
     current: Current,
+    /// Another text if it can get at more, or at something else. See [`reach`].
+    reach: String,
     pub how: How,
     /// What a person can change through it, with the server that this goes to.
     pub writes: BTreeMap<Change, Write>,
@@ -1241,7 +1243,7 @@ impl Tools {
 
     fn is_allowed(&self, name: &str, asked: &Asked) -> bool {
         let approval = self.approvals(&approvals_of(name)).remove(asked.kind);
-        approval.is_some_and(|approval| approval.content == asked.current.content)
+        approval.is_some_and(|approval| asked.is_covered_by(&approval))
     }
 
     /// How a connection is asked, with its settings, its files and what a person has to allow.
@@ -1279,6 +1281,7 @@ impl Tools {
             Some(from) => PathBuf::from(from),
             None => found.folder.clone().unwrap_or_else(|| INSIDE.into()),
         };
+        let place = folder.clone();
         let tells_apart = format!("{name} {uses} {kind}");
         let pause = MINUTE * u32::try_from(provided.minutes).unwrap_or(1);
         let failed = |error: Error| wrong(error.to_string(), "Try again.");
@@ -1463,8 +1466,17 @@ impl Tools {
             ));
         }
         let key = key(&current.content, &how, connector);
+        let reach = reach(
+            &place,
+            &tells_apart,
+            connector,
+            &named,
+            (&secrets, &goes_to),
+            &how,
+        );
         Ok(Asked {
             current,
+            reach,
             how,
             writes: connector.writes.clone(),
             server: named.last().cloned().unwrap_or_default(),
@@ -1519,7 +1531,8 @@ impl Tools {
         current.map_err(|problem| said(&[*problem]))
     }
 
-    /// What a person has to see before a connection can run. Nothing if they allowed it as it is now.
+    /// What a person has to see before a connection can run. Nothing if they said yes to what it can
+    /// get at now.
     pub async fn connection_asks(&self, name: &str, by: &Asker) -> Result<Option<Question>> {
         no_tool(by)?;
         let found = self
@@ -1532,9 +1545,11 @@ impl Tools {
             })
             .await?;
         let (asked, approval, from) = found;
+        let is_allowed = approval
+            .as_ref()
+            .is_some_and(|one| asked.is_covered_by(one));
         let current = asked.current;
-        let allowed = approval.as_ref().map(|approval| &approval.content);
-        if !asked.needs_yes || allowed == Some(&current.content) {
+        if !asked.needs_yes || is_allowed {
             return Ok(None);
         }
         let mut question = self.question(name, &current, approval).await?;
@@ -1551,13 +1566,14 @@ impl Tools {
         only_a_person(by, "allow a connection")?;
         let (content, by) = (content.to_owned(), by.clone());
         self.blocking(name, move |tools, name| {
-            let Asked { current, kind, .. } = tools.one_connection(name)?;
-            if current.content != content {
+            let asked = tools.one_connection(name)?;
+            if asked.current.content != content {
                 return Err(Error::Conflict(format!(
                     "the connection `{name}` has changed since you saw it, so it isn't allowed"
                 )));
             }
-            tools.change_allowed(name, Some((kind, Approval::new(current, by))))
+            let kind = asked.kind;
+            tools.change_allowed(name, Some((kind, asked.yes(by))))
         })
         .await?;
         self.shared.connections.news.send_replace(());
@@ -2014,6 +2030,57 @@ fn key(content: &str, how: &How, connector: &Connector) -> String {
         }
     }
     hex(&hash.finalize())
+}
+
+/// What a connection can get at: the servers that it talks to, the tokens that go along and where
+/// to, the programs that it starts, and what it changes. A yes is for this. Another filter, or
+/// another version of its code, is no reason to ask again: the locked process holds the code to what
+/// is named here, and a program had the person's whole account before. See 0070.
+fn reach(
+    folder: &Path,
+    tells_apart: &str,
+    connector: &Connector,
+    servers: &[String],
+    (secrets, goes_to): (&[(String, String, SecretForm)], &[String]),
+    how: &How,
+) -> String {
+    let secrets: Vec<_> = secrets
+        .iter()
+        .zip(goes_to)
+        .map(|((name, file, how), server)| json!([name, file, how, server]))
+        .collect();
+    let programs: Vec<_> = connector.runs.iter().map(|(name, _)| name).collect();
+    // A server can be in the words of a command without being named anywhere else.
+    let command = match how {
+        How::Command(words) => json!([words]),
+        How::Talk(talk) => match &talk.run {
+            What::Program(words, environment) => json!([words, environment, talk.settings]),
+            What::Code(_) => json!(null),
+        },
+    };
+    let all = json!([
+        folder.display().to_string(),
+        tells_apart,
+        servers,
+        secrets,
+        programs,
+        connector.changes,
+        connector.writes,
+        command,
+    ]);
+    hex(&Sha256::digest(all.to_string()))
+}
+
+impl Asked {
+    fn is_covered_by(&self, approval: &Approval) -> bool {
+        approval.content == self.current.content || approval.reach.as_ref() == Some(&self.reach)
+    }
+
+    fn yes(self, by: Asker) -> Approval {
+        let mut approval = Approval::new(self.current, by);
+        approval.reach = Some(self.reach);
+        approval
+    }
 }
 
 fn approvals_of(name: &str) -> String {

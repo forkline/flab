@@ -109,6 +109,12 @@ export type FromShell =
 /** The input that every tool has without naming it. It never points at anything. */
 export const noInput = ''
 
+/**
+ * What a tool sends to the window of the page, and not through its port, right before it asks for an
+ * address. It says nothing. It only lets the page use the press, which WebKit wants for a new window.
+ */
+export const pressed = 'flab:pressed'
+
 /** What an action needs besides its target, and what a command needs. */
 export type ActionValues = Record<string, string | number>
 

@@ -95,7 +95,7 @@ Do. `flab run`, `flab talk` and `flab answer` work there. The page is for the da
 
 | | |
 | --- | --- |
-| **How Flab works** | [Architecture](docs/architecture.md) · [Shared model](docs/model.md) · [Factories](docs/factories.md) · [Notes of a product](docs/factories.md#notes-of-a-product) · [Extending Flab](docs/extensions.md) · [Make a connector](docs/connectors.md) · [Upgrading and removing](docs/uninstall.md) · [Releasing](docs/releasing.md) · [Blocks](docs/blocks.md) · [Tech stack](docs/stack.md) |
+| **How Flab works** | [Architecture](docs/architecture.md) · [Security](docs/security.md) · [Shared model](docs/model.md) · [Factories](docs/factories.md) · [Notes of a product](docs/factories.md#notes-of-a-product) · [Extending Flab](docs/extensions.md) · [Make a connector](docs/connectors.md) · [Upgrading and removing](docs/uninstall.md) · [Releasing](docs/releasing.md) · [Blocks](docs/blocks.md) · [Tech stack](docs/stack.md) |
 | **How it looks** | [Design](docs/design/README.md): prototypes, themes and rules |
 | **What we're building** | [Plan](docs/plan.md) and the [detailed plans](docs/plans/README.md) for V1 |
 | **Why it is this way** | [Decisions](docs/decisions/README.md) |

@@ -114,6 +114,13 @@ function hear(heading: HTMLElement) {
         {/if}
       {/if}
 
+      {#if one.before?.runs_other.length}
+        <p>
+          These commands start something else now, because their files changed:
+          {one.before.runs_other.map(line).join(', ')}
+        </p>
+      {/if}
+
       <div class={['computer', one.runs_programs && 'can']}>
         <p>
           <strong>

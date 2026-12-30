@@ -182,11 +182,11 @@ test('a command in a preview asks first, and doesn’t run again when you type',
   await expect(rows).toHaveText([/web-2/, /web-1/])
   expect(asked(bench)).toHaveLength(1)
 
-  // This does run it, and so does another command, after asking.
+  // This does run it. Another command asks first, although the tool has a yes: who writes it isn't done.
   await tool(page, 'Pods').getByRole('button', { name: 'Run again' }).click()
   await expect.poll(() => asked(bench)).toHaveLength(2)
   await fill(page, 'Command', 'kubectl get pods --all --namespace={product} -o json')
-  await expect(preview(page).getByRole('button', { name: 'See the change' })).toBeVisible()
+  await expect(preview(page).getByRole('button', { name: 'Look at it' })).toBeVisible()
   expect(asked(bench)).toHaveLength(2)
 })
 
@@ -413,10 +413,10 @@ test('your own copy of the run viewer takes its place, until you go back', async
   const mine = tool(page, 'My run')
   await expect(mine.getByText('Changed by me')).toBeVisible()
   await expect(mine.getByRole('heading', { level: 1 })).toHaveText('Answer right')
-  // It isn't Flab's own any more, so Flab asks before it answers.
+  // It isn't Flab's own any more, so Flab says what it did.
   await mine.getByRole('button', { name: 'Accept', exact: true }).click()
-  await expect(dialog(page)).toBeVisible()
-  await page.keyboard.press('Escape')
+  await expect(page.getByText('You answered “accept” for “Answer right”.')).toBeVisible()
+  await expect(dialog(page)).toHaveCount(0)
 
   await goTo(page, 'tools')
   await page.getByRole('button', { name: 'Back to the original of My run' }).click()
@@ -466,7 +466,6 @@ test('the history of a shared thing, and what was asked for', async ({ page, cre
   await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
   await tool(page, 'Pods').getByRole('button', { name: /web-1/ }).click()
   await command(page, 'Restart: web-1')
-  await dialog(page).getByRole('button').last().click()
   await goTo(page, 'tools/journal')
   await expect(versions).toHaveText([/Restart.*you, in Flab’s page.*Done/s])
 })

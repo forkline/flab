@@ -8,7 +8,7 @@ use flab_factory::{
     ADDED_FILE, AddedLine, Origin, Problem, TOOL_FILE, Version, WORKSPACES, check_workspace_name,
     connectors, remove_added, write_added,
 };
-use flab_runner::asker::{Asker, Through};
+use flab_runner::asker::{Asker, Through, Who};
 use flab_runner::git::strange::{self, Which};
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use super::super::commands::{compare, readable};
 use super::super::connections::only_a_person;
 use super::super::edit::hash_of;
 use super::super::{Tools, is_off, lock, on_disk, reference};
-use super::parts::{self, AddedPart, SomeoneElses, gained};
+use super::parts::{self, AddedPart, SomeoneElses, gained, runs_other};
 use super::{Line, Now, Seen, Yes, read_folder, read_list, write_whole};
 use crate::error::at;
 use crate::repository::{Edits, File, Files, Repository};
@@ -80,7 +80,22 @@ pub enum AddedAnswer {
         names: Vec<String>,
         /// Of the Flab repository, if it changed.
         commit: Option<String>,
+        /// The new versions among them, also those that nobody was asked about.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        updated: Vec<Updated>,
     },
+}
+
+/// What the person hears after an update, with the way back.
+#[derive(Debug, Serialize)]
+pub struct Updated {
+    pub name: String,
+    pub before: Before,
+    pub commit: String,
+    pub tag: Option<String>,
+    /// What to send to have the version from before again. A folder has only one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub back: Option<Value>,
 }
 
 /// The one question, about one extension or about everything that is new.
@@ -133,8 +148,10 @@ pub struct Before {
     pub tag: Option<String>,
     /// What the files of the new version have that is different.
     pub diff: String,
-    /// What it can do now and couldn't. With none of these, showing the difference is enough.
+    /// What it can do now and couldn't. With none of these, pressing "Update" is enough.
     pub asks_again: Vec<String>,
+    /// The commands that are the same and start other content, such as a changed script.
+    pub runs_other: Vec<String>,
 }
 
 /// One commit in the Flab repository, or the list of this computer.
@@ -288,7 +305,7 @@ impl Tools {
                 known(&now, &name)?;
                 let again = json!({"do": "remove", "name": name});
                 let lines = Lines::Remove(name);
-                self.finish(Vec::new(), Vec::new(), lines, agree, again, by)
+                self.finish(Vec::new(), Vec::new(), lines, agree.into(), again, by)
                     .await
             }
             ChangeAdded::Mine { name, agree } => {
@@ -306,7 +323,7 @@ impl Tools {
                 let commit = yes.commit.clone();
                 let again = json!({"do": "mine", "name": name});
                 let lines = Lines::Copy { name, from, commit };
-                self.finish(Vec::new(), Vec::new(), lines, agree, again, by)
+                self.finish(Vec::new(), Vec::new(), lines, agree.into(), again, by)
                     .await
             }
         }
@@ -370,7 +387,7 @@ impl Tools {
             tag,
             line: 0,
         };
-        self.offer(now, line, seen, Vec::new(), agree, again, by)
+        self.offer(now, line, seen, Vec::new(), agree.into(), again, by)
             .await
     }
 
@@ -420,7 +437,11 @@ impl Tools {
             tag,
             line: 0,
         };
-        self.offer(now, line, seen, says, agree, again, by).await
+        let agreed = match agree {
+            None if goes_without_a_question(by) => Agreed::ByUpdate,
+            agree => agree.into(),
+        };
+        self.offer(now, line, seen, says, agreed, again, by).await
     }
 
     /// Asks about one version, unless it is the one that counts already.
@@ -434,7 +455,7 @@ impl Tools {
         line: AddedLine,
         seen: Seen,
         says: Vec<String>,
-        agree: Option<String>,
+        agreed: Agreed,
         again: Value,
         by: &Asker,
     ) -> Result<AddedAnswer> {
@@ -452,7 +473,7 @@ impl Tools {
         match self.look_into(line.clone(), here, says, seen).await? {
             Ok(looked) => {
                 let lines = Lines::Write(line);
-                self.finish(vec![looked], Vec::new(), lines, agree, again, by)
+                self.finish(vec![looked], Vec::new(), lines, agreed, again, by)
                     .await
             }
             Err(broken) => Ok(AddedAnswer::Broken {
@@ -517,7 +538,8 @@ impl Tools {
             });
         }
         let again = json!({"do": "new"});
-        self.finish(of, broken, Lines::Stay, agree, again, by).await
+        self.finish(of, broken, Lines::Stay, agree.into(), again, by)
+            .await
     }
 
     fn place_to_get(&self) -> Result<PathBuf> {
@@ -614,7 +636,7 @@ impl Tools {
         of: Vec<Looked>,
         broken: Vec<Broken>,
         lines: Lines,
-        agree: Option<String>,
+        agreed: Agreed,
         mut again: Value,
         by: &Asker,
     ) -> Result<AddedAnswer> {
@@ -625,7 +647,7 @@ impl Tools {
         let by = by.clone();
         let step = self
             .blocking("", move |tools, _| {
-                tools.try_change(&of, ones, &lines, agree, by)
+                tools.try_change(&of, ones, &lines, &agreed, by)
             })
             .await?;
         let (of, plan, agree) = match step {
@@ -762,6 +784,7 @@ impl Tools {
             tag: yes.tag,
             diff: short(diff),
             asks_again: gained(&old, parts),
+            runs_other: runs_other(&old, parts),
         })
     }
 
@@ -771,7 +794,7 @@ impl Tools {
         of: &[Looked],
         ones: Vec<AddedOne>,
         lines: &Lines,
-        agree: Option<String>,
+        agreed: &Agreed,
         by: Asker,
     ) -> Result<Step> {
         let _one = lock(&self.shared.editing);
@@ -794,7 +817,19 @@ impl Tools {
                 .collect::<Vec<_>>(),
         ]);
         let hash = hash_of(&seen.to_string());
-        if agree.as_ref() != Some(&hash) {
+        let at_once = matches!(agreed, Agreed::ByUpdate)
+            && !of.is_empty()
+            && of.iter().zip(&ones).all(|(looked, one)| {
+                let before = one.before.as_ref();
+                let can_the_same = before.is_some_and(|before| before.asks_again.is_empty());
+                can_the_same && looked.says.is_empty() && looked.seen.named
+            })
+            && planned.as_ref().is_none_or(|(_, how)| match how {
+                // What somebody changed there by hand would go into the commit.
+                How::Commit(_, now, _) => !now.uncommitted.contains(ADDED_FILE),
+                How::Write(..) => true,
+            });
+        if !at_once && !matches!(agreed, Agreed::To(agree) if *agree == hash) {
             return Ok(Step::Ask {
                 of: ones,
                 plan: planned.map(|(planned, _)| planned),
@@ -840,6 +875,7 @@ impl Tools {
                 .is_some_and(|was| !was.is_for(&line.origin))
             {
                 self.shared.core.forget_stored(&line.name)?;
+                self.forget_links_of(&line.name)?;
             }
             self.say_yes(&line.name, &yes)?;
             names.push(line.name.clone());
@@ -847,6 +883,7 @@ impl Tools {
         match lines {
             Lines::Remove(name) => {
                 self.take_yes_back(name)?;
+                self.forget_links_of(name)?;
                 self.shared.core.forget_stored(name)?;
                 self.forget_built(name)?;
                 names.push(name.clone());
@@ -863,7 +900,22 @@ impl Tools {
         change.commit()?;
         drop(index);
         self.shared.news.send_replace(());
-        Ok(Step::Done(AddedAnswer::Done { names, commit }))
+        let updated = of.iter().zip(ones).filter_map(|(looked, one)| {
+            let before = one.before?;
+            let back = json!({"do": "update", "name": one.name, "to": before.commit});
+            Some(Updated {
+                name: one.name,
+                back: (!looked.here).then_some(back),
+                before,
+                commit: one.commit,
+                tag: one.tag,
+            })
+        });
+        Ok(Step::Done(AddedAnswer::Done {
+            names,
+            commit,
+            updated: updated.collect(),
+        }))
     }
 
     /// Removes what Flab built of the tools of an extension.
@@ -1142,6 +1194,28 @@ enum Step {
         plan: Option<Planned>,
         agree: String,
     },
+}
+
+/// What the person agreed to before Flab looked.
+enum Agreed {
+    Nothing,
+    /// They pressed "Update", which is the yes to a version that can do no more than the one before.
+    /// Every other button only says that Flab looks at something.
+    ByUpdate,
+    /// To the question with this hash.
+    To(String),
+}
+
+impl From<Option<String>> for Agreed {
+    fn from(agree: Option<String>) -> Self {
+        agree.map_or(Self::Nothing, Self::To)
+    }
+}
+
+/// Whoever presses "Update" on Flab's page has asked for the new version. A command in a terminal
+/// shows it first, because an agent can start one too.
+fn goes_without_a_question(by: &Asker) -> bool {
+    by.who == Who::Person && by.through != Some(Through::Command)
 }
 
 fn known<'a>(now: &'a Now, name: &str) -> Result<&'a Line> {

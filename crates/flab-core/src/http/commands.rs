@@ -1,4 +1,4 @@
-//! Running the commands of tools.
+//! Running the commands of tools, and what a person allows them.
 //!
 //! The request stays open until the command ends. If the client goes away first, the server drops
 //! the operation, and that ends the command. See `docs/decisions/0016-named-commands.md#a-command-runs-in-a-new-folder-and-ends-when-nobody-waits`.
@@ -33,6 +33,8 @@ pub fn routes() -> Router<Core> {
             "/api/tools/{name}/commands/{command}/withdraw",
             post(withdraw),
         )
+        .route("/api/tools/{name}/links/allow", post(allow_links))
+        .route("/api/tools/{name}/links/withdraw", post(withdraw_links))
 }
 
 type Named = extract::Path<(String, String)>;
@@ -63,10 +65,7 @@ async fn run(
     }
     let prepared = tools.prepare(&tool, &command, &values, preview, &by);
     match prepared.await? {
-        Prepared::Asks(question) => {
-            let question = *question;
-            Ok(reply(Ran::Asks { question })?.into_response())
-        }
+        Prepared::Asks(question) => Ok(reply(Ran::Asks { question })?.into_response()),
         Prepared::Ready(ready) if !ready.follows() => Err(Error::Invalid(format!(
             "the command `{command}` ends by itself. Leave out `onText`, or add `follows: true` to \
              it in extension.yaml"
@@ -174,12 +173,46 @@ async fn allow(
     reply(json!({}))
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Of {
+    /// Takes back what the conversation or the run of this preview may do.
+    preview: Option<String>,
+}
+
+/// One yes is for all commands of a tool, so whichever is named, all of them go.
 async fn withdraw(
     Extension(tools): Extension<Tools>,
     Extension(by): Extension<Asker>,
-    extract::Path((tool, command)): Named,
+    extract::Path((tool, _)): Named,
+    extract::Query(of): extract::Query<Of>,
 ) -> Reply {
-    tools.withdraw(&tool, &command, &by).await?;
+    tools.withdraw(&tool, of.preview.as_deref(), &by).await?;
+    reply(json!({}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Links {
+    server: String,
+}
+
+async fn allow_links(
+    Extension(tools): Extension<Tools>,
+    Extension(by): Extension<Asker>,
+    extract::Path(tool): extract::Path<String>,
+    Json(to): Json<Links>,
+) -> Reply {
+    tools.allow_links(&tool, &to.server, &by).await?;
+    reply(json!({}))
+}
+
+async fn withdraw_links(
+    Extension(tools): Extension<Tools>,
+    Extension(by): Extension<Asker>,
+    extract::Path(tool): extract::Path<String>,
+) -> Reply {
+    tools.withdraw_links(&tool, &by).await?;
     reply(json!({}))
 }
 

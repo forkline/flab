@@ -1,7 +1,8 @@
-//! The commands of tools: what a person allows, and running exactly that. See
-//! `docs/decisions/0016-named-commands.md#you-allow-a-command-with-its-content`.
+//! The commands of tools: what a person allows, and running that. See
+//! `docs/decisions/0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands`.
 //!
-//! What was allowed is in the data folder, in `approvals/<tool>.json`.
+//! What was allowed is in the data folder: in `approvals/<tool>.json`, and for the tools that a
+//! conversation or a run makes, in `approvals/made-in/<id>.json`.
 
 use std::collections::BTreeMap;
 use std::fs::{self, File, OpenOptions};
@@ -30,6 +31,11 @@ use crate::{Error, Result, index, may_change};
 
 /// The files of the commands, in the folder of a version.
 const FILES: &str = "commands";
+/// In the folder of a preview: the id of the conversation or the run that made it.
+const MADE_IN: &str = "made-in";
+const TYPED: &str = "typed";
+/// The entry that stands for all commands. No command can be called like that.
+const ALL: &str = "*";
 /// A folder that is older and that nobody holds was left behind by a crash.
 const LEFT_BEHIND: Duration = Duration::from_secs(60 * 60);
 /// Of what a command wrote about its failure.
@@ -44,7 +50,7 @@ pub type Values = BTreeMap<String, String>;
 pub enum Ran {
     /// Nothing ran. A person has to see this and allow it first.
     Asks {
-        question: Question,
+        question: Box<Question>,
     },
     Done {
         output: String,
@@ -138,7 +144,12 @@ pub struct Question {
     pub follows: bool,
     pub seconds: u64,
     pub megabytes: u64,
-    /// Stands for all of this. Allowing it names it, so nobody allows something they didn't see.
+    /// The other commands of the tool, on one line each. The yes is for them too.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<String>,
+    /// What the yes is for. Missing for a connection.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub counts_for: Option<CountsFor>,
     /// What a connector does that a person has to know, a sentence each. A command of a tool has
     /// nothing here.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -149,9 +160,20 @@ pub struct Question {
     /// A connector in TypeScript, which runs locked in. Everything else is a program.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub code: bool,
+    /// Stands for all of this. Allowing it names it, so nobody allows something they didn't see.
     pub content: String,
     /// The difference to what was allowed before, as `git diff` shows it.
     pub changes: Option<String>,
+}
+
+/// How far a yes to a command of a tool goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CountsFor {
+    /// All commands of the tool, also after a change.
+    Tool,
+    /// All commands of the tools that this conversation makes, or this run, until they are kept.
+    Making,
 }
 
 /// What a person allowed.
@@ -159,8 +181,12 @@ pub struct Question {
 pub(super) struct Approval {
     /// See [`Current::content`].
     pub(super) content: String,
+    /// For a connection, what it can get at. The yes holds as long as this is the same. See
+    /// `reach` in `connections.rs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) reach: Option<String>,
     /// Where the tool was.
-    folder: PathBuf,
+    pub(super) folder: PathBuf,
     /// What it was, to show what changes later.
     shown: Shown,
     at: Timestamp,
@@ -168,7 +194,7 @@ pub(super) struct Approval {
 }
 
 /// A command as a person sees it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(super) struct Shown {
     entry: String,
     files: BTreeMap<String, String>,
@@ -179,21 +205,38 @@ pub(super) struct Current {
     folder: PathBuf,
     command: Command,
     files: BTreeMap<String, Vec<u8>>,
-    /// Another text for everything that has to be allowed again.
     /// See [`Question::says`].
     pub(super) says: Vec<String>,
     /// See [`Question::also`].
     pub(super) also: Vec<String>,
     /// See [`Question::code`].
     pub(super) code: bool,
+    /// Another text for everything that has to be allowed again.
     pub(super) content: String,
+    /// See [`Question::others`].
+    others: Vec<String>,
+    /// The conversation or the run that made this, for a preview of what an agent made.
+    made_in: Option<String>,
 }
 
 impl Approval {
+    /// For all commands of the tool in this folder, now and later, or for its links to a server.
+    pub(super) fn of_all(folder: PathBuf, by: Asker) -> Self {
+        Self {
+            content: String::new(),
+            reach: None,
+            folder,
+            shown: Shown::default(),
+            at: Timestamp::now(),
+            by,
+        }
+    }
+
     pub(super) fn new(current: Current, by: Asker) -> Self {
         Self {
             shown: current.shown(),
             content: current.content,
+            reach: None,
             folder: current.folder,
             at: Timestamp::now(),
             by,
@@ -202,6 +245,13 @@ impl Approval {
 }
 
 impl Current {
+    fn counts_for(&self) -> CountsFor {
+        match self.made_in {
+            Some(_) => CountsFor::Making,
+            None => CountsFor::Tool,
+        }
+    }
+
     fn shown(&self) -> Shown {
         let Command {
             environment,
@@ -308,9 +358,7 @@ impl Tools {
         by: &Asker,
     ) -> Result<Ran> {
         match self.prepare(tool, name, values, preview, by).await? {
-            Prepared::Asks(question) => Ok(Ran::Asks {
-                question: *question,
-            }),
+            Prepared::Asks(question) => Ok(Ran::Asks { question }),
             Prepared::Ready(ready) if ready.follows() => Err(Error::Invalid(format!(
                 "the command `{name}` follows its output, so ask for it piece by piece. In a tool, \
                  give `flab.run` an `onText`"
@@ -336,12 +384,12 @@ impl Tools {
             let message = "a tool can only run the commands in its own extension.yaml";
             return Err(Error::NotAllowed(message.to_owned()));
         }
-        let (current, approval) = self.current_and_approval(tool, name, preview).await?;
+        let (current, may_run) = self.current_and_yes(tool, name, preview).await?;
         let words = current.command.fill(values);
         let words = words
             .map_err(|why| Error::Invalid(format!("the command `{name}` didn't run: {why}")))?;
-        if !may_run(tool, &current, approval.as_ref()) {
-            let question = self.question(name, &current, approval).await?;
+        if !may_run {
+            let question = self.question_of_tool(name, &current).await?;
             return Ok(Prepared::Asks(Box::new(question)));
         }
 
@@ -349,7 +397,7 @@ impl Tools {
         Ok(Prepared::Ready(ready))
     }
 
-    /// Only for a command that a person allowed as it is in `current`.
+    /// Only for a command that may run.
     pub(super) async fn ready(
         &self,
         name: &str,
@@ -357,7 +405,7 @@ impl Tools {
         words: Vec<String>,
     ) -> Result<Ready> {
         let Current { command, files, .. } = current;
-        // From the content that was just compared, so a change of any file can't reach it any more.
+        // From the content that was just read, so a change of any file can't reach it any more.
         let (folder, held) = self
             .blocking(name, move |tools, _| tools.new_folder(&files))
             .await?;
@@ -370,30 +418,50 @@ impl Tools {
         })
     }
 
-    /// What a person has to see before this command can run. Nothing if they allowed it as it is now.
+    /// What a person has to see before this command can run. Nothing if they allowed it.
     pub(crate) async fn asks(&self, tool: &str, name: &str) -> Result<Option<Question>> {
-        let (current, approval) = self.current_and_approval(tool, name, None).await?;
-        if may_run(tool, &current, approval.as_ref()) {
+        let (current, may_run) = self.current_and_yes(tool, name, None).await?;
+        if may_run {
             return Ok(None);
         }
-        self.question(name, &current, approval).await.map(Some)
+        self.question_of_tool(name, &current).await.map(Some)
     }
 
-    async fn current_and_approval(
+    async fn question_of_tool(&self, name: &str, current: &Current) -> Result<Question> {
+        let question = self.question(name, current, None).await?;
+        Ok(Question {
+            others: current.others.clone(),
+            counts_for: Some(current.counts_for()),
+            ..question
+        })
+    }
+
+    /// The command, and whether a person said yes to it.
+    async fn current_and_yes(
         &self,
         tool: &str,
         name: &str,
         preview: Option<&str>,
-    ) -> Result<(Current, Option<Approval>)> {
+    ) -> Result<(Current, bool)> {
         let (name, preview) = (name.to_owned(), preview.map(str::to_owned));
         self.blocking(tool, move |tools, tool| {
             let current = tools.current(tool, &name, preview.as_deref())?;
-            Ok((current, tools.approvals(tool).remove(&name)))
+            let may_run = match &current.made_in {
+                // Not with the yes to the tool itself. An agent shows a tool without asking anybody,
+                // so it could change what the person allowed.
+                Some(id) => tools.approvals(&made_in(id)).contains_key(ALL),
+                // One yes was for all of the extension, and `current` gives nothing else. See 0072.
+                None if is_added(tool) => true,
+                None if preview.is_some() => tools.may_run_typed(tool, &name, &current),
+                None => is_allowed(&tools.approvals(tool), &name, &current.folder),
+            };
+            Ok((current, may_run))
         })
         .await
     }
 
-    /// Allows a command as it is now. `content` is from the [`Question`] that the person saw.
+    /// Allows a tool to run its commands, or a conversation or a run those of the tools that it makes.
+    /// `content` is from the [`Question`] that the person saw.
     pub async fn allow(
         &self,
         tool: &str,
@@ -416,25 +484,91 @@ impl Tools {
                     "the command `{name}` has changed since you saw it, so it isn't allowed"
                 )));
             }
-            let approval = Approval::new(current, by);
-            tools.change_approvals(tool, ("tool.changed", &reference(tool)), |approvals| {
-                approvals.insert(name, approval);
-            })
+            if let Some(id) = &current.made_in {
+                return tools.allow_all(&made_in(id), tool, current.folder, by);
+            }
+            let folder = current.folder.clone();
+            if preview.is_some() {
+                let event = ("tool.changed", &reference(tool));
+                tools.change_approvals(&typed(tool), event, |approvals| {
+                    approvals.insert(name, Approval::new(current, by.clone()));
+                })?;
+            }
+            tools.allow_all(tool, tool, folder, by)
         })
         .await
     }
 
-    /// Takes back what a person allowed. A command that is running goes on.
-    pub async fn withdraw(&self, tool: &str, name: &str, by: &Asker) -> Result<()> {
+    /// Whether a command in the preview of a form may run. The page makes a new preview with every
+    /// few letters, so the yes to the tool isn't one to what is half written: it has to be what the
+    /// tool has already, or what the person allowed last in the form.
+    fn may_run_typed(&self, tool: &str, name: &str, current: &Current) -> bool {
+        let same = |content: &str| content == current.content;
+        is_allowed(&self.approvals(tool), name, &current.folder)
+            && (self
+                .approvals(&typed(tool))
+                .get(name)
+                .is_some_and(|yes| same(&yes.content))
+                || self
+                    .current(tool, name, None)
+                    .is_ok_and(|saved| same(&saved.content)))
+    }
+
+    /// `place` is where the yes is kept.
+    fn allow_all(&self, place: &str, tool: &str, folder: PathBuf, by: Asker) -> Result<()> {
+        self.change_approvals(place, ("tool.changed", &reference(tool)), |approvals| {
+            // It stays as it is if it's there, and takes the place of those to single commands.
+            let known = approvals.remove(ALL).filter(|yes| yes.folder == folder);
+            let yes = known.unwrap_or_else(|| Approval::of_all(folder, by));
+            *approvals = BTreeMap::from([(ALL.to_owned(), yes)]);
+        })
+    }
+
+    /// The person kept this tool with its commands, so that was the yes to them.
+    pub(super) fn yes_by_keeping(&self, tool: &str, folder: &Path, by: &Asker) -> Result<()> {
+        // One with a mistake that somebody else made meanwhile asks later.
+        if Tool::load(folder).is_ok_and(|about| !about.commands.is_empty()) {
+            self.allow_all(tool, tool, folder.to_owned(), by.clone())?;
+        }
+        Ok(())
+    }
+
+    /// Another tool of this name asks for itself.
+    pub(super) fn forget_yes(&self, tool: &str) -> Result<()> {
+        let of = reference(tool);
+        for place in [tool.to_owned(), typed(tool)] {
+            self.change_approvals(&place, ("tool.changed", &of), BTreeMap::clear)?;
+        }
+        self.forget_links(tool)
+    }
+
+    /// Takes back what a person allowed, for all commands of the tool, or with `preview` for all that
+    /// its conversation or run makes. A command that is running goes on.
+    pub async fn withdraw(&self, tool: &str, preview: Option<&str>, by: &Asker) -> Result<()> {
         may_change(by)?;
         not_one_by_one(tool)?;
         if check_tool_name(tool, Path::new("")).is_some() {
             return Err(Error::NotFound(format!("there is no tool {tool:?}")));
         }
-        let name = name.to_owned();
+        let preview = preview.map(str::to_owned);
         self.blocking(tool, move |tools, tool| {
-            tools.change_approvals(tool, ("tool.changed", &reference(tool)), |approvals| {
-                approvals.remove(&name);
+            // Without it, nobody knows whose yes is meant.
+            if preview
+                .as_ref()
+                .is_some_and(|version| tools.version(tool, version).is_none())
+            {
+                return Err(Error::NotFound(
+                    "this preview isn't there any more".to_owned(),
+                ));
+            }
+            let made = preview.and_then(|version| tools.made_in(tool, &version));
+            let places = made.map_or_else(
+                || vec![tool.to_owned(), typed(tool)],
+                |id| vec![made_in(&id)],
+            );
+            let of = reference(tool);
+            places.iter().try_for_each(|place| {
+                tools.change_approvals(place, ("tool.changed", &of), BTreeMap::clear)
             })
         })
         .await
@@ -460,7 +594,9 @@ impl Tools {
             let place = self.version(tool, version).ok_or_else(gone)?;
             let about = super::about(&place).ok_or_else(gone)?;
             let folder = self.own_folder().0.ok_or_else(gone)?.join(tool);
-            return self.named(tool, &place, folder, name, about);
+            let mut current = self.named(tool, &place, folder, name, about)?;
+            current.made_in = self.made_in(tool, version);
+            return Ok(current);
         }
         if is_off(&self.off(), tool) {
             return Err(Error::Conflict(format!(
@@ -520,16 +656,34 @@ impl Tools {
         name: &str,
         about: Tool,
     ) -> Result<Current> {
-        let command = about.commands.into_iter().find(|(known, _)| known == name);
+        let (command, others): (Vec<_>, Vec<_>) = about
+            .commands
+            .into_iter()
+            .partition(|(known, _)| known == name);
+        let command = command.into_iter().next();
         let (_, command) = command.ok_or_else(|| {
             Error::NotFound(format!(
                 "the extension.yaml of {tool:?} names no command {name:?}"
             ))
         })?;
-        read(place, folder, name, command)
+        let mut current = read(place, folder, name, command)?;
+        let others = others.iter().map(|(_, command)| command.to_string());
+        current.others = others.collect();
+        Ok(current)
     }
 
-    /// The names of the commands that are allowed as they are now.
+    /// Writes down which conversation or run made this preview.
+    pub(super) fn note_maker(&self, tool: &str, version: &str, id: &str) -> Result<()> {
+        let place = self.previews().join(tool).join(version).join(MADE_IN);
+        fs::write(&place, id).map_err(at(&place))
+    }
+
+    fn made_in(&self, tool: &str, version: &str) -> Option<String> {
+        let bytes = read_inside(&self.version(tool, version)?, MADE_IN)?;
+        String::from_utf8(bytes).ok()
+    }
+
+    /// The names of the commands that may run without a question.
     pub(super) fn allowed(
         &self,
         found: &super::Found,
@@ -540,20 +694,24 @@ impl Tools {
             let commands = about.commands.iter().filter(|_| version.is_some());
             return commands.map(|(name, _)| name.clone()).collect();
         }
-        let approvals = self.approvals(&found.name);
-        let commands = about.commands.iter().filter(|(name, command)| {
-            let current = approvals
-                .get(name)
-                .zip(version)
-                .and_then(|(approval, version)| {
-                    let folder = found.folder.clone();
-                    let place = self.version(&found.name, version)?;
-                    let current = read(&place, folder, name, command.clone());
-                    Some(current.ok()?.content == approval.content)
-                });
-            current == Some(true)
+        let made = version.and_then(|version| self.made_in(&found.name, version));
+        let of_form = version
+            .filter(|version| made.is_none() && !self.place_of(&found.name).join(version).is_dir());
+        if of_form.is_some() {
+            let may_run = |name: &&String| {
+                let current = self.current(&found.name, name, of_form);
+                current.is_ok_and(|current| self.may_run_typed(&found.name, name, &current))
+            };
+            let names = about.commands.iter().map(|(name, _)| name);
+            return names.filter(may_run).cloned().collect();
+        }
+        let approvals = self.approvals(&made.as_deref().map_or(found.name.clone(), made_in));
+        let commands = about.commands.iter().map(|(name, _)| name);
+        let allowed = commands.filter(|name| match made {
+            Some(_) => approvals.contains_key(ALL),
+            None => is_allowed(&approvals, name, &found.folder),
         });
-        commands.map(|(name, _)| name.clone()).collect()
+        allowed.cloned().collect()
     }
 
     /// Without a file that can be read, nothing is allowed.
@@ -564,8 +722,7 @@ impl Tools {
     }
 
     fn approvals_file(&self, tool: &str) -> PathBuf {
-        let folder = self.shared.core.data().join("approvals");
-        folder.join(format!("{tool}.json"))
+        file_of(self.shared.core.data(), tool)
     }
 
     /// `event` is what everybody hears if this changes something.
@@ -627,6 +784,8 @@ impl Tools {
             also: current.also.clone(),
             code: current.code,
             changes,
+            others: Vec::new(),
+            counts_for: None,
         })
     }
 
@@ -649,10 +808,30 @@ impl Tools {
     }
 }
 
-/// Whether a person said yes to this command as it is now. For a tool of somebody else, that was one
-/// yes for all of the extension, and [`Tools::current`] gives nothing else. See 0072.
-fn may_run(tool: &str, current: &Current, approval: Option<&Approval>) -> bool {
-    is_added(tool) || approval.is_some_and(|approval| approval.content == current.content)
+/// Whether a person said yes to this command, wherever its text and its files are by now. A tool in
+/// another folder is another tool. The entries under a name are from before one yes was for all.
+fn is_allowed(approvals: &BTreeMap<String, Approval>, name: &str, folder: &Path) -> bool {
+    let mut yes = [ALL, name].into_iter().filter_map(|key| approvals.get(key));
+    yes.any(|yes| yes.folder == folder)
+}
+
+/// Where the yes to what a conversation or a run makes is kept.
+fn made_in(id: &str) -> String {
+    format!("{MADE_IN}/{id}")
+}
+
+/// Where the commands are kept that a person allowed in a form, each as it was.
+fn typed(tool: &str) -> String {
+    format!("{TYPED}/{tool}")
+}
+
+fn file_of(data: &Path, name: &str) -> PathBuf {
+    data.join("approvals").join(format!("{name}.json"))
+}
+
+/// The conversation is deleted, and what it may run goes with it.
+pub(crate) fn forget_maker(data: &Path, id: &str) {
+    let _ = fs::remove_file(file_of(data, &made_in(id)));
 }
 
 fn not_one_by_one(tool: &str) -> Result<()> {
@@ -725,6 +904,8 @@ pub(super) fn current_that_says(
         also,
         code: false,
         content: hex(&hash.finalize()),
+        others: Vec::new(),
+        made_in: None,
     })
 }
 

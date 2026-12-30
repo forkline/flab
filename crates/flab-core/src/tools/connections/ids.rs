@@ -2,7 +2,7 @@
 //! asked about, so Flab asks before it gets one. See "Before an id goes out" in
 //! `docs/decisions/0084-forkline-on-the-map.md`.
 //!
-//! A yes is kept with the other ones of the connection, and holds for it as it is now: `ids` for
+//! A yes is kept with the other ones of the connection, and holds while it gets at the same: `ids` for
 //! every conversation, `ids/<conversation>` for one.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -65,9 +65,14 @@ pub struct IdsAsk {
     pub program: bool,
 }
 
+/// Whether a yes to ids holds for the connection as it is now: they go to the same server.
+fn is_for(approval: &Approval, asked: &Asked) -> bool {
+    approval.content == asked.key || approval.reach.as_ref() == Some(&asked.reach)
+}
+
 /// What a person said of the ids for this connection as it is now.
-pub(super) fn said_of(approvals: &BTreeMap<String, Approval>, key: &str) -> Ids {
-    let holds = |one: &Approval| one.content == key;
+pub(super) fn said_of(approvals: &BTreeMap<String, Approval>, asked: &Asked) -> Ids {
+    let holds = |one: &Approval| is_for(one, asked);
     if approvals.get(ALWAYS).is_some_and(holds) {
         return Ids::Always;
     }
@@ -88,7 +93,7 @@ impl Tools {
         if asked.has_token {
             return Ids::Token;
         }
-        said_of(&self.approvals(&approvals_of(name)), &asked.key)
+        said_of(&self.approvals(&approvals_of(name)), asked)
     }
 
     /// Lets a connection have the ids of tasks, of one conversation or of all. `content` is from the
@@ -117,16 +122,16 @@ impl Tools {
                 }
                 None => ALWAYS.to_owned(),
             };
-            let mut current = asked.current;
-            current.content.clone_from(&asked.key);
-            let approval = Approval::new(current, by);
             let reference = Ref::local(super::KIND, name.to_owned());
             let event = ("connection.changed", &reference);
             tools.change_approvals(&approvals_of(name), event, |approvals| {
                 // Those from before the connection changed say nothing any more.
                 approvals.retain(|one, held| {
-                    !(one == ALWAYS || one.starts_with("ids/")) || held.content == asked.key
+                    !(one == ALWAYS || one.starts_with("ids/")) || is_for(held, &asked)
                 });
+                let key = asked.key.clone();
+                let mut approval = asked.yes(by);
+                approval.content = key;
                 approvals.insert(entry, approval);
             })
         })

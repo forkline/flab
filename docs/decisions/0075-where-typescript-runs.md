@@ -166,19 +166,23 @@ A component that waits for a line that never comes is ended when its time is ove
 
 One that only reads the servers it names needs no warning ([0072](0072-what-an-extension-is-made-of.md)).
 
-| The connector | Before Flab asks it | Asked again when this changes |
+**Setting a connection up on Flab's page is the yes to it:** the form says what they allow with it, such as its command, its server and the file of its token, and the person presses "Save". That is a yes to what the form showed, and if saving would allow anything else, Flab asks after it. So Flab asks only about one that came another way, such as with a `git pull` or from an agent that wrote the file, and about one of yours that somebody else changed.
+
+| The connector | One that you didn't set up here | Asked again when this changes |
 | --- | --- | --- |
 | Reads one server, or several that its author named, without a token | Nothing | – |
-| Gets a token from Flab for its only server | A yes | The token's file, its server, its header, the server of `talks-to` |
-| Gets a token and has several servers, or has no token and several servers of which one is a whole setting | A yes: it can pass on what it reads to all of them | The connector, one of its files, or a setting |
-| Has `changes: true`, or `runs` programs | A yes, as for a command | The connector, one of its files, or a setting |
-| Has `writes`: requests that Flab sends when you press a button ([0084](0084-forkline-on-the-map.md)) | A yes, with each of these requests | The connector, one of its files, or a setting |
+| Gets a token from Flab for its only server | A yes | The token's file, its header, or a server |
+| Gets a token and has several servers, or has no token and several servers of which one is a whole setting | A yes: it can pass on what it reads to all of them | A server, or the token |
+| Has `changes: true`, or `runs` programs | A yes, as for a command | A server, `changes`, or a program in `runs`. For a command, its words with the settings in them |
+| Has `writes`: requests that Flab sends when you press a button ([0084](0084-forkline-on-the-map.md)) | A yes, with each of these requests | One of these requests, or a server |
 
-- **A connector in WebAssembly is the same in every case.** Where its code counts, Flab says that it is compiled code, so you can't read there what it does, and shows its size and a hash. The other files of its folder are shown as the source that its author gives. Nothing shows that the `.wasm` was made from them.
-- **With a token and one server, the code doesn't count.** It never sees the token, can only read with it, and only from that server.
-- **With several servers, the code counts,** because it decides what goes from one to another. A server that is a whole setting, such as `{server}`, can be one at home.
+- **Its code and its other settings may change without a question.** Every change of a file used to ask again, also a filter that you had just typed and each update of Flab that touched a connector. But the locked process holds the code to the servers, the tokens and the requests of the table, whatever the code says. A program had your whole account before the change. **What you risk now:** whoever can write to your Flab repository can change what a connector of yours does with those servers and programs, and Flab doesn't show it to you first. Git does.
+- **A change by somebody else isn't hidden under one of yours.** If the connection asks because of what a colleague changed, saving your own values in the form doesn't say yes to that. The question stays until you answer it.
+- **A connector in WebAssembly is the same in every case.** Where it asks because of what the code can do, Flab says that it is compiled code, so you can't read there what it does, and shows its size and a hash. The other files of its folder are shown as the source that its author gives. Nothing shows that the `.wasm` was made from them.
+- **With a token and one server,** the code never sees the token, can only read with it, and only from that server.
+- **With several servers, the question names them all,** because the code decides what goes from one to another. A server that is a whole setting, such as `{server}`, can be one at home.
 - **With `runs`, the connector can do whatever you can.** A program is not locked in, and the code decides what it is told. `changes` limits the requests that Flab makes, not the programs. The code can get what a program can give: `gh auth token` prints the token of `gh`. Flab refuses a few shells in `runs`, which protects from nothing, as `env` or `python3` do the same. Only your yes protects.
-- **With `writes`, the code counts too,** although Flab makes the requests and the code can't change them: it says what you see before you press, and what came of it. So the connection asks again after an update of Flab that changes the connector.
+- **With `writes`,** Flab makes the requests and the code can't change them. It does say what you see before you press, and what came of it, so another version of it could show you something wrong.
 - **A program that speaks the contract** (`contract: 1`) is a command, and is allowed like one: Flab shows the command and says that it has no sandbox. It can read a token's file itself.
 - **Flab says in plain words what it asks for:** which programs, that it can do whatever those can, which file the token is in and where it goes.
 
