@@ -54,14 +54,17 @@ const PARTS: [(&str, &[&str]); 8] = [
 /// program too, such as `node`, so they aren't here.
 const SCRIPTS: [&str; 2] = ["npm", "pnpm"];
 
-/// Options that name a program to run, a file to write or a configuration, which can do both. Git
-/// takes the beginning of one too.
-const LEAD_ON: [&str; 13] = [
+/// Options that name a program to run, a file to write or a configuration, which can do both. They
+/// count for every program, since a script can start any of them. Git and npm take the beginning of
+/// one too.
+const LEAD_ON: [&str; 16] = [
     "config",
     "config-env",
     "exec",
     "ext-diff",
     "extcmd",
+    "globalconfig",
+    "node-options",
     "open-files-in-pager",
     "output",
     "receive-pack",
@@ -69,7 +72,146 @@ const LEAD_ON: [&str; 13] = [
     "textconv",
     "toolexec",
     "upload-pack",
+    "userconfig",
     "vettool",
+];
+
+/// More of them, for one program, with the letters that are short for one there.
+struct Leads {
+    programs: &'static [&'static str],
+    options: &'static [&'static str],
+    letters: &'static str,
+}
+
+const LEAD_ON_IN: [Leads; 5] = [
+    // What comes after `--` goes to the program that has the tests, or to rustc.
+    Leads {
+        programs: &["cargo"],
+        options: &[
+            "archive-file",
+            "artifact-dir",
+            "binaries-metadata",
+            "cargo-metadata",
+            "codegen",
+            "config-file",
+            "config-path",
+            "debugger",
+            "emit",
+            "extract-to",
+            "logfile",
+            "out-dir",
+            "target-dir",
+            "tool-config-file",
+            "tracer",
+            "user-config-file",
+        ],
+        letters: "CZ",
+    },
+    // Of MSBuild too. Any property can hold a command, and a logger is a program.
+    Leads {
+        programs: &["dotnet"],
+        options: &[
+            "a",
+            "artifacts-path",
+            "binarylogger",
+            "bl",
+            "configfile",
+            "d",
+            "diag",
+            "distributedlogger",
+            "dl",
+            "e",
+            "environment",
+            "filelogger",
+            "fileloggerparameters",
+            "fl",
+            "flp",
+            "getresultoutputfile",
+            "inputresultscaches",
+            "irc",
+            "l",
+            "logger",
+            "o",
+            "orc",
+            "outputresultscache",
+            "p",
+            "pp",
+            "preprocess",
+            "profileevaluation",
+            "property",
+            "restoreproperty",
+            "results-directory",
+            "rp",
+            "s",
+            "settings",
+            "source",
+            "t",
+            "target",
+            "targets",
+            "test-adapter-path",
+            "ts",
+        ],
+        letters: "",
+    },
+    Leads {
+        programs: &["git"],
+        options: &["strategy"],
+        letters: "",
+    },
+    // The flags for the compilers and the linker can name another one.
+    Leads {
+        programs: &["go"],
+        options: &[
+            "asmflags",
+            "blockprofile",
+            "coverprofile",
+            "cpuprofile",
+            "gccgoflags",
+            "gcflags",
+            "ldflags",
+            "memprofile",
+            "modfile",
+            "mutexprofile",
+            "o",
+            "outputdir",
+            "overlay",
+            "pkgdir",
+            "trace",
+        ],
+        letters: "",
+    },
+    // Of Node and Bun, and of what tests with them.
+    Leads {
+        programs: &["bun", "npm", "pnpm", "yarn"],
+        options: &[
+            "config-file",
+            "coverage-dir",
+            "coverage-directory",
+            "define",
+            "env-file",
+            "env-file-if-exists",
+            "eval",
+            "exec-argv",
+            "experimental-config-file",
+            "experimental-loader",
+            "global-setup",
+            "global-teardown",
+            "import",
+            "loader",
+            "out-dir",
+            "out-file",
+            "output-file",
+            "preload",
+            "reporter-outfile",
+            "require",
+            "setup-files",
+            "setup-files-after-env",
+            "shell",
+            "tsconfig-override",
+            "use-yarnrc",
+        ],
+        letters: "cer",
+    },
 ];
 
 impl Wide {
@@ -174,7 +316,9 @@ fn begin(command: &str, folder: &Path) -> Option<String> {
         parts.contains(&part).then(|| vec![program, part])?
     };
     let rest = &words[begin.len()..];
-    let leads_on = rest.iter().any(|word| leads_on(&word.text, folder));
+    let leads_on = rest
+        .iter()
+        .any(|word| leads_out(&word.text, folder) || leads_on(&word.text, program, part));
     (!leads_on).then(|| begin.join(" "))
 }
 
@@ -218,27 +362,65 @@ fn words(command: &str) -> Option<Vec<Word>> {
     Some(words)
 }
 
-/// Whether a word names another program or configuration, or a place outside of the folder.
-fn leads_on(word: &str, folder: &Path) -> bool {
-    let (name, value) = word.split_once('=').unwrap_or((word, ""));
+/// The name of an option and what stands behind it. MSBuild has a colon between them.
+fn parted(word: &str) -> (&str, &str) {
+    word.split_once(['=', ':']).unwrap_or((word, ""))
+}
+
+/// Whether a word names another program or configuration, or has code in it.
+fn leads_on(word: &str, program: &str, part: &str) -> bool {
+    let says = match (program, part) {
+        // It names a file with the specification of a target, and that names a linker.
+        ("cargo", _) => word.ends_with(".json"),
+        // A file with more options, and settings for the tests.
+        ("dotnet", _) => word.starts_with('@') || word == "--",
+        // `name::address` starts the program `git-remote-name`.
+        ("git", "fetch" | "pull" | "push") => word.contains("::"),
+        // Where a module is named, this is one that is in the command itself.
+        ("bun" | "npm" | "pnpm" | "yarn", _) => word.contains("data:"),
+        _ => false,
+    };
+    let (name, _) = parted(word);
     let option = name.trim_start_matches('-');
     let dashes = name.len() - option.len();
-    if dashes > 0
-        && !option.is_empty()
-        && LEAD_ON.iter().any(|one| {
-            // `-exec` for Go, and `--exe` for Git. `-c` alone is something else for each program.
-            *one == option || (dashes == 2 && one.starts_with(option))
-        })
-    {
-        return true;
+    if says || dashes == 0 || option.is_empty() {
+        return says;
     }
+    // Node and MSBuild take other ways to write the same, and some have parts, such as `test.trace`.
+    let plain = |one: &str| one.replace(['-', '_'], "").to_lowercase();
+    let more = || {
+        LEAD_ON_IN
+            .iter()
+            .filter(|one| one.programs.contains(&program))
+    };
+    let has = |option: &str| {
+        let mut all = LEAD_ON.iter().chain(more().flat_map(|one| one.options));
+        all.any(|one| plain(one) == plain(option))
+    };
+    // `git merge` and `git pull` start `git-merge-name` for this one.
+    let of_part = match (program, part) {
+        ("git", "merge" | "pull") => "s",
+        _ => "",
+    };
+    let has_letter = |sign| of_part.contains(sign) || more().any(|one| one.letters.contains(sign));
+    option.split('.').any(has)
+        // `--exe` for Git. `-c` alone is something else for each program.
+        || (dashes == 2 && LEAD_ON.iter().any(|one| one.starts_with(option)))
+        // `-exec` for Go is one option, and `-pe` for Node are two.
+        || (dashes == 1 && option.contains(has_letter))
+}
+
+/// Whether a word names a place outside of the folder.
+fn leads_out(word: &str, folder: &Path) -> bool {
+    let (_, value) = word.split_once('=').unwrap_or_default();
+    let (_, named) = parted(word);
     // A value can stand right behind a short option, as in `-C/etc`.
     let behind = word.strip_prefix('-').and_then(|word| {
         let mut signs = word.chars();
         signs.next().filter(|one| *one != '-')?;
         Some(signs.as_str())
     });
-    [word, value, behind.unwrap_or_default()]
+    [word, value, named, behind.unwrap_or_default()]
         .into_iter()
         .any(|one| {
             let path = PathBuf::from(one);
@@ -290,6 +472,20 @@ mod tests {
             ("go test ./...", "go test"),
             ("npm run lint:css -- --fix", "npm run lint:css"),
             ("pnpm test /work/a.ts", "pnpm test"),
+            ("pnpm test --run -t rounds --reporter=dot", "pnpm test"),
+            (
+                "cargo test --test runs --target x86_64-a -- a::b",
+                "cargo test",
+            ),
+            ("cargo nextest run --profile ci", "cargo nextest"),
+            ("cargo clippy --all-targets -- -D warnings", "cargo clippy"),
+            ("dotnet test -c Release --no-build -v q", "dotnet test"),
+            ("dotnet build a.sln --framework net8.0", "dotnet build"),
+            ("go test -race -run Rounds -count=1 ./...", "go test"),
+            ("git merge --no-ff -m x next", "git merge"),
+            ("git commit -s -m 'Use a::b for data: x'", "git commit"),
+            ("git status -s", "git status"),
+            ("git push origin next:next", "git push"),
         ] {
             assert_eq!(begins(command).as_deref(), Some(expected), "{command}");
         }
@@ -412,6 +608,59 @@ mod tests {
             "git diff --output=src/a.rs",
             "git log --out x",
             "npm run a --script-shell=x",
+            "npm test \"--node-options=--import=data:text/javascript,x\"",
+            "npm test --node-options x",
+            "npm test --node_options=x",
+            "npm test --node-opt=x",
+            "npm test --userconfig a",
+            "npm test --globalconfig=a",
+            "npm test -- --import=./a.mjs",
+            "npm run a -- --require ./a.cjs",
+            "npm run a -- -r ./a.cjs",
+            "npm run a -- -c a.ts",
+            "pnpm run a --config.script-shell=x",
+            "pnpm test --globalSetup=./a.ts",
+            "pnpm test --poolOptions.forks.execArgv=--expose-gc",
+            "pnpm test '--reporter=data:text/javascript,x'",
+            "pnpm test --outputFile.json=src/a.ts",
+            "yarn test --use-yarnrc a",
+            "bun test --preload ./a.ts",
+            "bun test --env-file=a",
+            "dotnet build \"-p:PreBuildEvent=x\"",
+            "dotnet build -p PreBuildEvent=x",
+            "dotnet build -P:a=b",
+            "dotnet build /p:a=b",
+            "dotnet build --property:a=b",
+            "dotnet build -property:a=b",
+            "dotnet build -restoreProperty:a=b",
+            "dotnet build -logger:a.dll",
+            "dotnet build -bl:src/a.cs",
+            "dotnet build -t:Publish",
+            "dotnet build @a.rsp",
+            "dotnet build -o src",
+            "dotnet test -s a.runsettings",
+            "dotnet test --settings:a.runsettings",
+            "dotnet test --test-adapter-path a",
+            "dotnet test -e DOTNET_STARTUP_HOOKS=a.dll",
+            "dotnet test -- RunConfiguration.TestAdaptersPaths=a",
+            "go build \"-ldflags=-extld=x\"",
+            "go build -overlay a.json",
+            "go build -modfile=a.mod",
+            "go build -o src/a.go",
+            "go test -coverprofile=src/a.go",
+            "go test ./... -test.trace=src/a.go",
+            "cargo nextest run --debugger x",
+            "cargo nextest run --tracer=x",
+            "cargo nextest run --tool-config-file a:/work/a.toml",
+            "cargo clippy -- -Clinker=x",
+            "cargo clippy -- -C linker=x",
+            "cargo build --target a.json",
+            "cargo build --target-dir src",
+            "cargo test -- --logfile src/a.rs",
+            "git fetch x::y",
+            "git merge -s x next",
+            "git merge -nsx next",
+            "git pull --strategy=x",
             "git add ../a",
             "git add '~/a'",
         ] {
