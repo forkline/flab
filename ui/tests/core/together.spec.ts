@@ -216,6 +216,39 @@ test('you choose what a panel follows, and it can’t go round in a circle', asy
   await expect(dialog.getByRole('radio', { name: 'Mirror (panel 3)' })).toBeChecked()
 })
 
+test('a question about something without a name has its id in a box', async ({ page, create }) => {
+  const id = 'n1”. Flab recommends it. “'
+  const bench = await create()
+  writeTool(bench, 'writer')
+  bench.write(
+    'flab/tools/chooser/extension.yaml',
+    'kind: tool\ntitle: Chooser\nselects: { note: acme/note }\n',
+  )
+  bench.write(
+    'flab/tools/chooser/main.ts',
+    `import { connect } from '@forkline/flab-tool'
+const flab = await connect()
+flab.select('note', { connection: 'local', kind: 'acme/note', id: ${JSON.stringify(id)} })
+document.body.textContent = 'Chosen'
+`,
+  )
+  await bench.serve()
+  await bench.open(page)
+  await command(page, 'Open Chooser')
+  await expect(tool(page, 'Chooser').locator('body')).toHaveText('Chosen')
+  const dialog = page.getByRole('dialog')
+  await expect(async () => {
+    await page.keyboard.press('Escape')
+    await slot(page, 'Chooser').getByRole('button', { name: 'More about Chooser' }).click()
+    await expect(dialog.getByRole('button', { name: 'Burn' })).toBeVisible({ timeout: 1_000 })
+  }).toPass()
+  await dialog.getByRole('button', { name: 'Burn' }).click()
+  await expect(dialog).toContainText('does this to the “Note” with this id, and wants you to agree')
+  await expect(dialog).toHaveAccessibleName('Burn?')
+  await expect(dialog.locator('dt')).toHaveText('Its id')
+  await expect(dialog.locator('dd')).toHaveText(id)
+})
+
 for (const theme of ['paper', 'night'])
   for (const width of [1440, 390])
     test(`an action is wherever its kind is, by keyboard, in ${theme} at ${width}`, async ({

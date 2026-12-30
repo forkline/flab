@@ -74,7 +74,7 @@ Press Ctrl+K and choose "Open Run title". It follows the run that you select in 
 **A tool has at most 20 `inputs` and 20 `selects`,** and at most 50 of anything else that it lists. `flab check` says so. The page keeps what a tool reads for each input, and a person has to be able to read what a tool may do.
 
 - **What isn't in the file is refused.** A tool can read what it follows and what it saves without saying so in `reads`. Flab still shows you that it does. See [0017](decisions/0017-tools-communicate-through-flab.md#a-tool-may-read-what-it-follows-and-what-it-saves).
-- **Flab asks you before one of your tools does something to a run or a work item.** The question is in Flab's own words, so a tool can't hide what it asks for.
+- **Flab asks you before one of your tools does something to a run or a work item.** The question is in Flab's own words, so a tool can't hide what it asks for. It names a run, a factory or a product as Flab knows it, and refuses one that Flab doesn't know.
 - The folder is the tool's name, with letters, digits, `-` and `_`. What a tool stored belongs to that name. See [0035](decisions/0035-one-file-for-a-tool.md) for two tools with one name.
 
 ### What Flab reads

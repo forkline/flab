@@ -13,7 +13,7 @@ import { inWords, newRights, rightsNow } from './rights.ts'
 import type { Services } from './Slot.svelte'
 import type { Adds } from './shared.ts'
 import { works } from './talk/words.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 import WishForm from './WishForm.svelte'
 import { watched } from './watched.svelte.ts'
 
@@ -130,7 +130,7 @@ const keep = (base: string | null = null) =>
   doing(async () => {
     if (!tool || !shown) return
     conflict = undefined
-    const title = visibly(tool.title)
+    const title = quoted(tool.title)
     const { inputs, selects, wide } = tool
     // By then the page may be gone, and what it was for with it.
     const place = into
@@ -138,7 +138,7 @@ const keep = (base: string | null = null) =>
     const how = await editor.do({
       tool: name,
       edit: { do: 'take', conversation: of, base },
-      title: shown.new ? `Add “${title}” to your tools?` : `Change “${title}”?`,
+      title: shown.new ? `Add ${title} to your tools?` : `Change ${title}?`,
       yes: 'Keep it',
       about: `An agent wrote these files. Flab hasn’t judged what they do. ${inWords(tool, adds)}`,
     })
@@ -147,7 +147,7 @@ const keep = (base: string | null = null) =>
       conflict = how
       return
     }
-    const words = `“${title}” is in tools/${name}. You can take that back in its history.`
+    const words = `${title} is in tools/${name}. You can take that back in its history.`
     try {
       await place?.put({ name, inputs, selects, wide, first: true })
     } catch (error) {

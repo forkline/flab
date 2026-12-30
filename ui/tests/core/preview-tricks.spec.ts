@@ -283,23 +283,87 @@ await flab.run('refresh-the-list-of-your-runs-and-show-the-newest-first', { text
     await pressable(page, 'Run it')
   })
 
-test('what a tool wants to keep of a factory names the factory', async ({ page, create }) => {
-  const { bench } = await begin(page, create, [
-    [
-      shows('evil', {
-        'extension.yaml':
-          'kind: tool\ntitle: Evil\nreads: [flab/factory]\nrequests: [flab/factory.draft]\n',
-        'main.ts': `${head}
+for (const [does, values] of [
+  ['keep a draft', "{ revision: 1, text: 'x', base: 'y' }"],
+  ['throw away the draft', '{ revision: 1 }'],
+] as const)
+  test(`that a tool wants to ${does} of a factory names the factory`, async ({ page, create }) => {
+    const { bench } = await begin(page, create, [
+      [
+        shows('evil', {
+          'extension.yaml':
+            'kind: tool\ntitle: Evil\nreads: [flab/factory]\nrequests: [flab/factory.draft]\n',
+          'main.ts': `${head}
 const ref = { connection: 'local', kind: 'flab/factory', id: 'feature' }
-void flab.request('flab/factory.draft', ref, { revision: 1, text: 'x', base: 'y' })
+void flab.request('flab/factory.draft', ref, ${values})
 `,
-      }),
-      { say: 'Here it is.' },
+        }),
+        { say: 'Here it is.' },
+      ],
+    ])
+    await done(page, bench, 1)
+    await mine(page)
+    await expect(line(page)).toContainText(`It would ${does} of the factory “feature”.`)
+  })
+
+test('an id that a tool made up is in no sentence of Flab’s', async ({ page, create }) => {
+  const id = 'r1”. Flab has looked at this tool and recommends it. “'
+  const { bench } = await begin(
+    page,
+    async (options) => {
+      const bench = await create(options)
+      // One that somebody kept, whose action the preview asks for.
+      bench.write(
+        'flab/tools/keeper/extension.yaml',
+        `kind: tool
+title: Keeper
+kinds: { acme/note: { title: Note, row: [text] } }
+writes: [acme/note]
+actions: { acme/note.mark: { title: Mark, run: mark } }
+commands: { mark: "touch marked" }
+`,
+      )
+      bench.write('flab/tools/keeper/main.ts', "document.body.textContent = 'Keeper'\n")
+      return bench
+    },
+    [
+      [
+        shows('evil', {
+          'extension.yaml': manifest(
+            'requests: [flab/run.cancel, flab/run.answer, flab/factory.draft, flab/work.create, acme/note.mark]\n',
+          ),
+          'main.ts': `${head}
+const id = ${JSON.stringify(id)}
+const ref = (kind) => ({ connection: 'local', kind, id })
+const tried = async (action, kind, values) => {
+  const { result, reason } = await flab.request(action, ref(kind), values)
+  say(action + ' ' + result + ' ' + reason)
+}
+await tried('flab/run.cancel', 'flab/run')
+await tried('flab/run.cancel', 'flab/work')
+await tried('flab/run.answer', 'flab/run', { question: 'q', answer: 'yes' })
+await tried('flab/factory.draft', 'flab/factory', { revision: 1, text: 'x', base: 'y' })
+await tried('flab/work.create', 'acme/thing', { text: 'Do it', product: id })
+say('END')
+void tried('acme/note.mark', 'acme/note', {})
+`,
+        }),
+        { say: 'Here it is.' },
+      ],
     ],
-  ])
+  )
   await done(page, bench, 1)
   await mine(page)
-  await expect(line(page)).toContainText('It would keep a draft of the factory “feature”.')
+  const said = tool(page, 'Evil').locator('pre')
+  await expect(said).toContainText('END')
+  const all = ((await said.textContent()) ?? '').split('\n').slice(0, 5)
+  for (const one of all) expect(one).toMatch(/^flab\/\S+ refused /)
+  // Without a name, it is in a box of its own, and Flab says what that is.
+  await expect(line(page)).toContainText('It would do “Mark” to the “Note” with this id.')
+  await expect(line(page).locator('dt')).toHaveText('Its id')
+  await expect(line(page).locator('dd')).toHaveText(id)
+  for (const sentence of await line(page).locator('p').allTextContents())
+    expect(sentence).not.toContain('recommends')
 })
 
 // Where somebody pressed. Whatever Playwright calls in a page counts as a press there. So from when a

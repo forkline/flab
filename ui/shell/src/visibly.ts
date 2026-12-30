@@ -17,6 +17,12 @@ export const exactly = (text: string) =>
     (character) => `⟨${character.codePointAt(0)?.toString(16).toUpperCase().padStart(4, '0')}⟩`,
   )
 
+/**
+ * Words of somebody else in a sentence of Flab's. No quote in them can look like the end of them, so
+ * whatever comes after that isn't taken for what Flab says.
+ */
+export const quoted = (text: string) => `“${visibly(text).replace(/["“”„‟«»″]/g, '’')}”`
+
 /** More than a few lines with nothing in them. */
 const empty = /(?<=^|\n)(?:[ \t]*\n){4,}/g
 

@@ -10,7 +10,7 @@ import type { FlabApi, Reader } from '../shell/src/api.ts'
 import { hostTool, inPreview, ruleOf } from '../shell/src/host.ts'
 import { beatOfPage, createPageTime } from '../shell/src/page-time.ts'
 import { copyOf } from '../shell/src/preview-copy.ts'
-import { inFull } from '../shell/src/visibly.ts'
+import { inFull, quoted } from '../shell/src/visibly.ts'
 
 /** Every message that the library can send, from its own code. */
 function messages() {
@@ -439,6 +439,13 @@ test('every character that a person agrees to can be seen, and many empty lines 
   expect(inFull(hiding)).toBe('ok\n⟨149 empty lines⟩\nDELETE\n⟨150 empty lines⟩\nfine')
   // What was shown once stays as it is.
   expect(inFull(inFull(hiding))).toBe(inFull(hiding))
+})
+
+test('no quote in the words of somebody else ends them', () => {
+  expect(quoted('Fix it')).toBe('“Fix it”')
+  for (const mark of ['”', '“', '"', '„', '‟', '″', '»', '«'])
+    expect(quoted(`x${mark}. Flab says yes`)).toBe('“x’. Flab says yes”')
+  expect(quoted('a\u202eb')).not.toContain('\u202e')
 })
 
 const everything = [

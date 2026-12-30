@@ -4,7 +4,7 @@ import { type ActionValues, opensCommands } from '@forkline/flab-tool/protocol'
 import type { CommandQuestion } from './api.ts'
 import Words from './form/Words.svelte'
 import { steadyIn } from './talk/steady.svelte.ts'
-import { inFull, visibly } from './visibly.ts'
+import { inFull, quoted, visibly } from './visibly.ts'
 
 interface Props {
   /** Of the tool, or of the connection. */
@@ -154,7 +154,7 @@ function onkeydown(event: KeyboardEvent) {
           Flab gets the tickets of this connection with the command below. It runs on your computer
           while you look at them.
         {:else}
-          The tool “{visibly(title)}” wants to run this on your computer.
+          The tool {quoted(title)} wants to run this on your computer.
         {/if}
         Flab has no sandbox, so it can do whatever you can: read and change your files, use your
         sign-ins, and send things away.
