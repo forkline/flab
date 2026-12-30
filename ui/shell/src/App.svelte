@@ -1972,8 +1972,11 @@ function toAddProduct() {
 /** The factory that a first run begins with. */
 let startWith = $state<string>()
 
+/** Not while they are still being read: the form waits for them. */
+const isWithoutProduct = () => products.value?.length === 0 || hasNoProducts()
+
 function startRun() {
-  if (!products.value?.length) return toAddProduct()
+  if (isWithoutProduct()) return toAddProduct()
   if (!dialog) before = document.activeElement
   dialog = 'start'
 }
@@ -1984,7 +1987,7 @@ async function startForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   if (target.kind !== 'flab/work' || !work) {
     return { result: 'refused', reason: 'There is no such work item.' }
   }
-  if (!products.value?.length) {
+  if (isWithoutProduct()) {
     return { result: 'refused', reason: 'There is no product yet. Add one in Setup.' }
   }
   // Flab's own tools ask only when somebody presses the button, also soon after another question.
@@ -1996,6 +1999,18 @@ async function startForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   })
   return { result: started ? 'done' : 'declined' }
 }
+
+// The form for a run was opened before the products were read, and there is none.
+$effect(() => {
+  if (dialog !== 'start' || !isWithoutProduct()) return
+  untrack(() => {
+    startFrom?.answer(false)
+    startFrom = undefined
+    startWith = undefined
+    dialog = undefined
+    toAddProduct()
+  })
+})
 
 function checkHere(ticket?: Ticket, answer?: (started: boolean) => void) {
   if (!products.value?.length) return toAddProduct()

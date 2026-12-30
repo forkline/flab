@@ -64,8 +64,13 @@ const factories = $derived({
 })
 
 let dialog = $state<HTMLDialogElement>()
-const wanted = untrack(() => work?.product ?? first)
-let name = $state(untrack(() => (products.find((one) => one.name === wanted) ?? products[0])?.name))
+/** The product that it begins with. */
+const usual = () => (products.find((one) => one.name === (work?.product ?? first)) ?? products[0])?.name
+let name = $state(untrack(usual))
+// The products can be read only after this has opened.
+$effect(() => {
+  if (name === undefined) name = usual()
+})
 const text = $derived(work ? work.text : kept.text)
 let factory = $state('')
 let phase = $state<'writing' | 'sending' | 'unknown'>('writing')
@@ -386,6 +391,8 @@ const named = (version: string) => version.replace(/@(.{7}).*/, ' ($1)')
           Flab couldn’t load the list of engines. {noEngines}
           <button type="button" onclick={() => tries++}>Try again</button>
         </span>
+      {:else if name === undefined}
+        <span>Flab is still reading your products.</span>
       {:else if starts === 'looking'}
         <span>Flab is still looking at what this repository starts by itself.</span>
       {:else if starts === 'failed'}

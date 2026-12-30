@@ -1,5 +1,6 @@
 /** Runs from the page, against a real core. */
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readFileSync, rmSync } from 'node:fs'
+import type { Page } from '@playwright/test'
 import { command, openRaw, selectRun, title, tool } from '../flab.ts'
 import { expect, list, press, question, runsOf, start, state, test, viewer } from './base.ts'
 import { approve, Bench, write } from './bench.ts'
@@ -130,6 +131,51 @@ stages:
   await press(page, 'Accept')
   await expect(state(page)).toHaveText('succeeded')
   expect(bench.git('shop', 'show', 'flab/answer-right:answer')).toBe('right')
+})
+
+/** Holds back what Flab says about the products, until it is let through. */
+async function holdProducts(page: Page) {
+  const gate = Promise.withResolvers<void>()
+  await page.route('**/api/products', async (route) => {
+    await gate.promise
+    await route.continue()
+  })
+  return gate.resolve
+}
+
+test('a run asked for before the products are read waits for them in its form', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await bench.serve()
+  await bench.open(page)
+  const read = await holdProducts(page)
+  await page.reload()
+  await command(page, 'Start a run')
+  await page.getByLabel('What to do').fill('Answer right')
+  await expect(page.getByRole('dialog')).toContainText('Flab is still reading your products.')
+  read()
+  await expect(page.getByLabel('Product')).toHaveValue('shop')
+  await expect(page.getByLabel('What to do')).toHaveValue('Answer right')
+  await expect(page.getByRole('dialog')).not.toContainText('still reading')
+})
+
+test('without a product, a run asked for before that is read goes on to add one', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  rmSync(bench.path('flab/products'), { recursive: true })
+  await bench.serve()
+  await bench.open(page)
+  const read = await holdProducts(page)
+  await page.reload()
+  await command(page, 'Start a run')
+  await expect(page.getByRole('dialog')).toContainText('Flab is still reading your products.')
+  read()
+  await expect(page.getByLabel('Folder of the product')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
 test('Flab asks before it cancels, and then the agent stops', async ({ page, create }) => {
