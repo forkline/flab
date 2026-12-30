@@ -1,6 +1,6 @@
 # Making by talking, live, and the queue
 
-**Decided on 28 December 2026,** as what comes after 0.1.0-rc.4. **Of the parts, [the first](#1-a-preview-opens-by-itself), [the third](#3-engine-and-model-in-the-field), the first two steps of [the fourth](#4-one-conversation-for-a-tool-or-a-whole-workspace) and [16](#16-commands-of-this-conversation) are built,** and the times below are aims or estimates unless they say that they were measured. [How the queue works](../decisions/0019-today.md#the-queue-one-after-the-other) is still proposed.
+**Decided on 28 December 2026,** as what comes after 0.1.0-rc.4. **Of the parts, [the first](#1-a-preview-opens-by-itself), [the third](#3-engine-and-model-in-the-field), steps A and B of [the fourth](#4-one-conversation-for-a-tool-or-a-whole-workspace) and [16](#16-commands-of-this-conversation) are built,** and the times below are aims or estimates unless they say that they were measured. [How the queue works](../decisions/0019-today.md#the-queue-one-after-the-other) is still proposed.
 
 **You talk, and what you talk about takes shape beside you:** a tool in Tools, or any workspace, at its place, with your data. And while agents work on other things, one page brings you the next one that needs you. How it looks can be played: [from one tool to a workspace](../design/prototypes/live-making.html), [a tool](../design/prototypes/live-tools.html), [a workspace](../design/prototypes/live-workspace.html), [the queue](../design/prototypes/live-queue.html), [on a phone](../design/prototypes/live-phone.html).
 
@@ -22,7 +22,7 @@ What others do is in [Making things by talking](../research/making-by-conversati
 On 28 December 2026:
 
 - **"Keep" commits with one press,** and the plan is beside the button instead of behind it ([0015](../decisions/0015-three-ways-to-make-a-tool.md#keep-with-one-press)).
-- **A yes to commands holds for one conversation,** and "Keep" is a yes too ([0016](../decisions/0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands)).
+- **A yes to commands holds for one conversation,** and "Keep" of a tool is a yes too ([0016](../decisions/0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands)).
 - **Making comes first, and the queue after it.** It begins with parts 1 and 3, then 4, and part 2 after it.
 
 On 29 December 2026, "one conversation should be enough to prepare my workspace, which includes the tools":
@@ -124,7 +124,7 @@ Sizes are changed lines with tests, estimated. Each can be built, tested and mer
 | 1. [A preview opens by itself](#1-a-preview-opens-by-itself), built | 600 |  |
 | 2. [A plain version first](#2-a-plain-version-first) | 200 | 1, a measurement |
 | 3. [Engine and model in the field](#3-engine-and-model-in-the-field), built | 300 |  |
-| 4. [One conversation, for a tool or a whole workspace](#4-one-conversation-for-a-tool-or-a-whole-workspace), its first step built | 3,200 | 1 |
+| 4. [One conversation, for a tool or a whole workspace](#4-one-conversation-for-a-tool-or-a-whole-workspace), steps A and B built | 3,200 | 1 |
 | 5. [Being made](#5-being-made) | 450 | 4, a measurement |
 | 6. [What fails reaches the agent](#6-what-fails-reaches-the-agent) | 550 | 1, a measurement |
 | 7. [Keep with one press](#7-keep-with-one-press) | 350 | 4 |
@@ -182,9 +182,11 @@ Each step can be merged alone:
 | Step | What comes |
 | --- | --- |
 | A, **built** | "Ask an agent" in Tools is a conversation, with one tool beside it |
-| B, **the page is built** | A draft of a workspace on the board: previews at their place, "Undo", and one "Keep" for the tools and where they are. A tool becomes a workspace by itself, and nothing that stood there loads again. |
+| B, **built** | A draft of a workspace on the board: previews at their place, "Undo", and one "Keep" for the tools and where they are. A tool becomes a workspace by itself, and nothing that stood there loads again. |
 | C | "Change with an agent" at the side of any workspace: next to "Arrange", in the commands and in `⋯` of a panel. "Point" for a panel. |
-| D | You arrange by hand in the draft, which is a step like any other |
+| D, **begun** | You arrange by hand in the draft, which is a step like any other. Beside "Ask an agent" this works already. At the side of any workspace it comes with C. |
+
+**Open after A and B:** all of C, and D there. Of what [0099](../decisions/0099-a-workspace-is-a-file.md#with-an-agent) says about the page, also "Back to before" at a step in the conversation, "Show mine" on a changed panel, and that a step waits while you drag, press or type in a panel.
 
 **Step A**
 
@@ -262,7 +264,7 @@ What it is for, and why it isn't a second kind of conversation, is in [0019](../
 
 ### 16. Commands of this conversation
 
-**Built on 30 December 2026,** in the simpler form of [0016](../decisions/0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands): one yes for all tools of the conversation, and "Keep" is the yes for the kept one.
+**Built on 30 December 2026,** in the simpler form of [0016](../decisions/0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands): one yes for all tools of the conversation, and "Keep" of a tool is the yes for that one. "Keep" of a workspace [isn't one](../decisions/0099-a-workspace-is-a-file.md#with-an-agent).
 
 ### 17. Another engine, and the mode
 

@@ -165,7 +165,7 @@ The check also finds three mistakes that a build lets through and that would onl
 
 **There is one way: a conversation, with what it makes beside it.** "Ask an agent" and "Ask for a change" open one. What the agent says, reads and writes is there as it happens. On a phone, "Talk" and "Look" are one after the other. This is built.
 
-**One conversation makes a tool, or a whole workspace with its tools.** Decided on 29 December 2026, not built. A single tool is a workspace with one panel. When a second one comes, or something is arranged, the large side is a workspace with a title, without a question, and nothing that stood there loads again. In a workspace the same conversation is [at its side](0099-a-workspace-is-a-file.md#with-an-agent).
+**One conversation makes a tool, or a whole workspace with its tools.** Decided on 29 December 2026, and built. A single tool is a workspace with one panel. When a second one comes, or something is arranged, the large side is a workspace with a title, without a question, and nothing that stood there loads again. In a workspace that you have, the same conversation will be [at its side](0099-a-workspace-is-a-file.md#with-an-agent), which isn't built yet.
 
 **On this page nothing asks before the agent begins, and nothing warns.** What the tool may do is behind "It may" and isn't said beside "Keep". Three examples stand above the empty field, and pressing one fills it in. A tool that you have goes along on a card when you want it changed.
 

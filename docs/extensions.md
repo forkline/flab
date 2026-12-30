@@ -400,6 +400,7 @@ See [0015](decisions/0015-three-ways-to-make-a-tool.md#the-agent-that-you-talk-t
 1. **You see what the agent says and does while it works,** and can write in between.
 2. **The tool appears at the right as soon as there is one,** with your real data, and follows each version. The preview [does nothing by itself](#ask-in-a-conversation). In a narrow window, "Talk" and "Look" are one behind the other, and "Look" says when there is something new.
 3. **Say what should change, keep it, or put it away.** Nothing gets into your Flab repository before you agree to the plan, as with the form. Then you can take it back, or put the tool into a workspace.
+4. **It can become a workspace.** Ask for something beside it, such as "put the runs at its left", and the right side is a workspace in the making. You can arrange it too, change its title and undo each step, whoever made it. "Keep" keeps the workspace and its new tools in one press, and "Take it back" takes back both. A tool that runs commands asks for them [once](decisions/0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands) after that.
 
 - **"Files" and "It may"** have the files as they would change yours, and what the tool may do once you keep it, such as read your runs or run a command. In a narrow window they are behind `•••`.
 - **Point at what you mean.** "Point" in the field marks the part under the pointer. With the keyboard, Tab or the arrow keys move on, Enter chooses and Escape stops. It goes along on a card, which you see and can remove.

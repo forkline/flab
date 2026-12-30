@@ -133,7 +133,7 @@ test('nothing asks or warns, and what the tool may do is behind one press', asyn
   await stage(page).getByRole('button', { name: 'It may' }).click()
   await expect(stage(page).getByRole('listitem')).toHaveText([
     /^Read: Run/,
-    /^Ask for this: cancel a run/,
+    /^With your press in it: cancel a run/,
   ])
   await stage(page).getByRole('button', { name: 'Files' }).click()
   await expect(stage(page).getByText('kind: tool')).toBeVisible()

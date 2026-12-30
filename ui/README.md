@@ -210,6 +210,7 @@ Without the library, the theme is `theme` in the first message, and later messag
 | The pages of the Tools workspace                              | `shell/src/ToolsRoom.svelte`                                                 |
 | The form for panels                                           | `shell/src/panel-form.svelte.ts`, `PanelPage.svelte` and `Preview.svelte`    |
 | “Ask an agent”: the conversation, and what it makes beside it | `shell/src/MakeTool.svelte`, `Stage.svelte` and `made.svelte.ts`             |
+| The same, when it is a workspace: its steps, “Undo” and “Keep” | `shell/src/DraftStage.svelte`, `DraftBar.svelte` and `drafting.svelte.ts`   |
 | A request that was made as a run, before that                 | `shell/src/AskedTool.svelte` and `asked.ts`                                  |
 | The preview of what an agent made, which opens by itself      | `shell/src/OpenPreview.svelte` and `opening.svelte.ts`                       |
 | What such a preview can do                                    | `inPreview` in `shell/src/host.ts`, `preview-copy.ts` and `WouldLine.svelte` |
