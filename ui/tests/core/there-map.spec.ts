@@ -300,6 +300,8 @@ flab.watch(async (_, view) => {
   await tried('listed', () => view.read(ref('r1')))
   await tried('entries', () => view.entries(ref('r1')))
   await tried('invented', () => view.read(ref('made-up')))
+  await tried('its agent', () => view.entries(ref('r1'), { agent: 'made-up' }))
+  await tried('followed', () => view.follow(ref('r1'), { after: '', agent: 'made-up' }, () => {}))
   document.body.textContent = said.join('\\n') + '\\nEND'
 })
 `
@@ -328,7 +330,7 @@ async function pry(page: Page, create: typeof Options.create, reads: string) {
 
 test('a tool that only reads conversations gets none of a connection', async ({ page, create }) => {
   const { body } = await pry(page, create, 'flab/conversation')
-  for (const name of ['listed', 'entries', 'invented'])
+  for (const name of ['listed', 'entries', 'invented', 'its agent', 'followed'])
     await expect(body).toContainText(`${name} refused`)
   await expect(body).not.toContainText('receipts')
 })
@@ -340,7 +342,12 @@ test('a tool that reads both gets what is listed, without the address, and has n
   const { fake, body } = await pry(page, create, 'flab/connection, flab/conversation')
   await expect(body).toContainText('listed got')
   await expect(body).toContainText('receipts')
+  await expect(body).toContainText('entries got')
   await expect(body).toContainText('invented refused No look at this connection has listed it.')
+  for (const name of ['its agent', 'followed'])
+    await expect(body).toContainText(
+      `${name} refused No look at this connection has listed this agent.`,
+    )
   await expect(body).not.toContainText('127.0.0.1')
   await expect(body).not.toContainText('"presses"')
   expect(fake.asked.filter((path) => path.includes('made-up'))).toEqual([])

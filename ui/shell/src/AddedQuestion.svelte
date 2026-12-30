@@ -7,7 +7,7 @@
 import { diff } from '@forkline/flab-tool/diff'
 import type { AddedExtension, AddedQuestion, Starts } from './added.ts'
 import ProblemList from './ProblemList.svelte'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 
 interface Props {
   question: AddedQuestion
@@ -123,7 +123,7 @@ function hear(heading: HTMLElement) {
           </strong>
         </p>
         {#each commandsOf(one) as { part, command }}
-          <p>“{line(part.title)}” runs <span class="quiet">({line(command.name)})</span></p>
+          <p>{quoted(line(part.title))} runs <span class="quiet">({line(command.name)})</span></p>
           <pre>{visibly(command.text)}</pre>
           <p class="quiet">{more(command)}</p>
         {/each}
@@ -140,7 +140,7 @@ function hear(heading: HTMLElement) {
         {#each one.parts as part (`${part.kind} ${part.name}`)}
           <li>
             <p>
-              <strong>“{line(part.title)}”</strong>
+              <strong>{quoted(line(part.title))}</strong>
               <span class="quiet">{part.kind} <code>{line(part.name)}</code></span>
             </p>
             <dl>
@@ -161,7 +161,7 @@ function hear(heading: HTMLElement) {
       <details>
         <summary>What it offers to other tools, what stays out, and its files</summary>
         {#each one.parts.filter((part) => part.adds.length > 0) as part (`${part.kind} ${part.name}`)}
-          <p>“{line(part.title)}” offers: {line(part.adds.join(', '))}</p>
+          <p>{quoted(line(part.title))} offers: {line(part.adds.join(', '))}</p>
         {/each}
         {#each one.not_added as left}
           <p>Not added: <code>{line(left.path)}</code>, {left.what}. The reason: {left.why}.</p>
@@ -186,7 +186,7 @@ function hear(heading: HTMLElement) {
     {const plan = $derived(question.plan)}
     <h4>{plan.commit ? 'What Flab writes into your Flab repository' : 'What Flab writes on this computer'}</h4>
     <p>
-      {#if plan.commit}One commit, “{line(plan.commit)}”, in{:else}A change in{/if}
+      {#if plan.commit}One commit, {quoted(line(plan.commit))}, in{:else}A change in{/if}
       <code>{line(plan.folder)}</code>
     </p>
     {#each plan.notes as note}<p class="note">{line(note)}</p>{/each}

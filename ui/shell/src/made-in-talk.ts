@@ -1,6 +1,5 @@
 /** A tool that the agent of a conversation made, until the person keeps it. See decision 0015. */
 import type { Conversation } from '@forkline/flab-tool'
-import type { Right } from './rights.ts'
 
 export type ShownTool = NonNullable<Conversation['tools']>[number]
 
@@ -15,13 +14,17 @@ export const waitingTools = (talk: Conversation | undefined) =>
 export const placeOfMade = (talk: string, tool: string, workspace: string) =>
   ['tools', 'made', talk, tool, workspace].map(encodeURIComponent).join('/')
 
-/** What the person was shown that it may do, so that nobody asks twice. Gone with the page. */
-const seen = new Map<string, Right[]>()
-const keyOf = (talk: string, tool: string) => `${talk} ${tool}`
+/** The person pressed "Keep it…" beside the conversation, and the page of the tool goes on with that. */
+let toKeep: string | undefined
+const keyOf = (talk: string, tool: string, revision: number) => `${talk} ${tool} ${revision}`
 
-export const seenOf = (talk: string, tool: string): readonly Right[] =>
-  seen.get(keyOf(talk, tool)) ?? []
+export function keepNext(talk: string, tool: string, revision: number) {
+  toKeep = keyOf(talk, tool, revision)
+}
 
-export function noteSeen(talk: string, tool: string, rights: readonly Right[]) {
-  seen.set(keyOf(talk, tool), [...seenOf(talk, tool), ...rights])
+/** True once, and only for the revision that they saw. */
+export function takeKeep(talk: string, tool: string, revision: number) {
+  const isMeant = toKeep === keyOf(talk, tool, revision)
+  toKeep = undefined
+  return isMeant
 }

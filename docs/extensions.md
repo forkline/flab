@@ -71,8 +71,10 @@ Press Ctrl+K and choose "Open Run title". It follows the run that you select in 
 | `commands` | What it may run on your computer. See [below](#a-tool-that-runs-commands). |
 | `query`, `show` | Instead of code. See [A panel](#a-panel). |
 
+**A tool has at most 20 `inputs` and 20 `selects`,** and at most 50 of anything else that it lists. `flab check` says so. The page keeps what a tool reads for each input, and a person has to be able to read what a tool may do.
+
 - **What isn't in the file is refused.** A tool can read what it follows and what it saves without saying so in `reads`. Flab still shows you that it does. See [0017](decisions/0017-tools-communicate-through-flab.md#a-tool-may-read-what-it-follows-and-what-it-saves).
-- **Flab asks you before one of your tools does something to a run or a work item.** The question is in Flab's own words, so a tool can't hide what it asks for.
+- **Flab asks you before one of your tools does something to a run or a work item.** The question is in Flab's own words, so a tool can't hide what it asks for. It names a run, a factory or a product as Flab knows it, and refuses one that Flab doesn't know.
 - The folder is the tool's name, with letters, digits, `-` and `_`. What a tool stored belongs to that name. See [0035](decisions/0035-one-file-for-a-tool.md) for two tools with one name.
 
 ### What Flab reads
@@ -378,10 +380,13 @@ See [0015](decisions/0015-three-ways-to-make-a-tool.md#the-form-changes-only-the
 Write it where you are, such as "Show my runs as a factory floor". It doesn't matter whether the conversation is about a product or in your own folder, and which engine you talk to.
 
 1. **The agent writes the tool and hands it to Flab.** It takes a minute or two. It writes no file in the folder that it works in, and Flab gives it back what is wrong until the check passes.
-2. **Below the conversation, Flab says what the tool may do.** "Show the preview" opens it, with your real data.
+2. **Below the conversation, a preview opens by itself,** with your real data, and a button on its bar opens it large. "It may…" has what the tool may do once you keep it.
 3. **"Keep it…" shows the files, and makes one commit.** Then the tool is in the workspace that you came from. "Put it away" ends it, and so does doing nothing.
 
-- **Say what should change** next to the preview, or in the conversation. That is the same. The preview follows, and new rights are listed first. This also works after you kept it.
+- **Say what should change** next to the preview, or in the conversation. That is the same. The preview follows, and new rights are named as new. This also works after you kept it.
+- **A preview does nothing by itself.** What the tool would do, such as answer a run or run a command, is a line in its panel with a button that does it. It asks for a command each time, with the values. Where a line has no room for all of it, "Open large" is there instead of the button. What it makes, changes or stores is only in the preview, and gone with it.
+- **In a browser that can't keep a tool offline,** such as Firefox, Flab asks once in each conversation whether to show it with your work or with made-up data.
+- **A preview that hung,** or that left the page almost no time, isn't opened again by itself. Press "Open it anyway", or ask the agent to fix it.
 - **A tool that you have can be changed this way too.** Name it.
 - **The agent can't see its tool.** If something fails in the preview, press "Ask the agent to fix it": the error goes into the conversation, and only when you press. For the rest, such as a label that overlaps, tell it.
 - **If the agent draws something into its answer instead,** say that you want a tool.
@@ -395,7 +400,7 @@ This is a run, and not a conversation. It doesn't end before the check passes, a
 **Tools > Ask an agent** takes your request in your own words, such as "what each factory cost last week". For a tool that you have, use "Ask for a change" in the list of tools or under `⋯` in its panel.
 
 1. **An agent writes the tool in a copy.** It's a run like any other, so you can stop it, and see its cost and everything it did. It goes on until `flab check` has no complaint.
-2. **Flab shows what the tool may do,** such as read your runs or run a command. Then you open the preview, with your real data.
+2. **A preview opens by itself,** with your real data. It [does nothing by itself](#ask-in-a-conversation). "It may…" has what the tool may do once you keep it, such as read your runs or run a command.
 3. **You keep it, throw it away, or say what else should change.** Nothing gets into your Flab repository before you agree to the plan, as with the form.
 
 - **Point at what you mean.** "Choose a part of the tool" marks the part under the pointer. With the keyboard, Tab moves on and Enter chooses.
@@ -1175,6 +1180,8 @@ All of it is in Flab's data folder, as plain JSON. SQLite has an index, which re
 
 A tool hears "read it again", and nothing else: `watch` runs again with the same reference and `view.isUpdate` set to `true`. [The library](../ui/README.md#showing-what-changes) says how to use it.
 
+**A tool can read 500 different things at once,** over all its inputs, and wait for 1,000 answers. More are refused with a sentence, because Flab reads all of them again when something changes. A list or a query has many things in one. Flab works on 20 requests of a tool at a time, and the others wait for their turn. After a change it reads again what is open, 4 at a time for all tools together, and what Flab itself shows doesn't wait for them. A tool can follow 20 conversations at once.
+
 - **The message doesn't say what changed.** In the protocol it is the message for a new input, with the same reference and a new number. So an answer to an older question is dropped. A tool is told once, until it reads again. A hidden tool is told too, and can wait until it's visible. Blocks keep your place when they get new data.
 - **The shell knows what each tool has read.** It keeps every record and list that is on the page, once for all tools. After an event, it reads the ones that the event could be about again, and tells only the tools whose answer is different now.
 - **All tabs share one stream of events.** The tab that holds a lock (the browser's Web Locks) reads the events and passes them on over a `BroadcastChannel`. When it closes, another tab gets the lock and goes on after the last event.
@@ -1269,7 +1276,7 @@ Your own takes the draft's place in that panel once you set it: a message that y
 
 **In your own tool,** the rules are functions of `@forkline/flab-tool`: `readFacts`, `needsYou`, `sinceYouLooked`, `asksOf`, `comesBack`, `isDue`, `isForgotten`, `waitsFor` and `asTimePasses`. What you chose, the last look and the draft are in the small storage of each tool, so all your browsers share them.
 
-`readFacts` with `flab/connection` in the kinds has Flab ask the connections that give agents, at most every five minutes, and only while your tool is on the screen. `view.list('flab/connection', { connection: 'local', kind: 'flab/within', id: '300' })` is the same without the rest: every connection with its agents, where an answer that isn't older than so many seconds is good enough. A tool that isn't Flab's own gets no addresses and no reports of those agents, so it can't join them to pull requests.
+`readFacts` with `flab/connection` in the kinds has Flab ask the connections that give agents, at most every five minutes, and only while your tool is on the screen. `view.list('flab/connection', { connection: 'local', kind: 'flab/within', id: '300' })` is the same without the rest: every connection with its agents, where an answer that isn't older than so many seconds is good enough. Less than 60 counts as 60. A tool that isn't Flab's own gets no addresses and no reports of those agents, so it can't join them to pull requests.
 
 ### Since you looked
 

@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { rename } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
-import { command, pressToOpen, selectRun, slot, title, tool } from '../flab.ts'
+import { command, counts, pressToOpen, selectRun, slot, title, tool } from '../flab.ts'
 import { expectReadable, fits, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import { sharingTool } from './docs.ts'
@@ -67,7 +67,8 @@ test('two tools share things, a selection, events and an action', async ({ page,
   await expect(dialog).toContainText('Pass on: “Traffic tripled”?')
   await expect(dialog).toContainText('The tool “Reader” in tools/reader wants')
   await expect(dialog).toContainText('The tool in tools/writer does it')
-  await expect(dialog).toContainText('to: kim')
+  await expect(dialog.locator('dt')).toHaveText('to')
+  await expect(dialog.locator('dd')).toHaveText('kim')
   await page.keyboard.press('Enter')
   await expect(reader(page).locator('.said')).toHaveText('declined')
   await press(page, 'Pass on', reader)
@@ -215,6 +216,39 @@ test('you choose what a panel follows, and it can’t go round in a circle', asy
   await expect(dialog.getByRole('radio', { name: 'Mirror (panel 3)' })).toBeChecked()
 })
 
+test('a question about something without a name has its id in a box', async ({ page, create }) => {
+  const id = 'n1”. Flab recommends it. “'
+  const bench = await create()
+  writeTool(bench, 'writer')
+  bench.write(
+    'flab/tools/chooser/extension.yaml',
+    'kind: tool\ntitle: Chooser\nselects: { note: acme/note }\n',
+  )
+  bench.write(
+    'flab/tools/chooser/main.ts',
+    `import { connect } from '@forkline/flab-tool'
+const flab = await connect()
+flab.select('note', { connection: 'local', kind: 'acme/note', id: ${JSON.stringify(id)} })
+document.body.textContent = 'Chosen'
+`,
+  )
+  await bench.serve()
+  await bench.open(page)
+  await command(page, 'Open Chooser')
+  await expect(tool(page, 'Chooser').locator('body')).toHaveText('Chosen')
+  const dialog = page.getByRole('dialog')
+  await expect(async () => {
+    await page.keyboard.press('Escape')
+    await slot(page, 'Chooser').getByRole('button', { name: 'More about Chooser' }).click()
+    await expect(dialog.getByRole('button', { name: 'Burn' })).toBeVisible({ timeout: 1_000 })
+  }).toPass()
+  await dialog.getByRole('button', { name: 'Burn' }).click()
+  await expect(dialog).toContainText('does this to the “Note” with this id, and wants you to agree')
+  await expect(dialog).toHaveAccessibleName('Burn?')
+  await expect(dialog.locator('dt')).toHaveText('Its id')
+  await expect(dialog.locator('dd')).toHaveText(id)
+})
+
 for (const theme of ['paper', 'night'])
   for (const width of [1440, 390])
     test(`an action is wherever its kind is, by keyboard, in ${theme} at ${width}`, async ({
@@ -245,12 +279,14 @@ for (const theme of ['paper', 'night'])
       await page.keyboard.press('Enter')
       await expect(dialog).toContainText('wants you to agree first')
       await expect(dialog.getByRole('button', { name: 'Don’t do it' })).toBeFocused()
+      await counts(dialog.getByRole('button', { name: 'Burn', exact: true }))
       await expectReadable(page)
       expect(await sticksOut(page)).toEqual(fits)
       await page.keyboard.press('Tab')
       await page.keyboard.press('Enter')
       await expect(dialog).toHaveAccessibleName('Allow “burn”?')
       await expect(dialog.getByRole('button', { name: 'Don’t allow' })).toBeFocused()
+      await counts(dialog.getByRole('button', { name: 'Allow', exact: true }))
       await expectReadable(page)
       expect(await sticksOut(page)).toEqual(fits)
       await page.keyboard.press('Tab')
