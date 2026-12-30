@@ -1113,6 +1113,44 @@ test('who writes while an answer is on its way goes on writing', async ({ page, 
   await expect(myField(page)).toHaveValue('Then go on')
 })
 
+test('who goes on in a card that was answered is led to the next question', async ({
+  page,
+  create: make,
+}) => {
+  const second = asks('echo two') as { request: object }
+  const both = [asks('echo one'), { request: { ...second.request, toolCallId: '2' } }]
+  const bench = await make({ talk: [[...both, 'answered', 'answered']] })
+  const { url } = await create(bench)
+  const id = await bench.talk()
+  await expect.poll(async () => (await known(bench, url, id)).open.length).toBe(2)
+  const { point } = await openTricks(page, bench)
+  await point(id)
+  const cards = mine(page).getByRole('article')
+  const allow = cards.first().getByRole('button', { name: 'Allow once' })
+  await untilItCounts(allow)
+  // The page hears that the question is gone only after the answer to the press, so the card is there.
+  const news = Promise.withResolvers<void>()
+  await page.route(/\/api\/conversations\/[^/?]+$/, async (route) => {
+    await news.promise
+    await route.continue()
+  })
+  const answer = Promise.withResolvers<void>()
+  await page.route('**/answer', async (route) => {
+    await answer.promise
+    await route.continue()
+  })
+  await allow.click()
+  await expect(allow).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(allow).not.toBeFocused()
+  await expect(cards.first().locator(':focus')).toHaveCount(1)
+  answer.resolve()
+  await expect(cards.nth(1).getByRole('heading')).toBeFocused()
+  news.resolve()
+  await expect(cards).toHaveCount(1)
+  await expect(cards.getByRole('heading')).toBeFocused()
+})
+
 test('a click into the tool right after an answer never leads to the field', async ({
   page,
   create: make,

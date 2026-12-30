@@ -861,7 +861,7 @@ async function answer(request: string, given: Answer) {
   const { [request]: _, ...others } = notes
   notes = others
   const { id } = conversation
-  const before = document.activeElement
+  const card = document.activeElement?.closest('.asks > :is(article, form)')
   const result = await talks.answer(id, request, given)
   if (result.result === 'done') {
     const place = `${id} ${request}`
@@ -872,7 +872,8 @@ async function answer(request: string, given: Answer) {
     // What it was is gone, and the keyboard with it.
     await tick()
     // Unless the person went somewhere else meanwhile, such as into the field.
-    if ([before, document.body].includes(document.activeElement)) goOn(request)
+    const at = document.activeElement
+    if (at === document.body || card?.contains(at)) goOn(request)
     return
   }
   answered = new Set([...answered].filter((one) => one !== key))
