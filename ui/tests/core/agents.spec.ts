@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 import { command, slot, tool } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench, type Step, write as writes } from './bench.ts'
+import { dialog } from './forms.ts'
 import {
   asked,
   click,
@@ -16,6 +17,7 @@ import {
   talk,
   write,
 } from './talking.ts'
+import { add } from './work.ts'
 
 const child = (id: string, title: string, more: object, parent = 's1'): Step => ({
   send: [
@@ -199,7 +201,7 @@ test('on a phone, the map is a tab of its own, and closing it leads back', async
 })
 
 /** A tool of the person's own, which follows the talk and asks for maps of anything. */
-function writeAsker(bench: Bench, inputs: string) {
+function writeAsker(bench: Bench, inputs: string, more = '') {
   bench.write('flab/tools/asker/extension.yaml', `kind: tool\ntitle: Asker\n${inputs}`)
   bench.write(
     'flab/tools/asker/main.ts',
@@ -218,7 +220,7 @@ for (const [name, after] of [['Now', 0], ['Later', 7000]] as const) {
     }, after)
   document.body.append(button)
 }
-`,
+${more}`,
   )
 }
 
@@ -251,6 +253,71 @@ test('a tool gets the map only right after a press, one, of what its panel shows
   const after = await panels(page)
   expect(after.toSorted()).toEqual([...before, 'Agents'].toSorted())
   expect(after.indexOf('Agents')).toBe(after.indexOf('Asker') + 1)
+})
+
+test('a tool gets the map also if the browser says of the press a moment later', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [threeAgents] })
+  writeAsker(bench, 'inputs:\n  conversation: flab/conversation\n')
+  await bench.serve()
+  await page.addInitScript(() => {
+    if (window !== top) return
+    const real = navigator.userActivation
+    let asked: number | undefined
+    const late = {
+      get isActive() {
+        if (!document.body.dataset.late) return real.isActive
+        asked ??= performance.now()
+        return real.isActive && performance.now() - asked > 50
+      },
+    }
+    Object.defineProperty(navigator, 'userActivation', { value: late })
+  })
+  await openTalk(page, bench)
+  await write(page, 'Move the callers')
+  await expect(line(page)).toBeVisible()
+  await command(page, 'Open Asker')
+  const asker = tool(page, 'Asker')
+  await expect(asker.getByRole('button', { name: 'Now' })).toBeVisible()
+  await page.evaluate(() => {
+    document.body.dataset.late = 'yes'
+  })
+  await asker.getByRole('button', { name: 'Now' }).click()
+  await expect(asker.locator('body')).toHaveAttribute('data-said', 'true')
+  await expect(agents(page).getByRole('treeitem')).toHaveCount(5)
+})
+
+test('closing the map leads back to the tool that opened it, and that is no press there', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const bench = await create({ talk: [threeAgents] })
+  const id = await add(bench, 'Fix the login')
+  writeAsker(
+    bench,
+    'inputs:\n  conversation: flab/conversation\nreads: [flab/work]\nrequests: [flab/work.close]\n',
+    `const work = { connection: 'local', kind: 'flab/work', id: '${id}' } as const
+addEventListener('focus', () => {
+  if (document.body.dataset.said) void flab.request('flab/work.close', work)
+})
+`,
+  )
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Move the callers')
+  await expect(line(page)).toBeVisible()
+  await command(page, 'Open Asker')
+  const asker = tool(page, 'Asker')
+  await asker.getByRole('button', { name: 'Now' }).click()
+  await expect(asker.locator('body')).toHaveAttribute('data-said', 'true')
+  await expect(agents(page).getByRole('treeitem')).toHaveCount(5)
+  await slot(page, 'Agents').getByRole('button', { name: 'Close' }).click()
+  await expect(dialog(page)).toContainText('Fix the login')
+  await expect(page.locator('iframe[title="Agents"]')).toHaveCount(0)
+  expect(await bench.flab('show', id)).toMatchObject({ state: 'open' })
 })
 
 test('a tool whose panel shows no conversation gets no map', async ({ page, create }) => {

@@ -278,7 +278,13 @@ test('a text from a tool says so, and only goes into an empty field', async ({
   const clickInTool = () =>
     expect(async () => {
       await slot(page, 'Trickster').locator('iframe').click()
-      const focused = await page.evaluate(() => document.activeElement?.localName)
+      // Flab takes the keyboard back one task after the tool got it, so this looks after that task.
+      const focused = await page.evaluate(
+        () =>
+          new Promise((done) => {
+            setTimeout(() => done(document.activeElement?.localName))
+          }),
+      )
       expect(focused).toBe('iframe')
     }).toPass({ intervals: [500] })
   await clickInTool()

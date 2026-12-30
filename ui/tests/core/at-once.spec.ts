@@ -311,6 +311,26 @@ test('one press does two things at most, and Flab says both', async ({ page, cre
   expect(states).toEqual(isDone.map((one) => (one ? 'closed' : 'open')))
 })
 
+test('a press in a tool counts right after one on Flab’s page', async ({ page, create }) => {
+  const bench = await create()
+  const id = await add(bench, 'Fix the login')
+  await begin(
+    page,
+    bench,
+    buttons('reads: [flab/work]\nrequests: [flab/work.close]\n', {
+      Nothing: '',
+      Close: `say(await flab.request('flab/work.close', work('${id}')))`,
+    }),
+  )
+  await press(page, 'Nothing')
+  const box = await remote(page).getByRole('button', { name: 'Close', exact: true }).boundingBox()
+  if (!box) throw new Error('It has no place on the screen.')
+  await page.mouse.click(...(await middle(page)))
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(page.getByText('“Fix the login” is closed.')).toBeVisible()
+  await expect(dialog(page)).toHaveCount(0)
+})
+
 test('nothing happens without a press in the tool', async ({ page, create, context }) => {
   const bench = await create({ reviewer: approve(1) })
   const run = await bench.start('Round totals once')
