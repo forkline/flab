@@ -296,6 +296,49 @@ test('what fails in a preview goes to the agent with one press, and only then', 
   await expect(fix).toHaveCount(0)
 })
 
+test('the preview doesn’t count the moment Flab has built it', async ({ page, create }) => {
+  // It may do nothing, so the card is as high before it is built as after.
+  const plain = {
+    'extension.yaml': 'kind: tool\ntitle: Plain\n',
+    'main.ts': "document.body.textContent = 'All of it.'\n",
+  }
+  const bench = await create({ talk: [[shows('plain', plain), { say: 'Here it is.' }]] })
+  const { promise, resolve: build } = Promise.withResolvers<void>()
+  await page.route('**/api/tools/plain/preview', async (route) => {
+    await promise
+    await route.continue()
+  })
+  await begin(page, bench, 'Show me a thing')
+  await ended(bench, 1)
+  const putAway = card(page, 'Plain').getByRole('button', { name: 'Put it away' })
+  await expect(card(page, 'Plain')).toContainText('Flab is building it.')
+  await expect(putAway).not.toHaveAttribute('aria-disabled', 'true')
+  const before = await putAway.boundingBox()
+  // What the button says about itself the moment it is there, before the browser draws it.
+  const atFirst = await page.evaluateHandle(() => {
+    const seen: (string | null)[] = []
+    const watch = new MutationObserver(() => {
+      const show = [...document.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === 'Show the preview',
+      )
+      if (!show) return
+      seen.push(show.getAttribute('aria-disabled'))
+      watch.disconnect()
+    })
+    watch.observe(document, { subtree: true, childList: true })
+    return seen
+  })
+  build()
+  const show = card(page, 'Plain').getByRole('button', { name: 'Show the preview' })
+  await expect(show).toBeVisible()
+  // It is where “Put it away” was, so a press that was on its way to that one would hit it.
+  expect((await show.boundingBox())?.x).toBe(before?.x)
+  expect(await atFirst.jsonValue()).toEqual(['true'])
+  // Then it counts, as any button does.
+  await click(page, 'Show the preview')
+  await expect(tool(page, 'Plain').getByText('All of it.')).toBeVisible()
+})
+
 test('with the keyboard alone, on a phone, and with a long name', async ({ page, create }) => {
   await page.setViewportSize({ width: 320, height: 640 })
   const title = 'Costs of each factory, with a name of sixty letters in all'

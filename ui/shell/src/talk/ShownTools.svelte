@@ -33,15 +33,20 @@ $effect(() => {
     if (untrack(() => built[key]) !== undefined || !api.edits) continue
     const from = { conversation: { id, revision: tool.revision } }
     api.edits.previewOf(tool.name, from).then(
-      (answer) => {
-        built = { ...built, [key]: answer }
-      },
-      (error) => {
-        built = { ...built, [key]: String(error) }
-      },
+      (answer) => say(key, answer),
+      (error) => say(key, String(error)),
     )
   }
 })
+
+/**
+ * The card says something else then, and can bring a button, so everything waits again. A change of
+ * size alone would tell too late, or not at all.
+ */
+function say(key: string, answer: Preview | string) {
+  steady.touch()
+  built = { ...built, [key]: answer }
+}
 
 const savedOf = (name: string) =>
   services.tools.find((tool) => tool.name === `local/${name}`) as LocalTool | undefined
