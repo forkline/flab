@@ -15,6 +15,8 @@
 
 What others do is in [Making things by talking](../research/making-by-conversation.md) and [Many conversations](../research/one-after-the-other.md).
 
+**The order changed on 30 December 2026:** once what is built here is merged, milestones 1 and 2 of [a workspace like T3 Code's](workspace-and-harnesses.md) come first and bring parts 9 to 12, the list and the queue. The other parts follow.
+
 ## Decided
 
 On 28 December 2026:
