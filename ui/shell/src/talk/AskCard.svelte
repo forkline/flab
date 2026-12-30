@@ -204,6 +204,8 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
   .answers:global(.pinned) {
     position: sticky;
     bottom: 0;
+    /* Its lower edge can lie within a pixel, where a line of the text would show. */
+    box-shadow: 0 1px var(--flab-panel);
   }
 
   h3 {

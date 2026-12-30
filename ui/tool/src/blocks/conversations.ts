@@ -136,6 +136,7 @@ export function conversations(
 }
 
 const style = `
+.flab-block.flab-conversations > .flab-message { padding: 0 10px; }
 .flab-conversations section + section { margin-top: 14px; }
 .flab-conversations section[hidden] { display: none; }
 .flab-conversations h2 { padding: 0 10px 5px; color: var(--flab-text-quiet); font-size: 13px; font-weight: 600; line-height: 1.5; }

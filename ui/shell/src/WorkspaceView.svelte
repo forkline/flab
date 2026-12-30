@@ -658,7 +658,7 @@ function showFollower(slot: Opened, name: string) {
   }
 
   .named {
-    flex: 1 1 160px;
+    flex: 1 1 140px;
   }
 
   /* What Flab says after a press lies over these words, and has two lines on a phone. See

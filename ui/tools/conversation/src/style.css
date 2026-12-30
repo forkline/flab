@@ -266,7 +266,7 @@ summary::before {
 
 [open] > summary .step {
   overflow-wrap: anywhere;
-  white-space: pre-wrap;
+  white-space: pre-line;
 }
 
 .name {
