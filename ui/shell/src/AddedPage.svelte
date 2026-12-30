@@ -1,8 +1,10 @@
 <!-- Adding an extension that somebody else wrote, and what there is already. -->
 <script lang="ts">
+import { diff } from '@forkline/flab-tool/diff'
 import { untrack } from 'svelte'
 import AddedQuestion from './AddedQuestion.svelte'
 import { type Adding, gettingIt } from './added.svelte.ts'
+import type { Updated } from './added.ts'
 import ProblemList from './ProblemList.svelte'
 import { visibly } from './visibly.ts'
 
@@ -18,6 +20,14 @@ const states = {
   new: 'Not in use yet. It waits for your yes.',
   changed: 'A newer version waits for your yes. The old one goes on.',
   other: 'Not used, because another one has this name.',
+}
+
+function showDiff({ name, before }: Updated) {
+  return (place: HTMLElement) => {
+    const block = diff(place, { label: `What changed in ${visibly(name)}`, files: true, whole: true })
+    block.show(visibly(before.diff))
+    return () => block.remove()
+  }
 }
 
 function act(what: 'update' | 'mine' | 'remove', name: string) {
@@ -69,6 +79,33 @@ function look(event: Event) {
     {#if adding.busy && !adding.asked}<p>{adding.busy}</p>{/if}
     {#if adding.said}<p class="said">{visibly(adding.said)}</p>{/if}
   </div>
+  {#each adding.updated as one (one.name)}
+    <section class="updated" aria-label="What changed in {visibly(one.name)}">
+      <p>
+        From <code>{visibly(one.before.tag ?? one.before.commit.slice(0, 12))}</code> to
+        <code>{visibly(one.tag ?? one.commit.slice(0, 12))}</code>.
+        {#if one.before.asks_again.length === 0}It can do nothing that it couldn’t before.{/if}
+      </p>
+      {#if one.before.runs_other.length > 0}
+        <p>
+          These commands start something else now, because their files changed:
+          {#each one.before.runs_other as command, at (at)}<code>{visibly(command)}</code>{' '}{/each}
+        </p>
+      {/if}
+      {#if one.before.diff}
+        <details>
+          <summary>What changed in its files</summary>
+          {#key one}<div class="changes" {@attach showDiff(one)}></div>{/key}
+        </details>
+      {/if}
+      {#if one.back}
+        {const back = $derived(one.back)}
+        <button aria-disabled={!!adding.busy} onclick={() => void adding.ask(back, gettingIt)}>
+          Back to the version from before
+        </button>
+      {/if}
+    </section>
+  {/each}
   {#if adding.broken}
     <div class="attention" role="alert">
       <p>It can’t be used as it is, so nothing changed.</p>
@@ -166,6 +203,20 @@ function look(event: Event) {
     gap: 4px;
     padding: 12px 0;
     border-top: var(--flab-shape-border) solid var(--flab-line);
+  }
+
+  .updated {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+
+  .updated button {
+    justify-self: start;
+  }
+
+  .changes {
+    min-width: 0;
   }
 
   .buttons {
