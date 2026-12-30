@@ -1191,7 +1191,7 @@ async function act(action: AddedAction, ref: Ref) {
     unknown: 'may or may not have happened',
   }[result.result]
   const why = 'reason' in result && result.reason ? visibly(result.reason) : 'Flab didn’t answer.'
-  await ask({ title: `“${title}” ${what}`, text: why, no: 'Close' }, true)
+  await ask({ title: `${quoted(title)} ${what}`, text: why, no: 'Close' }, true)
 }
 
 const folderNamed = (tool: string) => (isAdded(tool) ? tool : `tools/${nameIn(tool)}`)

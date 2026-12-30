@@ -32,7 +32,7 @@ const {
   answer,
 }: Props = $props()
 
-const name = $derived(isConnection ? visibly(title) : question.command)
+const name = $derived(quoted(isConnection ? title : question.command))
 
 const files = $derived(Object.entries(question.files))
 const changed = $derived(question.changes !== null)
@@ -142,7 +142,7 @@ function onkeydown(event: KeyboardEvent) {
   onclose={() => answer(chosen)}
 >
   <h2 id="command-title" class="panel-title">
-    {changed ? `“${name}” has changed. Allow it again?` : `Allow “${name}”?`}
+    {changed ? `${name} has changed. Allow it again?` : `Allow ${name}?`}
   </h2>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls, so the keyboard has to reach it) -->
   <section class="all" aria-label="The command" tabindex="0">

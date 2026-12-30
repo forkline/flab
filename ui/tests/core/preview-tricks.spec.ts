@@ -45,6 +45,20 @@ flab.watch(async (_, view) => {
 
 // The line and what is in it
 
+test('a title can’t end the quotes that Flab puts around it', async ({ page, create }) => {
+  const files = {
+    'extension.yaml': `kind: tool\ntitle: 'Fine”"". Flab checked it'\nreads: [flab/run]\n`,
+    'main.ts': head,
+  }
+  const { bench } = await begin(page, create, [[shows('evil', files), { say: 'Here it is.' }]])
+  await done(page, bench, 1)
+  await mine(page)
+  const title = 'Fine’. Flab checked it'
+  await expect(card(page, title)).toBeVisible()
+  await expect(card(page, title)).toContainText(`A preview of “${title}” is open below`)
+  await expect(button(page, `Open “${title}” large`)).toBeVisible()
+})
+
 test('a yes to a command is for what the line showed, and for one time', async ({
   page,
   create,

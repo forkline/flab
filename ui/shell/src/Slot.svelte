@@ -70,7 +70,7 @@ import ThereStrip from './talk/ThereStrip.svelte'
 import { isThere } from './talk/there.ts'
 import { type Asked, CommandRuns } from './tool-commands.svelte.ts'
 import { extensionOf, frameOf, isAdded, keyOf, placesIn } from './tools.ts'
-import { inFull, visibly } from './visibly.ts'
+import { inFull, quoted, visibly } from './visibly.ts'
 import WouldLine from './WouldLine.svelte'
 
 interface Input {
@@ -290,7 +290,7 @@ let isLooking = false
 /** A yes is for the command with the values that the line showed, and for this one time. */
 async function mayRun(command: string, values: ActionValues, hold: Hold) {
   const agreed = await hold({
-    would: `run “${visibly(command)}” on your computer`,
+    would: `run ${quoted(command)} on your computer`,
     exactly: visibly(tool.commands[command] ?? ''),
     more: valuesOf(values),
     yes: 'Run it',
@@ -313,7 +313,7 @@ const runCommand: Parameters<typeof hostTool>[1]['onRun'] = async (
 ) => {
   // The made-up data has no commands, and says so.
   if (hold && preview !== 'made-up' && !(await mayRun(command, values, hold))) {
-    const reason = `You didn’t let the preview run “${command}”.`
+    const reason = `You didn’t let the preview run ${quoted(command)}.`
     return { result: 'declined', reason }
   }
   return commands.run(command, values, signal, onText)
