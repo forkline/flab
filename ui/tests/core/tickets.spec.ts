@@ -381,8 +381,11 @@ test('two trackers on one board, and one of them is broken', async ({ page, crea
   await expect(details).toContainText('Our forge')
   await expect(board.locator('[aria-current="true"]')).toHaveCount(1)
   // Only one of them, also after the page was closed.
+  const isKept = page.waitForResponse('**/api/stored/local/tickets')
   await board.getByLabel('Tickets of').selectOption({ label: 'Our forge' })
   await expectColumns(page, ['To do 2', 'In progress 0', 'Needs you 0', 'In review 0', 'Done 0'])
+  // The column changes before Flab has kept the choice. No hand is so fast that it closes the page then.
+  expect((await isKept).ok()).toBe(true)
   await page.reload()
   await command(page, 'Open Tickets')
   await expect(board.getByRole('listitem')).toHaveCount(2)
