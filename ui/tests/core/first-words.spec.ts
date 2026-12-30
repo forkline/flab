@@ -36,6 +36,13 @@ const drafts = (page: Page) =>
 const cursor = (page: Page) =>
   field(page).evaluate((one: HTMLTextAreaElement) => [one.selectionStart, one.selectionEnd])
 
+/**
+ * A tab on a new conversation that has all it chooses from. What arrives later gives the words
+ * another key, and both tabs of a test count as the one in front.
+ */
+const settled = (page: Page) =>
+  expect(strip(page).getByRole('radio', { name: 'A private copy' })).toBeChecked()
+
 const made = (page: Page) => expect(field(page)).toHaveAttribute('aria-label', 'Message')
 
 test('it is in the field of the conversation that the message made, where it was', async ({
@@ -120,6 +127,8 @@ test('what another tab writes meanwhile stays in its new one', async ({
   await openTalk(page, bench)
   const other = await context.newPage()
   await openTalk(other, bench)
+  await settled(page)
+  await settled(other)
   // Only the tab in front has the keyboard in a field.
   await field(other).blur()
   const letGo = await hold(page)
@@ -148,6 +157,8 @@ test('what was written here leaves the new one of another tab too', async ({
   await openTalk(page, bench)
   const other = await context.newPage()
   await openTalk(other, bench)
+  await settled(page)
+  await settled(other)
   await field(other).blur()
   const letGo = await hold(page)
   await sendWithEnter(page)

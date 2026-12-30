@@ -188,8 +188,9 @@ export class Drafts {
     this.sent(newOne, text, along)
     const draft = this.of(newOne)
     if (!draft || !isOurs) return
-    // Another tab may keep something else there. That stays.
-    if (load(newOne)?.key === draft.key) this.#set(newOne, undefined)
+    // Another tab may have kept another text meanwhile. That one stays.
+    const kept = load(newOne)?.text
+    if (kept === undefined || kept === draft.text) this.#set(newOne, undefined)
     else this.#all = { ...this.#all, [newOne]: undefined }
     // Somebody may have found it in the list by now, and written there.
     if (this.of(to)) return this.putBack(to, draft.text ? [draft.text] : [], draft.along)
