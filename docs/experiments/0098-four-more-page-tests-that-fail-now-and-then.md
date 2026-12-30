@@ -23,14 +23,14 @@ Two runs of the checks on main and one of a merge request that only changes docu
 | A click into the tool right after an answer | See [below](#a-press-while-the-tool-gets-its-room-back). | Test |
 | Nothing is sent until the engine and the model are known | It pressed a row in the tool and filled the field at once. Flab shows what a tool asks for only while the keyboard is in that tool, and it was in the field by then. 2 of 12 tries on two processors, and none of 50 since the test waits for the conversation. | Test |
 
-While looking at the first: the same happened after an answer to a question when another question was open. The keyboard went to the next question, also from the field in the middle of a word. Both are repaired. The keyboard only moves on if it is still at what was pressed, or nowhere.
+While looking at the first: the same happened after an answer to a question when another question was open. The keyboard went to the next question, also from the field in the middle of a word. Both are repaired. After an answer, the keyboard only moves on if it is still in the card that was answered, or nowhere. After "Add", it only goes back there if it is nowhere.
 
 ### An error because Flab stops
 
 - The snapshot showed "Flab can't read your products yet. Task 332 was cancelled." in the place of the run.
 - When `flab serve` stops, it cuts off the reads that haven't begun. The connections live for a moment longer, so one of them answered with that error.
 - The page took it for an answer about the products. Without products and a list of runs, it shows how to set Flab up. That stays until Flab is back.
-- Now nobody is told that something failed once Flab stops. The connection closes, and the page knows what that means: it keeps what it shows.
+- Now an answer with a status of 500 or above is held back once Flab stops, so the connection closes and the page keeps what it shows, but a look at a folder for Setup that is cut off (`in_time` in `ready.rs`) is still answered as if nothing was found.
 - The moment didn't come on purpose: 0 of about 32,000 connections that asked for products while Flab stopped. The test of the repair ends the server while a request is on its way.
 
 ### A press while the tool gets its room back
