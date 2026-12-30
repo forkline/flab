@@ -54,10 +54,10 @@ const PARTS: [(&str, &[&str]); 8] = [
 /// program too, such as `node`, so they aren't here.
 const SCRIPTS: [&str; 2] = ["npm", "pnpm"];
 
-/// Options that name a program to run, a file to write or a configuration, which can do both. They
-/// count for every program, since a script can start any of them. Git and npm take the beginning of
-/// one too.
-const LEAD_ON: [&str; 16] = [
+/// Options that name a program to run, a file to write, another repository or a configuration, which
+/// can do all of that. They count for every program, since a script can start any of them. Git and
+/// npm take the beginning of one too.
+const LEAD_ON: [&str; 18] = [
     "config",
     "config-env",
     "exec",
@@ -68,7 +68,9 @@ const LEAD_ON: [&str; 16] = [
     "open-files-in-pager",
     "output",
     "receive-pack",
+    "repo",
     "script-shell",
+    "strategy",
     "textconv",
     "toolexec",
     "upload-pack",
@@ -83,7 +85,7 @@ struct Leads {
     letters: &'static str,
 }
 
-const LEAD_ON_IN: [Leads; 5] = [
+const LEAD_ON_IN: [Leads; 4] = [
     // What comes after `--` goes to the program that has the tests, or to rustc.
     Leads {
         programs: &["cargo"],
@@ -151,11 +153,6 @@ const LEAD_ON_IN: [Leads; 5] = [
             "test-adapter-path",
             "ts",
         ],
-        letters: "",
-    },
-    Leads {
-        programs: &["git"],
-        options: &["strategy"],
         letters: "",
     },
     // The flags for the compilers and the linker can name another one.
@@ -376,8 +373,12 @@ fn leads_on(word: &str, program: &str, part: &str) -> bool {
         ("dotnet", _) => word.starts_with('@') || word == "--",
         // `name::address` starts the program `git-remote-name`.
         ("git", "fetch" | "pull" | "push") => word.contains("::"),
-        // Where a module is named, this is one that is in the command itself. No scheme has a case.
-        ("bun" | "npm" | "pnpm" | "yarn", _) => word.to_lowercase().contains("data:"),
+        // Where a module is named, this is one that is in the command itself, or a file by its
+        // address. No scheme has a case.
+        ("bun" | "npm" | "pnpm" | "yarn", _) => {
+            let word = word.to_lowercase();
+            word.contains("data:") || word.contains("file:")
+        }
         _ => false,
     };
     let (name, _) = parted(word);
@@ -412,8 +413,13 @@ fn leads_on(word: &str, program: &str, part: &str) -> bool {
 
 /// Whether a word names a place outside of the folder.
 fn leads_out(word: &str, folder: &Path) -> bool {
-    let (_, value) = word.split_once('=').unwrap_or_default();
     let (_, named) = parted(word);
+    // An option can have an address or a list as its value, with the place at the end.
+    let values = word
+        .match_indices(['=', ':'])
+        .filter(|_| word.starts_with('-'))
+        .map(|(at, _)| &word[at + 1..]);
+    let (_, value) = word.split_once('=').unwrap_or_default();
     // A value can stand right behind a short option, as in `-C/etc`.
     let behind = word.strip_prefix('-').and_then(|word| {
         let mut signs = word.chars();
@@ -422,11 +428,13 @@ fn leads_out(word: &str, folder: &Path) -> bool {
     });
     [word, value, named, behind.unwrap_or_default()]
         .into_iter()
+        .chain(values)
         .any(|one| {
             let path = PathBuf::from(one);
             one.starts_with('~')
                 || path.components().any(|part| part == Component::ParentDir)
-                || (path.is_absolute() && !is_inside(&path, folder))
+                // In an address, `%2e` is a dot.
+                || (path.is_absolute() && (one.contains('%') || !is_inside(&path, folder)))
         })
 }
 
@@ -468,6 +476,11 @@ mod tests {
                 "git commit",
             ),
             ("git diff main..next -- src/a.rs", "git diff"),
+            ("git push origin main", "git push"),
+            ("git push origin main:next", "git push"),
+            ("git commit -m \"Repair the file: x\"", "git commit"),
+            ("git log --format=%h:%s", "git log"),
+            ("npm test -- --test-reporter=spec", "npm test"),
             ("git log --oneline -n 3", "git log"),
             ("go test ./...", "go test"),
             ("npm run lint:css -- --fix", "npm run lint:css"),
@@ -604,6 +617,19 @@ mod tests {
             "git fetch --upl=x a",
             "git push --receive-pack=x",
             "git push --exec=x",
+            "git push --repo=file:///other/a",
+            "git push --repo=FILE:///other/a",
+            "git push --repo=file:/other/a",
+            "git push --repo=file://localhost/other/a",
+            "git push --repo=https://other/a",
+            "git push --repo=other:a",
+            "git push --rep=other:a",
+            "git push --repo other:a",
+            "git push file:///other/a",
+            "git push file:///work/%2e%2e/other/a",
+            "git log --a=file:///other/a",
+            "git log --a=file:///work/%2e%2e/other/a",
+            "git log --a=b:c=/other/a",
             "git diff --ext-diff",
             "git diff --output=src/a.rs",
             "git log --out x",
@@ -625,6 +651,14 @@ mod tests {
             "pnpm test '--reporter=data:text/javascript,x'",
             "pnpm test '--reporter=DATA:text/javascript,x'",
             "pnpm test --outputFile.json=src/a.ts",
+            "npm test -- --test-reporter=file:///other/a.mjs",
+            "npm test -- --test-reporter=FILE:///other/a.mjs",
+            "npm test -- --test-reporter=FILE://other/a.mjs",
+            "npm test -- --test-reporter=file:/other/a.mjs",
+            "npm test -- --test-reporter=file://localhost/other/a.mjs",
+            "npm test -- --test-reporter=file:tmp/a.mjs",
+            "npm test -- --test-reporter=file:///work/%2e%2e/other/a.mjs",
+            "npm test -- file:///work/%2e%2e/other/a.mjs",
             "yarn test --use-yarnrc a",
             "bun test --preload ./a.ts",
             "bun test --env-file=a",
@@ -661,6 +695,7 @@ mod tests {
             "cargo test -- --logfile src/a.rs",
             "git fetch x::y",
             "git merge -s x next",
+            "git merge --strat=x next",
             "git merge -nsx next",
             "git pull --strategy=x",
             "git add ../a",
