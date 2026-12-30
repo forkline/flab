@@ -344,6 +344,20 @@ details > :not(summary) {
   width: auto;
 }
 
+/* It is as wide as its room otherwise, and the step says already which file it is. */
+details > .flab-diff {
+  width: calc(100% - 28px);
+}
+
+.flab-diff .short .row:is(.file, .file + .hunk) {
+  display: none;
+}
+
+.flab-diff .short .flab-scroller {
+  padding: 8px 0;
+  border: 1px solid var(--flab-line);
+}
+
 pre {
   max-height: 300px;
   padding: 9px 12px;

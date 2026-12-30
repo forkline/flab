@@ -14,7 +14,9 @@ body {
   display: none;
 }
 
-#item > :empty {
+/* What says nothing takes no room either. */
+#item > :empty,
+#item > :is(div, section):not(.notice, :has(> :not([hidden]))) {
   display: none;
 }
 
