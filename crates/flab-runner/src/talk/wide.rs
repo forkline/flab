@@ -376,8 +376,8 @@ fn leads_on(word: &str, program: &str, part: &str) -> bool {
         ("dotnet", _) => word.starts_with('@') || word == "--",
         // `name::address` starts the program `git-remote-name`.
         ("git", "fetch" | "pull" | "push") => word.contains("::"),
-        // Where a module is named, this is one that is in the command itself.
-        ("bun" | "npm" | "pnpm" | "yarn", _) => word.contains("data:"),
+        // Where a module is named, this is one that is in the command itself. No scheme has a case.
+        ("bun" | "npm" | "pnpm" | "yarn", _) => word.to_lowercase().contains("data:"),
         _ => false,
     };
     let (name, _) = parted(word);
@@ -405,7 +405,7 @@ fn leads_on(word: &str, program: &str, part: &str) -> bool {
     let has_letter = |sign| of_part.contains(sign) || more().any(|one| one.letters.contains(sign));
     option.split('.').any(has)
         // `--exe` for Git. `-c` alone is something else for each program.
-        || (dashes == 2 && LEAD_ON.iter().any(|one| one.starts_with(option)))
+        || (dashes == 2 && LEAD_ON.iter().any(|one| plain(one).starts_with(&plain(option))))
         // `-exec` for Go is one option, and `-pe` for Node are two.
         || (dashes == 1 && option.contains(has_letter))
 }
@@ -612,6 +612,7 @@ mod tests {
             "npm test --node-options x",
             "npm test --node_options=x",
             "npm test --node-opt=x",
+            "npm test --NODE_OPT=x",
             "npm test --userconfig a",
             "npm test --globalconfig=a",
             "npm test -- --import=./a.mjs",
@@ -622,6 +623,7 @@ mod tests {
             "pnpm test --globalSetup=./a.ts",
             "pnpm test --poolOptions.forks.execArgv=--expose-gc",
             "pnpm test '--reporter=data:text/javascript,x'",
+            "pnpm test '--reporter=DATA:text/javascript,x'",
             "pnpm test --outputFile.json=src/a.ts",
             "yarn test --use-yarnrc a",
             "bun test --preload ./a.ts",

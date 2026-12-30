@@ -30,7 +30,7 @@ import { createGate } from './gate.ts'
 import { parseMessage } from './messages.ts'
 import { createPresses } from './press.ts'
 import { copyOf } from './preview-copy.ts'
-import { isPressedIn, notePresses } from './preview-keyboard.ts'
+import { isActivated, isPressedIn, notePresses } from './preview-keyboard.ts'
 import { needsPress } from './rights.ts'
 import { inOrder } from './shared.ts'
 import { isIn } from './talk/keyboard.ts'
@@ -784,7 +784,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       const hold = holdFor(await pressedNow())
       return options.onOpen(address, { ...link, open: () => false, isSure: false, hold })
     }
-    if (!(await wasPressed()) || !navigator.userActivation?.isActive) return false
+    if (!(await wasPressed()) || !(await isActivated(frame))) return false
     const isSure = isOwn || isPressedIn(frame) === true
     // What says so comes by another way than the address, sometimes after it.
     await presses.arrived()
@@ -811,7 +811,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       goesThroughPage.includes(action) ||
       !action.startsWith('flab/')
     ) {
-      const isPressed = (await hasKeyboard()) && (isOwn || isPressedIn(frame))
+      const isPressed = isOwn ? await hasKeyboard() : await pressedNow()
       // Not right after somebody typed in Flab's own part, and then the tool can say why.
       if (!isPressed) {
         return {
@@ -852,7 +852,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
    * in it isn't enough there, since it stays for as long as nobody goes elsewhere: a key or a click has
    * to be a few seconds old at most.
    */
-  const pressedNow = async () => (await hasKeyboard()) && isPressedIn(frame)
+  const pressedNow = async () =>
+    (await hasKeyboard()) && (await isActivated(frame)) && isPressedIn(frame)
 
   /** For what the person sees at once, and doesn't have to agree to. */
   const mayGo = async (type: FromTool['type']) =>
