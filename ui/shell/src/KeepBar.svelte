@@ -61,6 +61,16 @@ $effect(() => {
     min-height: 36px;
   }
 
+  /* A link that stands beside buttons looks like one. */
+  .keep > :global(a) {
+    display: inline-flex;
+    align-items: center;
+    padding: 0 19px;
+    border-radius: var(--flab-shape-button);
+    font-weight: 600;
+    text-decoration: none;
+  }
+
   .keep :global(.main) {
     background: var(--flab-accent-fill);
     color: var(--flab-accent-text);

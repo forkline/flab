@@ -288,6 +288,38 @@ test('you point with the keyboard, and Escape ends it', async ({ page, create })
   await expect(inside.getByRole('button', { name: 'Pressed' })).toHaveText('Pressed 0 times')
 })
 
+test('on a small phone the tool has the room, and pointing leads back to the field', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await changeCounter(page, await create({ maker: [] }))
+  const inside = madeTool(page)
+  await expect(wish(page)).toBeHidden()
+  await side(page, 'Talk').click()
+  await point(page).click()
+  await expect(side(page, 'Look')).toHaveAttribute('aria-pressed', 'true')
+  await inside.getByRole('button', { name: 'Pressed 0' }).click()
+  await expect(cards(page)).toContainText('Button “Pressed 0 times”')
+  await expect(wish(page)).toBeFocused()
+  await expect(wish(page)).toBeInViewport({ ratio: 1 })
+
+  await point(page).focus()
+  await page.keyboard.press('Enter')
+  await expect(inside.locator('.flab-choosing')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(inside.locator('.flab-choosing')).toHaveCount(0)
+  await expect(wish(page)).toBeFocused()
+
+  // Whoever writes keeps the field, also when a keyboard takes the room.
+  await page.setViewportSize({ width: 390, height: 844 })
+  await side(page, 'Look').click()
+  await wish(page).fill('Another title')
+  await page.setViewportSize({ width: 390, height: 520 })
+  await expect(wish(page)).toBeVisible()
+  await expect(wish(page)).toBeFocused()
+})
+
 test('what you changed meanwhile isn’t overwritten without a yes', async ({ page, create }) => {
   const theirs = cost.replace('Cost by factory', 'By the agent')
   const bench = await create({ maker: [[shows('cost', { 'extension.yaml': theirs })]] })
@@ -353,6 +385,7 @@ test('a request from before is in the list, and opens as it was', async ({ page,
 
 for (const theme of ['paper', 'night'])
   for (const [width, height] of [
+    [320, 568],
     [390, 844],
     [1360, 560],
     [1440, 900],
@@ -385,8 +418,16 @@ for (const theme of ['paper', 'night'])
       await fitsHere()
       await look(page)
       await expect(madeTool(page).getByRole('button', { name: 'Pressed 0' })).toBeVisible()
-      await expect(stage(page).getByRole('button', { name: 'Keep', exact: true })).toBeInViewport({
+      const keep = stage(page).getByRole('button', { name: 'Keep', exact: true })
+      await expect(keep).toBeInViewport({ ratio: 1 })
+      await expect(madeTool(page).getByRole('button', { name: 'Pressed 0' })).toBeInViewport({
         ratio: 1,
       })
+      // Where there isn't enough for both, the field is with the conversation.
+      if (height < 600 && isPhone(page)) {
+        await expect(wish(page)).toBeHidden()
+        await side(page, 'Talk').click()
+      }
+      await expect(wish(page)).toBeInViewport({ ratio: 1 })
       await fitsHere()
     })

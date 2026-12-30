@@ -89,4 +89,11 @@ const isOff = (can: boolean | undefined) => !can || drafting.busy || !steady.rea
   .failed p {
     flex: 1;
   }
+
+  /* There is no room for it beside two buttons, and it is right above. */
+  @media (width < 760px) {
+    .quiet {
+      display: none;
+    }
+  }
 </style>

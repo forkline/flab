@@ -168,7 +168,7 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 - **Nothing moves under your hand.** A step waits while you drag, press or type in a panel, for two seconds at most, then it says that it waits. For half a second after something moved, no press counts there.
 - **If the file or yours changes meanwhile,** the draft goes on, with the line that arranging has for this. "Keep" then asks you to look again. Two conversations about one workspace have a draft each, and meet each other in the same way.
 - **It has an end:** 30 steps for one message of yours, 60 tries in an hour with those that are refused, 12 panels that are new, and 100 KB.
-- **On a phone,** "Talk" and "Look" are one after the other, "Look" says how many changes are new, and it never switches by itself. "Undo" and "Keep" are above the field.
+- **On a phone,** "Talk" and "Look" are one after the other, "Look" says how many changes are new, and it never switches by itself. "Undo" and "Keep" are above the field. In a window as low as 568 pixels there is no room for both: what is made gets it then, and the field is only under "Talk". Whoever is writing keeps the field.
 
 ### How much room a panel gets
 

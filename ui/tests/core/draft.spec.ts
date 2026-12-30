@@ -146,6 +146,16 @@ for (const [width, height] of [
     await expect(bar(page)).toContainText('Kept.')
     await expect(dialog(page)).toHaveCount(0)
     await expect(pressed).toHaveText('Pressed 1 times')
+    // The link looks like the button beside it.
+    const link = bar(page).getByRole('link', { name: 'Open it' })
+    for (const what of ['border-radius', 'padding-left', 'font-weight', 'height'])
+      await expect(link).toHaveCSS(
+        what,
+        await inBar(page, 'Take it back').evaluate(
+          (button, what) => getComputedStyle(button).getPropertyValue(what),
+          what,
+        ),
+      )
     await press(page, 'Take it back')
     await expect(bar(page)).toContainText('Not kept yet')
     await press(page, 'Keep')

@@ -1,12 +1,12 @@
 <script lang="ts">
 /**
  * “Ask an agent” in Tools: the conversation, and beside it what it makes. In a narrow window they are
- * one behind the other, with the field below both. See `docs/design/prototypes/live-tools.html` and
- * `live-phone.html`.
+ * one behind the other, with the field below both if there is room for it. See
+ * `docs/design/prototypes/live-tools.html` and `live-phone.html`.
  */
 import type { Conversation, Product, Ref } from '@forkline/flab-tool'
 import type { Theme } from '@forkline/flab-tool/protocol'
-import { untrack } from 'svelte'
+import { tick, untrack } from 'svelte'
 import type { Edits, FlabApi, LocalTool, MadePanel } from './api.ts'
 import type { Tool } from './board.svelte.ts'
 import DraftStage from './DraftStage.svelte'
@@ -108,6 +108,12 @@ $effect(() => {
   return () => looks.disconnect()
 })
 
+let room = $state(0)
+/** With less, there would be nothing to see of the tool, or of “Keep”. */
+const least = 260
+/** The keyboard of a phone takes room too, and the field doesn't go away under it. */
+let writes = $state(false)
+
 interface Seen {
   look: boolean
   /** How often each tool was shown when the person last looked. */
@@ -142,7 +148,15 @@ function keepSeen(next: Seen) {
 }
 const hasSwitch = $derived(isNarrow && (id !== undefined || current !== undefined))
 const looks = $derived(hasSwitch && seen.look)
+/** Then only what is made is seen, and the field is with the conversation. */
+const isLow = $derived(looks && !writes && room > 0 && height > 0 && room - height < least)
 const look = (on: boolean) => keepSeen({ ...seen, look: on })
+/** It goes onto a card in the field, so the field has to be there. */
+async function pointedAt(found: Parameters<Talking['pointedAt']>[0]) {
+  if (isLow) look(false)
+  await tick()
+  talking?.pointedAt(found)
+}
 const turn = $derived(talk?.workspace?.turn ?? 0)
 const fresh = $derived(
   Math.max(
@@ -188,8 +202,13 @@ const title = $derived(
       </button>
     </fieldset>
   {/if}
-  <div class="both">
-    <div class="talk" bind:this={left}>
+  <div class={['both', isLow && 'low']} bind:clientHeight={room}>
+    <div
+      class="talk"
+      bind:this={left}
+      onfocusin={({ target }) => (writes = target instanceof HTMLTextAreaElement)}
+      onfocusout={() => (writes = false)}
+    >
       <Talking
         bind:this={talking}
         {api}
@@ -233,7 +252,7 @@ const title = $derived(
           {isNarrow}
           {pointing}
           bind:canPoint
-          onPointed={(found) => talking?.pointedAt(found)}
+          onPointed={pointedAt}
           onChoose={(name) => (picked = name)}
           {onKept}
         />
@@ -341,6 +360,15 @@ const title = $derived(
 
   .narrow.looks .stage {
     visibility: visible;
+  }
+
+  /* There isn't enough for both, so the field is under “Talk”. */
+  .narrow.looks .low .stage {
+    bottom: 0;
+  }
+
+  .narrow.looks .low .talk {
+    visibility: hidden;
   }
 
   /* The line is above the bar of the preview then. */
