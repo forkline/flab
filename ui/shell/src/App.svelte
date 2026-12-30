@@ -2408,6 +2408,7 @@ const talk: Services['talk'] = {
   },
   keepNotes: (name: string, work: string | undefined) => void notesCard.keep(name, work),
   notesSent: () => notesCard.sent(),
+  isNotes: (card) => notesCard.has(card),
   get notesLoading() {
     return notesCard.isLoading
   },

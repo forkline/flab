@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test'
 import { command, tool } from '../flab.ts'
 import { expectReadable, fits, forMouse, lowControls, sticksOut } from '../look.ts'
 import { makes } from './asking.ts'
-import { type Bench, expect, test, viewer } from './base.ts'
+import { type Bench, errorsOf, expect, test, viewer } from './base.ts'
 import type { Turns } from './bench.ts'
 import { askFor, goTo } from './forms.ts'
 import { field } from './talking.ts'
@@ -427,8 +427,7 @@ test('a product with several repositories has one row, and Setup opens', async (
   create,
 }) => {
   const bench = await create()
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = errorsOf(page)
   bench.write(
     'flab/products/pair/product.yaml',
     'name: pair\nrepositories: [example.com/pair-a, example.com/pair-b]\n',

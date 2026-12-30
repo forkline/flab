@@ -702,7 +702,10 @@ function remove(event: MouseEvent, at: number) {
 
 /** Puts them back into the field, and says which cards didn’t come with them. */
 function restore(id: string, texts: readonly string[], along: readonly Card[] = []) {
-  const { replaced, over } = drafts.putBack(id, texts, along)
+  return notPutBack(drafts.putBack(id, texts, along))
+}
+
+function notPutBack({ replaced, over }: { replaced: string[]; over: string[] }) {
   const list = (titles: string[]) => titles.map((title) => `“${exactly(title)}”`).join(', ')
   return [
     replaced.length && `Not put back, because a newer card is there: ${list(replaced)}.`,
@@ -797,22 +800,36 @@ async function deliver() {
   const result = await mine.send()
   if (outgoing !== mine) return
   if (result.result === 'done') {
-    drafts.sent(mine.id, mine.text, mine.along)
     outgoing = undefined
     phase = 'writing'
     if (mine.id !== newOne) {
+      drafts.sent(mine.id, mine.text, mine.along)
       if (conversation?.id === mine.id) written = result.conversation
       return
     }
+    const made = result.conversation.ref
+    // Somebody writes another new one, such as in another workspace. What is there stays with it.
+    const at = document.activeElement?.closest('.strip.new')
+    const isElsewhere = !!at && at !== root
+    drafts.sent(mine.id, mine.text, mine.along)
+    // What “Work on this” put there meanwhile is for a new one.
+    services.dropWorkOn()
+    // In the same go as the switch below, so that the field keeps its words and the cursor.
+    const left = isElsewhere ? undefined : drafts.carry(made.id, services.isNotes)
     wish.done()
     // The next conversation begins with the default again, as after “My folder”.
     if (inFlab) wish.chosen = undefined
     services.notesSent()
-    services.dropWorkOn()
-    const hadKeyboard = root?.contains(document.activeElement)
     // Unless the person went somewhere else meanwhile.
-    if (!conversation) onChoose(result.conversation.ref)
-    if (conversation?.id === result.conversation.ref.id) written = result.conversation
+    const goes = !conversation
+    const hadKeyboard = goes && root?.contains(document.activeElement)
+    if (goes) onChoose(made)
+    if (conversation?.id === made.id) {
+      written = result.conversation
+      // Words that changed under somebody's fingers aren't sent by the next `Enter`.
+      if (!goes && left) sends.touch()
+    }
+    if (left) report(made.id, notPutBack(left))
     await tick()
     if (hadKeyboard) focusField()
     return
