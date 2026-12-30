@@ -45,7 +45,7 @@ It is an inbox of threads, one for each task. The list at the side shows which n
 
 ### Where the two overlap
 
-- **[Workflows](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/workflows.md)** came [on 25 November 2026](https://github.com/pingdotgg/t3code/releases/tag/v0.1.12): scripts in TypeScript with agents, steps of code, questions to a person, schedules and webhooks. They go on after a restart, and are off until you turn them on. They have no checks of their own: a test is a step that the author writes. We found no limit for cost, tokens or loops.
+- **[Workflows](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/workflows.md)** came [on 25 November 2026](https://github.com/pingdotgg/t3code/releases/tag/v0.1.12): scripts in TypeScript with agents, steps of code, questions to a person, schedules and webhooks. They go on after a restart, and are off until you turn them on. They have no checks of their own: a test is a step that the author writes. We found no limit for cost, tokens or repeats.
 - **Tools of your own:** none. An answer can have [HTML in a sandbox](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/html-renders.md), and the desktop app can load [your own build of the whole page](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/custom-frontends.md). [A system of plugins](https://github.com/pingdotgg/t3code/pull/40222) is open as an experiment, marked "DO NOT MERGE".
 
 ## How harnesses are connected
@@ -121,19 +121,19 @@ core → runner, one for each run or conversation → engine, its only direct ch
 
 ## The 80 rows
 
-**Compared by reading both, at `35ab401` and `c0f37a9`.** "Lacks" means that a search of Flab's code found nothing like it. Nobody tried the rows in a running Flab. When this page was written, all rows that said "Has" and about 30 others were looked up again. Two changed: row 63 from "lacks" to "in part", and row 80 from "has" to "in part".
+**Compared by reading both, at `35ab401` and `c0f37a9`.** "Lacks" means that a search of Flab's code found nothing like it. **No row was tried in a running Flab yet,** also not the 20 that say "Has". They were only read, and each is tried at [the milestone that it belongs to](../plans/workspace-and-harnesses.md#the-order-of-work). When this page was written, all rows that said "Has" and about 30 others were looked up again. Two changed: row 63 from "lacks" to "in part", and row 80 from "has" to "in part".
 
 What T3 Code and Flab do stays here as it was at these commits. **"Value" is our judgement** of what a row is worth to a person who builds on their own computer. **"Part"** is where [the plan](../plans/workspace-and-harnesses.md#the-parts) has it, and changes when a row is finished:
 
 | Part | Means |
 | --- | --- |
 | W2, H5 and so on, 0b | The part of the plan that brings it. 0b are the branches that are open. |
-| Has | It's there |
+| Has | It's there in the code. Nobody has tried it yet, and what is tried says so here. |
 | Otherwise | Flab reaches the same in another way |
 | No | We don't want it, or not for now. Why is in the plan or in the decision that the row names. |
 | Later | In no part. Where no version is named, nobody has decided more: they are all of low value. |
 
-"Otherwise", "No" and "Later" are proposals, and [a person can say otherwise](../plans/workspace-and-harnesses.md#rows-of-medium-value-without-a-part) at each milestone.
+"Otherwise", "No" and "Later" are [proposals](../plans/workspace-and-harnesses.md#rows-of-medium-value-without-a-part), and are looked at again at each milestone.
 
 ### Projects
 
@@ -232,14 +232,14 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | 61 | Commit, push, open a pull request | **In part**: "Next step" makes a branch on your computer. Flab never pushes, [0055](../decisions/0055-where-a-conversation-works.md). | High: the end of most work | W10 |
 | 62 | Pull requests with their checks | **In part**: `connectors/github` and `connectors/forgejo` read them with checks and review. "Check it here" runs your own checks, `ui/shell/src/CheckHere.svelte`. | High | W10 |
 | 63 | A page for a pull request: diff, comments, merging, stacks | **In part**: "Check it here" shows its files and its diff, cut when it is long. No comments, and Flab never merges, [0055](../decisions/0055-where-a-conversation-works.md). | Medium: the website does it | W10 for comments. Merging and stacks: No |
-| 64 | Watch a pull request and wake the agent | **Lacks**: a connection is asked about once a minute, only while a tool that shows it is in sight, and wakes nobody ([connectors](../connectors.md)) | Medium | W10 |
+| 64 | Watch a pull request and wake the agent | **Lacks**: a connection is asked about once a minute, only while a tool that shows it is in sight, and wakes nobody ([connectors](../connectors.md)) | Medium | W10: you send it on with a press. By itself: Later, V3 |
 
 ### Terminal, browser and files
 
 | # | T3 Code | Flab at `c0f37a9` | Value | Part |
 | --- | --- | --- | --- | --- |
 | 65 | Terminals that stay, passages of them in the field, a list of servers ([terminal](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/terminal.md)) | **Lacks**: a tool gets no shell, [0016](../decisions/0016-named-commands.md). Named commands and a log that follows are there. | High: tests, servers | W12 |
-| 66 | A browser where you point at elements, and that the agent can use ([browser](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/browser.md)) | **Lacks**: a tool has no network, [0014](../decisions/0014-isolated-tools.md). A link opens in the system's browser, [0108](../decisions/0108-the-desktop-app.md). | High for work on the web, else low | W13, then D12 |
+| 66 | A browser where you point at elements, and that the agent can use ([browser](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/browser.md)) | **Lacks**: a tool has no network, [0014](../decisions/0014-isolated-tools.md). A link in an answer opens in the system's browser, [0108](../decisions/0108-the-desktop-app.md). An address in what a command printed is only text. | High for work on the web, else low | W13, then D12 |
 | 67 | A tree of files, to read and edit ([diffs](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/diffs.md#workspace-files)) | **Lacks** | Medium: an editor is near | Otherwise, with W3 |
 | 68 | Open in an editor ([OpenInPicker.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/OpenInPicker.tsx)) | **Lacks** | High: small, and stands in for row 67 | W3 |
 

@@ -1,6 +1,6 @@
 # A workspace like T3 Code's, and harnesses in depth
 
-**Agreed on 30 December 2026.** Nothing here is built yet. [What a person decides](#what-a-person-decides) says what is answered, and what still waits.
+**Agreed on 30 December 2026.** Nothing here is built yet. [The order of work](#the-order-of-work) says what comes when, and [what is still open](#what-is-still-open) what has to be decided before which part.
 
 **The goal:** what a person does in [T3 Code](https://t3.codes) on the desktop in a day, they can do in Flab, with Claude Code and OpenCode in equal depth. Other harnesses come later, without changing the core or the page.
 
@@ -13,13 +13,15 @@ The comparison was made by reading the code of both, with T3 Code at `35ab401` a
 
 ## What parity means here
 
-**It's the same work, not the same screens.** A row of the table is finished when it is in one of these states:
+**It's the same work, not the same screens.** A row of the table is finished when it is in one of these states, or "Later" with its version:
 
 | State | Means |
 | --- | --- |
 | **Has** | A person can do it in Flab, and somebody tried it in a running Flab |
 | **Otherwise** | Flab reaches the same result in another way, and a decision says how |
 | **No** | We don't want it, and a decision says why |
+
+**The 20 rows that Flab "has" were only read so far.** Each is tried at [the milestone that it belongs to](#the-order-of-work), and counts from then on.
 
 **What Flab already does differently stays:** Flab opens on Today, a conversation works in a private copy, tools are isolated, a question is answered where it is asked, and one runner belongs to one conversation.
 
@@ -46,19 +48,9 @@ The branch `conversation-window` already makes the conversation the page of Work
 
 The other way was a driver for each harness inside the runner, with ACP as one of them. T3 Code does that ([the comparison](../research/t3-code.md#the-two-ways)). It would need a second form of the record, or drivers that make up ACP messages, and it puts each harness's faults into the process that keeps the record.
 
-## What a person decides
+## What is still open
 
-**Answered on 30 December 2026, all as proposed**
-
-| # | Question | Answer |
-| --- | --- | --- |
-| D1 | Which comes first: this, or [making by talking](live-making.md)? On 28 and 29 December it was decided that making comes first, and the queue after it. | What is built of making by talking is merged. Then milestones 1 and 2 of this plan, which take the queue forward, and then the rest of making by talking. |
-| D2 | Six branches are open. May the loop commit, push and finish them, and which of their open steps still count? | Yes, as far as they are built, plus the page of `fewer-questions`. The open steps of `ask-agent` come after milestone 2. |
-| D3 | May the loop merge? | Yes, when all checks pass on top of the current `main` and somebody else reviewed it. It stops at each milestone. |
-| D4 | May the loop use your sign-in to engines for its tries? | Yes, with small tasks in temporary folders, and at most ten tries for a part |
-| D5 | When is [the week in Flab](wave-5-living-in-it.md#step-21-a-week-in-flab), which V1 needs? | After milestone 2, because until then we would leave Flab for each review |
-
-**Still open, each before the part that needs it.** Each has a proposal. A part that needs an answer waits for it, and the others go on.
+Each question has a proposal, and is decided before the part that needs it. That part waits for it, and the others go on.
 
 | # | Question | Proposal | Changes | Before |
 | --- | --- | --- | --- | --- |
@@ -68,7 +60,7 @@ The other way was a driver for each harness inside the runner, with ACP as one o
 | D9 | May Flab push and open a pull request? | Yes, by a person's press, which shows what goes where. It never merges. | [0008](../decisions/0008-one-runner-per-run.md), [0055](../decisions/0055-where-a-conversation-works.md), [0070](../decisions/0070-providers-and-connections.md) | W10 |
 | D10 | A message during a turn waits today. May you add it to the turn? | Yes, as a second choice beside waiting | [0061](../decisions/0061-a-conversation.md), [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | H10 |
 | D11 | A terminal in Flab's page? | Yes, as a part of Flab and never as a tool. When it closes, Flab ends the shell that it started and names what still runs. | [0002](../decisions/0002-small-core.md), [0016](../decisions/0016-named-commands.md), [0081](../decisions/0081-every-way-of-working.md) | W12 |
-| D12 | A web preview inside the window, and not only in your browser? | Only if the week in Flab shows that it's missed | [0108](../decisions/0108-the-desktop-app.md) | After W13 |
+| D12 | A web preview inside the window, and not only in your browser? | Only if the week in Flab shows that it's missed | [0108](../decisions/0108-the-desktop-app.md) | After the week in Flab |
 | D13 | May people use Flab with their Claude subscription? | Somebody asks Anthropic before the next release that says so. Until then as now: only the installed program, and never its token. | [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | The next release |
 
 A decision record changes in the same pull request as the part that needs it.
@@ -83,13 +75,13 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
-| 0a | The research page about T3 Code: the table of 80 rows, and how both connect harnesses. This page, with the answers. | Docs | D1 | Merged |
-| 0b | The open branches are saved, pushed and merged. Likely order: `preview-opens`, `fewer-questions` with `security-design`, `conversation-window`, `ask-agent` with `workspace-agent` | – | D2, D3 | Open |
-| 0c | Tries with real engines, each with a record. Does OpenCode take a message in a running turn, a fork and a list over ACP? Can it go back, say its limits and stop one agent over HTTP? Does Claude Code run with the fake model and an empty home folder? | Small | D4 | Open |
+| 0a | The research page about T3 Code: the table of 80 rows, and how both connect harnesses. This page. | Docs | – | Merged |
+| 0b | The open branches are finished, as far as they are built, and merged, with the page of `fewer-questions`. Likely order: `preview-opens`, `fewer-questions` with `security-design`, `conversation-window`, `ask-agent` with `workspace-agent` | – | – | Open |
+| 0c | Tries with real engines, each with a record. Does OpenCode take a message in a running turn, a fork and a list over ACP? Can it go back, say its limits and stop one agent over HTTP? Does Claude Code run with the fake model and an empty home folder? | Small | – | Open |
 
 **Between the branches:**
 
-- What "Allow in this conversation" covers, and which mode counts after a conversation goes on, is decided on `security-design` and built on `fewer-questions`. `conversation-window` adapts to it.
+- What "Allow in this conversation" covers, and which mode counts after a conversation goes on, is decided and built on `fewer-questions`, in its changes to [0055](../decisions/0055-where-a-conversation-works.md) and [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md). `conversation-window` adapts to it.
 - `preview-opens` asks for each command that a tool runs, and `fewer-questions` once for a tool. The second one counts.
 - `workspace-agent` has changes that `ask-agent` lacks. They have to come along.
 
@@ -128,7 +120,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
 | W9 | Commands that prepare a private copy, and from which branch it starts | 400 | D8 | Waits for D8 |
-| W10 | Commit, push, open a pull request, see its checks and comments, and let what failed go to the agent | 4 parts, 1,100 | D9, W6 | Waits for D9 |
+| W10 | Commit, push, open a pull request, see its checks and comments, and send what failed to the agent with a press | 4 parts, 1,100 | D9, W6 | Waits for D9 |
 | W11 | Old conversations in the palette, a menu at `/` and `@`, keys, and a title that you change or the engine gives | 2 parts, 600 | H5 for the words at `/` | Open |
 | H9 | Pictures in a message, and the field takes them | 500 | H2. Real | Open |
 | H10 | Add a message to the turn that works: Claude Code, then OpenCode | 2 parts, 750 | D10, 0c, H3. Real | Waits for D10 |
@@ -139,17 +131,17 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
 | W12 | A terminal in the folder of the conversation | 3 parts, 1,000 | D11 | Waits for D11 |
-| W13 | An address in a conversation opens in your browser, also from the window | 150 | 0b | Open |
+| W13 | An address in what a command printed is a link, such as that of a server that it started. In an answer it is one already, and it opens in your browser, also from the window. | 100 | 0b | Open |
 | H11 | Stop one agent of several, where the engine can | 250 | H3. Real | Open |
 | H12 | Go on from here in a second conversation, with its own private copy, also for a question on the side | 500 | 0c, W5. Real | Open |
 | H13 | `flab opencode-acp`, if 0c shows that OpenCode's HTTP is worth it | Its own plan | 0c, H6. Real | Waits for 0c |
-| W14 | Go back to a message, with its files. Nothing is lost: what was there stays as a tree. | 2 parts | W5, H12, H13. Real | Open |
+| W14 | Go back to a message, with its files. Nothing is lost: what was there stays as a tree. | 2 parts | W5, H12, and H13 for OpenCode, if it is built. Without H13, W14 is built for Claude Code alone. Real | Open |
 | H14 | Another engine in the middle: part 17 of making by talking | 500 | H2 | Open |
 | W16 | One message to several models, each in its own private copy, and their changes side by side | 400 | W6, H2 | Open |
 
 ### Rows of medium value without a part
 
-Proposed, and a person can say otherwise at each milestone.
+Proposed, and looked at again at each milestone.
 
 | Row | Proposed |
 | --- | --- |
@@ -162,50 +154,40 @@ Proposed, and a person can say otherwise at each milestone.
 | Merging a pull request, and stacks (63) | No. The Git host does it. |
 | A guide through a change, written by an agent (52) | No, for now. You can ask the agent for one in a message. Which files you have seen comes with W8. |
 | A page of use and cost (78) | Otherwise: a panel over the numbers, and H7 for limits |
+| Waking the agent when a pull request changes (64) | With W10 you see the change and send it to the agent with a press. Waking it by itself is for later, in [V3](../plan.md#v3), because until then somebody is watching. |
 | Messages on a schedule and from outside (79) | Later: [V3](../plan.md#v3) |
 
 **The proof of the seam** is a third harness. It needs its own plan, a new adapter and one new file in `harness/`. If it needs a change in the core or the page, the seam is wrong, and we fix that first.
 
-## The loop
+## The order of work
 
-**One round moves each track by at most one part.** The one who runs the loop decides, briefs and checks, and writes no code. This page and the pull requests are its memory: a new session has to be able to go on from them alone.
+**As agreed on 30 December 2026:**
 
-1. **Look.** Fetch. Read this page, open pull requests with their checks and comments, all branches and worktrees, and [the plan](../plan.md). Others work here too.
-2. **Finish before you start.** A failing check, a comment or a conflict in a pull request of the loop comes first.
-3. **Choose** the first open part of each track whose needs are met, and whose files no open branch of somebody else changes. A track with an open pull request gets no new part.
-4. **Settle** its open points. If only a person can, ask one clear question with a proposal, and take the next part. What waits is asked together, and once.
-5. **Claim it.** A branch, a worktree in a lasting place, and at once a draft pull request with the name of the part. Its text holds what is done, what was tried and what failed, and is kept up to date. What isn't pushed doesn't count as saved.
-6. **Build.** The brief has the part, its decisions, the files to stay out of, its tests, and the [rules for every step](README.md#rules-for-every-step). It builds into its own `target/`.
-7. **Check.** Somebody who didn't build it reads it against the part and the decisions. `just lint`, `just test`, and the tests of the page in Chromium and WebKit. The screen is looked at in Paper and Night, on a desktop and at phone width. A "Real" part is tried with both engines, and the pull request says what was tried.
-8. **Write down,** in the same pull request: the state "merged" here, what became of its rows in the table, the decisions and the design docs. What was measured or failed gets a record.
-9. **Merge** as D3 says, one at a time: bring the branch up to `main`, wait until all checks are green on that, merge, and look at the checks of `main`. Only then the next one.
+1. What is built of [making by talking](live-making.md) is merged. That is part 0b.
+2. Milestones 1 and 2, which take the queue forward.
+3. [The week in Flab](wave-5-living-in-it.md#step-21-a-week-in-flab), which V1 needs. It comes after milestone 2, because until then we would leave Flab for each review.
+4. The rest of making by talking, with the open steps of `ask-agent`, and milestones 3 and 4. What the week shows decides their order.
 
-**Bugs that turn up on the way are fixed**
-
-- Each fix comes with a test that fails without it.
-- One that is in the part's own code goes into the part. Any other gets a small pull request of its own, which goes before the next part.
-- One that lets somebody do what they may not is fixed first. It is told to a person, and isn't described in public before the fix is out.
-- One on somebody else's open branch is told to them, unless that branch was handed over.
-- One that needs a decision, or more than about 300 lines, goes to a person with a proposal.
+Each part follows the [rules for every step](README.md#rules-for-every-step).
 
 **What runs side by side**
 
-- The open branches of part 0b go one after the other, because they change the same files. Beside them: 0a, 0c, the core of W3 and the window's side of W4.
-- After that, W and H. W is mostly the page, H the runner and the adapters. Where both need the runner, as with W5 and H1, one waits for the other.
-- The rest of making by talking changes the same files of the page as W. So it takes its turn in that track and is no third one.
+- **The open branches go one after the other,** because they change the same files. Beside them there is room for 0a, 0c, the core of W3 and the window's side of W4.
+- **After that, one part of W and one of H.** W is mostly the files of the page, H the runner and the adapters. Where both need the runner, as with W5 and H1, one waits for the other.
+- **The rest of making by talking takes its turn with W,** because it changes the same files of the page.
 
-**Limits**
+**At each milestone** the finished rows are tried in a running Flab, and corrected in the table. So are those that Flab already had:
 
-- Two parts are being built at most, one in each track, and three heavy builds run at once at most.
-- After three failed tries at the same problem, the part waits, and its pull request says what was tried. A test is never weakened or skipped to pass.
-- Nothing stops a process that it didn't start, and nobody touches a branch or worktree of somebody else without being asked to.
-- A part that grows past twice its size is split first.
+| Milestone | Rows that Flab already had |
+| --- | --- |
+| 1 | 2, 4, 12, 24, 39, 40, 57, 69, 75, 77 |
+| 2 | 23, 37, 44, 47 |
+| 3 | 27, 29, 33, 34 |
+| 4 | 36, 56 |
 
-**It stops and tells a person** at each milestone, when nothing is left that doesn't wait for a person, when `main` is broken and one round didn't repair it, and when a finding contradicts a decision. It doesn't look again and again while it waits.
+What T3 Code released since then is read too, and is no part of this plan until that is decided.
 
-**At each milestone** somebody who built none of it goes through the finished rows in a running Flab, and corrects them. The releases of T3 Code since then are read too. What is new there becomes a list for a person, and never work of this loop.
-
-**The loop ends** when every part is merged or dropped. Then the whole table is gone through once more: each row of high or medium value is "Has", "Otherwise" or "No", and both engines pass the same set of tests or name their reason. What is missing then is a question for a person, and not another round.
+**The plan is finished** when every part is merged or dropped, each row of high or medium value is "Has", "Otherwise" or "No", or "Later" with its version, and both engines pass the same set of tests or name their reason.
 
 ## Risks
 
