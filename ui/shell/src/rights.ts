@@ -25,6 +25,10 @@ const requests: Record<string, string> = {
   'flab/work.reopen': 'open a closed work item again',
 }
 
+/** All but a draft of a factory, which nothing runs before somebody saves it. */
+export const needsPress = (action: string) => action !== 'flab/factory.draft'
+const asSentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}`
+
 export const requestIn = (action: string) => requests[action] ?? visibly(action)
 
 /** One thing that a tool may do. `exactly` is the text that counts, such as a command. */
@@ -58,7 +62,10 @@ const rightsOf = (tool: Tool, adds: Adds): Right[] => [
   })),
   ...tool.requests.map((action) => ({
     key: `requests ${action}`,
-    words: `With your press in it: ${requestIn(action)}`,
+    // It is only kept, so a tool does that while somebody types.
+    words: needsPress(action)
+      ? `With your press in it: ${requestIn(action)}`
+      : asSentence(requestIn(action)),
   })),
   ...tool.events.map((event) => ({
     key: `events ${event}`,
@@ -90,11 +97,13 @@ const list = new Intl.ListFormat('en', { type: 'conjunction' })
 /** All of it in one sentence, for beside the button that keeps the tool. */
 export function inWords({ reads, writes, requests, commands, events }: Tool, adds: Adds) {
   const kinds = (all: readonly string[]) => some(all.map((kind) => several(kind, adds)))
-  const does = requests.map(requestIn)
+  const does = requests.filter(needsPress).map(requestIn)
+  const alone = requests.filter((action) => !needsPress(action)).map(requestIn)
   const count = Object.keys(commands).length
   const parts = [
     reads.length > 0 && `reads ${kinds(reads)}`,
     writes.length > 0 && `can change ${kinds(writes)}`,
+    alone.length > 0 && `can ${some(alone)}`,
     does.length > 0 && `can ${some(does)} when you press something in it`,
     count > 0 && `runs ${count === 1 ? 'a command' : `${count} commands`} on your computer`,
     events.length > 0 && 'tells other tools what happens in it',

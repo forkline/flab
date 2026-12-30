@@ -7,7 +7,8 @@ import { command, slot, title, tool } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
 import { approve } from './bench.ts'
 import { dialog, goTo } from './forms.ts'
-import { add } from './work.ts'
+import { writeDay } from './today.ts'
+import { add, dayIn, itemTitle } from './work.ts'
 
 /** Has a button for each of these, and says what came of it. */
 const buttons = (rest: string, does: Record<string, string>) => ({
@@ -111,6 +112,31 @@ test('a work item is made, closed and opened again without a question', async ({
   await expect(dialog(page)).toHaveCount(0)
   const { work } = await bench.flab('work')
   expect(work.map(({ title }: { title: string }) => title)).toContain('Look at the logs')
+})
+
+test('what is a work item already is opened instead, if you say so', async ({ page, create }) => {
+  const bench = await create()
+  writeDay(bench, '# Tasks\n- [ ] Ask Kim\n')
+  const task = `{ connection: 'local', kind: 'flab/day', id: '${dayIn(0)}/Ask Kim' }`
+  await begin(
+    page,
+    bench,
+    buttons('reads: [flab/day]\nrequests: [flab/work.create]\n', {
+      Make: `say(await flab.request('flab/work.create', ${task}, { text: 'Ask Kim' }))`,
+      Other: `say(await flab.request('flab/work.create', ${task}, { text: 'Pay Kim' }))`,
+    }),
+  )
+  await press(page, 'Other')
+  await expect(said(page)).toHaveText('refused; ')
+  await later(page)
+  await press(page, 'Make')
+  await expect(page.getByText('“Ask Kim” is in your work.')).toBeVisible()
+  await later(page)
+  await press(page, 'Make')
+  await expect(dialog(page)).toContainText('There is a work item for this already')
+  await dialog(page).getByRole('button', { name: 'Open it' }).click()
+  await expect(itemTitle(page)).toHaveText('Ask Kim')
+  expect((await bench.flab('work')).work).toHaveLength(1)
 })
 
 test('one press does two things at most, and Flab says both', async ({ page, create }) => {

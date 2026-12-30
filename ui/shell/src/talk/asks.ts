@@ -155,7 +155,9 @@ function alwaysOf(covers: Covers, count: number, allows: Allows | undefined) {
     // A name in it can come from an agent, and be as long as that likes.
     const short = visibly(allows.short)
     const cut = short.length > 40 ? `${short.slice(0, 39)}…` : short
-    return { button: `Allow ${cut} here`, means: visibly(allows.rule) }
+    // Only these say more than what is asked. The others are short, so that all answers are in one row.
+    const isNamed = covers === 'commands' || covers === 'server'
+    return { button: isNamed ? `Allow ${cut} here` : 'Allow here', means: visibly(allows.rule) }
   }
   // A runner from before that has only these.
   const files = count === 1 ? 'this file' : 'these files'

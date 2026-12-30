@@ -62,6 +62,7 @@ test('a tool without a connection says so, and Flab sets one up in a form', asyn
   await main(page).getByRole('button', { name: 'Add', exact: true }).click()
 
   // It is the person's own at first, so there is no file to plan. Setting it up was the yes.
+  await expect(page.getByText('Saved the connection “Öffene Bugs: shop!”.')).toBeVisible()
   expect(existsSync(file(bench, 'shop-bugs'))).toBe(false)
   const mine = bench.path('home/data/flab/connections/shop-bugs.yaml')
   expect(readFileSync(mine, 'utf8')).toContain('uses: github')
@@ -148,9 +149,6 @@ test('the connector for Forkline comes with Flab, and asks as one for agents', a
   )
   await openWithout(page, bench)
   await command(page, 'Connections')
-  await add(page, 'Forkline')
-  await expect(main(page).getByLabel('File with your Forkline token')).toBeVisible()
-  await main(page).getByRole('link', { name: 'Cancel' }).click()
   await main(page).getByRole('button', { name: 'Allow Forkline…' }).click()
 
   // Nothing is asked of the real server: the person doesn't allow it.

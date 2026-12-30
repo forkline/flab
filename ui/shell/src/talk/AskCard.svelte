@@ -133,8 +133,8 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
   <!-- Flab's own words about one button, which nothing that is asked can change. -->
   {#if may('conversation') && asked.always}
     <p id="{id}-means" class="small quiet">
-      “{asked.always.button}” is for this conversation and all of its agents, without another question:
-      {asked.always.means}. You can take it back under “Place and permissions”.
+      “{asked.always.button}”: {asked.always.means}, for all agents of this conversation. You can take
+      it back under “Place and permissions”.
     </p>
     <div class="end" bind:this={meansEnd}></div>
   {/if}

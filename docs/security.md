@@ -36,7 +36,7 @@
 - **"Allow … in this conversation" is wide.** After `cargo test`, the agent runs all of its tests, and the tests are files that it can change.
 - **An engine that asks nothing asks nothing here either,** also in a run, and also for a ticket that a stranger wrote. Only the branch of a stranger always works with "accept edits".
 - **An update of an extension** can bring other scripts under the same commands. Flab says so after your press on "Update", with the way back.
-- **A tool does with your press what it wants,** within its file. A button "Refresh" could answer a run. Flab says what was done, and it is two things in three seconds at most.
+- **A tool does with your press what it wants,** within its file. A button "Refresh" could answer a run. If a message for the agent goes with the answer, Flab shows it first. Flab says what was done, and it is two things in three seconds at most.
 - **A link in what an agent or a stranger wrote** opens with your press, as in a browser, when one of Flab's own tools shows it. Its address could carry out what the agent has read.
 - **A preview runs its commands by itself** after your yes for the conversation, also of tools that the agent makes later in it.
 

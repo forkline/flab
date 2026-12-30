@@ -2229,7 +2229,8 @@ async function askForOther(
       text: `The stage ${quoted(question?.stage ?? '')} asks:`,
       yes: 'Answer it',
     },
-  }, way)
+    // An agent takes the message for the person's own words, so they see it before it goes there.
+  }, tool.from === 'flab' || message === undefined ? way : { hold: way.hold })
 }
 
 /** What was done with a press in a tool, in Flab's words. */

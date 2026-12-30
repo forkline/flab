@@ -60,8 +60,8 @@ say(await flab.request('acme/thing.mark', ref))`,
   },
   'an address': {
     files: asking('', `say({ result: String(await flab.open('https://example.com/')) })`),
-    yes: 'Open it',
-    no: 'Don’t open it',
+    yes: 'Open them',
+    no: 'Don’t open them',
   },
 }
 

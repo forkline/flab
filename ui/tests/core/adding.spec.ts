@@ -22,7 +22,7 @@ const openPods = async (page: Page) => {
   await expect(tool(page, 'Pods · acme/tasks').getByText('pod web')).toBeVisible()
 }
 
-test('an added tool runs its command, asks under its own name and names its file', async ({
+test('an added tool runs its command, does what is pressed in it and names its file', async ({
   page,
   create,
 }) => {
@@ -31,13 +31,8 @@ test('an added tool runs its command, asks under its own name and names its file
   await openPods(page)
 
   await tool(page, 'Pods · acme/tasks').getByRole('button', { name: 'Keep it' }).click()
-  const asked = page.getByRole('dialog')
-  await expect(asked).toContainText('in acme/tasks.pods wants to add this to your work')
-  await expect(asked).not.toContainText('tools/')
-  await asked
-    .getByRole('button', { name: /Don|Cancel|No/ })
-    .first()
-    .click()
+  await expect(page.getByRole('status').getByText(/is in your work\.$/)).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 
   await tool(page, 'Pods · acme/tasks').getByRole('button', { name: 'Break' }).click()
   await expect(slot(page, 'Pods · acme/tasks').getByRole('alert')).toContainText(/main\.ts:\d+/)
@@ -231,12 +226,12 @@ test('40 parts without a command can be read and added, also on a narrow screen'
   const long = Array.from({ length: 3000 }, (_, at) => `line ${at}`).join('\n')
   push(bench, { 'notes.txt': `${long}\n` }, 'theirs/plain/parts.git')
   await item(page, 'plain/parts').getByRole('button', { name: 'Update' }).click()
-  await expect(asked.getByRole('heading', { level: 3 })).toHaveText(
-    'Use the new version of plain/parts?',
-  )
-  await expect(asked).toContainText('can do nothing that the one you have couldn’t')
+  const changed = page.getByRole('region', { name: 'What changed in plain/parts' })
+  await expect(changed).toContainText('It can do nothing that it couldn’t before.')
+  await expect(asked).toHaveCount(0)
   // All of it is there, also the last line.
-  await expect(asked.getByText('line 2999', { exact: true })).toBeAttached()
+  await changed.getByText('What changed in its files').click()
+  await expect(changed.getByText('line 2999', { exact: true })).toBeAttached()
 })
 
 test('a change by a second Flab in between makes it ask again', async ({ page, create }) => {

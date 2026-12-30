@@ -186,10 +186,9 @@ async function setUp(page: Page, bench: Bench) {
   await expect(form).toContainText('user:NAME -author:@me')
   await form.getByRole('textbox').fill(filter)
   await form.getByRole('textbox').press('Enter')
-  await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
-  // The dialog closes before Flab has the yes, and the line that says so can then come on whichever
-  // page is open by that time. Leaving the page takes it away, so it isn't in the way later.
-  await expect(page.getByText('Tools can show the tickets of “Requests” now.')).toBeVisible()
+  // Leaving the page takes this line away, so it isn't in the way later.
+  await expect(page.getByText('Saved the connection “Requests”.')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.goto(workspace)
   return tool(page, people)
 }

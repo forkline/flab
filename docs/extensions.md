@@ -74,7 +74,7 @@ Press Ctrl+K and choose "Open Run title". It follows the run that you select in 
 **A tool has at most 20 `inputs` and 20 `selects`,** and at most 50 of anything else that it lists. `flab check` says so. The page keeps what a tool reads for each input, and a person has to be able to read what a tool may do.
 
 - **What isn't in the file is refused.** A tool can read what it follows and what it saves without saying so in `reads`. Flab still shows you that it does. See [0017](decisions/0017-tools-communicate-through-flab.md#a-tool-may-read-what-it-follows-and-what-it-saves).
-- **What somebody presses in your tool happens at once,** and Flab says in its own words what it did. Only cancelling a run asks first, and an address on a server that this tool hasn't opened before. Without a press, the answer is `refused`. Flab names a run, a factory or a product as it knows it, and refuses one that it doesn't know. See [0014](decisions/0014-isolated-tools.md#what-you-press-in-a-tool-happens).
+- **What somebody presses in your tool happens at once,** and Flab says in its own words what it did. What asks first: cancelling a run, an answer to a run with a `message`, and an address on a server that this tool hasn't opened before. Without a press, the answer is `refused`. Flab names a run, a factory or a product as it knows it, and refuses one that it doesn't know. See [0014](decisions/0014-isolated-tools.md#what-you-press-in-a-tool-happens).
 - The folder is the tool's name, with letters, digits, `-` and `_`. What a tool stored belongs to that name. See [0035](decisions/0035-one-file-for-a-tool.md) for two tools with one name.
 
 ### What Flab reads

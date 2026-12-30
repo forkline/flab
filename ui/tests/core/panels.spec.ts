@@ -213,7 +213,7 @@ test('hidden characters are seen in what a panel says, and where a person agrees
   await expect(dialog).toContainText('web⟨200B⟩-1⟨202E⟩')
   // Taken back somewhere else, so it asks once more.
   const token = readFileSync(join(bench.data, 'token'), 'utf8').trim()
-  const taken = await fetch(`${url}/api/tools/local%2Fpods/commands/pods/withdraw`, {
+  const taken = await fetch(`${url}/api/tools/pods/commands/pods/withdraw`, {
     method: 'POST',
     headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
     body: '{}',

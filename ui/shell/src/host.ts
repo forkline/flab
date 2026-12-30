@@ -31,6 +31,7 @@ import { parseMessage } from './messages.ts'
 import { createPresses } from './press.ts'
 import { copyOf } from './preview-copy.ts'
 import { isPressedIn, notePresses } from './preview-keyboard.ts'
+import { needsPress } from './rights.ts'
 import { inOrder } from './shared.ts'
 import { isIn } from './talk/keyboard.ts'
 import { isThere } from './talk/there.ts'
@@ -801,14 +802,18 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         options.onConfirm(action, target, values, hold, false),
       )
       // Those that a tool added have rules of their own.
-    } else if (!isOwn || goesThroughPage.includes(action) || !action.startsWith('flab/')) {
+    } else if (
+      (!isOwn && needsPress(action)) ||
+      goesThroughPage.includes(action) ||
+      !action.startsWith('flab/')
+    ) {
       const isPressed = (await hasKeyboard()) && (isOwn || isPressedIn(frame))
       // Not right after somebody typed in Flab's own part, and then the tool can say why.
       if (!isPressed) {
         return {
           result: 'refused',
           reason:
-            'Flab only does this right after a click in the tool. If you typed or sent something in Flab, that takes a few seconds.',
+            'Flab only does this after a click in the tool. Right after you typed or sent something, that takes a few seconds.',
         }
       }
       consent = await options.onConfirm(action, target, values, undefined, isPressed === true)

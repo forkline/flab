@@ -168,7 +168,7 @@ async function openBoard(page: Page, bench: Bench) {
   const field = page.getByRole('main').getByRole('textbox')
   await field.fill('is:open user:ana -author:@me')
   await field.press('Enter')
-  await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
+  await expect(page.getByText(/^Saved the connection/)).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await page.goto(workspace)
   return tool(page, people)

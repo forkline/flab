@@ -90,8 +90,13 @@ test('what is new in what your tool may do is beside “Keep it…”', async ({
     'Read: Run',
   ])
   await expect(rights(page).nth(1).locator('pre')).toHaveText('ls "{folder}\\u{202e}"')
-  await keep(page)
-  expect(read(bench, 'more/main.ts')).toBe(main)
+  // Keeping it is the yes to its command, so that is beside the button once more.
+  await page.getByRole('button', { name: 'Keep it…' }).click()
+  await expect(dialog(page)).toContainText('“Keep it” is also your yes to what it runs')
+  await expect(dialog(page).locator('.runs pre')).toHaveText('ls {folder}⟨202E⟩')
+  await dialog(page).getByRole('button', { name: 'Keep it' }).click()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect.poll(() => read(bench, 'more/main.ts')).toBe(main)
 })
 
 test('a preview that fails is one press from the agent that made it', async ({ page, create }) => {
@@ -453,7 +458,9 @@ test('Pods, Logs and the incident timeline work together', async ({ page, create
   await expect(entries).toHaveText([/Restarted by hand.*web-1/, /Noticed/])
   expect(readFileSync(bench.path('home/asked'), 'utf8')).toContain('delete pod web-1\n')
 
-  // An entry becomes a work item with one press, and Flab says which.
+  // An entry becomes a work item with one press, and Flab says which. Until the last press on Flab's
+  // own page is so long ago that it can't be the one that counts, it would ask.
+  await page.waitForTimeout(6_500)
   await entries.last().getByRole('button', { name: 'Make a work item' }).click()
   await expect(page.getByRole('status').getByText('“Noticed: No <b>database</b>”')).toBeVisible()
   await expect(dialog(page)).toHaveCount(0)
