@@ -203,7 +203,8 @@ async function save(name: string, wanted: NewConnection) {
   location.hash = LIST
   const now = all?.connections.find((one) => one.name === name)
   onSaid(`Saved the connection “${visibly(title)}”.`)
-  if (now?.asks && missingOf(now.uses).length === 0) await allow(name, title)
+  // Saving it here was the yes. Flab only asks if something else changed it meanwhile.
+  if (now?.asks && !now.allowed && missingOf(now.uses).length === 0) await allow(name, title)
 }
 
 async function share(name: string, title: string, share: Share) {

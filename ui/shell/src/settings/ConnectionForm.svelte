@@ -277,6 +277,10 @@ async function save(event: Event) {
     </More>
   {/if}
   {#if problem}<p class="note" role="alert">{visibly(problem)}</p>{/if}
+  <p class="small quiet">
+    With “{connection ? 'Save' : 'Add'}” you allow it: Flab uses it with your sign-ins while you look at
+    what it gives.
+  </p>
   <div class="buttons">
     <button class="main" aria-disabled={busy}>{busy ? 'Saving…' : connection ? 'Save' : 'Add'}</button>
     <a class="button" href="#settings/connections" onclick={() => drafts.delete(place)}>Cancel</a>

@@ -61,15 +61,12 @@ test('a tool without a connection says so, and Flab sets one up in a form', asyn
   await name.fill('shop-bugs')
   await main(page).getByRole('button', { name: 'Add', exact: true }).click()
 
-  // It is the person's own at first, so there is no file to plan. Flab asks what it may run.
-  await expect(dialog(page)).toContainText('Allow “Öffene Bugs: shop!”?')
-  await expect(dialog(page)).toContainText('It runs gh on your computer with your sign-ins')
+  // It is the person's own at first, so there is no file to plan. Setting it up was the yes.
   expect(existsSync(file(bench, 'shop-bugs'))).toBe(false)
   const mine = bench.path('home/data/flab/connections/shop-bugs.yaml')
   expect(readFileSync(mine, 'utf8')).toContain('uses: github')
-  expect(asked(bench)).toEqual([])
-  await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
   await expect(line(page, 'Öffene Bugs: shop!')).toContainText('1 found')
+  await expect(dialog(page)).toHaveCount(0)
   await command(page, 'Go to Runs')
   await expect(tool(page, 'Tickets').getByText('#1 Ticket 1')).toBeVisible()
   expect(filters(bench)).toEqual(['is:issue is:open label:"bug" #1'])
@@ -95,15 +92,15 @@ test('a connection is changed and removed in the form too', async ({ page, creat
     main(page).getByRole('button', { name: 'Don’t allow My work any more' }),
   ).toBeVisible()
 
-  // Another filter is asked for again.
+  // Who changes it here isn't asked again.
   await main(page).getByRole('link', { name: 'Change My work' }).click()
   const filter = main(page).getByRole('textbox', { name: FILTER })
   await expect(filter).toHaveValue('is:open')
   await filter.fill('is:closed')
   await main(page).getByRole('button', { name: 'Save' }).click()
-  await expect(dialog(page)).toContainText('“My work” has changed. Allow it again?')
-  await dialog(page).getByRole('button', { name: 'Don’t allow' }).click()
-  await expect(main(page).getByRole('button', { name: 'Allow My work…' })).toBeVisible()
+  await expect(page.getByText('Saved the connection “My work”.')).toBeVisible()
+  await expect(dialog(page)).toHaveCount(0)
+  await expect(main(page).getByRole('button', { name: 'Allow My work…' })).toHaveCount(0)
   // The file for everybody is as it was, and the new filter is only here.
   const text = readFileSync(file(bench, 'work'), 'utf8')
   expect(text).toContain('filter: is:open # for now')
@@ -133,8 +130,8 @@ test('a connection is changed and removed in the form too', async ({ page, creat
     'Keep what was changed by hand in the connection work',
   ])
   // Only what was allowed was asked, for the number in the list.
-  expect(asked(bench).filter((one) => !one.includes('is:issue is:open'))).toEqual([])
-  expect(asked(bench).join()).not.toMatch(/is:closed|label:x/)
+  expect(asked(bench).filter((one) => !/is:issue is:(open|closed)/.test(one))).toEqual([])
+  expect(asked(bench).join()).not.toMatch(/label:x/)
 })
 
 test('the connector for Forkline comes with Flab, and asks as one for agents', async ({
@@ -142,13 +139,19 @@ test('the connector for Forkline comes with Flab, and asks as one for agents', a
   create,
 }) => {
   const bench = await create()
-  await openWithout(page, bench)
   bench.write('token', 'made-up-token\n')
   chmodSync(bench.path('token'), 0o600)
+  // From a file that somebody else wrote, so it waits for a yes.
+  bench.write(
+    'flab/connections/forkline.yaml',
+    `uses: forkline\ntitle: Forkline\nsettings: { token: ${JSON.stringify(bench.path('token'))} }\n`,
+  )
+  await openWithout(page, bench)
   await command(page, 'Connections')
   await add(page, 'Forkline')
-  await main(page).getByLabel('File with your Forkline token').fill(bench.path('token'))
-  await main(page).getByRole('button', { name: 'Add', exact: true }).click()
+  await expect(main(page).getByLabel('File with your Forkline token')).toBeVisible()
+  await main(page).getByRole('link', { name: 'Cancel' }).click()
+  await main(page).getByRole('button', { name: 'Allow Forkline…' }).click()
 
   // Nothing is asked of the real server: the person doesn't allow it.
   await expect(dialog(page)).toContainText('while you look at its agents')
@@ -265,9 +268,10 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
       await expect.poll(() => sticksOut(page)).toEqual(fits)
       expect(await lowControls(page.mainFrame())).toEqual([])
     }
-    // One press is enough for what most people want.
+    // One press is enough for what most people want, and the form says that it is a yes.
+    await expect(main(page)).toContainText('With “Add” you allow it')
     await main(page).getByRole('button', { name: 'Add', exact: true }).click()
-    await expect(dialog(page)).toContainText('It runs gh on your computer with your sign-ins')
+    await expect(page.getByText(/^Saved the connection/)).toBeVisible()
     await expectReadable(page)
     await expect.poll(() => sticksOut(page)).toEqual(fits)
   })
@@ -290,7 +294,6 @@ test('a connection whose reply is lost is never called declined', async ({ page,
   await main(page).getByText('More options').click()
   await main(page).getByLabel('File name').fill('lost')
   await main(page).getByRole('button', { name: 'Add', exact: true }).click()
-  await dialog(page).getByRole('button', { name: 'Don’t allow' }).click()
   await openLine(page, 'Issues assigned to me')
   await line(page, 'Issues assigned to me').getByText('More', { exact: true }).click()
   await main(page)
@@ -334,7 +337,6 @@ test('one press adds what most people want, and the draft of one’s own stays',
   await main(page).getByLabel('Issues assigned to me').check()
   await expect(main(page).getByLabel(FILTER)).toHaveCount(0)
   await main(page).getByRole('button', { name: 'Add', exact: true }).click()
-  await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
   await expect(line(page, 'Issues assigned to me')).toContainText('Only here')
   await expect(line(page, 'Issues assigned to me')).toContainText('1 found')
   const mine = 'home/data/flab/connections/issues-assigned-to-me.yaml'
