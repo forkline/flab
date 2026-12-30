@@ -1,10 +1,11 @@
 <script lang="ts">
 import type { Product, Ref, RunSummary, SharedRecord, Work } from '@forkline/flab-tool'
 import type { Theme } from '@forkline/flab-tool/protocol'
-import { untrack } from 'svelte'
+import { type Snippet, untrack } from 'svelte'
 import type { Commands, FlabApi } from './api.ts'
 import type { Chosen, Failure } from './asked.ts'
 import type { Tool } from './board.svelte.ts'
+import type { Status } from './host.ts'
 import Slot, { type Services } from './Slot.svelte'
 import { type Adds, rowOf, titleOfKind } from './shared.ts'
 import { visibly } from './visibly.ts'
@@ -25,6 +26,16 @@ interface Props {
   onPointed?(chosen: Chosen | undefined): void
   /** What fails in it now. */
   onFailures?(failures: Failure[]): void
+  /** Nobody has read its code. See `Slot.svelte`. */
+  preview?: 'mine' | 'made-up' | undefined
+  tag?: string | undefined
+  extra?: Snippet | undefined
+  /** Only the panel, in a low place. */
+  small?: boolean
+  /** See `Slot.svelte`. */
+  isNew?: boolean
+  onLarge?: (() => void) | undefined
+  onStatus?(status: Status): void
   services: Services
   theme: Theme
   adds: Adds
@@ -40,6 +51,13 @@ const {
   pointing = false,
   onPointed,
   onFailures,
+  preview,
+  tag,
+  extra,
+  small = false,
+  isNew = false,
+  onLarge,
+  onStatus,
   services,
   theme,
   adds,
@@ -113,8 +131,8 @@ const selected = $derived(
 </script>
 
 <section class="preview" aria-label={label}>
-  <p class="quiet small" role="status">{said}</p>
-  {#each inputs as { name, kind, things, ref } (name)}
+  <p class={['quiet', 'small', small && 'words']} role="status">{said}</p>
+  {#each small ? [] : inputs as { name, kind, things, ref } (name)}
     <label>
       <span>Try it with the {titleOfKind(kind, adds).toLowerCase()}</span>
       <select
@@ -128,9 +146,10 @@ const selected = $derived(
       </select>
     </label>
   {/each}
-  {#if tool && isReady}
-    <div class="slot">
-      {#key `${tool.name} ${tool.version} ${load}`}
+  {#if tool}
+    <!-- As high as it will be from the start, so that nothing moves when the panel comes. -->
+    <div class={['slot', small && 'low']}>
+      {#if isReady}{#key `${tool.name} ${tool.version} ${load}`}
         <Slot
           id={0}
           {tool}
@@ -146,8 +165,14 @@ const selected = $derived(
           {pointing}
           {onPointed}
           {onFailures}
+          {preview}
+          {tag}
+          {extra}
+          {isNew}
+          {onLarge}
+          {onStatus}
         />
-      {/key}
+      {/key}{/if}
     </div>
   {/if}
 </section>
@@ -163,8 +188,20 @@ const selected = $derived(
 
   .slot {
     display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
     height: min(460px, 60dvh);
+  }
+
+  .slot.low {
+    height: clamp(160px, 30dvh - 60px, 320px);
+  }
+
+  .words {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
 
   label {

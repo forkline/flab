@@ -49,7 +49,7 @@ The first round, before choosing a layout for each workspace.
 
 ## Making by talking
 
-Making by talking was accepted on 28 December 2026, and how the queue works is still proposed. None of it is built ([the plan](../plans/live-making.md)). Each plays by itself: press "Play", or go through it with the arrows. They need no network, switch between Paper and Night, and all data in them is made up.
+Making by talking was accepted on 28 December 2026, and how the queue works is still proposed. Only the first part is built, a preview that opens by itself ([the plan](../plans/live-making.md#the-parts)). Each plays by itself: press "Play", or go through it with the arrows. They need no network, switch between Paper and Night, and all data in them is made up.
 
 | | What it shows |
 | --- | --- |

@@ -753,7 +753,7 @@ test('with only Claude Code, it makes a tool', async ({ page, create }) => {
   await bench.serve(undefined, [])
   await bench.open(page)
   const run = await askFor(page, 'What does each factory cost?')
-  await expect(page.getByText('An agent wrote this tool')).toBeVisible()
+  await expect(page.getByText('It reads runs.')).toBeVisible()
   const record = JSON.parse(readFileSync(join(bench.data, `runs/${run}/run.json`), 'utf8'))
   expect(JSON.stringify(record)).toContain('"claude"')
 })

@@ -77,10 +77,7 @@ export async function askFor(page: Page, text: string, tool?: string): Promise<s
 /** Looks at what the agent made, and keeps it. */
 export async function keep(page: Page) {
   const button = page.getByRole('button', { name: 'Keep it…' })
-  const show = page.getByRole('button', { name: 'Show the preview' })
   await expect(button).toBeVisible()
-  await expect(show.or(preview(page))).toBeVisible()
-  if (await show.isVisible()) await show.click()
   await expect(button).toHaveAttribute('aria-disabled', 'false')
   await button.click()
   await dialog(page).getByRole('button', { name: 'Keep it' }).click()

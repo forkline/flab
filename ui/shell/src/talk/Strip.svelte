@@ -7,13 +7,13 @@ import type { Conversation, Ref } from '@forkline/flab-tool'
 import { onDestroy, tick, untrack } from 'svelte'
 import { type FlabApi, Refusal } from '../api.ts'
 import { type KnownModels, ModelsOf, nameOfModel } from '../form/models.svelte.ts'
-import { visibly } from '../visibly.ts'
+import { exactly, visibly } from '../visibly.ts'
 import { type Watched, watched } from '../watched.svelte.ts'
 import About from './About.svelte'
 import Along from './Along.svelte'
 import AskCard from './AskCard.svelte'
 import AskForm from './AskForm.svelte'
-import { agentIn, askedOf, exactly } from './asks.ts'
+import { agentIn, askedOf } from './asks.ts'
 import { mostCards, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
 import Finder from './Finder.svelte'
@@ -822,10 +822,12 @@ const small = '(width < 760px), (height < 560px)'
 let opened = $state(false)
 /** On a small screen, the field is one line then. */
 const isBrief = $derived(open.length > 0 && !opened)
+/** Flab asks with which data a preview opens. A line that the preview brings up isn't one of these. */
+let previewAsks = $state(false)
 /** Without the choice of engine and model, which would take room from a question. */
-const isCompact = $derived((open.length > 0 || asksBelowTool) && !opened)
+const isCompact = $derived((open.length > 0 || asksBelowTool || previewAsks) && !opened)
 const questions = $derived(
-  JSON.stringify([conversation?.id, open.map(({ id }) => id), asksBelowTool]),
+  JSON.stringify([conversation?.id, open.map(({ id }) => id), asksBelowTool, previewAsks]),
 )
 $effect(() => {
   void questions
@@ -1205,7 +1207,15 @@ const givesWay = $derived(
         <!-- A question comes before everything, also before this. -->
         {#if talk && open.length === 0}
           {#key talk.ref.id}
-            <ShownTools {api} {services} {talk} steady={asks} />
+            <ShownTools
+              {api}
+              {services}
+              {talk}
+              steady={asks}
+              onAsks={(isAsking) => {
+                previewAsks = isAsking
+              }}
+            />
             <Made {api} {talk} onOpen={(thing) => services.show(thing)} />
           {/key}
         {/if}

@@ -18,5 +18,6 @@ The first release.
 - Each engine has a usual model of its own, `models` in `settings.json`, and Flab keeps the list of models that each engine offers, so that it can be chosen from. A conversation, a request for a tool and a first run can name another one.
 - You choose the engine and the model of a conversation in the field where you write, and the model also later. It counts from your next message, and a model that the engine doesn't have holds the message until you choose another one.
 - A conversation can work in your Flab repository, so that an agent can make a factory, set up a product's checks or prepare what starts by itself.
-- Ask the agent that you talk to for a panel or another tool. Before you keep it in your workspace, you see what it made, what it may do and a preview. If it fails there, one press asks the agent to fix it.
+- Ask the agent that you talk to for a panel or another tool. A preview opens by itself beside the conversation, with your work. It changes nothing: what the tool would do, such as answer a run or run a command, is a line in its panel with a button that does it. You see what the tool may do before you keep it in your workspace. If it fails in the preview, one press asks the agent to fix it.
 - When an engine answers with an error, such as a reached limit, you get its own sentence, and how long to wait if it says so.
+- In a question that a tool opened, the button that says yes counts after half a second. So a click that was meant for the tool allows nothing. “No” and Esc count at once.

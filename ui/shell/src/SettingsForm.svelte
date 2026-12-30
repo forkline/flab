@@ -3,7 +3,7 @@
 <script lang="ts">
 import { untrack } from 'svelte'
 import type { SettingRow } from './tool-settings.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 
 interface Props {
   rows: SettingRow[]
@@ -32,7 +32,7 @@ let reset = $state<string[]>([])
 let problem = $state<string>()
 let busy = $state(false)
 
-const said = (value: string) => (value ? `“${visibly(value)}”` : 'not said')
+const said = (value: string) => (value ? quoted(value) : 'not said')
 
 function backToFile({ name, base }: SettingRow) {
   fields[name] = base

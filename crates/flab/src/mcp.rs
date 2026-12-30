@@ -377,7 +377,7 @@ fn making_tools(
     let show = Tool::new(
         flab_core::tools::SHOW,
         "Hand over a tool for Flab that the person asked for, or a change of it. Flab checks it, and \
-         gives back what is wrong. If nothing is, the person can look at a preview and keep it. \
+         gives back what is wrong. If nothing is, the person sees a preview and can keep it. \
          Read `tool_guide` first.",
         schema(
             json!({
@@ -451,9 +451,9 @@ impl Server {
             "a change of the tool that they have"
         };
         let text = format!(
-            "The person can look at “{}” now, as {what}: below this conversation they see what it \
-             may do, and then a preview. They keep it or not, so don't say that it is in their \
-             workspace. The check doesn't open it, so go through your code once more for what only \
+            "The person can look at “{}” now, as {what}: a preview of it is below this \
+             conversation. In the preview it changes nothing by itself. They keep it or not, so don't \
+             say that it is in their workspace. The check doesn't open it, so go through your code once more for what only \
              shows when it runs. For a change, call `{}` again with the name `{name}`.",
             shown.title,
             flab_core::tools::SHOW,

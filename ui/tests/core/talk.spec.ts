@@ -743,7 +743,12 @@ test('another page answers first, and nothing here is pressed by accident', asyn
   const other = await context.newPage()
   await openTalk(other, bench)
   await choose(other, 'Test it')
-  await click(other, 'Allow once')
+  // What comes in late around the button moves it, and then a press doesn't count (0057). This is
+  // about the first page, so the other one presses again, as a person does.
+  await expect(async () => {
+    await click(other, 'Allow once')
+    await expect(press(other, 'Allow once')).toHaveCount(0, { timeout: 2_000 })
+  }).toPass()
   await expect(press(page, 'Allow once')).toHaveCount(0)
   await expect(answers(page)).toContainText('allow_once')
 })

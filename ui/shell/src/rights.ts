@@ -2,7 +2,7 @@
 import type { Tool } from './board.svelte.ts'
 import { type Adds, titleOfKind } from './shared.ts'
 import { isAdded } from './tools.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 
 const requests: Record<string, string> = {
   'flab/branch.check': 'open the form to run a pull request’s code here',
@@ -72,8 +72,8 @@ const rightsOf = (tool: Tool, adds: Adds): Right[] => [
   ...Object.entries(tool.commands).map(([name, text]) => ({
     key: `commands ${name} ${text}`,
     words: isAdded(tool.name)
-      ? `Run “${visibly(name)}” on your computer`
-      : `Run “${visibly(name)}” on your computer, after you allow it`,
+      ? `Run ${quoted(name)} on your computer`
+      : `Run ${quoted(name)} on your computer, after you allow it`,
     exactly: visibly(text),
   })),
 ]
@@ -86,8 +86,44 @@ export function newRights(tool: Tool, before: readonly Right[], adds: Adds) {
 
 export const rightsNow = (tool: Tool | undefined, adds: Adds) => (tool ? rightsOf(tool, adds) : [])
 
+/** So many are named in a sentence. The list has all. */
+const mostNamed = 3
+const list = new Intl.ListFormat('en', { type: 'conjunction' })
+
+/** All of it in one sentence, for beside the button that keeps the tool. */
+export function inWords({ reads, writes, requests, commands, events }: Tool, adds: Adds) {
+  const kinds = (all: readonly string[]) => some(all.map((kind) => several(kind, adds)))
+  const asks = requests.map((action) => requestIn(action).replace(/^ask you/, 'say'))
+  const count = Object.keys(commands).length
+  const parts = [
+    reads.length > 0 && `reads ${kinds(reads)}`,
+    writes.length > 0 && `can change ${kinds(writes)}`,
+    asks.length > 0 && `may ask you to ${some(asks)}`,
+    count > 0 && `wants to run ${count === 1 ? 'a command' : `${count} commands`} on your computer`,
+    events.length > 0 && 'tells other tools what happens in it',
+  ].filter((part) => part !== false)
+  return parts.length > 0 ? `It ${list.format(parts)}.` : 'It reads nothing from Flab.'
+}
+
+const some = (all: string[]) =>
+  list.format(
+    all.length > mostNamed
+      ? [...all.slice(0, mostNamed - 1), `${all.length - mostNamed + 1} more`]
+      : all,
+  )
+
+/** `flab/run` is "runs". */
+function several(kind: string, adds: Adds) {
+  if (kind === 'flab/day') return 'your daily file'
+  if (kind === 'flab/evidence') return 'evidence'
+  if (!kind.startsWith('flab/')) return quoted(titleOfKind(kind, adds))
+  return `${titleOfKind(kind, adds).toLowerCase()}s`.replace(/ys$/, 'ies')
+}
+
 /** The full name too, because a title is only what some tool says. */
 function named(kind: string, adds: Adds) {
   const title = titleOfKind(kind, adds)
-  return title === kind || kind.startsWith('flab/') ? visibly(title) : `${title} (${visibly(kind)})`
+  return title === kind || kind.startsWith('flab/')
+    ? visibly(title)
+    : `${quoted(title)} (${visibly(kind)})`
 }

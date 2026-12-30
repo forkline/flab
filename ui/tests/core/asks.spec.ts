@@ -10,7 +10,8 @@ import { approve, Bench as Benches, write } from './bench.ts'
 import { askFor, dialog, form, goTo, keep, log, preview } from './forms.ts'
 import { cost, fakeKubectl, pod, pods, setPods, writePanel } from './panels.ts'
 
-const show = (page: Page) => page.getByRole('button', { name: 'Show the preview' })
+/** What the tool may do once it is kept. */
+const rights = (page: Page) => page.getByRole('main').getByRole('group').getByRole('listitem')
 const status = (page: Page, text: string) =>
   expect(page.getByRole('status').filter({ hasText: text })).toBeVisible()
 const read = (bench: Bench, file: string) => readFileSync(bench.path(`flab/tools/${file}`), 'utf8')
@@ -41,25 +42,18 @@ test('you ask for a panel, have it changed in your words, and keep it', async ({
   await status(page, 'It’s your turn.')
   await expect(page.getByText('It shows <b>all</b> factories.')).toBeVisible()
 
-  // First what it may do, then its code.
-  await expect(page.getByText('An agent wrote this tool')).toBeVisible()
-  await expect(page.getByRole('main').getByRole('listitem')).toHaveText(['Read: Run'])
-  await expect(page.locator('main iframe:visible')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Keep it…' })).toHaveAttribute(
-    'aria-disabled',
-    'true',
-  )
-  await show(page).click()
+  // It is there without a press, and what it may do is one press away.
   await expect(tool(page, 'Cost by factory').getByRole('listitem')).toHaveText([/feature.*\$0\.35/])
   expect(existsSync(bench.path('flab/tools'))).toBe(false)
+  await expect(page.getByText('It reads runs.')).toBeVisible()
+  await page.getByText('It may…').click()
+  await expect(rights(page)).toHaveText(['Read: Run'])
 
   await form(page).getByLabel('What else should change?').fill('Another title, please')
   await page.keyboard.press('Control+Enter')
   await expect(tool(page, 'What each factory costs').getByRole('listitem')).toBeVisible()
   await expect(page.getByText('Another title, please')).toBeVisible()
   await expect(page.getByText('It has another title now.')).toBeVisible()
-  // It may do nothing new, so nobody asks again.
-  await expect(show(page)).toHaveCount(0)
 
   await keep(page)
   await expect(page.getByRole('button', { name: 'Open What each factory costs' })).toBeVisible()
@@ -71,7 +65,7 @@ test('you ask for a panel, have it changed in your words, and keep it', async ({
   await bench.waitFor(run, 'succeeded')
 })
 
-test('a new right is shown before the code that has it runs', async ({ page, create }) => {
+test('what is new in what your tool may do is beside “Keep it…”', async ({ page, create }) => {
   const main = `document.body.textContent = 'It runs'\n`
   const more = 'kind: tool\ntitle: More\nreads: [flab/run]\nrequests: [flab/run.cancel]\n'
   const bench = await create({
@@ -88,12 +82,14 @@ test('a new right is shown before the code that has it runs', async ({ page, cre
   await bench.serve(undefined, [])
   await bench.open(page)
   await askFor(page, 'Let me cancel a run', 'more')
-  const rights = page.getByRole('main').getByRole('listitem')
-  await expect(rights).toHaveText([/^Ask for this: cancel a run/, /^Run “list” on your computer/])
-  await expect(rights.last().locator('pre')).toHaveText('ls "{folder}\\u{202e}"')
-  await expect(page.locator('main iframe:visible')).toHaveCount(0)
-  await show(page).click()
   await expect(tool(page, 'More').getByText('It runs')).toBeVisible()
+  await page.getByText('It may… 2 new').click()
+  await expect(rights(page)).toHaveText([
+    /^Ask for this: cancel a run/,
+    /^Run “list” on your computer/,
+    'Read: Run',
+  ])
+  await expect(rights(page).nth(1).locator('pre')).toHaveText('ls "{folder}\\u{202e}"')
   await keep(page)
   expect(read(bench, 'more/main.ts')).toBe(main)
 })
@@ -131,7 +127,7 @@ test('a preview that fails is one press from the agent that made it', async ({ p
   expect(answers[0].message).toContain('main.ts:2: It broke')
 })
 
-test('what a tool follows it may read, and you see that first', async ({ page, create }) => {
+test('what a tool follows it may read', async ({ page, create }) => {
   const title = `A run with a long title ${'that goes on and on '.repeat(12)}`.trim()
   const bench = await create({
     maker: [
@@ -150,8 +146,7 @@ flab.watch('run', async (run, view) => {
   await bench.serve(undefined, [])
   await bench.open(page)
   await askFor(page, 'The title of a run')
-  await expect(page.getByRole('main').getByRole('listitem')).toHaveText(['Read: Run'])
-  await show(page).click()
+  await expect(page.getByText('It reads runs.')).toBeVisible()
   await expect(tool(page, 'Its title').getByText(title)).toBeVisible()
   // It begins with a run about a product, although the one of this request is newer. The title is in
   // the choice above the tool too.
@@ -180,7 +175,6 @@ flab.watch('repository', (repository) => {
   await bench.serve(undefined, [])
   await bench.open(page)
   await askFor(page, 'What is in a repository')
-  await show(page).click()
   const choice = page.getByLabel('Try it with the repository')
   await expect(choice.locator('option:checked')).toHaveText('All')
   await expect(tool(page, 'Where').getByText('All: shop is in it')).toBeVisible()
@@ -244,7 +238,7 @@ test('a request goes on without the page, and is easy to find again', async ({ p
   bench.let('ready')
   await expect(page.getByText('It’s your turn')).toBeVisible()
   await page.getByRole('link', { name: 'Costs of each factory' }).click()
-  await expect(show(page)).toBeVisible()
+  await expect(tool(page, 'Cost by factory').locator('body')).toBeVisible()
   // The navigation says it where the tools are, and not where the runs about products are.
   const navigation = page.getByRole('navigation', { name: 'Workspaces' })
   await expect(navigation.getByRole('link', { name: 'Tools 1 needs you' })).toBeVisible()
@@ -556,10 +550,11 @@ for (const theme of ['paper', 'night'])
       await expect(slot(page, 'Pods')).toBeVisible()
       await look()
       await askFor(page, `${long} ${long}`)
-      await expect(show(page)).toBeVisible()
-      await look()
-      await show(page).click()
       await expect(preview(page).locator('iframe:not(.starting)')).toBeVisible()
+      await look()
+      await page.getByText('It may…').click()
+      await expect(rights(page)).toHaveCount(2)
+      await expect(rights(page).last()).toBeVisible()
       await look()
       await page.getByRole('button', { name: 'Keep it…' }).click()
       await expect(dialog(page)).toBeVisible()

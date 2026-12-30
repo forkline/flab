@@ -5,7 +5,7 @@
 import { existsSync, readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { command, resize, tool } from '../flab.ts'
+import { command, counts, resize, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
@@ -54,7 +54,7 @@ async function byKeyboard(
 }
 
 const press = async (page: Page, role: 'button' | 'link' | 'checkbox', name: string) => {
-  await byKeyboard(page, role, name)
+  await counts(await byKeyboard(page, role, name))
   await page.keyboard.press(role === 'checkbox' ? 'Space' : 'Enter')
 }
 
