@@ -4,7 +4,7 @@
  * opens here by itself, as a preview, which can do nothing outside of itself. See decision 0015.
  */
 import type { Conversation } from '@forkline/flab-tool'
-import { untrack } from 'svelte'
+import { onDestroy, untrack } from 'svelte'
 import type { FlabApi, LocalTool, Preview } from '../api.ts'
 import Icon from '../Icon.svelte'
 import { keepNext, type ShownTool, waitingTools } from '../made-in-talk.ts'
@@ -44,11 +44,18 @@ $effect(() => {
   }
 })
 
+/** A question takes the place of the cards, while a tool can still be building. */
+let isGone = false
+onDestroy(() => {
+  isGone = true
+})
+
 /**
  * The card says something else then, and can bring a button, so everything waits again. A change of
- * size alone would tell too late, or not at all.
+ * size alone would tell too late, or not at all. Where no card is, nothing changes.
  */
 function say(key: string, answer: Preview | string) {
+  if (isGone) return
   steady.touch()
   built = { ...built, [key]: answer }
 }
