@@ -499,7 +499,11 @@ fn a_conversation_that_makes_a_tool_says_so_and_may_do_nothing_more() {
         told.starts_with("The person began this conversation in Flab to change their tool `mine`"),
         "{told}"
     );
-    assert!(told.ends_with(&told_usually), "{told}");
+    // The rest is the same, without what tells a tool from an answer.
+    let (_, last) = told_usually.split_once("Only the person can ask").unwrap();
+    assert!(told.ends_with(last), "{told}");
+    assert!(told_usually.contains("in an answer"), "{told_usually}");
+    assert!(!told.contains("in an answer"), "{told}");
     assert_eq!(operations, usual_operations);
 
     // The list says what it made, so a page needs no look at each one.
