@@ -148,10 +148,13 @@ function wantedNow(): NewConnection {
 
 /** What saving would allow, as it's on the page, and for which values. */
 let would = $state.raw<{ of: string; said: WouldAllow }>()
+/** Shorter than from the last key to Enter, and long enough that not every key asks. */
+const soon = 50
 /** Why Flab can't say it. */
 let unsaid = $state<string>()
 const isComplete = $derived(Object.keys(look()).length === 0)
 const now = $derived(isComplete ? JSON.stringify([name, wantedNow()]) : undefined)
+const isLooking = $derived(!!now && would?.of !== now && unsaid === undefined)
 
 $effect(() => {
   const of = now
@@ -174,7 +177,7 @@ $effect(() => {
         unsaid = String(error)
       },
     )
-  }, 200)
+  }, soon)
   return () => clearTimeout(wait)
 })
 
@@ -336,7 +339,7 @@ async function save(event: Event) {
     </More>
   {/if}
   {#if problem}<p class="note" role="alert">{visibly(problem)}</p>{/if}
-  <section class="allows" aria-labelledby="{id}-allows">
+  <section class="allows" aria-labelledby="{id}-allows" aria-busy={isLooking}>
     {#if would?.said.question}
       <h3 id="{id}-allows">With “{yes}” you allow this</h3>
       <Allows

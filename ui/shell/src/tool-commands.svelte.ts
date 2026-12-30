@@ -2,6 +2,7 @@ import type { AddedActionResult, CommandResult, Ref } from '@forkline/flab-tool'
 import type { ActionValues } from '@forkline/flab-tool/protocol'
 import type { ActionAsks, CommandQuestion, Commands, FlabApi, RunMore } from './api.ts'
 import { extensionOf, isAdded } from './tools.ts'
+import { quoted } from './visibly.ts'
 
 /**
  * A browser has only about six connections to one address. Each command keeps one until it ends, and
@@ -78,7 +79,7 @@ export class CommandRuns {
       return {
         result: 'stopped',
         by,
-        reason: `${who} stopped “${command}”.`,
+        reason: `${who} stopped ${quoted(command)}.`,
         output: '',
         errors: '',
       }
@@ -117,7 +118,7 @@ export class CommandRuns {
       const { question } = answer
       const known = this.#declined.has(question.content)
       if (known || !(await this.#ask(question, values, signal))) {
-        const reason = `You didn’t allow “${command}”. Close this tool and open it again to be asked again.`
+        const reason = `You didn’t allow ${quoted(command)}. Close this tool and open it again to be asked again.`
         return { result: 'declined', reason }
       }
       const allowed = await this.#api.allow(this.#tool, question)

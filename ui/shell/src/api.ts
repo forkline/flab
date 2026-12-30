@@ -924,9 +924,11 @@ export interface FlabApi {
   /**
    * `changed` runs at most once, when something that was read has another content now. After that,
    * read again with a new reader.
+   *
+   * `isSeen` says whether whoever reads is on the screen. Without it, it always is. What only tools
+   * read waits behind nothing but other tools, and nothing of Flab's waits behind it.
    */
-  /** `isSeen` says whether whoever reads is on the screen. Without it, it always is. */
-  reader(changed: () => void, isSeen?: () => boolean): Reader
+  reader(changed: () => void, isSeen?: () => boolean, isTool?: boolean): Reader
   /** The person has this conversation on the screen. Flab keeps when, for "Since you looked". */
   sawConversation(id: string): void
   act: Source['act']

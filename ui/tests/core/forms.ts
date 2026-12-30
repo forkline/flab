@@ -24,6 +24,10 @@ export async function fill(page: Page, label: string, text: string, at = 0) {
   await field.fill(text)
   await field.blur()
 }
+/** Until the form of a connection says what saving allows, for what is in the fields now. */
+export const saysWhatItMayDo = (page: Page) =>
+  expect(form(page).locator('.allows')).toHaveAttribute('aria-busy', 'false')
+
 export const choose = (page: Page, label: string, value: string, at = 0) =>
   form(page).getByLabel(label, { exact: true }).nth(at).selectOption(value)
 

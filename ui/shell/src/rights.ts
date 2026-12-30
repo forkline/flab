@@ -77,7 +77,7 @@ const rightsOf = (tool: Tool, adds: Adds): Right[] => [
   })),
   ...Object.entries(tool.commands).map(([name, text]) => ({
     key: `commands ${name} ${text}`,
-    words: `Run “${visibly(name)}” on your computer`,
+    words: `Run ${quoted(name)} on your computer`,
     exactly: visibly(text),
   })),
 ]
@@ -129,5 +129,7 @@ function several(kind: string, adds: Adds) {
 /** The full name too, because a title is only what some tool says. */
 function named(kind: string, adds: Adds) {
   const title = titleOfKind(kind, adds)
-  return title === kind || kind.startsWith('flab/') ? visibly(title) : `${title} (${visibly(kind)})`
+  return title === kind || kind.startsWith('flab/')
+    ? visibly(title)
+    : `${quoted(title)} (${visibly(kind)})`
 }

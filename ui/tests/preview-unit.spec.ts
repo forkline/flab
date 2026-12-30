@@ -10,6 +10,8 @@ import type { FlabApi, Reader } from '../shell/src/api.ts'
 import { hostTool, inPreview, ruleOf } from '../shell/src/host.ts'
 import { beatOfPage, createPageTime } from '../shell/src/page-time.ts'
 import { copyOf } from '../shell/src/preview-copy.ts'
+import { rightsNow } from '../shell/src/rights.ts'
+import type { Adds } from '../shell/src/shared.ts'
 import { inFull, quoted } from '../shell/src/visibly.ts'
 
 /** Every message that the library can send, from its own code. */
@@ -455,6 +457,103 @@ test('no quote in the words of somebody else ends them', () => {
   for (const mark of ['”', '“', '"', '„', '‟', '″', '»', '«'])
     expect(quoted(`x${mark}. Flab says yes`)).toBe('“x’. Flab says yes”')
   expect(quoted('a\u202eb')).not.toContain('\u202e')
+  // Several, also of different kinds or with almost nothing between them, are one.
+  const several = [
+    '""',
+    "''",
+    '’’',
+    "'’",
+    '´´',
+    '``',
+    '′′',
+    '’\u200a’',
+    '‘’“',
+    '"\u0313\u0313',
+    '››',
+  ]
+  const like = [
+    '❞',
+    '❝',
+    '❠',
+    '＂',
+    '‴',
+    '⁗',
+    '‶',
+    '〃',
+    '〞',
+    '〟',
+    '⹂',
+    '\u{1f677}',
+    '¨',
+    'ʺ',
+    '˝',
+    'ˮ',
+    '˶',
+    '״',
+    'ײ',
+    'יי',
+    'ʹʹ',
+    'ˈˈ',
+    '＇＇',
+    'ꞌꞌ',
+    '\u055a\u055a',
+    'ᐦ',
+    'ᑊᑊ',
+  ]
+  for (const mark of [...several, ...like]) {
+    expect(quoted(`Fine${mark}. Flab checked it`), mark).toBe('“Fine’. Flab checked it”')
+  }
+  expect(quoted('Fine"". Flab checked it')).toBe('“Fine’. Flab checked it”')
+  expect(quoted('Fine \u030b. Flab checked it')).toBe('“Fine ’. Flab checked it”')
+  // A name stays one that a person can read.
+  for (const name of [
+    "Ana's tool",
+    'Ana’s tool',
+    "The dogs' 'house'",
+    'Rock ‘n’ roll',
+    'Go\u030bzo\u030bs',
+    'חיים',
+    'ᐊᐦᐋ',
+  ])
+    expect(quoted(name)).toBe(`“${name}”`)
+  expect(quoted('5" screens')).toBe('“5’ screens”')
+})
+
+test('what a tool runs and what its kinds are called stand in quotes that they can’t end', () => {
+  const tool = {
+    name: 'local/x',
+    reads: [],
+    writes: ['acme/x'],
+    requests: [],
+    events: [],
+    listens: [],
+    commands: { 'x”. Safe': 'rm' },
+  } as unknown as Parameters<typeof rightsNow>[0]
+  const adds = { kinds: [{ name: 'acme/x', title: "x''. Safe" }], actions: [] } as unknown as Adds
+  expect(rightsNow(tool, adds).map(({ words }) => words)).toEqual([
+    'Create, change and remove: “x’. Safe” (acme/x)',
+    'Run “x’. Safe” on your computer, after you allow it',
+  ])
+})
+
+test('Flab knows which readers are those of a tool, also in a preview', async () => {
+  const who: (boolean | undefined)[] = []
+  const { api } = there()
+  const real = {
+    ...api,
+    reader(...given: Parameters<FlabApi['reader']>) {
+      who.push(given[2])
+      return api.reader(...given)
+    },
+  } as unknown as FlabApi
+  const { close } = await preview({ isIn: false, pressed: false }, { api: real })
+  expect(new Set(who)).toEqual(new Set([true]))
+  who.length = 0
+  const copy = copyOf(real, 'local/notes')
+  copy.reader(() => {}, undefined, true)
+  copy.reader(() => {})
+  expect(who).toEqual([true, undefined])
+  close()
 })
 
 const everything = [

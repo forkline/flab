@@ -3,7 +3,7 @@ import { type ActionValues, opensCommands } from '@forkline/flab-tool/protocol'
 import Allows from './Allows.svelte'
 import type { CommandQuestion } from './api.ts'
 import { steadyIn } from './talk/steady.svelte.ts'
-import { visibly } from './visibly.ts'
+import { quoted } from './visibly.ts'
 
 interface Props {
   /** Of the tool, or of the connection. */
@@ -28,7 +28,7 @@ const {
   answer,
 }: Props = $props()
 
-const name = $derived(isConnection ? visibly(title) : question.command)
+const name = $derived(quoted(isConnection ? title : question.command))
 
 const changed = $derived(question.changes !== null)
 
@@ -66,7 +66,7 @@ function onkeydown(event: KeyboardEvent) {
   onclose={() => answer(chosen)}
 >
   <h2 id="command-title" class="panel-title">
-    {changed ? `“${name}” has changed. Allow it again?` : `Allow “${name}”?`}
+    {changed ? `${name} has changed. Allow it again?` : `Allow ${name}?`}
   </h2>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls, so the keyboard has to reach it) -->
   <section class="all" aria-label="The command" tabindex="0">

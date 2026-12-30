@@ -29,7 +29,8 @@ interface Entry {
   slow?: Slow
   /** Goes up each time it may have changed. */
   version: number
-  checking: boolean
+  /** In whose turns it is read again now. */
+  checking: Set<Turns>
   /** Milliseconds between two looks, for what is expensive. Missing means right away. */
   pause?: number
   /** When it was asked for last. */
@@ -45,7 +46,19 @@ interface Told {
   tell(): void
   /** Whether it is on the screen. */
   isSeen(): boolean
+  isTool: boolean
 }
+
+interface Turns {
+  here: ReturnType<typeof createGate>
+  /** For what is asked elsewhere. */
+  there: ReturnType<typeof createGate>
+}
+
+const createTurns = ({ all, there }: typeof mostAgain): Turns => ({
+  here: createGate(all - there),
+  there: createGate(there),
+})
 
 interface Slow {
   /** Milliseconds between two looks. */
@@ -72,12 +85,15 @@ const pauseAsking = 10_000
 /** How often the page looks at what starts by itself, while it is on the screen. */
 const pauseOfAutomations = 60_000
 /**
- * After a change, so many answers are asked for again at a time, whatever they are. So the rest of the
- * page isn't behind all that a tool has read.
+ * After a change, so many answers are asked for again at a time, whatever they are, and `there` of
+ * those go to a connection, which can be slow. The others don't wait for them.
  */
-const mostAgain = 20
-/** Of those, so many go to a connection, which can be slow. The others don't wait for them. */
-const mostThere = 5
+const mostAgain = { all: 20, there: 5 }
+/**
+ * What only tools read has its own turns, so nothing that they read, and nothing in it that hangs,
+ * holds up what Flab itself shows. A browser has six connections to Flab, and these leave some free.
+ */
+const mostAgainForTools = { all: 4, there: 2 }
 /** Nobody has the services asked more often than this, whatever a tool says is good enough. */
 const leastWithin = 60
 /** Under which name the page keeps when each conversation was last on the screen. */
@@ -108,8 +124,8 @@ export function createData(source: Source): FlabApi {
         if (entry.kind === 'flab/ticket' || entry.kind === 'flab/repository') outdated(entry)
     })
   const following = createFollowing(source.news)
-  const inTurn = createGate(mostAgain - mostThere)
-  const inTurnThere = createGate(mostThere)
+  const turns = createTurns(mostAgain)
+  const turnsOfTools = createTurns(mostAgainForTools)
 
   function entryFor(
     key: string,
@@ -117,7 +133,7 @@ export function createData(source: Source): FlabApi {
   ) {
     let entry = entries.get(key)
     if (!entry) {
-      entry = { ...make(), version: 0, checking: false, asked: -Infinity, readers: new Map() }
+      entry = { ...make(), version: 0, checking: new Set(), asked: -Infinity, readers: new Map() }
       entries.set(key, entry)
     }
     return entry
@@ -287,8 +303,10 @@ export function createData(source: Source): FlabApi {
 
   /** Reads it again, and tells whoever has another answer. */
   async function check(entry: Entry) {
-    if (entry.checking) return
-    entry.checking = true
+    const mine = [...entry.readers.keys()].every(({ isTool }) => isTool) ? turnsOfTools : turns
+    // Flab doesn't wait behind the tools for what one of them asked for before it.
+    if (entry.checking.has(mine)) return
+    entry.checking.add(mine)
     let version = entry.version
     do {
       const early = entry.asked + (entry.pause ?? 0) - performance.now()
@@ -297,7 +315,7 @@ export function createData(source: Source): FlabApi {
         version = entry.version
         return entry.readers.size === 0 ? undefined : ask(entry)
       }
-      const gate = entry.isElsewhere || entry.slow ? inTurnThere : inTurn
+      const gate = entry.isElsewhere || entry.slow ? mine.there : mine.here
       const answer = await gate(now)
       if (!answer) break
       const { text } = answer
@@ -306,7 +324,7 @@ export function createData(source: Source): FlabApi {
         if (got !== undefined && got !== text) reader.tell()
       }
     } while (version !== entry.version)
-    entry.checking = false
+    entry.checking.delete(mine)
   }
 
   source.follow({
@@ -385,11 +403,12 @@ export function createData(source: Source): FlabApi {
     return answer
   }
 
-  function reader(changed: () => void, isSeen = () => true): Reader {
+  function reader(changed: () => void, isSeen = () => true, isTool = false): Reader {
     let open = true
     const mine = new Set<Entry>()
     const me: Told = {
       isSeen,
+      isTool,
       tell() {
         if (!open) return
         close()

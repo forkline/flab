@@ -11,6 +11,7 @@ import Icon from './Icon.svelte'
 import { type Direction, type Edge, itemsAt, type Spot } from './layout.ts'
 import Place from './Place.svelte'
 import type { Adds } from './shared.ts'
+import { quoted } from './visibly.ts'
 
 interface Props {
   arranger: Arranger
@@ -280,9 +281,9 @@ const rows = $derived(
     closedby="any"
     onclose={() => (leaving = undefined)}
   >
-    <h2 id="leave-title" class="panel-title">Remove “{nameOf(here.board, leaving.id)}”?</h2>
+    <h2 id="leave-title" class="panel-title">Remove {quoted(nameOf(here.board, leaving.id))}?</h2>
     <p>
-      {leaving.followers.map((name) => `“${name}”`).join(' and ')}
+      {leaving.followers.map(quoted).join(' and ')}
       {leaving.followers.length === 1 ? 'follows' : 'follow'} it, and will show nothing until you
       choose what to follow.
     </p>

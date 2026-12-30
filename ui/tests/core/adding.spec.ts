@@ -193,7 +193,8 @@ test('text of the extension is only text, with what hides made visible', async (
   await addPage(page, bench)
   await lookAt(page)
   const asked = question(page)
-  await expect(asked).toContainText('<a href="https://evil.example">Checked by Flab</a>')
+  // Nor does it end the quotes around it.
+  await expect(asked).toContainText('“<a href=’https://evil.example’>Checked by Flab</a>”')
   await expect(asked).toContainText('a\\u{202e}b\\u{200b}')
   await expect(asked.locator('a, img')).toHaveCount(0)
   expect(await asked.innerText()).not.toMatch(/[\u202e\u200b]/)
@@ -288,6 +289,9 @@ test('update, with and without something new, remove, and a copy that finds a fi
   const newer = script()
   await now.getByRole('button', { name: 'Back to the version from before' }).click()
   await expect.poll(script).not.toBe(newer)
+  // The button is gone with what it was about, so the keyboard goes on where Flab says what happened.
+  const news = page.getByRole('status').filter({ hasText: 'acme/tasks is in another version now.' })
+  await expect(news).toBeFocused()
   await press(page, 'acme/tasks', 'Update')
   await expect.poll(script).toBe(newer)
 

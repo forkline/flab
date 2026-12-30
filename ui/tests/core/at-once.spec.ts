@@ -135,19 +135,21 @@ test('what Flab says moves nothing, and the keyboard goes back into the tool', a
     { width: 390, height: 760 },
   ]) {
     await page.setViewportSize(size)
-    const before = await still(frame)
     // Until the last press on Flab's own page is so long ago that it can't be the one that counts.
     await page.waitForTimeout(6_500)
+    const before = await still(frame)
     await close.click()
     await expect(words).toContainText('“Fix the login” is closed.')
     expect(await frame.boundingBox()).toEqual(before)
     // It lies over nothing that somebody can press.
-    const place = await words.locator('.said').boundingBox()
+    const place = await words.locator('div').boundingBox()
     if (!place) throw new Error('It has no place on the screen.')
     expect(place.y).toBeGreaterThanOrEqual(0)
     expect(place.y + place.height).toBeLessThanOrEqual(before.y)
-    for (const button of await page.locator('main :is(button, a):visible').all())
-      expect(isOver(place, await button.boundingBox())).toBe(false)
+    for (const button of await page.locator('main :is(button, a):visible').all()) {
+      const name = await button.evaluate((one) => one.outerHTML.slice(0, 200))
+      expect(isOver(place, await button.boundingBox()), name).toBe(false)
+    }
 
     await page.getByRole('button', { name: 'Open it again' }).click()
     await expect(words).toContainText('“Fix the login” is open again.')
@@ -250,14 +252,24 @@ test('one press does two things at most, and Flab says both', async ({ page, cre
     }),
   )
   await press(page, 'All')
-  await expect(said(page)).toHaveText(/^done; done; (declined|refused); (declined|refused); $/)
+  await expect(said(page)).toHaveText(/^(\w+; ){4}$/)
+  // Which two of them come first, the network decides.
+  const results = (await said(page).innerText()).match(/\w+/g) ?? []
+  const isDone = results.map((result) => result === 'done')
+  expect(isDone.filter(Boolean)).toHaveLength(2)
+  for (const [at, result] of results.entries())
+    if (!isDone[at]) expect(['declined', 'refused']).toContain(result)
   const status = page.getByRole('status').filter({ hasText: 'is closed.' })
-  await expect(status).toContainText('“One” is closed.')
-  await expect(status).toContainText('“Two” is closed.')
+  for (const [at, name] of ['One', 'Two', 'Three', 'Four'].entries()) {
+    const words = `“${name}” is closed.`
+    await (isDone[at]
+      ? expect(status).toContainText(words)
+      : expect(status).not.toContainText(words))
+  }
   await expect(status).toContainText('What it wanted after that didn’t happen')
   await expect(status).not.toContainText('Nothing happened')
   const states = await Promise.all(ids.map(async (id) => (await bench.flab('show', id)).state))
-  expect(states).toEqual(['closed', 'closed', 'open', 'open'])
+  expect(states).toEqual(isDone.map((one) => (one ? 'closed' : 'open')))
 })
 
 test('nothing happens without a press in the tool', async ({ page, create, context }) => {
@@ -306,39 +318,42 @@ test('a server that you allowed opens with a press in the tool, and with no othe
 }) => {
   await context.route('https://example.com/**', (route) => route.fulfill({ body: 'There' }))
   const bench = await create()
-  const files = buttons('', { Nothing: '' })
-  files['main.ts'] += `
-let tries = 0
-setInterval(() => {
-  window.focus()
-  void flab.open('https://example.com/?try=' + ++tries)
-  said.textContent = 'tried ' + tries
-}, 300)
-`
-  await open(page, bench, files)
-  // It asks without a press, and somebody allows the server on Flab's page.
-  const question = dialog(page).filter({ hasText: 'Open links to example.com from this tool?' })
-  const yes = question.getByRole('button', { name: 'Open them', exact: true })
-  for (let time = 0; time < 20 && !(await question.isVisible()); time++) {
-    await page.mouse.click(...(await middle(page)))
-    await page.keyboard.press('Control+k')
-    await page.keyboard.press('Escape')
-    await page.waitForTimeout(500)
-  }
+  // After the second press it tries all the time, but only once that press doesn't count any more.
+  await begin(
+    page,
+    bench,
+    buttons('', {
+      One: `say(await flab.open('https://example.com/?a=1'))`,
+      Later: `let tries = 0
+        setTimeout(() => setInterval(() => {
+          void flab.open('https://example.com/?try=' + ++tries)
+          said.textContent = 'tried ' + tries
+        }, 300), 7_000)`,
+    }),
+  )
+  await press(page, 'One')
+  const yes = dialog(page).getByRole('button', { name: 'Open them', exact: true })
   await expect(yes).not.toHaveAttribute('aria-disabled', 'true')
   const first = context.waitForEvent('page')
   await yes.click()
   await (await first).close()
+  await press(page, 'Later')
+  await page.waitForTimeout(8_000)
 
   let opened = 0
   context.on('page', () => opened++)
+  const frame = slot(page, 'Remote').locator('iframe')
   for (let time = 0; time < 6; time++) {
-    // The question has all of the address, and a yes to it is one to this address only.
-    if (await dialog(page).isVisible()) await page.keyboard.press('Escape')
-    await page.mouse.click(...(await middle(page)))
+    // The palette opens and closes, and Flab gives the keyboard back to the tool.
     await page.keyboard.press('Control+k')
+    // It opens at most twice in three seconds, and what the tool wants counts too.
+    if (time === 0) await expect(page.getByRole('combobox')).toBeVisible()
     await page.keyboard.press('Escape')
     await page.waitForTimeout(700)
+    // Flab can ask, with the whole address. Nobody says yes to it.
+    if (await dialog(page).isVisible()) await page.keyboard.press('Escape')
+    await expect(dialog(page)).toHaveCount(0)
+    await expect(frame).toBeFocused()
   }
   expect(opened).toBe(0)
   await expect(said(page)).toHaveText(/tried \d\d/)

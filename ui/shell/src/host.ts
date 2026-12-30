@@ -345,6 +345,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         () => bind(name, inputs[name]?.ref ?? null),
         // Another workspace takes the frame off the screen.
         () => frame.checkVisibility(),
+        true,
       ),
     )
     const bound = { binding: ++bindings, ref }
