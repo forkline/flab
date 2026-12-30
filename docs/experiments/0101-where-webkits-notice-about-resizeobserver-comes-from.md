@@ -1,4 +1,4 @@
-# 100. What sets off WebKit's notice about a ResizeObserver?
+# 101. What sets off WebKit's notice about a ResizeObserver?
 
 30 December 2026 · WebKit 2413 from Playwright 1.66.1, on GitHub's `ubuntu-24.04` runners and on a Linux computer · For [0057](../decisions/0057-the-field-is-flabs.md)
 
