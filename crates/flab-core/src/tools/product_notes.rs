@@ -278,6 +278,7 @@ impl Tools {
             return Ok(Step::Done(Edited::Done { commit }));
         }
         let plan = Plan {
+            runs: Vec::new(),
             agree,
             folder: flab,
             files: vec![Touched {

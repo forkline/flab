@@ -90,11 +90,10 @@ test('two tools share things, a selection, events and an action', async ({ page,
   await expect(reader(page).locator('.said')).toHaveText('done')
   expect(readFileSync(bench.path(sent), 'utf8')).toBe('[kim][Traffic tripled]\n')
 
-  // Its own needs only the command, once.
-  await pressToOpen(button(page, 'Send'), dialog)
-  await expect(dialog).toHaveAccessibleName('Allow “send”?')
-  await dialog.getByRole('button', { name: 'Allow', exact: true }).click()
+  // The yes was for the tool, so its own action with another command asks nothing.
+  await press(page, 'Send')
   await expect(said(page)).toHaveText('done')
+  await expect(dialog).toHaveCount(0)
   await press(page, 'Finish')
   await expect(reader(page).locator('.heard')).toContainText('Heard 3')
   await press(page, 'Send')
@@ -300,7 +299,7 @@ for (const theme of ['paper', 'night'])
       await page.getByRole('combobox', { name: 'Find a command' }).fill('Send A long name')
       await expect(page.getByRole('option')).toHaveCount(1)
       await page.keyboard.press('Enter')
-      await dialog.getByRole('button', { name: 'Allow', exact: true }).click()
+      // The yes was for the tool, so its other command asks nothing.
       await expect(page.getByText('Send: done for “A long name')).toBeVisible()
 
       // The plain view says what was asked for.

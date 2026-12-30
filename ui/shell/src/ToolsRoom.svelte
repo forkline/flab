@@ -170,7 +170,7 @@ function change(tool: Tool, edit: 'copy' | 'remove') {
   const title = quoted(tool.version ? tool.title : (original || tool).title)
   if (edit === 'copy') {
     const about =
-      'The copy is a tool of yours. You can change everything in it, and it takes the place of Flab’s tool in the workspaces. Flab asks you before it answers or continues a run, as for every tool that didn’t come with Flab. When Flab brings a newer version of its tool, your copy stays as it is.'
+      'The copy is a tool of yours. You can change everything in it, and it takes the place of Flab’s tool in the workspaces. Flab asks you once for its commands and for each server that it opens links to, as for every tool that didn’t come with Flab. When Flab brings a newer version of its tool, your copy stays as it is.'
     const wish = { tool: folder, edit: { do: 'copy' }, title: `Make your own copy of ${title}?`, yes: 'Make the copy', about } as const
     return run(wish, `Your copy of ${title} is in tools/${folder}.`)
   }
@@ -200,7 +200,11 @@ function change(tool: Tool, edit: 'copy' | 'remove') {
     {asked}
     onEdit={edits && change}
     onLookAgain={() => api.lookAgain()}
-    onWithdraw={(tool, command) => void api.commands.withdraw(tool.name, command)}
+    onWithdraw={(tool, what) => {
+      const [command = ''] = Object.keys(tool.commands)
+      if (what === 'links') void api.links?.withdraw(tool.name)
+      else void api.commands.withdraw(tool.name, command)
+    }}
   />
 {:else}
   <nav aria-label="Back">

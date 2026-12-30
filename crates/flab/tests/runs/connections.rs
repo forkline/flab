@@ -207,7 +207,7 @@ fn a_connector_in_webassembly_gives_tickets() {
 }
 
 #[test]
-fn every_change_of_what_runs_asks_again() {
+fn another_command_or_connector_asks_again_and_a_new_version_does_not() {
     let bench = Bench::simple();
     connection(&bench, "work", ONE);
     let server = bench.serve();
@@ -222,14 +222,15 @@ fn every_change_of_what_runs_asks_again() {
         assert_ne!(about(&server, "work")["state"], "asks", "{what}");
     };
 
+    // It had the person's whole account before, so another version of it can't do more.
     bench.write("flab/connectors/work/tickets.sh", &format!("# New\n{ONE}"));
-    asks_with("+# New");
-    set_up(&bench, "work", "work", "somewhere");
-    asks_with("+run: bash tickets.sh from=somewhere");
     let file = "flab/connectors/work/extension.yaml";
     let text = fs::read_to_string(bench.path(file)).unwrap();
     bench.write(file, &text.replace("megabytes: 1", "megabytes: 2"));
-    asks_with("+megabytes: 2");
+    assert_eq!(question(&server, "work"), Value::Null);
+    wait_for(&server, "work", "ready");
+    set_up(&bench, "work", "work", "somewhere");
+    asks_with("+run: bash tickets.sh from=somewhere");
     connector(&bench, "other", ONE);
     set_up(&bench, "work", "other", "somewhere");
     assert_eq!(about(&server, "work")["state"], "asks");
@@ -463,6 +464,10 @@ fn a_tool_reads_tickets_and_nothing_else() {
             json!({"ticks": [], "base": null, "agree": null}),
         ),
         ("mine/save", new.clone()),
+        (
+            "mine/would-allow",
+            json!({"connection": new["connection"], "base": null}),
+        ),
     ] {
         let path = format!("/api/connections/{what}");
         assert_eq!(page.post(&path, tool, &body).0, 403, "{what}");
@@ -513,13 +518,37 @@ fn a_person_sets_one_up_in_the_form() {
         "connection": {"uses": "tracker", "title": "Work", "settings": {"from": "here: #1"}},
         "base": null, "agree": null,
     });
+    // The form says what it may do before anything is written, and saving is the yes to that.
+    let wanted = json!({"connection": new["connection"], "base": null});
+    let ask = |body: &Value| page.post(&path("work", "would-allow"), None, body);
+    let (status, shown) = ask(&wanted);
+    assert_eq!((status, &shown["asks_after"]), (200, &json!(false)));
+    let shown = &shown["question"];
+    let command = shown["text"].as_str().unwrap();
+    assert!(command.contains("here: #1"), "{shown:#}");
+    assert_eq!(server.get("/api/connections")["connections"], json!([]));
+    let mut mistaken = wanted.clone();
+    mistaken["connection"]["settings"] = json!({"nothing": "x"});
+    assert_eq!(ask(&mistaken).0, 400);
+    // What the form didn't show isn't allowed by saving it.
+    let mut other = new.clone();
+    other["saw"] = json!("something else");
+    assert_eq!(save("other", &other).0, 200);
+    assert_ne!(question(&server, "other"), Value::Null);
+    assert_eq!(about(&server, "other")["state"], "asks");
+    let known = server.get("/api/connections")["connections"][0].clone();
+    let gone = json!({"connection": null, "base": known["base"], "agree": null});
+    assert_eq!(save("other", &gone).0, 200);
+
     // What is set in the page is the person's first, and nothing is written into the repository.
+    let mut new = new;
+    new["saw"] = shown["content"].clone();
     assert_eq!(save("work", &new), (200, json!({"result": "kept"})));
     assert!(!bench.path("flab/connections").exists());
     assert_eq!(bench.git("flab", &["status", "--porcelain"]), "");
-    // Writing it allows nothing.
-    assert_eq!(about(&server, "work")["state"], "asks");
-    allowed(&bench, &server, &["work"]);
+    // A person set it up, so nothing asks them again.
+    assert_eq!(question(&server, "work"), Value::Null);
+    assert_ne!(about(&server, "work")["state"], "asks");
 
     // It is there now, so whoever thinks that it isn't doesn't replace it.
     assert_eq!(save("work", &new).0, 409);

@@ -31,7 +31,7 @@ An agent that delegates starts others, and those can start more, also on other m
 
 **The foreman and its harness decide, on their own.** Flab adds no approval, no budget and no limit on how many, and has no operation for delegating.
 
-**What a harness may do is set by its own rules.** If it asks you something, Flab shows that question where it shows all of them ([0057](0057-the-field-is-flabs.md)), and you answer as today. In a run of Flab the runner still says no.
+**What a harness may do is set by its own rules.** If it asks you something, Flab shows that question where it shows all of them ([0057](0057-the-field-is-flabs.md)), and you answer as today. In a run of Flab the runner still says no, and the agent goes on without it.
 
 **Agents get nothing of Flab's by this.** They can't start, answer or cancel anything of Flab's own through Flab. All that they will be able to do is to write the notes of a goal and add items below it, if you allow it ([0031](0031-operations-for-agents.md#two-operations-that-write)).
 

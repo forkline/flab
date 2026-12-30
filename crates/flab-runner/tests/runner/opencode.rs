@@ -142,8 +142,11 @@ fn opencode_asks_before_editing_outside_the_working_copy() {
         arguments: json!({"path": file, "content": "changed"}),
     });
     opencode.model.push(Reply::Text("I could not".into()));
-    opencode.bench.start(&opencode.stage(json!([])));
+    let report = opencode.bench.start(&opencode.stage(json!([])));
     assert_eq!(opencode.bench.events_of("permission.answering").len(), 1);
+    // OpenCode ends the turn after a no, and the runner has it go on.
+    assert_eq!(report["outcome"], "unchecked", "{report:#}");
+    assert_eq!(opencode.bench.events_of("prompt.sending").len(), 2);
     assert_eq!(fs::read_to_string(file).unwrap(), "hello\n");
 }
 
@@ -505,7 +508,7 @@ fn opencode_may_do_the_same_again_in_a_conversation_and_nothing_else() {
     };
     assert_eq!(open("r1").covers, Some(Covers::Command));
     chat.answer("r1", Choice::Conversation).unwrap();
-    assert_eq!(open("r3").covers, Some(Covers::Change));
+    assert_eq!(open("r3").covers, Some(Covers::Changes));
     chat.answer("r3", Choice::Conversation).unwrap();
     assert_eq!(report(runner)["state"], "ready");
     assert_eq!(fs::read(chat.dir().join("files/a.txt")).unwrap(), b"two");

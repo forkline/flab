@@ -26,6 +26,7 @@ mod said;
 mod same;
 mod started;
 mod state;
+mod wide;
 
 pub use crate::git::Unkept;
 pub use choices::Choices;
@@ -42,9 +43,10 @@ pub use said::{
 pub use same::Covers;
 pub use started::Started;
 pub use state::{
-    Allowed, Asks, Became, Closing, Kind, Look, MAIN, Open, Report, RunsOn, State, Usage, Watch,
-    has_runner,
+    Allowed, Allows, Asks, Became, Closing, Kind, Look, MAIN, Open, Report, RunsOn, State, Usage,
+    Watch, has_runner,
 };
+pub use wide::Wide;
 
 use std::path::Path;
 

@@ -26,6 +26,7 @@ import {
   whereIs,
 } from './layout.ts'
 import { nameIn } from './tools.ts'
+import { quoted } from './visibly.ts'
 import type { Workspace } from './workspaces.ts'
 
 interface Snapshot {
@@ -59,6 +60,9 @@ export const nameOf = (board: Board, id: string) => {
   return slot ? titleOf(slot) : id
 }
 
+/** The name of a panel in a sentence of Flab's. Its tool chose it, so it mustn't read as Flab's. */
+const named = (board: Board, id: string) => quoted(nameOf(board, id))
+
 /** What a panel follows, in words. */
 export function followsWords(board: Board, slot: Opened): string {
   const all = Object.entries(slot.inputs)
@@ -68,7 +72,7 @@ export function followsWords(board: Board, slot: Opened): string {
       if ('pin' in source) return source.pin ? 'always shows the same' : 'shows nothing'
       const id = Number.parseInt(source.follow, 10)
       const on = board.slots.find((one) => one.id === id)
-      return on ? `follows ${titleOf(on)}` : 'shows nothing'
+      return on ? `follows ${quoted(titleOf(on))}` : 'shows nothing'
     })
   return all.length > 0 ? [...new Set(all)].join(', ') : 'follows nothing'
 }
@@ -327,11 +331,11 @@ export class Arranger {
   #where(here: Here, id: string) {
     const { board, workspace } = here
     const { columns } = board.arrangement()
-    return whereIs(columns, id, (other) => nameOf(board, other), howFor(board, workspace))
+    return whereIs(columns, id, (other) => named(board, other), howFor(board, workspace))
   }
 
   #moved(here: Here, id: string) {
-    return () => `${nameOf(here.board, id)} is now in ${this.#where(here, id)}.`
+    return () => `${named(here.board, id)} is now in ${this.#where(here, id)}.`
   }
 
   step(here: Here, id: string, direction: Direction) {
@@ -341,7 +345,7 @@ export class Arranger {
       ({ columns }) => ({ columns: step(columns, id, direction, how) }),
       this.#moved(here, id),
     )
-    if (!done) this.said = `${nameOf(here.board, id)} can’t go further ${direction}.`
+    if (!done) this.said = `${named(here.board, id)} can’t go further ${direction}.`
   }
 
   move(here: Here, id: string, spot: Spot) {
@@ -351,7 +355,7 @@ export class Arranger {
       ({ columns }) => ({ columns: move(columns, id, spot, how) }),
       this.#moved(here, id),
     )
-    if (!done) this.said = `${nameOf(here.board, id)} is there already.`
+    if (!done) this.said = `${named(here.board, id)} is there already.`
   }
 
   swap(here: Here, id: string, other: string) {
@@ -359,7 +363,7 @@ export class Arranger {
     this.#act(
       here,
       ({ columns }) => ({ columns: swap(columns, id, other) }),
-      () => `${nameOf(board, id)} and ${nameOf(board, other)} have changed places.`,
+      () => `${named(board, id)} and ${named(board, other)} have changed places.`,
     )
   }
 
@@ -377,7 +381,7 @@ export class Arranger {
     sizesAt: (edge: Edge, columns: FileColumn[]) => number[],
   ) {
     const { board, workspace } = here
-    const name = nameOf(board, id)
+    const name = named(board, id)
     if (axis === 'height' && workspace.layout?.flows) {
       this.said = 'On this page a panel is as high as what it shows.'
       return
@@ -448,7 +452,7 @@ export class Arranger {
           phone: [...now.phone, id],
         }
       },
-      () => `${tool.title} was added, in ${this.#where(here, id)}.`,
+      () => `${quoted(tool.title)} was added, in ${this.#where(here, id)}.`,
     )
     return id
   }
@@ -458,7 +462,7 @@ export class Arranger {
     const session = this.#sessions[here.workspace.id]
     const slot = slotOf(here.board, id)
     if (!session || !slot) return
-    const before = titleOf(slot)
+    const before = quoted(titleOf(slot))
     session.allowed.add(`${id} ${tool.name}`)
     const inputs = here.board.saidWhenAdded(tool, slot)
     const selects = Object.entries(tool.selects).flatMap(([name, kind]) =>
@@ -467,7 +471,7 @@ export class Arranger {
     this.#act(
       here,
       ({ columns }) => ({ columns: change(columns, id, { tool: tool.name, inputs, selects }) }),
-      () => `${tool.title} is in the place of ${before} now.`,
+      () => `${quoted(tool.title)} is in the place of ${before} now.`,
     )
   }
 
@@ -478,8 +482,8 @@ export class Arranger {
   }
 
   remove(here: Here, id: string) {
-    const name = nameOf(here.board, id)
-    const followers = this.followers(here, id)
+    const name = named(here.board, id)
+    const followers = this.followers(here, id).map(quoted)
     this.#act(
       here,
       ({ columns, phone }) => ({
@@ -499,14 +503,14 @@ export class Arranger {
     this.#act(
       here,
       ({ columns }) => ({ columns: connect(columns, id, input, said) }),
-      () => `What ${nameOf(here.board, id)} follows has changed.`,
+      () => `What ${named(here.board, id)} follows has changed.`,
     )
   }
 
   /** On a phone, one up or down in the list. The large screen stays as it is. */
   shift(here: Here, id: string, by: -1 | 1) {
     const how = howFor(here.board, here.workspace)
-    const name = nameOf(here.board, id)
+    const name = named(here.board, id)
     const done = this.#act(
       here,
       ({ phone }) => ({ phone: shift(phone, id, by, how) }),
@@ -529,7 +533,9 @@ export class Arranger {
     session.redo = []
     this.#commit(here.workspace.id, session, { ...now, none: false })
     this.said = added
-      .map((slot) => `${titleOf(slot)} was added, in ${this.#where(here, idOf(slot) ?? '')}.`)
+      .map(
+        (slot) => `${quoted(titleOf(slot))} was added, in ${this.#where(here, idOf(slot) ?? '')}.`,
+      )
       .join(' ')
   }
 }

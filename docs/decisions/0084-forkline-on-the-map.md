@@ -23,7 +23,7 @@ What Flab can rely on is Forkline's public API: its [OpenAPI file](https://api.f
 
 Forkline has no right for talking alone: `runners:write` also starts and stops runners. So **Flab's core holds the line, and not the connector:** outside of a press it lets through only `GET` and `HEAD`, whatever the token could do and whatever the connector asks, and in a press only the addresses under `writes`. With a token that can only read, everything can be seen, and the strip says why nothing can be sent.
 
-**You allow the connection once** ([0075](0075-where-typescript-runs.md#what-needs-a-yes)). The question names the file of each token, the server, that the ids of tasks that your conversations started there go to it ([Before an id goes out](#before-an-id-goes-out)), and the only four things that Flab will ask to change: answer, reply, wake and cancel, each with its address and what goes with it. If the connector, one of its files or the connection changes, also with an update of Flab, it is asked again.
+**You allow the connection once,** by setting it up on Flab's page ([0075](0075-where-typescript-runs.md#what-needs-a-yes)). The form says before you save what you allow with it: it names the file of each token, the server, that the ids of tasks that your conversations started there go to it ([Before an id goes out](#before-an-id-goes-out)), and the only four things that Flab will ask to change: answer, reply, wake and cancel, each with its address and what goes with it. It asks again if a server, a token or one of these four changes, and not for another version of the code.
 
 ### A press is the yes, and only a press
 
@@ -108,7 +108,7 @@ The ids of those calls are what Flab hands a connector as `find`, so that it rea
 
 - **The question is Flab's own, below the tool that would show the answer,** and never a dialog that comes up by itself. It names the connection, the servers of its connector, that the ids of tasks go and nothing else, and that they are from this conversation. Of a program it says that it can pass them on elsewhere too.
 - **Two buttons, "Allow in this conversation" and "Always allow".** Not pressing is a no. The map works without it, and the question says what it leaves out. It comes only if something would go: not for a task that a list of the connection names already.
-- **A yes holds for the connection as it is now:** its connector's files, its servers, and its shared and own settings. If one of them changes, Flab asks again. It is kept with the other things that you allowed, only on your computer ([0101](0101-shared-and-yours.md)), and "Connections" takes it back.
+- **A yes holds as long as the ids go to the same place:** the same connector, servers and programs. If one of them changes, Flab asks again. It is kept with the other things that you allowed, only on your computer ([0101](0101-shared-and-yours.md)), and "Connections" takes it back.
 - **Only a person on Flab's page can give it.** No tool, agent, command or program with Flab's token.
 - **A connection with a token has no question of its own here,** because the one that allows it says it: "It gets the ids of tasks that your conversations started there." That is so for every connector that gives agents. A yes from before these words said less, so Flab asks once more, and nothing goes until then. Neither has a command that only prints, which never gets an id.
 - **One question** for all tools and tabs that show the conversation, and one answer for all of them.

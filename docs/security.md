@@ -1,0 +1,63 @@
+# Security
+
+**Decided on 29 December 2026.** How each part works is in the records that it links to.
+
+## In one sentence
+
+**Flab is a layer on top of the engines that you use and configure yourself, on your own computer. It doesn't second-guess them, and it doesn't ask what they wouldn't ask.** What it adds, such as tools that an agent wrote and extensions of strangers, it holds with walls that you don't notice.
+
+## Walls before questions
+
+**More questions don't make anything safer.** Who is asked all the time says yes without reading. So a question is the last means and not the first.
+
+1. **If a wall can hold it, there is no question.** A tool has no files and no network, so it can open at once.
+2. **Flab never asks more than the engine would in its own terminal.** What an agent may do is set in OpenCode or Claude Code, and Flab goes by that.
+3. **One yes covers what belongs together:** a whole extension, or all commands of the tools that a conversation makes.
+4. **A yes lasts.** A change that you or your agent made isn't asked again.
+5. **What can be undone is done at once,** with a way back.
+6. **No warnings about what you chose.** Where a conversation works is shown, and not in the colour of danger.
+7. **Before a new question is added:** what does it stop that the engine couldn't do anyway? If nothing, it isn't added.
+
+## What is still asked
+
+| | When | Why |
+| --- | --- | --- |
+| **An extension of somebody else** | Once when you add it, and when an update can do more | It is code of a stranger that gets your account |
+| **A branch or a pull request of a stranger** | Before it runs | The same |
+| **The first command of a tool** | Once for the tool, for all its commands. For what an agent makes, once for the conversation. "Keep" is a yes too. | The tool runs it by itself as soon as it opens, and nobody has said yes to that before |
+| **What can't be undone** | When it is done, such as cancelling a run or deleting | There is no way back |
+| **A link that a tool put together** | Once for the server and the tool | The address could carry out what the tool read |
+| **What a tool does with a press** | Only where Flab can't tell that the press was in the tool, as in Firefox and Safari ([0014](decisions/0014-isolated-tools.md#what-you-press-in-a-tool-happens)) | A tool could take the keyboard and use a press that was for something else |
+| **What the engine asks** | When it asks | You set it up like that |
+
+## What a yes risks
+
+- **A tool or a connection may change later.** A script that is different after a pull, or that an agent changed, runs with the yes from before. Whoever can write to your Flab repository can run commands with your account.
+- **"Allow … in this conversation" is wide.** After `cargo test`, the agent runs all of its tests, and the tests are files that it can change.
+- **An engine that asks nothing asks nothing here either,** also in a run, and also for a ticket that a stranger wrote. Only the branch of a stranger always works with "accept edits".
+- **An update of an extension** can bring other scripts under the same commands. Flab says so after your press on "Update", with the way back.
+- **A tool does with your press what it wants,** within its file. A button "Refresh" could answer a run. If a message for the agent goes with the answer, Flab shows it first. Flab says what was done, and it is two things in three seconds at most.
+- **A link in what an agent or a stranger wrote** opens with your press, as in a browser, when one of Flab's own tools shows it. Its address could carry out what the agent has read.
+- **A preview runs its commands by itself** after your yes for the conversation, also of tools that the agent makes later in it.
+
+## The walls
+
+| | Between | What holds it | Where it ends |
+| --- | --- | --- | --- |
+| 1 | **A tool and everything else** | A frame of its own without files, network or commands. It gets from Flab only what it declared ([0014](decisions/0014-isolated-tools.md)). | Fully offline only in Chromium 152 or later and in Flab's own window |
+| 2 | **A value from a tool and a command** | It stays one word and never reaches a shell ([0016](decisions/0016-named-commands.md)) | The command itself isn't locked in |
+| 3 | **The code of an extension without a page, and your computer** | A process without files, network and environment, locked before it sees the code ([0075](decisions/0075-where-typescript-runs.md)) | Its commands and programs aren't locked in |
+| 4 | **Other web pages and users, and Flab** | It listens only on this computer, checks `Host` and `Origin`, and asks for a key ([0027](decisions/0027-signing-in-a-page.md)) | Whoever has your account has Flab |
+| 5 | **Your tokens and the code of a connector** | Flab adds the token to the request, and locked code never sees it ([0070](decisions/0070-providers-and-connections.md#tokens)) | A program can read the file as you can. What a command prints is recorded as it is. |
+
+A way around a wall that was found is closed, and becomes a test. That holds up a release if it lets something run, send, change or read what it shouldn't. A tool of your own that is only slow doesn't.
+
+## What is trusted
+
+- **Engines, and the commands that you allowed.** They run with your account and can do what you can. A private copy keeps an engine's work apart from yours, and isn't protection ([experiment 4](experiments/0004-writes-outside-the-copy.md)). An engine can also be talked into something by a text that it reads. How much it may do alone is set in the engine, and who wants more can start it in a container.
+- **Your Flab repository and your products.** What they name runs, also after a pull, as when you run the tests yourself. A tool in it asks once, with its first command, and not again when a script changes.
+- **Every program with your account.** It can read Flab's data and act as you. That Flab writes down which way something came helps you to understand it later, and stops nobody.
+
+## See also
+
+[Architecture](architecture.md#trust) · [Extending Flab](extensions.md) · [Decisions](decisions/README.md)

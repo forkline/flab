@@ -25,6 +25,7 @@ import {
   noInput,
   opensCommands,
   opensNewWork,
+  pressed,
   type Request,
   type Settings,
   type Start,
@@ -211,7 +212,10 @@ export interface Flab<C extends Contract> {
     selection: N,
     show: (ref: RefTo<NonNullable<C['selects']>[N]> | null) => void,
   ): void
-  /** Asks Flab to do something. It has to be in `requests` in `extension.yaml`. */
+  /**
+   * Has Flab do something, which has to be in `requests` in `extension.yaml`. Call it right after a
+   * click or a key in your tool: then it happens at once, and Flab says what was done.
+   */
   request<A extends keyof Actions>(action: A, ...rest: ActionArguments<A>): Promise<ActionResult>
   /** An action that some tool added, such as `acme/note.send`. */
   request(
@@ -255,7 +259,10 @@ export interface Flab<C extends Contract> {
    * With a work item, the new one is below it, and the field says so.
    */
   newWork(below?: Ref<'flab/work'>): void
-  /** Flab shows the full address, and the person decides. True if they opened it. */
+  /**
+   * Opens a link. Call it right after a click or a key in your tool. What is in a ticket opens at once.
+   * For any other address, Flab asks the person once for each server. True if it was opened.
+   */
   open(address: string): Promise<boolean>
   /** This tool's own data, kept in Flab. No other tool can read it. */
   store: {
@@ -623,6 +630,7 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
     },
     open(address) {
       remember()
+      parent.postMessage(pressed, '*')
       return ask({ type: 'open', address })
     },
     store: {

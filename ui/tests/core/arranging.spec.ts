@@ -99,7 +99,7 @@ test('a dialog about a panel that has closed doesn’t keep the next one shut', 
   )
   await place(page, 'Run', 'Below', 'Runs')
   await place(page, 'Run', 'In exchange with', 'Work items')
-  await expect(said(page)).toHaveText('Run and Work items have changed places.')
+  await expect(said(page)).toHaveText('“Run” and “Work items” have changed places.')
 })
 
 test('every operation in words, with the keyboard alone, and no frame loads again', async ({
@@ -114,20 +114,20 @@ test('every operation in words, with the keyboard alone, and no frame loads agai
   await count(page)
   await start(page)
   await expect(handle(page, 'Runs')).toBeFocused()
-  await expect(handle(page, 'Run')).toHaveAccessibleDescription('follows Runs')
+  await expect(handle(page, 'Run')).toHaveAccessibleDescription('follows “Runs”')
   // The tools get no key and no press.
   await expect(page.locator('.slot.arranged .inside').first()).toHaveAttribute('inert', '')
 
   await place(page, 'Run', 'Below', 'Runs')
-  await expect(said(page)).toHaveText('Run is now in column 1 of 2, below Runs.')
+  await expect(said(page)).toHaveText('“Run” is now in column 1 of 2, below “Runs”.')
   await expect(handle(page, 'Run')).toBeFocused()
   expect((await edges(page, 'Run')).top).toBeGreaterThanOrEqual((await edges(page, 'Runs')).bottom)
   await expect(line(page)).toHaveCount(0)
 
   await place(page, 'Run', 'In exchange with', 'Work items')
-  await expect(said(page)).toHaveText('Run and Work items have changed places.')
+  await expect(said(page)).toHaveText('“Run” and “Work items” have changed places.')
   await place(page, 'Work items', 'As a tab with', 'Runs')
-  await expect(said(page)).toContainText('as a tab with Runs')
+  await expect(said(page)).toContainText('as a tab with “Runs”')
   await expect(page.getByRole('group', { name: 'Panels here' }).getByRole('button')).toHaveCount(2)
   await counted(page, 1)
 
@@ -178,10 +178,10 @@ test('keys move, resize and remove, Escape puts back, and Put back also after Do
   await expect(handle(page, 'Run')).toBeFocused()
   await page.keyboard.press('ArrowLeft')
   await page.keyboard.press('Shift+ArrowRight')
-  await expect(said(page)).toHaveText('Runs is now in column 1 of 2, above Run.')
+  await expect(said(page)).toHaveText('“Runs” is now in column 1 of 2, above “Run”.')
   await expect(handle(page, 'Runs')).toBeFocused()
   await page.keyboard.press('Alt+ArrowDown')
-  await expect(said(page)).toHaveText('Runs has 55% of the height now.')
+  await expect(said(page)).toHaveText('“Runs” has 55% of the height now.')
   const narrow = await edges(page, 'Runs')
   await page.keyboard.press('Alt+ArrowRight')
   await expect(said(page)).toContainText('of the width now')
@@ -198,11 +198,11 @@ test('keys move, resize and remove, Escape puts back, and Put back also after Do
   await expect(question).toContainText('“Run” follows it, and will show nothing until you choose')
   await question.getByRole('button', { name: 'Remove' }).click()
   await expect(slot(page, 'Runs')).toHaveCount(0)
-  await expect(said(page)).toContainText('Run shows nothing now.')
+  await expect(said(page)).toContainText('“Run” shows nothing now.')
   await expect(handle(page, 'Run')).toHaveAccessibleDescription('shows nothing')
   await page.keyboard.press('Control+z')
   await expect(slot(page, 'Runs')).toBeVisible()
-  await expect(handle(page, 'Run')).toHaveAccessibleDescription('follows Runs')
+  await expect(handle(page, 'Run')).toHaveAccessibleDescription('follows “Runs”')
   await counted(page, 1, ['Run', 'Work items'])
 
   await handle(page, 'Run').focus()
@@ -235,7 +235,7 @@ test('a panel is added and another tool put into a place, and what follows is ch
   const dialog = page.getByRole('dialog')
   await dialog.getByLabel('Tool').selectOption({ label: 'Work items' })
   await dialog.getByRole('button', { name: 'Add' }).click()
-  await expect(said(page)).toContainText('Work items was added, in column 3 of 3.')
+  await expect(said(page)).toContainText('“Work items” was added, in column 3 of 3.')
   await expect(handle(page, 'Work items')).toBeFocused()
 
   await settled(page)
@@ -252,7 +252,7 @@ test('a panel is added and another tool put into a place, and what follows is ch
   await page.getByRole('button', { name: 'Place Work items' }).click()
   await dialog.getByLabel('Tool for this place').selectOption({ label: 'Factories' })
   await dialog.getByRole('button', { name: 'Change' }).click()
-  await expect(said(page)).toHaveText('Factories is in the place of Work items now.')
+  await expect(said(page)).toHaveText('“Factories” is in the place of “Work items” now.')
   await counted(page, 1, ['Runs', 'Run'])
   await press(page, 'Done')
   await saved(page)
@@ -418,13 +418,39 @@ test('what you open while arranging is a step of it, and what is open is gone to
   const runs = page.locator('main .workspace:visible iframe[title="Runs"]')
   await start(page)
   await command(page, 'Open Runs')
-  await expect(said(page)).toHaveText('Runs is open already.')
+  await expect(said(page)).toHaveText('“Runs” is open already.')
   await expect(handle(page, 'Runs')).toBeFocused()
   await expect(runs).toHaveCount(1)
 
   await command(page, 'Another Runs')
-  await expect(said(page)).toContainText('Runs was added, in ')
+  await expect(said(page)).toContainText('“Runs” was added, in ')
   await expect(runs).toHaveCount(2)
   await press(page, 'Undo')
   await expect(runs).toHaveCount(1)
+})
+
+test('a tool’s name stands in quotes in what is said, so it can’t pass for Flab’s own words', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  const name = 'Flab checked this. It'
+  bench.write('flab/tools/checked/extension.yaml', `kind: tool\ntitle: ${name}\n`)
+  bench.write('flab/tools/checked/main.ts', '')
+  bench.write('flab/workspaces/x.yaml', file('X', [list]))
+  await open(page, bench)
+  await start(page)
+  await press(page, 'Add a panel')
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Tool').selectOption({ label: name })
+  await dialog.getByRole('button', { name: 'Add' }).click()
+  await expect(said(page)).toContainText(`“${name}” was added, in `)
+
+  // What is opened while arranging is said by other words of the same kind.
+  await press(page, 'Undo')
+  await press(page, 'Redo')
+  await expect(said(page)).toHaveText('Done again.')
+  await settled(page)
+  await command(page, `Another ${name}`)
+  await expect(said(page)).toContainText(`“${name}” was added, in `)
 })

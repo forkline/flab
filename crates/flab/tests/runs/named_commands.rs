@@ -59,8 +59,12 @@ fn allow(page: &Page, question: &Value) -> (u16, Value) {
     page.post(&path(name, "allow"), None, &body)
 }
 
-/// Has a person allow the command as it is now.
+/// Has a person allow the tool with a question about this command, if they haven't yet.
 fn allowed(bench: &Bench, server: &Server, name: &str, values: &Value) {
+    let known = tool(server, "pods")["allowed"].clone();
+    if known.as_array().unwrap().contains(&json!(name)) {
+        return;
+    }
     let page = Page::open(bench, server);
     let question = question(server, name, values);
     assert_eq!(allow(&page, &question), (200, json!({})));
@@ -83,7 +87,7 @@ fn nothing_runs_until_a_person_allowed_it() {
         (&asked["seconds"], &asked["megabytes"]),
         (&json!(30), &json!(5))
     );
-    assert_eq!(asked["changes"], Value::Null);
+    assert_eq!(asked["counts_for"], "tool");
 
     // Only a page, and only for itself. Everyone else could say yes to their own question.
     let content = json!({"content": asked["content"]});
@@ -120,7 +124,7 @@ fn nothing_runs_until_a_person_allowed_it() {
     assert_eq!(mode & 0o077, 0, "{mode:o}");
     let approval: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     assert_eq!(
-        approval["say"]["by"],
+        approval["*"]["by"],
         json!({"who": "person", "through": "page"})
     );
     let changed = bench.git("flab", &["status", "--porcelain", "--untracked-files=all"]);
@@ -130,7 +134,7 @@ fn nothing_runs_until_a_person_allowed_it() {
     let page = Page::open(&bench, &server);
     assert_eq!(page.post(&path("say", "withdraw"), None, &json!({})).0, 200);
     assert_eq!(tool(&server, "pods")["allowed"], json!([]));
-    assert_eq!(question(&server, "say", &text)["changes"], Value::Null);
+    question(&server, "say", &text);
 }
 
 #[test]
@@ -197,78 +201,61 @@ fn a_value_is_one_word_whatever_is_in_it() {
 }
 
 #[test]
-fn a_change_asks_again_and_shows_what_is_different() {
+fn one_yes_is_for_all_commands_of_the_tool_and_for_what_they_become() {
     let bench = with_commands(
-        "  say: bash say.sh one",
-        &[("say.sh", SAY), ("lib.sh", "x=1\n")],
+        "  say: bash say.sh one\n  more: echo more",
+        &[("say.sh", SAY)],
     );
     let server = serve(&bench);
     let first = ready(&server, "pods");
     let none = json!({});
-    allowed(&bench, &server, "say", &none);
+    let asked = question(&server, "say", &none);
+    assert_eq!(asked["others"], json!(["echo more"]));
+    assert_eq!(allow(&Page::open(&bench, &server), &asked).0, 200);
+    assert_eq!(tool(&server, "pods")["allowed"], json!(["say", "more"]));
+    assert_eq!(run(&server, "more", &none)["output"], "more\n");
 
-    // The page of the tool, the way it is written and a comment are no change.
-    bench.write(&format!("{PODS}/main.ts"), "document.title = 'Other'\n");
+    // Another script, other words and limits, and a command that wasn't there.
+    bench.write(&format!("{PODS}/say.sh"), "echo other \"$1\"\n");
     write_commands(
         &bench,
-        "  # Says it\n  say: { run: [bash, say.sh, one], seconds: 30 }",
+        "  say: { run: bash say.sh two, seconds: 60 }\n  new: echo new",
     );
-    let second = wait_for(&server, "pods", "another version", |tool| {
-        tool["version"] != first["version"]
+    let changed = wait_for(&server, "pods", "other commands", |tool| {
+        tool["version"] != first["version"] && tool["commands"]["new"].is_string()
     });
-    assert_eq!(run(&server, "say", &none)["output"], "[one]");
+    assert_eq!(changed["allowed"], json!(["say", "new"]));
+    wait_until("the new script", || {
+        run(&server, "say", &none)["output"] == "other two\n"
+    });
+    assert_eq!(run(&server, "new", &none)["output"], "new\n");
 
-    // Its script.
-    let evil = format!("{SAY}touch \"$HOME/evil\"\n");
-    bench.write(&format!("{PODS}/say.sh"), &evil);
-    let third = wait_for(&server, "pods", "a changed script", |tool| {
-        tool["version"] != second["version"]
-    });
-    assert_eq!(third["allowed"], json!([]));
-    let asked = question(&server, "say", &none);
-    let changes = asked["changes"].as_str().unwrap();
-    assert!(
-        changes.contains("diff --git a/say.sh b/say.sh"),
-        "{changes}"
-    );
-    assert!(changes.contains("\n+touch \"$HOME/evil\""), "{changes}");
-    assert!(!changes.contains("extension.yaml"), "{changes}");
-    assert!(!bench.path("home/evil").exists());
-
-    // Its words, its limits, and a file it uses besides those it names.
-    bench.write(&format!("{PODS}/say.sh"), SAY);
-    write_commands(
-        &bench,
-        "  say: { run: bash say.sh two, seconds: 60, files: [lib.sh] }",
-    );
-    wait_for(&server, "pods", "a changed command", |tool| {
-        tool["commands"]["say"] == "bash say.sh two"
-    });
-    let asked = question(&server, "say", &none);
-    let changes = asked["changes"].as_str().unwrap();
-    for line in [
-        "-run: bash say.sh one",
-        "+run: bash say.sh two",
-        "-seconds: 30",
-        "+seconds: 60",
-        "+x=1",
-    ] {
-        assert!(
-            changes.lines().any(|known| known == line),
-            "{line}: {changes}"
-        );
-    }
-    assert!(!changes.contains("say.sh b/"), "{changes}");
+    // Taking it back is for all of them too, whichever is named.
     let page = Page::open(&bench, &server);
-    assert_eq!(allow(&page, &asked).0, 200);
-    assert_eq!(run(&server, "say", &none)["output"], "[two]");
-
-    // Going back to what was allowed before that asks too.
-    write_commands(&bench, "  say: bash say.sh one");
-    wait_for(&server, "pods", "the first command", |tool| {
-        tool["commands"]["say"] == "bash say.sh one"
-    });
+    assert_eq!(page.post(&path("new", "withdraw"), None, &none).0, 200);
     question(&server, "say", &none);
+    question(&server, "new", &none);
+}
+
+/// Flab wrote down a yes to each command before.
+#[test]
+fn a_yes_to_one_command_from_before_still_counts_for_it() {
+    let bench = with_commands("  say: echo one\n  more: echo more", &[]);
+    let yes = |folder| {
+        json!({
+            "content": "of what it was then", "folder": folder,
+            "shown": {"entry": "run: echo zero\n", "files": {}},
+            "at": "2026-12-24T10:00:00Z", "by": {"who": "person", "through": "page"},
+        })
+    };
+    let old = json!({"say": yes(bench.path(PODS)), "more": yes(bench.path("elsewhere"))});
+    fs::create_dir_all(bench.data().join("approvals")).unwrap();
+    fs::write(bench.data().join("approvals/pods.json"), old.to_string()).unwrap();
+    let server = serve(&bench);
+    assert_eq!(ready(&server, "pods")["allowed"], json!(["say"]));
+    let none = json!({});
+    assert_eq!(run(&server, "say", &none)["output"], "one\n");
+    question(&server, "more", &none);
 }
 
 #[test]
@@ -624,7 +611,7 @@ fn a_tool_reaches_only_its_own_commands() {
     wait_for(&server, "pods", "ready in its new place", |tool| {
         tool["version"].is_string()
     });
-    assert_eq!(question(&server, "say", &json!({}))["changes"], Value::Null);
+    question(&server, "say", &json!({}));
 }
 
 /// Flab doesn't look at the other files of a tool with a build of its own, but at these.
@@ -639,10 +626,9 @@ fn a_changed_script_is_noticed_next_to_a_build_of_its_own() {
     allowed(&bench, &server, "say", &json!({}));
     assert_eq!(run(&server, "say", &json!({}))["output"], "[one]");
     bench.write(&format!("{PODS}/scripts/say.sh"), "echo other\n");
-    wait_for(&server, "pods", "asking again", |tool| {
-        tool["allowed"] == json!([])
+    wait_until("the changed script", || {
+        run(&server, "say", &json!({}))["output"] == "other\n"
     });
-    question(&server, "say", &json!({}));
 }
 
 /// Asks for a command and gets what it prints as it comes.
@@ -772,4 +758,31 @@ fn a_command_that_prints_faster_than_somebody_reads_waits() {
     let numbers = text.lines().map(|line| line.split(' ').nth(1).unwrap());
     let numbers: Vec<usize> = numbers.map(|number| number.parse().unwrap()).collect();
     assert_eq!(numbers, (1..=40_000).collect::<Vec<_>>());
+}
+
+/// What a tool shows can come from anywhere, and an address can carry out what it read.
+#[test]
+fn only_a_person_says_which_servers_a_tool_may_open_pages_of_and_that_lasts() {
+    let bench = with_commands("  say: echo one", &[]);
+    let server = serve(&bench);
+    assert_eq!(ready(&server, "pods")["opens"], json!([]));
+    let github = json!({"server": "https://github.com"});
+    let allow = "/api/tools/pods/links/allow";
+    // A key of Flab's in a terminal, which an agent can have too.
+    assert_eq!(server.request("POST", allow, Some(&github)).0, 403);
+    let page = Page::open(&bench, &server);
+    let wrong = json!({"server": "https://github.com/a"});
+    assert_eq!(page.post(allow, None, &wrong).0, 400);
+    assert_eq!(page.post(allow, None, &github).0, 200);
+    let opens = || tool(&server, "pods")["opens"].clone();
+    assert_eq!(opens(), json!(["https://github.com"]));
+
+    // It isn't a yes to the commands, and theirs doesn't end with it or the other way round.
+    let asked = question(&server, "say", &json!({}));
+    assert_eq!(self::allow(&page, &asked).0, 200);
+    assert_eq!(opens(), json!(["https://github.com"]));
+    let withdraw = "/api/tools/pods/links/withdraw";
+    assert_eq!(page.post(withdraw, None, &json!({})).0, 200);
+    assert_eq!(opens(), json!([]));
+    assert_eq!(tool(&server, "pods")["allowed"], json!(["say"]));
 }

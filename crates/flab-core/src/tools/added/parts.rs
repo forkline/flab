@@ -506,6 +506,22 @@ pub(super) fn gained(old: &[AddedPart], new: &[AddedPart]) -> Vec<String> {
     gained
 }
 
+/// What starts as before, and is another program or script by now.
+pub(super) fn runs_other(old: &[AddedPart], new: &[AddedPart]) -> Vec<String> {
+    let started = |text: &str, content: &str| {
+        let mut before = old.iter().flat_map(|part| &part.commands);
+        before.any(|was| was.text == text && was.content == content)
+    };
+    let of = |part: &AddedPart| {
+        let others = part.commands.iter();
+        let others = others.filter(|one| !started(&one.text, &one.content));
+        let title = &part.title;
+        let words = others.map(|one| format!("“{title}” runs {}, which changed", one.text));
+        words.collect::<Vec<_>>()
+    };
+    new.iter().flat_map(of).collect()
+}
+
 /// Everything that a part can do, each with the words for a person.
 fn powers(part: &AddedPart) -> BTreeMap<String, String> {
     let title = &part.title;
@@ -521,9 +537,10 @@ fn powers(part: &AddedPart) -> BTreeMap<String, String> {
         }));
     }
     for one in &part.commands {
+        // Not the content of its files: a program could do anything before too.
         let key = format!(
-            "runs {} {:?} {} {} {}",
-            one.text, one.environment, one.follows, one.chooses, one.content
+            "runs {} {:?} {} {}",
+            one.text, one.environment, one.follows, one.chooses
         );
         powers.insert(key, format!("“{title}” now runs: {}", one.text));
     }

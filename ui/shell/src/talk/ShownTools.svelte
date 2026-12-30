@@ -8,6 +8,7 @@ import { onDestroy, untrack } from 'svelte'
 import type { FlabApi, LocalTool, Preview } from '../api.ts'
 import Icon from '../Icon.svelte'
 import { keepNext, type ShownTool, waitingTools } from '../made-in-talk.ts'
+import { takesBack } from '../made-yes.svelte.ts'
 import OpenPreview from '../OpenPreview.svelte'
 import Rights from '../Rights.svelte'
 import { inWords, newRights, rightsNow } from '../rights.ts'
@@ -162,7 +163,7 @@ async function putAway(event: Event, { name, revision }: ShownTool) {
         Put it away
       </button>
       {#if made && index === 0}
-        <div class="may small"><Rights rights={rightsNow(made, adds)} {fresh} /></div>
+        <div class="may small"><Rights rights={rightsNow(made, adds)} {fresh} onWithdraw={takesBack(api, made)} /></div>
       {/if}
     </div>
     {#if made && index === 0}

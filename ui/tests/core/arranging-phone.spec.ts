@@ -62,15 +62,15 @@ test('a phone changes only its own order, and the large screen is the same after
       })
   }
   await page.getByRole('button', { name: 'Arrange', exact: true }).click()
-  await expect(rows(page)).toHaveText([/^Runs/, /^Run follows Runs/, /^Work items/])
+  await expect(rows(page)).toHaveText([/^Runs/, /^Run follows “Runs”/, /^Work items/])
   await expect(bar(page).getByRole('button', { name: 'Connections' })).toHaveCount(0)
   expect(await lowControls(page)).toEqual([])
   expect(await sticksOut(page)).toEqual(fits)
 
   await page.getByRole('button', { name: 'Move Work items up' }).click()
-  await expect(said(page)).toHaveText('Work items is now 2 of 3 on a phone.')
+  await expect(said(page)).toHaveText('“Work items” is now 2 of 3 on a phone.')
   await page.getByRole('button', { name: 'Move Work items up' }).press('Enter')
-  await expect(rows(page)).toHaveText([/^Work items/, /^Runs/, /^Run follows Runs/])
+  await expect(rows(page)).toHaveText([/^Work items/, /^Runs/, /^Run follows “Runs”/])
 
   // Adding and removing are for every screen, and it says so.
   await expect(page.getByText('Adding and removing count on every screen.')).toBeVisible()
@@ -130,7 +130,7 @@ test('Today, which flows, is arranged too, on both screens', async ({ page, crea
   await page.locator('main .workspace:visible').getByRole('button', { name: 'Arrange' }).click()
   await page.getByRole('button', { name: 'Needs you', exact: true }).focus()
   await page.keyboard.press('Shift+ArrowRight')
-  await expect(said(page)).toContainText('Needs you is now in column 2 of 2')
+  await expect(said(page)).toContainText('“Needs you” is now in column 2 of 2')
   // Its panels are as high as what they show.
   await page.keyboard.press('Alt+ArrowDown')
   await expect(said(page)).toHaveText('On this page a panel is as high as what it shows.')
