@@ -235,6 +235,9 @@ test('nothing is sent until the engine and the model are known', async ({ page, 
   await expect(row).toBeVisible()
   await page.waitForTimeout(500)
   await row.click()
+  // The tool asks Flab to show it, which Flab only does while the keyboard is still in the tool. No
+  // hand is in the field before that.
+  await expect(choice(page)).toHaveText('Engine and model: Loading…')
   await field(page).fill('And now?')
   await settled(page)
   await expect(choice(page)).toHaveText('Engine and model: Loading…')
