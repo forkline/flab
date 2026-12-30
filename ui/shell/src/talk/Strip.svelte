@@ -625,7 +625,7 @@ async function add(event: MouseEvent) {
   if (left.length > 0) why.push(`At most ${mostCards} cards go with a message`)
   if (why.length > 0) report(id, `Not added: ${why.join('. ')}.`)
   await tick()
-  // Only if nobody has it. The person can be writing in the field by now.
+  // Unless the person went somewhere else meanwhile, such as into the field.
   if (hadKeyboard && document.activeElement === document.body)
     goes?.querySelector<HTMLElement>('.add')?.focus({ preventScroll: true })
 }
