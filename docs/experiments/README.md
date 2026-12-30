@@ -77,6 +77,8 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 90 | [Which folder dialog can Flab open, and do suggestions show in the window?](0090-a-folder-dialog-from-flab.md) | GTK's, or the desktop's through a portal. The suggestions show, but not always while typing. |
 | 91 | [Why did page tests fail now and then?](0091-page-tests-that-fail-now-and-then.md) | Mostly the tests. Twice Flab: a conversation lost its place, and notes said "Saved." too early. |
 | 93 | [Can the checks run the page tests in WebKit?](0093-page-tests-in-webkit-on-githubs-runners.md) | Yes. Six tests failed. Behind two was Flab: “Setup” moved the buttons of the navigation under a press, and a new map of the agents had the keyboard on no row in WebKit. |
+| 96 | [What can OpenCode do beyond a turn, over ACP and over HTTP?](0096-what-opencode-can-do-beyond-a-turn.md) | Over ACP it takes a message in a running turn, forks a whole session and stops one subagent. Going back with files, and a fork from a message or into another folder, need HTTP, between turns. An adapter over HTTP isn't worth it. |
+| 97 | [What can Claude Code do beyond a turn, and does it run without an account?](0097-what-claude-code-can-do-beyond-a-turn.md) | It runs with an empty home folder and a scripted model. It takes a message in a running turn, forks from any message, stops one subagent, and tells its limits with a subscription. It puts back only files that its own tools changed. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

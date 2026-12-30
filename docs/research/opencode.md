@@ -1,6 +1,6 @@
 # OpenCode
 
-Read and tried on 23 December 2026 with version 2.6.6 · One of the two engines in V1, next to [Claude Code](acp.md#claude-code)
+Read and tried on 23 December 2026 with version 2.6.6, and again on 30 December · One of the two engines in V1, next to [Claude Code](acp.md#claude-code)
 
 ## What it means for Lab
 
@@ -41,6 +41,13 @@ Read and tried on 23 December 2026 with version 2.6.6 · One of the two engines 
 | The model calls MCP tools from a script, with the tool `execute`. ACP shows only that name as the title. | [Experiment 14](../experiments/0014-lab-as-an-mcp-server.md) |
 | Results of MCP tools over 2,000 lines or about 50 kB lose their middle | [Experiment 14](../experiments/0014-lab-as-an-mcp-server.md) |
 | With `HOME` and the `XDG_*` folders set elsewhere, it doesn't touch the user's own data | Runner tests |
+| `_session/steering` puts a message into the running turn. If the turn is then cancelled, the model gets it with the next one. | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
+| `session/close` with the id of a subagent stops only that one. One below it goes on, and wakes it again when it is done. | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
+| `session/fork` copies a whole session. With the folder of a clone it succeeds, and the fork still works in the first folder. | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
+| Going back to a message with its files, and a fork from a message, are only in its HTTP API. A short `opencode serve` on the same data can do both between turns. | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
+| It never sends ACP's `plan`. A list of tasks is an experimental setting, and then an ordinary tool call. | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
+| It says nothing about a limit before one is reached | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
+| It looks for skills in the folders above the project too, past the root of the repository | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
 
 ## Plugins
 
