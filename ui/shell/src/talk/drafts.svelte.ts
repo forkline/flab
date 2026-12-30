@@ -51,6 +51,8 @@ const load = (id: string) => read(localStorage.getItem(placeOf(id)))
 
 export class Drafts {
   #all = $state.raw<Record<string, Draft | undefined>>({})
+  /** Where another tab was the last to change the words. */
+  #theirs = new Set<string>()
   /** The browser doesn't keep them, for example because its storage is full. */
   lost = $state(false)
   /** How often another tab has changed what is in each field, so that the button there can wait. */
@@ -75,7 +77,9 @@ export class Drafts {
       }
       const next = read(newValue)
       this.#all = { ...this.#all, [id]: next }
-      if (next?.text !== here?.text) this.taken = { ...this.taken, [id]: (this.taken[id] ?? 0) + 1 }
+      if (next?.text === here?.text) return
+      this.#theirs.add(id)
+      this.taken = { ...this.taken, [id]: (this.taken[id] ?? 0) + 1 }
     })
   }
 
@@ -108,6 +112,7 @@ export class Drafts {
   write(id: string, text: string) {
     const draft = this.of(id)
     if (draft?.text === text) return
+    this.#theirs.delete(id)
     this.#make(id, text, draft?.from, draft?.along ?? [])
   }
 
@@ -143,6 +148,7 @@ export class Drafts {
     const draft = this.of(id)
     if (draft?.text && !(draft.from === from && draft.text === instead)) return false
     const along = draft?.along ? { along: draft.along } : {}
+    this.#theirs.delete(id)
     this.#set(id, { text, key: crypto.randomUUID(), from, ...along })
     return true
   }
@@ -170,6 +176,24 @@ export class Drafts {
       this.#make(id, draft?.text ?? '', draft?.from, [...older, ...newer])
     }
     return { replaced, over }
+  }
+
+  /**
+   * The first message of a new conversation arrived, and `to` was made for it. What was written here
+   * meanwhile belongs to that one, and the next new one begins empty. What another tab wrote is for
+   * its own new one, and stays. Says which cards didn't fit, like `putBack`.
+   */
+  began(to: string, text: string, along: readonly Card[]) {
+    const isOurs = !this.#theirs.has(newOne)
+    this.sent(newOne, text, along)
+    const draft = this.of(newOne)
+    if (!draft || !isOurs) return
+    // Another tab may keep something else there. That stays.
+    if (load(newOne)?.key === draft.key) this.#set(newOne, undefined)
+    else this.#all = { ...this.#all, [newOne]: undefined }
+    // Somebody may have found it in the list by now, and written there.
+    if (this.of(to)) return this.putBack(to, draft.text ? [draft.text] : [], draft.along)
+    this.#set(to, draft)
   }
 
   /** Everything that this browser kept of a conversation that isn't there any more. */
