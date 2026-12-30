@@ -743,13 +743,18 @@ async function deliver() {
       return
     }
     const made = result.conversation.ref
+    // Somebody writes another new one, such as in another workspace. What is there stays with it.
+    const at = document.activeElement
+    const isElsewhere = at !== field && at?.getAttribute('data-draft') === newOne
+    drafts.sent(mine.id, mine.text, mine.along)
+    // What “Work on this” put there meanwhile is for a new one.
+    services.dropWorkOn()
     // In the same go as the switch below, so that the field keeps its words and the cursor.
-    const left = drafts.began(made.id, mine.text, mine.along)
+    const left = isElsewhere ? undefined : drafts.carry(made.id, services.isNotes)
     wish.done()
     // The next conversation begins with the default again, as after “My folder”.
     if (inFlab) wish.chosen = undefined
     services.notesSent()
-    services.dropWorkOn()
     // Unless the person went somewhere else meanwhile.
     const goes = !conversation
     const hadKeyboard = goes && root?.contains(document.activeElement)

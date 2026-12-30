@@ -3,6 +3,7 @@ import type { Page } from '@playwright/test'
 import { command } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { choose, click, field, openTalk, press, status, strip, talk, write } from './talking.ts'
+import { add, choose as chooseItem, openWork } from './work.ts'
 
 const first = 'Why is it wrong?'
 const answer = [{ say: 'So once.' }]
@@ -171,4 +172,100 @@ test('what was written here leaves the new one of another tab too', async ({
   // Nothing of it is in the way of the next one.
   await write(other, 'Next')
   await expect(status(other)).toContainText('It’s your turn.')
+})
+
+test('what “Work on this” puts there meanwhile stays for a new one', async ({ page, create }) => {
+  const bench = await create({ talk: [answer] })
+  bench.write('flab/products/shop/notes/money.md', 'Amounts are in cents.\n')
+  bench.commit('flab')
+  const goal = await add(bench, 'Move billing')
+  await bench.serve()
+  await openWork(page, bench)
+  // With a part below it, it is a goal, and goes along.
+  await page.evaluate(async (above) => {
+    const headers = {
+      Authorization: `Bearer ${localStorage.getItem('key')}`,
+      'Content-Type': 'application/json',
+    }
+    const body = JSON.stringify({ text: 'Change the schema', product: 'shop', part_of: above })
+    const answer = await fetch('/api/work', { method: 'POST', headers, body })
+    if (!answer.ok) throw new Error(await answer.text())
+  }, goal)
+  await chooseItem(page, /^Move billing/)
+  await command(page, 'New conversation')
+  await expect(strip(page)).toContainText('1 card goes along.')
+  const letGo = await hold(page)
+  await sendWithEnter(page)
+  await command(page, 'New conversation on “Move billing”')
+  // Its goal, and the notes anew for the work on it.
+  await expect(strip(page)).toContainText('2 cards go along.')
+  await field(page).press('End')
+  await page.keyboard.type(' And why')
+  letGo('arrive')
+  await made(page)
+  await expect(field(page)).toHaveValue(`${first} And why`)
+  await expect(strip(page)).not.toContainText('along.')
+})
+
+const second = `title: Second
+layout:
+  columns:
+    - panels:
+        - { id: talk, tool: flab/conversation }
+`
+
+test('somebody who writes another new one elsewhere keeps it under their fingers', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [answer] })
+  bench.write('flab/workspaces/second.yaml', second)
+  await bench.serve()
+  await openTalk(page, bench)
+  const letGo = await hold(page)
+  await sendWithEnter(page)
+  await command(page, 'Go to Second')
+  await expect(field(page)).toHaveValue(first)
+  await field(page).click()
+  await field(page).press('End')
+  await page.keyboard.type(' And why')
+  letGo('arrive')
+  // Where it was sent from shows the made conversation now, out of sight.
+  const there = page.getByRole('textbox', { name: 'Message', exact: true, includeHidden: true })
+  await expect(there).toHaveValue('')
+  await expect(field(page)).toHaveAttribute('aria-label', 'First message')
+  await expect(field(page)).toHaveValue(`${first} And why`)
+  await expect(field(page)).toBeFocused()
+})
+
+test('it still says that Flab wrote it, beside what was written in the made one', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [answer] })
+  await bench.serve()
+  await openTalk(page, bench)
+  // Flab makes the conversation, and the page hears of it late. The list has it by then.
+  const { promise, resolve: arrive } = Promise.withResolvers<void>()
+  await page.route(/\/api\/conversations$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    const response = await route.fetch()
+    await promise
+    await route.fulfill({ response })
+  })
+  await click(page, 'Look at this repository with me')
+  await expect(strip(page)).toContainText('From Flab. Read it first.')
+  const words = await field(page).inputValue()
+  await expect(press(page, 'Send')).not.toHaveAttribute('aria-disabled', 'true')
+  await field(page).press('Enter')
+  await expect(strip(page).getByText('Sending…')).toBeVisible()
+  await field(page).press('Control+End')
+  await page.keyboard.type(' And this')
+  await choose(page, /A look at shop/)
+  await made(page)
+  await expect(field(page)).toHaveValue('')
+  await field(page).fill('Mine')
+  arrive()
+  await expect(field(page)).toHaveValue(`${words} And this\n\nMine`)
+  await expect(strip(page)).toContainText('From Flab. Read it first.')
 })

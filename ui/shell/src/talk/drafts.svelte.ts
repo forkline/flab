@@ -179,22 +179,32 @@ export class Drafts {
   }
 
   /**
-   * The first message of a new conversation arrived, and `to` was made for it. What was written here
-   * meanwhile belongs to that one, and the next new one begins empty. What another tab wrote is for
-   * its own new one, and stays. Says which cards didn't fit, like `putBack`.
+   * Moves what is still in the field of a new conversation to `to`, which its first message made, so
+   * that the next new one begins empty. Call it after `sent`. What another tab wrote is for its own
+   * new one, and stays there, and so do the cards that `stays` names. Says which cards didn't fit,
+   * like `putBack`.
    */
-  began(to: string, text: string, along: readonly Card[]) {
-    const isOurs = !this.#theirs.has(newOne)
-    this.sent(newOne, text, along)
+  carry(to: string, stays: (card: Card) => boolean) {
     const draft = this.of(newOne)
-    if (!draft || !isOurs) return
+    if (!draft || this.#theirs.has(newOne)) return
+    const { along: cards = [], ...words } = draft
+    const along = cards.filter((card) => !stays(card))
     // Another tab may have kept another text meanwhile. That one stays.
     const kept = load(newOne)?.text
-    if (kept === undefined || kept === draft.text) this.#set(newOne, undefined)
-    else this.#all = { ...this.#all, [newOne]: undefined }
+    if (kept !== undefined && kept !== draft.text) this.#all = { ...this.#all, [newOne]: undefined }
+    else this.#make(newOne, '', undefined, cards.filter(stays))
+    if (draft.text === '' && along.length === 0) return
     // Somebody may have found it in the list by now, and written there.
-    if (this.of(to)) return this.putBack(to, draft.text ? [draft.text] : [], draft.along)
-    this.#set(to, draft)
+    if (!this.of(to)) {
+      this.#set(to, { ...words, ...(along.length > 0 && { along }) })
+      return
+    }
+    const left = this.putBack(to, draft.text ? [draft.text] : [], along)
+    // `putBack` keeps the mark of what is there. What came with these words goes on saying so too.
+    const joined = this.of(to)
+    if (joined && !joined.from && draft.from && draft.text)
+      this.#set(to, { ...joined, from: draft.from })
+    return left
   }
 
   /** Everything that this browser kept of a conversation that isn't there any more. */
