@@ -1131,6 +1131,9 @@ test('a click into the tool right after an answer never leads to the field', asy
   await expect(allow).not.toHaveAttribute('aria-disabled', 'true')
   await allow.click()
   await expect.poll(() => at(page), { intervals: [10] }).toBe('textarea')
+  // The question goes a moment later and gives the tool its room back. A press in that moment goes to
+  // Flab's page, as the browser hasn't drawn the taller tool, so nothing would be clicked in it.
+  await expect(mine(page)).toContainText('It’s your turn.')
   await frame.getByLabel('Filter').click()
   await expect.poll(() => at(page)).toBe('div')
   await page.keyboard.type('refunds')
