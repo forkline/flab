@@ -33,15 +33,17 @@ export { type Bench, expect }
 
 /**
  * WebKit says this as if the page had thrown, when a size that a `ResizeObserver` watches changed
- * again in the frame in which it heard of one, and it hears of the new one in the next frame.
+ * again in the frame in which it heard of one, and it hears of the new one in the next frame. In
+ * another browser it still counts.
  */
 const lateSize = 'ResizeObserver loop completed with undelivered notifications.'
 
 /** What the page or a tool in it throws from now on. */
 export function errorsOf(page: Page) {
   const errors: string[] = []
+  const isWebKit = page.context().browser()?.browserType().name() === 'webkit'
   page.on('pageerror', ({ message }) => {
-    if (message !== lateSize) errors.push(message)
+    if (!isWebKit || message !== lateSize) errors.push(message)
   })
   return errors
 }

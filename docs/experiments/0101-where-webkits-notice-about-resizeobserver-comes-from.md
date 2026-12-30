@@ -25,7 +25,7 @@ A test of Setup failed once in the checks: the page had thrown "ResizeObserver l
 ## What follows
 
 - It is harmless: the browser tells the new size in the next frame, and the tool says its height then. The tool package already [leaves it out](../../ui/tool/src/index.ts) of what a tool reports.
-- Flab's code stays. The tests ask `errorsOf` in `ui/tests/core/base.ts` for what a page threw, which leaves out this one sentence and nothing else.
+- Flab's code stays. The tests ask `errorsOf` in `ui/tests/core/base.ts` for what a page threw, which in WebKit leaves out this one sentence and nothing else.
 
 ## Repeat it
 
