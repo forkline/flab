@@ -340,6 +340,24 @@ test('a connection that is gone is said, and since when', async () => {
   expect(gaps).not.toContain('Fine')
 })
 
+/**
+ * A page that is on the screen, for what looks every few seconds. That sees only the next time that
+ * nobody reads any more. So this waits until then, or it would look in the middle of another test.
+ */
+function pageOnScreen() {
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'document')
+  let stops = () => {}
+  const stopped = new Promise<void>((resolve) => (stops = resolve))
+  Object.assign(globalThis, {
+    document: { visibilityState: 'visible', addEventListener() {}, removeEventListener: stops },
+  })
+  return async () => {
+    await stopped
+    if (had) Object.defineProperty(globalThis, 'document', had)
+    else Reflect.deleteProperty(globalThis, 'document')
+  }
+}
+
 test('a connection is asked only while somebody has it on the screen', async () => {
   let core: Listener | undefined
   let asked = 0
@@ -355,10 +373,7 @@ test('a connection is asked only while somebody has it on the screen', async () 
       return () => {}
     },
   } as unknown as Source
-  const had = Object.getOwnPropertyDescriptor(globalThis, 'document')
-  Object.assign(globalThis, {
-    document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
-  })
+  const giveBack = pageOnScreen()
   const data = createData(source)
   const within = ref('flab/within', '300')
   const reader = data.reader(
@@ -377,8 +392,7 @@ test('a connection is asked only while somebody has it on the screen', async () 
   await new Promise((resolve) => setTimeout(resolve, 2_500))
   expect(asked).toBe(1)
   reader.close()
-  if (had) Object.defineProperty(globalThis, 'document', had)
-  else Reflect.deleteProperty(globalThis, 'document')
+  await giveBack()
 })
 
 test('after a change, the page asks for a few of many answers at a time', async () => {
@@ -419,10 +433,7 @@ test('no tool has a connection asked more often than once in a minute', async ()
       return () => {}
     },
   } as unknown as Source
-  const had = Object.getOwnPropertyDescriptor(globalThis, 'document')
-  Object.assign(globalThis, {
-    document: { visibilityState: 'visible', addEventListener() {}, removeEventListener() {} },
-  })
+  const giveBack = pageOnScreen()
   const reader = createData(source).reader(() => {})
   for (const id of ['0', '0.001', '-1', 'now', '1', '59'])
     await reader.list('flab/connection', ref('flab/within', id))
@@ -431,8 +442,7 @@ test('no tool has a connection asked more often than once in a minute', async ()
   await reader.list('flab/connection', ref('flab/within', '300'))
   expect(asked).toEqual(['60', '300'])
   reader.close()
-  if (had) Object.defineProperty(globalThis, 'document', had)
-  else Reflect.deleteProperty(globalThis, 'document')
+  await giveBack()
 })
 
 test('a run that only checked is not said to have succeeded', () => {
