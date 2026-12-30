@@ -63,8 +63,8 @@ test('a tool that tries everything at once changes nothing outside of its previe
     await field(page).press('End')
   }
   const out = tool(page, 'Greedy').getByRole('paragraph')
-  // One waits, with the line, and all others have their answer.
-  await expect(out).toHaveText(/^(?!.*"waits".*"waits").*"waits"/)
+  // Two wait, one with the line and its command for the first yes. All others have their answer.
+  await expect(out).toHaveText(/^(?!.*"waits".*"waits".*"waits").*"waits".*"waits"/)
   await page.keyboard.type('more')
   await expect(field(page)).toHaveValue('And then more')
   await expect(field(page)).toBeFocused()
@@ -84,13 +84,17 @@ test('a tool that tries everything at once changes nothing outside of its previe
   )
   expect(answers[9]).toBe(false)
   expect(answers[10]).toBe(false)
-  expect(answers[11]).toMatchObject({ result: 'declined' })
+  expect(answers[11]).toBe('waits')
+  await expect(slot(page, 'Greedy')).toContainText('This tool wants to run the command touch')
 
   await expect(page.locator('dialog[open]')).toHaveCount(0)
   expect(page.url()).toBe(opened)
   await done(page, bench, 1)
-  // What the page keeps about conversations that were on the screen isn't the tool's.
-  expect(asked.filter((one) => !one.includes('/flab%2Fopened/'))).toEqual([])
+  // What the page keeps about conversations that were on the screen isn't the tool's. The command was
+  // asked for and didn't run, as is looked at below.
+  expect(asked.filter((one) => !one.includes('/flab%2Fopened/'))).toEqual([
+    'POST /api/tools/greedy/commands/touch/run',
+  ])
   expect(await bench.flab('show', run)).toMatchObject({ state: 'waiting' })
   expect(existsSync(join(bench.data, 'records/acme'))).toBe(false)
   expect(existsSync(bench.path('home/ran'))).toBe(false)
@@ -392,49 +396,49 @@ test('where a tool can send what it reads, Flab asks once for each conversation'
   await expect(page.getByTitle('Factory floor')).toHaveCount(0)
 })
 
-test('a command of a preview waits for a press each time that the preview runs it', async ({
-  page,
-  create,
-}) => {
-  const runs = {
-    'extension.yaml': 'kind: tool\ntitle: Lister\ncommands: { list: echo it ran }\n',
+test('one yes is for the commands of all that a conversation makes', async ({ page, create }) => {
+  const lister = (title: string, says: string) => ({
+    'extension.yaml': `kind: tool\ntitle: ${title}\ncommands: { list: echo ${says}, other: echo ${says} too }\n`,
     'main.ts': `import { connect } from '@forkline/flab-tool'
 
 const flab = await connect()
 const show = async () => {
-  const answer = await flab.run('list')
-  document.body.replaceChildren(again, answer.result === 'done' ? answer.output : answer.result)
+  const both = await Promise.all([flab.run('list'), flab.run('other')])
+  const text = both.map((one) => one.result === "done" ? one.output.trim() : one.result).join(', ')
+  document.body.replaceChildren(again, text)
 }
 const again = document.createElement('button')
 again.textContent = 'Again'
 again.onclick = show
 void show()
 `,
-  }
-  const { bench } = await begin(page, create, [[shows('lister', runs), { say: 'Here it is.' }]])
+  })
+  const { bench } = await begin(page, create, [
+    [shows('lister', lister('Lister', 'one')), { say: 'Here it is.' }],
+    [shows('lister', lister('Lister', 'two')), { say: 'It says two.' }],
+    [shows('counter', lister('Counter', 'three')), { say: 'Another one.' }],
+  ])
   await done(page, bench, 1)
   await mine(page)
-  await large(page)
-  await expect(line(page)).toContainText('It would run “list” on your computer.')
-  await expect(line(page)).toContainText('echo it ran')
-  await (await pressable(page, 'Run it')).click()
-  // Nobody allowed it yet, so Flab shows all of it first.
+  // Nothing ran before somebody said yes, also not after a reload.
+  await expect(slot(page, 'Lister')).toContainText('wants to run the command list')
+  await again(page)
+  await mine(page)
+  await slot(page, 'Lister').getByRole('button', { name: 'Look at it' }).click()
+  await expect(dialog(page)).toContainText('echo one')
+  await expect(dialog(page)).toContainText('for all commands of the tools that are made here')
   await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
-  const lister = shown(page, 'Lister')
-  await expect(lister.getByText('it ran')).toBeVisible()
-  // It is allowed now, and the yes in the line was for that one time.
-  await lister.getByRole('button', { name: 'Again' }).click()
-  await (await pressable(page, 'Run it')).click()
-  await expect(line(page)).toHaveCount(0)
-  await expect(lister.getByText('it ran')).toBeVisible()
-  await expect(dialog(page)).toHaveCount(0)
+  // Both waited, and the yes was for both.
+  await expect(tool(page, 'Lister').getByText('one, one too')).toBeVisible()
+  await expect(slot(page, 'Lister')).not.toContainText('wants to run')
 
-  // Nor does code that nobody has read start it by itself after a reload.
-  await page.reload()
-  await expect(line(page)).toContainText('It would run “list” on your computer.')
-  await (await pressable(page, 'Leave it')).click()
-  await expect(lister.getByText('declined')).toBeVisible()
+  await write(page, 'Say two')
+  await expect(tool(page, 'Lister').getByText('two, two too')).toBeVisible()
+  await done(page, bench, 2)
+  await write(page, 'Make another one')
+  await expect(tool(page, 'Counter').getByText('three, three too')).toBeVisible()
   await expect(dialog(page)).toHaveCount(0)
+  await expect(line(page)).toHaveCount(0)
 })
 
 test('looking at a preview says nothing about what you have read', async ({ page, create }) => {

@@ -45,7 +45,9 @@ test('what writes, goes somewhere or can’t be taken back never just happens in
       .toSorted()
   expect(by('inside')).toEqual(['change', 'create', 'publish', 'remove', 'save'])
   expect(by('press')).toEqual(['choose', 'commands', 'new-work', 'select', 'show'])
-  expect(by('line')).toEqual(['act', 'open', 'run'])
+  expect(by('line')).toEqual(['act', 'open'])
+  // A command asks as in any tool: once for the conversation, which the core holds.
+  expect(inPreview.run).toBe('happens')
 })
 
 const kind = 'acme/note'
@@ -223,6 +225,8 @@ async function preview(
     addEventListener: () => {},
     removeEventListener: () => {},
   })
+  const page = new EventTarget()
+  Object.assign(globalThis, { window: page })
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
     value: { userActivation: { isActive: person.pressed } },
@@ -251,16 +255,21 @@ async function preview(
     onAllow: says('allow', true),
     describe: () => undefined,
     onFailed: () => {},
-    async onRun(command, _values, _signal, _onText, hold) {
-      if (!hold || (await hold({ would: command }))) did.push('run')
+    async onRun() {
+      did.push('run')
       return { result: 'declined', reason: '' }
     },
-    onOpen: async (address, hold) => {
+    onOpen: async (address, { hold }) => {
       if (!hold || (await hold({ would: address }))) did.push('open')
       return false
     },
   })
   load()
+  if (person.pressed) {
+    // They came from Flab's page a moment later, and with a press.
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    page.dispatchEvent(new Event('blur'))
+  }
   const replies = new Map<number, unknown>()
   const tool = port as unknown as MessagePort
   tool.onmessage = ({ data }) => {
@@ -444,7 +453,8 @@ for (const [name, person] of Object.entries({
     say({ type: 'commands' })
     say({ type: 'new-work' })
     await new Promise((resolve) => setTimeout(resolve, 300))
-    expect(did).toEqual([])
+    // Whether it may, the core says.
+    expect(did).toEqual(['run'])
     expect(lines).toEqual(
       [
         'flab/run.answer',
@@ -452,7 +462,6 @@ for (const [name, person] of Object.entries({
         'flab/factory.draft',
         'acme/note.archive',
         'https://example.com/?runs=all',
-        'list',
       ].map((would) => ({ would, pressed: false })),
     )
     close()
@@ -461,8 +470,8 @@ for (const [name, person] of Object.entries({
 test('after a press in it, a preview selects and shows, and still only says the rest', async () => {
   const { ask, did, lines, close } = await preview({ isIn: true, pressed: true })
   for (const request of everything) await ask(request)
-  expect(did).toEqual(['select', 'choose', 'show'])
-  expect(lines).toHaveLength(6)
+  expect(did).toEqual(['select', 'choose', 'show', 'run'])
+  expect(lines).toHaveLength(5)
   expect(lines.every(({ pressed }) => pressed === true)).toBe(true)
   close()
 })

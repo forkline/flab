@@ -255,7 +255,7 @@ What it is for, and why it isn't a second kind of conversation, is in [0019](../
 
 ### 16. Commands of this conversation
 
-**Built in the core on 29 December 2026,** in the simpler form of [0016](../decisions/0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands): one yes for all tools of the conversation, and "Keep" is the yes for the kept one. What is left is how the conversation shows it.
+**Built on 30 December 2026,** in the simpler form of [0016](../decisions/0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands): one yes for all tools of the conversation, and "Keep" is the yes for the kept one.
 
 ### 17. Another engine, and the mode
 

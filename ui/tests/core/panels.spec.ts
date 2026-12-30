@@ -23,9 +23,10 @@ const asked = (bench: Bench) => {
 }
 
 async function open(page: Page, bench: Bench, title: string) {
-  await bench.serve(undefined, [])
+  const server = await bench.serve(undefined, [])
   await bench.open(page)
   await command(page, `Open ${title}`)
+  return server
 }
 
 async function allow(page: Page, title: string) {
@@ -127,8 +128,8 @@ test('a pod in a panel can be selected, and has its actions under ⋯', async ({
   await row.click()
   await expect(row).toHaveAttribute('aria-current', 'true')
   await page.getByRole('button', { name: 'More about Pods' }).click()
+  // The yes to the tool was for all of its commands.
   await page.getByRole('dialog').getByRole('button', { name: 'Restart' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
   await expect.poll(() => asked(bench).at(-1)).toBe('delete pod web-1')
 })
 
@@ -200,7 +201,7 @@ test('hidden characters are seen in what a panel says, and where a person agrees
   // It reads like "web-1", and the end of the line would come first.
   setPods(bench, pod('web\u200b-1\u202e', 'Running'))
   writePanel(bench, 'pods', pods.replace('sort: metadata.name', 'sort: "metadata.na\\u200bme"'))
-  await open(page, bench, 'Pods')
+  const { url } = await open(page, bench, 'Pods')
   await product(page, 'shop')
   await allow(page, 'Pods')
   const panel = tool(page, 'Pods')
@@ -210,8 +211,17 @@ test('hidden characters are seen in what a panel says, and where a person agrees
   await page.getByRole('button', { name: 'More about Pods' }).click()
   const dialog = page.getByRole('dialog')
   await expect(dialog).toContainText('web⟨200B⟩-1⟨202E⟩')
+  // Taken back somewhere else, so it asks once more.
+  const token = readFileSync(join(bench.data, 'token'), 'utf8').trim()
+  const taken = await fetch(`${url}/api/tools/local%2Fpods/commands/pods/withdraw`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: '{}',
+  })
+  expect(taken.ok, await taken.text()).toBe(true)
   await dialog.getByRole('button', { name: 'Restart' }).click()
   await expect(dialog.getByText('Allow “restart”?')).toBeVisible()
+  await dialog.getByText('Details', { exact: true }).click()
   await expect(dialog).toContainText('web⟨200B⟩-1⟨202E⟩')
   await page.keyboard.press('Escape')
 

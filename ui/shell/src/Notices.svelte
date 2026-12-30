@@ -10,12 +10,12 @@ interface Props {
   safe?: boolean
   /** What just happened because the person asked for it. */
   said: string | undefined
-  /** Goes to what that is about, if there is something to see. */
-  onSee?: (() => void) | undefined
+  /** What they can do about that, such as see it or take it back. */
+  next?: { does: string; go(): void } | undefined
   onHide(): void
 }
 
-const { connection, sample, safe = false, said, onSee, onHide }: Props = $props()
+const { connection, sample, safe = false, said, next, onHide }: Props = $props()
 
 const seen = 'told that tools can send data'
 let warned = $state(staysOffline || localStorage.getItem(seen) !== null)
@@ -48,7 +48,7 @@ function dismiss() {
   {/if}
   {#if said}
     <div class="said"><p>{said}</p>
-      {#if onSee}<button onclick={onSee}>Open it</button>{/if}
+      {#if next}<button onclick={next.go}>{next.does}</button>{/if}
       <button onclick={onHide}>Hide</button></div>
   {/if}
 </div>

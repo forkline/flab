@@ -33,7 +33,7 @@ Factories are read from a commit, because a run has to know exactly what it ran.
 
 **Whose a tool is depends only on where the core found it.** Flab's own tools come from inside `flab`, and all others are yours.
 
-For a tool that didn't come with Flab, the shell also asks before `flab/run.answer` and `flab/run.resume`. It shows the run's title, the question, the answer and the message, as Flab knows them, and says which tool asks and which folder it is in. If the run doesn't wait for that answer any more, it is refused without asking you. Flab's own viewer still answers right away, because you just pressed the button that says so. [0014](0014-isolated-tools.md) has what the shell asks for every tool.
+A tool that didn't come with Flab answers and continues a run right after your press, as Flab's own viewer does. Flab's page says what was done, with the title and the answer as Flab knows them. Where Flab can't tell for certain that you pressed in the tool, such as in Firefox, it asks as before. If the run doesn't wait for that answer any more, it is refused. Flab asked each time before, and what that brought is in [0014](0014-isolated-tools.md#what-you-press-in-a-tool-happens).
 
 ### Flab builds a tool with rolldown, in a process of its own
 

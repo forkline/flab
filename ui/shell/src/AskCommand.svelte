@@ -16,8 +16,6 @@ interface Props {
   isConnection?: boolean
   /** The connection gives agents that work elsewhere, and no tickets. */
   isAgents?: boolean
-  /** In a preview, each time has a yes of its own. This one is for the command. */
-  isPreview?: boolean
   /** `later` keeps the tool waiting. */
   answer(answer: 'yes' | 'no' | 'later'): void
 }
@@ -28,7 +26,6 @@ const {
   values,
   isConnection = false,
   isAgents = false,
-  isPreview = false,
   answer,
 }: Props = $props()
 
@@ -40,8 +37,7 @@ const changed = $derived(question.changes !== null)
 const says = $derived(question.says ?? [])
 /** Not locked in, so it can do whatever the person can. */
 const program = $derived(!question.code)
-/** Only a connector that can do no more than read one server comes without its files. */
-const readsOnly = $derived(!program && files.length === 0)
+const others = $derived(question.others ?? [])
 /** A locked connector without programs starts nothing on the computer. */
 const starts = $derived(program || question.text !== '')
 
@@ -84,9 +80,7 @@ function onkeydown(event: KeyboardEvent) {
           {#each question.values as name (name)}
             <div><code>{`{${name}}`}</code>, this time <code class="value">{inFull(String(values[name] ?? ''))}</code></div>
           {/each}
-          {isPreview
-            ? 'The preview asks each time. Once you keep the tool, any other value is allowed too.'
-            : 'Any other value is allowed too.'}
+          Any other value is allowed too.
         </dd>
       {/if}
       {#if question.also?.length}
@@ -174,8 +168,13 @@ function onkeydown(event: KeyboardEvent) {
       <h3>{program ? 'The command now' : 'What it is now'}</h3>
     {/if}
     {#if program}<pre>{inFull(question.text)}</pre>{/if}
+    {#if others.length > 0}
+      <p>Your yes is also for {others.length === 1 ? 'its other command' : 'its other commands'}:</p>
+      <!-- One line for each, whatever a tool wrote into them. -->
+      {#each others as one, at (at)}<pre class="other">{inFull(one)}</pre>{/each}
+    {/if}
 
-    {#if isConnection && !program && !changed}
+    {#if !changed && (!isConnection || !program)}
       <!-- What it may do is above. This is how, for who wants to read all of it. -->
       <details>
         <summary>Details</summary>
@@ -187,14 +186,14 @@ function onkeydown(event: KeyboardEvent) {
   </section>
 
   <p class="small quiet">
-    {#if readsOnly}
-      Flab asks again when the token’s file, its server or what the connector may do changes.
-    {:else if !program}
-      Flab asks again when the connector, one of its files or a setting changes.
-    {:else if says.length > 0}
-      Flab asks again when the command, one of its files or a setting changes.
+    {#if question.counts_for === 'making'}
+      Your yes is for all commands of the tools that are made here, also when they change. You take it
+      back in Tools.
+    {:else if !isConnection}
+      Your yes is for all commands of this tool, also when they change. You take it back in Tools.
     {:else}
-      Flab asks again when the command{files.length > 0 ? ' or one of its files' : ''} changes.
+      Flab asks again only if the connection can get at more, such as another server, token or
+      command.
     {/if}
   </p>
   <div class="buttons">
@@ -268,6 +267,10 @@ function onkeydown(event: KeyboardEvent) {
   code,
   pre {
     font: var(--flab-type-size-code) / 1.5 var(--flab-type-code);
+  }
+
+  .other {
+    margin-top: 4px;
   }
 
   .changes {

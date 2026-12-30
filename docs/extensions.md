@@ -65,7 +65,7 @@ Press Ctrl+K and choose "Open Run title". It follows the run that you select in 
 | `talks` | The input with the conversation that it shows, such as `talks: conversation`. Then Flab puts the field, the questions of the agents and "Stop" below it. A panel can't have it. Another tool's input for a `flab/conversation` can follow the conversation that a person talks in there, as **Agents** does. See [0057](decisions/0057-the-field-is-flabs.md). |
 | `reads` | The kinds it may read, besides those in `inputs` and `writes`: `flab/run`, `flab/evidence`, `flab/product`, `flab/work`, `flab/conversation`, `flab/ticket`, `flab/day` ([the daily file](#the-daily-file)), `flab/factory`, `flab/note` ([notes of products](#notes-of-products)), `flab/stage` (only to point at, not to read), and those that tools add |
 | `writes` | The kinds it may create, change and remove. Never Flab's own. |
-| `requests` | What it may ask for: `flab/run.answer`, `flab/run.cancel`, `flab/run.resume`, `flab/run.start`, `flab/branch.check` (opens Flab’s form to [check a pull request here](decisions/0032-work-items-in-files.md#a-check-of-a-branch-has-no-work-item); only you can start it there), `flab/work.create`, `flab/work.change`, `flab/work.close`, `flab/work.reopen`, `flab/work.link`, `flab/work.attach` (which [notes of products](#notes-of-products) are put on it), `flab/work.notes` and `flab/conversation.start` (each opens a form of Flab’s for a work item), `flab/factory.draft`, `flab/factory.save`, `flab/note.edit` (opens Flab's form for a [note of a product](#notes-of-products), with the id `+<product>` for a new one, which `values` can begin with a `title`, `text`, `question`, `options`, `answer` and `from`; only you can commit there), `flab/note.confirm` (asks you whether a note is still right, and commits only what you agree to), `flab/panel.make` (opens the form for a new panel with a `query` and a `show` in JSON, of runs, work items or products), `flab/conversation.draft`, and the actions that tools add. The last of Flab’s own puts a text into the empty field of an open conversation, or takes the place of the text that the tool put there before, if nobody changed it. Flab says which tool it is from until it is sent or emptied, and nothing sends it: only you can. |
+| `requests` | What it may ask for: `flab/run.answer`, `flab/run.cancel`, `flab/run.resume`, `flab/run.start`, `flab/branch.check` (opens Flab’s form to [check a pull request here](decisions/0032-work-items-in-files.md#a-check-of-a-branch-has-no-work-item); only you can start it there), `flab/work.create`, `flab/work.change`, `flab/work.close`, `flab/work.reopen`, `flab/work.link`, `flab/work.attach` (which [notes of products](#notes-of-products) are put on it), `flab/work.notes` and `flab/conversation.start` (each opens a form of Flab’s for a work item), `flab/factory.draft`, `flab/factory.save`, `flab/note.edit` (opens Flab's form for a [note of a product](#notes-of-products), with the id `+<product>` for a new one, which `values` can begin with a `title`, `text`, `question`, `options`, `answer` and `from`; only you can commit there), `flab/note.confirm` (says that a note is still right, and commits that), `flab/panel.make` (opens the form for a new panel with a `query` and a `show` in JSON, of runs, work items or products), `flab/conversation.draft`, and the actions that tools add. The last of Flab’s own puts a text into the empty field of an open conversation, or takes the place of the text that the tool put there before, if nobody changed it. Flab says which tool it is from until it is sent or emptied, and nothing sends it: only you can. |
 | `kinds`, `actions` | What it adds to Flab. See [New kinds](#new-kinds). |
 | `events`, `listens` | What it may publish, and what it wants to hear |
 | `commands` | What it may run on your computer. See [below](#a-tool-that-runs-commands). |
@@ -74,7 +74,7 @@ Press Ctrl+K and choose "Open Run title". It follows the run that you select in 
 **A tool has at most 20 `inputs` and 20 `selects`,** and at most 50 of anything else that it lists. `flab check` says so. The page keeps what a tool reads for each input, and a person has to be able to read what a tool may do.
 
 - **What isn't in the file is refused.** A tool can read what it follows and what it saves without saying so in `reads`. Flab still shows you that it does. See [0017](decisions/0017-tools-communicate-through-flab.md#a-tool-may-read-what-it-follows-and-what-it-saves).
-- **Flab asks you before one of your tools does something to a run or a work item.** The question is in Flab's own words, so a tool can't hide what it asks for.
+- **What somebody presses in your tool happens at once,** and Flab says in its own words what it did. Only cancelling a run asks first, and an address on a server that this tool hasn't opened before. Without a press, the answer is `refused`. See [0014](decisions/0014-isolated-tools.md#what-you-press-in-a-tool-happens).
 - The folder is the tool's name, with letters, digits, `-` and `_`. What a tool stored belongs to that name. See [0035](decisions/0035-one-file-for-a-tool.md) for two tools with one name.
 
 ### What Flab reads
@@ -182,7 +182,7 @@ show:
 ```
 
 - **`{product}` in the command is the input with that name.** Until something is selected, the panel says so and nothing runs. If you have only one product, it's always selected.
-- **You allow the command first,** as for [any tool](#what-you-allow). Changing `query` or `show` doesn't ask again.
+- **You allow it once,** as [any tool](#what-you-allow), and not again when the file changes.
 - **It runs when the panel opens, when you select another product, and when you press "Run again".** Never by itself. The panel says how old its rows are.
 - **`id` is the field with the id of what a row stands for.** With it and `selects`, you can select a pod, and other tools follow.
 - **A field can be a path,** such as `spec.containers.0.image`. Nobody can check those in the file, so the panel says if no row has one.
@@ -503,18 +503,18 @@ flab.watch('product', async (product, view) => {
 
 ### What you allow
 
-The tool's panel says that it wants to run something, and the button there shows you what: the command, its scripts in full, and what the tool can choose.
+**You allow a tool once, with all its commands.** Its panel says that it wants to run something, and the button there shows you what. The scripts in full and what the tool can choose are behind "Details". Three things count as the yes already, and then nothing asks: you kept the tool from its preview, you allowed the commands of the conversation that is making it, or you added it as an extension.
 
 - **There is no sandbox. A command that you allow can do whatever you can:** read and change your files, use your sign-ins, and send things away. Allow only what you understand.
-- **You allow it once, for every value.** Flab asks again when the command or one of its files changes, also after a `git pull`, and shows the difference.
+- **It holds for every value, and for what the tool becomes.** Flab doesn't ask again when a command or a script changes, also not after a `git pull` or when an agent changed it. Look at such changes as you look at those of your products.
 - **Flab doesn't notice changes elsewhere,** such as a new version of `kubectl`, or a script that your script downloads.
-- **A file belongs to the command** if a word of it names the file, such as `bash report.sh` or `--config=pods.yaml`, or if it's in `files`. The page of the tool, comments and the way the YAML is written don't, so changing them doesn't ask.
+- **A file belongs to the command** if a word of it names the file, such as `bash report.sh` or `--config=pods.yaml`, or if it's in `files`.
 - **`flab check` refuses a file that Flab can't stand behind:** a link that leads out of the tool's folder, `../`, a full path into the folder, a hidden file, a file that isn't there, or more than 5 MB together.
 - **A command belongs to a version of the tool,** together with its files. Saving a script makes a new version, so the panel loads again. While the newest files have a mistake, the last version that worked goes on with its own commands and scripts.
 - **After a "no", the tool gets no for that command** until it's opened or loaded again, or the command changes.
-- **What you allowed stays on this computer,** in `approvals/<tool>.json` in Flab's data folder, with when and by whom. Each command has one approval, and a newer one replaces it. The Tools workspace lists it, and takes it back. That doesn't end a command that is running.
+- **What you allowed stays on this computer,** in `approvals/<tool>.json` in Flab's data folder, with when and by whom. What you allowed for a conversation is in `approvals/made-in/`, and goes with it. The Tools workspace shows it, and takes it back. That doesn't end a command that is running.
 
-See [0016](decisions/0016-named-commands.md#you-allow-a-command-with-its-content).
+See [0016](decisions/0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands).
 
 ### More about a command
 
@@ -573,11 +573,11 @@ See [0016](decisions/0016-named-commands.md#a-command-that-follows).
 
 ### Three tools that work together
 
-[`examples/tools`](../examples/tools) has Pods, Logs and an incident timeline. Copy the folders that you want into `tools/` in your Flab repository. Select a pod, and Logs follows it. What you notice there appears in the timeline, and an entry can become a work item. Flab shows you its text first. Each of them also works without the others.
+[`examples/tools`](../examples/tools) has Pods, Logs and an incident timeline. Copy the folders that you want into `tools/` in your Flab repository. Select a pod, and Logs follows it. What you notice there appears in the timeline, and an entry can become a work item. Each of them also works without the others.
 
 ### Your runs as a factory floor
 
-[`examples/tools/factory-floor`](../examples/tools/factory-floor) draws the factory of your newest run, with a machine for each stage and a parcel for each run. A run that is sent back takes the other belt. Press a parcel to select its run, or a question to answer it, and Flab asks you first. It is one page of code without a framework.
+[`examples/tools/factory-floor`](../examples/tools/factory-floor) draws the factory of your newest run, with a machine for each stage and a parcel for each run. A run that is sent back takes the other belt. Press a parcel to select its run, or an answer to a question. It is one page of code without a framework.
 
 [`examples/tools/factory-floor-one-sentence`](../examples/tools/factory-floor-one-sentence) is the panel in the README. Claude Code wrote it after “Show my runs as a factory floor”, and nobody changed a line of it.
 
@@ -590,7 +590,7 @@ See [0016](decisions/0016-named-commands.md#a-command-that-follows).
 - **What a tracker doesn't say is "not known".** Flab never guesses it.
 - **The status in a GitHub Project** needs one more right than `gh` usually has. Say `yes` to it in the connection, and Flab tells you how to give the right.
 - **Pull requests can be tickets too.** Set `give` in the connection to `pull requests` or `both`. Each then has its branch, its review, its checks and, as far as the tracker says it, the issues that it closes. A board can sort them by these: `where: { type: change, asks_me: true }`.
-- **A ticket can become a work item.** Flab shows you its whole text first. After that, the card says how the runs of the item do: a run that asks something puts it in "Needs you". See [0032](decisions/0032-work-items-in-files.md#what-it-was-made-from).
+- **A ticket can become a work item.** After that, the card says how the runs of the item do: a run that asks something puts it in "Needs you". See [0032](decisions/0032-work-items-in-files.md#what-it-was-made-from).
 - **Other tools can follow the selected ticket.** Its kind is `flab/ticket`. The map of agents does with `inputs: { thing: { follow: <panel>.ticket } }`, and shows all that works on it.
 
 See [0070](decisions/0070-providers-and-connections.md#a-board-is-a-block-and-the-tickets-tool-an-example).
@@ -636,7 +636,7 @@ title: Work
 settings: { filter: "is:open assignee:@me org:acme" }
 ```
 
-- **Flab asks before a connection does more than read one server:** when it runs a command or a program, gets a token, changes things, or could pass on what it reads at home to another server. It says which, and asks again when that changes. Only you can allow it, on Flab's page. A connection to Forgejo without a token needs no yes. As soon as a value of your own is used where the shared file or a connector of the repository can say where it goes, it needs one too. **A command or a program can do whatever you can,** so read what you allow.
+- **Setting a connection up on Flab's page is your yes to it.** For one that came another way, such as with a `git pull`, Flab asks before it does more than read one server: when it runs a command or a program, gets a token, changes things, or could pass on what it reads at home to another server. It says which, and asks again only if it can get at more, not for another version of its code. Only you can allow it, on Flab's page. A connection to Forgejo without a token needs no yes. As soon as a value of your own is used where the shared file or a connector of the repository can say where it goes, it needs one too. **A command or a program can do whatever you can,** so read what you allow.
 - **Sharing a connection:** the file in your Flab repository is a suggestion. What you set in the page is kept in a file of your own in Flab's data folder, over it value by value, and "Share with your team" makes it the default for everybody. A token's file is never written there by the page. A colleague is asked only for what is missing, with "Set it up" ([0101](decisions/0101-shared-and-yours.md)).
 - **Below each tool that shows tickets,** Flab says how many each connection gave and how old they are, or what is wrong and what to do.
 - **Flab asks the trackers only while you look,** every minute, or less often if there are many tickets. It keeps the answers in memory, and forgets them two minutes after you looked the last time.
@@ -748,7 +748,7 @@ These four fields have to be there. [All the others](decisions/0070-providers-an
 python3 tickets.py server=https://tasks.example project=shop | flab check --output flab/ticket
 ```
 
-- **It is a command, so it has to be allowed,** with its exact words and files. It can do whatever you can.
+- **It is a command, so it has to be allowed,** with its exact words. Setting it up on Flab's page does that. It can do whatever you can.
 - **Keep what a person typed a value.** Give each setting a name in front, as in `"project={project}"`, so that it can't become an option of your program.
 - **Only the files under `files` are there** when it runs, in a new, empty folder.
 - **It has 30 seconds and 5 MB.** `seconds: 120` and `megabytes: 16` next to `run` give it more, and `minutes: 5` has Flab ask less often. Flab takes up to 500 tickets.
@@ -977,7 +977,7 @@ commands:
 - **Two tools that describe the same name:** the first one by name counts, and Flab says so in the Tools workspace.
 - **An action appears wherever its kind does:** under `⋯` in a panel, in the list of shared things, and in the commands.
 - **`run` names a [command](#a-tool-that-runs-commands) of the same tool,** such as `send: bash send.sh {id} {text}`. The values are fields of the thing, its `id`, and what the tool that asks adds.
-- **You allow the command apart from the action,** once, when it is needed for the first time.
+- **The tool has to be allowed too,** [once for all its commands](#what-you-allow). Flab asks when it is needed for the first time.
 - **`confirm: true` always asks a person.** Without it, Flab only asks when another tool wants the action.
 - **A name that nobody describes is no mistake,** because the tool that does may not be installed. Only a name that looks like a mistyped one of Flab's is.
 - **A tool that asks can't replace a value that the thing has,** and can't add one that the command doesn't know. If the command needs more than the thing has, the action works only for a tool that adds it. From Flab's own button it's refused, with the name of what is missing.
@@ -991,7 +991,6 @@ See [0017](decisions/0017-tools-communicate-through-flab.md#a-tool-adds-kinds-ac
 
 - **The run list and the parts of Today** are `main.ts` and `style.css`. Save, and Flab shows it.
 - **The run viewer** is written with Svelte. It works at once. To change it, run `pnpm install` and `pnpm build` in its folder. Its `README.md` says more.
-- **It's a tool of yours, so Flab asks** before it answers or continues a run.
 - **A newer version of Flab doesn't change your copy.** The list of tools says when there is a newer original.
 - **"Back to the original"** removes your copy, after showing what goes. You can bring it back in its history. Files that Git doesn't have, such as `node_modules`, stay where they are, and Flab names them. What the tool stored stays too.
 - **Blocks has no copy.** It shows what the library can do.
@@ -1126,9 +1125,9 @@ Tools never call each other. Everything goes through Flab:
 | **Actions** | An extension adds "Restart" to pods. It appears wherever a pod is shown, and agents can use it too, with your approval. |
 | **Events** | A tool says "checked" about a run, and each tool that listens hears it. Nothing starts by itself yet. |
 
-A tool can't undo what it asks for, so Flab itself asks you before a run is cancelled or a link is opened. See [0014](decisions/0014-isolated-tools.md#the-shell-asks-before-a-tool-cancels-a-run-or-opens-a-link). For a tool that didn't come with Flab, it also asks before a run is answered or goes on. See [0035](decisions/0035-one-file-for-a-tool.md).
+**What the person presses in your tool happens at once.** Flab's page says what was done. Two things ask first, in Flab's own words: cancelling a run, and opening an address that your tool put together, once for each server. An address that is in a ticket, exactly as the tool got it, opens without a question. See [0014](decisions/0014-isolated-tools.md#what-you-press-in-a-tool-happens).
 
-**Flab asks only while your tool has the keyboard,** which means that the person just did something in it, and at most twice in three seconds. Opening the commands with Ctrl+K counts as one of them. Otherwise the answer is no: `declined` for an action, and `false` for a link. About one that comes too soon, Flab's page tells the person itself, so your tool needs no words for it. A link has to be `http` or `https`, and opens in a new tab that doesn't know where it came from.
+**Flab does it only right after a click or a key in your tool.** Otherwise the answer is no: `refused` for an action, and `false` for a link. Questions come at most twice in three seconds, and opening the commands with Ctrl+K counts as one of them. About one that comes too soon, Flab's page tells the person itself, so your tool needs no words for it. A link has to be `http` or `https`, and opens in a new tab that doesn't know where it came from.
 
 **What a panel shows is your choice.** It starts with the first tool that selects something of the right kind, whichever of them you open first. `⋯` in its bar lists everything that it could follow, or keeps what it shows now. Flab refuses connections that go round in a circle, and says which ones those are. It also drops answers that belong to an earlier selection.
 
@@ -1367,7 +1366,7 @@ Flab gets one commit, runs nothing of it, and asks you once. First comes what it
 | --- | --- |
 | `flab extensions` | What you have, and whether something waits for your yes |
 | `flab add` | One question for all that others added to your Flab repository, such as after a `git pull` |
-| `flab extensions update acme/tasks` | Shows what changed, and uses it after your yes. Until then the old one goes on. |
+| `flab extensions update acme/tasks` | Shows what changed, and uses it after your yes. Until then the old one goes on. The page does it at once if the new one can do nothing more, and says what changed. |
 | `flab extensions remove acme/tasks` | Takes it out, with what its tools stored |
 | `flab extensions copy acme/tasks` | Copies it into your Flab repository, so that you can change it. The first line of each `extension.yaml` says where it is from. |
 
@@ -1376,7 +1375,7 @@ Flab gets one commit, runs nothing of it, and asks you once. First comes what it
 - **To turn one off** without removing it, use the recovery screen at `/recovery`. `flab serve --safe` starts without any.
 - **To let others add yours,** put it into a Git repository that they can read. If it is one tool, its `extension.yaml` can be at the top. Several go into `tools/` and `connectors/`, as in a Flab repository. Try it with `flab add ./folder` first.
 
-The page has "Update", "Remove" and "Make it mine", which is `flab extensions copy`.
+The page has "Update", "Remove" and "Make it mine", which is `flab extensions copy`. "Update" happens at once if the new version can do no more than before. The page says then which commands start something else, shows the difference, and has a button for the version from before. Otherwise it asks first.
 
 ### Giving yours away
 

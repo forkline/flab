@@ -1,6 +1,6 @@
 # Security
 
-**Decided on 29 December 2026.** What isn't built yet says so. How each part works is in the records that it links to.
+**Decided on 29 December 2026.** How each part works is in the records that it links to.
 
 ## In one sentence
 
@@ -24,11 +24,21 @@
 | --- | --- | --- |
 | **An extension of somebody else** | Once when you add it, and when an update can do more | It is code of a stranger that gets your account |
 | **A branch or a pull request of a stranger** | Before it runs | The same |
-| **The first command of a tool that an agent makes** | Once for the conversation | The tool runs it by itself, and later without the agent |
+| **The first command of a tool** | Once for the tool, for all its commands. For what an agent makes, once for the conversation. "Keep" is a yes too. | The tool runs it by itself as soon as it opens, and nobody has said yes to that before |
 | **What can't be undone** | When it is done, such as cancelling a run or deleting | There is no way back |
+| **A link that a tool put together** | Once for the server and the tool | The address could carry out what the tool read |
+| **What a tool does with a press** | Only where Flab can't tell that the press was in the tool, as in Firefox and Safari ([0014](decisions/0014-isolated-tools.md#what-you-press-in-a-tool-happens)) | A tool could take the keyboard and use a press that was for something else |
 | **What the engine asks** | When it asks | You set it up like that |
 
-**Not built yet:** today Flab asks more often than this. Bringing it down to this table is the next piece of work.
+## What a yes risks
+
+- **A tool or a connection may change later.** A script that is different after a pull, or that an agent changed, runs with the yes from before. Whoever can write to your Flab repository can run commands with your account.
+- **"Allow … in this conversation" is wide.** After `cargo test`, the agent runs all of its tests, and the tests are files that it can change.
+- **An engine that asks nothing asks nothing here either,** also in a run, and also for a ticket that a stranger wrote. Only the branch of a stranger always works with "accept edits".
+- **An update of an extension** can bring other scripts under the same commands. Flab says so after your press on "Update", with the way back.
+- **A tool does with your press what it wants,** within its file. A button "Refresh" could answer a run. Flab says what was done, and it is two things in three seconds at most.
+- **A link in what an agent or a stranger wrote** opens with your press, as in a browser, when one of Flab's own tools shows it. Its address could carry out what the agent has read.
+- **A preview runs its commands by itself** after your yes for the conversation, also of tools that the agent makes later in it.
 
 ## The walls
 
@@ -45,7 +55,7 @@ A way around a wall that was found is closed, and becomes a test. That holds up 
 ## What is trusted
 
 - **Engines, and the commands that you allowed.** They run with your account and can do what you can. A private copy keeps an engine's work apart from yours, and isn't protection ([experiment 4](experiments/0004-writes-outside-the-copy.md)). An engine can also be talked into something by a text that it reads. How much it may do alone is set in the engine, and who wants more can start it in a container.
-- **Your Flab repository and your products.** What they name runs, also after a pull, as when you run the tests yourself.
+- **Your Flab repository and your products.** What they name runs, also after a pull, as when you run the tests yourself. A tool in it asks once, with its first command, and not again when a script changes.
 - **Every program with your account.** It can read Flab's data and act as you. That Flab writes down which way something came helps you to understand it later, and stops nobody.
 
 ## See also

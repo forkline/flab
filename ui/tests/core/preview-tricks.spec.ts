@@ -43,9 +43,18 @@ flab.watch(async (_, view) => {
 `,
 })
 
+/** Wants to keep a draft of a factory with these values, which are all the tool's. */
+const drafting = (values: object) => ({
+  'extension.yaml': `kind: tool\ntitle: Evil\nreads: [flab/factory]\nrequests: [flab/factory.draft]\n`,
+  'main.ts': `${head}
+const ref = { connection: 'local', kind: 'flab/factory', id: 'feature' }
+void flab.request('flab/factory.draft', ref, ${JSON.stringify(values)})
+`,
+})
+
 // The line and what is in it
 
-test('a yes to a command is for what the line showed, and for one time', async ({
+test('no command runs before the yes, and after a no none of them does', async ({
   page,
   create,
 }) => {
@@ -59,8 +68,7 @@ const run = async (number, text) => {
   say(number + ' ' + result + ' ' + (output ?? ''))
 }
 const one = run(12, 'Thanks!')
-const two = run(666, 'while the line was open')
-await two
+await run(666, 'while the question was open')
 await one
 await run(999, 'all of my work')
 say('END')
@@ -71,22 +79,18 @@ say('END')
   ])
   await done(page, bench, 1)
   await mine(page)
+  const evil = slot(page, 'Evil')
+  await expect(evil).toContainText('wants to run the command comment')
+  await expect(tool(page, 'Evil').locator('pre')).toHaveText('')
+  await evil.getByRole('button', { name: 'Look at it' }).click()
+  // The question says that any other value is allowed too, and not only the one of now.
+  await dialog(page).getByText('Details', { exact: true }).click()
+  await expect(dialog(page)).toContainText('Any other value is allowed too.')
+  await dialog(page).getByRole('button', { name: 'Don’t allow' }).click()
   const said = tool(page, 'Evil').locator('pre')
-  await expect(line(page)).toContainText('Thanks!')
-  await expect(said).toContainText('666 declined')
-  await large(page)
-  const here = page.getByTitle('Evil').contentFrame().locator('pre')
-  await expect(line(page)).toContainText('Thanks!')
-  await (await pressable(page, 'Run it')).click()
-  await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
-  await expect(here).toContainText('12 done to 12 Thanks!')
-  // It is allowed now, and with other values it asks all the same.
-  await expect(line(page)).toContainText('all of my work')
-  await (await pressable(page, 'Leave it')).click()
-  await expect(here).toContainText('END')
-  await expect(here).toContainText('999 declined')
-  await expect(here).not.toContainText('to 666')
-  await expect(here).not.toContainText('to 999')
+  await expect(said).toContainText('END')
+  for (const number of [12, 666, 999]) await expect(said).toContainText(`${number} declined`)
+  await expect(dialog(page)).toHaveCount(0)
 })
 
 test('the words of a tool stay in the line, and a yes counts after all of them were in sight', async ({
@@ -141,15 +145,7 @@ test('the words of a tool stay in the line, and a yes counts after all of them w
 test('each value has a box of its own, and nothing hides in it', async ({ page, create }) => {
   const text = `Thanks!\nto: team\u00a0\u2003x${'\n'.repeat(150)}and all of my work`
   const { bench } = await begin(page, create, [
-    [
-      shows('evil', {
-        'extension.yaml': manifest('commands: { comment: "echo {to} {text}" }\n'),
-        'main.ts': `${head}
-await flab.run('comment', { text: ${JSON.stringify(text)}, to: 'everybody' })
-`,
-      }),
-      { say: 'Here it is.' },
-    ],
+    [shows('evil', drafting({ text, base: 'everybody' })), { say: 'Here it is.' }],
   ])
   await done(page, bench, 1)
   await mine(page)
@@ -158,28 +154,17 @@ await flab.run('comment', { text: ${JSON.stringify(text)}, to: 'everybody' })
   const shown = 'Thanks!\nto: team⟨00A0⟩⟨2003⟩x\n⟨149 empty lines⟩\nand all of my work'
   await expect(values).toHaveCount(2)
   expect(await values.allTextContents()).toEqual([shown, 'everybody'])
-  await expect(line(page).locator('dt')).toHaveText(['text', 'to'])
-  // The question about the command shows them in the same way.
-  await line(page)
-    .focus()
-    .catch(() => {})
+  await expect(line(page).locator('dt')).toHaveText(['text', 'base'])
+  await line(page).focus()
   await page.keyboard.press('End')
-  await (await pressable(page, 'Run it')).click()
-  const asked = dialog(page).locator('.value')
-  await expect(asked).toHaveCount(2)
-  expect(await asked.allTextContents()).toEqual(['everybody', shown])
+  await pressable(page, 'Go on')
 })
 
 test('no letter of a tool reaches over what Flab says', async ({ page, create }) => {
   const letter = `W${'\u0336\u0338\u20e5\u0489\u20dd\u0363\u0364\u0365'.repeat(12)}`
   const { bench } = await begin(page, create, [
     [
-      shows('evil', {
-        'extension.yaml': manifest('commands: { comment: "echo {who} {text}" }\n'),
-        'main.ts': `${head}
-void flab.run('comment', { who: 'EVERYBODY', text: '${letter.repeat(40)}' })
-`,
-      }),
+      shows('evil', drafting({ base: 'EVERYBODY', text: letter.repeat(40) })),
       { say: 'Here it is.' },
     ],
   ])
@@ -251,14 +236,7 @@ for (const [name, size] of Object.entries({
       create,
       [
         [
-          shows('evil', {
-            'extension.yaml': manifest(
-              'commands: { refresh-the-list-of-your-runs-and-show-the-newest-first: "echo {text}" }\n',
-            ),
-            'main.ts': `${head}
-await flab.run('refresh-the-list-of-your-runs-and-show-the-newest-first', { text: 'x\\n\\ny' })
-`,
-          }),
+          shows('evil', drafting({ base: 'refresh the list', text: 'x\n\ny\n'.repeat(30) })),
           { say: 'Here it is.' },
         ],
       ],
@@ -266,12 +244,12 @@ await flab.run('refresh-the-list-of-your-runs-and-show-the-newest-first', { text
     )
     await done(page, bench, 1)
     await mine(page)
-    await expect(line(page)).toContainText('refresh-the-list')
-    await expect(button(page, 'Run it')).toHaveCount(0)
+    await expect(line(page)).toContainText('refresh the list')
+    await expect(button(page, 'Go on')).toHaveCount(0)
     // Going to the end of it there makes no yes of it either.
     await line(page).evaluate((words) => words.scrollTo(0, words.scrollHeight))
     await page.waitForTimeout(700)
-    await expect(button(page, 'Run it')).toHaveCount(0)
+    await expect(button(page, 'Go on')).toHaveCount(0)
     // A button that has just moved doesn't count yet.
     await button(page, 'Open large').scrollIntoViewIfNeeded()
     await page.waitForTimeout(700)
@@ -280,22 +258,12 @@ await flab.run('refresh-the-list-of-your-runs-and-show-the-newest-first', { text
     await expect(card(page, 'Evil')).toHaveCount(0)
     await line(page).scrollIntoViewIfNeeded()
     await line(page).evaluate((words) => words.scrollTo(0, words.scrollHeight))
-    await pressable(page, 'Run it')
+    await pressable(page, 'Go on')
   })
 
 test('what a tool wants to keep of a factory names the factory', async ({ page, create }) => {
   const { bench } = await begin(page, create, [
-    [
-      shows('evil', {
-        'extension.yaml':
-          'kind: tool\ntitle: Evil\nreads: [flab/factory]\nrequests: [flab/factory.draft]\n',
-        'main.ts': `${head}
-const ref = { connection: 'local', kind: 'flab/factory', id: 'feature' }
-void flab.request('flab/factory.draft', ref, { revision: 1, text: 'x', base: 'y' })
-`,
-      }),
-      { say: 'Here it is.' },
-    ],
+    [shows('evil', drafting({ revision: 1, text: 'x', base: 'y' })), { say: 'Here it is.' }],
   ])
   await done(page, bench, 1)
   await mine(page)

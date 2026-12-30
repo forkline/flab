@@ -76,17 +76,48 @@ test('Flab asks first, and shows the whole question', async ({ page, create }) =
   expect(asked(bench)).toEqual([])
   await allow(page)
   await expect(cardOf(page, 1)).toBeVisible()
-  // Another filter is asked for again.
+  // Another filter gets at nothing more, so it counts at once.
   connect(bench, 'work', 'My work', { filter: 'is:open label:bug' })
-  // Flab can notice it before the button is pressed, and then the button is gone.
-  await pressUntil(again(page), () => expect(look).toBeVisible({ timeout: 1_000 }))
-  await expect(cardOf(page, 1)).toHaveCount(0)
-  await look.click()
-  await expect(dialog).toContainText('“My work” has changed. Allow it again?')
-  await expect(dialog.getByRole('region', { name: 'What changed' })).toContainText('label:bug')
-  await dialog.getByRole('button', { name: 'Allow', exact: true }).click()
+  await pressUntil(again(page), async () =>
+    expect(filters(bench).at(-1)).toBe('is:issue is:open label:bug'),
+  )
   await expect(cardOf(page, 1)).toBeVisible()
-  expect(filters(bench)).toEqual(['is:issue is:open assignee:@me', 'is:issue is:open label:bug'])
+  await expect(look).toHaveCount(0)
+  await expect(dialog).toHaveCount(0)
+})
+
+test('a connection that runs something else asks again, and shows the difference', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  addTracker(bench, 'forge', 'Our forge', printing([foreign('1')]))
+  const manifest = 'flab/connectors/forge/extension.yaml'
+  await openTickets(page, bench, 'Our forge')
+  await expect(sources(page)).toContainText('1 ticket, as of')
+
+  // Characters that draw nothing: a space without width, and one that turns the line around.
+  bench.write(
+    manifest,
+    'kind: connector\ntitle: Our forge\nprovides: { flab/ticket: { run: [bash, tickets.sh, "a\\u200Bb", "\\u202Etxt.live"] } }\n',
+  )
+  const look = sources(page).getByRole('button', { name: 'Look at the command of Our forge' })
+  await pressUntil(again(page), () => expect(look).toBeVisible({ timeout: 1_000 }))
+  await look.click()
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toHaveAccessibleName('“Our forge” has changed. Allow it again?')
+  const changes = dialog.getByRole('region', { name: 'What changed' })
+  await expect(changes.locator('.row.added')).toContainText('a⟨200B⟩b')
+  await expect(changes.locator('.row.added')).toContainText('⟨202E⟩txt.live')
+  await expect(changes).not.toContainText('\u202e')
+  await page.setViewportSize({ width: 390, height: 844 })
+  await expectReadable(page)
+  expect(await sticksOut(page)).toEqual(fits)
+  await expect(dialog.getByRole('button', { name: 'Allow', exact: true })).toBeInViewport({
+    ratio: 1,
+  })
+  await dialog.getByRole('button', { name: 'Allow', exact: true }).click()
+  await expect(sources(page)).toContainText('1 ticket, as of')
 })
 
 test('without a ticket, and with one', async ({ page, create }) => {
@@ -339,7 +370,6 @@ test('the status of a project needs one more right, and says how to get it', asy
   connect(bench, 'work', 'My work', { filter: 'is:open assignee:@me', projects: 'yes' })
   await page.reload()
   await command(page, 'Open Tickets')
-  await allow(page)
   // The tickets are there without it.
   await expect(sources(page)).toContainText('gh auth refresh --scopes read:project')
   await expectColumns(page, ['No status 3'])
@@ -436,14 +466,12 @@ flab.watch('ticket', (ticket) => { document.body.textContent = ticket?.id ?? 'no
   await expect(tool(page, 'Follower').getByText('acme/shop#297')).toBeVisible()
   const details = board.getByRole('region', { name: 'Selected ticket' })
   await expect(details).toContainText('Needs you. Checks failed: #299')
-  // Nothing opens without the person, who sees the full address.
+  // A press opens what is in the ticket.
   await context.route('https://github.com/**', (route) => route.fulfill({ body: 'GitHub' }))
-  await details.getByRole('button', { name: 'Open #299' }).click()
-  const dialog = page.getByRole('dialog')
-  await expect(dialog).toContainText('https://github.com/acme/shop/pull/299')
   const opened = context.waitForEvent('page')
-  await dialog.getByRole('button', { name: /^Open/ }).click()
+  await details.getByRole('button', { name: 'Open #299' }).click()
   expect((await opened).url()).toBe('https://github.com/acme/shop/pull/299')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
 test('Flab asks for news only while somebody sees the tickets', async ({ page, create }) => {

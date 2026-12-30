@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { command, pressToOpen, slot, tool } from '../flab.ts'
+import { command, slot, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { addExamples, counter, kubectlWithLogs, makes } from './asking.ts'
 import { type Bench, expect, test } from './base.ts'
@@ -85,7 +85,7 @@ test('what is new in what your tool may do is beside “Keep it…”', async ({
   await expect(tool(page, 'More').getByText('It runs')).toBeVisible()
   await page.getByText('It may… 2 new').click()
   await expect(rights(page)).toHaveText([
-    /^Ask for this: cancel a run/,
+    'With your press in it: cancel a run',
     /^Run “list” on your computer/,
     'Read: Run',
   ])
@@ -450,19 +450,13 @@ test('Pods, Logs and the incident timeline work together', async ({ page, create
   await expect(entries).toHaveText([/Noticed: No <b>database<\/b>.*web-2/])
   await tool(page, 'Pods').getByRole('button', { name: 'Restart' }).first().click()
   await dialog(page).getByRole('button', { name: 'Restart' }).click()
-  await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
   await expect(entries).toHaveText([/Restarted by hand.*web-1/, /Noticed/])
   expect(readFileSync(bench.path('home/asked'), 'utf8')).toContain('delete pod web-1\n')
 
-  // An entry becomes a work item, after the person has seen all of it.
+  // An entry becomes a work item with one press, and Flab says which.
   await entries.last().getByRole('button', { name: 'Make a work item' }).click()
-  await expect(dialog(page)).toContainText('The tool “Incident timeline” in tools/incident wants')
-  await expect(dialog(page)).toContainText('Noticed: No <b>database</b>')
-  await dialog(page).getByRole('button', { name: 'Don’t make it' }).click()
+  await expect(page.getByRole('status').getByText('“Noticed: No <b>database</b>”')).toBeVisible()
   await expect(dialog(page)).toHaveCount(0)
-  expect((await bench.flab('work')).work).toEqual([])
-  await pressToOpen(entries.last().getByRole('button', { name: 'Make a work item' }), dialog(page))
-  await dialog(page).getByRole('button', { name: 'Make the work item' }).click()
   await expect(entries.last()).toContainText('Work item')
   const [item, ...others] = (await bench.flab('work')).work
   expect(others).toEqual([])

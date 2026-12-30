@@ -307,7 +307,7 @@ The check also finds three mistakes that a build lets through and that would onl
 | Merge line by line | Two changes that fit as text can still break each other |
 | Open the preview at once, only because the frame is isolated | It could still tell other tools about your work. [What is built](#a-preview-opens-at-once-because-it-cant-do-anything) takes that away first. |
 | A dialog for what a preview would do | It covers what you look at, and nobody asked for the tool to do it. A tool that asks as soon as it opens would put a box over the page. |
-| Let a command that you allowed run in a preview by itself | You allowed it in a tool that you know. Here code that nobody read chooses the moment and the values. |
+| Ask before each command that a preview runs, since code that nobody read chooses the moment and the values | It was built, and a tool that refreshes asks all day. The same agent runs commands in the conversation itself with one yes. |
 | **A tool that fails** | |
 | Send what failed to the agent by itself | It could go round without end, and words from the tool would reach the agent before anybody had seen them. [The proposal](#what-fails-reaches-the-agent-in-its-own-turn) has an end and no words of the tool. |
 | **Making by talking, live** | |

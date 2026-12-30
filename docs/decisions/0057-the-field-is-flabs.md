@@ -221,7 +221,7 @@ How this is done is in [the plan](../plans/wave-4-the-working-day.md#9-next-step
 - `Tab` goes from the tool into the strip, and needs one press more to reach the field. `Ctrl+F` finds text in both.
 - Somebody who is very fast has to press a second time. The button says why by looking pale.
 - A tool of your own that lists conversations works too: it calls `flab.show(conversation)`, or selects one that the panel follows.
-- `flab/run.answer` stays as it is. A run's question has fixed answers, and Flab asks for tools that aren't its own ([0035](0035-one-file-for-a-tool.md)).
+- `flab/run.answer` stays as it is. A run's question has fixed answers, and it needs a press in the tool ([0014](0014-isolated-tools.md#what-you-press-in-a-tool-happens)).
 - A question about a run takes no typing of ids, and sending has no surprises.
 - Text from a log or a tool can contain instructions. You can read it before you send it. The person sees the beginning and the end of a long card. The middle reaches the engine only if it asks, and can hold what nobody read. The marks and the warning don't make a stranger's text harmless.
 - **Flab filters no secrets out of run logs, evidence or files** that go on a card. A token that a command printed is on the card, and goes to the engine and its provider. Reading the card before sending is the only guard.

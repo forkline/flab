@@ -516,6 +516,7 @@ export function createData(source: Source): FlabApi {
     changeNotes: (id, text, revision) => written(id, source.changeNotes(id, text, revision)),
     allowNotes: (id, allowed) => written(id, source.allowNotes(id, allowed)),
     commands: source.commands,
+    links: source.links,
     talks: source.talks,
     agentBlocks: source.agentBlocks,
     endOfDay: source.endOfDay,

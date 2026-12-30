@@ -2,7 +2,7 @@
 import { diff } from '@forkline/flab-tool/diff'
 import type { Snippet } from 'svelte'
 import type { EditPlan } from './api.ts'
-import { visibly } from './visibly.ts'
+import { inFull, visibly } from './visibly.ts'
 
 interface Props {
   title: string
@@ -114,6 +114,12 @@ function showDiff(place: HTMLElement) {
     {#each plan.notes as note (note)}<p>{note}</p>{/each}
     <p class="quiet">Flab pushes nothing. {back}</p>
   </section>
+  {#if plan.runs?.length}
+    <div class="note runs">
+      <p>“{yes}” is also your yes to what it runs on your computer, where it can do whatever you can:</p>
+      {#each plan.runs as command, at (at)}<pre>{inFull(command)}</pre>{/each}
+    </div>
+  {/if}
   {#if problem}<p class="note" role="alert">{visibly(problem)}</p>{/if}
   <div class="buttons">
     <button class="no" onclick={() => dialog?.close()}>Leave it as it is</button>
@@ -166,6 +172,14 @@ function showDiff(place: HTMLElement) {
   .changes > :global(.flab-block) {
     flex: 1;
     min-height: 0;
+  }
+
+  /* Beside the button, whatever is above. */
+  .runs {
+    max-height: 30vh;
+    margin-top: 10px;
+    overflow: auto;
+    overflow-wrap: anywhere;
   }
 
   .note {
