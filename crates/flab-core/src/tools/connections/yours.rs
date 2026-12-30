@@ -21,7 +21,7 @@ use super::{
 };
 use crate::error::at;
 use crate::repository::{Edits, File, Repository};
-use crate::tools::commands::compare;
+use crate::tools::commands::{Question, compare};
 use crate::tools::edit::{Plan, Touched, hash_of};
 use crate::tools::{Tools, lock};
 use crate::{Error, Result};
@@ -47,6 +47,26 @@ pub struct NewConnection {
     pub base: Option<String>,
     /// From the plan that the person saw, to remove a shared file.
     pub agree: Option<String>,
+    /// The `content` of the question that the form showed. Without it, saving allows nothing.
+    pub saw: Option<String>,
+}
+
+/// What saving a connection would allow.
+#[derive(Debug, Serialize)]
+pub struct WouldAllow {
+    /// Nothing if it needs no yes, or if Flab asks after saving.
+    question: Option<Question>,
+    /// Somebody else changed what the person had allowed, so Flab asks about that by itself.
+    asks_after: bool,
+}
+
+/// What a person set, checked and not written yet.
+struct Checked {
+    side: Side,
+    yours: Option<String>,
+    asked: Asked,
+    /// Nobody else changed what they had allowed.
+    is_theirs: bool,
 }
 
 /// The values that a person set in the form. Those that it doesn't name stay as they are.
@@ -369,8 +389,39 @@ impl Tools {
         Ok(about)
     }
 
-    /// Keeps what a person set in their own file, or removes a connection. That is their yes to it,
-    /// unless somebody else changed what they had allowed. Removing a shared one first answers with a plan, and does it when `agree` names
+    /// What a person says yes to when they save this. Nothing is written.
+    pub async fn save_would_allow(
+        &self,
+        name: &str,
+        wanted: Wanted,
+        base: Option<String>,
+        by: &Asker,
+    ) -> Result<WouldAllow> {
+        super::only_a_person(by, "add or change a connection")?;
+        check_name(name)?;
+        let checked = self.blocking(name, move |tools, name| {
+            tools.checked(name, &wanted, base.as_deref())
+        });
+        let Checked {
+            asked, is_theirs, ..
+        } = checked.await?;
+        if !asked.needs_yes || !is_theirs {
+            return Ok(WouldAllow {
+                question: None,
+                asks_after: asked.needs_yes,
+            });
+        }
+        // What is different is what they are setting now, so there is no difference to show.
+        let mut question = self.question(name, &asked.current, None).await?;
+        question.values = Vec::new();
+        Ok(WouldAllow {
+            question: Some(question),
+            asks_after: false,
+        })
+    }
+
+    /// Keeps what a person set in their own file, or removes a connection. That is their yes to what
+    /// the form showed them, unless somebody else changed what they had allowed. Removing a shared one first answers with a plan, and does it when `agree` names
     /// that plan.
     pub async fn save_connection(
         &self,
@@ -385,7 +436,7 @@ impl Tools {
         };
         let by = by.clone();
         self.blocking(name, move |tools, name| {
-            match tools.save(name, wanted, new.base.as_deref())? {
+            match tools.save(name, &wanted, new.base.as_deref(), new.saw.as_deref())? {
                 Some(asked) => {
                     let kind = asked.kind;
                     tools.change_allowed(name, Some((kind, asked.yes(by))))
@@ -399,9 +450,24 @@ impl Tools {
     }
 
     /// Returns what the person said yes to by this, if it needs one.
-    fn save(&self, name: &str, wanted: Wanted, base: Option<&str>) -> Result<Option<Asked>> {
+    fn save(
+        &self,
+        name: &str,
+        wanted: &Wanted,
+        base: Option<&str>,
+        saw: Option<&str>,
+    ) -> Result<Option<Asked>> {
         // Two pages of this process wait for each other.
         let _one = lock(&self.shared.editing);
+        let checked = self.checked(name, wanted, base)?;
+        self.keep_yours(name, &checked.side, checked.yours.as_deref())?;
+        let asked = checked.asked;
+        let is_yes = checked.is_theirs && saw == Some(asked.current.content.as_str());
+        Ok((asked.needs_yes && is_yes).then_some(asked))
+    }
+
+    /// Their own file as it would be, and what a connection could do with it.
+    fn checked(&self, name: &str, wanted: &Wanted, base: Option<&str>) -> Result<Checked> {
         let files = self.files(name)?;
         files.check(name, base)?;
         files.check_yours(name)?;
@@ -425,7 +491,7 @@ impl Tools {
         side.uses.clone_from(&wanted.uses);
         side.off = files.your_side().is_some_and(|yours| yours.off);
         if shared.is_none() {
-            let title = wanted.title.or(side.title.take());
+            let title = wanted.title.clone().or(side.title.take());
             side.title = Some(title.unwrap_or_else(|| name.to_owned()));
         }
         for name in &wanted.reset {
@@ -478,8 +544,12 @@ impl Tools {
             before.ok()
         });
         let is_theirs = !had_yes || before.is_some_and(|before| self.may(name, &before));
-        self.keep_yours(name, &side, files.yours.as_deref())?;
-        Ok((asked.needs_yes && is_theirs).then_some(asked))
+        Ok(Checked {
+            side,
+            yours: files.yours,
+            asked,
+            is_theirs,
+        })
     }
 
     /// Turns a shared one off or on for this person, or keeps theirs when the shared one is gone.

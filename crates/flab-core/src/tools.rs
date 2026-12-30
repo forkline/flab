@@ -88,7 +88,7 @@ pub use commands::{CountsFor, Prepared, Question, Ran, Ready, StoppedBy, Values}
 pub(crate) use commands::{forget_maker, text_of};
 pub use connections::{
     Agents, Look, Mine, Named, NewConnection, ReadyConnection, ReadyConnector, ReadyProgram,
-    Repository, Saved, SetUp, Share,
+    Repository, Saved, SetUp, Share, Wanted, WouldAllow,
 };
 pub use edit::{Draft, Edit, Edited, Plan, Preview};
 pub use extensions::{Extensions, Installed as InstalledExtension};

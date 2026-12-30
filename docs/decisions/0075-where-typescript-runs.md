@@ -166,7 +166,7 @@ A component that waits for a line that never comes is ended when its time is ove
 
 One that only reads the servers it names needs no warning ([0072](0072-what-an-extension-is-made-of.md)).
 
-**Setting a connection up on Flab's page is the yes to it:** the form says what it will do, and the person presses "Save". So Flab asks only about one that came another way, such as with a `git pull` or from an agent that wrote the file, and about one of yours that somebody else changed.
+**Setting a connection up on Flab's page is the yes to it:** the form says what they allow with it, such as its command, its server and the file of its token, and the person presses "Save". That is a yes to what the form showed, and if saving would allow anything else, Flab asks after it. So Flab asks only about one that came another way, such as with a `git pull` or from an agent that wrote the file, and about one of yours that somebody else changed.
 
 | The connector | One that you didn't set up here | Asked again when this changes |
 | --- | --- | --- |

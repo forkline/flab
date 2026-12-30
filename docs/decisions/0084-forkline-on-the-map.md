@@ -23,7 +23,7 @@ What Flab can rely on is Forkline's public API: its [OpenAPI file](https://api.f
 
 Forkline has no right for talking alone: `runners:write` also starts and stops runners. So **Flab's core holds the line, and not the connector:** outside of a press it lets through only `GET` and `HEAD`, whatever the token could do and whatever the connector asks, and in a press only the addresses under `writes`. With a token that can only read, everything can be seen, and the strip says why nothing can be sent.
 
-**You allow the connection once,** by setting it up on Flab's page ([0075](0075-where-typescript-runs.md#what-needs-a-yes)). The form names the file of each token, the server, that the ids of tasks that your conversations started there go to it ([Before an id goes out](#before-an-id-goes-out)), and the only four things that Flab will ask to change: answer, reply, wake and cancel, each with its address and what goes with it. It asks again if a server, a token or one of these four changes, and not for another version of the code.
+**You allow the connection once,** by setting it up on Flab's page ([0075](0075-where-typescript-runs.md#what-needs-a-yes)). The form says before you save what you allow with it: it names the file of each token, the server, that the ids of tasks that your conversations started there go to it ([Before an id goes out](#before-an-id-goes-out)), and the only four things that Flab will ask to change: answer, reply, wake and cancel, each with its address and what goes with it. It asks again if a server, a token or one of these four changes, and not for another version of the code.
 
 ### A press is the yes, and only a press
 

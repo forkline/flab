@@ -205,7 +205,7 @@ async function save(name: string, wanted: NewConnection) {
   const now = all?.connections.find((one) => one.name === name)
   onSaid(`Saved the connection “${visibly(title)}”.`)
   if (now?.allowed && !wasAllowed && givesAgents(now.uses)) given = name
-  // Saving it here was the yes. Flab only asks if something else changed it meanwhile.
+  // Saving it was the yes to what the form showed. Flab only asks if that wasn't all of it.
   if (now?.asks && !now.allowed && missingOf(now.uses).length === 0) await allow(name, title)
 }
 
@@ -526,6 +526,7 @@ const title = $derived.by(() => {
         connection={known}
         isSetUp={from === 'set-up'}
         wantedName={name === 'new' ? path[2] : undefined}
+        onLook={connections.wouldAllow}
         onSave={save}
       />
     {/key}

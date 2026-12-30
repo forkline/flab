@@ -4,7 +4,8 @@
  * things that its connector offers. All that few need is behind “More options”.
  */
 import { untrack } from 'svelte'
-import type { Connector, Known, NewConnection, Setting } from '../connections.ts'
+import Allows from '../Allows.svelte'
+import type { Connector, Known, NewConnection, Setting, WouldAllow } from '../connections.ts'
 import FormField from '../form/FormField.svelte'
 import { leadTo } from '../form/lead.ts'
 import More from '../form/More.svelte'
@@ -21,11 +22,13 @@ interface Props {
   isSetUp?: boolean
   /** The name that something asks for. */
   wantedName?: string | undefined
+  /** What saving this would allow. */
+  onLook(name: string, wanted: NewConnection): Promise<WouldAllow>
   /** Fails with why Flab refuses it. */
   onSave(name: string, wanted: NewConnection): Promise<void>
 }
 
-const { connector, names, connection, isSetUp = false, wantedName, onSave }: Props = $props()
+const { connector, names, connection, isSetUp = false, wantedName, onLook, onSave }: Props = $props()
 const id = $props.id()
 
 const shared = untrack(() => connection?.shared ?? undefined)
@@ -87,6 +90,9 @@ const isMore = (one: Setting) => !isSetUp && !!one.more
 const first = $derived(fields.filter((one) => !isMore(one)))
 const more = $derived(fields.filter(isMore))
 
+/** The button that saves it, and allows what the form says. */
+const yes = $derived(connection ? 'Save' : 'Add')
+
 /** Those that go back to what the file says. */
 let reset = $state<string[]>(draft?.reset ?? [])
 let wrong = $state<Record<string, string>>({})
@@ -122,19 +128,8 @@ function look(): Record<string, string> {
   return found
 }
 
-async function save(event: Event) {
-  event.preventDefault()
-  if (busy) return
-  problem = undefined
-  wrong = look()
-  const [missing] = Object.keys(wrong)
-  if (missing) {
-    if (more.some((one) => one.name === missing) || missing === 'title' || missing === 'name')
-      isOpen = true
-    await leadTo(`${id}-${missing}`)
-    return
-  }
-  busy = true
+/** What would be saved now. */
+function wantedNow(): NewConnection {
   // What was left as the file has it after "Back to the file" isn't named, and what was changed
   // after it is.
   const back = reset.filter((name) => settings[name] === inFile(name))
@@ -148,8 +143,72 @@ async function save(event: Event) {
     settings: Object.fromEntries(said),
     reset: back,
   }
+  return { connection: saved, base: connection?.base ?? null }
+}
+
+/** What saving would allow, as it's on the page, and for which values. */
+let would = $state.raw<{ of: string; said: WouldAllow }>()
+/** Why Flab can't say it. */
+let unsaid = $state<string>()
+const isComplete = $derived(Object.keys(look()).length === 0)
+const now = $derived(isComplete ? JSON.stringify([name, wantedNow()]) : undefined)
+
+$effect(() => {
+  const of = now
+  unsaid = undefined
+  if (!of) {
+    would = undefined
+    return
+  }
+  if (untrack(() => would?.of) === of) return
+  // What was there stays until the new answer comes, so that the page doesn't jump.
+  const wait = setTimeout(() => {
+    const [name, wanted] = JSON.parse(of)
+    onLook(name, wanted).then(
+      (said) => {
+        if (now === of) would = { of, said }
+      },
+      (error) => {
+        if (now !== of) return
+        would = undefined
+        unsaid = String(error)
+      },
+    )
+  }, 200)
+  return () => clearTimeout(wait)
+})
+
+/**
+ * What the person says yes to by saving. If they were faster than Flab, it's only a yes if the new
+ * answer says the same as what they had before them. Otherwise Flab asks once it's saved.
+ */
+async function sawFor(of: string, wanted: NewConnection): Promise<string | undefined> {
+  const before = would
+  if (before?.of === of) return before.said.question?.content
+  const { question } = await onLook(name, wanted)
+  const words = (one: WouldAllow['question']) => one && JSON.stringify([one.says, one.text])
+  return question && words(question) === words(before?.said.question ?? null)
+    ? question.content
+    : undefined
+}
+
+async function save(event: Event) {
+  event.preventDefault()
+  if (busy) return
+  problem = undefined
+  wrong = look()
+  const [missing] = Object.keys(wrong)
+  if (missing) {
+    if (more.some((one) => one.name === missing) || missing === 'title' || missing === 'name')
+      isOpen = true
+    await leadTo(`${id}-${missing}`)
+    return
+  }
+  busy = true
   try {
-    await onSave(name, { connection: saved, base: connection?.base ?? null })
+    const wanted = wantedNow()
+    const saw = await sawFor(JSON.stringify([name, wanted]), wanted)
+    await onSave(name, saw ? { ...wanted, saw } : wanted)
     drafts.delete(place)
   } catch (error) {
     problem = String(error)
@@ -277,12 +336,42 @@ async function save(event: Event) {
     </More>
   {/if}
   {#if problem}<p class="note" role="alert">{visibly(problem)}</p>{/if}
-  <p class="small quiet">
-    With “{connection ? 'Save' : 'Add'}” you allow it: Flab uses it with your sign-ins while you look at
-    what it gives.
-  </p>
+  <section class="allows" aria-labelledby="{id}-allows">
+    {#if would?.said.question}
+      <h3 id="{id}-allows">With “{yes}” you allow this</h3>
+      <Allows
+        id="{id}-about"
+        {title}
+        question={would.said.question}
+        isConnection
+        isAgents={connector.kinds.includes('flab/agent')}
+        folded
+      />
+      <p class="small quiet">
+        Flab asks again only if the connection can get at more, such as another server, token or
+        command.
+      </p>
+    {:else}
+      <h3 id="{id}-allows">What it may do</h3>
+      <p class="small quiet">
+        {#if would?.said.asks_after}
+          Somebody else changed what you had allowed. Flab shows you what is different after “{yes}”,
+          and asks.
+        {:else if would}
+          It only reads, only from the servers that it names, and without a token. So there is
+          nothing to allow.
+        {:else if unsaid}
+          Flab can’t say it like this. {visibly(unsaid)}
+        {:else if isComplete}
+          Flab is looking…
+        {:else}
+          Flab shows it here once the rest is filled in.
+        {/if}
+      </p>
+    {/if}
+  </section>
   <div class="buttons">
-    <button class="main" aria-disabled={busy}>{busy ? 'Saving…' : connection ? 'Save' : 'Add'}</button>
+    <button class="main" aria-disabled={busy} aria-describedby="{id}-allows">{busy ? 'Saving…' : yes}</button>
     <a class="button" href="#settings/connections" onclick={() => drafts.delete(place)}>Cancel</a>
   </div>
 </form>
@@ -290,6 +379,20 @@ async function save(event: Event) {
 <style>
   .offers {
     gap: 0;
+  }
+
+  .allows {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .allows h3 {
+    margin-bottom: 8px;
+    font-size: inherit;
+  }
+
+  .allows > p.small {
+    margin-top: 8px;
   }
 
   .from button {

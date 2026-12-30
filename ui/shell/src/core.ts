@@ -631,6 +631,8 @@ export function coreSource(access: Access): Source {
         return done.result === 'done' ? { result: 'done' } : done
       },
       all: () => get('connections'),
+      wouldAllow: (name, { connection, base }) =>
+        post(pathOf('connections', name, 'would-allow'), { connection, base }, null),
       save: (name, wanted: NewConnection, agree) =>
         post(pathOf('connections', name, 'save'), { ...wanted, agree }, null),
       mine: async (name, what: Mine) => {

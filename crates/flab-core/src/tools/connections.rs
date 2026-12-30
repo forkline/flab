@@ -47,7 +47,7 @@ use ids::Ids;
 pub use ids::IdsAsk;
 pub use ready::{ReadyConnection, ReadyConnector, ReadyProgram};
 pub use repositories::Repository;
-pub use yours::{Mine, NewConnection, Saved, SetUp, Share};
+pub use yours::{Mine, NewConnection, Saved, SetUp, Share, Wanted, WouldAllow};
 
 /// What there is in the files.
 pub(super) struct Everything {

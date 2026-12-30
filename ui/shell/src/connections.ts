@@ -146,6 +146,16 @@ export interface NewConnection {
   } | null
   /** Stands for the files that the person saw. */
   base: string | null
+  /** The `content` of the question that the form showed. Saving allows only that. */
+  saw?: string
+}
+
+/** What saving a connection would allow. */
+export interface WouldAllow {
+  /** Nothing if it needs no yes, or if Flab asks after saving. */
+  question: CommandQuestion | null
+  /** Somebody else changed what the person had allowed. */
+  asks_after: boolean
 }
 
 export type Saved =
@@ -178,6 +188,8 @@ export interface Connections {
   all(): Promise<SetUp>
   /** Whether a look has listed this conversation, or somebody has opened it. It asks nothing there. */
   listed(ref: Ref): Promise<boolean>
+  /** Writes nothing. Fails with why it can't be saved like this. */
+  wouldAllow(name: string, wanted: NewConnection): Promise<WouldAllow>
   save(name: string, wanted: NewConnection, agree?: string): Promise<Saved>
   mine(name: string, what: Mine): Promise<void>
   share(name: string, share: Share, agree?: string): Promise<Saved>

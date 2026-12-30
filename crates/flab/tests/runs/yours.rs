@@ -76,9 +76,20 @@ fn allow(page: &Page, server: &Server) {
     assert_eq!(answer.0, 200, "{answer:?}");
 }
 
+/// What the form says about saving this.
+fn shown(page: &Page, body: &Value) -> Value {
+    let body = json!({"connection": body["connection"], "base": body["base"]});
+    page.post("/api/connections/work/would-allow", None, &body)
+        .1
+}
+
 fn post(page: &Page, server: &Server, what: &str, mut body: Value) -> (u16, Value) {
     if body.get("base").is_none() {
         body["base"] = work(server)["base"].clone();
+    }
+    // As the form does it: what is saved is what it showed.
+    if what == "save" && body["connection"].is_object() {
+        body["saw"] = shown(page, &body)["question"]["content"].clone();
     }
     page.post(&format!("/api/connections/work/{what}"), None, &body)
 }
@@ -403,7 +414,11 @@ fn a_shared_file_that_a_colleague_changes_cannot_send_your_token_elsewhere_witho
         "{changes}"
     );
     server.post("/api/query", &json!({"query": {"from": "flab/ticket"}}));
-    // Saving the form isn't a yes to what a colleague changed, because the form doesn't say it.
+    // Saving the form isn't a yes to what a colleague changed. It says that Flab asks after it.
+    let wanted = json!({"uses": "forgejo", "settings": {"token": token}});
+    let body = json!({"connection": wanted, "base": work(&server)["base"]});
+    let expected = json!({"question": null, "asks_after": true});
+    assert_eq!(shown(&page, &body), expected);
     assert_eq!(
         save_as(&page, &server, "forgejo", json!({"token": token})),
         200
@@ -483,6 +498,10 @@ fn your_values_go_nowhere_new_without_your_yes() {
     // Who sets one of their own says yes to where it goes by that.
     assert!(!heard(&mine.1).contains("ana-private"));
     let own = json!({"account": "ana-private"});
+    let wanted = json!({"uses": "tracker", "settings": own});
+    let body = json!({"connection": wanted, "base": work(&server)["base"]});
+    let says = shown(&page, &body)["question"]["says"].to_string();
+    assert!(says.contains(&mine.0), "{says}");
     assert_eq!(save(&page, &server, own, &[]).0, 200);
     assert_eq!(settled(&server)["state"], "ready");
     assert!(heard(&mine.1).contains("ana-private"));
