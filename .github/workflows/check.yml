@@ -130,9 +130,9 @@ jobs:
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy
           rustup default "$RUST_VERSION"
-          sudo apt-get update -qq
-          sudo apt-get install -qq -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev xvfb bubblewrap xdg-dbus-proxy
+          packages=(libwebkit2gtk-4.1-dev xvfb bubblewrap xdg-dbus-proxy)
+          bash .github/fetch-packages.sh "${packages[@]}"
+          sudo apt-get install -qq -y --no-install-recommends "${packages[@]}"
       # Ubuntu 23.10 and later give user namespaces only to programs with an AppArmor profile, so
       # WebKit's sandbox doesn't start, and Flab opens no window without it. Only for this runner,
       # which is thrown away after the job: Flab never changes this.
@@ -188,7 +188,11 @@ jobs:
           rustup default "$RUST_VERSION"
           npm install --global "$(node -p 'require("./ui/package.json").packageManager')"
       - run: pnpm --dir ui install --frozen-lockfile
-      - run: pnpm --dir ui exec playwright install --with-deps chromium
+      # The packages first, with limits: see the script.
+      - name: Install the browser and its packages
+        run: |
+          bash .github/fetch-packages.sh --browser chromium
+          pnpm --dir ui exec playwright install --with-deps chromium
       - run: pnpm --dir ui test --shard=${{ matrix.part }}/${{ strategy.job-total }}
       # What a failed test saw. All of it is from the tests, with the fake model and temporary homes.
       # The browser profile that one of them keeps there helps nobody.
@@ -229,7 +233,11 @@ jobs:
           rustup default "$RUST_VERSION"
           npm install --global "$(node -p 'require("./ui/package.json").packageManager')"
       - run: pnpm --dir ui install --frozen-lockfile
-      - run: pnpm --dir ui exec playwright install --with-deps webkit
+      # The packages first, with limits: see the script.
+      - name: Install the browser and its packages
+        run: |
+          bash .github/fetch-packages.sh --browser webkit
+          pnpm --dir ui exec playwright install --with-deps webkit
       - run: pnpm --dir ui test:webkit --shard=${{ matrix.part }}/${{ strategy.job-total }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()

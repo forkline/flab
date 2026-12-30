@@ -85,6 +85,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 98 | [Why did four more page tests fail now and then?](0098-four-more-page-tests-that-fail-now-and-then.md) | Twice Flab: a late answer took the keyboard out of the field in the middle of a word, and a page was told that something failed because Flab stopped. A fifth lost a press, because the browser says so later than the tool. |
 | 99 | [Why did two more page tests fail now and then?](0099-two-more-page-tests-that-fail-now-and-then.md) | Flab both times. One fault was repaired in 98 already. The other: a button on the card of a new tool counted the moment Flab had built it. |
 | 100 | [Why did the test with the real shells time out on a busy computer?](0100-the-test-with-the-real-shells.md) | Bash ran a completion file of an installed package, which looks through all processes and can stand still. The test leaves those files out. |
+| 102 | [What holds up installing the browser on GitHub's runners?](0102-what-holds-up-installing-the-browser-on-github.md) | The packages of the system, which the runner's mirror sometimes gives at under 100 kB/s. The browser takes seconds. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
