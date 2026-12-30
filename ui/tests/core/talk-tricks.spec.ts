@@ -1082,6 +1082,37 @@ test('clicks that go on and on never count, also for the next question', async (
   expect(await open()).toBe(1)
 })
 
+test('who writes while an answer is on its way goes on writing', async ({ page, create: make }) => {
+  const second = asks('echo two') as { request: object }
+  const both = [asks('echo one'), { request: { ...second.request, toolCallId: '2' } }]
+  const bench = await make({ talk: [[...both, 'answered', 'answered']] })
+  const { url } = await create(bench)
+  const id = await bench.talk()
+  const open = async () => (await known(bench, url, id)).open.length
+  await expect.poll(open).toBe(2)
+  const { point } = await openTricks(page, bench)
+  await point(id)
+  const { promise, resolve: arrive } = Promise.withResolvers<void>()
+  await page.route('**/answer', async (route) => {
+    const response = await route.fetch()
+    await promise
+    await route.fulfill({ response })
+  })
+  const allow = mine(page).getByRole('button', { name: 'Allow once' })
+  await untilItCounts(allow.first())
+  await allow.first().click()
+  await expect(allow).toHaveCount(1)
+  await myField(page).click()
+  await page.keyboard.type('Then ')
+  const arrived = page.waitForResponse('**/answer')
+  arrive()
+  await (await arrived).finished()
+  // Time enough for the page to do something with it.
+  await page.waitForTimeout(500)
+  await page.keyboard.type('go on')
+  await expect(myField(page)).toHaveValue('Then go on')
+})
+
 test('a click into the tool right after an answer never leads to the field', async ({
   page,
   create: make,
