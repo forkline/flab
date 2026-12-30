@@ -87,7 +87,6 @@ async function take(theme: string, width: number) {
 
   await more('Reader').click()
   await dialog.getByRole('button', { name: 'Send' }).click()
-  await dialog.getByRole('button', { name: 'Allow', exact: true }).click()
   await page.getByText('Send: done').waitFor()
   await shot('done')
   await more('Reader').click()

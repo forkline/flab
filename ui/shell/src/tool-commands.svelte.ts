@@ -95,8 +95,10 @@ export class CommandRuns {
 
   answer(asked: Asked, agreed: boolean) {
     if (!agreed) this.#declined.add(asked.question.content)
-    this.asked = this.asked.filter((other) => other !== asked)
-    for (const tell of asked.waiting) tell(agreed)
+    // One yes is for all commands of the tool, so nothing else asks after it.
+    const answered = agreed ? this.asked : [asked]
+    this.asked = this.asked.filter((other) => !answered.includes(other))
+    for (const { waiting } of answered) for (const tell of [...waiting]) tell(agreed)
   }
 
   async #runAllowed(

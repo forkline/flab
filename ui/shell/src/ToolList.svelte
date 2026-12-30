@@ -4,7 +4,7 @@ import { onDestroy, untrack } from 'svelte'
 import AddedWaiting from './AddedWaiting.svelte'
 import type { FlabApi, FlabTool, LocalTools } from './api.ts'
 import type { Tool } from './board.svelte.ts'
-import { asksAlways } from './host.ts'
+import { asksFirst } from './host.ts'
 import Panel from './Panel.svelte'
 import ProblemList from './ProblemList.svelte'
 import { requestIn, seesAgentsElsewhere } from './rights.ts'
@@ -28,7 +28,8 @@ interface Props {
   removed: { tools: string[]; blocked: string | null } | undefined
   /** The runs in which an agent makes a tool. */
   asked: RunSummary[]
-  onWithdraw(tool: Tool, command: string): void
+  /** Takes back the yes to its commands, or to the servers that it opens pages of. */
+  onWithdraw(tool: Tool, what: 'commands' | 'links'): void
 }
 
 const {
@@ -123,12 +124,15 @@ const open = $derived.by((): Unfinished[] => {
 const most = 5
 let showsAll = $state(false)
 
-/** Flab's own viewer answers right away, because you just pressed its button. */
-function asksFirst(tool: Tool, action: string) {
+/** Everything else happens with a press in the tool, or opens a form of Flab's. */
+function isAsked(tool: Tool, action: string) {
   const added = adds.actions.find(({ name }) => name === action)
   if (added) return added.confirm || added.from !== tool.name
-  return tool.from !== 'flab' || asksAlways.includes(action)
+  return action === asksFirst
 }
+
+const all = ({ commands }: Tool) => (Object.keys(commands).length === 1 ? 'it' : 'them')
+const opensOf = (tool: Tool): string[] => ('opens' in tool ? (tool.opens as string[]) : [])
 
 const originalOf = (tool: Tool) => own.find(({ name }) => nameIn(name) === nameIn(tool.name))
 const isMine = (tool: Tool) => tool.from !== 'flab' && tool.folder === `${folder}/${nameIn(tool.name)}`
@@ -150,7 +154,7 @@ const added = (tool: Tool) => ({
 })
 const asks = (tool: Tool) =>
   tool.requests
-    .map((action) => requestIn(action) + (asksFirst(tool, action) ? ', after Flab asks you' : ''))
+    .map((action) => requestIn(action) + (isAsked(tool, action) ? ', after Flab asks you' : ''))
     .join('; ')
 
 const description = `kind: tool
@@ -204,22 +208,37 @@ document.body.append('It works')`
               <dt>Hears</dt>
               <dd>{tool.listens.join(', ')}</dd>
             {/if}
-            {#each Object.entries(tool.commands) as [name, text] (name)}
+            {#if Object.keys(tool.commands).length > 0}
               <dt>Runs</dt>
               <dd class="command">
-                <code>{visibly(text)}</code>
+                {#each Object.entries(tool.commands) as [name, text] (name)}
+                  <code>{visibly(text)}</code>
+                {/each}
                 {#if tool.from === 'added'}
-                  <span class="quiet">Your yes for the extension counts for it.</span>
-                {:else if tool.allowed?.includes(name)}
-                  <span class="quiet">You allowed it.</span>
-                  <button aria-label="Don’t allow it any more: {name}" onclick={() => onWithdraw(tool, name)}>
-                    Don’t allow it any more
+                  <span class="quiet">Your yes for the extension counts for {all(tool)}.</span>
+                {:else if tool.allowed?.length}
+                  <span class="quiet">
+                    You allowed {tool.allowed.length < Object.keys(tool.commands).length
+                      ? tool.allowed.map(visibly).join(', ')
+                      : all(tool)}.
+                  </span>
+                  <button aria-label="Don’t allow the commands of {tool.title} any more" onclick={() => onWithdraw(tool, 'commands')}>
+                    Don’t allow {all(tool)} any more
                   </button>
                 {:else}
-                  <span class="quiet">Flab asks you first.</span>
+                  <span class="quiet">Flab asks you once, before the first one runs.</span>
                 {/if}
               </dd>
-            {/each}
+            {/if}
+            {#if opensOf(tool).length > 0}
+              <dt>Opens</dt>
+              <dd class="command">
+                <span>Links to {opensOf(tool).map(visibly).join(', ')}, with your press in it.</span>
+                <button aria-label="Ask again before {tool.title} opens links" onclick={() => onWithdraw(tool, 'links')}>
+                  Ask me again
+                </button>
+              </dd>
+            {/if}
           {/if}
         </dl>
         {#if tool.original && tool.from !== 'flab'}

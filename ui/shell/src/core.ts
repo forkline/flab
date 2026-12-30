@@ -489,8 +489,20 @@ export function coreSource(access: Access): Source {
         const done = await change(commandPath(tool, command, 'allow'), body, null)
         return done.result === 'done' ? { result: 'done' } : done
       },
-      async withdraw(tool, command) {
-        const done = await change(commandPath(tool, command, 'withdraw'), {}, null)
+      async withdraw(tool, command, preview) {
+        const of = preview === undefined ? '' : `?${new URLSearchParams({ preview })}`
+        const done = await change(commandPath(tool, command, 'withdraw') + of, {}, null)
+        return done.result === 'done' ? { result: 'done' } : done
+      },
+    },
+
+    links: {
+      async allow(tool, server) {
+        const done = await change(pathOf('tools', keyOf(tool), 'links', 'allow'), { server }, null)
+        return done.result === 'done' ? { result: 'done' } : done
+      },
+      async withdraw(tool) {
+        const done = await change(pathOf('tools', keyOf(tool), 'links', 'withdraw'), {}, null)
         return done.result === 'done' ? { result: 'done' } : done
       },
     },
@@ -615,6 +627,8 @@ export function coreSource(access: Access): Source {
         return done.result === 'done' ? { result: 'done' } : done
       },
       all: () => get('connections'),
+      wouldAllow: (name, { connection, base }) =>
+        post(pathOf('connections', name, 'would-allow'), { connection, base }, null),
       save: (name, wanted: NewConnection, agree) =>
         post(pathOf('connections', name, 'save'), { ...wanted, agree }, null),
       mine: async (name, what: Mine) => {

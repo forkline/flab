@@ -164,7 +164,7 @@ test('an address with a folder that can’t be read is only the page of Work', a
   await expect(page).toHaveTitle('Work · Flab')
 })
 
-test('a tool’s link to a place outside opens from the press itself', async ({
+test('a tool’s link to a new server opens from the press on the question itself', async ({
   page,
   context,
   create,
@@ -192,10 +192,11 @@ button.onclick = () => void flab.open('${address}')
   await bench.open(page)
   await command(page, 'Open Notes')
   await tool(page, 'Notes').getByRole('button', { name: 'Outside' }).click()
+  // This server is new for the tool.
   await expect(dialog(page)).toContainText(address)
   const [other] = await Promise.all([
     context.waitForEvent('page'),
-    dialog(page).getByRole('button', { name: 'Open it', exact: true }).click(),
+    dialog(page).getByRole('button', { name: 'Open them', exact: true }).click(),
   ])
   await expect(other.locator('body')).toHaveText('elsewhere')
   expect(await page.evaluate(() => (window as unknown as { openedIn: string }).openedIn)).toBe(

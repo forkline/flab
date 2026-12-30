@@ -31,7 +31,7 @@
 //! off.json          what the person turned off on this computer
 //! added/            extensions of others: their files, and what the person said yes to
 //! extensions.yaml   those that come from a folder of this computer
-//! approvals/        the commands of tools and connections that a person allowed
+//! approvals/        the commands and links of tools, and the connections, that a person allowed
 //! running/          a folder for each command of a tool, as long as it runs
 //! ```
 

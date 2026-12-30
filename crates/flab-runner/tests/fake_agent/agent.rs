@@ -27,6 +27,8 @@ enum Step {
     Run(String),
     /// Asks for permission and says which option was chosen.
     Ask,
+    /// The same, and a no ends the turn, as in OpenCode.
+    AskOrStop,
     /// Asks for permission to do this tool call, and doesn't wait. The options are ACP's three
     /// kinds, or those that are given.
     Request(Value),
@@ -334,7 +336,7 @@ fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
             *session.calls.last_mut().unwrap() = call;
             save(file, &session);
         }
-        Step::Ask => {
+        Step::Ask | Step::AskOrStop => {
             let option = |kind| json!({"optionId": kind, "name": kind, "kind": kind});
             send(json!({
                 "jsonrpc": "2.0", "id": "ask", "method": "session/request_permission",
@@ -346,10 +348,11 @@ fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
             }));
             let message = permission.lock().unwrap().recv().unwrap();
             let outcome = &message["result"]["outcome"];
-            say(&format!(
-                "chosen: {}",
-                outcome["optionId"].as_str().unwrap_or("none")
-            ));
+            let chosen = outcome["optionId"].as_str().unwrap_or("none");
+            say(&format!("chosen: {chosen}"));
+            if matches!(step, Step::AskOrStop) && chosen == "reject_once" {
+                CANCELLED.store(true, Ordering::SeqCst);
+            }
         }
         Step::Request(call) => {
             let options = ["allow_always", "allow_once", "reject_once"];

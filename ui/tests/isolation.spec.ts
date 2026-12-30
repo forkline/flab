@@ -201,6 +201,10 @@ test('a tool cannot pass for another one', async ({ page }) => {
 for (const [what, send] of Object.entries({
   'a malformed message': () => window.port.postMessage({ type: 'read', id: 1, ref: 'everything' }),
   'a message to the window': () => parent.postMessage({ type: 'alive' }, '*'),
+  // One of these says that somebody pressed something, and more is a flood.
+  'the word for a press, over and over': () => {
+    for (let n = 0; n < 20_000; n++) parent.postMessage('flab:pressed', '*')
+  },
 })) {
   test(`${what} stops the tool`, async ({ page }) => {
     await openRuns(page)

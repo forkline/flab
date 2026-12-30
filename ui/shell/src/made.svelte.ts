@@ -174,9 +174,7 @@ export class Made {
       const how = await editor.do({
         tool: name,
         edit: before ? { do: 'go_back', commit: before.commit } : { do: 'remove' },
-        title: before
-          ? `Take back the change to ${title}?`
-          : `Take ${title} out of your tools?`,
+        title: before ? `Take back the change to ${title}?` : `Take ${title} out of your tools?`,
         yes: 'Take it back',
         about: 'What the agent made stays here, so you can keep it again.',
       })

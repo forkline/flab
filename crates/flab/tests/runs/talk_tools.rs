@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use crate::agents::{MODERN, call, request, speak, text_of};
 use crate::bench::{Bench, id, wait_until};
 use crate::edits::Flab;
+use crate::tools::{ready, wait_for};
 
 const COST: &str = "# Of all factories\nkind: tool\ntitle: Cost by factory\nquery:\n  from: flab/run\n  \
                     group: factory\n  measure: { sum: cost }\nshow: bars\n";
@@ -24,7 +25,9 @@ impl Talk {
         let bench = Bench::talking(&json!([]));
         let kept = bench.path("server.json");
         bench.change_settings(|settings| {
-            let script = json!([[{"keep_server": &kept}, Bench::wait_step()]]);
+            let turn = json!([{"keep_server": &kept}, Bench::wait_step()]);
+            // One for each conversation.
+            let script = json!([turn, turn]);
             settings["engines"]["opencode"][2] = script.to_string().into();
         });
         for (name, text) in files {
@@ -34,10 +37,16 @@ impl Talk {
         let flab = Flab::of(bench);
         let new = json!({"text": "What does each factory cost?", "key": "a"});
         let id = id(&flab.server.post("/api/conversations", &new));
-        let read = || serde_json::from_slice::<Value>(&fs::read(&kept).ok()?).ok();
-        wait_until("the server", || read().is_some());
-        let server = read().unwrap();
+        let server = wait_for_key(&flab.bench);
         Self { flab, server, id }
+    }
+
+    /// Another conversation in the same Flab, from here on.
+    fn begin_another(&mut self) {
+        fs::remove_file(self.flab.bench.path("server.json")).unwrap();
+        let new = json!({"text": "And another tool?", "key": "b"});
+        self.id = id(&self.flab.server.post("/api/conversations", &new));
+        self.server = wait_for_key(&self.flab.bench);
     }
 
     pub fn call(&self, operation: &str, arguments: Value) -> Result<String, String> {
@@ -70,6 +79,51 @@ impl Talk {
     pub fn kept(&self, name: &str) -> String {
         self.flab.read(&format!("flab/tools/{name}/extension.yaml"))
     }
+
+    /// The version of the preview that the person looks at.
+    fn preview(&self, name: &str, revision: u64) -> Value {
+        let look = json!({"conversation": self.of(revision)});
+        let path = format!("/api/tools/{name}/preview");
+        let (status, preview) = self.flab.page().post(&path, None, &look);
+        assert_eq!(status, 200, "{preview}");
+        preview["tool"].clone()
+    }
+
+    /// Asks for the command `say` as the preview does, or as the tool itself.
+    fn run(&self, name: &str, preview: Option<&Value>) -> Value {
+        let mut body = json!({"values": {}});
+        if let Some(preview) = preview {
+            body["preview"] = preview["version"].clone();
+        }
+        self.flab.server.post(&say(name, "run"), &body)
+    }
+
+    fn allow(&self, name: &str, preview: &Value, asked: &Value, tool: Option<&str>) -> u16 {
+        let version = &preview["version"];
+        let yes = json!({"content": asked["question"]["content"], "preview": version});
+        let page = self.flab.page();
+        page.post(&say(name, "allow"), tool, &yes).0
+    }
+}
+
+fn say(tool: &str, what: &str) -> String {
+    format!("/api/tools/{tool}/commands/say/{what}")
+}
+
+/// What the engine got to call Flab with.
+fn wait_for_key(bench: &Bench) -> Value {
+    let kept = bench.path("server.json");
+    let read = || serde_json::from_slice::<Value>(&fs::read(&kept).ok()?).ok();
+    wait_until("the server", || read().is_some());
+    read().unwrap()
+}
+
+/// A tool with a command that prints this.
+fn saying(word: &str) -> String {
+    format!(
+        "kind: tool\ntitle: Says {word}\ncommands:\n  say: echo {word}\nquery: {{ from: say }}\n\
+         show: {{ list: {{ title: name }} }}\n"
+    )
 }
 
 #[test]
@@ -224,6 +278,100 @@ fn what_you_keep_is_what_you_looked_at_and_your_own_changes_stay() {
     talk.show("cost", &mine.replace("bars", "table")).unwrap();
     talk.flab.edit("cost", &talk.take(4));
     assert!(talk.kept("cost").contains("title: My costs"));
+}
+
+#[test]
+fn one_yes_is_for_the_commands_of_all_tools_that_a_conversation_makes() {
+    let mut talk = Talk::begin(&[]);
+    talk.show("pods", &saying("one")).unwrap();
+    let preview = talk.preview("pods", 1);
+    let asked = talk.run("pods", Some(&preview));
+    assert_eq!(asked["result"], "asks", "{asked}");
+    assert_eq!(asked["question"]["counts_for"], "making");
+    assert_eq!(asked["question"]["text"], "echo one");
+    // The tool that asks can't say yes, and neither can the agent with its key.
+    assert_eq!(
+        talk.allow("pods", &preview, &asked, Some("local/pods")),
+        403
+    );
+    let yes = json!({"content": asked["question"]["content"], "preview": preview["version"]});
+    let (status, _) = talk
+        .flab
+        .server
+        .request("POST", &say("pods", "allow"), Some(&yes));
+    assert_eq!(status, 403);
+    assert_eq!(talk.run("pods", Some(&preview))["result"], "asks");
+    assert_eq!(talk.allow("pods", &preview, &asked, None), 200);
+    assert_eq!(talk.run("pods", Some(&preview))["output"], "one\n");
+    assert_eq!(talk.preview("pods", 1)["allowed"], json!(["say"]));
+
+    // What it makes of it runs, and another tool too.
+    talk.show("pods", &saying("two")).unwrap();
+    let second = talk.preview("pods", 2);
+    assert_eq!(talk.run("pods", Some(&second))["output"], "two\n");
+    talk.show("nodes", &saying("three")).unwrap();
+    let nodes = talk.preview("nodes", 1);
+    assert_eq!(talk.run("nodes", Some(&nodes))["output"], "three\n");
+
+    // A tool of these names that didn't come from here still asks, and so does what another
+    // conversation makes.
+    talk.flab
+        .bench
+        .write("flab/tools/nodes/extension.yaml", &saying("four"));
+    ready(&talk.flab.server, "nodes");
+    assert_eq!(talk.run("nodes", None)["result"], "asks");
+    talk.begin_another();
+    talk.show("pods", &saying("five")).unwrap();
+    let other = talk.preview("pods", 1);
+    assert_eq!(talk.run("pods", Some(&other))["result"], "asks");
+    assert_eq!(talk.run("pods", Some(&second))["output"], "two\n");
+
+    // Taken back, all of it asks again.
+    let back = format!(
+        "{}?preview={}",
+        say("nodes", "withdraw"),
+        nodes["version"].as_str().unwrap()
+    );
+    assert_eq!(talk.flab.page().post(&back, None, &json!({})).0, 200);
+    assert_eq!(talk.run("pods", Some(&second))["result"], "asks");
+}
+
+#[test]
+fn keeping_a_tool_is_the_yes_to_its_commands() {
+    let talk = Talk::begin(&[]);
+    talk.show("pods", &saying("one")).unwrap();
+    // To see what keeping it would do is no yes.
+    let (_, plan) = talk.flab.ask("pods", &talk.take(1), None);
+    assert_eq!(plan["plan"]["runs"], json!(["echo one"]), "{plan}");
+    talk.flab
+        .bench
+        .write("flab/tools/pods/extension.yaml", &saying("zero"));
+    ready(&talk.flab.server, "pods");
+    assert_eq!(talk.run("pods", None)["result"], "asks");
+    fs::remove_dir_all(talk.flab.bench.path("flab/tools/pods")).unwrap();
+
+    talk.flab.edit("pods", &talk.take(1));
+    let kept = wait_for(&talk.flab.server, "pods", "the kept tool", |tool| {
+        tool["title"] == "Says one" && tool["version"].is_string()
+    });
+    assert_eq!(kept["allowed"], json!(["say"]));
+    assert_eq!(talk.run("pods", None)["output"], "one\n");
+
+    // The agent shows a tool without asking anybody. So the yes to what the person has isn't one to
+    // what the agent makes of it.
+    talk.show("pods", &saying("two")).unwrap();
+    let preview = talk.preview("pods", 2);
+    assert_eq!(talk.run("pods", Some(&preview))["result"], "asks");
+
+    // Another tool of the same name, after this one was removed, asks for itself.
+    talk.flab.edit("pods", &json!({"do": "remove"}));
+    talk.flab
+        .bench
+        .write("flab/tools/pods/extension.yaml", &saying("three"));
+    wait_for(&talk.flab.server, "pods", "the other tool", |tool| {
+        tool["title"] == "Says three" && tool["version"].is_string()
+    });
+    assert_eq!(talk.run("pods", None)["result"], "asks");
 }
 
 #[test]

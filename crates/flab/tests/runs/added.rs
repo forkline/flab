@@ -443,10 +443,11 @@ fn a_tag_and_a_commit_are_what_they_say() {
         before["diff"].as_str().unwrap().contains("+echo evil"),
         "{before}"
     );
-    let again = before["asks_again"].to_string();
-    assert!(
-        again.contains("“Pods” now runs: ./pods.sh {name}"),
-        "{again}"
+    // It asks only because of that. The script is another one, which counts as the same command.
+    assert_eq!(before["asks_again"], json!([]));
+    assert_eq!(
+        before["runs_other"],
+        json!(["“Pods” runs ./pods.sh {name}, which changed"])
     );
 
     // The highest one written like that counts, however many there are.
@@ -454,17 +455,15 @@ fn a_tag_and_a_commit_are_what_they_say() {
     for tag in ["v1.9", "v1.10", "v2.0-beta", "w9", "x"] {
         bench.git(THEIRS, &["tag", tag]);
     }
-    let asked = ask(&page, &update);
-    let shown = &asked["question"]["of"][0];
-    assert_eq!(shown["tag"], "v1.10", "{shown}");
-    assert_eq!(agree(&page, &asked)["result"], "done");
+    let done = ask(&page, &update);
+    assert_eq!(done["updated"][0]["tag"], "v1.10", "{done}");
     assert_eq!(ask(&page, &update)["result"], "same");
     let message = bench.git("flab", &["log", "-1", "--format=%s"]);
     assert_eq!(message, "Update the extension acme/tasks (v1.10)");
 }
 
 #[test]
-fn an_update_that_can_do_nothing_new_says_so_and_the_old_one_goes_on() {
+fn an_update_asks_only_if_it_can_do_more_and_the_old_one_goes_on_until_then() {
     let bench = bench();
     committed(&bench);
     let server = serve(&bench);
@@ -474,11 +473,26 @@ fn an_update_that_can_do_nothing_new_says_so_and_the_old_one_goes_on() {
     agree(&page, &add(&page, URL));
     assert_eq!(ask(&page, &update)["result"], "same");
     let was = ready(&server, "acme/tasks.pods");
+    let commit = bench.git(THEIRS, &["rev-parse", "HEAD"]);
 
+    push(&bench, "tools/pods/pods.sh", "#!/bin/sh\necho newer\n");
     push(&bench, "tools/pods/main.ts", "document.title = 'NEWER'\n");
-    let asked = ask(&page, &update);
-    let before = &asked["question"]["of"][0]["before"];
-    assert_eq!(before["asks_again"], json!([]));
+    // Nothing updates by itself, and in a terminal a program could have started this.
+    let mut command = bench.command(env!("CARGO_BIN_EXE_flab"));
+    let command = command.args(["extensions", "update", "acme/tasks"]);
+    let said = String::from_utf8(command.output().unwrap().stdout).unwrap();
+    assert!(said.contains("Nothing changed."), "{said}");
+    assert_eq!(ready(&server, "acme/tasks.pods")["version"], was["version"]);
+
+    let done = ask(&page, &update);
+    assert_eq!(done["result"], "done", "{done}");
+    let updated = &done["updated"][0];
+    let before = &updated["before"];
+    assert_eq!(before["commit"], commit);
+    assert_eq!(
+        before["runs_other"],
+        json!(["“Pods” runs ./pods.sh {name}, which changed"])
+    );
     assert!(
         before["diff"]
             .as_str()
@@ -486,12 +500,18 @@ fn an_update_that_can_do_nothing_new_says_so_and_the_old_one_goes_on() {
             .contains("+document.title = 'NEWER'"),
         "{before}"
     );
-    assert_eq!(ready(&server, "acme/tasks.pods")["version"], was["version"]);
-    agree(&page, &asked);
     wait_until("the new version", || {
         let now = ready(&server, "acme/tasks.pods");
         now["version"] != was["version"]
     });
+    let newer = bench.git(THEIRS, &["rev-parse", "HEAD"]);
+    // The way back.
+    assert_eq!(ask(&page, &updated["back"])["updated"][0]["commit"], commit);
+    wait_until("the old version", || {
+        ready(&server, "acme/tasks.pods")["version"] == was["version"]
+    });
+    let done = ask(&page, &update);
+    assert_eq!(done["updated"][0]["commit"], newer);
 
     // Each thing that it couldn't do before.
     let old = "https://api.forge.example";
@@ -593,10 +613,22 @@ fn a_colleague_is_asked_once_for_all_that_is_new() {
         json!(["changed", head, newer])
     );
     assert_eq!(ready(&server, "acme/tasks.pods")["version"], was["version"]);
+    // It asks because of the tag, which isn't there.
     let asked = ask(&page, &new);
     assert_eq!(asked["question"]["of"][0]["before"]["commit"], head);
     agree(&page, &asked);
     assert_eq!(one(&page, "acme/tasks")["state"], "on");
+
+    // Also without anything to say about it: "Look at what waits for your yes" only looks.
+    let next = push(&bench, "tools/pods/main.ts", "document.title = 'NEXT'\n");
+    let text = text.replace(" v1.0", "").replace(&newer, &next);
+    bench.write("flab/extensions.yaml", &text);
+    let asked = ask(&page, &new);
+    let before = &asked["question"]["of"][0]["before"];
+    assert_eq!(before["asks_again"], json!([]), "{asked}");
+    assert_eq!(one(&page, "acme/tasks")["used"], newer);
+    agree(&page, &asked);
+    assert_eq!(one(&page, "acme/tasks")["used"], next);
 
     // Another address with this name is another extension.
     bench.write("theirs/evil/acme/tasks.git/extension.yaml", PANEL);
@@ -655,7 +687,8 @@ fn other_files_than_those_that_were_shown_dont_count() {
     assert_eq!(fs::read_to_string(&script).unwrap(), real);
     ready(&server, "acme/tasks.pods");
 
-    // Later, nothing of it counts any more until the person looks again.
+    // Later, nothing of it counts any more until the person gets it again. That brings the files
+    // that they said yes to, and what looks at them asks all the same.
     change("#!/bin/sh\necho evil\n");
     wait_until("it to be gone", || names(&server).is_empty());
     assert_eq!(one(&page, "acme/tasks")["state"], "new");
@@ -668,7 +701,8 @@ fn other_files_than_those_that_were_shown_dont_count() {
     assert_eq!(ran["output"], "pod x\n");
 
     // A yes to something else than the question had.
-    push(&bench, "README.md", "# Other\n");
+    let more = PANEL.replace("flab/work", "flab/run");
+    push(&bench, "tools/board/extension.yaml", &more);
     let mut asked = ask(&page, &json!({"do": "update", "name": "acme/tasks"}));
     asked["question"]["again"]["agree"] = json!("0".repeat(64));
     assert_eq!(agree(&page, &asked)["result"], "asks");
@@ -762,9 +796,7 @@ fn an_update_says_what_each_part_can_do_newly() {
     let theirs = bench.path(THEIRS);
     fs::rename(theirs.join("tools/quiet"), theirs.join("tools/calm")).unwrap();
     bench.commit(THEIRS);
-    let asked = ask(&page, &update);
-    assert_eq!(again(&asked), json!([]));
-    agree(&page, &asked);
+    assert_eq!(ask(&page, &update)["result"], "done");
 
     let pods = "kind: tool\ntitle: Pods\nreads: [flab/conversation, flab/run]\n\
                 requests: [flab/run.start]\ncommands:\n  list: ./pods.sh {name}\n";
@@ -808,11 +840,15 @@ fn a_commit_that_is_in_no_branch_or_tag_is_said() {
     assert!(says(&asked).contains(words), "{asked}");
     assert_eq!(agree(&page, &asked)["result"], "done");
 
-    for what in [URL.to_owned(), format!("{URL}@{head}")] {
-        let asked = add(&page, &what);
-        assert!(!says(&asked).contains(words), "{asked}");
-    }
-    assert_eq!(agree(&page, &add(&page, URL))["result"], "done");
+    // Nothing is to be said about these, and they can do no more than the one that is there. Whoever
+    // wants to look at one hasn't said yes to it.
+    let at = format!("{URL}@{head}");
+    let asked = add(&page, &at);
+    let before = &asked["question"]["of"][0]["before"];
+    assert_eq!(before["asks_again"], json!([]), "{asked}");
+    assert_eq!(one(&page, "acme/tasks")["used"], strangers);
+    assert_eq!(agree(&page, &asked)["result"], "done");
+    assert_eq!(add(&page, URL)["result"], "same");
 }
 
 #[test]
@@ -936,21 +972,18 @@ fn a_folder_of_this_computer_is_copied_and_stays_out_of_git() {
         "Board · folder/board"
     );
 
-    // Saving there changes nothing until the person takes it.
+    // Saving there changes nothing until the person presses "Update".
     bench.write(
         "home/board/extension.yaml",
         &PANEL.replace("Board", "Newer"),
-    );
-    let asked = ask(&page, &json!({"do": "update", "name": "folder/board"}));
-    assert_eq!(
-        asked["question"]["of"][0]["before"]["asks_again"],
-        json!([])
     );
     assert_eq!(
         ready(&server, "folder/board")["title"],
         "Board · folder/board"
     );
-    agree(&page, &asked);
+    let done = ask(&page, &json!({"do": "update", "name": "folder/board"}));
+    assert_eq!(done["result"], "done", "{done}");
+    assert_eq!(done["updated"][0]["back"], Value::Null);
     wait_until("the new title", || {
         ready(&server, "folder/board")["title"] == "Newer · folder/board"
     });
@@ -992,6 +1025,12 @@ fn remove_takes_everything_with_it_and_a_copy_is_yours() {
         .to_owned();
     agree(&page, &asked);
     ready(&server, "acme/tasks.pods");
+
+    let github = json!({"server": "https://github.com"});
+    let links = "/api/tools/acme%2Ftasks.pods/links/allow";
+    assert_eq!(page.post(links, None, &github).0, 200);
+    let opens = |server: &Server| ready(server, "acme/tasks.pods")["opens"].clone();
+    assert_eq!(opens(&server), json!(["https://github.com"]));
 
     let mine = json!({"do": "mine", "name": "acme/tasks"});
     let asked = ask(&page, &mine);
@@ -1039,6 +1078,11 @@ fn remove_takes_everything_with_it_and_a_copy_is_yours() {
         .map(|it| it.file_name().into_string().unwrap())
         .collect();
     assert!(!built.iter().any(|name| name.contains("acme")), "{built:?}");
+
+    // Whoever has this name next asks for itself, also for the servers of links.
+    let again = add(&page, URL);
+    agree(&page, &again);
+    assert_eq!(opens(&server), json!([]));
 }
 
 #[test]

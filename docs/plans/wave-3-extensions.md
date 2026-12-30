@@ -88,7 +88,7 @@ What later steps need to know:
 
 **Tests:** values with spaces, quotes, `;` and leading dashes; a changed script; a command that never ends; endless output.
 
-**Built on 23 December 2026.** How to use it is in [Extending Flab](../extensions.md#a-tool-that-runs-commands). The decisions are [0016](../decisions/0016-named-commands.md#a-command-is-a-list-of-words), [0016](../decisions/0016-named-commands.md#you-allow-a-command-with-its-content) and [0016](../decisions/0016-named-commands.md#a-command-runs-in-a-new-folder-and-ends-when-nobody-waits), and [experiment 20](../experiments/0020-ending-a-command-with-its-request.md) measures how soon a command ends.
+**Built on 23 December 2026.** How to use it is in [Extending Flab](../extensions.md#a-tool-that-runs-commands). The decisions are [0016](../decisions/0016-named-commands.md#a-command-is-a-list-of-words), [0016](../decisions/0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands) and [0016](../decisions/0016-named-commands.md#a-command-runs-in-a-new-folder-and-ends-when-nobody-waits), and [experiment 20](../experiments/0020-ending-a-command-with-its-request.md) measures how soon a command ends.
 
 **Different from the plan:** a command doesn't run in the tool's folder, but in a new one with only the files that you allowed. Otherwise a script could use a neighbour that nobody saw.
 

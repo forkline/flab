@@ -193,11 +193,11 @@ test('a note says which files changed since it was confirmed, and one press ends
   await expect(shown).toContainText('Nobody has confirmed it yet.')
   await expect(shown).toContainText('No file matches “old/gone.rs”.')
 
-  const ask = page.getByRole('dialog', { name: 'Is “Round once” still right?' })
   const stillRight = note(page).getByRole('button', { name: 'Still right' })
   await stillRight.focus()
   await page.keyboard.press('Enter')
-  await ask.getByRole('button', { name: 'Still right' }).click()
+  await expect(page.getByText('“Round once” is still right, and that is committed.')).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(shown).toContainText('No file that this is about changed since')
   await expect(stillRight).toHaveCount(0)
   expect(log(bench)).toBe('Confirm the note round of shop\n\nproducts/shop/notes/round.md')

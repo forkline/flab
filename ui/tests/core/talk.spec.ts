@@ -1,5 +1,5 @@
 /** A person talks to an engine on Flab's page. The engine follows a script. */
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { command, resize, untilItCounts } from '../flab.ts'
@@ -81,6 +81,81 @@ test('Stop takes a waiting message back, and Stop and send lets it go', async ({
       .getByRole('article', { name: /^Answer/ })
       .last(),
   ).toHaveText('Second.')
+})
+
+test('before the engine has started there is no turn that “Stop and send” could end', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  // It starts when the test says so, and ends by itself if the test fails before that.
+  const gate = bench.path('go')
+  const wait = `for i in $(seq 3000); do test -e '${gate}' && break; sleep 0.02; done; exec "$0" "$@"`
+  const fake = bench.engine('talk', [['until_cancelled']])
+  bench.changeSettings({ engines: { opencode: ['sh', '-c', wait, ...fake] } })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'First')
+  await expect(status(page)).toContainText('starts the engine.')
+  await expect(strip(page).getByText('Waits to be sent')).toBeVisible()
+  await expect(press(page, 'Stop')).toBeVisible()
+  await expect(press(page, 'Stop and send')).toHaveCount(0)
+  await expect(strip(page)).not.toContainText('ends this turn')
+  bench.let('go')
+  await expect(status(page)).toHaveText('It works.')
+})
+
+/** An engine that starts while `go` is there, and ends by itself if a test fails before that. */
+function gated(bench: Bench, turns: Step[][]) {
+  const wait = `for i in $(seq 3000); do test -e '${bench.path('go')}' && break; sleep 0.02; done; exec "$0" "$@"`
+  bench.changeSettings({
+    engines: { opencode: ['sh', '-c', wait, ...bench.engine('talk', turns)] },
+  })
+  bench.let('go')
+}
+
+test('while the engine of an older conversation starts, “Stop” works and there is no turn to end', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  gated(bench, [[{ say: 'One.' }]])
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'First')
+  await expect(status(page)).toContainText('No engine is running')
+  rmSync(bench.path('go'))
+  await write(page, 'Second')
+  await expect(strip(page).getByText('Waits to be sent')).toBeVisible()
+  await expect(press(page, 'Stop')).toBeVisible()
+  await expect(press(page, 'Stop and send')).toHaveCount(0)
+  await expect(strip(page)).not.toContainText('ends this turn')
+  await click(page, 'Stop')
+  await expect(field(page)).toHaveValue('Second')
+  await expect(status(page)).toContainText('It’s your turn.')
+})
+
+test('“Stop and send” leaves “Stop” usable while the engine that sends it starts', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  // It doesn't end the turn, so Flab ends it, and needs another one for what waits.
+  gated(bench, [['hang']])
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'First')
+  await expect(status(page)).toHaveText('It works.')
+  rmSync(bench.path('go'))
+  await write(page, 'Second')
+  await click(page, 'Stop and send')
+  await expect(status(page)).toContainText('It’s stopping.')
+  // The turn is over, and the next engine never comes.
+  await expect(status(page)).not.toContainText('It’s stopping.')
+  await expect(press(page, 'Stop and send')).toHaveCount(0)
+  await click(page, 'Stop')
+  await expect(field(page)).toHaveValue('Second')
+  await expect(status(page)).toContainText('It’s your turn.')
 })
 
 /** Holds what goes to an address until it is let go. */
@@ -641,7 +716,9 @@ test('what is allowed for the conversation is asked once, and can be taken back'
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Test it')
-  await expect(strip(page)).toContainText('as long as each character, the folder and the rest are')
+  await expect(strip(page)).toContainText(
+    '“Allow here”: Exactly this command, for all agents of this conversation.',
+  )
   await click(page, 'Allow here')
   await expect(talk(page).getByText('Allowed before')).toBeVisible()
   await expect(status(page)).toContainText('It’s your turn.')
@@ -1018,7 +1095,37 @@ test('a new text that begins with the words on their way stays whole', async ({ 
   await expect(field(page)).toHaveValue('Deploy not before Monday')
 })
 
-test('the line of a conversation says how much its engine asks, and marks never', async ({
+test('one yes is for commands that begin alike, and the question says so', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [
+      [asks('cargo test', '.'), 'answered', asks('cargo test --lib one', '.'), 'answered'],
+      [asks('cargo publish', '.'), 'answered'],
+    ],
+  })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Test it')
+  await expect(strip(page)).toContainText(
+    '“Allow cargo test here”: Commands that begin with cargo test, for all agents of this conversation.',
+  )
+  await click(page, 'Allow cargo test here')
+  await expect(talk(page).getByText('Allowed before')).toBeVisible()
+  await expect(status(page)).toContainText('It’s your turn.')
+  await press(page, 'Place and permissions (1 allowed)').click()
+  const about = strip(page).getByRole('region', { name: 'Place and permissions' })
+  await expect(about).toContainText('Commands that begin with cargo test')
+  await expect(about).toContainText('Used 2 times.')
+  await press(page, 'Place and permissions (1 allowed)').click()
+  // Another command of the same program is another question.
+  await write(page, 'Publish it')
+  await expect(press(page, 'Allow once')).toBeVisible()
+  await click(page, 'No')
+})
+
+test('the line of a conversation says how much its engine asks, and doesn’t warn', async ({
   page,
   create,
 }) => {
@@ -1034,7 +1141,18 @@ test('the line of a conversation says how much its engine asks, and marks never'
   const line = strip(page).locator('div.place')
   await expect(line).toContainText('Never asks (bypassPermissions)')
   await expect(line).toContainText('paid by use, with an API key')
-  await expect(line.locator('.never')).toHaveText('Never asks (bypassPermissions)')
+  // Who chose it knows it. The colour of a warning is for what somebody has to do something about.
+  const colours = await line.evaluate((element) =>
+    [element, ...element.querySelectorAll('*')].map((one) => getComputedStyle(one).backgroundColor),
+  )
+  const attention = await page.evaluate(() => {
+    const probe = document.body.appendChild(document.createElement('i'))
+    probe.style.backgroundColor = 'var(--flab-attention-fill)'
+    const { backgroundColor } = getComputedStyle(probe)
+    probe.remove()
+    return backgroundColor
+  })
+  expect(colours).not.toContain(attention)
 })
 
 /** A repository that starts and uses things, and an installed Claude Code to choose. */

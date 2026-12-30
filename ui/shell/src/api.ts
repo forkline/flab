@@ -168,8 +168,10 @@ export interface LocalTool extends Manifest {
   building: boolean
   /** The person turned it off on this computer. */
   off?: boolean
-  /** The names of the commands that the person allowed, as they are now. */
+  /** The names of the commands that the person allowed. */
   allowed: string[]
+  /** The servers that it opens pages of without a question, such as `https://github.com`. */
+  opens?: string[]
   /** It has no code, so the form can change it. */
   panel: boolean
   /** It takes the place of Flab's tool with this name. Stands for the original that was copied. */
@@ -199,6 +201,10 @@ export interface CommandQuestion {
   megabytes: number
   /** Stands for all of this, when the person allows it. */
   content: string
+  /** The other commands that the yes is for, on one line each. */
+  others?: string[]
+  /** For all that the tool runs from now on, or all that this conversation or run makes. */
+  counts_for?: 'tool' | 'making'
   /** The difference to what they allowed before, as `git diff` shows it. */
   changes: string | null
   /** What a connector does that a person has to know. A command of a tool has nothing here. */
@@ -358,6 +364,8 @@ export interface EditPlan {
   lost: string[]
   stays: string[]
   notes: string[]
+  /** What a tool that is kept runs on this computer. The press on the button is the yes to it. */
+  runs?: string[]
 }
 
 export type Edited =
@@ -768,6 +776,8 @@ export interface Source {
   /** The notes of products on a work item, all of them. Only Flab's own page can say that. */
   setProductNotes(id: string, revision: number, notes: string[]): Promise<Made>
   commands: Commands
+  /** Missing where nothing lasts, such as with made-up data. */
+  links?: Links | undefined
   /** What a person does in a conversation. No tool gets to it. */
   talks: Talks
   tools(): Promise<LocalTools>
@@ -832,7 +842,16 @@ export interface Commands {
   ): Promise<CommandResult | { result: 'asks'; question: CommandQuestion }>
   /** The person said yes to exactly this. It's refused if the command is another one by now. */
   allow(tool: string, question: CommandQuestion, preview?: string): Promise<ActionResult>
-  withdraw(tool: string, command: string): Promise<ActionResult>
+  /** Takes the yes back, for all commands of the tool, or of what the maker of this preview makes. */
+  withdraw(tool: string, command: string, preview?: string): Promise<ActionResult>
+}
+
+/** The servers that a tool may open pages of when somebody presses something in it. */
+export interface Links {
+  /** `server` is the origin of an address. Only for a yes of the person. */
+  allow(tool: string, server: string): Promise<ActionResult>
+  /** Asks again before a page of any server. */
+  withdraw(tool: string): Promise<ActionResult>
 }
 
 /** Which file the person's daily one is. Only the shell knows it, and never tells a tool. */
@@ -883,10 +902,6 @@ export interface SetOwn {
   /** The ignored files and what the repository starts by itself, as the form showed them. */
   included: string[]
   starts: ClaudeStarts[]
-  /** The form said that the engine never asked the last time. */
-  never_asked?: boolean
-  /** The form said that it asked before changes. */
-  asked_before_changes?: boolean
   /** Without it, nothing starts by itself. */
   time?: OwnTime
 }
@@ -995,6 +1010,8 @@ export interface FlabApi {
   setSettings?: Source['setSettings']
   workspaceFiles?: Source['workspaceFiles']
   commands: Commands
+  /** Missing where nothing lasts, such as with made-up data. */
+  links?: Links | undefined
   talks: Talks
   saveFactory: Source['saveFactory']
   saveNote: Source['saveNote']

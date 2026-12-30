@@ -4,10 +4,11 @@
  * opens here by itself, as a preview, which can do nothing outside of itself. See decision 0015.
  */
 import type { Conversation } from '@forkline/flab-tool'
-import { untrack } from 'svelte'
+import { onDestroy, untrack } from 'svelte'
 import type { FlabApi, LocalTool, Preview } from '../api.ts'
 import Icon from '../Icon.svelte'
 import { keepNext, type ShownTool, waitingTools } from '../made-in-talk.ts'
+import { takesBack } from '../made-yes.svelte.ts'
 import OpenPreview from '../OpenPreview.svelte'
 import Rights from '../Rights.svelte'
 import { inWords, newRights, rightsNow } from '../rights.ts'
@@ -38,15 +39,27 @@ $effect(() => {
     if (untrack(() => built[key]) !== undefined || !api.edits) continue
     const from = { conversation: { id, revision: tool.revision } }
     api.edits.previewOf(tool.name, from).then(
-      (answer) => {
-        built = { ...built, [key]: answer }
-      },
-      (error) => {
-        built = { ...built, [key]: String(error) }
-      },
+      (answer) => say(key, answer),
+      (error) => say(key, String(error)),
     )
   }
 })
+
+/** A question takes the place of the cards, while a tool can still be building. */
+let isGone = false
+onDestroy(() => {
+  isGone = true
+})
+
+/**
+ * The card says something else then, and can bring a button, so everything waits again. A change of
+ * size alone would tell too late, or not at all. Where no card is, nothing changes.
+ */
+function say(key: string, answer: Preview | string) {
+  if (isGone) return
+  steady.touch()
+  built = { ...built, [key]: answer }
+}
 
 const savedOf = (name: string) =>
   services.tools.find((tool) => tool.name === `local/${name}`) as LocalTool | undefined
@@ -150,7 +163,7 @@ async function putAway(event: Event, { name, revision }: ShownTool) {
         Put it away
       </button>
       {#if made && index === 0}
-        <div class="may small"><Rights rights={rightsNow(made, adds)} {fresh} /></div>
+        <div class="may small"><Rights rights={rightsNow(made, adds)} {fresh} onWithdraw={takesBack(api, made)} /></div>
       {/if}
     </div>
     {#if made && index === 0}

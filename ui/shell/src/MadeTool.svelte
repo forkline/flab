@@ -8,6 +8,7 @@ import Conflict from './Conflict.svelte'
 import type { Editor } from './editor.svelte.ts'
 import { Made } from './made.svelte.ts'
 import { takeKeep } from './made-in-talk.ts'
+import { takesBack } from './made-yes.svelte.ts'
 import OpenPreview from './OpenPreview.svelte'
 import Rights from './Rights.svelte'
 import { inWords, rightsNow } from './rights.ts'
@@ -197,7 +198,7 @@ const status = $derived.by(() => {
       <div class="small may">
         <!-- There from the start, so that the field below stays where it is. -->
         <p>{tool ? inWords(tool, adds) : ''}</p>
-        <Rights rights={rightsNow(tool, adds)} fresh={made.fresh} />
+        <Rights rights={rightsNow(tool, adds)} fresh={made.fresh} onWithdraw={takesBack(api, tool)} />
       </div>
       <WishForm
         label="What else should change?"

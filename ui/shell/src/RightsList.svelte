@@ -7,9 +7,11 @@ interface Props {
   rights: readonly Right[]
   /** Those that the tool didn't have before, if this is a change of one. */
   fresh?: readonly Right[] | undefined
+  /** Takes back the yes to the commands. Missing where there is none. */
+  onWithdraw?: (() => void) | undefined
 }
 
-const { rights, fresh }: Props = $props()
+const { rights, fresh, onWithdraw }: Props = $props()
 const isNew = $derived(new Set(fresh?.map(({ key }) => key)))
 const before = $derived(rights.filter(({ key }) => !isNew.has(key)))
 </script>
@@ -31,9 +33,15 @@ const before = $derived(rights.filter(({ key }) => !isNew.has(key)))
   {@render list(rights)}
 {/if}
 <p class="quiet">
-  That is once you keep it. The preview only reads: what it writes stays in the preview, and it asks
-  before anything else.
+  That is once you keep it. The preview only reads, and runs a command after your yes. What it writes
+  stays in the preview, and it asks before anything else.
 </p>
+{#if onWithdraw}
+  <p>
+    You allowed the commands of the tools that are made here.
+    <button onclick={onWithdraw}>Don’t allow them any more</button>
+  </p>
+{/if}
 
 <style>
   ul {

@@ -43,7 +43,28 @@ export interface AddedExtension {
   left_out: [path: string, what: string][]
   says: string[]
   /** There is one already, and this is what would change. */
-  before?: { commit: string; tag: string | null; diff: string; asks_again: string[] }
+  before?: Before
+}
+
+/** What an update changes. */
+export interface Before {
+  commit: string
+  tag: string | null
+  diff: string
+  /** What it can do now and couldn't. */
+  asks_again: string[]
+  /** The commands that are the same and start other content, such as a changed script. */
+  runs_other: string[]
+}
+
+/** One that has another version now. */
+export interface Updated {
+  name: string
+  before: Before
+  commit: string
+  tag: string | null
+  /** What to send to have the version from before again. A folder has only one. */
+  back?: AddedWish
 }
 
 export interface Broken {
@@ -81,7 +102,7 @@ export type AddedAnswer =
   | { result: 'asks'; question: AddedQuestion }
   | { result: 'broken'; broken: Broken[] }
   | { result: 'same' }
-  | { result: 'done'; names: string[]; commit: string | null }
+  | { result: 'done'; names: string[]; commit: string | null; updated: Updated[] }
 
 export interface AddedListed {
   name: string

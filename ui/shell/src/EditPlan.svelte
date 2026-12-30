@@ -2,7 +2,7 @@
 import type { Snippet } from 'svelte'
 import type { EditPlan } from './api.ts'
 import PlanFiles from './PlanFiles.svelte'
-import { visibly } from './visibly.ts'
+import { inFull, visibly } from './visibly.ts'
 
 interface Props {
   title: string
@@ -98,6 +98,13 @@ async function agree() {
     {#each plan.notes as note (note)}<p>{note}</p>{/each}
     <p class="quiet">Flab pushes nothing. {back}</p>
   </section>
+  {#if plan.runs?.length}
+    <div class="note runs">
+      <p>“{yes}” is also your yes to what it runs on your computer, where it can do whatever you can:</p>
+      {#each plan.runs as command, at (at)}<pre>{inFull(command)}</pre>{/each}
+      <p>It is for all commands of this tool, also when they change. You take it back in Tools.</p>
+    </div>
+  {/if}
   {#if problem}<p class="note" role="alert">{visibly(problem)}</p>{/if}
   <div class="buttons">
     <button class="no" onclick={() => dialog?.close()}>Leave it as it is</button>
@@ -140,6 +147,14 @@ async function agree() {
   ol {
     padding-left: 22px;
     list-style: decimal;
+  }
+
+  /* Beside the button, whatever is above. */
+  .runs {
+    max-height: 30vh;
+    margin-top: 10px;
+    overflow: auto;
+    overflow-wrap: anywhere;
   }
 
   .note {

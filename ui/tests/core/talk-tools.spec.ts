@@ -7,7 +7,7 @@ import { type Bench, expect, test } from './base.ts'
 import { approve, Bench as Benches, type Step } from './bench.ts'
 import { dialog, form, goTo, log } from './forms.ts'
 import { cost } from './panels.ts'
-import { click, ended, field, openTalk, press, strip, write } from './talking.ts'
+import { asks, click, ended, field, openTalk, press, strip, write } from './talking.ts'
 
 const workspace = `title: My workspace
 layout:
@@ -114,13 +114,13 @@ test('you ask in a conversation, look at what the agent made, and it is in your 
   await expect(tool(page, 'Waiting runs').getByRole('button').first()).toBeVisible()
   await expect(card(page, 'Waiting runs')).toContainText('Preview, not kept')
   await expect(card(page, 'Waiting runs')).toContainText(
-    'New tool. It reads runs and may ask you to answer a run.',
+    'New tool. It reads runs and can answer a run when you press something in it.',
   )
   await expect(card(page, 'Waiting runs').getByRole('listitem')).toHaveCount(0)
   await card(page, 'Waiting runs').getByText('It may…').click()
   await expect(card(page, 'Waiting runs').getByRole('listitem')).toHaveText([
     'Read: Run',
-    'Ask for this: answer a run',
+    'With your press in it: answer a run',
   ])
   expect(await sticksOut(page)).toEqual(fits)
   await expectReadable(page)
@@ -169,9 +169,10 @@ test('you ask in a conversation, look at what the agent made, and it is in your 
   const main = readFileSync(bench.path('flab/tools/waiting-runs/main.ts'), 'utf8')
   expect(main).toBe(answers['main.ts'].replace('Nothing waits.', 'All is quiet.'))
 
-  // It answers the run, after Flab asked.
+  // It answers the run with that press, and Flab says so.
   await tool(page, 'Waiting runs').getByRole('button').first().click()
-  await dialog(page).getByRole('button', { name: 'Send this answer' }).click()
+  await expect(page.getByText('for “Greet”.')).toBeVisible()
+  await expect(dialog(page)).toHaveCount(0)
   await expect(tool(page, 'Waiting runs').getByText('All is quiet.')).toBeVisible()
 })
 
@@ -201,7 +202,7 @@ test('a later change is one of your tool, and new rights are shown again', async
   await expect(card(page, 'Waiting runs')).toContainText('A change of your tool.')
   await card(page, 'Waiting runs').getByText('It may… 1 new').click()
   await expect(card(page, 'Waiting runs').getByRole('listitem')).toHaveText([
-    'Ask for this: answer a run',
+    'With your press in it: answer a run',
     'Read: Run',
   ])
   await ended(bench, 2)
@@ -301,6 +302,86 @@ test('what fails in a preview goes to the agent with one press, and only then', 
   await expect(tool(page, 'Broken thing').getByText('All of it.')).toBeVisible()
   await expect(keepIt(page)).toHaveClass(/yes/)
   await expect(fix).toHaveCount(0)
+})
+
+/** It may do nothing, so its card says nearly the same before it is built as after. */
+const plain = {
+  'extension.yaml': 'kind: tool\ntitle: Plain\n',
+  'main.ts': "document.body.textContent = 'All of it.'\n",
+}
+
+/** Holds back what Flab builds for the card, until `build` is called. */
+async function holdBuild(page: Page) {
+  const { promise, resolve: build } = Promise.withResolvers<void>()
+  await page.route('**/api/tools/plain/preview', async (route) => {
+    await promise
+    await route.continue()
+  })
+  return build
+}
+
+test('“Keep it…” doesn’t count the moment Flab has built the tool', async ({ page, create }) => {
+  const bench = await create({ talk: [[shows('plain', plain), { say: 'Here it is.' }]] })
+  const build = await holdBuild(page)
+  await begin(page, bench, 'Show me a thing')
+  await ended(bench, 1)
+  const section = card(page, 'Plain')
+  // All else on the card counts, and there is nothing to keep yet.
+  await expect(section.getByRole('button', { name: 'Put it away' })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  await expect(press(page, 'Keep it…')).toHaveAttribute('aria-disabled', 'true')
+  // What the button says about itself the moment the card has the tool, before the browser draws it.
+  const atFirst = await section.evaluateHandle((element) => {
+    const seen: (string | null | undefined)[] = []
+    const watch = new MutationObserver(() => {
+      if (!element.textContent?.includes('New tool.')) return
+      const keep = [...element.querySelectorAll('button')].find(
+        (button) => button.textContent?.trim() === 'Keep it…',
+      )
+      seen.push(keep?.getAttribute('aria-disabled'))
+      watch.disconnect()
+    })
+    watch.observe(element, { subtree: true, childList: true, attributes: true })
+    return seen
+  })
+  build()
+  await expect(section).toContainText('New tool.')
+  expect(await atFirst.jsonValue()).toEqual(['true'])
+  // Then it counts, as any button does.
+  await click(page, 'Keep it…')
+  await expect(dialog(page)).toContainText('Plain')
+})
+
+test('a tool that is built after a question took its card leaves the answers alone', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [[shows('plain', plain), Benches.until('ask'), asks('echo sent'), { say: 'Done.' }]],
+  })
+  const build = await holdBuild(page)
+  const building = page.waitForRequest('**/api/tools/plain/preview')
+  await begin(page, bench, 'Show me a thing')
+  await building
+  bench.let('ask')
+  const allow = press(page, 'Allow once')
+  await expect(allow).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(card(page, 'Plain')).toHaveCount(0)
+  const changes = await allow.evaluateHandle((button) => {
+    const seen: (string | null)[] = []
+    new MutationObserver(() => seen.push(button.getAttribute('aria-disabled'))).observe(button, {
+      attributeFilter: ['aria-disabled'],
+    })
+    return seen
+  })
+  const answered = page.waitForResponse('**/api/tools/plain/preview')
+  build()
+  await (await answered).finished()
+  // Longer than the page needs to take the answer in.
+  await page.waitForTimeout(500)
+  expect(await changes.jsonValue()).toEqual([])
 })
 
 test('with the keyboard alone, on a phone, and with a long name', async ({ page, create }) => {

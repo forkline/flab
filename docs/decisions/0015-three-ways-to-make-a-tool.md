@@ -30,7 +30,7 @@ A panel is a tool without code: one query and one block. The query has `from`, `
 - **A missing value is unknown, and never 0.** A measure leaves it out and says how many it left out: "$3.05, and 2 runs with unknown cost". A sum never contains a number that Flab knows to be too low, and amounts in two currencies aren't added up.
 - **A day is a day where the person is, and a week begins on Monday,** everywhere (ISO 8601). Browsers don't agree on what a country uses, and two people should see the same bars.
 - **A command never runs by itself.** It runs when the panel opens or its file changed, when an input that it uses points at something else, and when somebody presses "Run again". The panel says how old the output is. A command can be slow, cost money or change something, and Flab can't know.
-- **A panel asks before its command like any tool** ([0016](0016-named-commands.md)). Changing `query` or `show` doesn't ask again, because the command is the same.
+- **A panel asks before its command like any tool** ([0016](0016-named-commands.md)). It asks once, and not again when the file changes.
 - **A wrong field is explained.** Flab's own kinds have a fixed list of fields, so `flab check` can say which one was probably meant. For kinds that tools add and for what a command prints, the panel names each field that no row has.
 - **A panel is built like any tool.** Flab makes a page from its file and the library, so versions, frames, reloading and removing work as they do for code. A tool has either `query` or `main.ts`.
 
@@ -80,15 +80,15 @@ You write a panel by hand, or with the form. If you do both, the form must not t
 
 **Flab builds the preview like a saved tool,** with the same code, and opens it in the same kind of frame with the same rights. Only its place is another one, in Flab's data folder. The text that you see is the one that would be saved, down to the last letter.
 
-**A command in a preview asks like any other.** The approval belongs to the tool's folder, the command's name and its content, so saving the panel doesn't ask again. You can take it back in the list of tools once the panel is saved.
+**A command in the preview of a form asks once for what is written there.** That is also the yes to the tool, so saving the panel doesn't ask again, and you can take it back in the list of tools once it is saved. The other way round it doesn't count: the yes to a tool that you have is none to a command that you are still writing.
 
-**A command runs once for the same text and the same values.** The page keeps the output for as long as the form is open, and the core never has it. While you write the command, nothing runs: a new text has to be allowed first, and Flab doesn't ask by itself.
+**A command runs once for the same text and the same values.** The page keeps the output for as long as the form is open, and the core never has it. While you write the command, nothing runs: a new text has to be allowed first, also in a tool that you allowed long ago, and Flab doesn't ask by itself. Otherwise a preview, which follows each few letters, would run what is half written.
 
 ### Your copy of a Flab tool is your tool, and takes the place of the original
 
 **A copy is a tool in your Flab repository with the same name:** `flab/run-viewer` becomes `local/run-viewer` in `tools/run-viewer/`. The copy is a commit, like every other change.
 
-**It has the rights of your tools, not those of Flab's.** Flab trusts its own run viewer to pass on your answer to a question. For your copy it asks again before it answers or continues a run ([0035](0035-one-file-for-a-tool.md#where-flab-found-a-tool-says-whose-it-is)).
+**It has the rights of your tools, not those of Flab's.** Flab trusts its own run viewer to pass on your answer to a question. What your copy does with a press, Flab's page says with the name that Flab knows ([0014](0014-isolated-tools.md#what-you-press-in-a-tool-happens)), and it asks before it opens a server that you haven't allowed it.
 
 **It takes the place of the original in the workspaces,** as soon as it works once. That you want this is noted in Flab's data folder on this computer, and not in the repository. Otherwise somebody could give you another run viewer with a `git pull`.
 
@@ -120,7 +120,7 @@ A request needs a copy to work in, a check, limits, a record, something to look 
 
 In the form, you chose the rights of the tool yourself. Here an agent did.
 
-**The preview opens by itself,** because [it can't do anything](#a-preview-opens-at-once-because-it-cant-do-anything). What the tool may do counts from when you keep it, so a sentence next to "Keep it…" says it, such as "It reads runs and may ask you to answer a run", and the plan says it again. "It may…" beside it opens the whole list: the kinds, actions, events and commands. What your saved tool doesn't have is on top, as new, and so is what a later round adds. The kinds that it reads are in that list, also those that it only follows or saves ([0017](0017-tools-communicate-through-flab.md)). Running a command still asks on its own ([0016](0016-named-commands.md)). Until 28 December 2026 the list came first, and "Show the preview" after it.
+**The preview opens by itself,** because [it can't do anything](#a-preview-opens-at-once-because-it-cant-do-anything). What the tool may do counts from when you keep it, so a sentence next to "Keep it…" says it, such as "It reads runs and may ask you to answer a run", and the plan says it again. "It may…" beside it opens the whole list: the kinds, actions, events and commands. What your saved tool doesn't have is on top, as new, and so is what a later round adds. The kinds that it reads are in that list, also those that it only follows or saves ([0017](0017-tools-communicate-through-flab.md)). Running a command asks on its own, once for everything that this run or conversation makes ([0016](0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands)). Until 28 December 2026 the list came first, and "Show the preview" after it.
 
 **Keeping is one more kind of edit,** with the same plan, the same agreement and the same single commit as in the form. The page names the run, and Flab takes the files from the run's record. Only files in the tool's folder count, and links are refused. So are more than 500 files or 20 MB. What was made for one tool can't be kept as another one.
 
@@ -128,7 +128,7 @@ In the form, you chose the rights of the tool yourself. Here an agent did.
 
 **If you changed the tool meanwhile,** Flab puts both together file by file. A file that only one of you changed is taken from that one. A file that both changed differently is taken from neither: you see the difference, and choose. If you removed the tool, nothing is taken, and you can have all of the agent's files.
 
-**The approval of a command belongs to the name of the folder,** which a new tool gets when you look at it.
+**Keeping a tool allows its commands too** ([0016](0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands)). The plan of the edit names them next to the button, and nothing asks when the kept tool runs them.
 
 ### The agent that you talk to can make one too
 
@@ -188,7 +188,7 @@ The check also finds three mistakes that a build lets through and that would onl
 | Selects something | Reaches other panels only after a press in the preview, and never a tool with commands, a conversation or the field. As long as a preview stands beside a conversation and not in a workspace, there is no other panel. |
 | Shows or opens something in Flab | Only after a press in the preview, as now. Not at all in Firefox, where nobody can tell [where a press was](../experiments/0092-was-it-pressed-in-the-preview.md). |
 | Answers a run, starts one, opens an address, runs an action | **Doesn't happen.** A line of Flab's in the panel says what would: "It would answer “ship” to “Round totals once”", with "Answer it" and "Leave it". It has everything that the question in a dialog has, so there is no dialog after it. Where Flab has a form of its own, such as for a work item, the button opens that. |
-| Runs a command | Waits for your yes to exactly this command with these values, once ([0016](0016-named-commands.md#in-a-preview)), or for [the one for this conversation](0016-named-commands.md#once-for-a-conversation). [One that you allowed before](0016-named-commands.md#in-a-preview) waits for a press too. |
+| Runs a command | Waits for your yes, [once for this conversation](0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands) |
 | Asks for something that Flab has no rule for | Is refused. The rules are one table, `inPreview` in `host.ts`, and a test fails when a request isn't in it. |
 
 - **"Preview" is always on the bar,** which is Flab's and outside of the frame. What the tool may do once it is kept is one press away, under "It may", and in words next to "Keep".
@@ -313,7 +313,7 @@ The check also finds three mistakes that a build lets through and that would onl
 | Merge line by line | Two changes that fit as text can still break each other |
 | Open the preview at once, only because the frame is isolated | It could still tell other tools about your work. [What is built](#a-preview-opens-at-once-because-it-cant-do-anything) takes that away first. |
 | A dialog for what a preview would do | It covers what you look at, and nobody asked for the tool to do it. A tool that asks as soon as it opens would put a box over the page. |
-| Let a command that you allowed run in a preview by itself | You allowed it in a tool that you know. Here code that nobody read chooses the moment and the values. |
+| Ask before each command that a preview runs, since code that nobody read chooses the moment and the values | It was built, and a tool that refreshes asks all day. The same agent runs commands in the conversation itself with one yes. |
 | **A tool that fails** | |
 | Send what failed to the agent by itself | It could go round without end, and words from the tool would reach the agent before anybody had seen them. [The proposal](#what-fails-reaches-the-agent-in-its-own-turn) has an end and no words of the tool. |
 | **Making by talking, live** | |

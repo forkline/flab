@@ -1,6 +1,6 @@
 /** Work items: the field that makes one, the Work workspace, and what a tool can do to one. */
 import type { Page } from '@playwright/test'
-import { chooseProduct, command, pressToOpen, resize, slot, tool } from '../flab.ts'
+import { chooseProduct, command, resize, slot, tool } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, question, runsOf, state, test, viewer } from './base.ts'
 import { approve, type Turns, write } from './bench.ts'
@@ -609,7 +609,10 @@ test('titles from strangers are only text', async ({ page, create }) => {
   expect(await sticksOut(await frameOf(page, 'Work item'))).toEqual(fits)
 })
 
-test('a tool of the person asks before it changes a work item', async ({ page, create }) => {
+test('a tool of the person changes a work item with one press, and starts nothing', async ({
+  page,
+  create,
+}) => {
   const bench = await create()
   const id = await add(bench, 'Fix the rounding')
   const asks = (requests: string) => `kind: tool
@@ -650,37 +653,33 @@ document.body.append(said)
   const changer = tool(page, 'Changer')
   const button = (name: string) => changer.getByRole('button', { name, exact: true })
   const click = (name: string) => button(name).click()
-  await click('Next')
-  await expect(dialog(page)).toContainText('Change: “Fix the rounding”?')
-  await expect(dialog(page)).toContainText('tools/changer')
-  await expect(dialog(page).locator('dt')).toHaveText('Next step')
-  await expect(dialog(page).locator('dd')).toHaveText('Give in')
-  await dialog(page).getByRole('button', { name: 'Leave it as it is' }).click()
-  await expect(changer.locator('output')).toHaveText('{"result":"declined"}')
-  expect((await workOf(bench))[0].revision).toBe(1)
-
-  // No more than two questions in three seconds, so each step here takes its time.
-  const agree = async (press: string, yes: string) => {
-    await pressToOpen(button(press), dialog(page))
-    await dialog(page).getByRole('button', { name: yes, exact: true }).click()
+  // A tool does two things in three seconds at most, so each step here takes its time.
+  const does = async (name: string, answer: string) => {
+    await page.waitForTimeout(3_100)
+    await click(name)
+    await expect(changer.locator('output')).toContainText(answer)
+    await expect(dialog(page)).toHaveCount(0)
   }
-  await agree('Bad date', 'Change it')
-  await expect(changer.locator('output')).toContainText('Flab can’t read the date “soon”')
-  await agree('Next', 'Change it')
-  await expect(changer.locator('output')).toHaveText('{"result":"done"}')
+  // Flab's own page was pressed a moment ago, and that press isn't for the tool.
+  await page.waitForTimeout(6_500)
+  await does('Bad date', 'Flab can’t read the date “soon”')
+  expect((await workOf(bench))[0].revision).toBe(1)
+  await does('Next', '{"result":"done"}')
+  await expect(page.getByText('“Fix the rounding” was changed.')).toBeVisible()
   // The tool saw an older one.
   await bench.flab('change', id, '--next', 'Go on')
-  await agree('Next', 'Change it')
-  await expect(changer.locator('output')).toContainText('"result":"outdated"')
+  await does('Next', '"result":"outdated"')
   expect((await workOf(bench))[0]).toMatchObject({ next_step: 'Go on', revision: 3 })
-  await agree('Start', 'Close')
-  await expect(changer.locator('output')).toHaveText('{"result":"declined"}')
-  await agree('Close', 'Close it')
-  await expect(changer.locator('output')).toHaveText('{"result":"done"}')
+  await does('Close', '{"result":"done"}')
   expect((await workOf(bench))[0]).toMatchObject({
     state: 'closed',
     changed_by: { who: 'tool', claimed_name: 'local/changer' },
   })
+  // A run starts only in Flab's own form.
+  await page.waitForTimeout(3_100)
+  await click('Start')
+  await dialog(page).getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(changer.locator('output')).toHaveText('{"result":"declined"}')
   await click('Show')
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Work')
   await expect(itemTitle(page)).toHaveText('Fix the rounding')

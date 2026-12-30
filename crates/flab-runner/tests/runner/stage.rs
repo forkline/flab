@@ -124,6 +124,33 @@ fn permissions_follow_the_policy() {
 }
 
 #[test]
+fn a_turn_that_ends_with_a_no_goes_on_without_what_was_refused() {
+    let bench = Bench::new();
+    let stage = bench.stage(
+        json!([["ask_or_stop"], [{"run": "echo right > answer"}]]),
+        json!([{"name": "test", "command": "grep right answer", "timeout_seconds": 5}]),
+    );
+    let report = bench.start(&stage);
+    assert_eq!(report["outcome"], "passed", "{report:#}");
+    let prompts = bench.events_of("prompt.sending");
+    assert_eq!(prompts.len(), 2);
+    let second = prompts[1]["text"].as_str().unwrap();
+    assert!(second.contains("nobody is here to allow it"), "{second}");
+    assert_eq!(bench.events_of("session.creating").len(), 1);
+    // What each of the two turns used counts.
+    assert_eq!(bench.events_of("usage").len(), 2);
+}
+
+#[test]
+fn an_agent_that_only_tries_the_same_again_comes_to_an_end() {
+    let bench = Bench::new();
+    let stage = bench.stage(json!(vec![["ask_or_stop"]; 10]), json!([]));
+    let report = bench.start(&stage);
+    assert_eq!(report["outcome"], "error", "{report:#}");
+    assert_eq!(bench.events_of("prompt.sending").len(), 6);
+}
+
+#[test]
 fn the_users_dirty_checkout_does_not_change() {
     let bench = Bench::new();
     let file = |name: &str| bench.repository().join(name);

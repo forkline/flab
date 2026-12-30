@@ -356,12 +356,15 @@ mod tests {
             let file = home.join(file);
             fs::create_dir_all(file.parent().unwrap()).unwrap();
             fs::write(&file, adds).unwrap();
-            // The variables of this process stay as they are, so another shell sets them.
+            // The variables of this process stay as they are, so another shell sets them. What
+            // installed packages put into /etc/bash_completion.d is left out: bash runs all of it,
+            // and one that asks which processes run takes long when the computer is short of memory.
             let wrapped = shell(
                 &home,
                 "wrapped",
                 &format!(
-                    "unset ZDOTDIR XDG_CONFIG_HOME\nHOME='{}' exec '{}' \"$@\"",
+                    "unset ZDOTDIR XDG_CONFIG_HOME\nexport BASH_COMPLETION_COMPAT_DIR=/dev/null\n\
+                     HOME='{}' exec '{}' \"$@\"",
                     home.display(),
                     found.display()
                 ),

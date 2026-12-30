@@ -14,7 +14,7 @@ import {
 import type { Page } from '@playwright/test'
 import { command, selectRun, slot, title, tool } from '../flab.ts'
 import { fits, lowControls, sticksOut } from '../look.ts'
-import { type Bench, expect, test } from './base.ts'
+import { type Bench, errorsOf, expect, test } from './base.ts'
 import { approve, write as writes } from './bench.ts'
 import { fakeKubectl, pod, pods, setPods, total, writePanel } from './panels.ts'
 
@@ -532,8 +532,7 @@ selects: { run: flab/run }
 
 test('the same mistake twice on one line', async ({ page, create }) => {
   const bench = await create()
-  const errors: string[] = []
-  page.on('pageerror', (error) => errors.push(error.message))
+  const errors = errorsOf(page)
   write(
     bench,
     'twin',

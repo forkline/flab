@@ -1046,7 +1046,14 @@ export interface ConversationDetails {
   /** What an agent asks for. Only the person can answer, in Flab's own part of the page. */
   open: OpenRequest[]
   /** What it may do again without asking. */
-  allowed: { answer: string; at: string; covers: Covers; request: unknown; uses: number }[]
+  allowed: {
+    answer: string
+    at: string
+    covers: Covers
+    allows?: Allows
+    request: unknown
+    uses: number
+  }[]
   place:
     | { type: 'copy'; repository: string; commit: string; taken?: string[]; included?: string[] }
     /** `flab`: it is the person's Flab repository, in a conversation without a product. */
@@ -1161,9 +1168,17 @@ export interface There {
 
 /**
  * What "Allow in this conversation" allows: this command, reading or changing these files, or only
- * exactly the same again.
+ * exactly the same again. The others are wider: commands that begin like this one, reading or changing
+ * files in the folder of the conversation, or one server. {@link Allows} has it in words.
  */
-export type Covers = 'command' | 'read' | 'change' | 'exactly'
+export type Covers =
+  'command' | 'read' | 'change' | 'exactly' | 'commands' | 'reads' | 'changes' | 'server'
+
+/** What a lasting answer covers: in a few words, such as `cargo test`, and as the exact rule. */
+export interface Allows {
+  short: string
+  rule: string
+}
 
 export interface OpenRequest {
   id: string
@@ -1176,6 +1191,8 @@ export interface OpenRequest {
   answers?: ('once' | 'conversation' | 'no')[]
   /** Missing if it can't be allowed for the conversation. */
   covers?: Covers
+  /** What it would cover then. */
+  allows?: Allows
   /** A form with a field that Flab doesn't know. */
   only_skip: boolean
 }

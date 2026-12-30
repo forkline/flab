@@ -15,6 +15,7 @@ import type { Editor } from './editor.svelte.ts'
 import Icon from './Icon.svelte'
 import KeepBar from './KeepBar.svelte'
 import { Made } from './made.svelte.ts'
+import { takesBack } from './made-yes.svelte.ts'
 import OpenPreview from './OpenPreview.svelte'
 import PlanFiles from './PlanFiles.svelte'
 import Preview, { type Wired } from './Preview.svelte'
@@ -331,7 +332,11 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
       <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls, so the keyboard has to reach it) -->
       <section class="pane" aria-label={views[view]} tabindex="0">
         {#if view === 'may'}
-          <RightsList rights={rightsNow(tool, adds)} fresh={made.fresh} />
+          <RightsList
+            rights={rightsNow(tool, adds)}
+            fresh={made.fresh}
+            onWithdraw={takesBack(api, tool)}
+          />
         {:else if unread}
           <p role="alert">{visibly(unread)}</p>
         {:else if plan?.result === 'plan'}

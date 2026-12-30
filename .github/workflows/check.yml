@@ -18,6 +18,35 @@ env:
   RUST_VERSION: 1.100.0
 
 jobs:
+  # Whether a pull request changes nothing but documents, which leaves out the slow jobs. A push to
+  # main and a merge queue get no answer, and run everything.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      only_documents: ${{ steps.sort.outputs.only_documents }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          # The merge commit that is checked, and the two commits that it merges.
+          fetch-depth: 2
+      # What the merge commit changes in the branch that it goes into, so all of it, however many
+      # files. The names are only ever read as data.
+      - name: Sort the changed files
+        id: sort
+        if: github.event_name == 'pull_request'
+        shell: bash
+        run: |
+          git rev-parse --verify --quiet 'HEAD^2' >/dev/null
+          git diff --name-only --no-renames --ignore-submodules=none -z 'HEAD^1' HEAD >"$RUNNER_TEMP/changed"
+          only=$(bash .github/only-documents.sh <"$RUNNER_TEMP/changed")
+          echo "only documents: $only"
+          echo "only_documents=$only" >>"$GITHUB_OUTPUT"
+
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -43,6 +72,10 @@ jobs:
           pnpm --dir ui install --frozen-lockfile
           pnpm --dir ui lint
           pnpm --dir ui typecheck
+      # `just test` has them too, but is left out for a pull request that changes only documents.
+      # They read all of them and check where their links lead.
+      - name: Check the links of the documents
+        run: cargo test --locked --package flab-factory --test links
       # A release stops at a licence that nobody has looked at, so an update that brings one has to
       # fail here. For both processors that are released. It needs the packages of `ui` and nothing
       # built. The two can run at once: cargo takes a lock, and Vite writes no page.
@@ -56,6 +89,8 @@ jobs:
           for pid in "${pids[@]}"; do wait "$pid"; done
 
   rust:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.only_documents != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -81,6 +116,8 @@ jobs:
   # Flab's own window, `flab-app`, which needs WebKitGTK. Its tests show it on a screen that nobody
   # sees. The other jobs leave it out.
   window:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.only_documents != 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -93,9 +130,9 @@ jobs:
         run: |
           rustup toolchain install "$RUST_VERSION" --profile minimal --component clippy
           rustup default "$RUST_VERSION"
-          sudo apt-get update -qq
-          sudo apt-get install -qq -y --no-install-recommends \
-            libwebkit2gtk-4.1-dev xvfb bubblewrap xdg-dbus-proxy
+          packages=(libwebkit2gtk-4.1-dev xvfb bubblewrap xdg-dbus-proxy)
+          bash .github/fetch-packages.sh "${packages[@]}"
+          sudo apt-get install -qq -y --no-install-recommends "${packages[@]}"
       # Ubuntu 23.10 and later give user namespaces only to programs with an AppArmor profile, so
       # WebKit's sandbox doesn't start, and Flab opens no window without it. Only for this runner,
       # which is thrown away after the job: Flab never changes this.
@@ -127,6 +164,8 @@ jobs:
   # machine. Playwright gives every test to exactly one part. Each part builds the page and the
   # programs itself: passing them on would save no time, since the parts would have to wait for them.
   ui:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.only_documents != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -149,7 +188,11 @@ jobs:
           rustup default "$RUST_VERSION"
           npm install --global "$(node -p 'require("./ui/package.json").packageManager')"
       - run: pnpm --dir ui install --frozen-lockfile
-      - run: pnpm --dir ui exec playwright install --with-deps chromium
+      # The packages first, with limits: see the script.
+      - name: Install the browser and its packages
+        run: |
+          bash .github/fetch-packages.sh --browser chromium
+          pnpm --dir ui exec playwright install --with-deps chromium
       - run: pnpm --dir ui test --shard=${{ matrix.part }}/${{ strategy.job-total }}
       # What a failed test saw. All of it is from the tests, with the fake model and temporary homes.
       # The browser profile that one of them keeps there helps nobody.
@@ -166,6 +209,8 @@ jobs:
   # The core tests of the page once more in WebKit, the engine of Flab's own window, as Playwright
   # builds it: it isn't the WebKitGTK of a system. In parts, as the tests in Chromium.
   webkit:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.only_documents != 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -188,7 +233,11 @@ jobs:
           rustup default "$RUST_VERSION"
           npm install --global "$(node -p 'require("./ui/package.json").packageManager')"
       - run: pnpm --dir ui install --frozen-lockfile
-      - run: pnpm --dir ui exec playwright install --with-deps webkit
+      # The packages first, with limits: see the script.
+      - name: Install the browser and its packages
+        run: |
+          bash .github/fetch-packages.sh --browser webkit
+          pnpm --dir ui exec playwright install --with-deps webkit
       - run: pnpm --dir ui test:webkit --shard=${{ matrix.part }}/${{ strategy.job-total }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
@@ -201,17 +250,23 @@ jobs:
           retention-days: 7
 
   # The one check that the ruleset of main requires. A job that failed, was skipped or was cancelled
-  # fails it, so a new job belongs in `needs`.
+  # fails it, so a new job belongs in `needs`. Only the four that a pull request with nothing but
+  # documents leaves out may be skipped, and only if `changes` succeeded and said so.
   all:
     name: All checks
-    needs: [lint, rust, window, ui, webkit]
+    needs: [changes, lint, rust, window, ui, webkit]
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Every job succeeded
+      - name: Every job that had to run succeeded
         env:
           NEEDS: ${{ toJSON(needs) }}
         run: |
           jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
-          jq -e 'all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null
+          jq -e '
+            (.changes.result == "success" and .changes.outputs.only_documents == "true") as $documents
+            | all(to_entries[];
+                .value.result == "success"
+                or ($documents and .value.result == "skipped" and (.key | IN("rust", "window", "ui", "webkit"))))
+          ' <<<"$NEEDS" >/dev/null

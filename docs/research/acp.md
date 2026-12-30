@@ -57,9 +57,9 @@ From the ACP pages, and from watching OpenCode 2.6.6 with a fake model and a cli
 
 So for step 13:
 
-- "This session" can't be OpenCode's "Always allow". Lab has to remember it itself and answer "Allow once" each time, compared with the full command or path, never with the title alone.
+- "This session" can't be OpenCode's "Always allow". Flab has to remember it itself and answer "Allow once" each time, never by the title alone. How far each engine's "always" goes was measured later ([experiment 94](../experiments/0094-what-an-engine-offers-to-remember.md)).
 - Show the command or path in full, and make hidden characters visible. The title is text from the agent.
-- A request blocks the turn until it's answered. It isn't part of the history that `session/load` repeats, so Lab's own record is the only place that knows it.
+- A request blocks the turn until it's answered. It isn't part of the history that `session/load` repeats, so Flab's own record is the only place that knows it.
 - Tell the user that rejecting ends the turn in OpenCode, so the next message has to say how to go on.
 
 ### Tool calls

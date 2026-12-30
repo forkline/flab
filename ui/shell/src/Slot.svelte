@@ -24,11 +24,13 @@ export interface Services {
     target: Ref,
     values: ActionValues | undefined,
     /** For a preview: asks in its panel, and not in a dialog. */
-    hold?: Hold,
+    hold: Hold | undefined,
+    /** The person pressed something in the tool for it, so there is nothing to ask again. */
+    isSure: boolean,
   ): Promise<Consent>
   onAllow(asks: ActionAsks, agreed: boolean): Promise<boolean>
   describe(kind: string): KindDescription | undefined
-  onOpen(tool: Tool, address: string, hold?: Hold): Promise<boolean>
+  onOpen(tool: Tool, address: string, link: Link): Promise<boolean>
   /** What the part below a tool needs where a person talks to an engine. */
   talk: TalkServices
 }
@@ -50,9 +52,9 @@ import {
   type Hold,
   type Host,
   hostTool,
+  type Link,
   type Status,
   sameRef,
-  valuesOf,
   type Would,
 } from './host.ts'
 import Icon from './Icon.svelte'
@@ -71,7 +73,7 @@ import ThereStrip from './talk/ThereStrip.svelte'
 import { isThere } from './talk/there.ts'
 import { type Asked, CommandRuns } from './tool-commands.svelte.ts'
 import { extensionOf, frameOf, isAdded, keyOf, placesIn } from './tools.ts'
-import { inFull, quoted, visibly } from './visibly.ts'
+import { inFull, visibly } from './visibly.ts'
 import WouldLine from './WouldLine.svelte'
 
 interface Input {
@@ -293,41 +295,6 @@ function answerLine(yes: boolean) {
   line?.answer(yes)
 }
 
-/** They pressed for a command, so its question opens by itself. */
-let isLooking = false
-
-/** A yes is for the command with the values that the line showed, and for this one time. */
-async function mayRun(command: string, values: ActionValues, hold: Hold) {
-  const agreed = await hold({
-    would: `run ${quoted(command)} on your computer`,
-    exactly: visibly(tool.commands[command] ?? ''),
-    more: valuesOf(values),
-    yes: 'Run it',
-  })
-  if (agreed) isLooking = true
-  return agreed
-}
-$effect(() => {
-  if (!asked || !isLooking) return
-  isLooking = false
-  looking = asked
-})
-
-const runCommand: Parameters<typeof hostTool>[1]['onRun'] = async (
-  command,
-  values,
-  signal,
-  onText,
-  hold,
-) => {
-  // The made-up data has no commands, and says so.
-  if (hold && preview !== 'made-up' && !(await mayRun(command, values, hold))) {
-    const reason = `You didn’t let the preview run ${quoted(command)}.`
-    return { result: 'declined', reason }
-  }
-  return commands.run(command, values, signal, onText)
-}
-
 function answerCommand(answer: 'yes' | 'no' | 'later') {
   const question = looking
   looking = undefined
@@ -477,8 +444,8 @@ function connect(frame: HTMLIFrameElement) {
       onConfirm: (...what) => services.onConfirm(tool, ...what),
       onAllow: services.onAllow,
       describe: services.describe,
-      onRun: runCommand,
-      onOpen: (address, hold) => services.onOpen(tool, address, hold),
+      onRun: (...what) => commands.run(...what),
+      onOpen: (address, link) => services.onOpen(tool, address, link),
       onFailed,
       onPointed: pointed,
     })
@@ -587,16 +554,10 @@ function togglePins() {
     {#if asked}
       <div class="note">
         <span>
-          {#if asked.question.changes === null}
-            This tool wants to run the command <code>{asked.question.command}</code> on your
-            computer.
-          {:else}
-            The command <code>{asked.question.command}</code> has changed since you allowed it.
-          {/if}
+          This tool wants to run the command <code>{asked.question.command}</code> on your
+          computer.
         </span>
-        <button onclick={() => (looking = asked)}>
-          {asked.question.changes === null ? 'Look at it' : 'See the change'}
-        </button>
+        <button onclick={() => (looking = asked)}>Look at it</button>
       </div>
     {/if}
     {#if commands.waits}
@@ -733,7 +694,7 @@ function togglePins() {
         api={services.api}
         conversation={mapped}
         rank={(tool.talks ? 1_000_000 : 0) + id}
-        onAnswered={() => page?.contentWindow?.focus()}
+        onAnswered={() => bringTo(page)}
         onShows={(isShown) => {
           idsAsked = isShown
         }}
@@ -767,7 +728,6 @@ function togglePins() {
     title={tool.title}
     question={looking.question}
     values={looking.values}
-    isPreview={preview !== undefined}
     answer={answerCommand}
   />
 {/if}

@@ -22,7 +22,7 @@ const openPods = async (page: Page) => {
   await expect(tool(page, 'Pods · acme/tasks').getByText('pod web')).toBeVisible()
 }
 
-test('an added tool runs its command, asks under its own name and names its file', async ({
+test('an added tool runs its command, does what is pressed in it and names its file', async ({
   page,
   create,
 }) => {
@@ -30,14 +30,11 @@ test('an added tool runs its command, asks under its own name and names its file
   await withPods(page, bench)
   await openPods(page)
 
+  // For some seconds after a press on Flab's own page, it would ask whose press this is.
+  await page.waitForTimeout(6_500)
   await tool(page, 'Pods · acme/tasks').getByRole('button', { name: 'Keep it' }).click()
-  const asked = page.getByRole('dialog')
-  await expect(asked).toContainText('in acme/tasks.pods wants to add this to your work')
-  await expect(asked).not.toContainText('tools/')
-  await asked
-    .getByRole('button', { name: /Don|Cancel|No/ })
-    .first()
-    .click()
+  await expect(page.getByRole('status').getByText(/is in your work\.$/)).toBeVisible()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 
   await tool(page, 'Pods · acme/tasks').getByRole('button', { name: 'Break' }).click()
   await expect(slot(page, 'Pods · acme/tasks').getByRole('alert')).toContainText(/main\.ts:\d+/)
@@ -232,12 +229,12 @@ test('40 parts without a command can be read and added, also on a narrow screen'
   const long = Array.from({ length: 3000 }, (_, at) => `line ${at}`).join('\n')
   push(bench, { 'notes.txt': `${long}\n` }, 'theirs/plain/parts.git')
   await item(page, 'plain/parts').getByRole('button', { name: 'Update' }).click()
-  await expect(asked.getByRole('heading', { level: 3 })).toHaveText(
-    'Use the new version of plain/parts?',
-  )
-  await expect(asked).toContainText('can do nothing that the one you have couldn’t')
+  const changed = page.getByRole('region', { name: 'What changed in plain/parts' })
+  await expect(changed).toContainText('It can do nothing that it couldn’t before.')
+  await expect(asked).toHaveCount(0)
   // All of it is there, also the last line.
-  await expect(asked.getByText('line 2999', { exact: true })).toBeAttached()
+  await changed.getByText('What changed in its files').click()
+  await expect(changed.getByText('line 2999', { exact: true })).toBeAttached()
 })
 
 test('a change by a second Flab in between makes it ask again', async ({ page, create }) => {
@@ -280,15 +277,23 @@ test('update, with and without something new, remove, and a copy that finds a fi
   await expect(page.getByText('There is nothing new.')).toBeVisible()
   push(bench, { 'tools/pods/pods.sh': '#!/bin/sh\necho "new $1"\n' })
   await press(page, 'acme/tasks', 'Update')
-  const asked = question(page)
-  await expect(asked).toContainText('“Pods” now runs: ./pods.sh {name}')
-  const text = await asked.innerText()
-  expect(text.indexOf('The new version can do more')).toBeLessThan(
-    text.indexOf('What changes in its files'),
-  )
-  await expect(asked.getByText('echo "new $1"')).toBeVisible()
-  await yes(page, 'Use it')
-  await expect(page.getByText('Done: acme/tasks.')).toBeVisible()
+  // It can do no more than before, so it is there at once, and Flab says what changed.
+  const now = page.getByRole('region', { name: 'What changed in acme/tasks' })
+  await expect(now).toContainText('It can do nothing that it couldn’t before.')
+  await expect(now).toContainText('These commands start something else now')
+  await expect(now).toContainText('./pods.sh {name}')
+  await expect(question(page)).toHaveCount(0)
+  await now.getByText('What changed in its files').click()
+  await expect(now.getByText('echo "new $1"')).toBeVisible()
+  const script = () => bench.git('flab', 'show', 'HEAD:extensions.yaml')
+  const newer = script()
+  await now.getByRole('button', { name: 'Back to the version from before' }).click()
+  await expect.poll(script).not.toBe(newer)
+  // The button is gone with what it was about, so the keyboard goes on where Flab says what happened.
+  const news = page.getByRole('status').filter({ hasText: 'acme/tasks is in another version now.' })
+  await expect(news).toBeFocused()
+  await press(page, 'acme/tasks', 'Update')
+  await expect.poll(script).toBe(newer)
 
   // A copy overwrites nothing.
   bench.write('flab/tools/pods/notes.txt', 'mine\n')
@@ -304,8 +309,15 @@ test('update, with and without something new, remove, and a copy that finds a fi
       "import type { Connector } from '@forkline/flab-connector'\nexport default { async *'flab/ticket'() {} } satisfies Connector\n",
   })
   await press(page, 'acme/tasks', 'Update')
+  const asked = question(page)
+  const text = await asked.innerText()
+  expect(text.indexOf('The new version can do more')).toBeGreaterThan(-1)
+  expect(text.indexOf('The new version can do more')).toBeLessThan(
+    text.indexOf('What changes in its files'),
+  )
+  await expect.poll(script).toBe(newer)
   await yes(page, 'Use it')
-  await expect(page.getByText('Done: acme/tasks.')).toBeVisible()
+  await expect(page.getByText('acme/tasks is in another version now.')).toBeVisible()
   bench.write(
     'flab/connections/work.yaml',
     'uses: acme/tasks.forge\ntitle: Work\nsettings: { project: shop }\n',

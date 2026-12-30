@@ -7,14 +7,16 @@ interface Props {
   rights: readonly Right[]
   /** Those that the tool didn't have before, if this is a change of one. */
   fresh?: readonly Right[] | undefined
+  /** Takes back the yes to the commands. Missing where there is none. */
+  onWithdraw?: (() => void) | undefined
 }
 
-const { rights, fresh }: Props = $props()
+const { rights, fresh, onWithdraw }: Props = $props()
 </script>
 
 <details>
   <summary>It may…{' '}{#if fresh?.length}<strong>{fresh.length} new</strong>{/if}</summary>
-  <RightsList {rights} {fresh} />
+  <RightsList {rights} {fresh} {onWithdraw} />
 </details>
 
 <style>

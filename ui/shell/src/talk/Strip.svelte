@@ -30,7 +30,7 @@ import { FLAB, type SetUp, titleOf, wordsFor } from './set-up.ts'
 import type { Answer, Card, How, TakenBack, Talked } from './source.ts'
 import WorkOnForm from './WorkOnForm.svelte'
 import { Wish } from './wish.svelte.ts'
-import { helpFor, modeOf, refusesModel, statusOf, unreadOf, works } from './words.ts'
+import { hasTurn, helpFor, modeOf, refusesModel, statusOf, unreadOf, works } from './words.ts'
 
 interface Props {
   /** For the ids of elements. The field has this one itself. */
@@ -109,6 +109,7 @@ const open = $derived(talk?.open ?? [])
 const waiting = $derived(talk?.waiting ?? [])
 const allowed = $derived(talk?.allowed ?? [])
 const isWorking = $derived(talk !== undefined && works(talk))
+const isRunning = $derived(talk !== undefined && hasTurn(talk))
 const live = $derived(services.connection === 'live')
 const folder = $derived(talk?.place?.type === 'folder' ? talk.place.path : undefined)
 
@@ -490,7 +491,7 @@ const sendSign = $derived(
 )
 const isFromTool = $derived(draft?.from !== undefined)
 const stopSign = $derived(
-  JSON.stringify([conversation?.id, isWorking, talk?.turn, waiting.length > 0]),
+  JSON.stringify([conversation?.id, isWorking, isRunning, talk?.turn, waiting.length > 0]),
 )
 $effect(() => {
   void askSign
@@ -652,7 +653,10 @@ function remove(event: MouseEvent, at: number) {
 
 /** Puts them back into the field, and says which cards didn’t come with them. */
 function restore(id: string, texts: readonly string[], along: readonly Card[] = []) {
-  const { replaced, over } = drafts.putBack(id, texts, along)
+  return notPutBack(drafts.putBack(id, texts, along))
+}
+
+function notPutBack({ replaced, over }: { replaced: string[]; over: string[] }) {
   const list = (titles: string[]) => titles.map((title) => `“${exactly(title)}”`).join(', ')
   return [
     replaced.length && `Not put back, because a newer card is there: ${list(replaced)}.`,
@@ -746,24 +750,36 @@ async function deliver() {
   const result = await mine.send()
   if (outgoing !== mine) return
   if (result.result === 'done') {
-    drafts.sent(mine.id, mine.text, mine.along)
     outgoing = undefined
     phase = 'writing'
     if (!mine.begins) {
+      drafts.sent(mine.id, mine.text, mine.along)
       if (conversation?.id === mine.id) written = result.conversation
       return
     }
+    const made = result.conversation.ref
+    // Somebody writes another new one, such as in another workspace. What is there stays with it.
+    const at = document.activeElement?.closest('.strip.new')
+    const isElsewhere = !making && !!at && at !== root
+    drafts.sent(mine.id, mine.text, mine.along)
+    // What “Work on this” put there meanwhile is for a new one.
+    if (!making) services.dropWorkOn()
+    // In the same go as the switch below, so that the field keeps its words and the cursor.
+    const left = isElsewhere ? undefined : drafts.carry(made.id, services.isNotes, mine.id)
     wish.done()
     // The next conversation begins with the default again, as after “My folder”.
     if (inFlab) wish.chosen = undefined
-    if (!making) {
-      services.notesSent()
-      services.dropWorkOn()
-    }
-    const hadKeyboard = root?.contains(document.activeElement)
+    if (!making) services.notesSent()
     // Unless the person went somewhere else meanwhile.
-    if (!conversation) onChoose(result.conversation.ref)
-    if (conversation?.id === result.conversation.ref.id) written = result.conversation
+    const goes = !conversation
+    const hadKeyboard = goes && root?.contains(document.activeElement)
+    if (goes) onChoose(made)
+    if (conversation?.id === made.id) {
+      written = result.conversation
+      // Words that changed under somebody's fingers aren't sent by the next `Enter`.
+      if (!goes && left) sends.touch()
+    }
+    if (left) report(made.id, notPutBack(left))
     await tick()
     if (hadKeyboard) focusField()
     return
@@ -940,8 +956,15 @@ $effect(() => {
 
 /** The turn that was stopped from here, until it has ended. */
 let stopping = $state.raw<{ id: string; turn: number }>()
+/**
+ * Once no turn runs and something waits to be sent, nothing is stopping any more: the engine starts
+ * for it, which may take long, and “Stop” has to work then.
+ */
 const isStopping = $derived(
-  isWorking && stopping?.id === conversation?.id && stopping?.turn === talk?.turn,
+  isWorking &&
+    stopping?.id === conversation?.id &&
+    stopping?.turn === talk?.turn &&
+    (isRunning || waiting.length === 0),
 )
 
 async function stop(event: MouseEvent, andSend: boolean) {
@@ -1363,7 +1386,8 @@ const givesWay = $derived(
           {/if}
           <div class="buttons">
           {#if isWorking}
-            {#if waiting.length > 0}
+            <!-- While the engine only starts, there is no turn that it could end. -->
+            {#if waiting.length > 0 && isRunning}
               <button
                 class="and-send"
                 aria-disabled={!stops.ready || isStopping}
@@ -1406,13 +1430,13 @@ const givesWay = $derived(
       </p>
       {#if isWorking && waiting.length > 0}
         <p id="{id}-stops" class="small quiet stops">
-          “Stop” also puts what waits back into this field. “Stop and send” ends this turn, and then
-          sends it.
+          “Stop” also puts what waits back into this field.
+          {#if isRunning}“Stop and send” ends this turn, and then sends it.{/if}
         </p>
       {/if}
       {#if madeNow}<p class="small" role="status">{madeNow}</p>{/if}
       {#if talk?.place}
-        <div class={['place small', talk.place.type === 'folder' && 'attention']}>
+        <div class="place small">
           <span>
             {#if talk.copy_removed}
               Its private copy was removed
@@ -1427,7 +1451,7 @@ const givesWay = $derived(
             <!-- The field says them, and here it is gone. -->
             {#if talk.closing}· {visibly([talk.engine, talk.model].filter(Boolean).join(', '))}{/if}
             {#if talk.mode}
-              · <span class={[talk.mode.asks === 'never' && 'never']}>{modeOf(talk.mode)}</span>
+              · {modeOf(talk.mode)}
               {#if talk.mode.paid}· paid by use, with an API key{/if}
             {/if}
             {#if wish.about[talk.engine ?? '']?.kind === 'claude'}· costs at list price{/if}
@@ -1801,16 +1825,6 @@ const givesWay = $derived(
     font-size: inherit;
     text-decoration: underline;
     text-underline-offset: 3px;
-  }
-
-  .never {
-    display: inline-block;
-    padding: 0 6px;
-    border: 1px solid currentColor;
-    border-radius: var(--flab-shape-item);
-    background: var(--flab-attention-fill);
-    color: var(--flab-attention-text);
-    font-weight: 700;
   }
 
   .attention,

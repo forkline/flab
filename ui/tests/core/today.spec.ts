@@ -127,10 +127,12 @@ test('what needs you is one list, and each row leads to where you act', async ({
   await expect(all.nth(2)).toContainText('Renew the certificate')
   await expect(all.nth(3)).toContainText('Your checks failed: acme/shop#8')
 
-  // A pull request is on the web, so Flab asks before it goes there.
-  await all.nth(3).click()
-  await expect(page.getByRole('dialog')).toContainText('https://github.com/acme/shop/pull/8')
-  await page.getByRole('dialog').getByRole('button', { name: 'Don’t open it' }).click()
+  // A pull request is on the web. The press is on Flab's own page, so it opens at once.
+  await page.context().route('https://github.com/**', (route) => route.fulfill({ body: 'there' }))
+  const [web] = await Promise.all([page.context().waitForEvent('page'), all.nth(3).click()])
+  expect(web.url()).toBe('https://github.com/acme/shop/pull/8')
+  await web.close()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
 
   await follow(page, all.nth(2), 'Work')
   await expect(itemTitle(page)).toHaveText('Renew the certificate')
@@ -281,14 +283,10 @@ test('a task becomes a work item once, with the link kept in Flab', async ({ pag
     await task.click()
     await expect(make).toBeVisible({ timeout: 500 })
   }).toPass()
-  const dialog = page.getByRole('dialog')
   await make.click()
-  await expect(dialog).toBeVisible()
-  await expect(dialog).toContainText('Ask Kim about the invoice')
-  await expect(dialog).toContainText('Daily file')
-  await dialog.getByRole('button', { name: 'Make the work item' }).click()
   await expect(task).toContainText('In your work')
   await expect(make).toHaveCount(0)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
   const { work } = await bench.flab('work')
   expect(work).toHaveLength(1)
   expect(work[0]).toMatchObject({
