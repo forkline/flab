@@ -49,6 +49,8 @@ export type Step =
   | { fail: string }
   /** Ends in the middle of the turn. */
   | { exit: number }
+  /** Neither ends the turn nor hears a “Stop”. */
+  | 'hang'
 export type Turns = Step[][]
 
 export const write = (text: string): Step => ({ run: `echo ${text} > answer` })

@@ -695,6 +695,42 @@ fn a_new_index_has_the_same_entries_and_half_a_line_waits() {
     }
 }
 
+/// A message waits until the engine has started. "Stop and send" has no turn to end then, and the
+/// message still has to go.
+#[test]
+fn stop_and_send_sends_what_waits_while_the_engine_starts() {
+    let bench = Bench::talking(&json!([[{"say": "one"}]]));
+    let gate = bench.path("go");
+    bench.change_settings(|settings| {
+        // It ends by itself, so nothing is left behind if the test fails.
+        let wait = format!(
+            "for i in $(seq 3000); do test -e {} && break; sleep 0.02; done; exec \"$0\" \"$@\"",
+            gate.display()
+        );
+        let engine = settings["engines"]["opencode"].clone();
+        settings["engines"]["opencode"] =
+            json!(["sh", "-c", wait, engine[0], engine[1], engine[2]]);
+    });
+    let server = bench.serve();
+    let own = start(&server, "First");
+    let starting = wait_for(&server, &own, "working");
+    assert_eq!(starting["turns"], 0, "{starting}");
+    assert_eq!(starting["waiting"][0]["text"], "First", "{starting}");
+    let path = format!("/api/conversations/{own}/stop");
+    server.post(&path, &json!({"turn": 0, "send": true}));
+    // The runner is done with the "Stop" before the engine is there.
+    wait_until("the stop to be done", || {
+        let record = fs::read_to_string(bench.talk_dir(&own).join("events.jsonl"));
+        record.is_ok_and(|record| record.contains(r#""type":"stopped""#))
+    });
+    bench.let_go();
+    wait_until("the answer", || {
+        let now = server.get(&format!("/api/conversations/{own}"));
+        assert_eq!(now["held"], Value::Null, "{now}");
+        now["state"] == "ready" && now["turns"] == 1 && now["waiting"] == json!([])
+    });
+}
+
 #[test]
 fn a_new_start_of_the_core_does_not_stop_a_conversation() {
     let bench = Bench::talking(&json!([[{"say": "one "}, Bench::wait_step(), {"say": "two"}]]));

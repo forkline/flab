@@ -83,6 +83,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 96 | [What can OpenCode do beyond a turn, over ACP and over HTTP?](0096-what-opencode-can-do-beyond-a-turn.md) | Over ACP it takes a message in a running turn, forks a whole session and stops one subagent. Going back with files, and a fork from a message or into another folder, need HTTP, between turns. An adapter over HTTP isn't worth it. |
 | 97 | [What can Claude Code do beyond a turn, and does it run without an account?](0097-what-claude-code-can-do-beyond-a-turn.md) | It runs with an empty home folder and a scripted model. It takes a message in a running turn, forks from any message, stops one subagent, and tells its limits with a subscription. It puts back only files that its own tools changed. |
 | 98 | [Why did four more page tests fail now and then?](0098-four-more-page-tests-that-fail-now-and-then.md) | Twice Flab: a late answer took the keyboard out of the field in the middle of a word, and a page was told that something failed because Flab stopped. A fifth lost a press, because the browser says so later than the tool. |
+| 100 | [Why did the test with the real shells time out on a busy computer?](0100-the-test-with-the-real-shells.md) | Bash ran a completion file of an installed package, which looks through all processes and can stand still. The test leaves those files out. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

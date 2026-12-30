@@ -47,6 +47,12 @@ export function checkOf({ version, tried, signed_in }: EngineCheck) {
 
 export const works = ({ state }: Conversation) => state === 'working' || state === 'asking'
 
+/** A turn runs, or what one began. Not while Flab only starts the engine for what waits. */
+export const hasTurn = ({ agents, runs_on }: Conversation) => {
+  const main = agents?.find((one) => !one.parent)?.state
+  return main === 'working' || main === 'waiting' || main === 'asking' || !!runs_on?.by_itself
+}
+
 /** The core's reasons begin with a small letter and have no full stop. */
 const reasonOf = (text: string) => visibly(text).replace(/[.\s]+$/, '')
 
