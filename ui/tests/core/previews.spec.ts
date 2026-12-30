@@ -449,7 +449,8 @@ void show()
   await done(page, bench, 1)
   await mine(page)
   // Nothing ran before somebody said yes, also not after a reload.
-  await expect(slot(page, 'Lister')).toContainText('wants to run the command list')
+  // It starts both at once, and the question that arrives first stays on the screen.
+  await expect(slot(page, 'Lister')).toContainText(/wants to run the command (list|other)/)
   await again(page)
   await slot(page, 'Lister').getByRole('button', { name: 'Look at it' }).click()
   await expect(dialog(page)).toContainText('echo one')
