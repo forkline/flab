@@ -48,8 +48,26 @@ function note(event: Event) {
     isKey: key !== undefined,
     isTab: event.type === 'keydown' && key === 'Tab',
   }
+  if (last.isTab) follow(event)
   // Somebody who goes on typing after Flab put the keyboard aside was in no preview.
   if (put && last.isKey && document.activeElement === put.place) put.time = last.time
+}
+
+/** Whether the next move of the keyboard into a tool can be a Tab on Flab's page. */
+let tabs = false
+
+/** What a Tab does on Flab's own page, it does at once. */
+function follow(tab: Event) {
+  const before = tabs
+  tabs = true
+  const stays = () => {
+    tabs = before
+  }
+  const forget = on(window, 'focusin', stays, { capture: true })
+  setTimeout(() => {
+    forget()
+    if (tab.defaultPrevented) stays()
+  })
 }
 
 function onblur(event: Event) {
@@ -70,13 +88,15 @@ function goesInto(event: Event) {
 }
 
 /**
- * The keyboard went into a tool. Right after a press on Flab's page it was that press: a Tab, or a
- * dialog that closed and gave the keyboard back.
+ * The keyboard went into a tool. Flab didn't bring it there, so it was a press in the tool, or a Tab
+ * on Flab's page. The browser gives a frame no keyboard when a dialog closes. See
+ * `docs/experiments/0103-presses-that-flab-wasnt-sure-of.md`.
  */
 function entered(event: Event) {
   const { activeElement: frame } = document
   if (!frame || !noted.has(frame) || isBrought(frame)) return
-  if (event.timeStamp - last.time > atOnce) went = { frame, time: event.timeStamp }
+  if (!tabs) went = { frame, time: event.timeStamp }
+  tabs = false
 }
 
 let forgets: (() => void)[] = []
