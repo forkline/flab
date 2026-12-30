@@ -11,6 +11,7 @@ import type { Edge, Side, Spot } from './layout.ts'
 import type { Adds } from './shared.ts'
 import { titleOfKind } from './shared.ts'
 import { folderOf } from './tools.ts'
+import { quoted } from './visibly.ts'
 
 interface Props {
   arranger: Arranger
@@ -132,7 +133,7 @@ function change() {
   onclose={() => onClose(added ?? id)}
 >
   <h2 id="place-title" class="panel-title">
-    {slot ? `Place “${titleOf(slot)}”` : 'Add a panel'}
+    {slot ? `Place ${quoted(titleOf(slot))}` : 'Add a panel'}
   </h2>
 
   {#if !slot && onMake}
@@ -206,7 +207,7 @@ function change() {
     {#each inputs as { name, source, kind, choices } (name)}
       <fieldset>
         <legend>
-          {inputs.length === 1 ? 'Shows' : `Shows as “${name}”`} the {kind.toLowerCase()} of
+          {inputs.length === 1 ? 'Shows' : `Shows as ${quoted(name)}`} the {kind.toLowerCase()} of
         </legend>
         {#each choices as choice (JSON.stringify(choice.source))}
           <label class={['radio', choice.isCircle && 'quiet']}>

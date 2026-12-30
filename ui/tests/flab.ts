@@ -103,6 +103,13 @@ export async function pressToOpen(button: Locator, opened: Locator, within?: { t
   }).toPass(within)
 }
 
+/**
+ * Until a press on it counts, as somebody waits who sees that it is pale. A click of a test does that
+ * by itself, and a key doesn't.
+ */
+export const counts = (button: Locator) =>
+  expect(button).not.toHaveAttribute('aria-disabled', 'true')
+
 /** Runs a command from the palette. */
 export async function command(page: Page, name: string) {
   await page.getByRole('button', { name: 'Commands' }).click()

@@ -70,6 +70,10 @@ pub(crate) const FIELDS: [&str; 17] = [
     "kind", "title", "wide", "inputs", "talks", "selects", "reads", "writes", "requests", "kinds",
     "actions", "events", "listens", "commands", "query", "show", "settings",
 ];
+/// The page keeps what a tool reads for each of these, so nobody can have any number of them.
+const MOST_THINGS: usize = 20;
+/// Of everything else that a tool lists. A person has to be able to read it before they say yes.
+const MOST_OTHERS: usize = 50;
 /// Fields that only code can use. A panel has none.
 const ONLY_CODE: [&str; 6] = ["talks", "reads", "writes", "requests", "events", "listens"];
 /// The files that a tool's code can be in.
@@ -197,6 +201,7 @@ pub(crate) fn read_node(
         let kind = fields.require("kind", "kind: tool", report);
         kind.and_then(|node| read_kind(node, report));
     }
+    check_counts(&fields, report);
     let title = fields.require("title", "title: Cost by factory", report);
     let title = title.and_then(|node| read_title(node, report));
     let wide = fields.take("wide");
@@ -287,6 +292,30 @@ pub(crate) fn read_node(
         commands,
         panel,
     })
+}
+
+/// Whatever a tool lists here, the page or a person has to do something for each.
+fn check_counts(fields: &Fields, report: &mut Reporter) {
+    let most = |field| match field {
+        "inputs" | "selects" => (
+            MOST_THINGS,
+            "Remove some. To show many things, read them with one list or query.",
+        ),
+        _ => (
+            MOST_OTHERS,
+            "Remove some, or make more than one tool of this one.",
+        ),
+    };
+    for field in FIELDS
+        .into_iter()
+        .filter(|name| !["query", "show"].contains(name))
+    {
+        let ((most, fix), count) = (most(field), fields.count(field));
+        if count > most {
+            let message = format!("`{field}` has {count} entries. A tool can have {most} there.");
+            report.add(fields.line_of(field), message, fix);
+        }
+    }
 }
 
 fn shows_tickets(panel: &Panel) -> bool {

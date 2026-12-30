@@ -1,7 +1,8 @@
 /** What Flab says about a question of an engine, before anybody can allow it. */
 import { expect, test } from '@playwright/test'
-import { askedOf, exactly, patchOf } from '../shell/src/talk/asks.ts'
+import { askedOf, patchOf } from '../shell/src/talk/asks.ts'
 import { formOf, valuesOf } from '../shell/src/talk/form.ts'
+import { exactly } from '../shell/src/visibly.ts'
 import { plain } from '../tool/src/blocks/log.ts'
 import { parseDiff } from '../tool/src/blocks/parse-diff.ts'
 

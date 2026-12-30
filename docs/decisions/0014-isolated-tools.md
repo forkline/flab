@@ -45,7 +45,7 @@ The parts are in [Flab UI](../../ui/README.md#how-isolation-works).
 
 - **Only while the tool has the keyboard,** which means that you just did something in it. Otherwise the answer is no.
 - **At most twice in three seconds,** together with the command palette. It may have been your press that was one too many, so the page says that nothing opened and that you can press again.
-- **The way back has the focus,** so pressing Enter by accident changes nothing.
+- **The way back has the focus,** so pressing Enter by accident changes nothing. It counts at once, and [the yes after half a second](0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared), so a press that was for the tool is no yes.
 - **For the tool, "no" is an answer like any other.**
 - **Answering and resuming don't ask again when the tool came with Flab.** They are what you came for, and the question is already on the screen. For every other tool the shell asks before these too ([0035](0035-one-file-for-a-tool.md)). The core takes only one answer to a question.
 - **When nobody knows whether an action happened, its result is `unknown`:** the reply got lost, or the core failed half way. The tool says so plainly and doesn't guess.
@@ -60,7 +60,7 @@ The parts are in [Flab UI](../../ui/README.md#how-isolation-works).
 
 What the agent gets exactly is in [Extending Flab](../extensions.md#ask-an-agent).
 
-**A preview is held by more than its frame** (accepted on 28 December 2026, not built): [what it may do before you keep it](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything).
+**A preview is held by more than its frame,** since it opens by itself: [what it may do before you keep it](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything). Where the frame isn't fully offline, Flab asks first whether it may see your work.
 
 ## Alternatives
 
