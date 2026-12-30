@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { rename } from 'node:fs/promises'
 import type { Page } from '@playwright/test'
-import { command, pressToOpen, selectRun, slot, title, tool } from '../flab.ts'
+import { command, counts, pressToOpen, selectRun, slot, title, tool } from '../flab.ts'
 import { expectReadable, fits, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import { sharingTool } from './docs.ts'
@@ -246,12 +246,14 @@ for (const theme of ['paper', 'night'])
       await page.keyboard.press('Enter')
       await expect(dialog).toContainText('wants you to agree first')
       await expect(dialog.getByRole('button', { name: 'Don’t do it' })).toBeFocused()
+      await counts(dialog.getByRole('button', { name: 'Burn', exact: true }))
       await expectReadable(page)
       expect(await sticksOut(page)).toEqual(fits)
       await page.keyboard.press('Tab')
       await page.keyboard.press('Enter')
       await expect(dialog).toHaveAccessibleName('Allow “burn”?')
       await expect(dialog.getByRole('button', { name: 'Don’t allow' })).toBeFocused()
+      await counts(dialog.getByRole('button', { name: 'Allow', exact: true }))
       await expectReadable(page)
       expect(await sticksOut(page)).toEqual(fits)
       await page.keyboard.press('Tab')

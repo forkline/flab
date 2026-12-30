@@ -262,8 +262,8 @@ Playwright's WebKit is newer than any that a system has. So in this project the 
 | Left out                                                                         | Why                                                                                |
 | -------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
 | `stuck.spec.ts`, and one test each in `adding.spec.ts` and `talk-tricks.spec.ts` | A tool in a loop                                                                   |
-| `previews.spec.ts`: a preview that hung, two tests | A tool in a loop |
-| `previews.spec.ts`: with which data a preview opens | The app's window keeps tools offline itself, so Flab doesn't ask there |
+| `previews.spec.ts`: a preview that hung, two tests                               | A tool in a loop                                                                   |
+| `previews.spec.ts`: with which data a preview opens                              | The app's window keeps tools offline itself, so Flab doesn't ask there             |
 | `isolation.spec.ts`: nothing a tool does reaches the network                     | It starts a Chromium of its own, and reads its net log                             |
 | `isolation.spec.ts`: WebRTC cannot send anything                                 | WebKit lets a tool send through WebRTC. The app's window switches that off itself. |
 | `arranging-drag.spec.ts`: with a finger                                          | The finger is moved with the DevTools protocol of Chromium                         |
