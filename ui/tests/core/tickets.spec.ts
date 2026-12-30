@@ -474,6 +474,60 @@ flab.watch('ticket', (ticket) => { document.body.textContent = ticket?.id ?? 'no
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
+test('an address in your note on a ticket opens only after a question, since a tool can write it', async ({
+  page,
+  create,
+  context,
+}) => {
+  const { bench } = await openWith(page, create, [ticket(7)])
+  bench.write(
+    'home/data/flab/work/noted.jsonl',
+    `${JSON.stringify({
+      at: '2026-12-01T10:00:00Z',
+      type: 'work.created',
+      by: { who: 'person' },
+      text: 'Noted',
+      next_step: 'Look at https://elsewhere.example/?all=it',
+      source: {
+        kind: 'flab/ticket',
+        id: 'acme/shop#7',
+        url: 'https://github.com/acme/shop/issues/7',
+      },
+    })}\n`,
+  )
+  bench.write(
+    'flab/tools/follower/extension.yaml',
+    'kind: tool\ntitle: Follower\ninputs: { ticket: flab/ticket }\nreads: [flab/ticket, flab/work]\n',
+  )
+  bench.write(
+    'flab/tools/follower/main.ts',
+    `import { connect } from '@forkline/flab-tool'
+const flab = await connect<{ inputs: { ticket: 'flab/ticket' } }>()
+flab.watch('ticket', async (ref, view) => {
+  if (!ref) return
+  const { url, next_step } = await view.read(ref)
+  document.body.textContent = next_step ?? ''
+  for (const [name, address] of [['Its own', url], ['Noted', next_step?.split(' ').at(-1)]]) {
+    const button = document.body.appendChild(document.createElement('button'))
+    button.textContent = name as string
+    button.onclick = () => void flab.open(String(address))
+  }
+})
+`,
+  )
+  await command(page, 'Open Follower')
+  await cardOf(page, 7).getByRole('button').click()
+  const follower = tool(page, 'Follower')
+  await expect(follower.getByText('Look at https://elsewhere.example')).toBeVisible()
+  await page.waitForTimeout(6_500)
+  let opened = 0
+  context.on('page', () => opened++)
+  await follower.getByRole('button', { name: 'Noted' }).click()
+  await expect(page.getByRole('dialog')).toContainText('https://elsewhere.example/?all=it')
+  await page.getByRole('dialog').getByRole('button', { name: 'Don’t open them' }).click()
+  expect(opened).toBe(0)
+})
+
 test('Flab asks for news only while somebody sees the tickets', async ({ page, create }) => {
   const { bench, board } = await openWith(page, create, [ticket(1), ticket(2)])
   await cardOf(page, 1).getByRole('button').click()

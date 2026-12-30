@@ -227,6 +227,7 @@ test('hidden characters are seen in what a panel says, and where a person agrees
 
   bench.program('kubectl', 'printf "no \u202eaccess\\n" >&2; exit 1\n')
   await panel.getByRole('button', { name: 'Run again' }).click()
+  await allow(page, 'Pods')
   await expect(panel.getByRole('alert')).toContainText('no ⟨202E⟩access')
 })
 

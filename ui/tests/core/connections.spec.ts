@@ -140,6 +140,7 @@ test('the connector for Forkline comes with Flab, and asks as one for agents', a
   create,
 }) => {
   const bench = await create()
+  await openWithout(page, bench)
   bench.write('token', 'made-up-token\n')
   chmodSync(bench.path('token'), 0o600)
   // From a file that somebody else wrote, so it waits for a yes.
@@ -147,7 +148,6 @@ test('the connector for Forkline comes with Flab, and asks as one for agents', a
     'flab/connections/forkline.yaml',
     `uses: forkline\ntitle: Forkline\nsettings: { token: ${JSON.stringify(bench.path('token'))} }\n`,
   )
-  await openWithout(page, bench)
   await command(page, 'Connections')
   await main(page).getByRole('button', { name: 'Allow Forkline…' }).click()
 

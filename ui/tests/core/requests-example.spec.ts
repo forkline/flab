@@ -352,7 +352,7 @@ test('from "New workspace" to the board of the example, with the page alone', as
   await main.getByRole('textbox').fill(filter)
   count++
   await main.getByRole('textbox').press('Enter')
-  await press(button(dialog, 'Allow'))
+  await expect(page.getByText('Saved the connection “Requests”.')).toBeVisible()
   await expect(dialog).toHaveCount(0)
   await press(
     page.getByRole('navigation', { name: 'Workspaces' }).getByRole('link', { name: 'Requests' }),
