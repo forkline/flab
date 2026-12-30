@@ -11,6 +11,7 @@
 | [4, second half. Work everywhere](wave-4-work-everywhere.md) | A foreman and its goal, repositories and automations |
 | [5. Living in it](wave-5-living-in-it.md) | Recovery screen, first start, a week in Flab |
 | [Making by talking, live](live-making.md) | Comes after 0.1.0-rc.4, and isn't built: a conversation beside what it makes, in Tools and in any workspace, and then a queue of what needs you |
+| [A workspace like T3 Code's, and harnesses in depth](workspace-and-harnesses.md) | Agreed, and next: what a day in T3 Code offers, in Flab, with Claude Code and OpenCode in equal depth |
 
 **Formats marked "proposed" aren't decided.** They are here so that a step starts from something concrete. Whoever builds the step settles them, and writes the result into the design docs before the code.
 
