@@ -1004,6 +1004,10 @@ const said = $derived(
     .join(' '),
 )
 const help = $derived(talk?.held ? helpFor(talk.held) : undefined)
+/** The line says whose turn it is, and nothing went wrong that it has to say. */
+const onlyTurn = $derived(
+  talk?.state === 'ready' && !talk.held && !talk.lost && !talk.closing && !talk.unread && !help,
+)
 /**
  * Right after Flab took the keys back, the line about them stands where “It’s your turn” was, so that
  * what somebody pressed in the tool doesn't move out of sight. A screen reader still has both.
@@ -1049,7 +1053,12 @@ const givesWay = $derived(
   >
     <!-- The form for a new conversation has a heading of its own. -->
     <p
-      class={['small', conversation && !isGone && 'status', (givesWay || !conversation) && 'words']}
+      class={[
+        'small',
+        conversation && !isGone && 'status',
+        (givesWay || !conversation) && 'words',
+        onlyTurn && 'turn',
+      ]}
       role="status"
     >
       {#if isGone || !conversation}
@@ -1909,6 +1918,42 @@ const givesWay = $derived(
 
     .brief :is(.main, .and-send, .place, .stops) {
       display: none;
+    }
+  }
+
+  /*
+   * A new tool waits, and the status, the field and the lines below it can fill a small panel by
+   * themselves. Then the card keeps room for a row of its buttons: the lines below the field scroll,
+   * and "It's your turn" is left to a screen reader. The room grows with the height from 568px,
+   * below which a phone of 320px has none beside the field. With the keyboard of a phone open, the
+   * field counts alone.
+   */
+  @media (width < 760px) and (height >= 480px), (480px <= height < 560px) {
+    .strip:has(:global([data-shown-tool])) {
+      max-height: 100%;
+
+      .top .turn {
+        position: absolute;
+        overflow: hidden;
+        width: 1px;
+        height: 1px;
+        clip-path: inset(50%);
+      }
+
+      .above {
+        flex-shrink: 1000;
+        min-height: clamp(0px, 100dvh - 568px, 72px);
+      }
+
+      .below {
+        flex: 0 1 auto;
+        min-height: 0;
+        overflow-y: auto;
+      }
+
+      textarea {
+        max-height: 12dvh;
+      }
     }
   }
 
