@@ -11,7 +11,8 @@ import { type BrowserContext, chromium, expect, type Page } from '@playwright/te
 import { toDos } from '../../shell/src/setup/todos.ts'
 import { command, slot } from '../flab.ts'
 import { Bench, type Step, type Turns } from './bench.ts'
-import { field, press, strip, talk, write } from './talking.ts'
+import { goTo } from './forms.ts'
+import { choose, field, press, strip, talk } from './talking.ts'
 import { add } from './work.ts'
 
 const list = (name: string) => process.env[name]?.split(',')
@@ -182,10 +183,29 @@ interface State {
   isNew?: boolean
   prepare?(bench: Bench): Promise<void> | void
   show?(page: Page, bench: Bench): Promise<void>
+  /** Once, after the first turn began. */
+  talks?(bench: Bench, id: string): Promise<void>
+  /** Before the page is there, to say something that no engine says here. */
+  routes?(page: Page, id: string): Promise<void>
   /** The first conversation of all. */
   alone?: boolean
   message?: string
+  /** One's own, in place of Work. */
+  workspace?: string
 }
+
+const more = 'And add it to the changelog, please'
+/** A workspace of one's own, with a narrow conversation at its side. */
+const morning = `title: Morning
+layout:
+  columns:
+    - width: 8
+      panels:
+        - { id: runs, tool: flab/run-list, title: Runs }
+    - width: 4
+      panels:
+        - { id: talk, tool: flab/conversation }
+`
 
 const states: Record<string, State> = {
   start: { turns: [], isNew: true, alone: true },
@@ -234,7 +254,7 @@ const states: Record<string, State> = {
         'until_cancelled',
       ],
     ],
-    clock: 66,
+    clock: 56,
     async show(page) {
       await talk(page).locator('summary:visible', { hasText: 'Changed money.rs' }).click()
       await talk(page).locator('summary:visible', { hasText: 'Run the receipt tests' }).click()
@@ -243,9 +263,10 @@ const states: Record<string, State> = {
   waits: {
     turns: [[...begin, testing('in_progress'), 'until_cancelled']],
     clock: 51,
+    async talks(bench, id) {
+      await bench.flab('talk', id, more, '--no-wait')
+    },
     async show(page) {
-      await expect(talk(page).getByText('Run the receipt tests')).toBeVisible()
-      await write(page, 'And add it to the changelog, please')
       await expect(press(page, 'Stop and send')).toBeVisible()
     },
   },
@@ -339,6 +360,79 @@ const states: Record<string, State> = {
   own: {
     turns: [[...begin, testing('in_progress'), 'until_cancelled']],
     clock: 42,
+  },
+  long: {
+    turns: [done, done, [...begin, testing('in_progress'), 'until_cancelled']],
+    clock: 42,
+    async talks(bench, id) {
+      for (const [at, text] of [more, 'And in the other currency?'].entries()) {
+        await expect.poll(async () => (await bench.flab('show', id)).answered).toBeTruthy()
+        await settled(bench, id, 'ready')
+        await bench.flab('talk', id, text, '--no-wait')
+        await expect.poll(async () => (await bench.flab('show', id)).turn).toBe(at + 2)
+      }
+    },
+    async show(page) {
+      await talk(page)
+        .getByText('In the other currency?')
+        .or(talk(page).getByRole('main'))
+        .first()
+        .hover()
+      await page.mouse.wheel(0, -700)
+      await page.waitForTimeout(300)
+    },
+  },
+  model: {
+    turns: [done],
+    async routes(page, id) {
+      await page.route(new RegExp(`/conversations/${id}(\\?|$)`), async (route) => {
+        const heard = await route.fetch()
+        const gone = 'claude-old-model'
+        const held = `the engine doesn't take the model “${gone}”`
+        const waiting = [{ id: 'm9', text: more, at: new Date().toISOString() }]
+        const json = { ...(await heard.json()), held, waiting, chosen_model: gone }
+        await route.fulfill({ response: heard, json })
+      })
+    },
+    async show(page) {
+      await expect(press(page, 'Choose a model')).toBeVisible()
+    },
+  },
+  signin: {
+    turns: [],
+    isNew: true,
+    async routes(page) {
+      await page.route(/\/engines\/claude$/, (route) =>
+        route.fulfill({ json: { version: '2.0.0', tried: true, signed_in: false } }),
+      )
+    },
+    async show(page) {
+      await field(page).fill(wish)
+      await expect(press(page, 'Check again')).toBeVisible()
+    },
+  },
+  kept: {
+    turns: [[...inCopy, ...done]],
+    async show(page) {
+      const keep = press(page, 'Keep…')
+      const note = talk(page).getByText(/^You made the branch|The branch .* was made/)
+      await expect(keep.or(note).first()).toBeVisible()
+      if (await note.isVisible()) return
+      await keep.click()
+      const form = page.getByRole('dialog', { name: 'Next step' })
+      await form.getByRole('radio', { name: 'Only a branch' }).check()
+      await form.getByRole('button', { name: 'Make the branch' }).click()
+      await expect(note).toBeVisible()
+    },
+  },
+  side: {
+    turns: [[...begin, testing('in_progress'), 'until_cancelled']],
+    clock: 42,
+    async prepare(bench) {
+      bench.write('flab/workspaces/morning.yaml', morning)
+      bench.commit('flab')
+    },
+    workspace: 'morning',
   },
   item: {
     turns: [done],
@@ -521,6 +615,7 @@ async function real(state: string, scene: State) {
       await expect
         .poll(async () => (await bench.flab('show', id)).turn, { timeout: 30_000 })
         .toBeGreaterThan(0)
+      await scene.talks?.(bench, id)
     }
     for (const theme of themes) {
       for (const width of widths) {
@@ -557,10 +652,12 @@ async function real(state: string, scene: State) {
           for (const todo of toDos(now)) console.log('Left to set up:', todo.title)
           await route.fulfill({ response: heard, json: now })
         })
+        await scene.routes?.(page, id)
         await page.goto(await bench.link())
-        await command(page, 'Go to Work')
+        if (scene.workspace) await goTo(page, scene.workspace)
+        else await command(page, 'Go to Work')
         try {
-          if (id) await open(page)
+          if (id) await choose(page, /Round totals once/)
           await scene.show?.(page, bench)
         } catch (error) {
           await page.screenshot({ path: path(state, width, theme, 'failed') })
@@ -577,15 +674,4 @@ async function real(state: string, scene: State) {
   } finally {
     await bench.close().catch((error) => console.log('close:', error.message))
   }
-}
-
-async function open(page: Page) {
-  const phone = (page.viewportSize()?.width ?? 0) < 760
-  if (phone) await page.getByRole('button', { name: 'All conversations' }).click()
-  await slot(page, 'Conversations')
-    .locator('iframe')
-    .contentFrame()
-    .getByRole('button', { name: /Round totals once/ })
-    .click()
-  await expect(talk(page).getByText('off by a cent')).toBeVisible()
 }
