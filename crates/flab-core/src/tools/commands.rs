@@ -553,8 +553,13 @@ impl Tools {
         let preview = preview.map(str::to_owned);
         self.blocking(tool, move |tools, tool| {
             // Without it, nobody knows whose yes is meant.
-            if preview.as_ref().is_some_and(|version| tools.version(tool, version).is_none()) {
-                return Err(Error::NotFound("this preview isn't there any more".to_owned()));
+            if preview
+                .as_ref()
+                .is_some_and(|version| tools.version(tool, version).is_none())
+            {
+                return Err(Error::NotFound(
+                    "this preview isn't there any more".to_owned(),
+                ));
             }
             let made = preview.and_then(|version| tools.made_in(tool, &version));
             let places = made.map_or_else(

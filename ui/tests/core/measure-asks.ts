@@ -13,7 +13,7 @@ import { askFor, dialog, goTo } from './forms.ts'
 const rounds = 10
 const manyLines = 200_000
 /** The commands that are allowed already. */
-const pressed = new Set<string>()
+let isAllowed = false
 
 const files = { ...counter, 'main.ts': `${counter['main.ts']}\ndocument.title = 'x'\n` }
 const bench = await Bench.create({
@@ -135,8 +135,9 @@ await bench.close()
 
 async function press(page: Page, name: string) {
   await tool(page, 'Lines').getByRole('button', { name, exact: true }).click()
-  if (name === 'stop' || pressed.has(name)) return
-  pressed.add(name)
+  // One yes is for all commands of the tool.
+  if (name === 'stop' || isAllowed) return
+  isAllowed = true
   await slot(page, 'Lines').getByRole('button', { name: 'Look at it' }).click()
   await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
 }

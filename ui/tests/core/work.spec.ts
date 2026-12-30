@@ -1,6 +1,6 @@
 /** Work items: the field that makes one, the Work workspace, and what a tool can do to one. */
 import type { Page } from '@playwright/test'
-import { chooseProduct, command, pressToOpen, resize, slot, tool } from '../flab.ts'
+import { chooseProduct, command, resize, slot, tool } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, question, runsOf, state, test, viewer } from './base.ts'
 import { approve, type Turns, write } from './bench.ts'

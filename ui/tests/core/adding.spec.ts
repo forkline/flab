@@ -30,6 +30,8 @@ test('an added tool runs its command, does what is pressed in it and names its f
   await withPods(page, bench)
   await openPods(page)
 
+  // For some seconds after a press on Flab's own page, it would ask whose press this is.
+  await page.waitForTimeout(6_500)
   await tool(page, 'Pods · acme/tasks').getByRole('button', { name: 'Keep it' }).click()
   await expect(page.getByRole('status').getByText(/is in your work\.$/)).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
