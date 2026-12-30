@@ -744,8 +744,8 @@ async function deliver() {
     }
     const made = result.conversation.ref
     // Somebody writes another new one, such as in another workspace. What is there stays with it.
-    const at = document.activeElement
-    const isElsewhere = at !== field && at?.getAttribute('data-draft') === newOne
+    const at = document.activeElement?.closest('.strip.new')
+    const isElsewhere = !!at && at !== root
     drafts.sent(mine.id, mine.text, mine.along)
     // What “Work on this” put there meanwhile is for a new one.
     services.dropWorkOn()

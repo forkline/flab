@@ -174,7 +174,10 @@ test('what was written here leaves the new one of another tab too', async ({
   await expect(status(other)).toContainText('It’s your turn.')
 })
 
-test('what “Work on this” puts there meanwhile stays for a new one', async ({ page, create }) => {
+test('what “Work on this” puts there meanwhile doesn’t go into the made one', async ({
+  page,
+  create,
+}) => {
   const bench = await create({ talk: [answer] })
   bench.write('flab/products/shop/notes/money.md', 'Amounts are in cents.\n')
   bench.commit('flab')
@@ -237,6 +240,31 @@ test('somebody who writes another new one elsewhere keeps it under their fingers
   await expect(field(page)).toHaveValue(`${first} And why`)
   await expect(field(page)).toBeFocused()
 })
+
+for (const [where, control] of [
+  ['“Send”', (page: Page) => press(page, 'Send')],
+  ['a choice', (page: Page) => strip(page).getByRole('radio', { name: 'A private copy' })],
+] as const) {
+  test(`and so does somebody whose keyboard is on ${where} there`, async ({ page, create }) => {
+    const bench = await create({ talk: [answer] })
+    bench.write('flab/workspaces/second.yaml', second)
+    await bench.serve()
+    await openTalk(page, bench)
+    const letGo = await hold(page)
+    await sendWithEnter(page)
+    await command(page, 'Go to Second')
+    await expect(field(page)).toHaveValue(first)
+    await field(page).press('End')
+    await page.keyboard.type(' And why')
+    await control(page).focus()
+    await expect(control(page)).toBeFocused()
+    letGo('arrive')
+    const there = page.getByRole('textbox', { name: 'Message', exact: true, includeHidden: true })
+    await expect(there).toHaveValue('')
+    await expect(field(page)).toHaveValue(`${first} And why`)
+    await expect(control(page)).toBeFocused()
+  })
+}
 
 test('it still says that Flab wrote it, beside what was written in the made one', async ({
   page,
