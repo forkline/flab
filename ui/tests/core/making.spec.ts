@@ -172,13 +172,20 @@ test('one that makes a tool can be told apart in the list of conversations', asy
   await bench.open(page)
   await openMaking(page)
   await send(page, 'Count something for me')
-  await endedTurns(bench, await idOfMaking(page), 1)
-  await goTo(page, 'work')
+  const id = await idOfMaking(page)
+  await endedTurns(bench, id, 1)
+  // With a press, as a person does. Right after somebody wrote, the keyboard stays there otherwise.
+  await page
+    .getByRole('link', { name: /^Work\b/ })
+    .first()
+    .click()
   const row = page
     .frameLocator('iframe[title="Conversation"]')
     .getByRole('list', { name: 'Conversations' })
     .getByRole('button', { name: /Count something for me/ })
   await expect(row).toContainText('makes a tool')
+  await row.click()
+  await expect(page).toHaveURL(new RegExp(`#tools/make/${id}$`))
 })
 
 test('without a tool in the end, it says so and what to do', async ({ page, create }) => {

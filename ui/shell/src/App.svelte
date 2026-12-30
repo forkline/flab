@@ -906,10 +906,8 @@ async function followWork(work: Ref) {
  * field.
  */
 async function showTalk(conversation: Ref | null, byTool = false): Promise<HTMLElement | null | undefined> {
-  if (conversation && !isThere(conversation) && api.edits) {
-    const found = (await readOnce(conversation).catch(() => undefined)) as Conversation | undefined
-    if (found?.makes) return showMaking(conversation, byTool)
-  }
+  if (conversation && !isThere(conversation) && api.edits && (await isMaking(conversation)))
+    return showMaking(conversation, byTool)
   const here = rooms.find(({ workspace }) => workspace.id === current)
   const room = here?.board.talking() ? here : rooms.find(({ workspace }) => workspace.id === 'work')
   if (!room) return
@@ -933,6 +931,17 @@ async function showTalk(conversation: Ref | null, byTool = false): Promise<HTMLE
   target?.focus({ preventScroll: byTool })
   if (!byTool) target?.dispatchEvent(new Event('flab:chosen', { bubbles: true }))
   return target
+}
+
+/**
+ * If Flab doesn't say soon, the conversation is shown where the others are. Its tool is there as well,
+ * and nobody looks at a page where their press did nothing.
+ */
+async function isMaking(conversation: Ref) {
+  const read = readOnce(conversation).catch(() => undefined)
+  const late = new Promise<undefined>((resolve) => setTimeout(resolve, 1_000))
+  const found = (await Promise.race([read, late])) as Conversation | undefined
+  return Boolean(found?.makes)
 }
 
 /** One that makes a tool is in Tools, with the tool beside it. */
