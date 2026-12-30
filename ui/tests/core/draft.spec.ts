@@ -254,6 +254,48 @@ test('in a workspace that you had, what is new and what changed says so', async 
   await expect(stage(page).getByText('New', { exact: true })).toHaveCount(0)
 })
 
+test('a tool of yours that runs commands waits again when the agent gives it another value', async ({
+  page,
+  create,
+}) => {
+  const says = (word: string) =>
+    workspace(
+      'Costs',
+      ['3', `id: says, tool: local/says, settings: { word: ${word} }`],
+      ['7', count],
+    )
+  const { bench, id } = await begin(
+    page,
+    create,
+    [arranges(says('one'), 0), { say: 'It is at its left.' }],
+    [arranges(says('two'), 1), { say: 'It says something else.' }],
+  )
+  bench.write(
+    'flab/tools/says/extension.yaml',
+    `kind: tool
+title: Says
+commands: { say: echo one }
+settings:
+  word: { title: Word, choices: [one, two, three] }
+query: { from: say, where: { name: "{word}" } }
+show: { list: { title: name } }
+`,
+  )
+  await send(page, 'Put what it says beside it')
+  const open = panel(page, 'Says').getByRole('button', { name: 'Open it' })
+  await expect(open).toBeVisible()
+  await expect(panel(page, 'Says')).toContainText('echo one')
+  await open.click()
+  await expect(open).toHaveCount(0)
+  // The command still asks before it first runs.
+  await expect(panel(page, 'Says')).toContainText('This tool wants to run the command')
+  await endedTurns(bench, id, 2)
+  await send(page, 'Let it say something else')
+  await expect(open).toBeVisible()
+  await expect(panel(page, 'Says').locator('iframe')).toHaveCount(0)
+  await endedTurns(bench, id, 3)
+})
+
 for (const theme of ['paper', 'night'])
   for (const [width, height] of [
     [390, 844],

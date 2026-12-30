@@ -127,6 +127,8 @@ impl Tools {
             })
             .transpose()?;
         let mut planned: Vec<(String, Planned)> = Vec::new();
+        // Those that weren't there before.
+        let mut gone = Vec::new();
         if let (Some((tools, ..)), Some(commit)) = (&repository, &kept.commit) {
             for tool in &committed {
                 let now = tools.now(tool)?;
@@ -134,6 +136,9 @@ impl Tools {
                     return Err(changed(format!("the tool {tool}")));
                 }
                 let files: Files = tools.before(tool, commit)?;
+                if files.is_empty() {
+                    gone.push(tool.clone());
+                }
                 let message = format!("Take back the tool {tool}");
                 let one = plan(tools, tool, now, files, message, Vec::new())?;
                 planned.extend(one.map(|one| (tool.clone(), one)));
@@ -163,6 +168,9 @@ impl Tools {
             }
         }
         drop(repository);
+        for tool in &gone {
+            self.forget_yes(tool)?;
+        }
 
         let revisions = shown::read(&dir);
         for tool in &committed {

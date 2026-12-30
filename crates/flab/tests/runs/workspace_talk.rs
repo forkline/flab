@@ -8,7 +8,8 @@ use serde_json::{Value, json};
 use crate::agents::{call, text_of};
 use crate::bench::{Bench, id, wait_until};
 use crate::edits::Flab;
-use crate::talk_tools::Talk;
+use crate::talk_tools::{Talk, saying};
+use crate::tools::wait_for;
 
 const COST: &str = "# Of all factories\nkind: tool\ntitle: Cost by factory\nquery:\n  from: flab/run\n  \
                     group: factory\n  measure: { sum: cost }\nshow: bars\n";
@@ -332,6 +333,53 @@ fn a_panel_without_code_is_built_for_the_draft_and_goes_into_the_workspace() {
     let kept = yours["columns"][0]["panels"][0].clone();
     assert_eq!(kept["tool"], "local/plain.spent");
     assert_eq!(kept["own"]["title"], "Spent", "{kept}");
+}
+
+#[test]
+fn keeping_a_workspace_is_no_yes_to_the_commands_of_its_tools() {
+    let talk = Talk::begin(&[]);
+    let server = &talk.flab.server;
+    let titled = |title: &str| {
+        let is_there = |tool: &Value| tool["title"] == title && tool["version"].is_string();
+        wait_for(server, "cost", title, is_there)
+    };
+    let allow = |asked: &Value, preview: &Value| {
+        assert_eq!(talk.allow("cost", preview, asked, None), 200);
+    };
+    // The yes to what the conversation makes is for previews, and none to what is kept.
+    talk.show("cost", &saying("one")).unwrap();
+    talk.workspace(COSTS, 0).unwrap();
+    let preview = talk.preview("cost", 1);
+    let asked = talk.run("cost", Some(&preview));
+    assert_eq!(asked["result"], "asks", "{asked}");
+    allow(&asked, &preview);
+    assert_eq!(talk.run("cost", Some(&preview))["output"], "one\n");
+
+    let kept = talk.done("/keep", &keep(1, "press"));
+    assert_eq!(kept["tools"], json!(["cost"]));
+    titled("Says one");
+    let asked = talk.run("cost", None);
+    assert_eq!(asked["result"], "asks", "{asked}");
+    allow(&asked, &Value::Null);
+    assert_eq!(talk.run("cost", None)["output"], "one\n");
+
+    // Taken back, and another one of its name comes: that asks for itself.
+    talk.done("/take-back", &json!({"turn": kept["turn"], "key": "back"}));
+    let file = "flab/tools/cost/extension.yaml";
+    talk.flab.bench.write(file, &saying("two"));
+    titled("Says two");
+    let asked = talk.run("cost", None);
+    assert_eq!(asked["result"], "asks", "{asked}");
+
+    // Also if its folder went away by hand, and the yes stayed.
+    allow(&asked, &Value::Null);
+    fs::remove_dir_all(talk.flab.bench.path("flab/tools/cost")).unwrap();
+    talk.done(
+        "/keep",
+        &keep(talk.draft()["turn"].as_u64().unwrap(), "again"),
+    );
+    titled("Says one");
+    assert_eq!(talk.run("cost", None)["result"], "asks");
 }
 
 #[test]

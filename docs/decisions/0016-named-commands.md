@@ -35,7 +35,8 @@ How a command is written, with every field and number, is in [Extending Flab](..
 
 | Tool | Your yes | It lasts |
 | --- | --- | --- |
-| **You kept it from its preview** | "Keep" is the yes. There is no second question. | Until you take it back or remove the tool |
+| **You kept it from its preview** | "Keep" is the yes, because its plan names the commands. There is no second question. | Until you take it back or remove the tool |
+| **You kept it with a [workspace](0099-a-workspace-is-a-file.md#with-an-agent)** | One, with its first command. That "Keep" is for several tools and doesn't name their commands. | The same |
 | **An agent makes it in a conversation** | One, with the first command that a tool of this conversation runs, for all commands of all tools that it makes | As long as the conversation, or until you take it back |
 | **It came into your Flab repository in another way:** you wrote it, or it came with a `git pull` | One, with its first command | As for a tool that you kept |
 | **It is an extension of somebody else** | The one when you added it ([0072](0072-what-an-extension-is-made-of.md#trust)) | As for a tool that you kept |

@@ -80,8 +80,6 @@ const drafting = untrack(() =>
 const draft = $derived(drafting?.draft)
 const panels = $derived(panelsIn(draft?.columns ?? []))
 let workspace = $state.raw<Workspace>()
-/** The panels whose tool the person let start, as it may run commands. */
-let opened = $state.raw<string[]>([])
 
 /** The tool that is the only one, and nothing was arranged. */
 const alone = $derived.by(() => {
@@ -127,7 +125,8 @@ function show() {
   board.rename(panelsIn(layout.columns))
   board.about = boards.about
   board.repository = boards.repository
-  for (const panel of panelsIn(layout.columns)) panel.opened ||= opened.includes(panel.id)
+  for (const panel of panelsIn(layout.columns))
+    panel.opened ||= drafting?.opened.includes(panel.id) ?? false
   board.apply(layout, drafting?.toolsFrom(boards.tools) ?? boards.tools)
   const mine = draft?.name ? boards.find(draft.name)?.settings : undefined
   const settings = Object.fromEntries(
@@ -148,7 +147,7 @@ function show() {
   }
 }
 $effect(() => {
-  void [draft, name, opened, boards.tools, boards.about, boards.repository]
+  void [draft, name, drafting?.opened, boards.tools, boards.about, boards.repository]
   untrack(show)
 })
 
@@ -164,7 +163,7 @@ function keep() {
   const base = draft?.name ? boards.find(draft.name) : undefined
   // What yours is built on, as when it is arranged by hand.
   const from = base?.yours?.columns ? base.yours.base : base?.base?.revision
-  void drafting?.keep(from, draft?.name ? undefined : title, opened)
+  void drafting?.keep(from, draft?.name ? undefined : title)
 }
 
 /** Tools of the conversation that are there to be pointed at, by panel. */
@@ -260,10 +259,7 @@ const isMade = (slot: Opened) =>
         touched: drafting?.touched ?? [],
         onChanged: () => void drafting?.arrange(board.arrangement()),
       }}
-      onOpenIt={async (key) => {
-        const panel = panelsIn(workspace?.layout?.columns ?? []).find((one) => one.key === key)
-        if (panel) opened = [...opened, panel.id]
-      }}
+      onOpenIt={async (key) => drafting?.open(key)}
       onUse={() => {}}
       isPutAway={false}
       onSave={undefined}

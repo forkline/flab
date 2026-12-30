@@ -274,6 +274,7 @@ impl Tools {
             _ => Vec::new(),
         };
         let Some(mut planned) = plan(&repository, tool, now, files, message, lost)? else {
+            self.note_yes(tool, edit, by)?;
             self.note(tool, (edit, made), flab, by)?;
             return Ok(Step::Done(Edited::Same {}));
         };
@@ -284,6 +285,7 @@ impl Tools {
             let first = plan.commits.first().map_or("", String::as_str);
             let commit = repository.change(&held, tool, &now, &edits, [first, last])?;
             drop(held);
+            self.note_yes(tool, edit, by)?;
             self.note(tool, (edit, made), flab, by)?;
             self.want();
             return Ok(Step::Done(Edited::Done { commit }));
@@ -418,6 +420,16 @@ impl Tools {
         })
     }
 
+    /// The plan names the commands of the tool beside the button that keeps it, so that press is the
+    /// yes to them. "Keep" of a workspace names none, and is no yes.
+    fn note_yes(&self, tool: &str, edit: &Edit, by: &Asker) -> Result<()> {
+        match edit {
+            Edit::Take { .. } => self.yes_by_keeping(tool, &self.folder_of(tool)?, by),
+            Edit::Remove {} => self.forget_yes(tool),
+            _ => Ok(()),
+        }
+    }
+
     /// Remembers which tool takes the place of one of Flab's.
     pub(super) fn note(
         &self,
@@ -428,11 +440,6 @@ impl Tools {
     ) -> Result<()> {
         let copied = self.copied(tool);
         let folder = self.folder_of(tool)?;
-        match edit {
-            Edit::Take { .. } => self.yes_by_keeping(tool, &folder, by)?,
-            Edit::Remove {} => self.forget_yes(tool)?,
-            _ => {}
-        }
         let known = copied.filter(|copied| copied.folder == folder);
         // A new tool with the name of an old copy is something else.
         let is_new = match edit {

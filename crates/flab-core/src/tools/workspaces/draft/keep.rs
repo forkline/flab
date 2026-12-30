@@ -248,6 +248,12 @@ impl Tools {
         };
         let commit = match repository {
             Some((repository, held)) => {
+                // A new one asks for itself, whatever had its name before.
+                for (tool, one) in &tools.planned {
+                    if one.now.files.is_empty() {
+                        self.forget_yes(tool)?;
+                    }
+                }
                 match commit(&repository, &held, &name, &tools.planned, None) {
                     Ok(commit) => Some(commit),
                     Err(error) => {
@@ -268,6 +274,8 @@ impl Tools {
             }
             None => None,
         };
+        // The page names no commands beside this "Keep", so it is no yes to them, as that of a single
+        // tool is. One that the person allowed before stays allowed.
         for (tool, revision) in &tools.all {
             let of = InTalk {
                 id: id.to_owned(),

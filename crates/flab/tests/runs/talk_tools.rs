@@ -81,7 +81,7 @@ impl Talk {
     }
 
     /// The version of the preview that the person looks at.
-    fn preview(&self, name: &str, revision: u64) -> Value {
+    pub fn preview(&self, name: &str, revision: u64) -> Value {
         let look = json!({"conversation": self.of(revision)});
         let path = format!("/api/tools/{name}/preview");
         let (status, preview) = self.flab.page().post(&path, None, &look);
@@ -90,7 +90,7 @@ impl Talk {
     }
 
     /// Asks for the command `say` as the preview does, or as the tool itself.
-    fn run(&self, name: &str, preview: Option<&Value>) -> Value {
+    pub fn run(&self, name: &str, preview: Option<&Value>) -> Value {
         let mut body = json!({"values": {}});
         if let Some(preview) = preview {
             body["preview"] = preview["version"].clone();
@@ -98,7 +98,7 @@ impl Talk {
         self.flab.server.post(&say(name, "run"), &body)
     }
 
-    fn allow(&self, name: &str, preview: &Value, asked: &Value, tool: Option<&str>) -> u16 {
+    pub fn allow(&self, name: &str, preview: &Value, asked: &Value, tool: Option<&str>) -> u16 {
         let version = &preview["version"];
         let yes = json!({"content": asked["question"]["content"], "preview": version});
         let page = self.flab.page();
@@ -119,7 +119,7 @@ fn wait_for_key(bench: &Bench) -> Value {
 }
 
 /// A tool with a command that prints this.
-fn saying(word: &str) -> String {
+pub fn saying(word: &str) -> String {
     format!(
         "kind: tool\ntitle: Says {word}\ncommands:\n  say: echo {word}\nquery: {{ from: say }}\n\
          show: {{ list: {{ title: name }} }}\n"

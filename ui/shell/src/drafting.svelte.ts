@@ -5,6 +5,7 @@
 import type { Conversation } from '@forkline/flab-tool'
 import { untrack } from 'svelte'
 import {
+  type DraftStep,
   type DraftWorkspace,
   type FileColumn,
   type FlabApi,
@@ -50,6 +51,11 @@ export class Drafting {
     !this.isKept &&
       (this.#panels.some(({ draft }) => draft) || (this.draft?.taken_out.length ?? 0) > 0),
   )
+  /**
+   * The panels whose tool the person let start although it runs commands, each with its key then. The
+   * core gives a panel another one when something else reaches it.
+   */
+  #opened = $state.raw<Record<string, string>>({})
   /** The panels that the last step changed. */
   touched = $state.raw<string[]>([])
   readonly canKeep = $derived(
@@ -93,6 +99,13 @@ export class Drafting {
     this.draft = draft
     if (draft.turn > turn) {
       const steps = draft.steps.filter((step) => step.turn > turn)
+      // What the person connects differently is their own yes, and what the agent does isn't.
+      const isTheirs = steps.every(({ did }) => theirs.has(did))
+      const left = panelsIn(draft.columns).filter(({ id, key }) => {
+        const was = this.#opened[id]
+        return was !== undefined && (isTheirs || was === key)
+      })
+      this.#opened = Object.fromEntries(left.map(({ id, key }) => [id, key]))
       this.touched = steps.flatMap(({ changes }) => changes.map(({ panel }) => panel))
     }
     this.#of.show()
@@ -120,6 +133,15 @@ export class Drafting {
     this.busy = false
   }
 
+  /** The ids of the panels whose tool the person let start. */
+  readonly opened = $derived(Object.keys(this.#opened))
+
+  /** Lets the tool of the panel with this key start, as the person sees it. */
+  open(key: string) {
+    const panel = this.#panels.find((one) => one.key === key)
+    if (panel) this.#opened = { ...this.#opened, [panel.id]: key }
+  }
+
   /** Something was changed without arranging, such as that a panel was closed. */
   arrange({ columns, phone }: { columns: FileColumn[]; phone: string[] }) {
     return this.#doing(async () => {
@@ -144,10 +166,11 @@ export class Drafting {
   }
 
   /** All of it with one press: the tools, and where they are. `base` is missing for a new one. */
-  keep(base: string | undefined, title: string | undefined, opened: string[]) {
+  keep(base: string | undefined, title: string | undefined) {
     return this.#doing(async (key) => {
       if (!this.draft) return
       const { turn, seen } = this.draft
+      const { opened } = this
       const { api, id } = this.#of
       await api.talks.keepDraft(id, { turn, seen, base, title, opened, key })
       const kept = this.#panels.flatMap(({ tool, shown }) =>
@@ -200,5 +223,8 @@ export class Drafting {
     return this.#panels.find(({ id }) => id === panel)?.draft_settings
   }
 }
+
+/** What only the person does, and that brings back nothing of the agent's. */
+const theirs = new Set<DraftStep['did']>(['arrange', 'kept', 'taken_back'])
 
 const wordsOf = (error: unknown) => (error instanceof Error ? error.message : String(error))

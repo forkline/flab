@@ -120,7 +120,7 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 
 ### With an agent
 
-**Accepted on 28 December 2026.** The core and its API are built, and of the page the way from a tool to a workspace. "Change with an agent" at the side of any workspace isn't built yet. [The plan](../plans/live-making.md#4-one-conversation-for-a-tool-or-a-whole-workspace) has the steps, and [two prototypes](../design/README.md#making-by-talking) show it. Since 29 December 2026 it is one feature with ["Ask an agent" in Tools](0015-three-ways-to-make-a-tool.md#making-by-talking-live).
+**Accepted on 28 December 2026.** The core and its API are built, and of the page the way from a tool to a workspace. Not built yet are "Change with an agent" at the side of any workspace, "Back to before" at a step in the conversation, "Show mine", and that a step waits while you drag or type. [The plan](../plans/live-making.md#4-one-conversation-for-a-tool-or-a-whole-workspace) has the steps, and [two prototypes](../design/README.md#making-by-talking) show it. Since 29 December 2026 it is one feature with ["Ask an agent" in Tools](0015-three-ways-to-make-a-tool.md#making-by-talking-live).
 
 **One conversation is enough for a workspace,** with its tools. "Change with an agent" is next to "Arrange", in the commands and in `⋯` of each panel, in every workspace, and a conversation from "Ask an agent" can end as a workspace too, when you say "put the runs beside it". What the agent changes shows up in the workspace itself, as it happens.
 
@@ -162,7 +162,9 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 
 **Rules that hold here too:**
 
-- **A tool with `commands` waits with "Open it"** where the agent put it, unless you [allowed the tool](0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands) before. A setting or a command that the agent changed makes it wait again.
+- **A tool of yours with `commands` waits with "Open it"** where the agent put it, also when you [allowed the tool](0016-named-commands.md#you-allow-a-tool-once-with-all-its-commands) before. A setting, or something that it follows, that the agent changed makes it wait again. What you arrange doesn't.
+- **A tool that this conversation made goes by its yes,** as a preview anywhere: one for all commands of all tools that the conversation makes.
+- **"Keep" of a workspace is no yes to commands,** because it doesn't name them. A tool that is new asks once, with its first command. One that you allowed before stays allowed, as with any change by your agent.
 - **Nothing moves under your hand.** A step waits while you drag, press or type in a panel, for two seconds at most, then it says that it waits. For half a second after something moved, no press counts there.
 - **If the file or yours changes meanwhile,** the draft goes on, with the line that arranging has for this. "Keep" then asks you to look again. Two conversations about one workspace have a draft each, and meet each other in the same way.
 - **It has an end:** 30 steps for one message of yours, 60 tries in an hour with those that are refused, 12 panels that are new, and 100 KB.
