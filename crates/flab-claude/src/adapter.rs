@@ -618,7 +618,7 @@ impl Adapter {
         let opening = session.opening.is_some();
         match mode.as_str() {
             Some(mode) if !opening && mode != session.options.mode => {
-                session.options.mode = tools::cut(mode, 100);
+                session.options.now_in(tools::cut(mode, 100));
                 self.options_changed(None);
             }
             _ => {}
@@ -744,9 +744,11 @@ impl Adapter {
             Some(Err(why)) => return self.deny(&id.into(), &format!("Flab refused this: {why}.")),
             _ => {}
         }
-        let Some((main, place, folder)) = self.session.as_ref().map(|session| {
+        let Some((main, place, folder, mode)) = self.session.as_ref().map(|session| {
             let place = session.place.clone();
-            (session.id.clone(), place, session.folder.clone())
+            let mode = session.options.before_plan.clone();
+            let mode = mode.unwrap_or_else(|| "default".into());
+            (session.id.clone(), place, session.folder.clone(), mode)
         }) else {
             return self.deny(&id.into(), "There is no session yet.");
         };
@@ -758,6 +760,7 @@ impl Adapter {
             session: agent.as_deref().unwrap_or(&main),
             place: &place,
             folder: folder.as_deref(),
+            mode: &mode,
         };
         self.asked += 1;
         let ours = format!("flab-{}", self.asked);
@@ -1083,7 +1086,7 @@ impl Adapter {
 /// For the engine's log.
 fn warn_of(options: &Options) {
     if options.mode == BYPASS {
-        eprintln!("flab claude-acp: warning: the mode is {BYPASS}, so nothing is asked");
+        eprintln!("flab claude-acp: the mode is {BYPASS}, so nothing is asked");
     }
 }
 

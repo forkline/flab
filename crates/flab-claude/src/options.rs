@@ -5,16 +5,32 @@ use serde_json::{Value, json};
 /// The mode in which Claude Code asks about nothing.
 pub const BYPASS: &str = "bypassPermissions";
 
+const PLAN: &str = "plan";
+
 /// Those of Claude Code 2.1.358, which it can't be asked for: the value, the name, and for Flab how
 /// much it asks, where that can be said in one of its words.
 const MODES: [(&str, &str, Option<&str>); 6] = [
     ("default", "Ask", Some("changes")),
     ("acceptEdits", "Accept edits", Some("files")),
-    ("plan", "Plan", None),
+    (PLAN, "Plan", None),
     ("auto", "Auto", None),
     ("dontAsk", "Don't ask, refuse", None),
-    (BYPASS, "Warning: asks nothing", Some("never")),
+    (BYPASS, "Asks nothing", Some("never")),
 ];
+
+/// What Claude Code does after plan mode, for the person who decides about the plan.
+pub fn after_plan(mode: &str) -> String {
+    match mode {
+        "default" => "then asks before changes".to_owned(),
+        "acceptEdits" => "then changes files without asking, as before".to_owned(),
+        BYPASS => "then asks nothing, as before".to_owned(),
+        mode => {
+            let name = MODES.iter().find(|(value, ..)| *value == mode);
+            let name = name.map_or(mode, |(_, name, _)| *name);
+            format!("goes on in the mode “{name}”, as before")
+        }
+    }
+}
 
 /// What the session uses now.
 #[derive(Default)]
@@ -22,6 +38,8 @@ pub struct Options {
     /// As `claude` listed them.
     pub models: Vec<Value>,
     pub mode: String,
+    /// The one before plan mode, which comes back after it.
+    pub before_plan: Option<String>,
     pub model: Option<String>,
     pub effort: Option<String>,
     /// An API key is used, so the person pays for what is used.
@@ -34,6 +52,9 @@ impl Options {
             let mut about = json!({});
             if let Some(asks) = asks {
                 about["flab/asks"] = asks.into();
+            }
+            if value == "auto" {
+                about["flab/alone"] = true.into();
             }
             if self.paid {
                 about["flab/paidByUse"] = true.into();
@@ -89,10 +110,20 @@ impl Options {
         })
     }
 
+    pub fn now_in(&mut self, mode: String) {
+        if mode == PLAN && self.mode != PLAN {
+            self.before_plan = Some(std::mem::take(&mut self.mode)).filter(|one| !one.is_empty());
+        }
+        self.mode = mode;
+    }
+
     /// Takes over what was set. `claude` names the mode that it uses then.
     pub fn set(&mut self, name: &str, value: String, response: &Value) {
         match name {
-            "mode" => self.mode = response["mode"].as_str().map_or(value, str::to_owned),
+            "mode" => {
+                let mode = response["mode"].as_str().map_or(value, str::to_owned);
+                self.now_in(mode);
+            }
             "model" => self.model = Some(value),
             _ => self.effort = Some(value),
         }

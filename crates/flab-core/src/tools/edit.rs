@@ -10,7 +10,7 @@ use std::fs;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use flab_factory::{Mistake, Problem, TOOL_FILE, Written, check_tool_name};
+use flab_factory::{Mistake, Problem, TOOL_FILE, Tool, Written, check_tool_name};
 use flab_factory::{check_draft, lost_comments, read_draft, write_draft};
 use flab_runner::asker::{Asker, Who};
 use jiff::Timestamp;
@@ -93,6 +93,10 @@ pub struct Plan {
     pub commits: Vec<String>,
     /// Comments that won't be in the file any more.
     pub lost: Vec<String>,
+    /// The commands that it may run from then on, on one line each. Only when somebody keeps what an
+    /// agent made.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub runs: Vec<String>,
     /// What stays in the folder, because Git doesn't have it.
     pub stays: Vec<String>,
     /// What else is good to know.
@@ -265,10 +269,15 @@ impl Tools {
                     after,
                 } => return Ok(Step::Changed(base, before, after)),
             };
-        let Some(planned) = plan(&repository, tool, now, files, message, lost)? else {
+        let runs = match edit {
+            Edit::Take { .. } => commands_in(&files),
+            _ => Vec::new(),
+        };
+        let Some(mut planned) = plan(&repository, tool, now, files, message, lost)? else {
             self.note(tool, (edit, made), flab, by)?;
             return Ok(Step::Done(Edited::Same {}));
         };
+        planned.plan.runs = runs;
         let Planned { plan, edits, now } = planned;
         if let Some(held) = held.filter(|_| agreed == Some(plan.agree.as_str())) {
             let last = plan.commits.last().map_or("", String::as_str);
@@ -419,6 +428,11 @@ impl Tools {
     ) -> Result<()> {
         let copied = self.copied(tool);
         let folder = self.folder_of(tool)?;
+        match edit {
+            Edit::Take { .. } => self.yes_by_keeping(tool, &folder, by)?,
+            Edit::Remove {} => self.forget_yes(tool)?,
+            _ => {}
+        }
         let known = copied.filter(|copied| copied.folder == folder);
         // A new tool with the name of an old copy is something else.
         let is_new = match edit {
@@ -606,7 +620,7 @@ impl Tools {
                 .collect();
             return Ok(preview);
         }
-        preview.tool = Some(self.keep_preview(tool, about, new, folder).await?);
+        preview.tool = Some(self.keep_preview(tool, about, new, folder, None).await?);
         Ok(preview)
     }
 }
@@ -678,6 +692,13 @@ fn is_made(name: &str) -> bool {
     name.starts_with("dist/") || name.starts_with("flab-tool/")
 }
 
+fn commands_in(files: &Files) -> Vec<String> {
+    let text = files.get(TOOL_FILE).map(|file| str::from_utf8(&file.bytes));
+    let about = text.and_then(|text| Tool::parse(text.ok()?, Path::new(TOOL_FILE)).ok());
+    let commands = about.into_iter().flat_map(|about| about.commands);
+    commands.map(|(_, command)| command.to_string()).collect()
+}
+
 /// Nothing if the tool already has exactly these files.
 fn plan(
     repository: &Repository,
@@ -744,6 +765,7 @@ fn plan(
         first: first.into_iter().map(path).collect(),
         commits,
         lost,
+        runs: Vec::new(),
         stays: if is_removed {
             repository.ignored(tool)?
         } else {

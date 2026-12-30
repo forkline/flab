@@ -564,6 +564,15 @@ impl Session<'_> {
             .map(|choice| choice.value.to_string())
     }
 
+    /// Whether the mode that it is in now does more by itself than writing files. An engine says so.
+    fn works_alone(&self) -> bool {
+        self.mode()
+            .is_some_and(|mode| mode.asks.as_deref() == Some("never"))
+            || current_choice(self.options().as_deref(), "mode")
+                .and_then(|choice| choice.meta.as_ref())
+                .is_some_and(|meta| meta.get("flab/alone") == Some(&Value::Bool(true)))
+    }
+
     /// The mode the engine says it uses.
     pub fn mode(&self) -> Option<Mode> {
         mode_of(self.options().as_deref())
@@ -718,7 +727,14 @@ impl Turn<'_> {
                 .and_then(|_| models::data_of(self.recorder.run_dir())),
         };
         let live = Live::default();
-        let asked = |asked| answer(&self.stage.permissions, self.worktree, asked, self.recorder);
+        let refused = Mutex::new(None);
+        let asked = |asked| {
+            let title = answer(&self.stage.permissions, self.worktree, asked, self.recorder)?;
+            if title.is_some() {
+                *refused.lock().expect("no panic while locked") = title;
+            }
+            Ok(())
+        };
         let stop = async {
             let limit = Duration::from_secs(self.stage.timeout_seconds);
             tokio::select! {
@@ -726,7 +742,7 @@ impl Turn<'_> {
                 () = cancel.cancelled() => Stopped::Cancelled,
             }
         };
-        let work = async |engine: Connected<'_>| self.work(engine, &live).await;
+        let work = async |engine: Connected<'_>| self.work(engine, &live, &refused).await;
         let end = engine.hold(&live, &asked, stop, work).await?;
         if !matches!(end, End::NotStarted(_)) {
             self.recorder.record(Event::Usage(usage(&live)))?;
@@ -734,17 +750,21 @@ impl Turn<'_> {
         Ok(end)
     }
 
-    async fn work(&self, engine: Connected<'_>, live: &Live) -> acp::Result<StopReason> {
+    /// `refused` is the title of the last request that was refused.
+    async fn work(
+        &self,
+        engine: Connected<'_>,
+        live: &Live,
+        refused: &Mutex<Option<String>>,
+    ) -> acp::Result<StopReason> {
         let record = |event| self.recorder.record(event).map_err(internal);
         let mut session = engine.open(self.session, self.access).await?;
         // Before the model, because a mode can come with a model of its own. Nobody is there to say
-        // yes, so an engine that names a mode in which it writes files without asking gets that.
-        if let Some(mode) = self
-            .stage
-            .mode
-            .clone()
-            .or_else(|| session.mode_that_asks("files"))
-        {
+        // yes, so an engine that names a mode in which it writes files without asking gets that. If
+        // the person has set up one that asks even less, it stays.
+        let keeps = self.stage.own_mode && session.works_alone();
+        let usual = || session.mode_that_asks("files").filter(|_| !keeps);
+        if let Some(mode) = self.stage.mode.clone().or_else(usual) {
             session.set_mode(&mode).await?;
         }
         record(Event::ModeSet {
@@ -757,17 +777,31 @@ impl Turn<'_> {
             model: session.model(),
         })?;
 
-        record(Event::PromptSending {
-            text: self.prompt.to_owned(),
-        })?;
         session.learn_to_ask().await;
-        let end = session.prompt(self.prompt, false).await?;
-        record(Event::TurnEnded {
-            stop_reason: end.reason(),
-            error: None,
-            turn: None,
-        })?;
-        let had_agents = live.end(end.tokens);
+        let mut prompt = self.prompt.to_owned();
+        let mut went_on = 0;
+        let (end, had_agents) = loop {
+            record(Event::PromptSending {
+                text: prompt.clone(),
+            })?;
+            let end = session.prompt(&prompt, false).await?;
+            record(Event::TurnEnded {
+                stop_reason: end.reason(),
+                error: None,
+                turn: None,
+            })?;
+            let had_agents = live.end(end.tokens.clone());
+            let refused = refused.lock().expect("no panic while locked").take();
+            // OpenCode ends its turn after a no, and Claude Code goes on by itself.
+            match refused {
+                Some(title) if end.reason == StopReason::Cancelled && went_on < GOES_ON => {
+                    went_on += 1;
+                    record(Event::Usage(usage(live)))?;
+                    prompt = without(&title);
+                }
+                _ => break (end, had_agents),
+            }
+        };
         if had_agents && end.reason == StopReason::EndTurn {
             let unasked = !session.can_ask;
             record(Event::AgentsWaiting { unasked })?;
@@ -780,6 +814,18 @@ impl Turn<'_> {
         }
         Ok(end.reason)
     }
+}
+
+/// How often a turn goes on after an engine ended it because something was refused. An agent that
+/// only tries the same again has to come to an end.
+const GOES_ON: u32 = 5;
+
+/// What the engine hears then.
+fn without(title: &str) -> String {
+    format!(
+        "This was refused, because nobody is here to allow it: {title}\n\nGo on with the task \
+         without it. If that isn't possible, say what is missing."
+    )
 }
 
 /// Whether this engine can be asked if a session works. It isn't part of ACP, and what
@@ -849,17 +895,18 @@ async fn exited(process: &mut Process) {
     tokio::time::sleep(DRAIN).await;
 }
 
-/// The answer in a run, where nobody is there to ask. `folder` is where the engine works.
+/// The answer in a run, where nobody is there to ask. `folder` is where the engine works. Returns
+/// the title of the request if it is refused.
 fn answer(
     permissions: &Permissions,
     folder: &Path,
     asked: Asked,
     recorder: &Recorder,
-) -> acp::Result<()> {
+) -> acp::Result<Option<String>> {
     let Ok(request) = serde_json::from_value::<RequestPermissionRequest>(asked.params) else {
-        return asked
-            .responder
-            .respond_with_error(acp::Error::invalid_params());
+        let error = acp::Error::invalid_params();
+        asked.responder.respond_with_error(error)?;
+        return Ok(None);
     };
     let known = serde_json::to_value(&request).map_err(internal)?;
     let allowed = match permissions {
@@ -867,6 +914,8 @@ fn answer(
         Permissions::Reject => false,
         Permissions::Commands(commands) => runs_one_of(&known["toolCall"], commands, folder),
     };
+    let title = known["toolCall"]["title"].as_str().unwrap_or("a tool call");
+    let title = title.chars().take(500).collect();
     let event = Event::PermissionAsked { request: known };
     recorder.record(event).map_err(internal)?;
 
@@ -882,7 +931,8 @@ fn answer(
         answer: None,
     };
     recorder.record(event).map_err(internal)?;
-    asked.responder.respond(chosen(option.as_deref()))
+    asked.responder.respond(chosen(option.as_deref()))?;
+    Ok((!allowed).then_some(title))
 }
 
 /// Whether this tool call is a shell that runs one of `commands`, as written there, in `folder`.
@@ -937,8 +987,12 @@ fn current(options: Option<&[SessionConfigOption]>, name: &str) -> Option<String
     Some(select(options, name)?.current_value.to_string())
 }
 
-fn mode_of(options: Option<&[SessionConfigOption]>) -> Option<Mode> {
-    let select = select(options, "mode")?;
+/// The one of the choices that is in use now.
+fn current_choice<'a>(
+    options: Option<&'a [SessionConfigOption]>,
+    name: &str,
+) -> Option<&'a SessionConfigSelectOption> {
+    let select = select(options, name)?;
     let choices: Vec<_> = match &select.options {
         SessionConfigSelectOptions::Ungrouped(options) => options.iter().collect(),
         SessionConfigSelectOptions::Grouped(groups) => {
@@ -946,9 +1000,13 @@ fn mode_of(options: Option<&[SessionConfigOption]>) -> Option<Mode> {
         }
         _ => Vec::new(),
     };
-    let choice = choices
-        .into_iter()
-        .find(|choice| choice.value == select.current_value);
+    let mut choices = choices.into_iter();
+    choices.find(|choice| choice.value == select.current_value)
+}
+
+fn mode_of(options: Option<&[SessionConfigOption]>) -> Option<Mode> {
+    let select = select(options, "mode")?;
+    let choice = current_choice(options, "mode");
     let meta = choice.and_then(|choice| choice.meta.as_ref());
     let meta = |key| meta.and_then(|meta| meta.get(key));
     let short = |text: &str| text.chars().take(100).collect::<String>();

@@ -24,6 +24,10 @@ pub struct Stage {
     /// One of the engine's own modes, which can limit what it may do. Without it, the engine picks.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
+    /// Without `mode`, the engine stays in the one that the person has set up, if it asks less than
+    /// one that writes files.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub own_mode: bool,
     pub prompt: String,
     #[serde(default)]
     pub permissions: Permissions,

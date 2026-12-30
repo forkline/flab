@@ -2,7 +2,15 @@
  * What the page knows of the extensions of others, and what it asked about them. It is kept here and
  * not in the page for adding, because getting one can take two minutes, and the person may go on.
  */
-import type { Added, AddedList, AddedListed, AddedQuestion, AddedWish, Broken } from './added.ts'
+import type {
+  Added,
+  AddedList,
+  AddedListed,
+  AddedQuestion,
+  AddedWish,
+  Broken,
+  Updated,
+} from './added.ts'
 import { sentence } from './api.ts'
 
 export class Adding {
@@ -14,6 +22,8 @@ export class Adding {
   broken = $state.raw<Broken[]>()
   /** How the last thing ended, or why it didn't happen. */
   said = $state<string>()
+  /** What an update changed, with the way back. */
+  updated = $state.raw<Updated[]>([])
   refused = $state<string>()
   /** What the person wrote into the field. */
   typed = $state('')
@@ -76,6 +86,7 @@ export class Adding {
     this.asked = undefined
     this.broken = undefined
     this.said = undefined
+    this.updated = []
     this.refused = undefined
   }
 
@@ -90,6 +101,7 @@ export class Adding {
       else if (answer.result === 'same') this.said = 'There is nothing new.'
       else if (answer.result === 'done') {
         this.said = done(wish, answer.names)
+        this.updated = answer.updated ?? []
         if (wish.do === 'add') this.typed = ''
       }
     } catch (error) {
@@ -119,6 +131,7 @@ function putOff(): string[] {
 
 function done(wish: AddedWish, names: string[]) {
   const all = names.join(', ')
+  if (wish.do === 'update') return `${all} is in another version now.`
   if (wish.do === 'remove') return `${all} is removed.`
   if (wish.do === 'mine')
     return `${all} is copied into your Flab repository. Its tools are yours now.`

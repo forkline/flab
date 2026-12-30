@@ -138,8 +138,6 @@ async function save(event: Event) {
       ...(chosen !== 'empty' && where && { repository: where.repository }),
       included: included.map(({ path }) => path),
       starts,
-      never_asked: lastMode?.asks === 'never',
-      asked_before_changes: lastMode?.asks === 'changes',
       ...(at && { time: { at, days: sets[days]?.days ?? [], timezone } }),
     })
     dialog?.close()
@@ -204,7 +202,7 @@ const places: { type: OwnPlace; title: string }[] = [
           <option value={name}>{visibly(name)}</option>
         {/each}
       </select>
-      <p class={lastMode?.asks === 'never' ? 'attention' : 'small quiet'} role="status">
+      <p class="small quiet" role="status">
         {lastMode ? `Last time: ${lastModeOf(lastMode)}` : 'What it asks is shown once it starts'}.
       </p>
       <label for="day-end-product">About</label>
@@ -247,7 +245,7 @@ const places: { type: OwnPlace; title: string }[] = [
           {/each}
         </fieldset>
         {#if place === 'folder'}
-          <p class="attention">The engine changes your own files. Flab can’t take anything back.</p>
+          <p class="small quiet">The engine changes your own files. Flab can’t take anything back.</p>
         {/if}
         {#if place === 'copy' && !where?.no_copy}
           <p class="small quiet">

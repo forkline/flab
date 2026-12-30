@@ -42,12 +42,12 @@ const context = await browser.newContext()
 let page = await context.newPage()
 await bench.open(page)
 await openTasks(page)
-for (const name of ['nothing', 'direct', 'ticks', 'leaves']) {
-  await press(page, name)
-  await slot(page, 'Tasks').getByRole('button', { name: 'Look at it' }).click()
-  await page.getByRole('button', { name: 'Allow', exact: true }).click()
-  await page.getByRole('dialog').waitFor({ state: 'detached' })
-}
+// One yes is for all commands of the tool. Each runs once before anything is measured.
+await press(page, 'nothing')
+await slot(page, 'Tasks').getByRole('button', { name: 'Look at it' }).click()
+await page.getByRole('button', { name: 'Allow', exact: true }).click()
+await page.getByRole('dialog').waitFor({ state: 'detached' })
+for (const name of ['direct', 'ticks', 'leaves']) await press(page, name)
 await slot(page, 'Tasks').getByRole('button', { name: /^Stop/ }).click()
 await wait(500)
 

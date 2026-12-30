@@ -549,7 +549,7 @@ Tools that read tickets show them. [`examples/tools/tickets`](../examples/tools/
 
 ## What a person is asked to allow
 
-A connector that only reads the servers it names needs nothing. Flab asks before the first run, and again after changes, when a connector:
+A connector that only reads the servers it names needs nothing. A person who sets a connection up on Flab's page allows it by saving, and the form says what it will do. Flab asks before the first run of one that came another way, such as with a `git pull`, when a connector:
 
 - gets a token, from a file that the person names,
 - has `changes: true`,
@@ -557,9 +557,11 @@ A connector that only reads the servers it names needs nothing. Flab asks before
 - starts programs with `runs`, or
 - has several servers, of which one is a whole setting such as `{server}`, so it could pass on what it reads.
 
-A connector with `flab/automation` says in this question that Flab also reads what starts by itself there. Adding it changes the connector, so Flab asks once again.
+A connector with `flab/automation` says in this question that Flab also reads what starts by itself there. Adding it to a connector that people have asks nobody again.
 
-A connector with `flab/agent` that gets a token says in this question that it gets the ids of tasks that your conversations started there. One without a token is instead asked about, next to the map, before it gets the ids of tasks that a conversation started ([What Flab looks for](#what-flab-looks-for)). That yes is for one conversation or for all, and holds until the connector, its servers or its settings change.
+A connector with `flab/agent` that gets a token says in this question that it gets the ids of tasks that your conversations started there. One without a token is instead asked about, next to the map, before it gets the ids of tasks that a conversation started ([What Flab looks for](#what-flab-looks-for)). That yes is for one conversation or for all, and holds until its servers or programs change.
+
+It asks again only if the connector gets at more: another server, token, program or request. Another version of the code or another filter asks nobody.
 
 The question says which of these it is, which file the token is in and where it goes. For a `.wasm` it also says that this is compiled code, with its size and a hash, because nobody can read it there. [0075](decisions/0075-where-typescript-runs.md#what-needs-a-yes) says why.
 

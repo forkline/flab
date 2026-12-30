@@ -56,7 +56,7 @@ A provider prints one JSON object on each line: a ticket, how many there are, a 
 
 - **A tool sees no command.** It has `reads: [flab/ticket]`, and can't ask GitHub for anything else. Of a connection it gets the name, the title, how many tickets there are, and one word for its state. The reason for a failure is only in Flab's own line, because it can say something about this computer.
 - **One reason a tool does get:** a program that the connector starts is missing or not signed in. Without it, a list such as Today could only say that Flab couldn't ask. The words are the program's name and the connector's own text under `runs`, never what the program printed. The page of connections says the same for a missing program.
-- **A command is allowed for each connection,** as for a tool ([0016](0016-named-commands.md)). A person can also write the file, and so can an agent in the repository: the command has to be allowed before it runs. The yes stands for the name of the connection, the provider and where it is from, the words of the command with the settings in them, its files, its variables and its limits. If one of them changes, Flab asks again and shows the difference. A setting that isn't in the command changes nothing.
+- **A command is allowed for each connection,** as for a tool ([0016](0016-named-commands.md)). Whoever sets the connection up on Flab's page allows it by that. An agent in the repository can write the file too, and then the command has to be allowed before it runs. The yes stands for the name of the connection, the provider and where it is from, and the words of the command with the settings in them. If one of them changes and you didn't change it on the page, Flab asks again and shows the difference. A script that changes asks nothing ([0075](0075-where-typescript-runs.md#what-needs-a-yes)).
 - **Code in the locked process needs a yes** when it can do more than read the servers it names, such as with a token or a program ([0075](0075-where-typescript-runs.md)). With values of your own, see [0101](0101-shared-and-yours.md).
 - **In a command, a setting is one value in one word.** It can't add a word, it has no line breaks, and one that begins with a dash is refused where the program could take it for an option. What the tracker does with it is up to the provider, which hands it on as a value too.
 
@@ -73,7 +73,7 @@ The sign-in stays where it is, such as in `gh`. Where a tracker's command line g
 
 ### GitHub, Forgejo and others
 
-**GitHub and Forgejo come with Flab,** written in TypeScript, and need no folder. GitHub needs `gh`. A folder with the same name in your Flab repository goes before the one inside, and if a new version of Flab changes what you allowed, Flab asks again. **Others, such as GitLab, are for the community,** so [how to write one](../connectors.md) is explained with an example, and `flab check` says what one gives.
+**GitHub and Forgejo come with Flab,** written in TypeScript, and need no folder. GitHub needs `gh`. A folder with the same name in your Flab repository goes before the one inside, and a new version of Flab asks only if one of them can get at more than you allowed. **Others, such as GitLab, are for the community,** so [how to write one](../connectors.md) is explained with an example, and `flab check` says what one gives.
 
 **The Forgejo provider asks Forgejo's own API,** and not its command line `fj`. Looked at on 24 December 2026, version 0.7.0:
 

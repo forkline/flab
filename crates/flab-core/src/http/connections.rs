@@ -70,7 +70,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{Json, Query, Reply, reply};
-use crate::tools::{Mine, NewChange, NewConnection, Share, ThereEntries, Tools};
+use crate::tools::{Mine, NewChange, NewConnection, Share, ThereEntries, Tools, Wanted};
 use crate::{Core, Error};
 
 pub fn routes() -> Router<Core> {
@@ -93,6 +93,7 @@ pub fn routes() -> Router<Core> {
         .route("/api/connections/{name}/withdraw", post(withdraw))
         .route("/api/connections/{name}/ids/allow", post(allow_ids))
         .route("/api/connections/{name}/ids/withdraw", post(withdraw_ids))
+        .route("/api/connections/{name}/would-allow", post(would_allow))
         .route("/api/connections/{name}/save", post(save))
         .route("/api/connections/{name}/mine", post(mine))
         .route("/api/connections/{name}/share", post(share))
@@ -322,6 +323,23 @@ async fn withdraw_ids(
 ) -> Reply {
     tools.withdraw_ids(&name, &by).await?;
     reply(json!({}))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct WouldAllow {
+    connection: Wanted,
+    base: Option<String>,
+}
+
+async fn would_allow(
+    Extension(tools): Extension<Tools>,
+    Extension(by): Extension<Asker>,
+    extract::Path(name): Named,
+    Json(new): Json<WouldAllow>,
+) -> Reply {
+    let would = tools.save_would_allow(&name, new.connection, new.base, &by);
+    reply(would.await?)
 }
 
 async fn save(

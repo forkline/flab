@@ -98,12 +98,6 @@ async function take(theme: string, width: number) {
   // The new version loads by itself.
   await tool(page, 'Report').getByText('Day 3').waitFor({ state: 'detached' })
   await press()
-  await mine.getByRole('button', { name: 'See the change' }).waitFor()
-  await shot('changed')
-  await mine.getByRole('button', { name: 'See the change' }).click()
-  await page.getByRole('dialog').locator('.row.added').waitFor()
-  await shot('difference')
-  await answer('Allow')
   await mine.getByRole('button', { name: 'Stop report' }).waitFor()
   await shot('running')
   await tool(page, 'Report').getByText('took longer than').waitFor()

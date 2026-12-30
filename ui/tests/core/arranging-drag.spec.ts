@@ -111,12 +111,12 @@ async function drag(page: Page, pointer: Pointer, from: string, to: string, zone
 }
 
 const places: [string, RegExp][] = [
-  ['above', /Work items is now in column 1 of 2, above Runs\./],
-  ['below', /Work items is now in column 1 of 2, below Runs\./],
-  ['left', /Work items is now in column 1 of 3/],
-  ['right', /Work items is now in column 2 of 3/],
-  ['tab', /as a tab with Runs/],
-  ['swap', /Work items and Runs have changed places\./],
+  ['above', /“Work items” is now in column 1 of 2, above “Runs”\./],
+  ['below', /“Work items” is now in column 1 of 2, below “Runs”\./],
+  ['left', /“Work items” is now in column 1 of 3/],
+  ['right', /“Work items” is now in column 2 of 3/],
+  ['tab', /as a tab with “Runs”/],
+  ['swap', /“Work items” and “Runs” have changed places\./],
 ]
 
 for (const kind of ['mouse', 'touch']) {

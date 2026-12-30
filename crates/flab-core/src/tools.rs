@@ -27,6 +27,7 @@ mod connectors;
 mod edit;
 mod extensions;
 mod factories;
+mod links;
 mod process;
 mod product_notes;
 mod share;
@@ -78,16 +79,16 @@ const NEW: &str = ".new-";
 
 pub use added::{
     AddedAnswer, AddedList, AddedListed, AddedOne, AddedPart, AddedPlan, AddedQuestion, AddedState,
-    Broken, ChangeAdded, SomeoneElses, Starts,
+    Broken, ChangeAdded, SomeoneElses, Starts, Updated,
 };
 pub use asks::{MadeIn, Maker, NewAsk, guide};
 pub use automations::Automations;
 pub use changes::{Answer as ChangeAnswer, NewChange, Presses};
-pub(crate) use commands::text_of;
-pub use commands::{Prepared, Question, Ran, Ready, StoppedBy, Values};
+pub use commands::{CountsFor, Prepared, Question, Ran, Ready, StoppedBy, Values};
+pub(crate) use commands::{forget_maker, text_of};
 pub use connections::{
     Agents, Look, Mine, Named, NewConnection, ReadyConnection, ReadyConnector, ReadyProgram,
-    Repository, Saved, SetUp, Share,
+    Repository, Saved, SetUp, Share, Wanted, WouldAllow,
 };
 pub use edit::{Draft, Edit, Edited, Plan, Preview};
 pub use extensions::{Extensions, Installed as InstalledExtension};
@@ -830,6 +831,7 @@ impl Tools {
             about["version"] = Value::Null;
         }
         about["allowed"] = json!(self.allowed(found, version.as_deref(), &tool));
+        about["opens"] = json!(self.opens(found));
         about["panel"] = json!(tool.panel.is_some());
         let asks = asked_connections(&tool);
         if !asks.is_empty() {
