@@ -1,6 +1,7 @@
 /**
- * The page that makes a tool, in the states that the prototype doesn't have, in Paper and Night, at
- * both widths. It also says how many texts and buttons each whole screen has. See `making-pairs.ts`.
+ * The page that makes a tool or a workspace, in the states that the prototype doesn't have, in Paper
+ * and Night, at four sizes. It also says how many texts and buttons each whole screen has. See
+ * `making-pairs.ts`.
  */
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
@@ -25,8 +26,35 @@ const broken = {
     "import { connect } from '@forkline/flab-tool'\nawait connect()\ndocument.body.append('Runs')\nthrow new Error('the third run has no end')\n",
 }
 
+const says = `kind: tool
+title: Says
+commands: { say: echo one }
+query: { from: say }
+show: { list: { title: name } }
+`
+const beside = (...others: string[]) =>
+  [
+    'title: Costs',
+    'layout:',
+    '  columns:',
+    '    - { width: 3, panels: [{ id: runs, tool: flab/run-list }] }',
+    `    - { width: 7, panels: [{ id: count, tool: local/counter, height: 2 }${others.map((one) => `, { ${one} }`).join('')}] }`,
+    '',
+  ].join('\n')
+const arranges = (content: string, turn: number): Step => ({
+  flab_quietly: ['show_workspace', { content, turn }],
+})
+
 const browser = await chromium.launch({ channel: 'chromium' })
-for (const width of [1360, 390]) for (const theme of ['paper', 'night']) await take(theme, width)
+const sizes = [
+  [1440, 900],
+  [1280, 800],
+  [390, 844],
+  [320, 568],
+] as const
+const only = process.env.WIDTH
+for (const [width, height] of sizes.filter(([width]) => !only || only === String(width)))
+  for (const theme of ['paper', 'night']) await take(theme, width, height)
 await browser.close()
 
 /** All that a person can read and press on the screen, also in the tools. */
@@ -70,8 +98,8 @@ async function count(page: Page) {
   return `${texts} texts with ${words} words, ${buttons} to press`
 }
 
-async function take(theme: string, width: number) {
-  const context = await browser.newContext({ viewport: { width, height: width > 760 ? 820 : 844 } })
+async function take(theme: string, width: number, height: number) {
+  const context = await browser.newContext({ viewport: { width, height } })
   await context.addInitScript((theme) => {
     if (location.hostname === 'localhost') localStorage.setItem('theme', theme)
   }, theme)
@@ -102,6 +130,14 @@ async function take(theme: string, width: number) {
         .click()
   }
 
+  const talk = async () => {
+    if (width < 760)
+      await page
+        .getByRole('group', { name: 'What to see', exact: true })
+        .getByRole('button', { name: 'Talk' })
+        .click()
+  }
+
   const bench = await Bench.create({
     reviewer: approve(1),
     maker: [
@@ -114,10 +150,17 @@ async function take(theme: string, width: number) {
       [{ say: 'What should it say first, the runs that wait or those that failed?' }],
       [shows('cost', { 'extension.yaml': cost.replace('Cost by factory', 'Cost, by the agent') })],
       [shows('longest', broken), { say: 'The longest run is on top.' }],
+      [shows('counter', counter), { say: 'It counts.' }],
+      [arranges(beside(), 0), { say: 'The runs are at its left.' }],
+      [
+        arranges(beside('id: says, tool: local/says'), 1),
+        { say: 'What it says is below the counter.' },
+      ],
     ],
   })
   try {
     writePanel(bench, 'cost', cost)
+    writePanel(bench, 'says', says)
     bench.commit('flab')
     await bench.serve(undefined, [])
     await page.goto(await bench.link())
@@ -135,12 +178,20 @@ async function take(theme: string, width: number) {
     await shot('made-talk')
     await look()
     await shot('made')
-    await stage.getByRole('button', { name: 'Files' }).click()
+    const isNarrow = width < 760
+    const more = stage.getByRole('button', { name: 'Files, and what it may do' })
+    if (isNarrow) await more.click()
+    await stage.getByRole('button', { name: 'Files', exact: true }).click()
     await stage.getByText('kind: tool').waitFor()
     await shot('files')
-    await stage.getByRole('button', { name: 'It may' }).click()
+    if (isNarrow) {
+      await stage.getByRole('button', { name: 'Back' }).click()
+      await more.click()
+    }
+    await stage.getByRole('button', { name: 'It may', exact: true }).click()
     await shot('may')
-    await stage.getByRole('button', { name: 'Look' }).click()
+    await stage.getByRole('button', { name: isNarrow ? 'Back' : 'Look' }).click()
+    await talk()
     await page.getByRole('button', { name: 'Point' }).click()
     await shot('point')
     await stage.frameLocator('iframe').getByText('two').click()
@@ -161,6 +212,7 @@ async function take(theme: string, width: number) {
     await shot('change')
     await look()
     await shot('change-look')
+    await talk()
     await send('Another title')
     await page.locator('section[aria-label="What it makes"] .keep').waitFor({ state: 'attached' })
     await look()
@@ -171,6 +223,33 @@ async function take(theme: string, width: number) {
     await page.locator('section[aria-label="What it makes"] .line').waitFor({ state: 'attached' })
     await look()
     await shot('fails')
+
+    // From a tool to a workspace.
+    await goTo(page, 'tools/ask')
+    await send('Count something for me')
+    const made = page.locator('section[aria-label="What it makes"]')
+    await made.locator('.keep').waitFor({ state: 'attached' })
+    await send('Put the runs beside it')
+    await made.getByText('Not kept yet').waitFor({ state: 'attached' })
+    await shot('workspace-talk')
+    await look()
+    await shot('workspace')
+    await talk()
+    await send('And what it says below')
+    await look()
+    if (width < 760) await stage.getByRole('button', { name: /^Says/ }).click()
+    await stage.getByRole('button', { name: 'Open it' }).waitFor()
+    await shot('workspace-waits')
+    await stage.getByRole('button', { name: 'Arrange', exact: true }).click()
+    await shot('workspace-arrange')
+    await stage.getByRole('button', { name: 'Done', exact: true }).click()
+    await page.waitForTimeout(900)
+    await stage
+      .getByRole('group', { name: 'What to do with it' })
+      .getByRole('button', { name: 'Keep', exact: true })
+      .click()
+    await stage.getByText('Kept.').waitFor()
+    await shot('workspace-kept')
 
     await goTo(page, 'tools')
     await page.getByRole('region', { name: 'What you asked for' }).waitFor()
