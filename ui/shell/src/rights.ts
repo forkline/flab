@@ -2,7 +2,7 @@
 import type { Tool } from './board.svelte.ts'
 import { type Adds, titleOfKind } from './shared.ts'
 import { isAdded } from './tools.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 
 const requests: Record<string, string> = {
   'flab/branch.check': 'open the form to run a pull request’s code here',
@@ -72,8 +72,8 @@ const rightsOf = (tool: Tool, adds: Adds): Right[] => [
   ...Object.entries(tool.commands).map(([name, text]) => ({
     key: `commands ${name} ${text}`,
     words: isAdded(tool.name)
-      ? `Run “${visibly(name)}” on your computer`
-      : `Run “${visibly(name)}” on your computer, after you allow it`,
+      ? `Run ${quoted(name)} on your computer`
+      : `Run ${quoted(name)} on your computer, after you allow it`,
     exactly: visibly(text),
   })),
 ]
@@ -116,12 +116,14 @@ const some = (all: string[]) =>
 function several(kind: string, adds: Adds) {
   if (kind === 'flab/day') return 'your daily file'
   if (kind === 'flab/evidence') return 'evidence'
-  if (!kind.startsWith('flab/')) return `“${visibly(titleOfKind(kind, adds))}”`
+  if (!kind.startsWith('flab/')) return quoted(titleOfKind(kind, adds))
   return `${titleOfKind(kind, adds).toLowerCase()}s`.replace(/ys$/, 'ies')
 }
 
 /** The full name too, because a title is only what some tool says. */
 function named(kind: string, adds: Adds) {
   const title = titleOfKind(kind, adds)
-  return title === kind || kind.startsWith('flab/') ? visibly(title) : `${title} (${visibly(kind)})`
+  return title === kind || kind.startsWith('flab/')
+    ? visibly(title)
+    : `${quoted(title)} (${visibly(kind)})`
 }

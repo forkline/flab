@@ -10,7 +10,7 @@ import type { Editor } from './editor.svelte.ts'
 import { toolIn } from './made-in-talk.ts'
 import { newRights, rightsNow } from './rights.ts'
 import type { Adds } from './shared.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 
 export interface MadeOf {
   api: FlabApi
@@ -127,14 +127,14 @@ export class Made {
       const [tool, shown] = [this.#tool, this.shown]
       if (!tool || !shown) return
       this.conflict = undefined
-      const title = visibly(tool.title)
+      const title = quoted(tool.title)
       const { inputs, selects, wide } = tool
       // By then the page may be gone, and what it was for with it.
       const place = into?.()
       const how = await editor.do({
         tool: name,
         edit: { do: 'take', conversation: { id, revision: shown.revision }, base },
-        title: shown.new ? `Add “${title}” to your tools?` : `Change “${title}”?`,
+        title: shown.new ? `Add ${title} to your tools?` : `Change ${title}?`,
         yes: 'Keep it',
       })
       if (how === 'no') return
@@ -144,11 +144,11 @@ export class Made {
       }
       this.#kept = shown.revision
       this.#back = undefined
-      const words = `“${title}” is in tools/${name}. You can take that back in its history.`
+      const words = `${title} is in tools/${name}. You can take that back in its history.`
       try {
         await place?.put({ name, inputs, selects, wide, first: true })
       } catch (error) {
-        return `${words} It couldn’t be put into “${place?.title}”: ${visibly(String(error))}`
+        return `${words} It couldn’t be put into ${quoted(place?.title ?? '')}: ${visibly(String(error))}`
       }
       onKept(words, place !== undefined)
     })
@@ -168,15 +168,15 @@ export class Made {
       const { name, edits, editor } = this.#of
       const [tool, shown] = [this.#tool, this.shown]
       if (!tool || !shown || !this.canTakeBack) return
-      const title = visibly(tool.title)
+      const title = quoted(tool.title)
       const before = shown.new ? undefined : (await edits.changes(name)).changes[1]
       if (!shown.new && !before) return 'There is nothing to go back to.'
       const how = await editor.do({
         tool: name,
         edit: before ? { do: 'go_back', commit: before.commit } : { do: 'remove' },
         title: before
-          ? `Take back the change to “${title}”?`
-          : `Take “${title}” out of your tools?`,
+          ? `Take back the change to ${title}?`
+          : `Take ${title} out of your tools?`,
         yes: 'Take it back',
         about: 'What the agent made stays here, so you can keep it again.',
       })

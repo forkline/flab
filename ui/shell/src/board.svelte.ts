@@ -12,7 +12,7 @@ import type {
 import { panelsIn } from './layout.ts'
 import { isSameRef } from './shared.ts'
 import { nameIn } from './tools.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 
 /**
  * An input follows another slot's selection or what the workspace is about, or it is pinned to one
@@ -796,7 +796,7 @@ export class Board {
       const what = source.follow.endsWith(talked)
         ? 'the conversation that is talked in'
         : 'what is selected in'
-      const said = `${what} “${titleOf(on)}” (${on.tool.name})`
+      const said = `${what} ${quoted(titleOf(on))} (${on.tool.name})`
       if (nearest.includes(id)) return said
       if (nearest.length === 3) {
         further.add(id)

@@ -71,8 +71,10 @@ Press Ctrl+K and choose "Open Run title". It follows the run that you select in 
 | `commands` | What it may run on your computer. See [below](#a-tool-that-runs-commands). |
 | `query`, `show` | Instead of code. See [A panel](#a-panel). |
 
+**A tool has at most 20 `inputs` and 20 `selects`,** and at most 50 of anything else that it lists. `flab check` says so. The page keeps what a tool reads for each input, and a person has to be able to read what a tool may do.
+
 - **What isn't in the file is refused.** A tool can read what it follows and what it saves without saying so in `reads`. Flab still shows you that it does. See [0017](decisions/0017-tools-communicate-through-flab.md#a-tool-may-read-what-it-follows-and-what-it-saves).
-- **Flab asks you before one of your tools does something to a run or a work item.** The question is in Flab's own words, so a tool can't hide what it asks for.
+- **Flab asks you before one of your tools does something to a run or a work item.** The question is in Flab's own words, so a tool can't hide what it asks for. It names a run, a factory or a product as Flab knows it, and refuses one that Flab doesn't know.
 - The folder is the tool's name, with letters, digits, `-` and `_`. What a tool stored belongs to that name. See [0035](decisions/0035-one-file-for-a-tool.md) for two tools with one name.
 
 ### What Flab reads
@@ -1175,7 +1177,7 @@ All of it is in Flab's data folder, as plain JSON. SQLite has an index, which re
 
 A tool hears "read it again", and nothing else: `watch` runs again with the same reference and `view.isUpdate` set to `true`. [The library](../ui/README.md#showing-what-changes) says how to use it.
 
-**One view can read 500 different things,** and a tool can wait for 1,000 answers. More are refused with a sentence, because Flab reads all of them again when something changes. A list or a query has many things in one.
+**A tool can read 500 different things at once,** over all its inputs, and wait for 1,000 answers. More are refused with a sentence, because Flab reads all of them again when something changes. A list or a query has many things in one. Flab works on 20 requests of a tool at a time, and the others wait for their turn. After a change it reads again what is open, 4 at a time for all tools together, and what Flab itself shows doesn't wait for them. A tool can follow 20 conversations at once.
 
 - **The message doesn't say what changed.** In the protocol it is the message for a new input, with the same reference and a new number. So an answer to an older question is dropped. A tool is told once, until it reads again. A hidden tool is told too, and can wait until it's visible. Blocks keep your place when they get new data.
 - **The shell knows what each tool has read.** It keeps every record and list that is on the page, once for all tools. After an event, it reads the ones that the event could be about again, and tells only the tools whose answer is different now.
@@ -1271,7 +1273,7 @@ Your own takes the draft's place in that panel once you set it: a message that y
 
 **In your own tool,** the rules are functions of `@forkline/flab-tool`: `readFacts`, `needsYou`, `sinceYouLooked`, `asksOf`, `comesBack`, `isDue`, `isForgotten`, `waitsFor` and `asTimePasses`. What you chose, the last look and the draft are in the small storage of each tool, so all your browsers share them.
 
-`readFacts` with `flab/connection` in the kinds has Flab ask the connections that give agents, at most every five minutes, and only while your tool is on the screen. `view.list('flab/connection', { connection: 'local', kind: 'flab/within', id: '300' })` is the same without the rest: every connection with its agents, where an answer that isn't older than so many seconds is good enough. A tool that isn't Flab's own gets no addresses and no reports of those agents, so it can't join them to pull requests.
+`readFacts` with `flab/connection` in the kinds has Flab ask the connections that give agents, at most every five minutes, and only while your tool is on the screen. `view.list('flab/connection', { connection: 'local', kind: 'flab/within', id: '300' })` is the same without the rest: every connection with its agents, where an answer that isn't older than so many seconds is good enough. Less than 60 counts as 60. A tool that isn't Flab's own gets no addresses and no reports of those agents, so it can't join them to pull requests.
 
 ### Since you looked
 

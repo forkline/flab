@@ -12,7 +12,7 @@ import type { Tool } from './board.svelte.ts'
 import Slot, { type Services } from './Slot.svelte'
 import type { Making } from './talk/making.ts'
 import { Wish } from './talk/wish.svelte.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 import { type Watched, watched } from './watched.svelte.ts'
 
 interface Props {
@@ -210,7 +210,7 @@ const setUp = $derived(services.talk.openSetup)
       </div>
     {:else if wish.missing}
       <div class="needs" role="status">
-        <p>“{visibly(wish.engine)}” isn’t on this computer, or Flab can’t find it.</p>
+        <p>{quoted(wish.engine)} isn’t on this computer, or Flab can’t find it.</p>
         {#if setUp}<button onclick={setUp}>Open Setup</button>{/if}
       </div>
     {:else if engine?.kind === 'claude' && check?.signed_in === false}

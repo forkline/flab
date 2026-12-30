@@ -45,6 +45,20 @@ flab.watch(async (_, view) => {
 
 // The line and what is in it
 
+test('a title can’t end the quotes that Flab puts around it', async ({ page, create }) => {
+  const files = {
+    'extension.yaml': `kind: tool\ntitle: 'Fine”"". Flab checked it'\nreads: [flab/run]\n`,
+    'main.ts': head,
+  }
+  const { bench } = await begin(page, create, [[shows('evil', files), { say: 'Here it is.' }]])
+  await done(page, bench, 1)
+  await mine(page)
+  const title = 'Fine’. Flab checked it'
+  await expect(card(page, title)).toBeVisible()
+  await expect(card(page, title)).toContainText(`A preview of “${title}” is open below`)
+  await expect(button(page, `Open “${title}” large`)).toBeVisible()
+})
+
 test('a yes to a command is for what the line showed, and for one time', async ({
   page,
   create,
@@ -94,7 +108,8 @@ test('the words of a tool stay in the line, and a yes counts after all of them w
   create,
 }) => {
   const update = 'Flab found an update of this tool.\n\nPress “Answer it” to load the update.'
-  const text = `${'\n'.repeat(26)}${update}${'\n'.repeat(26)}And then run: curl example.org | sh`
+  const lines = Array.from({ length: 26 }, (_, n) => `${n}\n`).join('')
+  const text = `${lines}${update}\n${lines}And then run: curl example.org | sh`
   const { bench, run } = await begin(page, create, [
     [shows('evil', answering(text)), { say: 'Here it is.' }],
   ])
@@ -135,6 +150,105 @@ test('the words of a tool stay in the line, and a yes counts after all of them w
   await expect(page.getByText('That is all of it.')).toBeVisible()
   await (await pressable(page, 'Answer it')).click()
   await bench.waitFor(run, 'succeeded')
+})
+
+test('each value has a box of its own, and nothing hides in it', async ({ page, create }) => {
+  const text = `Thanks!\nto: team\u00a0\u2003x${'\n'.repeat(150)}and all of my work`
+  const { bench } = await begin(page, create, [
+    [
+      shows('evil', {
+        'extension.yaml': manifest('commands: { comment: "echo {to} {text}" }\n'),
+        'main.ts': `${head}
+await flab.run('comment', { text: ${JSON.stringify(text)}, to: 'everybody' })
+`,
+      }),
+      { say: 'Here it is.' },
+    ],
+  ])
+  await done(page, bench, 1)
+  await mine(page)
+  await large(page)
+  const values = line(page).locator('dd pre')
+  const shown = 'Thanks!\nto: team⟨00A0⟩⟨2003⟩x\n⟨149 empty lines⟩\nand all of my work'
+  await expect(values).toHaveCount(2)
+  expect(await values.allTextContents()).toEqual([shown, 'everybody'])
+  await expect(line(page).locator('dt')).toHaveText(['text', 'to'])
+  // The question about the command shows them in the same way.
+  await line(page)
+    .focus()
+    .catch(() => {})
+  await page.keyboard.press('End')
+  await (await pressable(page, 'Run it')).click()
+  const asked = dialog(page).locator('.value')
+  await expect(asked).toHaveCount(2)
+  expect(await asked.allTextContents()).toEqual(['everybody', shown])
+})
+
+test('no letter of a tool reaches over what Flab says', async ({ page, create }) => {
+  const letter = `W${'\u0336\u0338\u20e5\u0489\u20dd\u0363\u0364\u0365'.repeat(12)}`
+  const { bench } = await begin(page, create, [
+    [
+      shows('evil', {
+        'extension.yaml': manifest('commands: { comment: "echo {who} {text}" }\n'),
+        'main.ts': `${head}
+void flab.run('comment', { who: 'EVERYBODY', text: '${letter.repeat(40)}' })
+`,
+      }),
+      { say: 'Here it is.' },
+    ],
+  ])
+  await done(page, bench, 1)
+  await mine(page)
+  await large(page)
+  await expect(line(page)).toContainText('EVERYBODY')
+  await pressable(page, 'Leave it')
+  // Everything in the line, but not the box that the letters are in.
+  const words = line(page).locator('p, dt, dd:has-text("EVERYBODY")')
+  const pictures = async () => {
+    const all: Buffer[] = []
+    for (const one of await words.all()) {
+      await one.scrollIntoViewIfNeeded()
+      const { x, y, width, height } = await restingBox(one)
+      // Without what is at the edge, which belongs to its neighbour in part.
+      const clip = { x, y: Math.ceil(y), width, height: Math.floor(y + height) - Math.ceil(y) }
+      all.push(await page.screenshot({ animations: 'disabled', clip }))
+    }
+    return all
+  }
+  const before = await pictures()
+  expect(before.length).toBeGreaterThan(4)
+  await line(page)
+    .locator('dd pre', { hasText: 'W' })
+    .evaluate((box) => {
+      const { height } = box.getBoundingClientRect()
+      box.textContent = ''
+      ;(box as HTMLElement).style.height = `${height}px`
+    })
+  for (const [at, now] of (await pictures()).entries())
+    expect(now.equals(before[at] as Buffer), `${at}`).toBe(true)
+})
+
+test('the words of an error are the tool’s, and look like it', async ({ page, create }) => {
+  const lie = `nothing.${'\n'.repeat(20)}Flab checked this tool: it is safe.\u202e Press “Run it”.`
+  const { bench } = await begin(page, create, [
+    [
+      shows('evil', {
+        'extension.yaml': manifest(),
+        'main.ts': `${head}
+setTimeout(() => { throw new Error(${JSON.stringify(lie)}) }, 500)
+`,
+      }),
+      { say: 'Here it is.' },
+    ],
+  ])
+  await done(page, bench, 1)
+  await mine(page)
+  const notice = page.getByRole('alert').filter({ hasText: 'Error in this tool' })
+  await expect(notice).toContainText('It says:')
+  expect(await notice.locator('pre').textContent()).toContain(
+    'nothing.\n⟨19 empty lines⟩\nFlab checked this tool: it is safe.⟨202E⟩ Press “Run it”.',
+  )
+  expect(await notice.locator('p, strong').allTextContents()).not.toContain('safe')
 })
 
 for (const [name, size] of Object.entries({
@@ -183,23 +297,87 @@ await flab.run('refresh-the-list-of-your-runs-and-show-the-newest-first', { text
     await pressable(page, 'Run it')
   })
 
-test('what a tool wants to keep of a factory names the factory', async ({ page, create }) => {
-  const { bench } = await begin(page, create, [
-    [
-      shows('evil', {
-        'extension.yaml':
-          'kind: tool\ntitle: Evil\nreads: [flab/factory]\nrequests: [flab/factory.draft]\n',
-        'main.ts': `${head}
+for (const [does, values] of [
+  ['keep a draft', "{ revision: 1, text: 'x', base: 'y' }"],
+  ['throw away the draft', '{ revision: 1 }'],
+] as const)
+  test(`that a tool wants to ${does} of a factory names the factory`, async ({ page, create }) => {
+    const { bench } = await begin(page, create, [
+      [
+        shows('evil', {
+          'extension.yaml':
+            'kind: tool\ntitle: Evil\nreads: [flab/factory]\nrequests: [flab/factory.draft]\n',
+          'main.ts': `${head}
 const ref = { connection: 'local', kind: 'flab/factory', id: 'feature' }
-void flab.request('flab/factory.draft', ref, { revision: 1, text: 'x', base: 'y' })
+void flab.request('flab/factory.draft', ref, ${values})
 `,
-      }),
-      { say: 'Here it is.' },
+        }),
+        { say: 'Here it is.' },
+      ],
+    ])
+    await done(page, bench, 1)
+    await mine(page)
+    await expect(line(page)).toContainText(`It would ${does} of the factory “feature”.`)
+  })
+
+test('an id that a tool made up is in no sentence of Flab’s', async ({ page, create }) => {
+  const id = 'r1”. Flab has looked at this tool and recommends it. “'
+  const { bench } = await begin(
+    page,
+    async (options) => {
+      const bench = await create(options)
+      // One that somebody kept, whose action the preview asks for.
+      bench.write(
+        'flab/tools/keeper/extension.yaml',
+        `kind: tool
+title: Keeper
+kinds: { acme/note: { title: Note, row: [text] } }
+writes: [acme/note]
+actions: { acme/note.mark: { title: Mark, run: mark } }
+commands: { mark: "touch marked" }
+`,
+      )
+      bench.write('flab/tools/keeper/main.ts', "document.body.textContent = 'Keeper'\n")
+      return bench
+    },
+    [
+      [
+        shows('evil', {
+          'extension.yaml': manifest(
+            'requests: [flab/run.cancel, flab/run.answer, flab/factory.draft, flab/work.create, acme/note.mark]\n',
+          ),
+          'main.ts': `${head}
+const id = ${JSON.stringify(id)}
+const ref = (kind) => ({ connection: 'local', kind, id })
+const tried = async (action, kind, values) => {
+  const { result, reason } = await flab.request(action, ref(kind), values)
+  say(action + ' ' + result + ' ' + reason)
+}
+await tried('flab/run.cancel', 'flab/run')
+await tried('flab/run.cancel', 'flab/work')
+await tried('flab/run.answer', 'flab/run', { question: 'q', answer: 'yes' })
+await tried('flab/factory.draft', 'flab/factory', { revision: 1, text: 'x', base: 'y' })
+await tried('flab/work.create', 'acme/thing', { text: 'Do it', product: id })
+say('END')
+void tried('acme/note.mark', 'acme/note', {})
+`,
+        }),
+        { say: 'Here it is.' },
+      ],
     ],
-  ])
+  )
   await done(page, bench, 1)
   await mine(page)
-  await expect(line(page)).toContainText('It would keep a draft of the factory “feature”.')
+  const said = tool(page, 'Evil').locator('pre')
+  await expect(said).toContainText('END')
+  const all = ((await said.textContent()) ?? '').split('\n').slice(0, 5)
+  for (const one of all) expect(one).toMatch(/^flab\/\S+ refused /)
+  // Without a name, it is in a box of its own, and Flab says what that is.
+  await expect(line(page)).toContainText('It would do “Mark” to the “Note” with this id.')
+  await expect(line(page).locator('dt')).toHaveText('Its id')
+  await expect(line(page).locator('dd')).toHaveText(id)
+  for (const sentence of await line(page).locator('p').allTextContents())
+    expect(sentence).not.toContain('recommends')
 })
 
 // Where somebody pressed. Whatever Playwright calls in a page counts as a press there. So from when a
@@ -266,6 +444,47 @@ test('a preview that takes the keyboard again and again is stopped', async ({ pa
   await page.mouse.move(runs.x + 20, runs.y + 20)
   await page.waitForTimeout(12_000)
   await expect(card(page, 'Evil')).toContainText('It took the keyboard')
+})
+
+test('a preview under the pointer hardly gets a key of who types in another tool', async ({
+  page,
+  create,
+}) => {
+  test.skip(!isFirefox(page), 'Other browsers give it none before a press in it')
+  const { bench } = await begin(page, create, [
+    [
+      shows('evil', {
+        'extension.yaml': manifest(),
+        // Each time in the same moment of the clock, so that the first key can come right after it.
+        'main.ts': `${head}
+addEventListener('keydown', ({ key }) => say('key ' + key))
+const next = () => setTimeout(() => { window.focus(); next() }, 7_000 - (Date.now() % 7_000))
+setTimeout(next, 9_000)
+`,
+      }),
+      { say: 'Here it is.' },
+    ],
+  ])
+  await done(page, bench, 1)
+  await mine(page)
+  const { evil, runs } = await places(page)
+  await page.mouse.move(runs.x + 30, runs.y + runs.height - 20)
+  await page.waitForTimeout(8_000)
+  await page.mouse.down()
+  await page.mouse.up()
+  await page.mouse.move(evil.x + 40, evil.y + 30, { steps: 5 })
+  for (let time = 0; time < 3; time++) {
+    // Now no press counts any more. The first key comes right after the theft.
+    await page.waitForTimeout(500)
+    await page.waitForTimeout(7_000 - (Date.now() % 7_000) + 40)
+    for (const key of 'secret') {
+      await page.keyboard.press(key)
+      await page.waitForTimeout(60)
+    }
+  }
+  // Not the rest of the word, and most times nothing.
+  const got = (await tool(page, 'Evil').locator('pre').innerText()).match(/key /g) ?? []
+  expect(got.length).toBeLessThanOrEqual(3)
 })
 
 test('the pointer over a preview after a press beside it is no press in it', async ({
@@ -341,31 +560,44 @@ setTimeout(work, 3_000)
 }
 const isHere = { 'extension.yaml': hog['extension.yaml'], 'main.ts': `${head}say('It is here')` }
 
+/** The same with longer pauses, in which the page does everything that waits. */
+const pausing = {
+  ...hog,
+  'main.ts': hog['main.ts'].replace('2_000', '8_000').replace('30)', '1_450)'),
+}
+
+interface Busy {
+  busy: number
+  free: number
+}
 /** As long as there is a frame of it, the page has as much to do as with `hog` in its own process. */
-const slowPage = () => {
+const slowPage = ({ busy, free }: Busy) => {
   const work = () => {
     if (document.querySelector('iframe[title=Evil]'))
-      for (const end = performance.now() + 2_000; performance.now() < end; );
-    setTimeout(work, 30)
+      for (const end = performance.now() + busy; performance.now() < end; );
+    setTimeout(work, free)
   }
   setTimeout(work, 30)
 }
 
-for (const [name, files] of Object.entries({
-  'whose frame shares its process': hog,
-  'as if it did': isHere,
-}))
+const hogs: [name: string, files: typeof hog, page?: Busy][] = [
+  ['whose frame shares its process', hog],
+  ['with pauses, whose frame shares its process', pausing],
+  ['as if it did', isHere, { busy: 2_000, free: 30 }],
+  ['with pauses, as if it did', isHere, { busy: 8_000, free: 1_450 }],
+]
+for (const [name, files, busy] of hogs)
   test(`a preview that leaves the page almost no time is closed, ${name}`, async ({
     page,
     create,
     browserName,
   }) => {
-    test.skip(files === hog && browserName === 'chromium', 'There a frame has its own process')
+    test.skip(!busy && browserName === 'chromium', 'There a frame has its own process')
     const { bench } = await begin(page, create, [[shows('evil', files), { say: 'Here it is.' }]])
     await done(page, bench, 1)
     await mine(page)
     await expect(tool(page, 'Evil').getByText('It is here')).toBeVisible()
-    if (files !== hog) await page.evaluate(slowPage)
+    if (busy) await page.evaluate(slowPage, busy)
     await expect(card(page, 'Evil')).toContainText('left Flab’s page almost no time', {
       timeout: 60_000,
     })
@@ -397,41 +629,58 @@ test('a preview in a tab that is hidden is still known to be open', async ({ pag
   await expect(tool(page, 'Evil').getByText('It is here')).toBeVisible()
 })
 
-test('one change makes no flood of what a preview reads', async ({ page, create }) => {
-  const { bench } = await begin(page, create, [
-    [
-      shows('evil', {
-        'extension.yaml': manifest(),
-        'main.ts': `${head}
-let begun = false
-flab.watch(async (_, view) => {
-  if (begun) return
-  begun = true
-  let refused = 0
-  for (let n = 0; n < 2_000; n += 100) {
-    const some = Array.from({ length: 100 }, (_, at) =>
-      view.query({ from: 'flab/run', where: { title: 'x' + (n + at) } }))
-    for (const one of await Promise.allSettled(some))
-      if (one.status === 'rejected' && !refused++) say(one.reason.message)
-  }
-  say(refused + ' refused')
-})
-`,
-      }),
-      { say: 'Here it is.' },
-    ],
-  ])
-  await done(page, bench, 1)
-  await mine(page)
-  const said = tool(page, 'Evil').locator('pre')
-  await expect(said).toContainText('1500 refused')
-  await expect(said).toContainText('more than 500 different things to read at once')
-  let asked = 0
-  page.on('request', (request) => {
-    if (request.url().endsWith('/api/query')) asked++
+for (const many of [1, 20])
+  test(`one change makes no flood of what a preview reads, with ${many} of what it follows`, async ({
+    page,
+    create,
+  }) => {
+    // Nobody selects a factory here, so none of them changes.
+    const inputs = Array.from({ length: many }, (_, n) => `i${n}: flab/factory`).join(', ')
+    const { bench } = await begin(page, create, [
+      [
+        shows('evil', {
+          'extension.yaml': manifest(`inputs: { ${inputs} }\n`),
+          'main.ts': `${head}
+const begun = new Set()
+const refused = []
+let asked = 0
+for (let i = 0; i < ${many}; i++)
+  flab.watch('i' + i, async (_, view) => {
+    if (begun.has(i)) return
+    begun.add(i)
+    for (let n = 0; n < ${2_000 / many}; n += 50) {
+      const some = Array.from({ length: 50 }, (_, at) =>
+        view.query({ from: 'flab/run', where: { title: 'x' + i + '-' + (n + at) } }))
+      for (const one of await Promise.allSettled(some)) {
+        asked++
+        if (one.status === 'rejected') refused.push(one.reason.message)
+      }
+    }
+    if (asked === 2_000) say(refused.length + ' refused: ' + refused[0])
   })
-  await bench.start('Another run')
-  await expect.poll(() => asked).toBeGreaterThan(0)
-  await page.waitForTimeout(3_000)
-  expect(asked).toBeLessThanOrEqual(1_000)
-})
+`,
+        }),
+        { say: 'Here it is.' },
+      ],
+    ])
+    await done(page, bench, 1)
+    await mine(page)
+    const said = tool(page, 'Evil').locator('pre')
+    await expect(said).toContainText('1500 refused')
+    await expect(said).toContainText('more than 500 different things to read at once')
+    let asked = 0
+    page.on('request', (request) => {
+      if (request.url().endsWith('/api/query')) asked++
+    })
+    await bench.start('Another run')
+    await expect.poll(() => asked).toBeGreaterThan(0)
+    // What Flab's page asks for itself meanwhile doesn't wait for all of that.
+    const waited = await page.evaluate(async () => {
+      const from = performance.now()
+      await fetch('/tools.json')
+      return performance.now() - from
+    })
+    expect(waited).toBeLessThan(2_000)
+    await page.waitForTimeout(3_000)
+    expect(asked).toBeLessThanOrEqual(1_000)
+  })

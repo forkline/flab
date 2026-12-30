@@ -110,6 +110,27 @@ test('a card is taken away with the keyboard, and keys after a tool don’t add 
   await expect(strip(page).getByRole('status').filter({ hasText: 'Removed: ' })).toBeAttached()
 })
 
+test('who writes while a card is on its way goes on writing', async ({ page, create }) => {
+  await begin(page, create, [])
+  // The button has its name, so what is asked from here on is for the press.
+  await expect(adding(page)).not.toHaveAttribute('aria-disabled', 'true')
+  const { promise, resolve: answer } = Promise.withResolvers<void>()
+  await page.route('**/api/along', async (route) => {
+    await promise
+    await route.continue()
+  })
+  const asked = page.waitForRequest('**/api/along')
+  await click(page, /^Add /)
+  await asked
+  await field(page).click()
+  await page.keyboard.type('Why is ')
+  answer()
+  await expect(goes(page).getByRole('listitem')).toHaveCount(1)
+  await page.keyboard.type('it wrong?')
+  await expect(field(page)).toHaveValue('Why is it wrong?')
+  await expect(field(page)).toBeFocused()
+})
+
 test('a click that comes too early adds nothing', async ({ page, create }) => {
   await begin(page, create, [])
   // Right after it appeared.

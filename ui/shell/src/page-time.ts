@@ -6,33 +6,45 @@
 
 /** Milliseconds between two beats. */
 export const beatOfPage = 100
-/** One long stop, such as of a computer that slept, isn't the work of a tool. */
-const mostOfOne = 1_500
+/** What this looks back at. */
+const lately = 30_000
 /**
- * So much more has the page to wait than it runs, until it says so. A slow computer has to stay below
- * it while a tool opens: see `docs/experiments/0092-was-it-pressed-in-the-preview.md`.
+ * The page had clearly less than half of that time for itself, until it says so. A person feels that,
+ * and a computer that is only slow for a moment stays below it.
  */
-export const mostWaiting = 5_000
+const mostWaited = lately * 0.55
+/**
+ * One stop alone counts as less than that, such as that of a computer that slept for hours. Two of
+ * them, with little between them, are enough.
+ */
+const longestStop = 10_000
 
 export function createPageTime() {
   let last: number | undefined
-  let waiting = 0
+  let beats: { passed: number; late: number }[] = []
+  let time = 0
+  let waited = 0
   return {
-    /** Whether the page waited for most of the time, for several seconds. */
+    /** Whether the page waited for clearly more than half of the last 30 seconds. */
     beat(now: number) {
-      const passed = last === undefined ? beatOfPage : now - last
+      const passed = Math.min(last === undefined ? 0 : now - last, longestStop)
+      const late = Math.max(0, passed - beatOfPage)
       last = now
-      const late = Math.min(passed - beatOfPage, mostOfOne)
-      waiting = Math.max(0, waiting + late - beatOfPage)
-      return waiting > mostWaiting
+      beats.push({ passed, late })
+      time += passed
+      waited += late
+      while (beats[0] && time - beats[0].passed >= lately) {
+        time -= beats[0].passed
+        waited -= beats[0].late
+        beats.shift()
+      }
+      return waited > mostWaited
     },
     /** Begins anew, such as when the page was hidden. A browser holds its beats back then. */
     forget() {
       last = undefined
-      waiting = 0
-    },
-    get waiting() {
-      return waiting
+      beats = []
+      time = waited = 0
     },
   }
 }

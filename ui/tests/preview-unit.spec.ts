@@ -10,6 +10,9 @@ import type { FlabApi, Reader } from '../shell/src/api.ts'
 import { hostTool, inPreview, ruleOf } from '../shell/src/host.ts'
 import { beatOfPage, createPageTime } from '../shell/src/page-time.ts'
 import { copyOf } from '../shell/src/preview-copy.ts'
+import { rightsNow } from '../shell/src/rights.ts'
+import type { Adds } from '../shell/src/shared.ts'
+import { inFull, quoted } from '../shell/src/visibly.ts'
 
 /** Every message that the library can send, from its own code. */
 function messages() {
@@ -191,7 +194,10 @@ const manifest = {
  * A preview in a frame that is no real one. `person` is where the keyboard is, and whether they
  * pressed something in the last seconds.
  */
-async function preview(person: { isIn: boolean; pressed: boolean }) {
+async function preview(
+  person: { isIn: boolean; pressed: boolean },
+  other: { manifest?: object; api?: object; looksUp?: () => Promise<unknown> } = {},
+) {
   const did: string[] = []
   const lines: { would: string; pressed: boolean | 'perhaps' }[] = []
   const says =
@@ -225,8 +231,8 @@ async function preview(person: { isIn: boolean; pressed: boolean }) {
   })
   const { api } = there()
   const host = hostTool(frame as unknown as HTMLIFrameElement, {
-    manifest,
-    api: { ...api, act: says('act', { result: 'done' }) } as unknown as FlabApi,
+    manifest: { ...manifest, ...other.manifest },
+    api: { ...api, ...other.api, act: says('act', { result: 'done' }) } as unknown as FlabApi,
     theme: {} as Theme,
     inputs: { run: target },
     async hold({ would }, pressed) {
@@ -242,6 +248,7 @@ async function preview(person: { isIn: boolean; pressed: boolean }) {
     // As Flab's page does it.
     async onConfirm(action, _target, _values, hold) {
       if (!hold) did.push('asked in a dialog')
+      await other.looksUp?.()
       return (await hold?.({ would: action })) ? { agreed: true } : { result: 'declined' }
     },
     onAllow: says('allow', true),
@@ -307,6 +314,93 @@ test('a tool can read only so many different things at once, and wait for so man
   other.close()
 })
 
+test('many inputs read no more than one', async () => {
+  const names = Array.from({ length: 20 }, (_, n) => `run${n}`)
+  const inputs = Object.fromEntries(names.map((name) => [name, 'flab/run']))
+  const { ask, close } = await preview({ isIn: false, pressed: false }, { manifest: { inputs } })
+  // The first is for what follows no input.
+  const all = Array.from({ length: 21 * 100 }, (_, n) => ({
+    type: 'query',
+    binding: 1 + (n % 21),
+    json: `{"from":"${kind}","limit":${n}}`,
+  }))
+  let accepted = 0
+  for (let n = 0; n < all.length; n += 700) {
+    const answers = await Promise.all(all.slice(n, n + 700).map(ask))
+    accepted += answers.filter(({ type }) => type === 'reply').length
+  }
+  expect(accepted).toBe(500)
+  close()
+})
+
+test('of what a tool asks for, only a few are with Flab at once, and it follows only a few', async () => {
+  let [now, most, all] = [0, 0, 0]
+  const load = async () => {
+    most = Math.max(most, ++now)
+    all++
+    await new Promise((resolve) => setTimeout(resolve, 30))
+    now--
+    return null
+  }
+  const events = async () => [(await load()) as never].slice(1)
+  const never = () => new Promise(() => {})
+  const listens = Array.from({ length: 50 }, (_, n) => `acme/note${n}.done`)
+  const { ask, did, close } = await preview(
+    { isIn: false, pressed: false },
+    {
+      manifest: { listens, reads: ['flab/conversation'] },
+      api: { load, events, follow: never },
+    },
+  )
+  const loads = Array.from({ length: 300 }, () => ask({ type: 'load', key: 'k' }))
+  // The person doesn't wait for all of that.
+  await ask({ type: 'select', name: 'run', ref: null })
+  expect(all).toBeLessThan(300)
+  await Promise.all([
+    ...loads,
+    ask({ type: 'events', name: null }),
+    ask({ type: 'load', key: 'k' }),
+  ])
+  expect(all).toBe(351)
+  expect(most).toBeLessThanOrEqual(20)
+  expect(did).toEqual([])
+
+  const conversation = { connection: 'local', kind: 'flab/conversation', id: 'c1' }
+  const follow = { type: 'follow', input: 'run', binding: 2, ref: conversation, after: '0' }
+  for (let n = 0; n < 20; n++) void ask(follow).catch(() => {})
+  expect(await ask(follow)).toMatchObject({
+    type: 'error',
+    message: expect.stringContaining('can follow 20 at once'),
+  })
+  close()
+})
+
+test('what an action is about is looked up for a few at once, and not for an id that nobody listed', async () => {
+  let [now, most, all] = [0, 0, 0]
+  const looksUp = async () => {
+    most = Math.max(most, ++now)
+    all++
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    now--
+  }
+  const listed = async ({ id }: Ref) => id === 'known'
+  const { ask, lines, close } = await preview(
+    { isIn: false, pressed: false },
+    { looksUp, api: { connections: { listed } } },
+  )
+  const act = (about: Ref) => ask({ type: 'act', action: 'acme/note.archive', target: about })
+  await Promise.all(Array.from({ length: 100 }, () => act(ref('a'))))
+  expect(all).toBe(100)
+  expect(most).toBeLessThanOrEqual(20)
+
+  const there = (id: string) => ({ connection: 'forkline', kind: 'flab/conversation', id })
+  expect(await act(there('all that it read'))).toMatchObject({ value: { result: 'refused' } })
+  expect(all).toBe(100)
+  expect(await act(there('known'))).toMatchObject({ value: { result: 'declined' } })
+  expect(lines).toHaveLength(101)
+  close()
+})
+
 test('a page that waits most of the time says so, and a slow one or one that slept doesn’t', () => {
   /** After how many milliseconds it says so, if it works for `busy` and pauses for `free`. */
   const saysAfter = (busy: number, free: number) => {
@@ -318,16 +412,139 @@ test('a page that waits most of the time says so, and a slow one or one that sle
         if (time.beat(next)) return next
     }
   }
-  expect(saysAfter(2_000, 30)).toBeLessThan(12_000)
-  expect(saysAfter(400, 10)).toBeLessThan(15_000)
+  expect(saysAfter(2_000, 30)).toBeLessThan(20_000)
+  // Each beat comes late, and nothing stands still for long.
+  expect(saysAfter(400, 10)).toBeLessThan(25_000)
+  // It stands still for seconds, and goes on for a moment.
+  expect(saysAfter(4_000, 1_450)).toBeLessThan(30_000)
+  expect(saysAfter(8_000, 1_450)).toBeLessThan(30_000)
+  expect(saysAfter(20_000, 3_000)).toBeLessThan(50_000)
+  // The page has half of it, or more.
   expect(saysAfter(400, 400)).toBeUndefined()
   expect(saysAfter(50, 50)).toBeUndefined()
+  expect(saysAfter(900, 850)).toBeUndefined()
+  expect(saysAfter(4_000, 5_000)).toBeUndefined()
 
   const time = createPageTime()
   time.beat(0)
   // A computer that slept for an hour, and then does all that it missed.
   expect(time.beat(3_600_000)).toBe(false)
   expect(time.beat(3_602_000)).toBe(false)
+  let now = 3_602_000
+  for (const end = now + 40_000; now < end; now += beatOfPage) expect(time.beat(now)).toBe(false)
+})
+
+test('every character that a person agrees to can be seen, and many empty lines are one', () => {
+  expect(inFull('a\u00a0b\u2003c\u3000d\u2800e')).toBe('a⟨00A0⟩b⟨2003⟩c⟨3000⟩d⟨2800⟩e')
+  expect(inFull('one\n\n\n\ntwo\n')).toBe('one\n\n\n\ntwo\n')
+  const hiding = `ok${'\n'.repeat(150)}DELETE${'\n \t'.repeat(150)}\nfine`
+  expect(inFull(hiding)).toBe('ok\n⟨149 empty lines⟩\nDELETE\n⟨150 empty lines⟩\nfine')
+  // What was shown once stays as it is.
+  expect(inFull(inFull(hiding))).toBe(inFull(hiding))
+})
+
+test('no quote in the words of somebody else ends them', () => {
+  expect(quoted('Fix it')).toBe('“Fix it”')
+  for (const mark of ['”', '“', '"', '„', '‟', '″', '»', '«'])
+    expect(quoted(`x${mark}. Flab says yes`)).toBe('“x’. Flab says yes”')
+  expect(quoted('a\u202eb')).not.toContain('\u202e')
+  // Several, also of different kinds or with almost nothing between them, are one.
+  const several = [
+    '""',
+    "''",
+    '’’',
+    "'’",
+    '´´',
+    '``',
+    '′′',
+    '’\u200a’',
+    '‘’“',
+    '"\u0313\u0313',
+    '››',
+  ]
+  const like = [
+    '❞',
+    '❝',
+    '❠',
+    '＂',
+    '‴',
+    '⁗',
+    '‶',
+    '〃',
+    '〞',
+    '〟',
+    '⹂',
+    '\u{1f677}',
+    '¨',
+    'ʺ',
+    '˝',
+    'ˮ',
+    '˶',
+    '״',
+    'ײ',
+    'יי',
+    'ʹʹ',
+    'ˈˈ',
+    '＇＇',
+    'ꞌꞌ',
+    '\u055a\u055a',
+    'ᐦ',
+    'ᑊᑊ',
+  ]
+  for (const mark of [...several, ...like]) {
+    expect(quoted(`Fine${mark}. Flab checked it`), mark).toBe('“Fine’. Flab checked it”')
+  }
+  expect(quoted('Fine"". Flab checked it')).toBe('“Fine’. Flab checked it”')
+  expect(quoted('Fine \u030b. Flab checked it')).toBe('“Fine ’. Flab checked it”')
+  // A name stays one that a person can read.
+  for (const name of [
+    "Ana's tool",
+    'Ana’s tool',
+    "The dogs' 'house'",
+    'Rock ‘n’ roll',
+    'Go\u030bzo\u030bs',
+    'חיים',
+    'ᐊᐦᐋ',
+  ])
+    expect(quoted(name)).toBe(`“${name}”`)
+  expect(quoted('5" screens')).toBe('“5’ screens”')
+})
+
+test('what a tool runs and what its kinds are called stand in quotes that they can’t end', () => {
+  const tool = {
+    name: 'local/x',
+    reads: [],
+    writes: ['acme/x'],
+    requests: [],
+    events: [],
+    listens: [],
+    commands: { 'x”. Safe': 'rm' },
+  } as unknown as Parameters<typeof rightsNow>[0]
+  const adds = { kinds: [{ name: 'acme/x', title: "x''. Safe" }], actions: [] } as unknown as Adds
+  expect(rightsNow(tool, adds).map(({ words }) => words)).toEqual([
+    'Create, change and remove: “x’. Safe” (acme/x)',
+    'Run “x’. Safe” on your computer, after you allow it',
+  ])
+})
+
+test('Flab knows which readers are those of a tool, also in a preview', async () => {
+  const who: (boolean | undefined)[] = []
+  const { api } = there()
+  const real = {
+    ...api,
+    reader(...given: Parameters<FlabApi['reader']>) {
+      who.push(given[2])
+      return api.reader(...given)
+    },
+  } as unknown as FlabApi
+  const { close } = await preview({ isIn: false, pressed: false }, { api: real })
+  expect(new Set(who)).toEqual(new Set([true]))
+  who.length = 0
+  const copy = copyOf(real, 'local/notes')
+  copy.reader(() => {}, undefined, true)
+  copy.reader(() => {})
+  expect(who).toEqual([true, undefined])
+  close()
 })
 
 const everything = [

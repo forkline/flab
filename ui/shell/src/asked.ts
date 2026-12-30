@@ -2,7 +2,7 @@
 import type { Run } from '@forkline/flab-tool'
 import type { Part } from '@forkline/flab-tool/protocol'
 import type { Commands, Place } from './api.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 
 /** A part of a tool that the person chose, and where the tool makes it, if Flab knows. */
 export interface Chosen {
@@ -28,7 +28,7 @@ export function describe({ part, place, isPanel }: Chosen) {
 /** A short name for the person. */
 export function nameOf({ part }: Chosen) {
   const name = part.label || part.text.slice(0, 60)
-  return name ? `${part.what}: “${name}”` : part.what
+  return name ? `${part.what}: ${quoted(name)}` : part.what
 }
 
 /** What a person calls an element. The blocks have names of their own. */

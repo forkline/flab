@@ -4,7 +4,7 @@
  * gets. See `docs/decisions/0057-the-field-is-flabs.md#what-goes-along`.
  */
 import { tick } from 'svelte'
-import { exactly } from './asks.ts'
+import { exactly } from '../visibly.ts'
 import { mostCards } from './drafts.svelte.ts'
 import type { Card } from './source.ts'
 import type { Steady } from './steady.svelte.ts'
