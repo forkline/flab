@@ -1,7 +1,7 @@
 <!-- Adding an extension that somebody else wrote, and what there is already. -->
 <script lang="ts">
 import { diff } from '@forkline/flab-tool/diff'
-import { untrack } from 'svelte'
+import { tick, untrack } from 'svelte'
 import AddedQuestion from './AddedQuestion.svelte'
 import { type Adding, gettingIt } from './added.svelte.ts'
 import type { Updated } from './added.ts'
@@ -35,6 +35,22 @@ function act(what: 'update' | 'mine' | 'remove', name: string) {
   void adding.ask({ do: what, name }, words)
 }
 
+let news = $state<HTMLElement>()
+
+/** What was pressed goes away with it. The keyboard goes on where Flab says what came of it. */
+async function goOnAfter(work?: Promise<void>) {
+  await tick()
+  hold()
+  await work
+  await tick()
+  hold()
+}
+
+/** Unless the person went somewhere else meanwhile, or a question has it. */
+function hold() {
+  if (document.activeElement === document.body) news?.focus({ preventScroll: true })
+}
+
 function look(event: Event) {
   event.preventDefault()
   const what = adding.typed.trim()
@@ -52,8 +68,11 @@ function look(event: Event) {
     <AddedQuestion
       {...adding.asked}
       busy={adding.busy}
-      onYes={() => void adding.yes()}
-      onNo={() => adding.no()}
+      onYes={() => void goOnAfter(adding.yes())}
+      onNo={() => {
+        adding.no()
+        void goOnAfter()
+      }}
     />
   {:else}
     <form novalidate onsubmit={look}>
@@ -75,7 +94,7 @@ function look(event: Event) {
     </form>
   {/if}
   <!-- Always there, so that a screen reader says it when it appears. -->
-  <div role="status">
+  <div role="status" tabindex="-1" bind:this={news}>
     {#if adding.busy && !adding.asked}<p>{adding.busy}</p>{/if}
     {#if adding.said}<p class="said">{visibly(adding.said)}</p>{/if}
   </div>
@@ -100,7 +119,7 @@ function look(event: Event) {
       {/if}
       {#if one.back}
         {const back = $derived(one.back)}
-        <button aria-disabled={!!adding.busy} onclick={() => void adding.ask(back, gettingIt)}>
+        <button aria-disabled={!!adding.busy} onclick={() => void goOnAfter(adding.ask(back, gettingIt))}>
           Back to the version from before
         </button>
       {/if}

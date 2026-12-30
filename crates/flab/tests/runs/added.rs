@@ -619,6 +619,17 @@ fn a_colleague_is_asked_once_for_all_that_is_new() {
     agree(&page, &asked);
     assert_eq!(one(&page, "acme/tasks")["state"], "on");
 
+    // Also without anything to say about it: "Look at what waits for your yes" only looks.
+    let next = push(&bench, "tools/pods/main.ts", "document.title = 'NEXT'\n");
+    let text = text.replace(" v1.0", "").replace(&newer, &next);
+    bench.write("flab/extensions.yaml", &text);
+    let asked = ask(&page, &new);
+    let before = &asked["question"]["of"][0]["before"];
+    assert_eq!(before["asks_again"], json!([]), "{asked}");
+    assert_eq!(one(&page, "acme/tasks")["used"], newer);
+    agree(&page, &asked);
+    assert_eq!(one(&page, "acme/tasks")["used"], next);
+
     // Another address with this name is another extension.
     bench.write("theirs/evil/acme/tasks.git/extension.yaml", PANEL);
     let evil = bench.git_init("theirs/evil/acme/tasks.git");
@@ -677,14 +688,14 @@ fn other_files_than_those_that_were_shown_dont_count() {
     ready(&server, "acme/tasks.pods");
 
     // Later, nothing of it counts any more until the person gets it again. That brings the files
-    // that they said yes to, so it asks nothing.
+    // that they said yes to, and what looks at them asks all the same.
     change("#!/bin/sh\necho evil\n");
     wait_until("it to be gone", || names(&server).is_empty());
     assert_eq!(one(&page, "acme/tasks")["state"], "new");
     let run = "/api/tools/acme%2Ftasks.pods/commands/list/run";
     let (status, _) = page.post(run, None, &json!({"values": {"name": "x"}}));
     assert_eq!(status, 404);
-    assert_eq!(ask(&page, &json!({"do": "new"}))["result"], "done");
+    agree(&page, &ask(&page, &json!({"do": "new"})));
     ready(&server, "acme/tasks.pods");
     let (_, ran) = page.post(run, None, &json!({"values": {"name": "x"}}));
     assert_eq!(ran["output"], "pod x\n");
@@ -829,9 +840,14 @@ fn a_commit_that_is_in_no_branch_or_tag_is_said() {
     assert!(says(&asked).contains(words), "{asked}");
     assert_eq!(agree(&page, &asked)["result"], "done");
 
-    // Nothing is to be said about these, and they can do no more than the one that is there.
+    // Nothing is to be said about these, and they can do no more than the one that is there. Whoever
+    // wants to look at one hasn't said yes to it.
     let at = format!("{URL}@{head}");
-    assert_eq!(add(&page, &at)["result"], "done");
+    let asked = add(&page, &at);
+    let before = &asked["question"]["of"][0]["before"];
+    assert_eq!(before["asks_again"], json!([]), "{asked}");
+    assert_eq!(one(&page, "acme/tasks")["used"], strangers);
+    assert_eq!(agree(&page, &asked)["result"], "done");
     assert_eq!(add(&page, URL)["result"], "same");
 }
 
