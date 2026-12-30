@@ -79,6 +79,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 93 | [Can the checks run the page tests in WebKit?](0093-page-tests-in-webkit-on-githubs-runners.md) | Yes. Six tests failed. Behind two was Flab: “Setup” moved the buttons of the navigation under a press, and a new map of the agents had the keyboard on no row in WebKit. |
 | 96 | [What can OpenCode do beyond a turn, over ACP and over HTTP?](0096-what-opencode-can-do-beyond-a-turn.md) | Over ACP it takes a message in a running turn, forks a whole session and stops one subagent. Going back with files, and a fork from a message or into another folder, need HTTP, between turns. An adapter over HTTP isn't worth it. |
 | 97 | [What can Claude Code do beyond a turn, and does it run without an account?](0097-what-claude-code-can-do-beyond-a-turn.md) | It runs with an empty home folder and a scripted model. It takes a message in a running turn, forks from any message, stops one subagent, and tells its limits with a subscription. It puts back only files that its own tools changed. |
+| 98 | [Why did four more page tests fail now and then?](0098-four-more-page-tests-that-fail-now-and-then.md) | Twice Flab: a late answer took the keyboard out of the field in the middle of a word, and a page was told that something failed because Flab stopped. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
