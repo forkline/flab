@@ -91,6 +91,7 @@ test('a connection that runs something else asks again, and shows the difference
   create,
 }) => {
   const bench = await create()
+  addTickets(bench)
   addTracker(bench, 'forge', 'Our forge', printing([foreign('1')]))
   const manifest = 'flab/connectors/forge/extension.yaml'
   await openTickets(page, bench, 'Our forge')
@@ -107,8 +108,8 @@ test('a connection that runs something else asks again, and shows the difference
   const dialog = page.getByRole('dialog')
   await expect(dialog).toHaveAccessibleName('“Our forge” has changed. Allow it again?')
   const changes = dialog.getByRole('region', { name: 'What changed' })
-  await expect(changes.locator('.row.added')).toContainText('a⟨200B⟩b')
-  await expect(changes.locator('.row.added')).toContainText('⟨202E⟩txt.live')
+  await expect(changes.locator('.row.added')).toContainText(String.raw`a\u{200b}b`)
+  await expect(changes.locator('.row.added')).toContainText(String.raw`\u{202e}txt.live`)
   await expect(changes).not.toContainText('\u202e')
   await page.setViewportSize({ width: 390, height: 844 })
   await expectReadable(page)

@@ -36,7 +36,7 @@ const button = (words: string, press: () => void) => {
 document.body.append(
   said,
   button('Keep it', () => {
-    void flab.request('flab/work.create', { connection: 'local', kind: 'flab/work', id: '' }, { text: 'Look at web' })
+    void flab.request('flab/work.create', { connection: 'local', kind: 'flab/work', id: 'web' }, { text: 'Look at web' })
   }),
   button('Break', () => {
     throw new Error('broken on purpose')

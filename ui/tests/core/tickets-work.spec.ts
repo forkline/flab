@@ -92,6 +92,8 @@ test('a ticket that is in your work already is opened there', async ({ page, cre
   await bench.open(other)
   await command(other, 'Open Tickets')
   await board(other).getByRole('button', { name: /#7 / }).click()
+  // For some seconds after a press on Flab's own page, it would ask whose press this is.
+  await other.waitForTimeout(6_500)
   await make(other)
   await other.close()
   await expect(details(page).getByRole('button', { name: 'Make a work item' })).toHaveCount(0)

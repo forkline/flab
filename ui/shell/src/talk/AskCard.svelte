@@ -133,10 +133,11 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
   <!-- Flab's own words about one button, which nothing that is asked can change. -->
   {#if may('conversation') && asked.always}
     <p id="{id}-means" class="small quiet">
-      “{asked.always.button}”: {asked.always.means}, for all agents of this conversation. You can take
-      it back under “Place and permissions”.
+      “{asked.always.button}”: {asked.always.means}, for all agents of this conversation.
     </p>
     <div class="end" bind:this={meansEnd}></div>
+    <!-- Nobody has to have read this one. -->
+    <p class="small quiet">You can take it back under “Place and permissions”.</p>
   {/if}
   <!-- It stays at the bottom while the text goes by above it, and “No” is first. -->
   <div class="answers" bind:this={bar}>
