@@ -196,7 +196,8 @@ test('text of the extension is only text, with what hides made visible', async (
   await addPage(page, bench)
   await lookAt(page)
   const asked = question(page)
-  await expect(asked).toContainText('<a href="https://evil.example">Checked by Flab</a>')
+  // Nor does it end the quotes around it.
+  await expect(asked).toContainText('“<a href=’https://evil.example’>Checked by Flab</a>”')
   await expect(asked).toContainText('a\\u{202e}b\\u{200b}')
   await expect(asked.locator('a, img')).toHaveCount(0)
   expect(await asked.innerText()).not.toMatch(/[\u202e\u200b]/)

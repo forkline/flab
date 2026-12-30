@@ -53,10 +53,15 @@ How a command is written, with every field and number, is in [Extending Flab](..
 ### The question belongs to Flab
 
 - **A tool can't put a dialog in front of you.** A line in its panel says that it wants to run something, and the question opens when you press the button there. So a tool can also ask right after it opens.
-- **It shows all of it:** the command, its files in full, the folder of the tool, where it runs, which values the tool chooses, and what it gets from your environment. For a changed command, it shows the difference first. Characters that draw nothing appear as their code, such as `⟨200B⟩`.
+- **"Allow" counts after half a second,** as every button that appears by itself does ([0057](0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared)). The question of an action comes right after a press in the tool, and the next press there would be on its way already. "Don't allow" and `Esc` count at once.
+- **It shows all of it:** the command, its files in full, the folder of the tool, where it runs, which values the tool chooses, and what it gets from your environment. For a changed command, it shows the difference first. Characters that draw nothing appear as their code, such as `⟨200B⟩`, and so do spaces that only look like one. Each value has a box of its own, and more than three empty lines in a row are one that says how many.
 - **It says plainly that the command can do whatever you can.**
 - **The way back has the focus.** Without your answer, the tool waits.
 - **After a "no", the tool gets no for that command until it's opened or loaded again,** or the command changes. So it can't ask until you give in.
+
+### In a preview
+
+**A tool that you didn't keep yet asks with a line in its panel:** "It would run “pods” on your computer", with the command and the values. "Run it" goes on to the question above if the command isn't allowed. **It asks for one that is allowed too, and each time that the tool runs it,** because a preview [opens by itself](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything), and you said yes to the command in a tool that you know. The yes is for the command and the values in the line, once: a tool could show harmless values first and run the command with others after it. A list that refreshes itself asks again and again there. [One yes for a conversation](#once-for-a-conversation) is what makes that easier.
 
 ### Once for a conversation
 

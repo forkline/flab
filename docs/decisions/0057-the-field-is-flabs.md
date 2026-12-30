@@ -65,6 +65,7 @@ The keyboard is in the tool, and the person can't see the difference between a f
 The page can change in the moment in which you press something: an answer from another page, a new question, or a tool that shows another conversation.
 
 - **A button does nothing until it has been on the screen for half a second,** at the same place and with the same meaning. It looks pale until then. That is longer than between seeing something and pressing it, and than between two clicks of a double click.
+- **So does the yes in a question that a tool can have opened,** wherever it is, such as allowing a command, opening an address or ending a run. "No" and `Esc` count at once.
 - **What only takes a right away doesn't wait:** "Ask me again" for what is allowed in a conversation, and "Take it back" for the notes of a goal. Who holds the right could keep such a button waiting for as long as it likes, by writing or asking, and a press by mistake costs little. Keys that were meant for a tool still don't count.
 - Three parts wait on their own: the questions, "Stop", and "Send". What counts as another meaning is another conversation, another question, another turn, another place for a new conversation, a text from a tool, or the keyboard coming in from outside: then every button and `Enter` wait again. So does what a tool that the agent made may do, from the moment Flab has built it: the button to its preview can take the place of another without anything changing its size ([experiment 99](../experiments/0099-two-more-page-tests-that-fail-now-and-then.md)).
 - A click or a tap that comes during a wait starts it again, so somebody who clicks on and on in one place never presses what appeared there. Slower clicks than that still count.
@@ -76,7 +77,7 @@ The page can change in the moment in which you press something: an answer from a
 
 The same rule holds for the other forms that start an engine: "Ask an agent" waits until the line that says which engine and model it starts is there, and "Start the run" of "Next step" until the products, the factory and what the repository starts by itself are there. A button that becomes available by itself, such as "Ask an agent" or "Start the run", then waits for a moment as "Send" does ([below](#no-button-counts-right-after-it-appeared)).
 
-**A question gets the room.** While one is open, of the engine or of Flab below the tool, the field has no choice of engine and model. On a narrow or low screen it is also one line with "Stop" beside it, and "Send" and the line about the place are gone. Going to the field brings them back. What was written stays, and `Enter` on the one line opens it and sends nothing.
+**A question gets the room.** While one is open, of the engine, of Flab below the tool, or about [the data of a preview](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything), the field has no choice of engine and model. On a narrow or low screen it is also one line with "Stop" beside it, and "Send" and the line about the place are gone. Going to the field brings them back. What was written stays, and `Enter` on the one line opens it and sends nothing.
 
 ### The conversation is in Work
 

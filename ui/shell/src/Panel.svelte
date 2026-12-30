@@ -5,19 +5,30 @@ import { kindColor } from './kinds.ts'
 
 interface Props extends HTMLAttributes<HTMLElement> {
   title: string
-  /** What the panel is about, in the colour of its kind. */
+  /** What the person has to know about all of it, such as that it's a preview. */
+  tag?: string | undefined
   /** What it is about: the word for its kind, and which one. */
   subject?: { kind: string; word: string; name: string }
   buttons?: Snippet
   children: Snippet
+  element?: HTMLElement | undefined
 }
 
-const { title, subject, buttons, children, ...rest }: Props = $props()
+let {
+  title,
+  tag,
+  subject,
+  buttons,
+  children,
+  element = $bindable(),
+  ...rest
+}: Props = $props()
 </script>
 
-<section aria-label={title} {...rest}>
+<section bind:this={element} aria-label={title} {...rest}>
   <header>
     <h2 class="panel-title">{title}</h2>
+    {#if tag}<span class="tag">{tag}</span>{/if}
     {#if subject}
       <span class="subject" style:color={kindColor(subject.kind)}>
         <!-- The space is outside: at the end of an element, Svelte drops it. -->
@@ -56,6 +67,16 @@ const { title, subject, buttons, children, ...rest }: Props = $props()
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  .tag {
+    flex: none;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: var(--flab-attention-fill);
+    color: var(--flab-attention-text);
+    font-size: 12.5px;
+    font-weight: 700;
   }
 
   /* The menu and the close button are in the corner. All else stands beside the title, and what the

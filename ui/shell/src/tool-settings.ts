@@ -4,7 +4,7 @@
  * `docs/decisions/0101-shared-and-yours.md#4-settings-of-a-tool-different-behaviour-at-x`.
  */
 import type { SettingDefinition, Settings } from '@forkline/flab-tool/protocol'
-import { visibly } from './visibly.ts'
+import { quoted } from './visibly.ts'
 
 /** By setting. */
 export type SetValues = Record<string, string>
@@ -36,11 +36,11 @@ export function settingsOf(
     const base = fits(said) ? said : (choices[0] ?? '')
     const mistakes: string[] = []
     if (said !== undefined && !fits(said)) {
-      mistakes.push(`The file says “${visibly(said)}”, which isn’t one of the choices.`)
+      mistakes.push(`The file says ${quoted(said)}, which isn’t one of the choices.`)
     }
     if (mine !== undefined && !fits(mine)) {
       mistakes.push(
-        `You had set “${visibly(mine)}”, which isn’t one of the choices any more. It waits, and ` +
+        `You had set ${quoted(mine)}, which isn’t one of the choices any more. It waits, and ` +
           `the shared one counts.`,
       )
     }
@@ -57,12 +57,12 @@ export function settingsOf(
   const gone = [
     ...Object.entries(shared)
       .filter(([name]) => !isKnown(name))
-      .map(([name]) => `The file sets “${visibly(name)}”, which this tool doesn’t have.`),
+      .map(([name]) => `The file sets ${quoted(name)}, which this tool doesn’t have.`),
     ...Object.entries(yours)
       .filter(([name]) => !isKnown(name))
       .map(
         ([name, value]) =>
-          `You had set “${visibly(name)}” to “${visibly(value)}”, which this tool doesn’t have ` +
+          `You had set ${quoted(name)} to ${quoted(value)}, which this tool doesn’t have ` +
           `any more. It waits.`,
       ),
   ]

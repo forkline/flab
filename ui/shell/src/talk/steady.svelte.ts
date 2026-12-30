@@ -5,6 +5,9 @@
  * with the same meaning. A click or a tap that comes too early starts the wait again.
  */
 
+import { untrack } from 'svelte'
+import { on } from 'svelte/events'
+
 /** Longer than between seeing something and pressing it, and than between two clicks of a double click. */
 export const settle = 500
 
@@ -64,4 +67,33 @@ export class Steady {
     this.touch()
     return false
   }
+}
+
+/**
+ * For a question in a dialog. A tool can have it open right under the pointer of somebody who clicks
+ * there on and on. So a yes waits from when the dialog is there, and again when it moves: it is in the
+ * middle, and grows with what is in it. Call it while the component is made. "No" doesn't wait.
+ */
+export function steadyIn(dialog: () => HTMLElement | undefined) {
+  const steady = new Steady(
+    () => {
+      const { left, bottom } = dialog()?.getBoundingClientRect() ?? new DOMRect()
+      return `${Math.round(left)} ${Math.round(bottom)}`
+    },
+    // A key that somebody holds was pressed for what was there before.
+    (event) => event instanceof KeyboardEvent && event.repeat,
+  )
+  $effect(() => {
+    const element = dialog()
+    if (!element) return
+    untrack(() => steady.touch())
+    const sizes = new ResizeObserver(() => steady.look())
+    sizes.observe(element)
+    const off = on(window, 'resize', () => steady.look())
+    return () => {
+      sizes.disconnect()
+      off()
+    }
+  })
+  return steady
 }

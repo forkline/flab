@@ -1,6 +1,6 @@
 <script lang="ts">
 import type { Connection } from './api.ts'
-import { inApp } from './app.ts'
+import { browserName, staysOffline } from './offline.ts'
 
 interface Props {
   connection: Connection
@@ -18,19 +18,7 @@ interface Props {
 const { connection, sample, safe = false, said, onSee, onHide }: Props = $props()
 
 const seen = 'told that tools can send data'
-/**
- * `Connection-Allowlist` keeps a tool offline, and browsers made from Chromium have it since 152. See
- * `docs/experiments/0003-frames-speed-and-network.md`. Only they say which Chromium they are.
- */
-const { userAgentData } = navigator as Navigator & {
-  userAgentData?: { brands: { brand: string; version: string }[] }
-}
-const canIsolate = !!userAgentData?.brands.some(
-  ({ brand, version }) => brand === 'Chromium' && Number(version) >= 152,
-)
-const browser = /Firefox\//.test(navigator.userAgent) ? 'Firefox' : 'This browser'
-// The window of Flab's own keeps tools offline by itself.
-let warned = $state(canIsolate || inApp || localStorage.getItem(seen) !== null)
+let warned = $state(staysOffline || localStorage.getItem(seen) !== null)
 
 function dismiss() {
   warned = true
@@ -68,7 +56,7 @@ function dismiss() {
 {#if !warned}
   <div class="attention warning" role="note" aria-label="About this browser">
     <p>
-      <strong>{browser} can’t keep a tool completely offline.</strong>
+      <strong>{browserName} can’t keep a tool completely offline.</strong>
       A tool that means harm could send out what it reads in Flab. Flab’s own tools don’t do that. Open
       tools from other people only if you trust them, or use Chrome, Edge or Chromium 152 or later for Flab.
     </p>

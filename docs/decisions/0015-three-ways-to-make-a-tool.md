@@ -2,7 +2,7 @@
 
 **Accepted** on 23 December 2026: the three ways and the query of a panel. How Flab writes into your repository, the form, the preview, your own copy and asking an agent were accepted on 24 December 2026.
 
-**Accepted** on 28 December 2026, and not built: [Making by talking, live](#making-by-talking-live). Until its parts are there, what the sections before it say holds.
+**Accepted** on 28 December 2026: [Making by talking, live](#making-by-talking-live). Of its parts, [a preview that opens at once](#a-preview-opens-at-once-because-it-cant-do-anything) is built. Until the others are there, what the sections before it say holds.
 
 ## Context
 
@@ -118,7 +118,7 @@ A request needs a copy to work in, a check, limits, a record, something to look 
 
 In the form, you chose the rights of the tool yourself. Here an agent did.
 
-**Before a preview opens, Flab lists what is new:** the kinds, actions, events and commands that your saved tool doesn't have and that you haven't seen for this request. The kinds that it reads are in that list, also those that it only follows or saves ([0017](0017-tools-communicate-through-flab.md)). "Show the preview" opens it. If a later round adds something, Flab lists that. Running a command still asks on its own ([0016](0016-named-commands.md)).
+**The preview opens by itself,** because [it can't do anything](#a-preview-opens-at-once-because-it-cant-do-anything). What the tool may do counts from when you keep it, so a sentence next to "Keep it…" says it, such as "It reads runs and may ask you to answer a run", and the plan says it again. "It may…" beside it opens the whole list: the kinds, actions, events and commands. What your saved tool doesn't have is on top, as new, and so is what a later round adds. The kinds that it reads are in that list, also those that it only follows or saves ([0017](0017-tools-communicate-through-flab.md)). Running a command still asks on its own ([0016](0016-named-commands.md)). Until 28 December 2026 the list came first, and "Show the preview" after it.
 
 **Keeping is one more kind of edit,** with the same plan, the same agreement and the same single commit as in the form. The page names the run, and Flab takes the files from the run's record. Only files in the tool's folder count, and links are refused. So are more than 500 files or 20 MB. What was made for one tool can't be kept as another one.
 
@@ -143,21 +143,21 @@ The check also finds three mistakes that a build lets through and that would onl
 
 **The files stay in the folder of the conversation until you keep them.** So it's the same in a product, in a private copy, in your own Flab folder and without any folder: the agent writes into none of them. The operations run without a question in the conversation, also where the agent asks before each change, because nothing that they write runs. An OpenCode that a person set to ask before everything still asks ([0031](0031-operations-for-agents.md#two-operations-for-a-tool)).
 
-**Below the conversation, a card says what the tool may do.** "Show the preview" opens it as for a run, and "Keep it…" is the same edit with the same plan and one commit. [What you see before](#you-see-what-an-agents-tool-may-do-and-what-changes-before-you-keep-it) holds without a change.
+**Below the conversation, a card shows the preview,** small, with a button that opens it large on a page of its own. Its place has the same size from the start, so nothing moves while you write. Only the newest tool is open there, and only while it is on the screen. "Keep it…" is the same edit with the same plan and one commit. [What you see before](#you-see-what-an-agents-tool-may-do-and-what-changes-before-you-keep-it) holds without a change.
 
 **Then the tool is in the workspace that you came from,** on top of the widest column without a conversation, and with more room if it asks for it. You asked for it there, so there is no other step. It's an arrangement of yours, so the file of the workspace doesn't change.
 
-**You go on in the same conversation.** "Make the belts slower" there, or in the field next to the preview, gives another revision, and the preview follows. If the tool has new rights, Flab lists those first.
+**You go on in the same conversation.** "Make the belts slower" there, or in the field next to the preview, gives another revision, and the preview follows. New rights are named as new.
 
 **When the preview fails, one press sends that to the agent.** Only the person sees what fails there, so without this the agent never repairs it. "Ask the agent to fix it" is then the main button, and "Keep it…" stays, as a plain one. The press writes an ordinary message into the conversation, so you can read there what was sent: that the revision fails, a request to repair it and show it again once, since the agent can't see the preview and would look for a fault that may be gone ([experiment 80](../experiments/0080-can-opencode-make-a-panel-from-a-conversation.md)), and what the preview showed, with the place in the code where Flab knows it. That part is the first three failures without repeats, each cut after 500 characters. A tool that was stopped or doesn't answer counts too. The words are the tool's, and can repeat what others wrote into your work, so they are between marks that no text can know and are called information, not instructions. **Nothing goes without the press,** and there is one press for each revision, so no loop can start by itself. The next revision appears on the same page. The preview of a run has the same button, which answers the run with `change`.
 
-**Only you can want a tool.** Its instructions tell the agent not to make one because of a ticket, a file or a web page. A model can be talked into it anyway. Then you see a card that you didn't ask for, and nothing of it has run.
+**Only you can want a tool.** Its instructions tell the agent not to make one because of a ticket, a file or a web page. A model can be talked into it anyway. Then you see a preview that you didn't ask for, and it [changes nothing](#a-preview-opens-at-once-because-it-cant-do-anything).
 
 **There is an end:** 20 tools in a conversation, 60 calls of `show_tool` in an hour, and 100 files or 1 MB for a tool. An agent in a run has neither operation, so no run can lead to more tools or runs.
 
 ### Making by talking, live
 
-**Accepted on 28 December 2026, not built.** [The plan](../plans/live-making.md) has the parts, and [a prototype](../design/README.md#making-by-talking) shows it.
+**Accepted on 28 December 2026.** [The plan](../plans/live-making.md) has the parts and says which are built, and [a prototype](../design/README.md#making-by-talking) shows it.
 
 "Ask an agent" in Tools and a conversation that makes a tool are two ways to do one thing. The first one is a form, a run and a result page. You don't see what the agent does, each change is another round, and each preview wants a press.
 
@@ -169,7 +169,7 @@ The check also finds three mistakes that a build lets through and that would onl
 
 #### A preview opens at once, because it can't do anything
 
-Today Flab lists what a tool may do before its preview opens, since "it can still read your work and tell other tools about it". Reading does no harm if nothing carries it out. So the preview is where that is made true:
+**Built on 28 December 2026.** Before, Flab listed what a tool may do and waited for a press, since "it can still read your work and tell other tools about it". Reading does no harm if nothing carries it out. So the preview is where that is made true:
 
 | What the tool does | In a preview |
 | --- | --- |
@@ -177,16 +177,24 @@ Today Flab lists what a tool may do before its preview opens, since "it can stil
 | Asks a connection | Only one that you allowed, as anywhere |
 | Goes to the network | Can't, [where the frame is offline](0014-isolated-tools.md) |
 | Makes, changes or removes a record | Happens in a copy that only this preview sees, and that goes with it |
-| Keeps something with `save` | The same. A change of a tool that you have begins with a copy of what it kept. |
+| Keeps something with `save` | The same. A change of a tool that you have begins with a copy of what it kept. A new tool begins with nothing, also if one of the same name was there before. |
 | Publishes for other tools, or sends an event | Only the preview itself hears it |
-| Selects something | Reaches other panels only after a press in the preview, and never a tool with commands, a conversation or the field |
-| Shows or opens something in Flab | Only after a press in the preview, as now |
-| Answers a run, starts one, opens an address, runs an action | **Doesn't happen.** A line of Flab's says what would: "It would answer “ship” to “Round totals once”", with "Answer it". That press asks as always. |
-| Runs a command | Waits for your yes to exactly this command ([0016](0016-named-commands.md)), or for [the one for this conversation](0016-named-commands.md#once-for-a-conversation) |
+| Selects something | Reaches other panels only after a press in the preview, and never a tool with commands, a conversation or the field. As long as a preview stands beside a conversation and not in a workspace, there is no other panel. |
+| Shows or opens something in Flab | Only after a press in the preview, as now. Not at all in Firefox, where nobody can tell [where a press was](../experiments/0092-was-it-pressed-in-the-preview.md). |
+| Answers a run, starts one, opens an address, runs an action | **Doesn't happen.** A line of Flab's in the panel says what would: "It would answer “ship” to “Round totals once”", with "Answer it" and "Leave it". It has everything that the question in a dialog has, so there is no dialog after it. Where Flab has a form of its own, such as for a work item, the button opens that. |
+| Runs a command | Waits for your yes to exactly this command with these values, once ([0016](0016-named-commands.md#in-a-preview)), or for [the one for this conversation](0016-named-commands.md#once-for-a-conversation). [One that you allowed before](0016-named-commands.md#in-a-preview) waits for a press too. |
+| Asks for something that Flab has no rule for | Is refused. The rules are one table, `inPreview` in `host.ts`, and a test fails when a request isn't in it. |
 
 - **"Preview" is always on the bar,** which is Flab's and outside of the frame. What the tool may do once it is kept is one press away, under "It may", and in words next to "Keep".
 - **In a browser where a frame isn't fully offline,** Firefox and unknown ones, the first preview of a conversation asks once: "This browser can't keep a tool from sending what it reads. Show it with your work, or with made-up data?" It doesn't ask again in that conversation.
-- **A preview that hangs or takes the page along** isn't opened again by itself. Flab notes that it opens a revision before it does, and that it drew after.
+- **A preview that hangs or takes the page along** isn't opened again by itself, also after a reload. "Open it anyway" does. Flab notes that it opens a revision before it does, renews that every second, also in a hidden tab, and takes it away when the preview closes. The note has the name of its tab, so that after a reload Flab knows at once. A browser gives a copy of a tab the same name. So a page asks the others whether one of them answers to it, and takes a new one then. Until that is known, a second at most, the preview waits. One that still answers and leaves the page almost no time counts as such a preview too: Flab closes it when the page had clearly less than half of the last 30 seconds for itself. The next revision opens as always.
+- **A yes is for what you saw.** Most of the words in a line are the tool's, so they stay in a box of their own and can't cover anything of Flab's, not even with letters that have marks in stacks. In a sentence of Flab's, a tool's words stand in quotes that nothing in them can end: what looks like a double quote there, also two halves of one beside each other, becomes one apostrophe. An id that the tool chose is never in it: Flab says the name that it knows itself. It refuses a run, a factory or a product that it doesn't know, and shows the id of anything else without a name in a box. Each value has its own box, so that a line break makes no second one of it. Spaces that only look like one show as codes, and more than three empty lines in a row as one that says how many they are. The words of an error stand in a box too, below "It says:". The button that does it counts only after their first and their last line were in sight, as in a request of an engine ([0057](0057-the-field-is-flabs.md)). In the small card and on a phone, where they don't fit, "Open large" takes its place. What appears around the preview doesn't push the buttons out of sight. Only your own scrolling does.
+- **One line at a time.** What the tool asks for without a press doesn't take the place of a line, and after "Leave it" none comes until you press something in the tool. In Firefox none comes any more until the preview opens again. The buttons count half a second after the line came, as everywhere in Flab's own part ([0057](0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared)).
+- **The keyboard stays where you type.** Chromium gives it to a frame only after a press in there, and Firefox whenever the frame wants it. So while a preview is open, what one takes from a field goes back, in Firefox also what it takes from another tool or a button of Flab's, and a tool that does it again and again is stopped.
+- **What it reads has an end.** A tool can read 500 different things at once, over all its inputs, and wait for 1,000 answers, whether you kept it or not. The next one is refused with a sentence, since each change makes Flab read all of them again. Of what it asks for, 20 are with Flab at a time, so the rest of the page isn't behind all of it. The same holds for what the page reads again after a change, whether it is one thing, a list or a query, and 5 of those 20 are for connections, so that a slow one holds up nothing else. What only tools read has turns of its own, 4 for all of them and 2 of those for connections, so nothing that a tool reads, and nothing in it that hangs, holds up what Flab itself shows. It's so few because a browser has six connections to Flab. It can follow 20 conversations at once. And `flab check` refuses a tool with more than 20 inputs or selections, or more than 50 of anything else that it lists.
+- **A press counts for five seconds, and only one in the preview.** The browser says that something was pressed, and not where. So right after a press on Flab's own page, a preview gets nowhere in Flab until the keyboard went into it, and in Firefox it gets nowhere at all ([experiment 92](../experiments/0092-was-it-pressed-in-the-preview.md)).
+
+**Made-up data is Flab's sample data.** It has nothing of yours and never leaves the page. It can't show whether the tool is right, so "Show it with my work" stays below the preview.
 
 **Four ways were compared.** The attacker is a ticket, a web page or a colleague's text that the agent or the tool reads.
 
@@ -292,15 +300,17 @@ Today Flab lists what a tool may do before its preview opens, since "it can stil
 | Let the agent write into `tools/` of your Flab folder | Only possible where that is the folder of the conversation. Every open Flab would build and show it before you agreed, and in a product there would have to be another way. |
 | A folder for the agent to write in, and a command to hand it over | Each write and each command is a question to you in the default mode |
 | The guide in the instructions of each conversation | About 20 KB for something that most of them never need. Claude Code cuts instructions after 2 KB. |
-| Put it into the workspace at once, and offer "Undo" | Its code would read your work before you saw what it may do |
+| Put it into the workspace at once, and offer "Undo" | You would have a tool that you didn't agree to, and could take it for one of yours |
 | **Keeping what an agent made** | |
 | Let the agent commit, and undo what you don't like | Its code would run in your workspaces before you agreed |
 | Merge the branch of the run with Git | Other files could come along, and a conflict would end up in your folder |
 | Merge line by line | Two changes that fit as text can still break each other |
-| Open the preview at once, because the frame is isolated | It can still read your work and tell other tools about it. [The proposal](#a-preview-opens-at-once-because-it-cant-do-anything) takes away the second. |
+| Open the preview at once, only because the frame is isolated | It could still tell other tools about your work. [What is built](#a-preview-opens-at-once-because-it-cant-do-anything) takes that away first. |
+| A dialog for what a preview would do | It covers what you look at, and nobody asked for the tool to do it. A tool that asks as soon as it opens would put a box over the page. |
+| Let a command that you allowed run in a preview by itself | You allowed it in a tool that you know. Here code that nobody read chooses the moment and the values. |
 | **A tool that fails** | |
 | Send what failed to the agent by itself | It could go round without end, and words from the tool would reach the agent before anybody had seen them. [The proposal](#what-fails-reaches-the-agent-in-its-own-turn) has an end and no words of the tool. |
-| **Making by talking, live** (not built) | |
+| **Making by talking, live** | |
 | Show the conversation of the run beside its result | Two kinds of conversation, and each change is still an answer to a question of a factory |
 | Send what fails as a message of yours | Only you send ([0057](0057-the-field-is-flabs.md)). The record would say that you wrote something that you never saw. |
 | Give the agent the whole error, between marks | Marks are a request to a model and not a wall. An error can have a line of a ticket in it. |

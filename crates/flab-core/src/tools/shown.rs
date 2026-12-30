@@ -42,8 +42,8 @@ const LARGEST: usize = 1_000_000;
 /// The person can still be looking at an earlier one.
 const KEPT_REVISIONS: u64 = 3;
 
-/// The operation that hands over a tool. Nothing of it runs before a person looked at what it may do,
-/// so the agent needs no permission for it.
+/// The operation that hands over a tool. The page opens a preview of it, which can't change anything
+/// by itself, so the agent needs no permission for it.
 pub const SHOW: &str = "show_tool";
 
 /// A tool that an agent made in a conversation.

@@ -3,7 +3,8 @@ import { diff } from '@forkline/flab-tool/diff'
 import { type ActionValues, opensCommands } from '@forkline/flab-tool/protocol'
 import type { CommandQuestion } from './api.ts'
 import Words from './form/Words.svelte'
-import { visibly } from './visibly.ts'
+import { steadyIn } from './talk/steady.svelte.ts'
+import { inFull, quoted, visibly } from './visibly.ts'
 
 interface Props {
   /** Of the tool, or of the connection. */
@@ -15,13 +16,23 @@ interface Props {
   isConnection?: boolean
   /** The connection gives agents that work elsewhere, and no tickets. */
   isAgents?: boolean
+  /** In a preview, each time has a yes of its own. This one is for the command. */
+  isPreview?: boolean
   /** `later` keeps the tool waiting. */
   answer(answer: 'yes' | 'no' | 'later'): void
 }
 
-const { title, question, values, isConnection = false, isAgents = false, answer }: Props = $props()
+const {
+  title,
+  question,
+  values,
+  isConnection = false,
+  isAgents = false,
+  isPreview = false,
+  answer,
+}: Props = $props()
 
-const name = $derived(isConnection ? visibly(title) : question.command)
+const name = $derived(quoted(isConnection ? title : question.command))
 
 const files = $derived(Object.entries(question.files))
 const changed = $derived(question.changes !== null)
@@ -37,7 +48,10 @@ const starts = $derived(program || question.text !== '')
 let dialog = $state<HTMLDialogElement>()
 let chosen: 'yes' | 'no' | 'later' = 'later'
 
-function choose(answer: 'yes' | 'no') {
+const steady = steadyIn(() => dialog)
+
+function choose(event: Event, answer: 'yes' | 'no') {
+  if (answer === 'yes' && !steady.allows(event)) return
   chosen = answer
   dialog?.close()
 }
@@ -68,9 +82,11 @@ function onkeydown(event: KeyboardEvent) {
         <dt>The tool chooses</dt>
         <dd>
           {#each question.values as name (name)}
-            <div><code>{`{${name}}`}</code>, this time <code>{visibly(String(values[name] ?? ''))}</code></div>
+            <div><code>{`{${name}}`}</code>, this time <code class="value">{inFull(String(values[name] ?? ''))}</code></div>
           {/each}
-          Any other value is allowed too.
+          {isPreview
+            ? 'The preview asks each time. Once you keep the tool, any other value is allowed too.'
+            : 'Any other value is allowed too.'}
         </dd>
       {/if}
       {#if question.also?.length}
@@ -107,11 +123,11 @@ function onkeydown(event: KeyboardEvent) {
       {#if changed}
         <details>
           <summary>All of <code>{visibly(name)}</code></summary>
-          <pre>{visibly(text)}</pre>
+          <pre>{inFull(text)}</pre>
         </details>
       {:else}
         <h3><code>{visibly(name)}</code></h3>
-        <pre>{visibly(text)}</pre>
+        <pre>{inFull(text)}</pre>
       {/if}
     {/each}
 {/snippet}
@@ -126,7 +142,7 @@ function onkeydown(event: KeyboardEvent) {
   onclose={() => answer(chosen)}
 >
   <h2 id="command-title" class="panel-title">
-    {changed ? `“${name}” has changed. Allow it again?` : `Allow “${name}”?`}
+    {changed ? `${name} has changed. Allow it again?` : `Allow ${name}?`}
   </h2>
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls, so the keyboard has to reach it) -->
   <section class="all" aria-label="The command" tabindex="0">
@@ -138,7 +154,7 @@ function onkeydown(event: KeyboardEvent) {
           Flab gets the tickets of this connection with the command below. It runs on your computer
           while you look at them.
         {:else}
-          The tool “{visibly(title)}” wants to run this on your computer.
+          The tool {quoted(title)} wants to run this on your computer.
         {/if}
         Flab has no sandbox, so it can do whatever you can: read and change your files, use your
         sign-ins, and send things away.
@@ -157,7 +173,7 @@ function onkeydown(event: KeyboardEvent) {
       <div class="changes" {@attach showChanges}></div>
       <h3>{program ? 'The command now' : 'What it is now'}</h3>
     {/if}
-    {#if program}<pre>{visibly(question.text)}</pre>{/if}
+    {#if program}<pre>{inFull(question.text)}</pre>{/if}
 
     {#if isConnection && !program && !changed}
       <!-- What it may do is above. This is how, for who wants to read all of it. -->
@@ -182,8 +198,8 @@ function onkeydown(event: KeyboardEvent) {
     {/if}
   </p>
   <div class="buttons">
-    <button class="no" onclick={() => choose('no')}>Don’t allow</button>
-    <button class="yes" onclick={() => choose('yes')}>Allow</button>
+    <button class="no" onclick={(event) => choose(event, 'no')}>Don’t allow</button>
+    <button class="yes" aria-disabled={!steady.ready} onclick={(event) => choose(event, 'yes')}>Allow</button>
   </div>
 </dialog>
 
@@ -205,10 +221,13 @@ function onkeydown(event: KeyboardEvent) {
     margin: 8px -20px 0;
     padding: 0 20px 4px;
     overflow: auto;
+    overflow-wrap: anywhere;
   }
 
   h2,
+  p,
   dd {
+    overflow: clip;
     overflow-wrap: anywhere;
   }
 
@@ -222,6 +241,19 @@ function onkeydown(event: KeyboardEvent) {
     padding-left: 20px;
     overflow-wrap: anywhere;
     list-style: disc;
+  }
+
+  /* One box, whatever is in it. */
+  .value {
+    display: inline-block;
+    max-width: 100%;
+    padding: 0 6px;
+    overflow: clip;
+    border-radius: 4px;
+    background: var(--flab-code);
+    unicode-bidi: isolate;
+    vertical-align: top;
+    white-space: pre-wrap;
   }
 
   pre {
@@ -286,6 +318,11 @@ function onkeydown(event: KeyboardEvent) {
   .yes {
     background: var(--flab-accent-fill);
     color: var(--flab-accent-text);
+  }
+
+  [aria-disabled='true'] {
+    background: var(--flab-quiet);
+    color: var(--flab-text-quiet);
   }
 
   @media (max-width: 760px) {
