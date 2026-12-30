@@ -430,3 +430,23 @@ test('one request at a time names the selection, and then only the latest one', 
   await expect(adding(page)).toHaveAccessibleName('Add Work item: Send the receipt')
   await expect.poll(() => asked.length).toBe(2)
 })
+
+test('who writes on while a card is being added keeps the keyboard', async ({ page, create }) => {
+  await begin(page, create, [])
+  await expect(adding(page)).toBeVisible()
+  let answer = () => {}
+  const held = new Promise<void>((resolve) => {
+    answer = resolve
+  })
+  await page.route('**/api/along', async (route) => {
+    await held
+    await route.continue()
+  })
+  await click(page, /^Add /)
+  await field(page).click()
+  await page.keyboard.type('Look ')
+  answer()
+  await expect(goes(page).getByRole('listitem')).toHaveCount(1)
+  await page.keyboard.type('at this.')
+  await expect(field(page)).toHaveValue('Look at this.')
+})
