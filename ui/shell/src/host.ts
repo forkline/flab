@@ -321,7 +321,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   /** For where the person goes with a press, which doesn't wait until all is read. */
   const goes = createGate(mostAsked)
   const presses = createPresses()
-  const forgetPresses = notePresses(frame)
+  const noted = notePresses(frame)
   /** The addresses in the tickets that the tool got. */
   const given = new Set<string>()
   /** Whether it sent anything since it was last asked whether it is still there. */
@@ -891,6 +891,9 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   // Tools have no reason to post to the shell's window, and could flood it that way.
   function rejectWindowMessage(event: MessageEvent) {
     if (event.source !== frame.contentWindow) return
+    const [first] = event.ports
+    if (event.data === 'flab:presses' && first && ++messages <= maxMessagesPerBeat)
+      return noted.hear(first)
     if (event.data !== pressed) return stop('It sent a message outside its channel.')
     if (++messages > maxMessagesPerBeat) return stop('It sent too many messages.')
     // It lets this page use the press, and says nothing.
@@ -909,7 +912,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     clearTimeout(check)
     removeEventListener('message', rejectWindowMessage)
     presses.close()
-    forgetPresses()
+    noted.forget()
     frame.removeEventListener('load', start)
     port?.close()
     deaf()

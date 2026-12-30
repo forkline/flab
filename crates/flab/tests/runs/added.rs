@@ -232,6 +232,8 @@ fn nothing_counts_before_the_yes_and_then_exactly_what_was_shown() {
         server.file(&host, &format!("/acme/tasks.pods/{version}/{file}"))
     };
     assert!(at(&pods["key"], "main.js").body.contains("PODS"));
+    let first = include_str!("../../../../ui/shell/server/first.js");
+    assert_eq!(at(&pods["key"], "flab-first.js").body, first);
     let board = ready(&server, "acme/tasks.board");
     assert_eq!(at(&board["key"], "main.js").status, 404);
 

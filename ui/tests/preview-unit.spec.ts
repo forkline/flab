@@ -215,21 +215,25 @@ async function preview(
     }
   let port: MessagePort | undefined
   let load = () => {}
-  const frame = {
-    contentWindow: {
-      postMessage: (_: unknown, __: string, [given]: MessagePort[]) => {
-        port = given
-      },
+  const contentWindow = {
+    postMessage: (_: unknown, __: string, [given]: MessagePort[]) => {
+      port = given
     },
+  }
+  const frame = {
+    contentWindow,
     addEventListener: (_: string, loaded: () => void) => {
       load = loaded
     },
     removeEventListener: () => {},
     checkVisibility: () => true,
   }
+  let toWindow = (_: object) => {}
   Object.assign(globalThis, {
     document: { activeElement: person.isIn ? frame : null },
-    addEventListener: () => {},
+    addEventListener: (_: string, listen: typeof toWindow) => {
+      toWindow = listen
+    },
     removeEventListener: () => {},
   })
   const page = new EventTarget()
@@ -272,12 +276,14 @@ async function preview(
       return false
     },
   })
+  // What `first.js` does in the page of a tool, whose clock began ten seconds before this one's.
+  const first = new MessageChannel()
+  const now = () => performance.now() + 10_000
+  toWindow({ source: contentWindow, data: 'flab:presses', ports: [first.port2] })
+  first.port1.postMessage([now()])
   load()
-  if (person.pressed) {
-    // They came from Flab's page a moment later, and with a press.
-    await new Promise((resolve) => setTimeout(resolve, 200))
-    page.dispatchEvent(new Event('blur'))
-  }
+  const press = (ago = 0) => first.port1.postMessage([now(), now() - ago])
+  if (person.pressed === true) press()
   const replies = new Map<number, unknown>()
   const tool = port as unknown as MessagePort
   tool.onmessage = ({ data }) => {
@@ -295,6 +301,15 @@ async function preview(
       return replies.get(mine) as { type: string; value?: unknown; message?: string }
     },
     say: (message: object) => tool.postMessage(message),
+    /** They press something in the tool. Its page can tell of that some milliseconds later. */
+    press,
+    /** The tool sends a port of its own. */
+    pretend() {
+      const own = new MessageChannel()
+      toWindow({ source: contentWindow, data: 'flab:presses', ports: [own.port2] })
+      own.port1.postMessage([now(), now()])
+      return () => own.port1.close()
+    },
     /** The browser says that somebody pressed something. */
     activate: () => Object.assign(userActivation, { isActive: true }),
     /** They press something on Flab's own page, which doesn't take the keyboard. */
@@ -305,12 +320,13 @@ async function preview(
       if (stays) page.dispatchEvent(new Event('focusin'))
       page.dispatchEvent(Object.assign(new Event('keyup'), { key: 'Tab' }))
     },
-    /** The keyboard goes from Flab's page into the frame. */
+    /** The keyboard goes from Flab's page into the frame, whoever brings it there. */
     enter: () => page.dispatchEvent(new Event('blur')),
     leave: () => Object.assign(document, { activeElement: null }),
     close() {
       host.close()
       tool.close()
+      first.port1.close()
     },
   }
 }
@@ -661,7 +677,8 @@ const nothing = {
 }
 
 test('a press counts that the browser says a moment after the request', async () => {
-  const got = await whileAsked(async ({ activate }) => {
+  const got = await whileAsked(async ({ activate, press }) => {
+    press()
     await after(50)
     activate()
   })
@@ -693,11 +710,12 @@ test('what is pressed elsewhere while Flab waits doesn’t count', async () => {
   expect(inOther).toEqual(nothing)
 })
 
-// Flab is sure of a press if the keyboard went into the tool after the last press on Flab's page.
+// Flab is sure of a press if the last one anywhere was in this tool, a few seconds ago at most.
 
-/** Whether Flab is sure of a press, after what happens on its page and then in the frame. */
+/** Whether Flab is sure of a press, after one in the tool and then this. */
 async function isSureAfter(happens: (there: There) => unknown) {
   const there = await preview({ isIn: true, pressed: true })
+  await after(20)
   await happens(there)
   await there.ask(wants[0] as object)
   there.close()
@@ -705,27 +723,86 @@ async function isSureAfter(happens: (there: There) => unknown) {
 }
 
 test('a press in a tool counts, however soon after one on Flab’s page', async () => {
-  const got = await isSureAfter(({ pressBeside, enter }) => {
+  expect(await isSureAfter(() => {})).toBe(true)
+  const got = await isSureAfter(async ({ pressBeside, press }) => {
     pressBeside()
-    enter()
+    await after(5)
+    press()
   })
   expect(got).toBe(true)
-  expect(await isSureAfter(({ pressBeside }) => pressBeside())).toBe('perhaps')
+  // Also if its page tells of it after the tool asked.
+  const late = await isSureAfter(({ pressBeside, press }) => {
+    pressBeside()
+    setTimeout(press, 60)
+  })
+  expect(late).toBe(true)
 })
 
-test('a Tab into a tool is no press there', async () => {
-  const got = await isSureAfter(({ tab, enter }) => {
-    tab(false)
-    enter()
+test('after a press on Flab’s page, the keyboard in the tool says nothing', async () => {
+  expect(await isSureAfter(({ pressBeside }) => pressBeside())).toBe('perhaps')
+  for (const ms of [0, 100, 400]) {
+    const got = await isSureAfter(async ({ pressBeside, enter }) => {
+      pressBeside()
+      await after(ms)
+      enter()
+    })
+    expect(got, `${ms} ms`).toBe('perhaps')
+  }
+})
+
+test('a press counts from when it was, and not from when Flab hears of it', async () => {
+  const got = await isSureAfter(({ pressBeside, press }) => {
+    pressBeside()
+    press(1_000)
   })
   expect(got).toBe('perhaps')
 })
 
-test('after a Tab to something on Flab’s page, a press in a tool counts', async () => {
-  const got = await isSureAfter(async ({ tab, enter }) => {
+test('a Tab into a tool is no press there, however late the tool takes the keyboard', async () => {
+  for (const ms of [0, 400]) {
+    const got = await isSureAfter(async ({ tab, enter }) => {
+      tab(false)
+      await after(ms)
+      enter()
+    })
+    expect(got, `${ms} ms`).toBe('perhaps')
+  }
+  // Another one that goes nowhere doesn't end the first.
+  const twice = await isSureAfter(async ({ tab, enter }) => {
+    tab(false)
     tab(true)
-    await after(10)
+    await after(400)
     enter()
   })
+  expect(twice).toBe('perhaps')
+})
+
+test('after a Tab to something on Flab’s page, a press in a tool counts', async () => {
+  const got = await isSureAfter(async ({ tab, press }) => {
+    tab(true)
+    await after(10)
+    press()
+  })
   expect(got).toBe(true)
+})
+
+test('what the browser counts and no tool’s page tells of was in another tool', async () => {
+  const there = await preview({ isIn: true, pressed: false })
+  // So long after anything on Flab's page that it can't be that.
+  await after(6_200)
+  there.activate()
+  await there.ask(wants[0] as object)
+  there.close()
+  expect(there.lines[0]?.pressed).toBe('perhaps')
+})
+
+test('only what Flab’s own script tells counts, and that is the first one', async () => {
+  let end = () => {}
+  const got = await isSureAfter(async ({ pressBeside, pretend }) => {
+    pressBeside()
+    await after(5)
+    end = pretend()
+  })
+  end()
+  expect(got).toBe('perhaps')
 })
