@@ -118,6 +118,7 @@ function showDiff(place: HTMLElement) {
     <div class="note runs">
       <p>“{yes}” is also your yes to what it runs on your computer, where it can do whatever you can:</p>
       {#each plan.runs as command, at (at)}<pre>{inFull(command)}</pre>{/each}
+      <p>It is for all commands of this tool, also when they change. You take it back in Tools.</p>
     </div>
   {/if}
   {#if problem}<p class="note" role="alert">{visibly(problem)}</p>{/if}

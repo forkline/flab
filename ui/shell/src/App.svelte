@@ -80,6 +80,7 @@ import PanelMenu, { type Thing } from './PanelMenu.svelte'
 import { newPanelPlace, panelFrom, seedPanel } from './panel-seed.ts'
 import { openWindow } from './press.ts'
 import { requestIn } from './rights.ts'
+import Said from './Said.svelte'
 import type { Services } from './Slot.svelte'
 import StartRun, { nothingUnstarted } from './StartRun.svelte'
 import SettingsPage from './settings/SettingsPage.svelte'
@@ -1038,14 +1039,23 @@ let shownThing = $state.raw<Ref>()
 let inFront = $state.raw<Thing[]>([])
 let said = $state<string>()
 /** What the person can do about some of those words, such as open what they are about. */
-let next = $state.raw<{ said: string; does: string; go(): void }>()
+let next = $state.raw<{ said: string; does: string; go(): unknown }>()
+/** The tool that had the keyboard when it was said. It gets it back once the words are gone. */
+let saidIn: HTMLIFrameElement | undefined
+$effect(() => {
+  if (!said) return
+  const at = document.activeElement
+  if (at instanceof HTMLIFrameElement) saidIn = at
+  // On a button of these words, it came from where it was before.
+  else if (!at?.closest('[role=status]')) saidIn = undefined
+})
 
 /** Says it, with a button that goes to what it's about or takes it back. */
-function say(words: string, does: string, go: () => void) {
+function say(words: string, does: string, go: () => unknown) {
   said = words
   next = { said: words, does, go }
 }
-const sayOf = (words: string, ref: Ref) => say(words, 'Open it', () => void openThing(ref))
+const sayOf = (words: string, ref: Ref) => say(words, 'Open it', () => openThing(ref))
 
 async function readOnce(ref: Ref): Promise<unknown> {
   const reader = api.reader(() => {})
@@ -1925,17 +1935,31 @@ function mayInterrupt() {
   askedAt = askedAt.filter((time) => now - time < 3_000)
   // It may have been a press of the person, so it doesn't just do nothing.
   if (askedAt.length === 2) {
-    // What tools did a moment ago stays in sight.
-    said = [...lately.filter(({ time }) => now - time < 3_000).map(({ words }) => words), tooSoon].join(' ')
+    tooSoon = { time: now, said: '' }
+    said = whatTheyDid()
     return false
   }
-  if (said?.endsWith(tooSoon)) said = undefined
+  if (tooSoon && said === tooSoon.said) said = undefined
+  tooSoon = undefined
   askedAt.push(now)
   return true
 }
 
-const tooSoon =
-  'Nothing happened: a tool can do or open something at most twice in three seconds. Press again in a moment.'
+/** When a tool wanted more than Flab lets it do at once, and what Flab said then. */
+let tooSoon: { time: number; said: string } | undefined
+
+/** What tools did a moment ago, all of it, and also whether something didn't happen. */
+function whatTheyDid() {
+  const isRecent = ({ time }: { time: number }) => performance.now() - time < 3_000
+  lately = lately.filter(isRecent)
+  const words = lately.map(({ words }) => words)
+  if (!tooSoon || !isRecent(tooSoon)) return words.join(' ')
+  const not = words.length > 0 ? 'What it wanted after that didn’t happen' : 'Nothing happened'
+  const why =
+    'a tool can do or open something at most twice in three seconds. Press again in a moment.'
+  tooSoon.said = [...words, `${not}: ${why}`].join(' ')
+  return tooSoon.said
+}
 
 /** Where the first product is added, for what can't go on without one. */
 function toAddProduct() {
@@ -2092,7 +2116,10 @@ async function openInstead(
   return { result: 'declined' }
 }
 
-/** The text can be from anywhere, so the person sees all of it first. */
+/**
+ * The text can be from anywhere. With a press in the tool, the item is made and Flab says its first
+ * line. Without one, the person sees all of the text first.
+ */
 async function askForNewWork(
   tool: Tool,
   target: Ref,
@@ -2238,7 +2265,7 @@ interface Done {
   /** Such as `“Fix the login” is closed.` */
   words: string
   does: string
-  go(): void
+  go(): unknown
 }
 
 /** Words of somebody else that Flab says in one line. They can be as long as a tool likes. */
@@ -2246,8 +2273,8 @@ const named = (text: string) => quoted(text.length > 80 ? `${text.slice(0, 79)}�
 
 /** What Flab says after a tool did this, so that nothing happens unseen. */
 async function doneBy(action: string, target: Ref, values: ActionValues): Promise<Done | undefined> {
-  const back = (what: 'close' | 'reopen') => () => void takeBack(what, target)
-  const see = { does: 'Open it', go: () => void openThing(target) }
+  const back = (what: 'close' | 'reopen') => () => takeBack(what, target)
+  const see = { does: 'Open it', go: () => openThing(target) }
   if (action === 'flab/run.answer' || action === 'flab/run.resume') {
     const title = await titleOf(target)
     const run = title ? named(title) : 'a run'
@@ -2271,7 +2298,7 @@ async function doneBy(action: string, target: Ref, values: ActionValues): Promis
       return {
         words: `${named(String(values.text).trim().split('\n')[0] ?? '')} is in your work.`,
         does: 'Open it',
-        go: () => void openMadeFrom(target, values.url),
+        go: () => openMadeFrom(target, values.url),
       }
   }
 }
@@ -2304,11 +2331,10 @@ function sayAfter(done: Done | undefined): (result: AddedActionResult) => void {
   return ({ result }) => {
     // The tool has the reasons. Only what may have happened is said here too.
     if (!done || (result !== 'done' && result !== 'unknown')) return
-    const now = performance.now()
     const words =
       result === 'done' ? done.words : `Flab doesn’t know whether this happened: ${done.words}`
-    lately = [...lately.filter(({ time }) => now - time < 3_000), { words, time: now }]
-    const all = lately.map(({ words }) => words).join(' ')
+    lately.push({ words, time: performance.now() })
+    const all = whatTheyDid()
     // With two, the button couldn't say which one it means.
     if (lately.length === 1 && result === 'done') say(all, done.does, done.go)
     else said = all
@@ -2491,7 +2517,7 @@ const services: Services = {
     const done = way.now && (await doneBy(action, target, values))
     return { agreed: true, ...(done && { after: sayAfter(done) }) }
   },
-  async onOpen(tool, address, { isGiven, open, hold }) {
+  async onOpen(tool, address, { isGiven, open, isSure, hold }) {
     await seenClosed()
     const isOwn = tool.from === 'flab'
     const url = URL.canParse(address) ? new URL(address) : undefined
@@ -2507,10 +2533,11 @@ const services: Services = {
     // Taken back in Tools, it doesn't count any more in a tool that is open either.
     const known = local.value?.tools.find(({ name }) => name === tool.name)
     const isAllowed = isOwn || isGiven(url.href) || known?.opens?.includes(url.origin) === true
-    const isNow = !hold && isAllowed
+    // Where it can have been a press beside the tool, Flab asks, as for all that happens at once.
+    const isNow = !hold && isAllowed && isSure
     if (isNow && !(isOwn ? !isBusy() : mayInterrupt())) return false
     if (isNow && open(url.href)) return true
-    // What comes too late needs one more press, and what isn't allowed yet a yes.
+    // What comes too late or is in doubt needs one more press, and what isn't allowed yet a yes.
     const lasts = !hold && !isAllowed && api.links !== undefined
     const agreed = await askIn(hold, {
       title: lasts ? `Open links to ${url.host} from this tool?` : `Open ${url.host}?`,
@@ -2534,11 +2561,24 @@ const services: Services = {
 
 const canDo = $derived(next?.said === said ? next : undefined)
 
-function doNext() {
-  // It goes with what was said.
-  const go = canDo?.go
+/** The words go with the press on their button, and the keyboard goes on where the person was. */
+async function leaveSaid(go?: () => unknown) {
+  const tool = saidIn
   said = undefined
-  go?.()
+  await tick()
+  goOnIn(tool)
+  if (!go) return
+  await go()
+  // It may have led to somewhere else, where that tool isn't.
+  await tick()
+  goOnIn(tool)
+}
+
+/** Unless the person went somewhere else meanwhile. */
+function goOnIn(tool: HTMLIFrameElement | undefined) {
+  if (document.activeElement !== document.body) return
+  if (tool?.checkVisibility()) bringTo(tool)
+  else main?.focus({ preventScroll: true })
 }
 
 function closed(which: typeof dialog) {
@@ -2725,7 +2765,7 @@ $effect(() => {
 {/snippet}
 
 <div class={['page', cramped && 'cramped']} style:height={phone.current && visible ? `${visible}px` : undefined}>
-<Notices connection={connection.now} {sample} {safe} {said} next={canDo && { does: canDo.does, go: doNext }} onHide={() => (said = undefined)} />
+<Notices connection={connection.now} {sample} {safe} />
 <div class="flab {position}">
   <button class="skip" onclick={() => main?.focus()}>Skip the navigation</button>
   <Navigation
@@ -2738,6 +2778,8 @@ $effect(() => {
     setUp={api.ready ? toDo : undefined}
     onWorkspaces={!safe && api.newWorkspace ? () => (dialog = 'workspaces') : undefined}
   />
+  <div class="room">
+  <Said {said} does={canDo?.does} onNext={() => void leaveSaid(canDo?.go)} onHide={() => void leaveSaid()} />
   <main bind:this={main} tabindex="-1">
     {#if current === 'setup' && readyNow}
       <div class="workspace long">
@@ -2846,6 +2888,7 @@ $effect(() => {
       {/if}
     {/each}
   </main>
+  </div>
 </div>
 </div>
 
@@ -3118,6 +3161,14 @@ $effect(() => {
   .dock,
   .phone {
     flex-direction: column;
+  }
+
+  .room {
+    position: relative;
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
   }
 
   main {

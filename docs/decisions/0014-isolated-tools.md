@@ -40,12 +40,12 @@ The parts are in [Flab UI](../../ui/README.md#how-isolation-works).
 
 - **Only from your press, and only what the tool declared.** The tool has the keyboard, and the press is a few seconds old at most. Otherwise the answer is no. A press on Flab's page beside the tool isn't one, and neither is a key or a closing dialog that brings the keyboard into it.
 - **Where Flab can't tell for certain that you pressed in the tool, it asks in a dialog.** That is so in Firefox, where a tool can take the keyboard by itself, in Safari, which nobody has measured, and in every browser for some seconds after a press on Flab's page ([experiment 92](../experiments/0092-was-it-pressed-in-the-preview.md)). Flab's own tools don't need that.
-- **Answering and resuming a run, and making, changing, closing and reopening a work item happen at once.** The same for confirming a note. Flab's page says what happened, with the title that Flab knows, and has the way back or the way there. If one press did two things, it says both.
+- **Answering and resuming a run, and making, changing, closing and reopening a work item happen at once.** The same for confirming a note. Flab's page says what happened, with the title that Flab knows, and has the way back or the way there. If one press did two things, it says both. The words lie beside the title of the workspace, so nothing moves away under your next press, and after a press on their button the keyboard is in the tool again.
 - **An answer to a run with a message asks,** unless the tool is Flab's own. The next worker takes the message for your words, and it can't be taken back, so the dialog shows all of it.
 - **Cancelling a run still asks,** because an agent's work ends and nothing brings it back. The dialog has the title of the run as Flab knows it, and the way back has the focus. That counts at once, and [the yes after half a second](0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared), so a press that was for the tool is no yes.
 - **A draft of a factory needs no press,** because nothing runs it before you save it in Flab's own form ([0004](0004-factories-in-yaml.md#a-tool-keeps-a-draft-and-only-you-save-it)). So a tool can keep it while you type.
 - **What has a form of Flab's still opens it:** a new conversation, a run, a check of a branch, a file of the Flab repository. The form is where you say what you want, and not a second question.
-- **At most twice in three seconds, a tool does or asks something,** together with the command palette. After that the page says that nothing happened and that you can press again. So a tool can't do ten things with one press.
+- **At most twice in three seconds, a tool does or asks something,** together with the command palette. After that the page says what happened, that the rest didn't, and that you can press again. So a tool can't do ten things with one press.
 - **When nobody knows whether an action happened, its result is `unknown`:** the reply got lost, or the core failed half way. The tool says so plainly and doesn't guess.
 - **Starting a run belongs to the shell,** not to a tool. What it sends stays the same until you change what you wrote, so sending it again after a lost reply never starts a second run.
 
@@ -58,6 +58,7 @@ This is for a tool that you have. A preview holds all of it in a line: see [0015
 An address can carry out what a tool has read: `https://example.com/?text=…`. So this is a wall, and in the usual case nobody notices it.
 
 - **Only `http` and `https`,** only from your press, and in a new tab that doesn't know where it came from.
+- **It is held to a press in that tool,** as what a tool does is. Where Flab can't tell for certain that you pressed there, it asks with the whole address, also for a server that you allowed. That is so in Firefox and Safari, and in every browser for some seconds after a press on Flab's page.
 - **A tool of Flab's own opens every address.**
 - **Any other tool opens at once what is in a ticket that Flab gave it,** if it is exactly that address. The tool can choose among them, but can't put anything into one. Your notes on the work item of a ticket don't count, because a tool can write those.
 - **For an address that the tool put together, Flab asks once for each server and tool,** and shows all of the address. "Open links to github.com from this tool" lasts. You take it back where the rights of the tool are, and another tool or extension that gets the same name asks for itself.

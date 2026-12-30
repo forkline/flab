@@ -2,7 +2,7 @@
  * What a person presses in a tool that they have happens at once, and Flab says what it was. Without
  * their press nothing does. See `docs/decisions/0014-isolated-tools.md#what-you-press-in-a-tool-happens`.
  */
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { command, slot, title, tool } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
 import { approve } from './bench.ts'
@@ -114,6 +114,103 @@ test('a work item is made, closed and opened again without a question', async ({
   expect(work.map(({ title }: { title: string }) => title)).toContain('Look at the logs')
 })
 
+test('what Flab says moves nothing, and the keyboard goes back into the tool', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  const id = await add(bench, 'Fix the login')
+  await begin(
+    page,
+    bench,
+    buttons('reads: [flab/work]\nrequests: [flab/work.close]\n', {
+      Close: `say(await flab.request('flab/work.close', work('${id}')))`,
+    }),
+  )
+  const frame = slot(page, 'Remote').locator('iframe')
+  const words = page.getByRole('status').filter({ hasText: '“Fix the login” is' })
+  const close = remote(page).getByRole('button', { name: 'Close', exact: true })
+  for (const size of [
+    { width: 1280, height: 720 },
+    { width: 390, height: 760 },
+  ]) {
+    await page.setViewportSize(size)
+    const before = await still(frame)
+    // Until the last press on Flab's own page is so long ago that it can't be the one that counts.
+    await page.waitForTimeout(6_500)
+    await close.click()
+    await expect(words).toContainText('“Fix the login” is closed.')
+    expect(await frame.boundingBox()).toEqual(before)
+    // It lies over nothing that somebody can press.
+    const place = await words.locator('.said').boundingBox()
+    if (!place) throw new Error('It has no place on the screen.')
+    expect(place.y).toBeGreaterThanOrEqual(0)
+    expect(place.y + place.height).toBeLessThanOrEqual(before.y)
+    for (const button of await page.locator('main :is(button, a):visible').all())
+      expect(isOver(place, await button.boundingBox())).toBe(false)
+
+    await page.getByRole('button', { name: 'Open it again' }).click()
+    await expect(words).toContainText('“Fix the login” is open again.')
+    await expect(frame).toBeFocused()
+    // It is where it was, so the next key is for the same button.
+    await expect(close).toBeFocused()
+    await words.getByRole('button', { name: 'Hide' }).click()
+    await expect(words).toHaveCount(0)
+    await expect(frame).toBeFocused()
+    expect(await frame.boundingBox()).toEqual(before)
+  }
+})
+
+test('the keyboard stays where somebody went after a word of Flab', async ({ page, create }) => {
+  const bench = await create()
+  const id = await add(bench, 'Fix the login')
+  await begin(
+    page,
+    bench,
+    buttons('reads: [flab/work]\nrequests: [flab/work.close]\n', {
+      Close: `say(await flab.request('flab/work.close', work('${id}')))`,
+    }),
+  )
+  await press(page, 'Close')
+  // The answer takes a while, and somebody goes on meanwhile.
+  let answer = () => {}
+  const held = new Promise<void>((done) => {
+    answer = done
+  })
+  await page.route(/reopen/, async (route) => {
+    await held
+    await route.continue()
+  })
+  await page.getByRole('button', { name: 'Open it again' }).click()
+  await page.keyboard.press('Control+k')
+  const field = page.getByRole('combobox')
+  await expect(field).toBeFocused()
+  answer()
+  await expect(page.getByText('“Fix the login” is open again.')).toBeVisible()
+  await expect(field).toBeFocused()
+})
+
+/** Its place, once that doesn't change any more. */
+async function still(part: Locator) {
+  let last = await part.boundingBox()
+  await expect(async () => {
+    const now = await part.boundingBox()
+    const isStill = now && JSON.stringify(now) === JSON.stringify(last)
+    last = now
+    expect(isStill).toBe(true)
+  }).toPass({ intervals: [300] })
+  if (!last) throw new Error('It has no place on the screen.')
+  return last
+}
+
+type Box = { x: number; y: number; width: number; height: number }
+const isOver = (one: Box, other: Box | null) =>
+  !!other &&
+  one.x < other.x + other.width &&
+  other.x < one.x + one.width &&
+  one.y < other.y + other.height &&
+  other.y < one.y + one.height
+
 test('what is a work item already is opened instead, if you say so', async ({ page, create }) => {
   const bench = await create()
   writeDay(bench, '# Tasks\n- [ ] Ask Kim\n')
@@ -147,7 +244,9 @@ test('one press does two things at most, and Flab says both', async ({ page, cre
     page,
     bench,
     buttons('reads: [flab/work]\nrequests: [flab/work.close]\n', {
-      All: `for (const id of ${JSON.stringify(ids)}) say(await flab.request('flab/work.close', work(id)))`,
+      // All at once, so that a slow computer can't bring the last ones past the three seconds.
+      All: `const all = ${JSON.stringify(ids)}.map((id) => flab.request('flab/work.close', work(id)))
+        for (const one of await Promise.all(all)) say(one)`,
     }),
   )
   await press(page, 'All')
@@ -155,7 +254,8 @@ test('one press does two things at most, and Flab says both', async ({ page, cre
   const status = page.getByRole('status').filter({ hasText: 'is closed.' })
   await expect(status).toContainText('“One” is closed.')
   await expect(status).toContainText('“Two” is closed.')
-  await expect(status).toContainText('Nothing happened')
+  await expect(status).toContainText('What it wanted after that didn’t happen')
+  await expect(status).not.toContainText('Nothing happened')
   const states = await Promise.all(ids.map(async (id) => (await bench.flab('show', id)).state))
   expect(states).toEqual(['closed', 'closed', 'open', 'open'])
 })
@@ -196,6 +296,51 @@ setInterval(async () => {
   expect(opened).toBe(0)
   expect(await bench.flab('show', run)).toMatchObject({ state: 'waiting' })
   await expect(page.getByText('You answered')).toHaveCount(0)
+  await expect(said(page)).toHaveText(/tried \d\d/)
+})
+
+test('a server that you allowed opens with a press in the tool, and with no other', async ({
+  page,
+  create,
+  context,
+}) => {
+  await context.route('https://example.com/**', (route) => route.fulfill({ body: 'There' }))
+  const bench = await create()
+  const files = buttons('', { Nothing: '' })
+  files['main.ts'] += `
+let tries = 0
+setInterval(() => {
+  window.focus()
+  void flab.open('https://example.com/?try=' + ++tries)
+  said.textContent = 'tried ' + tries
+}, 300)
+`
+  await open(page, bench, files)
+  // It asks without a press, and somebody allows the server on Flab's page.
+  const question = dialog(page).filter({ hasText: 'Open links to example.com from this tool?' })
+  const yes = question.getByRole('button', { name: 'Open them', exact: true })
+  for (let time = 0; time < 20 && !(await question.isVisible()); time++) {
+    await page.mouse.click(...(await middle(page)))
+    await page.keyboard.press('Control+k')
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(500)
+  }
+  await expect(yes).not.toHaveAttribute('aria-disabled', 'true')
+  const first = context.waitForEvent('page')
+  await yes.click()
+  await (await first).close()
+
+  let opened = 0
+  context.on('page', () => opened++)
+  for (let time = 0; time < 6; time++) {
+    // The question has all of the address, and a yes to it is one to this address only.
+    if (await dialog(page).isVisible()) await page.keyboard.press('Escape')
+    await page.mouse.click(...(await middle(page)))
+    await page.keyboard.press('Control+k')
+    await page.keyboard.press('Escape')
+    await page.waitForTimeout(700)
+  }
+  expect(opened).toBe(0)
   await expect(said(page)).toHaveText(/tried \d\d/)
 })
 
@@ -246,10 +391,13 @@ test('Flab asks once for each server that a tool opens, and you take it back', a
     await later(page)
   }
   await opens('One', 'https://example.com/?a=1', true)
+  // Until the press on Flab's own page is so long ago that it can't be the one that counts.
+  await page.waitForTimeout(6_500)
   // For any address there, and also after the page was closed.
   await opens('Two', 'https://example.com/?b=2')
   await page.reload()
   await command(page, 'Open Remote')
+  await page.waitForTimeout(6_500)
   await opens('Two', 'https://example.com/?b=2')
   // Not for another server, and never for what is no page.
   await press(page, 'Other')

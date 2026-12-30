@@ -250,6 +250,8 @@ export interface Link {
   isGiven(href: string): boolean
   /** Opens it with the press in the tool. False if it's too late for that. */
   open(href: string): boolean
+  /** They pressed something in the tool for it. Otherwise it may have been a press on Flab's page. */
+  isSure: boolean
   hold?: Hold | undefined
 }
 
@@ -779,12 +781,13 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     const link = { isGiven: (href: string) => given.has(href), open: presses.open }
     if (isPreview) {
       const hold = holdFor(await pressedNow())
-      return options.onOpen(address, { ...link, open: () => false, hold })
+      return options.onOpen(address, { ...link, open: () => false, isSure: false, hold })
     }
     if (!(await wasPressed()) || !navigator.userActivation?.isActive) return false
+    const isSure = isOwn || isPressedIn(frame) === true
     // What says so comes by another way than the address, sometimes after it.
     await presses.arrived()
-    return options.onOpen(address, link)
+    return options.onOpen(address, { ...link, isSure })
   }
 
   async function act(
@@ -844,9 +847,9 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   const wasPressed = () => hasKeyboard(() => isIn(frame))
 
   /**
-   * The same for a preview, which opens by itself, and for what happens at once. That the keyboard is in it isn't enough there, since
-   * it stays for as long as nobody goes elsewhere: a key or a click has to be a few seconds old at
-   * most.
+   * The same for a preview, which opens by itself, and for what happens at once. That the keyboard is
+   * in it isn't enough there, since it stays for as long as nobody goes elsewhere: a key or a click has
+   * to be a few seconds old at most.
    */
   const pressedNow = async () => (await hasKeyboard()) && isPressedIn(frame)
 

@@ -8,14 +8,9 @@ interface Props {
   sample: boolean
   /** Flab runs with `--safe`. */
   safe?: boolean
-  /** What just happened because the person asked for it. */
-  said: string | undefined
-  /** What they can do about that, such as see it or take it back. */
-  next?: { does: string; go(): void } | undefined
-  onHide(): void
 }
 
-const { connection, sample, safe = false, said, next, onHide }: Props = $props()
+const { connection, sample, safe = false }: Props = $props()
 
 const seen = 'told that tools can send data'
 let warned = $state(staysOffline || localStorage.getItem(seen) !== null)
@@ -46,11 +41,6 @@ function dismiss() {
       and this page goes on by itself.
     </p>
   {/if}
-  {#if said}
-    <div class="said"><p>{said}</p>
-      {#if next}<button onclick={next.go}>{next.does}</button>{/if}
-      <button onclick={onHide}>Hide</button></div>
-  {/if}
 </div>
 
 {#if !warned}
@@ -74,23 +64,6 @@ function dismiss() {
     background: var(--flab-quiet);
     color: var(--flab-text-quiet);
     font-weight: 600;
-  }
-
-  .said {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    justify-content: center;
-    gap: 0 10px;
-    padding: 0 10px;
-    background: var(--flab-selected-fill);
-    color: var(--flab-selected-text);
-    overflow-wrap: anywhere;
-  }
-
-  .said button {
-    background: var(--flab-panel);
-    color: var(--flab-text);
   }
 
   .attention {
