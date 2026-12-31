@@ -998,6 +998,106 @@ test('a command that fits keeps no place for a line about scrolling', async ({ p
   await expect(card).not.toContainText('That is all of it')
 })
 
+/** Of every frame from now on: where “Allow once” is, whether it waits, and what the line says. */
+const watchAllow = (card: Locator) =>
+  card.evaluate((article) => {
+    const frames: { at: number; top: number; waits: boolean; line: string }[] = []
+    Object.assign(window, { frames })
+    const once = [...article.querySelectorAll('button')].find(
+      ({ textContent }) => textContent?.trim() === 'Allow once',
+    )
+    function note(at: number) {
+      if (!once?.isConnected) return
+      frames.push({
+        at,
+        top: Math.round(once.getBoundingClientRect().top),
+        waits: once.ariaDisabled === 'true',
+        line: article.querySelector('.answers > [role=status]')?.textContent?.trim() ?? '',
+      })
+      requestAnimationFrame(note)
+    }
+    requestAnimationFrame(note)
+  })
+const framesOf = (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        window as unknown as {
+          frames: { at: number; top: number; waits: boolean; line: string }[]
+        }
+      ).frames,
+  )
+
+test('the line about scrolling doesn’t keep the end of a command that fits out of sight', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 390, height: 640 })
+  const command = 'pnpm test receipts --reporter=dot && git diff --stat'
+  const bench = await create({ talk: [[asks(command, 'packages/shop'), 'answered']] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await resize(page, { width: 390, height: 380 })
+  await write(page, 'Run it')
+  await asked(bench)
+  const card = strip(page).getByRole('article')
+  const once = card.getByRole('button', { name: 'Allow once' })
+  await expect(card).toContainText('Scroll to its end to allow it')
+  await expect(once).toHaveAttribute('aria-disabled', 'true')
+  await watchAllow(card)
+  // Room for all of the command, and not for the line too.
+  await resize(page, { width: 390, height: 420 })
+  await expect(once).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(card).not.toContainText('Scroll to its end')
+  for (const part of ['h3', '.part:nth-of-type(1) pre', '.part:nth-of-type(2) pre']) {
+    const { seen, all } = await inSight(card, part)
+    expect(seen, part).toBeGreaterThanOrEqual(all - 1)
+  }
+  // The answers moved when the line went, so they waited as after every move.
+  const frames = await framesOf(page)
+  const moved = frames.findLastIndex(({ top }, at) => at > 0 && top !== frames[at - 1]?.top)
+  const counts = frames.findIndex(({ waits }) => !waits)
+  expect(moved).toBeGreaterThan(0)
+  expect(counts).toBeGreaterThan(moved)
+  expect((frames[counts]?.at ?? 0) - (frames[moved]?.at ?? 0)).toBeGreaterThanOrEqual(450)
+  await once.click()
+  await expect(card).toHaveCount(0)
+})
+
+test('a command that is a little too long still has to be scrolled to its end', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 390, height: 640 })
+  // One line more than there is room for, also without the line about scrolling.
+  const command = 'pnpm test receipts --reporter=dot && git diff --stat\ngit status'
+  const bench = await create({ talk: [[asks(command, 'packages/shop'), 'answered']] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await resize(page, { width: 390, height: 380 })
+  await write(page, 'Run it')
+  await asked(bench)
+  const card = strip(page).getByRole('article')
+  const once = card.getByRole('button', { name: 'Allow once' })
+  await expect(card).toContainText('Scroll to its end to allow it')
+  await resize(page, { width: 390, height: 420 })
+  await watchAllow(card)
+  await page.waitForTimeout(1_000)
+  await once.click({ force: true })
+  await page.waitForTimeout(1_000)
+  const frames = await framesOf(page)
+  expect(frames.length).toBeGreaterThan(1)
+  // The line stays, and doesn't come and go.
+  expect([...new Set(frames.map(({ line }) => line))]).toEqual(['Scroll to its end to allow it'])
+  expect(frames.every(({ waits }) => waits)).toBe(true)
+  await readAll(page)
+  await expect(once).not.toHaveAttribute('aria-disabled', 'true')
+  // Somebody scrolled, so it keeps its place, and no answer moves.
+  await expect(card).toContainText('That is all of it')
+  await once.click()
+  await expect(card).toHaveCount(0)
+})
+
 test('the first key of a message doesn’t make “Enter” wait', async ({ page, create }) => {
   const bench = await create({ talk: [[{ say: 'Here.' }]] })
   await bench.serve()
