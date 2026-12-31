@@ -6,7 +6,8 @@
 //! and also if the runner dies, because then nobody holds the run's lock.
 
 use std::fs;
-use std::io;
+use std::io::{self, Read as _};
+use std::os::unix::fs::OpenOptionsExt as _;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -66,13 +67,41 @@ fn note_name(key_sha256: &str) -> Option<String> {
     is_hex.then(|| format!("listed-{begin}"))
 }
 
+/// Far more than Flab writes into [`FILE`]: a hash, a name, and for a run also its id, the name of
+/// the stage and two numbers.
+const LARGEST: u64 = 1_000_000;
+
+/// What an ordinary file of at most [`LARGEST`] bytes holds, without following a link. Nothing if
+/// there is no such file.
+fn plain(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    let gone = |error: io::Error| match error.kind() {
+        io::ErrorKind::NotFound => Ok(None),
+        _ => Err(error),
+    };
+    match fs::symlink_metadata(path) {
+        Ok(about) if about.is_file() => {}
+        Ok(_) => return Ok(None),
+        Err(error) => return gone(error),
+    }
+    let flags = rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK;
+    let mut options = fs::OpenOptions::new();
+    options.read(true).custom_flags(flags.bits().cast_signed());
+    let file = match options.open(path) {
+        Ok(file) => file,
+        Err(error) => return gone(error),
+    };
+    let mut content = Vec::new();
+    file.take(LARGEST + 1).read_to_end(&mut content)?;
+    Ok((content.len() as u64 <= LARGEST).then_some(content))
+}
+
 /// The name of the note that belongs to the access in this folder, if there is one.
 fn note_in(dir: &Path) -> Option<String> {
     #[derive(Deserialize)]
     struct Hashed {
         key_sha256: String,
     }
-    let json = fs::read(dir.join(FILE)).ok()?;
+    let json = plain(&dir.join(FILE)).ok()??;
     note_name(&serde_json::from_slice::<Hashed>(&json).ok()?.key_sha256)
 }
 
@@ -196,10 +225,8 @@ pub struct Given {
 /// there.
 pub fn talk_of(dir: &Path, key: &str) -> Result<Option<Given>> {
     let path = dir.join(FILE);
-    let json = match fs::read(&path) {
-        Ok(json) => json,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(at(&path)(error)),
+    let Some(json) = plain(&path).map_err(at(&path))? else {
+        return Ok(None);
     };
     // A run's file says nothing about a conversation.
     let Ok(granted) = serde_json::from_slice::<Talking>(&json) else {
@@ -214,10 +241,8 @@ pub fn talk_of(dir: &Path, key: &str) -> Result<Option<Given>> {
 /// The turn that this key was made for, if that turn is still going on.
 pub fn turn_of(run_dir: &Path, key: &str) -> Result<Option<Turn>> {
     let path = run_dir.join(FILE);
-    let json = match fs::read(&path) {
-        Ok(json) => json,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(at(&path)(error)),
+    let Some(json) = plain(&path).map_err(at(&path))? else {
+        return Ok(None);
     };
     let granted: Granted = serde_json::from_slice(&json)
         .map_err(|error| Error::Invalid(format!("{}: {error}", path.display())))?;
@@ -296,6 +321,88 @@ mod tests {
         let note = new.note.clone();
         drop(new);
         assert!(!note.exists());
+    }
+
+    /// Does it beside the test, so that one that waits fails the test instead of holding it.
+    fn soon<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+        let (done, wait) = std::sync::mpsc::channel();
+        std::thread::spawn(move || done.send(work()));
+        let found = wait.recv_timeout(Duration::from_secs(10));
+        found.expect("it ends by itself")
+    }
+
+    #[test]
+    fn what_is_no_ordinary_file_of_a_sensible_size_gives_no_access() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let _runner = Recorder::open(dir).unwrap();
+        let file = dir.join(FILE);
+        let kinds = ["a pipe", "a link", "a folder", "too large"];
+        for (of_run, what) in [false, true]
+            .into_iter()
+            .flat_map(|of_run| kinds.map(|what| (of_run, what)))
+        {
+            let server = Server {
+                command: Vec::new(),
+                env: Vec::new(),
+            };
+            let access = if of_run {
+                let turn = Turn {
+                    run: "abc".into(),
+                    stage: "build".into(),
+                    visit: 1,
+                    attempt: 1,
+                };
+                Access::grant(dir, server, turn).unwrap()
+            } else {
+                Access::grant_talk(dir, server, "abc", false).unwrap()
+            };
+            let given = {
+                let (dir, key) = (dir.to_owned(), access.key.clone());
+                move || {
+                    if of_run {
+                        turn_of(&dir, &key).unwrap().is_some()
+                    } else {
+                        talk_of(&dir, &key).unwrap().is_some()
+                    }
+                }
+            };
+            assert!(soon(given.clone()), "{what}");
+            say_listed(&access.note, &access.key).unwrap();
+            let name = access.note.file_name().unwrap().to_str().unwrap();
+            let name = name.to_owned();
+            let mark = fs::read(&access.note).unwrap();
+
+            let content = fs::read(&file).unwrap();
+            fs::remove_file(&file).unwrap();
+            match what {
+                "a pipe" => {
+                    let mode = rustix::fs::Mode::RUSR | rustix::fs::Mode::WUSR;
+                    let pipe = rustix::fs::FileType::Fifo;
+                    rustix::fs::mknodat(rustix::fs::CWD, &file, pipe, mode, 0).unwrap();
+                }
+                "a link" => {
+                    fs::write(dir.join("elsewhere"), &content).unwrap();
+                    std::os::unix::fs::symlink(dir.join("elsewhere"), &file).unwrap();
+                }
+                "a folder" => fs::create_dir(&file).unwrap(),
+                _ => {
+                    let mut content = content;
+                    content.resize(content.len() + LARGEST as usize, b' ');
+                    fs::write(&file, content).unwrap();
+                }
+            }
+            assert!(!soon(given), "{what}");
+            let at = dir.to_owned();
+            assert!(!soon(move || is_note(&at, &name, &mark)), "{what}");
+            if what == "a folder" {
+                fs::remove_dir(&file).unwrap();
+            } else {
+                let at = dir.to_owned();
+                soon(move || revoke(&at)).unwrap();
+                assert!(fs::symlink_metadata(&file).is_err(), "{what}");
+            }
+        }
     }
 
     #[test]
