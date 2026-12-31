@@ -74,6 +74,16 @@ export async function start(page: Page, text: string) {
   await page.getByRole('button', { name: 'Start the run' }).click()
 }
 
+/** Holds back what Flab says about the products, until it is let through. */
+export async function holdProducts(page: Page) {
+  const gate = Promise.withResolvers<void>()
+  await page.route('**/api/products', async (route) => {
+    await gate.promise
+    await route.continue()
+  })
+  return gate.resolve
+}
+
 /** Every run of this bench, as a command says it. */
 // biome-ignore lint/suspicious/noExplicitAny: only a few fields are looked at
 export const runsOf = async (bench: Bench): Promise<any[]> => {

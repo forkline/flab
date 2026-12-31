@@ -194,7 +194,12 @@ test('other workers than the listed ones cancel nothing, and the new list is sho
   expect(fake.runs[0]?.state).toBe('needs_you')
   await press(page, 'Cancel run')
   await expect(there(page).locator('.status')).toHaveText('Cancelled')
-  expect(bodies(fake).map((body) => body.expected_open_workers)).toEqual([['w2'], ['w2', 'w3']])
+  // With where each went, so that a request that nobody expects says what it was.
+  const cancel = '/v1/foreman-runs/r1/cancel'
+  expect(fake.posted.map(({ path, body }) => [path, body.expected_open_workers])).toEqual([
+    [cancel, ['w2']],
+    [cancel, ['w2', 'w3']],
+  ])
 })
 
 test('it says “Asked to cancel” until Forkline says that it is cancelled', async ({

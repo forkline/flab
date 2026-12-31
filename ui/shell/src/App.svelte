@@ -1978,8 +1978,11 @@ function toAddProduct() {
 /** The factory that a first run begins with. */
 let startWith = $state<string>()
 
+/** Not while they are still being read: the form waits for them. */
+const isWithoutProduct = () => products.value?.length === 0 || hasNoProducts()
+
 function startRun() {
-  if (!products.value?.length) return toAddProduct()
+  if (isWithoutProduct()) return toAddProduct()
   if (!dialog) before = document.activeElement
   dialog = 'start'
 }
@@ -1990,7 +1993,7 @@ async function startForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   if (target.kind !== 'flab/work' || !work) {
     return { result: 'refused', reason: 'There is no such work item.' }
   }
-  if (!products.value?.length) {
+  if (isWithoutProduct()) {
     return { result: 'refused', reason: 'There is no product yet. Add one in Setup.' }
   }
   // Flab's own tools ask only when somebody presses the button, also soon after another question.
@@ -2003,8 +2006,28 @@ async function startForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   return { result: started ? 'done' : 'declined' }
 }
 
+/** Why the list of products can't be read, while none was ever read. */
+function whyNoProducts() {
+  if (products.value !== undefined || products.problem === undefined) return undefined
+  return hasNoProducts() ? undefined : String(products.problem)
+}
+
+// A form for a run or a check was opened before the products were read, and there is none.
+$effect(() => {
+  if ((dialog !== 'start' && dialog !== 'check') || !isWithoutProduct()) return
+  untrack(() => {
+    startFrom?.answer(false)
+    startFrom = undefined
+    startWith = undefined
+    checking.answer?.(false)
+    checking = {}
+    dialog = undefined
+    toAddProduct()
+  })
+})
+
 function checkHere(ticket?: Ticket, answer?: (started: boolean) => void) {
-  if (!products.value?.length) return toAddProduct()
+  if (isWithoutProduct()) return toAddProduct()
   if (!dialog) before = document.activeElement
   checking = { ...(ticket && { ticket }), ...(answer && { answer }) }
   dialog = 'check'
@@ -2014,7 +2037,7 @@ function checkHere(ticket?: Ticket, answer?: (started: boolean) => void) {
 async function checkForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   const pull = await pullOf(target)
   if (!pull) return { result: 'refused', reason: 'Flab can’t check this here. It isn’t an open pull request.' }
-  if (!products.value?.length) {
+  if (isWithoutProduct()) {
     return { result: 'refused', reason: 'There is no product yet. Add one in Setup.' }
   }
   if (tool.from === 'flab' ? isBusy() : !mayInterrupt()) return { result: 'declined' }
@@ -2395,8 +2418,7 @@ const talk: Services['talk'] = {
     return products.value !== undefined || hasNoProducts()
   },
   get productsProblem() {
-    if (products.value !== undefined || products.problem === undefined) return undefined
-    return hasNoProducts() ? undefined : String(products.problem)
+    return whyNoProducts()
   },
   get product() {
     return product?.name
@@ -2954,6 +2976,7 @@ $effect(() => {
   <StartRun
     {api}
     products={products.value ?? []}
+    productsProblem={whyNoProducts()}
     product={product?.name}
     live={connection.now === 'live'}
     work={startFrom?.work}
@@ -2974,6 +2997,7 @@ $effect(() => {
   <CheckHere
     {api}
     products={products.value ?? []}
+    productsProblem={whyNoProducts()}
     product={product?.name}
     ticket={checking.ticket}
     onStarted={(run, of) => {

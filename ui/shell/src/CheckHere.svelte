@@ -18,6 +18,8 @@ import { isSameAddress, type Repository } from './where.ts'
 interface Props {
   api: FlabApi
   products: Product[]
+  /** Why they can't be read, while there are none. */
+  productsProblem: string | undefined
   /** The name of the product to start with. */
   product: string | undefined
   /** The pull request. Without one, the person names a branch. */
@@ -26,7 +28,8 @@ interface Props {
   onClose(): void
 }
 
-const { api, products, product: first, ticket, onStarted, onClose }: Props = $props()
+const { api, products, productsProblem, product: first, ticket, onStarted, onClose }: Props =
+  $props()
 
 /**
  * - `naming`: the person says which branch.
@@ -304,10 +307,15 @@ function open(element: HTMLDialogElement) {
     // Never on a button: Enter by accident does nothing.
     if (ticket) heading?.focus()
     else document.getElementById('check-branch')?.focus()
-    void fetchTicket()
   })
 }
 onDestroy(() => fetching?.abort())
+
+/** The products can be read after this has opened, and a pull request waits for them. */
+const hasProducts = $derived(products.length > 0)
+$effect(() => {
+  if (hasProducts) untrack(() => void fetchTicket())
+})
 </script>
 
 <dialog
@@ -355,7 +363,14 @@ onDestroy(() => fetching?.abort())
       </select>
     {/if}
 
-    {#if phase === 'naming'}
+    {#if !hasProducts && productsProblem}
+      <p class="attention" role="alert">
+        Flab couldn’t load your products. {visibly(productsProblem)}
+      </p>
+      <button type="button" onclick={() => api.lookAgain()}>Try again</button>
+    {:else if !hasProducts}
+      <p role="status">Flab is still reading your products.</p>
+    {:else if phase === 'naming'}
       <form onsubmit={fetchBranch} novalidate>
         <label for="check-product">Product</label>
         <select id="check-product" bind:value={name}>
