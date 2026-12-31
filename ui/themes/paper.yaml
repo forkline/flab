@@ -38,13 +38,13 @@ colors:
 type:
   text: Inter, system-ui, sans-serif
   title: Inter, system-ui, sans-serif
-  answer: Source Serif 4, Georgia, serif
+  answer: Inter, system-ui, sans-serif
   code: JetBrains Mono, ui-monospace, monospace
   size: 14.5
   size-small: 13.5
   size-code: 12.5
-  page-title: { size: 34, weight: 600, spacing: -0.025 }
-  panel-title: { size: 15.5, weight: 600, spacing: 0 }
+  page-title: { size: 24, weight: 600, spacing: -0.015 }
+  panel-title: { size: 15, weight: 600, spacing: 0 }
 
 shape:
   panel: 18
@@ -56,6 +56,6 @@ shape:
   shadow: none
 
 space:
-  page: 28
-  gap: 18
-  panel: 18
+  page: 18
+  gap: 16
+  panel: 16

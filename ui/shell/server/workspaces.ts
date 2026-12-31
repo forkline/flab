@@ -38,7 +38,7 @@ function read(name: string, file: Record<string, unknown>): FileWorkspace {
   const all = columns.map((column) => {
     known(column, 'width', 'panels')
     const panels = column.panels.map((panel) => {
-      known(panel, 'id', 'tool', 'height', 'when_empty')
+      known(panel, 'id', 'tool', 'height', 'when_empty', 'settings')
       const { when_empty, height, ...rest } = panel as FilePanel & { when_empty?: string }
       return {
         ...rest,

@@ -21,6 +21,7 @@ export class Wish {
   engine = $state('')
   /** The model of that engine, which nobody has to choose. */
   #model = $state.raw({ engine: '', name: '' })
+  #mode = $state.raw({ engine: '', name: '' })
   about = $state.raw<Record<string, EngineAbout>>({})
   /** What Claude Code said about itself, by the name of the engine. */
   checks = $state.raw<Record<string, EngineCheck>>({})
@@ -69,6 +70,20 @@ export class Wish {
     return this.about[this.engine]?.missing
   }
 
+  /** What the engine could be asked for when it last ran. */
+  get modes() {
+    return this.about[this.engine]?.modes ?? []
+  }
+
+  /** Empty for the one of the engine's own settings. A mode of one engine is never another's. */
+  get mode() {
+    return this.#mode.engine === this.engine ? this.#mode.name : ''
+  }
+
+  set mode(name: string) {
+    this.#mode = { engine: this.engine, name }
+  }
+
   /** Empty for the usual one. A model of one engine is never another's. */
   get model() {
     return this.#model.engine === this.engine ? this.#model.name : ''
@@ -87,7 +102,7 @@ export class Wish {
   async look(product: string, repository?: string) {
     const mine = ++this.#turn
     // Nothing of the last one counts any more.
-    if (product !== this.#product) this.done()
+    if (product !== this.#product) this.#type = undefined
     if (product !== this.#product || (repository && repository !== this.where?.repository)) {
       this.where = undefined
       this.taken.clear()
@@ -141,12 +156,13 @@ export class Wish {
 
   /** Changes when a message would go somewhere else. */
   sign(product: string) {
-    return JSON.stringify([product, this.place(product), this.engine, this.model])
+    return JSON.stringify([product, this.place(product), this.engine, this.model, this.mode])
   }
 
   /** The next conversation begins with the default again. */
   done() {
     this.#type = undefined
+    this.#mode = { engine: '', name: '' }
     this.taken.clear()
   }
 }

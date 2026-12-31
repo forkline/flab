@@ -337,7 +337,7 @@ test('the Tools workspace says where each one is from and what it may do', async
   await expect(mine).toContainText('answer a run')
   await expect(mine).toContainText('tools/broken/extension.yaml:1')
   await expect(mine).toContainText('tools/bad name')
-  await expect(own.getByRole('listitem')).toHaveCount(22)
+  await expect(own.getByRole('listitem')).toHaveCount(23)
   await expect(own).toContainText(
     'answer a run; cancel a run, after Flab asks you; go on with a run',
   )

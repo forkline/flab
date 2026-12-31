@@ -6,7 +6,8 @@ import type { Asker, Entry } from '@forkline/flab-tool'
 import type { Drawn } from './entry.ts'
 
 // Not what an agent, a tool or Flab itself said.
-const isPerson = (by: Asker | undefined) => !by || by.who === 'person' || by.who === 'account'
+export const isPerson = (by: Asker | undefined) =>
+  !by || by.who === 'person' || by.who === 'account'
 
 /** Where the first one with a larger number is, or would be, in a list that is in order. */
 function after(list: readonly { n: number }[], n: number) {

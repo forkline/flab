@@ -30,7 +30,13 @@ pub const OWN_WORKSPACES: [&str; 4] = ["today", "work", "runs", "factories"];
 const TAKEN: [&str; 5] = ["tools", "repository", "setup", "settings", "ready"];
 /// The tools whose panel can stay out while there is nothing to show. The page has to know how to
 /// tell, so it is only these.
-const CAN_BE_EMPTY: [&str; 2] = ["flab/automations", "flab/notes"];
+const CAN_BE_EMPTY: [&str; 5] = [
+    "flab/automations",
+    "flab/conversations",
+    "flab/notes",
+    "flab/work-item",
+    "flab/work-list",
+];
 /// Columns in a panel's place, in the columns of the file, and no deeper.
 const DEEPEST: usize = 3;
 const LARGEST_FILE: u64 = 100_000;
@@ -652,8 +658,8 @@ fn read_panel_entry(
             report.add(
                 line,
                 format!(
-                    "Only {} can stay out while empty.",
-                    CAN_BE_EMPTY.join(" and ")
+                    "Only these can stay out while empty: {}.",
+                    CAN_BE_EMPTY.join(", ")
                 ),
                 "Remove `when_empty`.",
             );

@@ -124,13 +124,13 @@ test('the contrast of known colours is right', () => {
 test('a value is named after its place in the file', () => {
   const { name, scheme, families, variables } = readTheme(read('paper.yaml'))
   expect({ name, scheme }).toEqual({ name: 'Paper', scheme: 'light' })
-  expect(families).toEqual(['Inter', 'Source Serif 4', 'Georgia', 'JetBrains Mono'])
+  expect(families).toEqual(['Inter', 'JetBrains Mono'])
   expect(variables).toMatchObject({
     '--flab-text': '#111827',
     '--flab-good-fill': '#e9f8ef',
     '--flab-kinds-work': '#b8400b',
-    '--flab-type-answer': '"Source Serif 4", "Georgia", serif',
-    '--flab-type-page-title-spacing': '-0.025em',
+    '--flab-type-answer': '"Inter", system-ui, sans-serif',
+    '--flab-type-page-title-spacing': '-0.015em',
     '--flab-shape-panel': '18px',
     '--flab-dots': 'transparent',
   })

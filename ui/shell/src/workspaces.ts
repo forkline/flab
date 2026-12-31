@@ -51,7 +51,7 @@ export const workspaces: Workspace[] = [
   {
     id: 'work',
     title: 'Work',
-    note: 'What you’re working on, and what comes next.',
+    note: '',
     icon: 'M4 5h16v11H9l-5 4z',
     tools: [],
     layout: work,

@@ -114,7 +114,7 @@ const style = `
 .flab-list .flab-quiet-actions .flab-actions button { padding: 0 10px; background: none; color: var(--flab-text-quiet); font-size: var(--flab-type-size-small); }
 .flab-list .flab-others { margin-top: 8px; }
 .flab-list button.flab-item:hover { background: var(--flab-quiet); }
-.flab-list button.flab-item[aria-current] { background: var(--flab-selected-fill); }
+.flab-list button.flab-item[aria-current] { background: var(--flab-selected-fill); box-shadow: inset 0 0 0 1px var(--flab-selected-text); }
 /* The buttons of all rows stand in one column, right after the widest text. A row that is a subgrid
    has to be drawn with the others, so these lists leave none undrawn. Long lists don’t do this. */
 @container (width >= 480px) {

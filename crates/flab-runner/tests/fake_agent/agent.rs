@@ -35,6 +35,8 @@ enum Step {
     RequestWith(Value, Vec<String>),
     /// Asks to fill in a form with these fields, and doesn't wait.
     Form(Value),
+    /// The same, with these words as the question.
+    Question(String, Value),
     /// Waits for the answer to one of them, and says what it was.
     Answered,
     /// Doesn't want an answer any more to the one with this number.
@@ -307,6 +309,18 @@ fn main() {
     exit(0);
 }
 
+fn form(question: &str, fields: &Value) {
+    assert!(FORMS.load(Ordering::SeqCst), "nobody can fill in a form");
+    let schema = json!({"type": "object", "properties": fields, "required": []});
+    ask(
+        "elicitation/create",
+        &json!({
+            "mode": "form", "sessionId": SESSION.get(), "message": question,
+            "requestedSchema": schema,
+        }),
+    );
+}
+
 fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
     match step {
         Step::Say(text) => say(&text),
@@ -357,17 +371,8 @@ fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
             request(&call, &options.map(str::to_owned));
         }
         Step::RequestWith(call, options) => request(&call, &options),
-        Step::Form(fields) => {
-            assert!(FORMS.load(Ordering::SeqCst), "nobody can fill in a form");
-            let schema = json!({"type": "object", "properties": fields, "required": []});
-            ask(
-                "elicitation/create",
-                &json!({
-                    "mode": "form", "sessionId": SESSION.get(), "message": "Which one?",
-                    "requestedSchema": schema,
-                }),
-            );
-        }
+        Step::Form(fields) => form("Which one?", &fields),
+        Step::Question(question, fields) => form(&question, &fields),
         Step::Answered => {
             let message = permission.lock().unwrap().recv().unwrap();
             let result = &message["result"];

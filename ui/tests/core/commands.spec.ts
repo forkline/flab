@@ -7,7 +7,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import type { CommandResult, Flab } from '@forkline/flab-tool'
 import type { Page } from '@playwright/test'
 import { command, selectRun, slot, tool } from '../flab.ts'
-import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
+import { expectReadable, fits, forMouse, frameOf, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import { commandTool } from './docs.ts'
 
@@ -358,7 +358,11 @@ for (const theme of ['paper', 'night']) {
       const check = async () => {
         await expectReadable(page)
         expect(await sticksOut(page)).toEqual(fits)
-        expect((await lowControls(page)).filter((html) => !html.includes('title="'))).toEqual([])
+        expect(
+          (await lowControls(page, width > 760 ? forMouse : 44)).filter(
+            (html) => !html.includes('title="'),
+          ),
+        ).toEqual([])
         await expect(
           dialog(page).getByRole('button', { name: 'Allow', exact: true }),
         ).toBeInViewport({

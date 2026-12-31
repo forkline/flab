@@ -271,8 +271,9 @@ test('a connection that wants to be left alone says so, on the map of the conver
   const asOf = map(page).locator('#as-of')
   await expect(asOf).toBeEmpty()
   fake.tooMany = true
+  // Shortly before midnight, that is on the next day.
   await expect(asOf).toHaveText(
-    /^Forkline asked Flab to wait until \d\d:\d\d\. You see the state of \d\d:\d\d\.$/,
+    /^Forkline asked Flab to wait until (\d+ \w+, )?\d\d:\d\d\. You see the state of \d\d:\d\d\.$/,
     { timeout: 45_000 },
   )
   await expect(line(page)).toHaveText(/Forkline as of \d\d:\d\d/)

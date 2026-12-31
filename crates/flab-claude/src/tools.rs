@@ -31,7 +31,13 @@ pub fn call(id: &str, tool: &str, input: &Value) -> Map<String, Value> {
     let path = input["file_path"].as_str();
     let path = path.or_else(|| input["notebook_path"].as_str());
     let title = match (tool, input["command"].as_str(), path) {
-        ("Bash", Some(command), _) => command.to_owned(),
+        // The model's words for the command. The command itself is in the input, and Flab shows that
+        // wherever somebody decides about it.
+        ("Bash", Some(command), _) => {
+            let words = input["description"].as_str().map(str::trim);
+            let words = words.filter(|words| !words.is_empty());
+            words.unwrap_or(command).to_owned()
+        }
         (_, _, Some(path)) => format!("{tool} {path}"),
         _ => tool.to_owned(),
     };
@@ -234,6 +240,20 @@ mod tests {
     use std::os::unix::fs::symlink;
 
     use super::*;
+
+    #[test]
+    fn a_command_is_named_by_what_it_is_for_and_is_there_word_for_word() {
+        let input = json!({"command": "cargo test", "description": " Run the tests "});
+        let made = call("1", "Bash", &input);
+        assert_eq!(
+            (&made["title"], &made["rawInput"]),
+            (&json!("Run the tests"), &input)
+        );
+        for words in [json!(null), json!(" "), json!(3)] {
+            let input = json!({"command": "cargo test", "description": words});
+            assert_eq!(call("1", "Bash", &input)["title"], "cargo test");
+        }
+    }
 
     #[test]
     fn only_a_text_file_of_the_place_itself_is_shown() {

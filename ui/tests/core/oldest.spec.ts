@@ -2,6 +2,7 @@
  * The desktop app runs with WebKitGTK 2.42 or later, which lacks some of what a newer browser has.
  * In Chromium too, so that every run of the tests sees it. See `tests/oldest.ts`.
  */
+import { command } from '../flab.ts'
 import { asOldest } from '../oldest.ts'
 import { expect, test } from './base.ts'
 import type { Step } from './bench.ts'
@@ -25,7 +26,7 @@ const edited: Step = {
   ],
 }
 
-test('the oldest window of the app has a short change open, and the work items', async ({
+test('the oldest window of the app opens a change, and has the work items', async ({
   page,
   context,
   create,
@@ -39,14 +40,16 @@ test('the oldest window of the app has a short change open, and the work items',
   await write(page, 'Change it')
   const answer = talk(page).getByRole('article', { name: /^Answer/ })
   await expect(answer.getByRole('link', { name: 'the notes' })).toBeVisible()
-  // Nobody pressed it. Flab opens it while nothing else happens.
-  await expect(talk(page).locator('details.change')).toHaveAttribute('open', '')
+  const change = talk(page).locator('details.change')
+  await change.locator('summary').click()
+  await expect(change).toContainText('two')
   // All that WebKit tells a tool of its own complaints, such as about a `ResizeObserver`. It isn't
   // an error of the tool. Whoever shows it fails this test at its end.
   await talk(page)
     .locator('body')
     .evaluate(() => window.dispatchEvent(new ErrorEvent('error', { message: 'Script error.' })))
   await goToWork(page)
+  await command(page, 'Open Work items')
   await expect(
     page.frameLocator('iframe[title="Work items"]').getByText('No work items yet.'),
   ).toBeVisible()

@@ -32,6 +32,8 @@ const room = {
   list: 'clamp(240px, 23vw, 300px)',
   board: 'minmax(min(700px, 100%), 2fr)',
 }
+/** A list beside a conversation, which gets the room. */
+const edge = 'clamp(240px, 18.5vw, 300px)'
 const shares = { talks: 3, wide: 2, board: 2, normal: 1, narrow: 1, list: 1 }
 /** Lower than this, the workspace scrolls. */
 const lowest = 180
@@ -80,6 +82,7 @@ const inOrder = (numbers: number[]) => [...new Set(numbers)].sort((a, b) => a - 
 
 /** The grid has a line for every edge of a panel. */
 export function place(columns: readonly Column[]) {
+  const talks = columns.some(({ needs }) => needs === 'talks')
   const shared = columns.some(({ width }) => width !== undefined)
   const placed: Placed[] = []
   for (const [at, column] of columns.entries()) {
@@ -91,7 +94,13 @@ export function place(columns: readonly Column[]) {
   const tracks = columns.flatMap((column, at) => {
     const lines = across[at] as number[]
     if (lines.length <= 2) {
-      return [shared ? `minmax(240px, ${column.width ?? 1}fr)` : room[column.needs]]
+      return [
+        shared
+          ? `minmax(240px, ${column.width ?? 1}fr)`
+          : talks && column.needs === 'list'
+            ? edge
+            : room[column.needs],
+      ]
     }
     const share = shared ? (column.width ?? 1) : shares[column.needs]
     return lines.slice(1).map((line, i) => {

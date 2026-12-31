@@ -4,3 +4,10 @@ inputs: { conversation: flab/conversation, product: flab/product }
 talks: conversation
 reads: [flab/connection, flab/conversation, flab/evidence, flab/product, flab/run, flab/work]
 requests: [flab/conversation.draft, flab/note.edit, flab/panel.make]
+settings:
+  list:
+    {
+      title: The other conversations,
+      choices: [here, beside],
+      advice: "“beside” is for a workspace that has the list in a panel of its own.",
+    }

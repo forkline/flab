@@ -125,6 +125,9 @@ pub struct Details {
     /// that the engine says it uses, which can still be the one before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_model: Option<String>,
+    /// The mode that was chosen for it, if the engine only gets it with the next message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_mode: Option<String>,
     /// The messages that weren't sent yet. They aren't entries before they are.
     pub waiting: Vec<Waiting<Named>>,
     /// Why they can't be sent.
@@ -253,6 +256,8 @@ pub struct NewConversation {
     /// As the engine calls it. By default, the usual one of the engine in the settings, and without
     /// one the engine picks.
     pub model: Option<String>,
+    /// One that the engine offers, as it calls it. By default the engine's own.
+    pub mode: Option<String>,
     /// By default the first words of the message. It can be changed as any title.
     pub title: Option<String>,
     /// Any text that is new for each conversation a person wants. Asking twice with the same key
@@ -377,6 +382,8 @@ pub struct ChangeConversation {
     /// and the engine goes on with what it has.
     #[serde(default, deserialize_with = "given")]
     pub model: Option<Option<String>>,
+    /// How much the engine does without a question, from the next message on, as it calls it.
+    pub mode: Option<String>,
     /// The id of a message that waits.
     pub take_back: Option<String>,
     /// The id of an answer that allowed something for the whole conversation.
@@ -413,6 +420,9 @@ pub struct EngineAbout {
     /// The mode that it had when it last opened a session for a conversation on this computer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_mode: Option<flab_runner::Mode>,
+    /// What could be chosen then.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub modes: Vec<flab_runner::Mode>,
     /// The program that it needs, if that isn't on this computer, so that the page can say it
     /// before anything is written. An engine that is here can still fail to start or to sign in.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -556,6 +566,7 @@ impl Core {
                 let about = EngineAbout {
                     kind,
                     last_mode: None,
+                    modes: Vec::new(),
                     missing: missing_of(command),
                 };
                 (name.clone(), about)
@@ -571,6 +582,7 @@ impl Core {
         for (engine, opened) in opened {
             if let Some(about) = about.get_mut(&engine) {
                 about.last_mode = Some(opened.mode);
+                about.modes = opened.modes;
             }
         }
         let default = self.engine_for(&settings, &settings.conversation)?;
@@ -931,6 +943,7 @@ impl Core {
                 name: engine.to_owned(),
                 command: command.clone(),
                 model,
+                mode: new.mode.clone(),
             },
         })
     }
@@ -1080,10 +1093,11 @@ impl Core {
             let others = (
                 &change.title,
                 &change.model,
+                &change.mode,
                 &change.take_back,
                 &change.forget,
             );
-            if others != (&None, &None, &None, &None) {
+            if others != (&None, &None, &None, &None, &None) {
                 let message = "change `works_on` alone, and the rest with another request";
                 return Err(Error::Invalid(message.to_owned()));
             }
@@ -1097,8 +1111,8 @@ impl Core {
             None => Vec::new(),
         };
         taken_back.retain(|one| Some(&one.id) == change.take_back.as_ref());
-        // Another model can be what a message needs that couldn't be sent.
-        let tries_again = change.model.is_some();
+        // Another model or mode can be what a message needs that couldn't be sent.
+        let tries_again = change.model.is_some() || change.mode.is_some();
         let model = match change.model {
             Some(Some(model)) => Some(Some(checked_model(&model)?)),
             model => model,
@@ -1106,12 +1120,14 @@ impl Core {
         let all = [
             change.title.map(|title| What::Title { title }),
             model.map(|model| What::Model { model }),
+            change.mode.map(|mode| What::Mode { mode }),
             change.take_back.map(|message| What::TakeBack { message }),
             change.forget.map(|answer| What::Forget { answer }),
         ];
         let all: Vec<_> = all.into_iter().flatten().collect();
         if all.is_empty() {
-            let message = "give a `title`, a `model`, `take_back`, `forget` or `works_on`";
+            let message =
+                "give a `title`, a `model`, a `mode`, `take_back`, `forget` or `works_on`";
             return Err(Error::Invalid(message.to_owned()));
         }
         self.say(id, None, &all, by).await?;
@@ -1373,6 +1389,7 @@ pub(crate) fn read(
         reason: report.reason,
         turn: report.turn,
         chosen_model: report.chosen_model,
+        chosen_mode: report.chosen_mode,
         waiting: waiting.collect(),
         held: report.held,
         open: report.open,
