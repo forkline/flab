@@ -43,8 +43,11 @@ function shown(picture: Picture, read: Read, signal: AbortSignal) {
   element.className = 'picture'
   element.setAttribute('aria-label', `Picture “${name}”, ${inPixels(picture)}. Open it large.`)
   element.title = name
-  element.style.setProperty('--width', String(picture.width))
-  element.style.setProperty('--height', String(picture.height))
+  const reserve = (width: number, height: number) => {
+    element.style.setProperty('--width', String(width))
+    element.style.setProperty('--height', String(height))
+  }
+  reserve(picture.width, picture.height)
 
   function instead(why: string) {
     const words = `Picture “${name}”, ${inPixels(picture)}. It can’t be shown here. ${why}`
@@ -60,6 +63,8 @@ function shown(picture: Picture, read: Read, signal: AbortSignal) {
     }
     if (signal.aborted) return
     const image = drawn(blob, '')
+    // A photo can say that it lies on its side, and then it is drawn as high as Flab says it is wide.
+    image.addEventListener('load', () => reserve(image.naturalWidth, image.naturalHeight))
     image.addEventListener('error', () => instead('This browser can’t read it.'))
     whole = blob
     element.replaceChildren(image)

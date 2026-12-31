@@ -34,20 +34,6 @@ export function moves(bytes: Uint8Array, kind: Kind | undefined): boolean {
   return kind === 'image/webp' && text(bytes, 12, 4) === 'VP8X' && ((bytes[20] ?? 0) & 2) !== 0
 }
 
-/**
- * Whether a camera wrote something into it, such as which side is up, which not every reader looks
- * at, and where it was taken, which hardly anybody means to send.
- */
-export function hasNotes(bytes: Uint8Array, kind: Kind | undefined) {
-  if (kind !== 'image/jpeg') return false
-  // Each part has its length after its mark, until the picture itself begins.
-  for (let at = 2; bytes[at] === 0xff && bytes[at + 1] !== 0xda; ) {
-    if (bytes[at + 1] === 0xe1 && text(bytes, at + 4, 4) === 'Exif') return true
-    at += 2 + ((bytes[at + 2] ?? 0) << 8) + (bytes[at + 3] ?? 0)
-  }
-  return false
-}
-
 function pngMoves(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   for (let at = 8; at + 8 <= bytes.length; ) {

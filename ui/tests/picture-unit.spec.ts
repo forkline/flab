@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test'
 import { parseMessage } from '../shell/src/messages.ts'
 import { noPicturesWith } from '../shell/src/talk/engines.ts'
 import { goAlong, isOver, isPictureKept, nextOver } from '../shell/src/talk/kept-pictures.ts'
-import { hasNotes, kindOf, moves, scaled, scaleOf } from '../shell/src/talk/picture-size.ts'
+import { kindOf, moves, scaled, scaleOf } from '../shell/src/talk/picture-size.ts'
 import { gif, png } from './core/making-pictures.ts'
 
 const latin = (text: string) => new Uint8Array(Buffer.from(text, 'latin1'))
@@ -39,16 +39,6 @@ test('one that moves is told from one that stands still', () => {
     [moving, 'image/png'],
   ] as const)
     for (let end = 0; end < bytes.length; end++) moves(bytes.subarray(0, end), kind)
-})
-
-test('what a camera wrote into a photo is found, and only before the picture', () => {
-  const plain = latin('\xff\xd8\xff\xe0\x00\x04ab\xff\xda\x00\x02')
-  const camera = latin('\xff\xd8\xff\xe0\x00\x04ab\xff\xe1\x00\x08Exif\x00\x00\xff\xda')
-  const inside = latin('\xff\xd8\xff\xda\x00\x02\xff\xe1\x00\x08Exif\x00\x00')
-  expect(hasNotes(plain, 'image/jpeg')).toBe(false)
-  expect(hasNotes(camera, 'image/jpeg')).toBe(true)
-  expect(hasNotes(inside, 'image/jpeg')).toBe(false)
-  for (let end = 0; end < camera.length; end++) hasNotes(camera.subarray(0, end), 'image/jpeg')
 })
 
 test('a large one gets smaller, and a long narrow one keeps what makes it readable', () => {

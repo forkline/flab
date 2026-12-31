@@ -3,16 +3,7 @@
  * small, and else smaller. See `docs/decisions/0057-the-field-is-flabs.md#pictures`.
  */
 import { inPixels } from './kept-pictures.ts'
-import {
-  hasNotes,
-  type Kind,
-  kindOf,
-  largest,
-  moves,
-  scaled,
-  scaleOf,
-  small,
-} from './picture-size.ts'
+import { type Kind, kindOf, largest, moves, scaled, scaleOf, small } from './picture-size.ts'
 import { sizeOf } from './words.ts'
 
 export type Prepared =
@@ -58,8 +49,7 @@ async function decide(file: Blob, bytes: Uint8Array, bitmap: ImageBitmap): Promi
   const scale = scaleOf(width, height)
   const longest = Math.max(width, height)
   const little = littleOf(bitmap)
-  const isPlain = kind && !hasNotes(bytes, kind)
-  if (isPlain && scale === 1 && file.size <= small) return { picture: file, small: little }
+  if (kind && scale === 1 && file.size <= small) return { picture: file, small: little }
   if (moves(bytes, kind)) {
     if (file.size <= largest.bytes && longest <= largest.side)
       return { picture: file, small: little }
@@ -69,16 +59,14 @@ async function decide(file: Blob, bytes: Uint8Array, bitmap: ImageBitmap): Promi
   }
   const { picture, by } = await smaller(bitmap, scale, kind)
   // One with a lot of detail can grow, and what goes shouldn't be worse and larger.
-  if (by === 1 && isPlain && picture.size >= file.size && file.size <= largest.bytes)
+  if (by === 1 && kind && picture.size >= file.size && file.size <= largest.bytes)
     return { picture: file, small: little }
   const notes = [
     by < 1
       ? `Made smaller, from ${inPixels(bitmap)}.`
       : picture.size < file.size
         ? `Made smaller, from ${sizeOf(file.size)}.`
-        : kind
-          ? 'Without what the camera wrote into it, such as the place.'
-          : 'Changed into a kind that Flab takes.',
+        : 'Changed into a kind that Flab takes.',
     by < 0.5 && 'Small text may be hard to read.',
   ]
   return { picture, small: little, note: notes.filter(Boolean).join(' ') }

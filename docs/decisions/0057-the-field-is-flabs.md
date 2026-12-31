@@ -187,7 +187,6 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 - **What has at most 2,000 pixels a side and 500 KB goes as it is.** A larger one gets 2,000 pixels for its longer side. A long narrow one, such as a whole page or the screen of a phone, keeps up to 3,000 pixels, or its text couldn't be read.
 - **It stays without loss if it is small enough that way.** Otherwise it becomes WebP, or JPEG where the browser can't write WebP, in a quality at which small text stays sharp.
 - **It says from what size it was made smaller.** Below half of it, it also says that small text may be hard to read. The small picture opens large, so you can look, as long as the page wasn't loaded again.
-- **What a camera wrote into a photo doesn't go along,** such as the place where it was taken. Hardly anybody means to send it. Such a photo is written again, the right side up, and the page says so.
 - **What moves is never made smaller,** because only its first picture would be left. It goes as it is up to the limits of the core. Above them it is refused, with that reason.
 - **A kind that the core doesn't take,** such as AVIF or HEIC, becomes one that it takes if the browser can read it.
 
