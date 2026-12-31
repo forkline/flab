@@ -34,13 +34,14 @@ use std::path::PathBuf;
 use flab_runner::Mode;
 use flab_runner::asker::{self, Asker, Who};
 use flab_runner::git;
+use flab_runner::harness::{self, Starts};
 use flab_runner::talk::{self, State};
 use jiff::civil::{Date, Time, Weekday};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp, ToSpan};
 use serde::{Deserialize, Serialize};
 
-use crate::conversations::{NewPlace, claude_starts_of};
+use crate::conversations::{NewPlace, starts_of};
 use crate::error::at;
 use crate::lines::{self, to_line};
 use crate::model::Ref;
@@ -205,7 +206,7 @@ pub struct Own {
     pub included: Vec<String>,
     /// What the repository started or used by itself, as the person saw it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub starts: Vec<flab_claude::Starts>,
+    pub starts: Vec<Starts>,
     #[serde(
         default,
         deserialize_with = "asker::if_known",
@@ -232,7 +233,7 @@ pub struct SetOwn {
     #[serde(default)]
     pub included: Vec<String>,
     #[serde(default)]
-    pub starts: Vec<flab_claude::Starts>,
+    pub starts: Vec<Starts>,
     #[serde(default)]
     pub time: Option<OwnTime>,
 }
@@ -363,7 +364,7 @@ fn only_a_person(by: &Asker) -> Result<()> {
     ))
 }
 
-fn same_starts(one: &[flab_claude::Starts], other: &[flab_claude::Starts]) -> bool {
+fn same_starts(one: &[Starts], other: &[Starts]) -> bool {
     one.iter().all(|it| other.contains(it)) && other.iter().all(|it| one.contains(it))
 }
 
@@ -612,13 +613,13 @@ impl Core {
             }
         }
         let mut about = self.engines()?.about;
-        let kind = about.get(&own.engine).and_then(|about| about.kind);
+        let command = self.settings()?.engines.remove(&own.engine);
         if let Some(program) = about.remove(&own.engine).and_then(|about| about.missing) {
             return Ok(Some(format!("{program} isn’t on this computer")));
         }
         let check = self.engine_check(&own.engine).await?;
-        if check.is_some_and(|check| check.signed_in == Some(false)) {
-            return Ok(Some("Claude Code isn’t signed in".to_owned()));
+        if let Some(check) = check.filter(|check| check.signed_in == Some(false)) {
+            return Ok(Some(format!("{} isn’t signed in", check.name)));
         }
         let Some(product) = &own.product else {
             return Ok(None);
@@ -631,7 +632,10 @@ impl Core {
             let why = "another conversation works in your folder";
             return Ok(Some(why.to_owned()));
         }
-        if kind == Some("claude") && !same_starts(&now.claude_starts, &own.starts) {
+        let looked = command.and_then(|command| harness::by_command(&command).repository());
+        if let Some(looked) = looked
+            && !same_starts(now.starts_of(looked.kind), &own.starts)
+        {
             let why = "what the repository starts by itself has changed since you set the time. \
                        Look at it and save again";
             return Ok(Some(why.to_owned()));
@@ -733,16 +737,19 @@ impl Core {
     /// Whether the repository starts something else by itself now. Not if Flab can't look: then the
     /// start says why.
     async fn starts_changed(&self, own: &Own) -> bool {
-        let kind = self.engines().ok();
-        let kind = kind.and_then(|all| all.about.get(&own.engine)?.kind);
-        if kind != Some("claude") || own.place == OwnPlace::Empty {
+        if own.place == OwnPlace::Empty {
             return false;
         }
         let Some(product) = &own.product else {
             return false;
         };
         // Only what it starts is looked at, because the page asks this again and again.
-        let Ok(settings) = self.settings() else {
+        let Ok(mut settings) = self.settings() else {
+            return false;
+        };
+        let command = settings.engines.remove(&own.engine);
+        let looked = command.and_then(|command| harness::by_command(&command).repository());
+        let Some(looked) = looked else {
             return false;
         };
         let folder = settings.product(product).ok().and_then(|product| {
@@ -753,7 +760,7 @@ impl Core {
             return false;
         };
         let commit = git::resolve(&folder, "HEAD").await.ok();
-        let now = claude_starts_of(&folder, commit.as_deref()).await;
+        let now = starts_of(looked.files, &folder, commit.as_deref()).await;
         !same_starts(&now, &own.starts)
     }
 

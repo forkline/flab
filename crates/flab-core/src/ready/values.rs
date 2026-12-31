@@ -7,6 +7,7 @@ use std::env;
 use std::path::PathBuf;
 
 use flab_runner::asker::Asker;
+use flab_runner::harness::first_engine;
 use jiff::Zoned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
@@ -15,8 +16,6 @@ use super::{SETTINGS, changeable, only_a_person, read_or_none, settings_file, wr
 use crate::day::{DailyFile, path_of};
 use crate::definitions::{Settings, ToolMaker, checked_model};
 use crate::{Core, Error, Result, editor};
-
-const OPENCODE: &str = "opencode";
 
 /// Longer than this is better said as never.
 const MOST_IDLE_MINUTES: f64 = 525_600.0;
@@ -149,12 +148,13 @@ impl Name {
     /// As the file has it. `engine` is the usual one.
     fn value_in(&self, file: &Value, engine: &str) -> SettingValue {
         let found = self.found(file);
-        // An engine that isn't named, next to a model that is, is OpenCode, which it was written
-        // for.
+        // An engine that isn't named, next to a model that is, is the first one, which it was
+        // written for.
         let model = self.partner().filter(|_| self.is_engine());
         let model = model.is_some_and(|model| model.found(file).is_some());
-        let engine = if model && found.is_none_or(|found| found == OPENCODE) {
-            OPENCODE
+        let first = first_engine();
+        let engine = if model && found.is_none_or(|found| found == first) {
+            first
         } else {
             engine
         };

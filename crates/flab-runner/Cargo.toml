@@ -24,6 +24,7 @@ test = false
 agent-client-protocol = "5.10"
 anyhow.workspace = true
 clap.workspace = true
+flab-claude.workspace = true
 flab-factory.workspace = true
 jiff.workspace = true
 serde.workspace = true

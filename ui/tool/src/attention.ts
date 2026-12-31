@@ -38,6 +38,8 @@ export type ConversationFacts = Pick<ConversationSummary, 'ref' | 'title' | 'sta
   /** The work item that the person said it works on. A query gives only its id. */
   work?: string | Ref
   repository?: string[]
+  /** A message of yours can’t be sent. A query says only that. */
+  held?: string
   /** When the latest turn ended with an answer. */
   answered?: string
   /** How many files that turn edited, as far as its engine showed it. */
@@ -205,6 +207,8 @@ export interface Need {
   reason: Reason
   /** The most urgent reason, in a sentence without its end. */
   why: string
+  /** It is a message of yours that never went out, so nothing that began has stopped. */
+  unsent?: boolean
   /** What a run asks, in full. */
   question?: string
   /** Less urgent reasons, in the same words. */
@@ -217,7 +221,7 @@ export interface Need {
   work?: Ref<'flab/work'>
 }
 
-type Cause = Pick<Need, 'reason' | 'why' | 'question' | 'ref' | 'url'> & {
+type Cause = Pick<Need, 'reason' | 'why' | 'unsent' | 'question' | 'ref' | 'url'> & {
   /** What the thing is called if there is no work item. */
   title: string
   /** Small is more urgent, among the same reason. */
@@ -261,6 +265,10 @@ export function needsYou(facts: Facts, now: number): Need[] {
     if (state === 'asking') {
       const why = 'An agent can’t go on without your answer'
       add(key, { reason: 'asks', why, ref, title, rank: at })
+    } else if (conversation.held !== undefined) {
+      // However old: your own message still waits.
+      const why = 'Your message wasn’t sent'
+      add(key, { reason: 'stopped', why, unsent: true, ref, title, rank: -at })
     } else if (state === 'interrupted' && now - at < recently) {
       add(key, { reason: 'stopped', why: 'A conversation stopped half way', ref, title, rank: -at })
     }

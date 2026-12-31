@@ -28,7 +28,7 @@ $effect(() => {
   untrack(() => models.read())
 })
 const said = $derived(now.settings.values)
-/** The version and the sign-in, which only Claude Code says. */
+/** The version and the sign-in, of those that Flab can ask. */
 const about = $state<Record<string, EngineCheck>>({})
 const names = $derived(installed(now).map(({ name }) => name).join(' '))
 
@@ -123,7 +123,7 @@ async function lookAgain() {
         onchange={(event) => values.save(name, event.currentTarget.value)}
       >
         {#each choices(name) as one (one)}
-          <option value={one}>{visibly(engineTitle(one))}</option>
+          <option value={one}>{visibly(engineTitle(now, one))}</option>
         {/each}
       </select>
     {/snippet}
@@ -132,7 +132,7 @@ async function lookAgain() {
 
 <ul class="card rows" aria-label="Engines">
   {#each now.engines as engine (engine.name)}
-    {const title = $derived(engineTitle(engine.name))}
+    {const { title } = $derived(engine)}
     {const [state, tone] = $derived(stateOf(engine))}
     {const key = $derived(`engine-${engine.name}`)}
     <Row {key} {title} value={nowOf(engine)} {state} {tone} open={page.open === key} onToggle={() => page.toggle(key)}>
@@ -194,8 +194,8 @@ async function lookAgain() {
             <dt>It may</dt>
             <dd>
               {engine.may}
-              {#if engine.name === 'opencode'}
-                <a href="https://opencode.ai/docs/permissions" target="_blank" rel="noopener noreferrer">Change what it asks first</a>
+              {#if engine.asks_link}
+                <a href={engine.asks_link} target="_blank" rel="noopener noreferrer">Change what it asks first</a>
               {/if}
             </dd>
             {#if about[engine.name]}<dt>Version</dt><dd>{checkOf(about[engine.name] as EngineCheck)}</dd>{/if}

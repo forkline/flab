@@ -39,7 +39,7 @@ const about = $derived(wish.about[wish.engine])
 const check = $derived(wish.checks[wish.engine])
 $effect(() => wish.learn())
 $effect(() => {
-  if (about?.kind === 'claude' && !about.missing) wish.check(wish.engine)
+  if (about && !about.missing) wish.check(wish.engine)
 })
 const inFlab = $derived(wish.chosen === FLAB)
 </script>
@@ -68,10 +68,11 @@ const inFlab = $derived(wish.chosen === FLAB)
     </p>
     {#if onSetUp}<button type="button" onclick={onSetUp}>Open Setup</button>{/if}
   </div>
-{:else if about?.kind === 'claude' && check?.signed_in === false}
+{:else if check?.signed_in === false}
   <div class="one" role="status">
     <p>
-      <b>Claude Code isn’t signed in.</b> Run <code>claude</code> in a terminal, and sign in there.
+      <b>{visibly(check.name)} isn’t signed in.</b> Run
+      <code>{visibly(check.sign_in_with)}</code> in a terminal, and sign in there.
     </p>
     <button type="button" onclick={() => wish.check(wish.engine)}>Check again</button>
   </div>

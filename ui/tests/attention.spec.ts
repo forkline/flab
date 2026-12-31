@@ -127,6 +127,31 @@ test('the most urgent is first, and whoever waits longest', () => {
   ])
 })
 
+test('a message that can’t be sent needs you, however old it is', () => {
+  const one = (id: string, more: object) => ({
+    ref: ref('flab/conversation', id),
+    title: id,
+    state: 'ready' as const,
+    changed: at(now - 30 * day),
+    ...more,
+  })
+  const conversations = [
+    // A query says only that it is held.
+    one('query', { held: 'yes' }),
+    one('list', { held: 'no engine', changed: at(now - 20 * day) }),
+    one('half way', { held: 'no engine', state: 'interrupted', changed: at(now) }),
+    one('asking', { held: 'no engine', state: 'asking' }),
+    one('sent', {}),
+  ]
+  const needs = needsYou({ conversations }, now)
+  expect(needs.map(({ key, reason, why }) => [key, reason, why])).toEqual([
+    ['conversation asking', 'asks', 'An agent can’t go on without your answer'],
+    ['conversation half way', 'stopped', 'Your message wasn’t sent'],
+    ['conversation list', 'stopped', 'Your message wasn’t sent'],
+    ['conversation query', 'stopped', 'Your message wasn’t sent'],
+  ])
+})
+
 test('what is under “Needs you” on the board is here too, and nothing else of its tickets', () => {
   const states = ['open', 'merged', 'closed']
   const some = [undefined, true, false]

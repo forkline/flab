@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 
 use flab_factory::{Factory, FactoryVersion, Problem, Product};
 use flab_runner::git;
+use flab_runner::harness::{first_engine, in_every_settings};
 use serde::{Deserialize, Serialize};
 
 use crate::day::DailyFile;
@@ -47,15 +48,15 @@ pub struct Settings {
 pub struct ToolMaker {
     /// One of `engines`.
     pub engine: Option<String>,
-    /// As the engine calls it. Written for `engine`, or for `OpenCode` without one, and counts only
-    /// while that engine has no usual model in `models`.
+    /// As the engine calls it. Written for `engine`, or without it for [`first_engine`], and counts
+    /// only while that engine has no usual model in `models`.
     pub model: Option<String>,
 }
 
 impl ToolMaker {
     /// The model that this names, if it was written for `engine`.
     pub fn model_of(&self, engine: &str) -> Option<&str> {
-        let written_for = self.engine.as_deref().unwrap_or("opencode");
+        let written_for = self.engine.as_deref().unwrap_or_else(|| first_engine());
         let model = self.model.as_deref().filter(|_| written_for == engine);
         model.filter(|model| !model.trim().is_empty())
     }
@@ -94,11 +95,9 @@ impl Settings {
             return Err(Error::Invalid(format!("{}: {message}", file.display())));
         }
         settings.file = file.to_owned();
-        let opencode = || vec!["opencode".to_owned(), "acp".to_owned()];
-        let engines = &mut settings.engines;
-        engines
-            .entry("opencode".to_owned())
-            .or_insert_with(opencode);
+        for (name, command) in in_every_settings() {
+            settings.engines.entry(name).or_insert(command);
+        }
         Ok(settings)
     }
 

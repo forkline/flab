@@ -152,9 +152,16 @@ async fn say_what(core: &Core, own: &Own, about: &EndOfDay) -> anyhow::Result<()
         && own.place != OwnPlace::Empty
     {
         let engines = core.engines()?;
-        if engines.about.get(&own.engine).and_then(|one| one.kind) == Some("claude") {
+        let engine = engines.about.get(&own.engine);
+        if let Some(engine) = engine.filter(|one| one.looks_in_repository) {
             let there = core.place_of(product, own.repository.as_deref()).await?;
-            print(&text::claude_starts(&there, "Claude Code"))?;
+            let its = there
+                .starts
+                .iter()
+                .find(|one| Some(one.kind) == engine.kind);
+            if let Some(its) = its {
+                print(&text::repository_starts(&its.starts, &its.name))?;
+            }
         }
     }
     Ok(())

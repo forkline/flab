@@ -22,7 +22,8 @@ import { untrack } from 'svelte'
 import type { FlabApi, NewRun } from './api.ts'
 import NotesList from './NotesGoing.svelte'
 import Starts from './talk/Starts.svelte'
-import type { ClaudeStarts } from './talk/source.ts'
+import type { RepositoryStarts } from './talk/source.ts'
+import { canLook, startsOfAny } from './talk/starts.ts'
 import { Steady } from './talk/steady.svelte.ts'
 import { visibly } from './visibly.ts'
 import { type Watched, watched } from './watched.svelte.ts'
@@ -85,11 +86,11 @@ const product = $derived(products.find((one) => one.name === name))
 /** What Flab already knows would go wrong. */
 const blocked = $derived(product?.problems.join('\n') ?? '')
 const needsFactory = $derived(product !== undefined && product.factory === undefined)
-/** What the repository of the chosen product starts by itself, if a worker can be Claude Code. */
-let starts = $state.raw<ClaudeStarts[] | 'looking' | 'failed'>()
+/** What the repository of the chosen product starts by itself, by each engine that a worker can be. */
+let starts = $state.raw<RepositoryStarts[] | 'looking' | 'failed'>()
 /** Until it is known what there is to see, nothing is started. */
 let unseen = $state(true)
-/** Why the list of engines didn’t come. Without it, nobody knows whether a worker is Claude Code. */
+/** Why the list of engines didn’t come. Without it, nobody knows what a worker can be. */
 let noEngines = $state<string>()
 let tries = $state(0)
 $effect(() => {
@@ -106,12 +107,11 @@ $effect(() => {
   }
   void api.talks.engines().then(
     ({ about = {} }) => {
-      const hasClaude = Object.values(about).some((one) => one.kind === 'claude' && !one.missing)
       if (asked !== name) return
-      if (!hasClaude) return seen(undefined)
+      if (!canLook(about)) return seen(undefined)
       starts = 'looking'
       void api.talks.where(asked).then(
-        ({ claude_starts = [] }) => seen(claude_starts),
+        (where) => seen(startsOfAny(where, about)),
         () => seen('failed'),
       )
     },
@@ -352,10 +352,9 @@ const named = (version: string) => version.replace(/@(.{7}).*/, ' ($1)')
       />
     {/if}
 
-    <Starts
-      starts={Array.isArray(starts) ? starts : undefined}
-      who="A worker that is Claude Code"
-    />
+    {#each Array.isArray(starts) ? starts : [] as found (found.kind)}
+      <Starts {found} worker />
+    {/each}
 
     <details bind:open={isLimitsOpen}>
       <summary>Limits for this run</summary>

@@ -113,7 +113,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
 | 0a | The research page about T3 Code: the table of 80 rows, and how both connect harnesses. This page. | Docs | – | Merged |
-| 0b | The open branches are finished, as far as they are built, and merged, with the page of `fewer-questions`. Likely order: `preview-opens`, `fewer-questions` with `security-design`, `conversation-window`, `ask-agent` with `workspace-agent` | – | – | Open |
+| 0b | The open branches are finished, as far as they are built, and merged, with the page of `fewer-questions`. Likely order: `preview-opens`, `fewer-questions` with `security-design`, `conversation-window`, `ask-agent` with `workspace-agent` | – | – | Merged |
 | 0c | Tries with real engines, each with a record: [OpenCode](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) and [Claude Code](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md). What they mean for a part is said there. | Small | – | Merged |
 
 **Between the branches:**
@@ -126,7 +126,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
-| W1 | What a list says, and what you did with it: part 9 of making by talking | 400 | 0b, D6 | Open |
+| W1 | What a list says, and what you did with it: part 9 of making by talking | 400 | 0b, D6 | Merged |
 | W18 | A title that says something: the one that the engine gives, one that you give, otherwise a short form of the first message. OpenCode sends one already. | 200 | 0b | Open |
 | W20 | What the private copy holds stays in view. The line at the field counts all that nobody has kept, and not only what the last turn changed, with + and −. | 100 | 0b | Open |
 | W2 | The list beside the conversation shows new, failed, pinned, later and done, by product or repository, and you set them there. "New" is a group of its own. Each row names its engine and its product. "Done" offers to remove the private copy. "Done" and "Later" can be undone. | 2 parts, 700 | W1, W18 | Open |
@@ -135,7 +135,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | W21 | An address for each conversation, for a reload, the way back, a link and a notification. The palette finds conversations, also old ones. | 2 parts, 300 | 0b | Open |
 | W4 | A notification of the system when a conversation asks or comes back, and not while you look at it. A press on it opens that conversation. | 300 | D7, W21, 0b for its message. The window can begin now. | Open |
 | H1 | The module for harnesses, and the description in the record and the API | 500 | 0b | Merged |
-| H2 | The core, the page and the terminal read the description | 400 | H1 | Open |
+| H2 | The core, the page and the terminal read the description | 400 | H1 | Merged |
 | H3 | One set of tests for all harnesses. What a description promises has to pass, and what it denies has to be refused. The checks on GitHub install OpenCode, and there a test that is skipped fails. The real `claude` takes part without an account, with a scripted model that speaks `/v1/messages`. That changes [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md), whose tests never used the real one. | 500 | H1 | Merged |
 | H4 | Version and sign-in of every engine, and how well that version was tried. Setup tries every engine that it finds, and not only one. | 380 | H1 | Open |
 | H15 | The mode is in view before the first message, also in the first conversation with an engine. "As in its settings" says what it means there. | 200 | H2 | Open |

@@ -1,0 +1,276 @@
+/** What the popup in the field says of each engine: why it can't be used, and what it can't do. */
+import { join } from 'node:path'
+import type { Page } from '@playwright/test'
+import { resize } from '../flab.ts'
+import { expect, test } from './base.ts'
+import type { Bench, Turns } from './bench.ts'
+import { withModels } from './setup-states.ts'
+import {
+  choice,
+  chooseEngine,
+  menu,
+  openChoice,
+  openTalk,
+  openWhere,
+  press,
+  strip,
+  talk,
+  write,
+} from './talking.ts'
+
+const scripted = (name: string) =>
+  join(process.env.FLAB_TARGET ?? join(import.meta.dirname, '../../../target'), 'debug', name)
+
+/** An installed Claude Code, in which nobody is signed in unless it is said. */
+function claude(bench: Bench, script: object = { turns: [], signed_out: true }) {
+  bench.variables.FAKE_CLAUDE = bench.path('claude')
+  bench.variables.FLAB_CLAUDE = scripted('examples/fake-claude')
+  bench.write('claude/script.json', JSON.stringify(script))
+}
+
+const engineOf = (page: Page, name: string) => menu(page).getByRole('radio', { name })
+const denied = (page: Page, title: string) =>
+  menu(page).getByRole('button', { name: `What ${title} can’t do` })
+
+test('an engine that can’t be used says why as soon as the list is open', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  claude(bench)
+  bench.changeSettings({
+    engines: { opencode: withModels(bench, 'opencode'), other: ['no-such-engine', 'acp'] },
+    tool_maker: undefined,
+  })
+  await bench.serve()
+  await openTalk(page, bench)
+  await openChoice(page)
+  await expect(engineOf(page, 'other')).toBeDisabled()
+  await expect(engineOf(page, 'other')).toHaveAccessibleDescription(
+    'Flab can’t find its program no-such-engine on this computer.',
+  )
+  await expect(engineOf(page, 'Claude Code')).toHaveAccessibleDescription(
+    'Nobody is signed in. Run claude in a terminal, and sign in there.',
+  )
+  await expect(engineOf(page, 'OpenCode')).toBeEnabled()
+  await expect(engineOf(page, 'OpenCode')).toHaveAccessibleDescription('')
+  for (const why of ['Flab can’t find its program', 'Nobody is signed in.'])
+    await expect(menu(page).getByText(why)).toBeInViewport({ ratio: 1 })
+
+  // Somebody can sign in later, so it can be chosen, as before.
+  await engineOf(page, 'Claude Code').check()
+  await page.keyboard.press('Escape')
+  await expect(strip(page).getByText('Claude Code isn’t signed in.')).toBeVisible()
+  // And once they did, the list says so the next time.
+  claude(bench, { turns: [] })
+  await openChoice(page)
+  await expect(menu(page).getByText('Nobody is signed in.')).toHaveCount(0)
+  await expect(strip(page).getByText('Claude Code isn’t signed in.')).toHaveCount(0)
+})
+
+test('one press more says what an engine can’t do, also with the keyboard and later', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [] })
+  claude(bench, { turns: [[{ say: 'Done.' }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await openChoice(page)
+  const why = menu(page).getByText('Delete its own copy of a conversation')
+  await expect(denied(page, 'Claude Code')).toHaveAttribute('aria-expanded', 'false')
+  await expect(why).toHaveCount(0)
+  await denied(page, 'Claude Code').focus()
+  await page.keyboard.press('Enter')
+  await expect(denied(page, 'Claude Code')).toHaveAttribute('aria-expanded', 'true')
+  await expect(why).toHaveText(
+    "Delete its own copy of a conversation: this engine doesn't offer to delete a session",
+  )
+  // It chose nothing.
+  await expect(engineOf(page, 'OpenCode')).toBeChecked()
+  await page.keyboard.press('Enter')
+  await expect(why).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(menu(page)).toHaveCount(0)
+
+  await chooseEngine(page, 'Claude Code')
+  await write(page, 'Hello')
+  await expect(talk(page).getByRole('article', { name: /^Answer/ })).toHaveText('Done.')
+  await openChoice(page)
+  await expect(menu(page).getByRole('radio')).toHaveCount(0)
+  await denied(page, 'Claude Code').click()
+  await expect(why).toBeVisible()
+})
+
+/**
+ * Flab's core with a harness that this page has never heard of, as the engine `third`. Somebody is
+ * signed in with it once the page has the mark `data-signed-in`.
+ */
+async function third(page: Page, bench: Bench, turns: Turns) {
+  bench.changeSettings({
+    engines: { opencode: withModels(bench, 'opencode'), third: withModels(bench, 'third', turns) },
+    tool_maker: undefined,
+  })
+  const change = (address: RegExp, by: (answer: Record<string, unknown>) => void) =>
+    page.route(address, async (route) => {
+      const response = await route.fetch()
+      const json = await response.json()
+      by(json)
+      await route.fulfill({ response, json })
+    })
+  await change(/\/api\/engines$/, (all) => {
+    const about = all.about as Record<string, object>
+    about.third = {
+      ...about.third,
+      kind: 'third',
+      title: 'Third Engine',
+      looks_in_repository: true,
+      harness: {
+        id: 'third',
+        name: 'Third Engine',
+        operations: {
+          continue_session: { state: 'can' },
+          delete_session: { state: 'unknown', reason: 'nobody asked it' },
+          say_if_working: { state: 'cannot', reason: 'it \u202enever says it' },
+          choose_model: { state: 'cannot', reason: 'it says so itself' },
+          choose_mode: { state: 'only on Sundays', reason: 'a newer word' },
+          fold_the_laundry: { state: 'cannot', reason: 'an operation of later' },
+        },
+      },
+    }
+  })
+  await page.route(/\/api\/engines\/third$/, async (route) => {
+    const signedIn = await page.evaluate(() => 'signedIn' in document.documentElement.dataset)
+    await route.fulfill({
+      json: {
+        name: 'Third Engine',
+        sign_in_with: 'third login',
+        version: '3.0.0',
+        tried: true,
+        signed_in: signedIn,
+      },
+    })
+  })
+  await change(/\/place(\?|$)/, (where) => {
+    const start = { file: 'third.toml', kind: 'server', name: 'docs', runs: 'serve-docs' }
+    where.starts = [
+      { kind: 'third', name: 'Third Engine', starts: [start] },
+      // No engine here is one of these.
+      { kind: 'fourth', name: 'Fourth', starts: [{ ...start, name: 'other' }] },
+    ]
+  })
+  await change(/\/api\/ready$/, (now) => {
+    for (const one of now.engines as Record<string, unknown>[])
+      if (one.name === 'third')
+        Object.assign(one, { title: 'Third Engine', asks_link: 'https://example.com/asks' })
+  })
+}
+
+test('a harness that the page has never heard of has all of it', async ({ page, create }) => {
+  const bench = await create()
+  await third(page, bench, [[{ say: 'Hello.' }]])
+  await bench.serve()
+  await openTalk(page, bench)
+  await openChoice(page)
+  await expect(engineOf(page, 'Third Engine')).toHaveAccessibleDescription(
+    'Nobody is signed in. Run third login in a terminal, and sign in there.',
+  )
+  await denied(page, 'Third Engine').click()
+  // What it can, what nobody knows, and what this page has no words for aren't among them.
+  await expect(menu(page).getByRole('listitem')).toHaveText([
+    'Say whether it still works: it ⟨202E⟩never says it',
+    'Let you choose the model: it says so itself',
+  ])
+  await page.keyboard.press('Escape')
+
+  await chooseEngine(page, 'Third Engine')
+  const notice = strip(page).getByText('Third Engine isn’t signed in.')
+  await expect(notice).toBeVisible()
+  await expect(strip(page)).toContainText('Run third login in a terminal')
+  // With the press, because the page also asks by itself when it learns more of the engines.
+  await page.evaluate(() => {
+    const signIn = () => {
+      document.documentElement.dataset.signedIn = ''
+    }
+    document.addEventListener('click', signIn, { capture: true, once: true })
+  })
+  await press(page, 'Check again').click()
+  await expect(notice).toHaveCount(0)
+
+  const where = await openWhere(page)
+  const said = where.getByRole('status').filter({ hasText: 'these of the repository' })
+  await expect(said).toContainText('Third Engine starts or uses these')
+  await expect(said.getByRole('listitem')).toHaveText(['MCP server docs: serve-docs (third.toml)'])
+  await page.keyboard.press('Escape')
+
+  // What it says of itself decides nothing: a model can be chosen.
+  await openChoice(page)
+  await menu(page).getByRole('button', { name: 'Ask Third Engine for its models' }).click()
+  await menu(page)
+    .getByRole('option', { name: /^Local Large/ })
+    .click()
+  await expect(choice(page)).toHaveText('Engine and model: Third Engine · Local Large')
+  await write(page, 'Good morning')
+  await expect(talk(page).getByRole('article', { name: /^Answer/ })).toHaveText('Hello.')
+  await expect(choice(page)).toHaveText('Engine and model: Third Engine · Local Large')
+})
+
+test('a harness that the page has never heard of is named where a run is started, and in Settings', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await third(page, bench, [])
+  await bench.serve()
+  await bench.open(page)
+  await page.getByRole('button', { name: 'Start a run' }).click()
+  const dialog = page.getByRole('dialog')
+  await dialog.getByLabel('Product', { exact: true }).selectOption('shop')
+  const said = dialog.getByRole('status').filter({ hasText: 'without asking you' })
+  await expect(said).toHaveCount(1)
+  await expect(said).toContainText('A worker that is Third Engine starts or uses these')
+  await page.keyboard.press('Escape')
+
+  await page.evaluate(() => {
+    location.hash = 'settings/engines/engine-third'
+  })
+  await page
+    .getByRole('listitem', { name: 'Third Engine' })
+    .getByText('Details', { exact: true })
+    .click()
+  await expect(page.getByRole('link', { name: 'Change what it asks first' })).toHaveAttribute(
+    'href',
+    'https://example.com/asks',
+  )
+  await expect(page.getByRole('button', { name: 'Check that Third Engine answers' })).toBeVisible()
+})
+
+test('all that is said of the engines can be got to in a low window', async ({ page, create }) => {
+  const bench = await create()
+  await third(page, bench, [])
+  claude(bench)
+  await bench.serve()
+  await openTalk(page, bench)
+  for (const [width, height] of [
+    [1024, 768],
+    [390, 844],
+    [390, 420],
+    [1360, 500],
+  ] as const) {
+    await resize(page, { width, height })
+    await openChoice(page)
+    for (const title of ['Claude Code', 'Third Engine']) await denied(page, title).click()
+    for (const part of [
+      engineOf(page, 'OpenCode'),
+      ...(await menu(page).getByRole('listitem').all()),
+      menu(page).getByRole('combobox', { name: 'Model' }),
+      menu(page).getByRole('button', { name: /for its models$/ }),
+    ]) {
+      await part.scrollIntoViewIfNeeded()
+      await expect(part).toBeInViewport({ ratio: 1 })
+    }
+    // Nothing is wider than the list.
+    expect(await menu(page).evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0)
+    await page.keyboard.press('Escape')
+  }
+})

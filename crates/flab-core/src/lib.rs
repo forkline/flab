@@ -29,6 +29,7 @@
 //! asked/<id>/       what an agent that makes a tool starts from
 //! copies/           which of your tools take the place of one of Flab's
 //! off.json          what the person turned off on this computer
+//! attention.json    what the person did with each conversation. See [`Attention`]
 //! added/            extensions of others: their files, and what the person said yes to
 //! extensions.yaml   those that come from a folder of this computer
 //! approvals/        the commands and links of tools, and the connections, that a person allowed
@@ -38,6 +39,7 @@
 pub mod actions;
 mod agent;
 mod along;
+mod attention;
 pub mod automations;
 pub mod blocks;
 mod branches;
@@ -110,11 +112,12 @@ use tokio::sync::watch;
 
 pub use agent::{Agent, Part, TalkAgent};
 pub use along::{Along, LeftOut, NewAlong, cards};
+pub use attention::{Attended, Attention, Done, Fact, Later};
 pub use branches::{Look, NewLook, NewOf, TicketOf};
 pub use conversations::{
     ChangeConversation, Conversation, ConversationFilter, ConversationSummary, Conversations,
     Details, EngineAbout, Engines, Named, NewBranch, NewConversation, NewMessage, NewPlace, Reply,
-    Stop, Stopping, Waiting, Where, may_talk, state_name,
+    RepositoryStarts, Stop, Stopping, Waiting, Where, may_talk, state_name,
 };
 pub use day::{Day, DayFile};
 pub use definition_guide::DEFINITIONS;
