@@ -2,8 +2,11 @@
 //! `docs/decisions/0007-acp-for-engines.md`, section "A harness describes itself".
 //!
 //! Each one has a file here, and a line in `ALL`. An engine that Flab doesn't know gets what
-//! `Harness` answers by itself. The runner asks for no name: it asks the harness, or reads its
-//! [`Description`].
+//! `Harness` answers by itself. The runner, the core and the terminal ask for no name: they ask the
+//! harness, or read its [`Description`].
+//!
+//! Whatever protects somebody is asked of the harness that the command starts, with [`by_command`].
+//! A [`Description`] holds what an engine says about itself, so it is only for showing and wording.
 //!
 //! `engine.rs` stays the only module that sends ACP. A harness says what to send, and what an answer
 //! means.
@@ -13,6 +16,7 @@ pub(crate) mod opencode;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 use std::time::Duration;
 
 use agent_client_protocol as acp;
@@ -25,7 +29,8 @@ use serde_json::{Map, Value};
 
 use crate::models::shown;
 
-pub use claude::{CLAUDE, installed_claude};
+/// One thing that an engine starts or uses of a repository without asking.
+pub use flab_claude::{Kind as StartKind, Starts};
 
 /// The operations that a [`Description`] can speak of. Only those that Flab uses.
 pub const CONTINUE_SESSION: &str = "continue_session";
@@ -213,6 +218,73 @@ pub(crate) fn if_readable<'de, D: Deserializer<'de>>(
     Ok(Description::deserialize(value).ok())
 }
 
+/// An engine that Flab offers by itself, without being told in the settings.
+#[derive(Clone, Copy, Debug)]
+pub struct BuiltIn {
+    /// Its name in the settings.
+    pub name: &'static str,
+    pub command: &'static [&'static str],
+    /// Where the settings name no engine, the one with the smaller number is begun with.
+    pub rank: u8,
+    /// Missing for one that is in the settings also while it isn't installed.
+    pub only_installed: Option<Installed>,
+}
+
+impl BuiltIn {
+    /// [`Self::command`], as the settings have one.
+    pub fn words(&self) -> Vec<String> {
+        self.command.iter().map(|&word| word.to_owned()).collect()
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Installed {
+    /// The program to install.
+    pub program: &'static str,
+    pub is_there: fn() -> bool,
+}
+
+/// The files in which a repository says what an engine starts or uses by itself, and how they are
+/// read.
+#[derive(Clone, Copy, Debug)]
+pub struct RepositoryFiles {
+    /// From the folder of the repository. From a commit, only these files are read, by exactly these
+    /// names: a file whose name a harness can't know before, such as one in a folder of plugins,
+    /// is not found there.
+    pub names: &'static [&'static str],
+    /// From the files as they are in a folder now.
+    pub in_folder: fn(&Path) -> Vec<Starts>,
+    /// From the name and the text of one of them, or without a text if it is there and can't be
+    /// read.
+    pub in_file: fn(&str, Option<&str>) -> Vec<Starts>,
+}
+
+/// What Flab looks at in a repository for one harness.
+#[derive(Debug)]
+pub struct InRepository {
+    /// Its [`id_of`].
+    pub kind: &'static str,
+    /// To show to a person.
+    pub name: String,
+    pub files: RepositoryFiles,
+}
+
+/// What an installed engine answers about itself.
+#[derive(Debug, Serialize)]
+pub struct Check {
+    pub version: Option<String>,
+    /// Those that Flab was tried with.
+    pub tried: &'static [&'static str],
+    /// Missing if it didn't say.
+    pub signed_in: Option<bool>,
+    /// The engine, to show to a person.
+    pub name: String,
+    /// The program in which a person signs in.
+    pub sign_in_with: &'static str,
+}
+
+pub type Checking = Pin<Box<dyn Future<Output = Check> + Send>>;
+
 /// What one harness does in its own way. The answers given here are those for an engine that Flab
 /// doesn't know.
 pub(crate) trait Harness: Sync {
@@ -300,6 +372,68 @@ pub(crate) trait Harness: Sync {
     fn script_tool(&self) -> Option<(&'static str, &'static str)> {
         None
     }
+
+    /// The program that has to be there for this command to start.
+    fn program(&self, command: &[String]) -> Option<String> {
+        command.first().cloned()
+    }
+
+    /// The program that this command needs and that isn't on this computer.
+    fn missing(&self, command: &[String]) -> Option<String> {
+        self.program(command).filter(|program| !is_there(program))
+    }
+
+    /// What a person reads about what the engine may do.
+    fn may_do(&self) -> &'static str {
+        "A command of your own, from settings.json. It runs with your user account, and Flab can’t \
+         tell what it may do."
+    }
+
+    /// Where its documentation says how to change what it asks first.
+    fn asks_link(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// How to get its program.
+    fn install(&self) -> Option<&'static str> {
+        None
+    }
+
+    /// Files and folders that it reads as instructions, or runs, without being asked, wherever
+    /// they are.
+    fn instructions(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    /// Where a repository says what it starts or uses by itself, if Flab can read that.
+    fn repository_files(&self) -> Option<RepositoryFiles> {
+        None
+    }
+
+    /// Asks the installed engine for its version and whether somebody is signed in, which sends
+    /// nothing to a model. Nothing for one that can't be asked.
+    fn check(&self, _command: &[String], _folder: &Path) -> Option<Checking> {
+        None
+    }
+
+    /// The engine that Flab offers by itself for it.
+    fn built_in(&self) -> Option<BuiltIn> {
+        None
+    }
+}
+
+/// Whether a program of this name can be started. A relative path is left to the engine, because it
+/// is read from the folder of the conversation.
+fn is_there(program: &str) -> bool {
+    let path = Path::new(program);
+    if cfg!(windows) || (path.is_relative() && path.components().count() > 1) {
+        return true;
+    }
+    if path.is_absolute() {
+        return path.is_file();
+    }
+    std::env::var_os("PATH")
+        .is_some_and(|all| std::env::split_paths(&all).any(|folder| folder.join(path).is_file()))
 }
 
 struct Unknown;
@@ -346,9 +480,129 @@ pub(crate) fn opened(
     harness.opened(meta, description);
 }
 
+/// A command of an engine, with the harness that answers for what it starts.
+#[derive(Clone, Copy)]
+pub struct ByCommand<'a> {
+    harness: &'static dyn Harness,
+    command: &'a [String],
+}
+
+pub fn by_command(command: &[String]) -> ByCommand<'_> {
+    among(&ALL, command)
+}
+
+fn among<'a>(all: &[&'static dyn Harness], command: &'a [String]) -> ByCommand<'a> {
+    let found = all.iter().copied().find(|one| one.starts(command));
+    ByCommand {
+        harness: found.unwrap_or(&Unknown),
+        command,
+    }
+}
+
+impl ByCommand<'_> {
+    /// See [`Harness::program`].
+    pub fn program(&self) -> Option<String> {
+        self.harness.program(self.command)
+    }
+
+    /// See [`Harness::missing`].
+    pub fn missing(&self) -> Option<String> {
+        self.harness.missing(self.command)
+    }
+
+    /// See [`Harness::may_do`].
+    pub fn may_do(&self) -> &'static str {
+        self.harness.may_do()
+    }
+
+    /// See [`Harness::asks_link`].
+    pub fn asks_link(&self) -> Option<&'static str> {
+        self.harness.asks_link()
+    }
+
+    /// See [`Harness::install`].
+    pub fn install(&self) -> Option<&'static str> {
+        self.harness.install()
+    }
+
+    /// See [`Harness::repository_files`].
+    pub fn repository(&self) -> Option<InRepository> {
+        in_repository(self.harness)
+    }
+
+    /// See [`Harness::check`].
+    pub fn check(&self, folder: &Path) -> Option<Checking> {
+        self.harness.check(self.command, folder)
+    }
+}
+
+fn in_repository(harness: &dyn Harness) -> Option<InRepository> {
+    Some(InRepository {
+        kind: harness.id()?,
+        name: harness.known().name,
+        files: harness.repository_files()?,
+    })
+}
+
+/// What to look at in a repository, for every harness that Flab can look for.
+pub fn repositories() -> Vec<InRepository> {
+    repositories_of(&ALL)
+}
+
+fn repositories_of(all: &[&dyn Harness]) -> Vec<InRepository> {
+    all.iter().filter_map(|one| in_repository(*one)).collect()
+}
+
+/// The files and folders that any engine reads as instructions, or runs, without being asked. Those
+/// that belong to no engine aren't among them.
+pub fn instructions() -> Vec<&'static str> {
+    instructions_of(&ALL)
+}
+
+fn instructions_of(all: &[&dyn Harness]) -> Vec<&'static str> {
+    let each = all.iter().flat_map(|one| one.instructions());
+    each.copied().collect()
+}
+
+/// The engines that Flab offers by itself, the one to begin with first.
+pub fn built_in() -> Vec<BuiltIn> {
+    built_in_of(&ALL)
+}
+
+fn built_in_of(all: &[&dyn Harness]) -> Vec<BuiltIn> {
+    let mut found: Vec<_> = all.iter().filter_map(|one| one.built_in()).collect();
+    found.sort_by_key(|one| one.rank);
+    found
+}
+
+/// The engines that are in the settings also while they aren't installed, as the settings have them.
+pub fn in_every_settings() -> impl Iterator<Item = (String, Vec<String>)> {
+    let always = built_in().into_iter();
+    let always = always.filter(|one| one.only_installed.is_none());
+    always.map(|one| (one.name.to_owned(), one.words()))
+}
+
+/// The engine that was there first. A model that names no engine was written for it, and of two
+/// that Flab offers, it is begun with.
+pub fn first_engine() -> &'static str {
+    built_in()[0].name
+}
+
+/// What to call the engine of this name. One that Flab doesn't offer keeps its name.
+pub fn title_of(name: &str) -> String {
+    title_among(&ALL, name)
+}
+
+fn title_among(all: &[&dyn Harness], name: &str) -> String {
+    let found = all
+        .iter()
+        .find(|one| one.built_in().is_some_and(|it| it.name == name));
+    found.map_or_else(|| name.to_owned(), |one| one.known().name)
+}
+
 /// The id of the harness that `command` starts, if Flab knows it.
 pub fn id_of(command: &[String]) -> Option<&'static str> {
-    ALL.iter().find(|one| one.starts(command))?.id()
+    by_command(command).harness.id()
 }
 
 /// What Flab knows from the command alone, without starting anything. Nothing for an engine that it
@@ -417,6 +671,7 @@ pub(crate) fn server_in_script<'a>(name: &'a str, tool: &str) -> Option<&'a str>
 mod tests {
     use serde_json::json;
 
+    use super::claude::CLAUDE;
     use super::*;
 
     fn about(answer: Value) -> InitializeResponse {
@@ -641,6 +896,197 @@ mod tests {
             let description = of_command(&command);
             assert_eq!(description.as_ref().and_then(|one| one.id.as_deref()), id);
             assert_eq!(description.and_then(|one| one.version), None);
+        }
+    }
+
+    fn words(words: &[&str]) -> Vec<String> {
+        words.iter().map(|one| (*one).to_owned()).collect()
+    }
+
+    #[test]
+    fn of_an_unknown_command_flab_says_the_careful_thing() {
+        let command = words(&["flab-no-such-program", "--claude", "claude"]);
+        let engine = by_command(&command);
+        assert_eq!(engine.program().as_deref(), Some("flab-no-such-program"));
+        assert_eq!(engine.missing().as_deref(), Some("flab-no-such-program"));
+        assert!(engine.may_do().starts_with("A command of your own"));
+        assert!(engine.may_do().ends_with("can’t tell what it may do."));
+        assert_eq!(engine.asks_link(), None);
+        assert_eq!(engine.install(), None);
+        assert!(engine.repository().is_none());
+        assert!(engine.check(Path::new("/")).is_none());
+
+        let empty = by_command(&[]);
+        assert_eq!((empty.program(), empty.missing()), (None, None));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_program_is_found_by_its_name_or_its_full_path() {
+        assert!(is_there("sh"));
+        assert!(is_there("/bin/sh"));
+        assert!(!is_there("flab-has-no-program-with-this-name"));
+        assert!(!is_there("/flab/has/no/such/program"));
+        // Read from the folder of the conversation, which isn't known here.
+        assert!(is_there("./bin/engine"));
+    }
+
+    #[test]
+    fn of_the_adapter_the_program_is_the_claude_that_it_runs() {
+        let command = words(&["flab", "claude-acp", "--claude", "/no/such/claude"]);
+        assert_eq!(
+            by_command(&command).missing().as_deref(),
+            Some("/no/such/claude")
+        );
+        let command = words(&["flab", "claude-acp"]);
+        assert_eq!(by_command(&command).program().as_deref(), Some("claude"));
+    }
+
+    #[test]
+    fn what_a_person_reads_about_each_engine() {
+        let claude = words(&[CLAUDE]);
+        let claude = by_command(&claude);
+        assert_eq!(
+            claude.may_do(),
+            "Runs with your user account. It can read and write what you can, also outside the \
+             folder of the work. What it asks you first is set by Claude Code, and by Flab’s \
+             question in a conversation."
+        );
+        assert_eq!(
+            claude.install(),
+            Some(
+                "Install it from https://claude.com/product/claude-code and sign in, then look again."
+            )
+        );
+        assert_eq!(claude.asks_link(), None);
+        let opencode = words(&["opencode", "acp"]);
+        let opencode = by_command(&opencode);
+        assert_eq!(
+            opencode.may_do(),
+            "Runs with your user account. Its shell can read and write what you can, also outside \
+             the folder of the work. What it asks you first is set in OpenCode’s configuration."
+        );
+        assert_eq!(
+            opencode.install(),
+            Some("Install it from https://opencode.ai, then look again.")
+        );
+        assert_eq!(
+            opencode.asks_link(),
+            Some("https://opencode.ai/docs/permissions")
+        );
+    }
+
+    #[test]
+    fn what_flab_offers_by_itself() {
+        let names: Vec<_> = built_in().iter().map(|one| one.name).collect();
+        assert_eq!(names, ["opencode", "claude"]);
+        assert_eq!(first_engine(), "opencode");
+        assert_eq!(title_of("opencode"), "OpenCode");
+        assert_eq!(title_of("claude"), "Claude Code");
+        assert_eq!(title_of("mine"), "mine");
+        // Each of them is started by a command that its own harness knows.
+        for one in built_in() {
+            let id = id_of(&words(one.command));
+            assert_eq!(id, Some(one.name), "{}", one.name);
+        }
+    }
+
+    /// A further harness, as its file would have it.
+    struct Third;
+
+    impl Harness for Third {
+        fn id(&self) -> Option<&'static str> {
+            Some("third")
+        }
+
+        fn starts(&self, command: &[String]) -> bool {
+            command.first().is_some_and(|one| one.ends_with("third"))
+        }
+
+        fn known(&self) -> Description {
+            Description {
+                name: "Third".to_owned(),
+                ..Description::default()
+            }
+        }
+
+        fn may_do(&self) -> &'static str {
+            "Third may."
+        }
+
+        fn install(&self) -> Option<&'static str> {
+            Some("Get Third.")
+        }
+
+        fn instructions(&self) -> &'static [&'static str] {
+            &["THIRD.md"]
+        }
+
+        fn repository_files(&self) -> Option<RepositoryFiles> {
+            Some(RepositoryFiles {
+                names: &["third.json"],
+                in_folder: |_| Vec::new(),
+                in_file: |file, _| {
+                    vec![Starts {
+                        file: file.to_owned(),
+                        kind: StartKind::Unknown,
+                        name: String::new(),
+                        runs: None,
+                    }]
+                },
+            })
+        }
+
+        fn check(&self, _command: &[String], _folder: &Path) -> Option<Checking> {
+            Some(Box::pin(async {
+                Check {
+                    version: None,
+                    tried: &[],
+                    signed_in: Some(false),
+                    name: "Third".to_owned(),
+                    sign_in_with: "third",
+                }
+            }))
+        }
+
+        fn built_in(&self) -> Option<BuiltIn> {
+            Some(BuiltIn {
+                name: "third",
+                command: &["third", "acp"],
+                rank: 2,
+                only_installed: None,
+            })
+        }
+    }
+
+    #[tokio::test]
+    async fn a_further_harness_answers_for_itself_and_leaves_the_others_as_they_are() {
+        let with: [&'static dyn Harness; 3] = [ALL[0], ALL[1], &Third];
+        let command = words(&["/no/such/third"]);
+        let engine = among(&with, &command);
+        assert_eq!(engine.missing().as_deref(), Some("/no/such/third"));
+        assert_eq!(engine.may_do(), "Third may.");
+        assert_eq!(engine.install(), Some("Get Third."));
+        let looked = engine.repository().unwrap();
+        assert_eq!((looked.kind, looked.name.as_str()), ("third", "Third"));
+        assert_eq!((looked.files.in_file)("third.json", None).len(), 1);
+        let check = engine.check(Path::new("/")).unwrap().await;
+        assert_eq!(check.signed_in, Some(false));
+
+        let kinds: Vec<_> = repositories_of(&with).iter().map(|one| one.kind).collect();
+        assert_eq!(kinds, ["claude", "third"]);
+        let mut all = instructions();
+        all.push("THIRD.md");
+        assert_eq!(instructions_of(&with), all);
+        let names: Vec<_> = built_in_of(&with).iter().map(|one| one.name).collect();
+        assert_eq!(names, ["opencode", "claude", "third"]);
+        assert_eq!(title_among(&with, "third"), "Third");
+
+        for one in built_in() {
+            let command = words(one.command);
+            let (before, now) = (by_command(&command), among(&with, &command));
+            assert_eq!(now.may_do(), before.may_do(), "{}", one.name);
+            assert_eq!(now.install(), before.install(), "{}", one.name);
         }
     }
 

@@ -127,7 +127,7 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Router, extract};
-use flab_runner::asker::Asker;
+use flab_runner::asker::{Asker, Who};
 use futures_util::stream::{self, Stream};
 use jiff::Timestamp;
 use serde::Deserialize;
@@ -136,6 +136,7 @@ use tokio::net::TcpListener;
 use tokio::sync::watch;
 use tokio::time::Instant;
 
+use crate::attention;
 use crate::entries::LOOK;
 use crate::error::at;
 use crate::interface::Interface;
@@ -837,15 +838,20 @@ struct After {
 /// Each event has a cursor as its id. A client that reconnects sends the last one it got, as `after`
 /// or in the `Last-Event-ID` header, and misses nothing. The event `reset` tells it to read
 /// everything again. That is also the first one for a client without a cursor.
+///
+/// What the person did with a conversation is between them and the page, so only the signed-in page
+/// hears that it changed.
 async fn events(
     State(core): State<Core>,
     Extension(tools): Extension<Tools>,
+    Extension(by): Extension<Asker>,
     Query(query): Query<After>,
     headers: HeaderMap,
 ) -> Sse<impl Stream<Item = Result<Event>>> {
     let last = one(&headers, header::HeaderName::from_static("last-event-id"));
     let listener = Listener {
         after: last.map(str::to_owned).or(query.after),
+        of_the_page: by.who == Who::Person,
         news: tools.news(),
         follows: core.follows(),
         core,
@@ -868,6 +874,7 @@ struct Listener {
     news: watch::Receiver<()>,
     follows: watch::Receiver<()>,
     after: Option<String>,
+    of_the_page: bool,
     /// When to look for changes the next time.
     look_again: Instant,
     /// How long the records of followed conversations were when it last said that they grew.
@@ -897,7 +904,7 @@ impl Listener {
                 });
                 let changes = changes.await?;
                 self.after = Some(changes.cursor.clone());
-                self.waiting = to_events(changes);
+                self.waiting = to_events(changes, self.of_the_page);
                 if self.waiting.is_empty() {
                     self.look_again = Instant::now() + POLL;
                 }
@@ -937,12 +944,14 @@ impl Listener {
     }
 }
 
-fn to_events(changes: Changes) -> VecDeque<Event> {
+fn to_events(changes: Changes, of_the_page: bool) -> VecDeque<Event> {
     if changes.reset {
         let reset = Event::default().event("reset").id(changes.cursor);
         return [reset.data("{}")].into();
     }
-    let changes = changes.changes.into_iter().map(|change| {
+    let heard = changes.changes.into_iter();
+    let heard = heard.filter(|change| of_the_page || change.kind != attention::CHANGED);
+    let changes = heard.map(|change| {
         let data = json!({"ref": change.reference, "at": change.at});
         let event = Event::default().event(change.kind).id(change.cursor);
         event.data(data.to_string())

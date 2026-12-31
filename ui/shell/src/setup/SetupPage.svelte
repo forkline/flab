@@ -78,7 +78,7 @@ interface Step {
 const STEPS: Step[] = [
   { part: 'git', title: 'Your name in Git', value: ({ git }) => git.name ?? '' },
   { part: 'flab', title: 'Your Flab repository', value: ({ flab }) => shortPath(flab ?? '') },
-  { part: 'engine', title: 'An engine', value: (now) => engineTitle(mainEngine(now)?.name ?? '') },
+  { part: 'engine', title: 'An engine', value: (now) => mainEngine(now)?.title ?? '' },
   {
     part: 'product',
     title: 'A product',
@@ -153,7 +153,7 @@ $effect(() => {
     <div role="status" class="buttons">
       <span>
         {change.name === 'conversation.engine' ? 'New conversations now use' : 'Tools are now made with'}
-        {visibly(engineTitle(name))}.
+        {visibly(engineTitle(now, name))}.
         {#if change.also}The model “{visibly(String(change.also.old.value))}” is cleared.{/if}
       </span>
       <button onclick={() => void page.undoUse()}>Undo</button>

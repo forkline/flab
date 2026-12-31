@@ -15,24 +15,22 @@ export interface ToDo {
   press: string
 }
 
-const TITLES: Record<string, string> = { opencode: 'OpenCode', claude: 'Claude Code' }
-
-/** As people know it. A command of your own keeps its name. */
-export const engineTitle = (name: string) =>
-  (Object.hasOwn(TITLES, name) ? TITLES[name] : name) ?? name
+/** An engine as people know it. One that Flab knows nothing of keeps its name. */
+export const engineTitle = (now: Pick<ReadyState, 'engines'> | undefined, name: string) =>
+  now?.engines.find((one) => one.name === name)?.title ?? name
 
 export const installed = (now: ReadyState): ReadyEngine[] =>
   now.engines.filter((one) => !one.missing)
 
-/** The one to start with: the default, or else one that answered, or else one that Flab knows. */
+/** The one to start with: the default, or else one that answered, or else the first that Flab offers. */
 export function mainEngine(now: ReadyState): ReadyEngine | undefined {
   const usable = installed(now)
   return (
     usable.find((one) => one.default) ??
     usable.find((one) => one.tried?.ok) ??
-    usable.find((one) => one.name === 'opencode') ??
-    usable.find((one) => one.name === 'claude') ??
-    usable[0]
+    usable.toSorted(
+      (one, other) => (one.rank ?? Number.MAX_VALUE) - (other.rank ?? Number.MAX_VALUE),
+    )[0]
   )
 }
 
@@ -113,7 +111,7 @@ export function toDos(now: ReadyState): ToDo[] {
         now.missing_engines.length || missingChosen(now).length
           ? 'See the engines'
           : main
-            ? `Check ${engineTitle(main.name)}`
+            ? `Check ${main.title}`
             : 'Get an engine',
     })
   }

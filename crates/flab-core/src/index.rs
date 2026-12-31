@@ -32,7 +32,7 @@ use crate::{Error, Result, journal, new_id, notes, query, records, work};
 
 /// Each one brings a database from the version before to its own. Never change one that was
 /// released: add another.
-const MIGRATIONS: [&str; 12] = [
+const MIGRATIONS: [&str; 13] = [
     "
     -- Tells the cursors of this database from those of an earlier one.
     CREATE TABLE flab (epoch TEXT NOT NULL) STRICT;
@@ -175,6 +175,16 @@ const MIGRATIONS: [&str; 12] = [
 "#,
     // A list says what conversations make, so each one is read again.
     r#"
+    UPDATE conversation SET stamp = '{"length":0,"record":"","others":""}';
+"#,
+    // A list says more of each conversation, such as since when it is in its state.
+    r#"
+    -- The long words, apart from what every list reads of every conversation.
+    CREATE TABLE conversation_words (
+        id TEXT PRIMARY KEY,
+        wanted TEXT,
+        came TEXT
+    ) STRICT;
     UPDATE conversation SET stamp = '{"length":0,"record":"","others":""}';
 "#,
 ];
@@ -467,6 +477,19 @@ impl Index {
         let mut query = self.db.prepare_cached(query)?;
         let conversations = query.query_map([], json)?;
         Ok(conversations.collect::<rusqlite::Result<_>>()?)
+    }
+
+    /// Puts `wanted` and `came` into these, which `conversations` leaves out.
+    pub fn add_words(&self, some: &mut [ConversationSummary]) -> Result<()> {
+        // Out of `json`, this would cost a list a read of all that is known of each one.
+        let query = "SELECT wanted, came FROM conversation_words WHERE id = ?";
+        let mut query = self.db.prepare_cached(query)?;
+        for one in some {
+            let words = |row: &Row<'_>| Ok((row.get(0)?, row.get(1)?));
+            let found = query.query_row([&one.reference.id], words).optional()?;
+            (one.wanted, one.came) = found.unwrap_or_default();
+        }
+        Ok(())
     }
 
     /// The conversation that was made with this key.
@@ -973,11 +996,16 @@ fn update_conversation(
     let Some(stamp) = stamp else {
         watches.forget(id);
         index.execute("DELETE FROM conversation WHERE id = ?", [id])?;
+        index.execute("DELETE FROM conversation_words WHERE id = ?", [id])?;
         return announce(index, "conversation.removed", &reference);
     };
     let dir = all.join(id);
     let (conversation, key) = conversations::read(watches.look(&dir, id), &dir, id);
     let now = to_json(&conversation);
+    // A list reads the summary of every conversation to give some of them, so the long words are
+    // apart. See `Index::add_words`.
+    let mut summary = conversation.summary.clone();
+    (summary.wanted, summary.came) = (None, None);
     let query = "SELECT json FROM conversation WHERE id = ?";
     let before: Option<String> = index.query_row(query, [id], |row| row.get(0)).optional()?;
     index.execute(
@@ -988,9 +1016,14 @@ fn update_conversation(
             key,
             conversation.summary.started.map(sortable),
             to_json(stamp),
-            to_json(&conversation.summary),
+            to_json(&summary),
             now,
         ],
+    )?;
+    let words = &conversation.summary;
+    index.execute(
+        "INSERT OR REPLACE INTO conversation_words (id, wanted, came) VALUES (?, ?, ?)",
+        params![id, words.wanted, words.came],
     )?;
     match before {
         None => announce(index, "conversation.created", &reference),
@@ -1272,6 +1305,39 @@ mod tests {
             })
             .unwrap();
         assert_ne!(fields, "old");
+    }
+
+    #[test]
+    fn the_conversations_of_an_older_index_are_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("conversations/c");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("conversation.json"), "{}").unwrap();
+        let path = dir.path().join("flab.db");
+        let db = Connection::open(&path).unwrap();
+        for migration in &MIGRATIONS[..12] {
+            db.execute_batch(migration).unwrap();
+        }
+        db.execute("INSERT INTO flab VALUES ('old')", []).unwrap();
+        db.execute(
+            "INSERT INTO conversation (id, stamp, summary, json) VALUES ('c', ?, 'old', '{}')",
+            [to_json(&folder::talk_stamp(&folder))],
+        )
+        .unwrap();
+        db.pragma_update(None, "user_version", 12).unwrap();
+        drop(db);
+
+        let mut index = Index::open(&path).unwrap();
+        index.sync().unwrap();
+        let summary: String = index
+            .db
+            .query_row(
+                "SELECT summary FROM conversation WHERE id = 'c'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_ne!(summary, "old");
     }
 
     #[test]

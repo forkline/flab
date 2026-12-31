@@ -14,17 +14,17 @@ import {
   unchosenWords,
   usualWords,
 } from '../form/models.svelte.ts'
-import { engineTitle } from '../setup/todos.ts'
 import { visibly } from '../visibly.ts'
+import EngineRow from './EngineRow.svelte'
+import type { EngineShown } from './engines.ts'
 import type { Mode } from './source.ts'
 
 interface Props {
   /** For the ids of elements. */
   id: string
-  /** By its name in `settings.json`. */
-  engine: string
+  engine: EngineShown
   /** Those to choose from, before the first message. */
-  engines?: { name: string; missing?: string | undefined }[] | undefined
+  engines?: EngineShown[] | undefined
   /** What is known of the engine’s models. */
   known: KnownModels
   /** The one that a person or Settings chose, as the engine calls it. */
@@ -51,7 +51,7 @@ interface Props {
   /** The one that a person chose and the engine doesn’t use yet. */
   chosenMode: string | undefined
   onMode(mode: string): void
-  /** It opens, so what is known of the models is read anew. */
+  /** It opens, so what is known of the models and the engines is read anew. */
   onOpen(): void
   /** Has the engine say its models anew. */
   onAsk?: (() => void) | undefined
@@ -78,7 +78,7 @@ const {
   onAsk,
 }: Props = $props()
 
-const title = $derived(engineTitle(engine))
+const { title } = $derived(engine)
 const usual = $derived(known.list?.usual ?? undefined)
 const own = $derived(known.list?.own ?? undefined)
 const current = $derived(conversation?.model)
@@ -199,7 +199,7 @@ $effect(() => {
 })
 // What it holds changes with the engine and its answer, and so does the room that it needs.
 $effect(() => {
-  void engine
+  void engine.name
   void known.list
   if (open) untrack(() => void tick().then(place))
 })
@@ -262,26 +262,33 @@ $effect(() => {
       {#if engines && engines.length > 1}
         <fieldset>
           <legend class="words">Engine</legend>
-          {#each engines as one (one.name)}
-            <label class={['engine', one.name === engine && 'on']}>
-              <input
-                type="radio"
-                name="{id}-engine"
-                value={one.name}
-                checked={one.name === engine}
-                disabled={one.missing !== undefined && one.name !== engine}
-                onchange={() => {
-                  typed = ''
-                  onEngine(one.name)
-                }}
-              >
-              <span>{visibly(engineTitle(one.name))}</span>
-              {#if one.missing !== undefined}<span class="small quiet">not found</span>{/if}
-            </label>
+          {#each engines as one, index (one.name)}
+            {const isChosen = $derived(one.name === engine.name)}
+            <EngineRow id="{id}-engine-{index}" engine={one} {isChosen}>
+              <label class={['engine', isChosen && 'on']}>
+                <input
+                  type="radio"
+                  name="{id}-engine"
+                  value={one.name}
+                  checked={isChosen}
+                  disabled={one.missing !== undefined && !isChosen}
+                  aria-describedby={one.missing !== undefined || one.signIn !== undefined
+                    ? `${id}-engine-${index}-why`
+                    : undefined}
+                  onchange={() => {
+                    typed = ''
+                    onEngine(one.name)
+                  }}
+                >
+                <span>{visibly(one.title)}</span>
+              </label>
+            </EngineRow>
           {/each}
         </fieldset>
       {:else}
-        <p class="heading small quiet">{visibly(title)}{conversation && mode?.paid ? ' · paid by use' : ''}</p>
+        <EngineRow id="{id}-engine" {engine}>
+          <p class="heading small quiet">{visibly(title)}{conversation && mode?.paid ? ' · paid by use' : ''}</p>
+        </EngineRow>
       {/if}
       <input
         bind:this={search}
@@ -474,34 +481,33 @@ $effect(() => {
   }
 
   fieldset {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 4px;
-    max-height: 140px;
     margin: 0;
     padding: 0;
-    overflow-y: auto;
     border: 0;
   }
 
   .engine {
     display: flex;
+    flex: 1;
     align-items: center;
+    align-self: stretch;
     gap: 8px;
     min-width: 0;
-    min-height: 44px;
     padding: 0 12px;
-    border: 1px solid var(--flab-line);
-    border-radius: var(--flab-shape-item);
-    overflow-wrap: anywhere;
     cursor: pointer;
   }
 
   .engine.on {
-    border-color: var(--flab-selected-text);
-    background: var(--flab-selected-fill);
     color: var(--flab-selected-text);
     font-weight: 600;
+  }
+
+  .engine:has(:disabled) {
+    color: var(--flab-text-quiet);
+    cursor: default;
   }
 
   .engine input {
@@ -511,7 +517,9 @@ $effect(() => {
   }
 
   .heading {
-    padding: 4px 10px 0;
+    flex: 1;
+    min-width: 0;
+    padding: 0 12px;
     font-weight: 600;
     overflow-wrap: anywhere;
   }

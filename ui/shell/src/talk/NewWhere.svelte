@@ -6,6 +6,7 @@ import { visibly } from '../visibly.ts'
 import Popped from './Popped.svelte'
 import Starts from './Starts.svelte'
 import { FLAB } from './set-up.ts'
+import { startsOf } from './starts.ts'
 import type { PlaceType, Wish } from './wish.svelte.ts'
 import { sizeOf } from './words.ts'
 
@@ -248,8 +249,8 @@ const subject = $derived(subjects.find(({ value }) => value === chosen))
         <h4>Where it works</h4>
         <p>In an empty folder, because it is about no product.</p>
       {/if}
-      {#if about?.kind === 'claude' && (inFlab ? flab : product && type !== 'empty')}
-        <Starts starts={inFlab ? flab?.claude_starts : where?.claude_starts} who="Claude Code" />
+      {#if inFlab || (product && type !== 'empty')}
+        <Starts found={startsOf(inFlab ? flab : where, about)} />
       {/if}
     {/snippet}
   </Popped>

@@ -1,14 +1,15 @@
 <script lang="ts">
 import { visibly } from '../visibly.ts'
-import type { ClaudeStarts } from './source.ts'
+import type { RepositoryStarts } from './source.ts'
 
 interface Props {
-  starts: ClaudeStarts[] | undefined
-  /** The first words of the sentence. */
-  who: string
+  /** What there is for one harness. */
+  found: RepositoryStarts | undefined
+  /** Only some of the workers can be this one. */
+  worker?: boolean
 }
 
-const { starts = [], who }: Props = $props()
+const { found, worker = false }: Props = $props()
 
 const kinds: Record<string, string> = {
   hook: 'Hook',
@@ -19,12 +20,13 @@ const kinds: Record<string, string> = {
 }
 </script>
 
-{#if starts.length > 0}
+{#if found && found.starts.length > 0}
+  {const who = $derived(visibly(found.name))}
   <!-- The line at the field leads here. -->
   <div class="attention small" role="status" tabindex="-1" data-starts>
-    <p>{who} starts or uses these of the repository without asking you:</p>
+    <p>{worker ? `A worker that is ${who}` : who} starts or uses these of the repository without asking you:</p>
     <ul>
-      {#each starts as { file, kind, name = '', runs }, index (index)}
+      {#each found.starts as { file, kind, name = '', runs }, index (index)}
         <li>
           {#if kind === 'unknown'}
             <code>{visibly(file)}</code>, and Flab can’t say all that is in it

@@ -251,7 +251,7 @@ Flab's own kinds have a fixed list of fields, in `crates/flab-factory/src/query.
 | `flab/run` | `id`, `title`, `state`, `product`, `factory`, `factory_version`, `work`, `started`, `ended`, `cost`, `currency`, `tokens`, `seconds`, `branch`, `branch_commit`, `of`, `of_commit`, `checked_here` |
 | `flab/work` | `id`, `title`, `state`, `product`, `next_step`, `waiting_for`, `look_again`, `created`, `changed` |
 | `flab/product` | `id`, `title`, `factory`, `factory_version`, `runs` |
-| `flab/conversation` | `id`, `title`, `state`, `product`, `engine`, `model`, `started`, `changed`, `answered` (when the latest turn ended with an answer), `files` (how many it edited), `work`, `turns`, `tokens`, `cost`, `currency` |
+| `flab/conversation` | `id`, `title`, `state`, `product`, `engine`, `model`, `started`, `changed`, `answered` (when the latest turn ended with an answer), `files` (how many it edited), `held` (`yes` if a message of yours can't be sent), `work`, `turns`, `tokens`, `cost`, `currency` |
 | `flab/ticket` | See [In a tool](#in-a-tool) |
 
 - **`state` of a run is the word in the run list**: `queued`, `running`, `waiting`, `unknown`, `succeeded`, `failed` or `cancelled`. In the API these are two fields, `state` and `result`. In a panel, nobody wants a bar called "finished".
@@ -1197,7 +1197,8 @@ See [0017](decisions/0017-tools-communicate-through-flab.md#when-something-a-too
 - **`entries` gives the newest first,** and its `end` says how far the record went at that moment. `follow` goes on from there, until the input points at something else or the tool closes.
 - **There is no connection for each conversation.** While a conversation is working and a page follows it, the core looks at the size of that one file every 25 ms. If it grew, the page's stream says `conversation.grew` with the id, and the page asks for the parts after the last one that it has: `GET /api/conversations/{id}/entries?since=…`.
 - **After a new start of the core or a lost connection,** the page asks again from the last part that it has.
-- **`read` gives a conversation's title, state, place and agents,** and not its text. `watch` runs again when one of these changes.
+- **`read` gives a conversation's title, state, place and agents,** and not its entries. A tool of your own gets no `wanted` or `came`, and only `yes` for `failed`. `watch` runs again when one of these changes.
+- **A list says of each one** since when it is in its state (`since`), that the latest turn ended without an answer (`failed`), that a message of yours can't be sent (`held`), your last message (`wanted`), what came back (`came`), and a number that grows when something comes for you (`mark`). See [what each one is](decisions/0061-a-conversation.md#what-a-list-says-of-each-one). In a list and a query, a tool of your own gets no `wanted` and no `came`, and only `yes` for `failed` and `held`.
 
 See [0017](decisions/0017-tools-communicate-through-flab.md#a-tool-can-follow-something-that-grows-and-gets-only-what-is-new).
 
@@ -1239,7 +1240,7 @@ One set of rules decides it, for Today and for the column "Needs you" of [a boar
 | --- | --- | --- |
 | 1 | A run asks something, an engine in a conversation does, or an agent of a connection does | The run, the conversation |
 | 2 | Your review is wanted | The pull request |
-| 3 | A run, a conversation or a foreman elsewhere stopped half way | The run, the conversation |
+| 3 | A run, a conversation or a foreman elsewhere stopped half way, or a message of yours can't be sent | The run, the conversation |
 | 4 | A work item is to look at again, or the date that it waited for is there | The work item |
 | 5 | The checks of your pull request failed | The pull request |
 
@@ -1249,6 +1250,7 @@ Within 1 and 2, whoever waits longest is first. In the others, the newest is.
 - **One thing differs from the board.** When a ticket is closed while its run still asks you something, the board says "Done" and Today still has the run.
 - **Five rows,** and a button for the others. Only the ones where somebody waits for your answer have a colour.
 - **A conversation or a foreman elsewhere that stopped half way counts for a week.** After that it's only old.
+- **A message of yours that can't be sent counts however old it is,** because it still waits.
 - **A day without anything says "Nothing needs you."** If a source couldn't be read, a sentence names what is missing, and it says "Flab knows of nothing that needs you."
 - **You read a question here, and answer it where it is.**
 

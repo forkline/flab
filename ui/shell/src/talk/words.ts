@@ -20,9 +20,9 @@ export function lastModeOf({ mode, name, asks = '' }: NonNullable<Conversation['
   return Object.hasOwn(ASKS, asks) ? ASKS[asks] : visibly(name ?? mode)
 }
 
-export function checkOf({ version, tried, signed_in }: EngineCheck) {
-  if (!version) return 'Flab couldn’t run Claude Code.'
-  const parts = [`Claude Code ${visibly(version)}`]
+export function checkOf({ name, version, tried, signed_in }: EngineCheck) {
+  if (!version) return `Flab couldn’t run ${visibly(name)}.`
+  const parts = [`${visibly(name)} ${visibly(version)}`]
   if (signed_in === false) parts.push('not signed in')
   else parts.push(signed_in ? 'signed in' : 'Flab couldn’t tell whether it is signed in')
   if (!tried.includes(version)) parts.push(`Flab was tried with ${tried.join(', ')}`)

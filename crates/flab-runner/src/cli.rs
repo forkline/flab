@@ -10,6 +10,7 @@ use clap::{Args, Subcommand};
 use flab_factory::{Factory, Problem, Product};
 use flab_runner::CancellationToken;
 use flab_runner::asker::Asker;
+use flab_runner::harness;
 use flab_runner::run::{self, Context as RunContext, Report, Request};
 use flab_runner::talk;
 
@@ -134,8 +135,7 @@ pub async fn run(command: Command, shutdown: CancellationToken) -> anyhow::Resul
 
 impl Start {
     fn request(self) -> anyhow::Result<Request> {
-        let opencode = ("opencode".to_owned(), vec!["opencode".into(), "acp".into()]);
-        let mut engines = BTreeMap::from([opencode]);
+        let mut engines: BTreeMap<_, _> = harness::in_every_settings().collect();
         engines.extend(self.engines);
         Ok(Request {
             factory: Factory::load(&self.factory).map_err(all)?,

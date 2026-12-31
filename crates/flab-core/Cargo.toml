@@ -17,7 +17,6 @@ futures-util = { version = "0.3", default-features = false }
 getrandom = "0.4"
 hmac = "0.13"
 jiff.workspace = true
-flab-claude.workspace = true
 flab-build.workspace = true
 flab-extension.workspace = true
 flab-factory.workspace = true
