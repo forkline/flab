@@ -1,9 +1,15 @@
+import { readFileSync } from 'node:fs'
 import { glob, readFile, watch } from 'node:fs/promises'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { dirname, extname, join, normalize } from 'node:path'
 import type { Manifest } from '@forkline/flab-tool/protocol'
 import type { Connect, Plugin } from 'vite'
 import { parse } from 'yaml'
+
+/** Runs first in the page of every tool, and says when somebody pressed something there. */
+const first = readFileSync(new URL('first.js', import.meta.url), 'utf8')
+/** Its name in the folder of every tool, where no file of the tool can take its place. */
+const firstFile = 'flab-first.js'
 
 /**
  * Serves the shell and its tools from one port, told apart by host name. The first folder has the
@@ -95,11 +101,17 @@ async function serveFile(folders: string[], host: string, path: string, res: Ser
   res.setHeader('X-Content-Type-Options', 'nosniff')
   // The sandboxed page has no origin, so its own module scripts count as cross-origin.
   res.setHeader('Access-Control-Allow-Origin', '*')
+  if (file === firstFile) {
+    res.setHeader('Content-Type', contentTypes['.js'] as string)
+    return res.end(first)
+  }
   for (const folder of folders) {
     try {
       const body = await readFile(join(folder, tool, 'dist', file))
       res.setHeader('Content-Type', contentTypes[extname(file)] ?? 'application/octet-stream')
-      return res.end(body)
+      if (file !== 'index.html') return res.end(body)
+      const page = body.toString().replace(/^\ufeff/, '')
+      return res.end(`<!doctype html><script src="${firstFile}"></script>${page}`)
     } catch {
       // Not in this folder. Try the next one.
     }

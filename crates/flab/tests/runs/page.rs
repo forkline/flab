@@ -6,7 +6,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use crate::bench::{Answer, Bench, Server};
+use crate::bench::{Answer, Bench, Server, with_first};
 
 /// A page and a tool, as if they had just been built. Nobody needs Node for these tests.
 fn with_page() -> (Bench, Server) {
@@ -24,6 +24,7 @@ fn with_page() -> (Bench, Server) {
         ("ui/tools/runs/dist/index.html", "<title>Runs</title>"),
         ("ui/tools/runs/dist/assets/a b.css", "b {}"),
         ("ui/tools/runs/dist/data.bin", "?"),
+        ("ui/tools/runs/dist/flab-first.js", "not Flab's"),
         ("ui/tools/node_modules/x.js", "not a tool"),
     ] {
         bench.write(path, text);
@@ -161,6 +162,7 @@ fn a_tool_has_the_headers_of_the_development_server() {
         ),
         ("runs", "assets/a%20b.css", 200, Some("text/css")),
         ("runs", "data.bin", 200, Some("application/octet-stream")),
+        ("runs", "flab-first.js", 200, Some("text/javascript")),
         ("runs", "missing.js", 404, None),
         ("nothing", "", 404, None),
     ] {
@@ -182,7 +184,13 @@ fn a_tool_has_the_headers_of_the_development_server() {
             .collect();
         assert_eq!(actual, expected, "{tool}/{path}");
     }
-    assert_eq!(server.file(&host, "/runs/").body, "<title>Runs</title>");
+    assert_eq!(
+        server.file(&host, "/runs/").body,
+        with_first("<title>Runs</title>")
+    );
+    // Flab's own, whatever the tool has under that name.
+    let first = include_str!("../../../../ui/shell/server/first.js");
+    assert_eq!(server.file(&host, "/runs/flab-first.js").body, first);
     // A tool can't write rules into its own policy.
     let answer = server.file(&host, "/x;script-src%20*;/");
     assert_eq!(answer.status, 404);

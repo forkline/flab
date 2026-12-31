@@ -19,14 +19,10 @@ let field: HTMLElement | undefined
 
 const guard = createKeyboardGuard(() => open.get(document.activeElement as Element)?.())
 
-/**
- * The last key or press on Flab's own page, which counts as one for a frame too. The browser may count
- * from when it ended, and a little later than the event says.
- */
+/** The last key or press on Flab's own page. */
 let last = { time: -Infinity, isKey: false, isTab: false }
-const surelyOver = rightOfClick + 1_000
-/** The frame that the keyboard went into. */
-let went: { frame: Element; time: number } | undefined
+/** The last one in a tool, which the first script in the tool's page told. */
+let inTool: { frame: Element; time: number } | undefined
 /** The frames of all tools, previews or not. */
 const noted = new Set<Element>()
 
@@ -48,26 +44,8 @@ function note(event: Event) {
     isKey: key !== undefined,
     isTab: event.type === 'keydown' && key === 'Tab',
   }
-  if (last.isTab) follow(event)
   // Somebody who goes on typing after Flab put the keyboard aside was in no preview.
   if (put && last.isKey && document.activeElement === put.place) put.time = last.time
-}
-
-/** Whether the next move of the keyboard into a tool can be a Tab on Flab's page. */
-let tabs = false
-
-/** What a Tab does on Flab's own page, it does at once. */
-function follow(tab: Event) {
-  const before = tabs
-  tabs = true
-  const stays = () => {
-    tabs = before
-  }
-  const forget = on(window, 'focusin', stays, { capture: true })
-  setTimeout(() => {
-    forget()
-    if (tab.defaultPrevented) stays()
-  })
 }
 
 function onblur(event: Event) {
@@ -87,52 +65,52 @@ function goesInto(event: Event) {
   else if (!guardsKeyboard) watch()
 }
 
-/**
- * The keyboard went into a tool. Flab didn't bring it there, so it was a press in the tool, or a Tab
- * on Flab's page. The browser gives a frame no keyboard when a dialog closes. See
- * `docs/experiments/0103-presses-that-flab-wasnt-sure-of.md`.
- */
-function entered(event: Event) {
-  const { activeElement: frame } = document
-  if (!frame || !noted.has(frame) || isBrought(frame)) return
-  if (!tabs) went = { frame, time: event.timeStamp }
-  tabs = false
-}
-
 let forgets: (() => void)[] = []
 
-/** So that {@link isPressedIn} can tell for this tool. Gives back how to end it. */
+/**
+ * So that {@link isPressedIn} can tell for this tool. What `hear` gets first has to be the port of
+ * `server/first.js`, which runs before anything of the tool and keeps its own end to itself.
+ */
 export function notePresses(frame: Element) {
   if (noted.size === 0) {
     // What was pressed before nobody noted.
     last = { time: performance.now(), isKey: false, isTab: false }
-    forgets = [
-      ...(['pointerdown', 'keydown', 'pointerup', 'keyup', 'click'] as const).map((type) =>
-        on(window, type, note, { capture: true }),
-      ),
-      on(window, 'blur', (event) => {
-        // In Firefox, the frame only has it one task later.
-        if (document.activeElement === document.body) setTimeout(() => entered(event))
-        else entered(event)
-      }),
-    ]
+    forgets = (['pointerdown', 'keydown', 'pointerup', 'keyup', 'click'] as const).map((type) =>
+      on(window, type, note, { capture: true }),
+    )
   }
   noted.add(frame)
-  return () => {
-    noted.delete(frame)
-    if (went?.frame === frame) went = undefined
-    if (noted.size > 0) return
-    for (const forget of forgets) forget()
-    forgets = []
+  let port: MessagePort | undefined
+  return {
+    hear(first: MessagePort) {
+      if (port) return
+      port = first
+      // Each page has a clock of its own. The message that took the shortest tells best how far this
+      // one is ahead, and never too little. So a press can seem later than it was only by that.
+      let ahead = Infinity
+      port.onmessage = ({ data: [sent, pressed] }: MessageEvent<[number, number?]>) => {
+        ahead = Math.min(ahead, performance.now() - sent)
+        if (pressed === undefined) return
+        const time = pressed + ahead
+        if (!inTool || time > inTool.time) inTool = { frame, time }
+      }
+    },
+    forget() {
+      port?.close()
+      noted.delete(frame)
+      if (inTool?.frame === frame) inTool = undefined
+      if (noted.size > 0) return
+      for (const forget of forgets) forget()
+      forgets = []
+    },
   }
 }
 
 /**
  * Whether the person pressed something in this tool in the last seconds. The browser only says that
- * somebody pressed something, and not where: it can have been beside the frame, or in another tool. A
- * frame that got the keyboard after the last press on Flab's page was pressed in, but only where no
- * frame can take the keyboard by itself. Everywhere else, and within a few seconds of a press on
- * Flab's page, it's `perhaps`, which is no yes.
+ * somebody pressed something, and not where. The tool's page has a script of Flab's that says it. If
+ * that was the last press anywhere in Flab, it's certain, but only where no frame can take the keyboard
+ * from somebody who writes elsewhere. Everything else is `perhaps`, which is no yes.
  */
 export function isPressedIn(frame: Element): boolean | 'perhaps' {
   if (document.activeElement !== frame || !navigator.userActivation?.isActive) return false
@@ -140,9 +118,8 @@ export function isPressedIn(frame: Element): boolean | 'perhaps' {
 }
 
 function isSurelyIn(frame: Element) {
-  if (!guardsKeyboard) return false
-  if (performance.now() - last.time > surelyOver) return true
-  return went?.frame === frame && went.time >= last.time
+  if (!guardsKeyboard || inTool?.frame !== frame) return false
+  return inTool.time > last.time && performance.now() - inTool.time < rightOfClick
 }
 
 /** As long as for the keyboard, which comes by another way too. */
@@ -158,8 +135,15 @@ const settles = 100
  */
 export async function isActivated(frame: Element) {
   const isActive = () => navigator.userActivation?.isActive === true
-  if (isActive()) return true
   const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+  if (isActive()) {
+    // That can be for an earlier press, and the tool's page has yet to tell of this one.
+    for (let waited = 0; waited < lateBy; waited += pause) {
+      if (!guardsKeyboard || isSurelyIn(frame)) break
+      await wait(pause)
+    }
+    return true
+  }
   const onPage = last
   const isStillIn = () => document.activeElement === frame && last === onPage
   const until = performance.now() + lateBy
