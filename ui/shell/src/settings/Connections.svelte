@@ -115,6 +115,13 @@ $effect(() => {
   })
 })
 const aboutOf = (one: Known) => abouts.find(({ name }) => name === one.name)
+/** Whether Flab asks it for tickets while this list is looked at. */
+const isLookedAt = (one: Known) =>
+  one.allowed &&
+  !one.off &&
+  one.problems.length === 0 &&
+  !!api.looking &&
+  !!connectorOf(one.uses)?.kinds.includes('flab/ticket')
 
 const connectorOf = (uses: string | undefined): Connector | undefined =>
   all?.connectors.find((one) => one.name === uses)
@@ -401,8 +408,9 @@ const title = $derived.by(() => {
                 <p>{visibly(about.problem)}</p>
                 {#if about.todo}<Told text={about.todo} />{/if}
               </div>
-            {:else if about?.at}
-              <p>{about.count + about.more} found {when(about.at)}.</p>
+            {:else if isLookedAt(one)}
+              <!-- Its place is there from the start: what comes later would move the buttons. -->
+              <p>{about?.at ? `${about.count + about.more} found ${when(about.at)}.` : 'Asking…'}</p>
             {/if}
             {#if one.other}
               <p class="note">The shared file uses another connector than what you set, so that isn’t used.</p>

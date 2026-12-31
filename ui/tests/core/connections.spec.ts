@@ -331,6 +331,39 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
   })
 }
 
+// How a connection answers comes by itself, after the line with its buttons is there.
+for (const [width, height] of [
+  [1360, 820],
+  [390, 844],
+] as const) {
+  test(`the buttons of a line stay where they are once Flab has asked, ${width} wide`, async ({
+    page,
+    create,
+  }) => {
+    const bench = await create()
+    await openWithout(page, bench)
+    const gate = Promise.withResolvers<void>()
+    await page.route('**/api/connections/look', async (route) => {
+      await gate.promise
+      await route.continue()
+    })
+    await command(page, 'Connections')
+    await add(page, 'GitHub')
+    await saysWhatItMayDo(page)
+    await main(page).getByRole('button', { name: 'Add', exact: true }).click()
+    await resize(page, { width, height })
+    const added = line(page, 'Issues assigned to me')
+    await openLine(page, 'Issues assigned to me')
+    await added.getByText('More', { exact: true }).click()
+    const share = added.getByRole('link', { name: 'Share with your team: Issues assigned to me' })
+    await expect(share).toBeVisible()
+    const before = await share.boundingBox()
+    gate.resolve()
+    await expect(added).toContainText(/1 found \d/)
+    expect(await share.boundingBox()).toEqual(before)
+  })
+}
+
 /** Flab does what it is asked, and the answer to the yes never arrives. */
 async function loseTheReply(page: Page) {
   await page.route('**/api/**', async (route) => {
