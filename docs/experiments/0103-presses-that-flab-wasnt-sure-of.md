@@ -6,33 +6,34 @@
 
 Two page tests failed now and then after what you press in a tool began to happen at once. In `at-once.spec.ts`, a press on "Make" brought the dialog instead of being done, once in 16 runs. In `talk-tricks.spec.ts`, Flab refused a press in a tool right after a message was sent, once on GitHub, in WebKit. Are the tests at fault or Flab?
 
-**Short answer:** Flab in the first, the test in the second. Flab went by the time between a press on its own page and the keyboard's move into the tool. It now goes by what was pressed.
+**Short answer:** Flab in the first, the test in the second. Flab went by when the keyboard came into the tool. It now goes by where the last press was, and a few lines of its own in the page of each tool tell it.
 
 ## Setup
 
 - Flab's page tests, with the time of each press, each `blur` and each look at the keyboard written down.
-- A page with two tools in frames of another origin, without Flab.
+- Two tools in a workspace, pressed with the mouse and with keys.
 
 ## Result
 
 ### A press soon after one on Flab's page
 
-Flab is sure of a press in a tool if the keyboard went there after the last press on Flab's page. If it went there within 150 ms of that press, Flab took it for that press's own doing: a Tab, or a dialog that closed. Then nothing was noted, and since the keyboard stayed in the tool, no later press there counted for certain until 6 seconds after the one on the page.
+A click into a tool soon after a press beside it was real, and Flab asked all the same.
 
-- The test opens the tool with `Enter` in the command palette and clicks in the tool. In 10 runs with five tests at once, the click came 55 to 150 ms after the key went up, and the keyboard's move 195 to 290 ms after it. A little faster, and the next press asks.
-- So a person who clicks into a tool right after a press beside it was asked too.
+- The test opens the tool with `Enter` in the command palette and clicks in the tool. In 10 runs with five tests at once, the click came 55 to 150 ms after the key went up, and the keyboard's move 195 to 290 ms after it.
+- So the keyboard comes later than the press, by a time that depends on the computer. It says too little about the press.
 
-What brings the keyboard into a frame, measured without Flab:
+Now a script of Flab's runs first in the page of every tool and tells Flab's page of each press there. What it tells, in Chromium and in WebKit:
 
-| What happens | Chromium | WebKit |
-| --- | --- | --- |
-| A dialog closes, by its button or `Escape` | Never goes into the frame | Never goes into the frame |
-| The page calls `focus()` | `blur` in the same call | `blur` in the same call |
-| Tab to something on the page | `focusin` before the next task | `focusin` before the next task |
+| What happens in the tool | Told |
+| --- | --- |
+| A click, or a key such as `Enter` | Yes, with when it was |
+| `Tab`, `Escape`, `Ctrl+K`, `Ctrl+I`, `Shift` alone, or a key that repeats while it is held down | No |
+| The tool gets the keyboard | No |
+| The tool's own code makes an event or calls `click()` | No |
 
-- So what was pressed says more than the time does. Only Flab's own call and a Tab are no press in the tool. Flab marks its own calls, and now also the one after a panel closes.
-- After a Tab that didn't go to something on the page in the same moment, the next move into a tool counts as that Tab. If it was a press after all, Flab asks.
-- Any other move into the tool is a press there, however soon.
+- Flab is certain if the last press anywhere was in this tool, at most 5 seconds ago. Presses on Flab's own page and in other tools count for that too.
+- If Flab isn't certain, it asks. Without a press in the tool, or the keyboard in it, it does nothing.
+- The script never says which key it was.
 
 ### A look between the click and what Flab does
 
@@ -52,12 +53,12 @@ The first row fails in the same line and with the same sentence as on GitHub. Th
 
 ## What follows
 
-- What a move of the keyboard means is told by what was pressed, and not by how long ago.
+- Where the last press was decides, and not how the keyboard moves.
 - Whatever in Flab brings the keyboard into a tool calls `brings` first.
 - A test that looks at the keyboard after a click does so one task later.
 
 ## Repeat it
 
-The tests "a press in a tool counts right after one on Flab's page" and "a tool gets the map also if the browser says of the press a moment later" bring the moments about on purpose. For the table: note `blur`, `focusin` and `keydown` in a page with a frame of another origin.
+The tests "a press in a tool counts right after one on Flab's page", "a click and a key count at once in each of two tools" and "a tool gets the map also if the browser says of the press a moment later" bring the moments about on purpose.
 
 **Not tested:** Firefox and Safari, where Flab is never certain and asks.

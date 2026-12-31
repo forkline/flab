@@ -51,7 +51,10 @@ export default defineConfig({
       ? [
           {
             name: 'firefox',
-            testMatch: /core\/(early-yes|previews|preview-tricks)\.spec\.ts/,
+            testMatch: [
+              /core\/(early-yes|previews|preview-tricks)\.spec\.ts/,
+              /isolation\.spec\.ts/,
+            ],
             metadata: { core: true },
             use: { browserName: 'firefox' as const },
           },
