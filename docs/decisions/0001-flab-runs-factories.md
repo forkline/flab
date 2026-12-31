@@ -38,7 +38,7 @@ The whole table is in [Tech stack](../stack.md).
 - **V3, unattended work:** automations of products, a server, phone access, connectors and crash recovery.
 - V1 is for one person, on Linux, in the browser, on their own computer, with OpenCode and Claude Code as engines ([0100](0100-claude-code-through-an-adapter-of-flabs-own.md)).
 - One's own automations at a time are in V1. They start a conversation on your computer, and nothing of a product ([0021](0021-triggers-in-products.md#one-of-your-own)).
-- Flab is its own first product. V1 is done after a week of building Flab in Flab.
+- Flab is its own first product. V1 was to be done after a week of building Flab in Flab. Since 31 December 2026 the tasks of [milestones 1 and 2 of the workspace](../plans/workspace-and-harnesses.md#the-order-of-work) are the test instead, and work goes on without a pause.
 - Screens adapt to a phone in V1. Access from a phone waits for V3, because it needs secure remote access.
 
 The steps are in the [plan](../plan.md).
