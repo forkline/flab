@@ -61,7 +61,11 @@ async function save(event: Event) {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach (element) => {
+    element.showModal()
+    // Not when the field gets the focus: WebKit puts the caret at the start after that.
+    element.querySelector('input')?.select()
+  }}
   aria-labelledby="rename-title"
   onclose={onClose}
 >
@@ -77,7 +81,6 @@ async function save(event: Event) {
       value={title}
       oninput={keepShort}
       oncompositionend={keepShort}
-      onfocus={(event) => event.currentTarget.select()}
     >
     <p id="rename-empty" class="small quiet">
       Leave it empty for the title that the engine gives, or else the beginning of your first
