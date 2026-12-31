@@ -610,8 +610,9 @@ impl<'a> Runner<'a> {
         asked: &mut UnboundedReceiver<Asked>,
     ) -> acp::Result<Why> {
         let session = self.talk.session().map(str::to_owned);
+        let had_mode = self.talk.mode().is_some();
         let opened = {
-            let mut opening = std::pin::pin!(engine.open(session.as_deref(), access));
+            let mut opening = std::pin::pin!(engine.open(session.as_deref(), had_mode, access));
             loop {
                 tokio::select! {
                     opened = &mut opening => break opened,
