@@ -113,7 +113,7 @@ One title, worked out from the two files each time, so that the list, the bar ab
 
 - **`held` and `failed` are two facts.** A message that is held was never sent, and still waits for you. A turn that failed was sent.
 - **`came` is missing while it works.** An answer arrives piece by piece, and the list doesn't read the record again for each one, so it would be old.
-- **What comes for you** is an answer, what the engine says by itself after a turn, a question, an interruption and a message that is held. A second question counts while the first is open. A question that what you allowed before answers doesn't, and neither does the end of what you stopped. An interruption counts once, also when its line is written much later. No clock is part of `mark`.
+- **What comes for you** is an answer, words that the engine says by itself after a turn, a question, an interruption and a message that is held. A second question counts while the first is open. A question that what you allowed before answers doesn't, and neither does the end of what you stopped. An interruption counts once, also when its line is written much later. `mark` is a line of the record and no time. What you pressed counts for a line only if you pressed it by then, so a later press changes nothing that was counted.
 - **In a list and a query, a tool of your own gets no `wanted` and no `came`,** and only `yes` for `failed` and `held`. A query has only `held`.
 - **`wanted` and `came` are in the list and with `read`,** not in search results. A list takes them for the rows that it gives, [so that 1,000 conversations are listed about as fast as before](../experiments/0150-a-list-that-says-more.md).
 

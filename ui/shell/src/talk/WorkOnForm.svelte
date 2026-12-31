@@ -32,7 +32,7 @@ let busy = $state(false)
 let problem = $state<string>()
 
 $effect(() => {
-  const reader = api.reader(() => {})
+  const reader = api.reader('flab', () => {})
   void (reader.list('flab/work', null) as Promise<Work[]>).then(
     (all) => {
       // The open ones first, and both in the order that Flab gave them.

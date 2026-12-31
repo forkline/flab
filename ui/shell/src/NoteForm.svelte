@@ -108,7 +108,7 @@ let busy = $state(false)
 let dialog = $state<HTMLDialogElement>()
 let changed = $state.raw<{ diff: string; base: string | null }>()
 
-const reader = untrack(() => api.reader(() => {}))
+const reader = untrack(() => api.reader('flab', () => {}))
 onDestroy(() => reader.close())
 async function load() {
   problem = undefined

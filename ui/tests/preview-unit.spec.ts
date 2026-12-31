@@ -104,7 +104,7 @@ function there() {
 test('a preview writes into a copy that only it sees', async () => {
   const { copy, notes } = there()
   let changes = 0
-  const reader = copy.reader(() => changes++)
+  const reader = copy.reader('flab', () => changes++)
   await reader.list(kind, null)
 
   const made = await copy.write('', { type: 'create', kind, data: { text: 'three', size: 3 } })
@@ -120,7 +120,7 @@ test('a preview writes into a copy that only it sees', async () => {
     result: 'done',
   })
 
-  const now = copy.reader(() => {})
+  const now = copy.reader('flab', () => {})
   const texts = (await now.list(kind, null)).map((one) => (one as SharedRecord).data.text)
   expect(texts).toEqual(['four', 'three', 'TWO'])
   expect(await now.read(ref('b'))).toMatchObject({ data: { text: 'TWO' }, revision: 4 })
@@ -570,23 +570,24 @@ test('what a tool runs and what its kinds are called stand in quotes that they c
   ])
 })
 
-test('Flab knows which readers are those of a tool, also in a preview', async () => {
-  const who: (boolean | undefined)[] = []
+test('Flab knows what the tool of a reader may read, also in a preview', async () => {
+  const who: ('flab' | string[])[] = []
   const { api } = there()
   const real = {
     ...api,
     reader(...given: Parameters<FlabApi['reader']>) {
-      who.push(given[2])
+      who.push(given[0])
       return api.reader(...given)
     },
   } as unknown as FlabApi
   const { close } = await preview({ isIn: false, pressed: false }, { api: real })
-  expect(new Set(who)).toEqual(new Set([true]))
+  expect(who.length).toBeGreaterThan(0)
+  for (const reads of who) expect(reads).toEqual(['flab/run', kind])
   who.length = 0
   const copy = copyOf(real, 'local/notes')
-  copy.reader(() => {}, undefined, true)
-  copy.reader(() => {})
-  expect(who).toEqual([true, undefined])
+  copy.reader(['flab/evidence'], () => {})
+  copy.reader('flab', () => {})
+  expect(who).toEqual([['flab/evidence'], 'flab'])
   close()
 })
 

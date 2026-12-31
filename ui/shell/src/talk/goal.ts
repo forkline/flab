@@ -11,7 +11,7 @@ const read = async <T>(
   api: FlabApi,
   ask: (reader: ReturnType<FlabApi['reader']>) => Promise<T>,
 ) => {
-  const reader = api.reader(() => {})
+  const reader = api.reader('flab', () => {})
   try {
     return await ask(reader)
   } finally {

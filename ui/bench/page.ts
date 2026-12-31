@@ -31,7 +31,7 @@ const api = createData({
     return known
   },
 })
-const reader = api.reader(() => {})
+const reader = api.reader('flab', () => {})
 await reader.read(ref('flab/evidence', 'large-diff'))
 
 const bench = {

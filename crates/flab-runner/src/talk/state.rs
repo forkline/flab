@@ -274,6 +274,8 @@ struct Turn {
     edits: BTreeMap<String, Vec<String>>,
     /// What went wrong, if the engine answered with an error.
     failed: Option<String>,
+    /// The person ended it with "Stop".
+    stopped: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -669,7 +671,7 @@ impl Talk {
         }
         match event {
             Event::RunnerStarted { .. } => {
-                self.lose("the runner went away");
+                self.lose_at("the runner went away", Some(at));
                 self.held = None;
             }
             Event::WorktreeCreated { base, .. } => {
@@ -692,7 +694,7 @@ impl Talk {
                 if self.open_stops().next().is_some() {
                     self.runs_on = RunsOn::default();
                 }
-                self.lose("the engine ended");
+                self.lose_at("the engine ended", Some(at));
             }
             Event::SessionOpened { session } => {
                 self.agents.open(&session);
@@ -743,6 +745,7 @@ impl Talk {
                     ended: None,
                     edits: BTreeMap::new(),
                     failed: None,
+                    stopped: false,
                 });
             }
             Event::EngineNotified {
@@ -828,13 +831,17 @@ impl Talk {
                     note_words(&mut self.words, &mut self.words_ended, &params["update"]);
                     // Outside of a turn, it goes on by itself, and doesn't wait any more.
                     if turn.end != TurnEnd::Open {
-                        let cancelled =
-                            matches!(&turn.end, TurnEnd::Ended(by) if by == "cancelled");
+                        let stopped = turn.stopped;
                         if self.settling {
                             self.woke(at);
                         }
-                        // Not the last words of a turn that the person stopped.
-                        if !cancelled {
+                        // There is something to read only in words, and the last ones before a
+                        // "Stop" are what the person ended.
+                        let says = kind == Some("agent_message_chunk")
+                            && params["update"]["content"]["text"]
+                                .as_str()
+                                .is_some_and(|text| !text.trim().is_empty());
+                        if says && !stopped && !self.is_stopping(Some(at)) {
                             self.comes();
                         }
                     }
@@ -846,14 +853,15 @@ impl Talk {
                 self.over = Some(at);
                 self.words_ended = true;
                 // An engine can answer a cancel with an error too.
-                let stopped =
-                    (stop_reason == "cancelled" || stop_reason == "error") && self.was_stopped();
+                let stopped = (stop_reason == "cancelled" || stop_reason == "error")
+                    && self.is_stopping(Some(at));
                 if !stopped {
                     self.comes();
                 }
                 if let Some(turn) = self.turns.last_mut() {
                     let failed = stop_reason == "error" && !stopped;
                     turn.failed = failed.then(|| error.unwrap_or_default());
+                    turn.stopped = stopped;
                     turn.end = TurnEnd::Ended(stop_reason);
                     turn.ended = Some(at);
                 }
@@ -879,7 +887,7 @@ impl Talk {
                 turn,
                 unsent,
             } => {
-                self.lose(&reason);
+                self.lose_at(&reason, Some(at));
                 if turn == self.turn()
                     && let Some(turn) = self.turns.last_mut()
                 {
@@ -963,12 +971,19 @@ impl Talk {
         self.mark = self.mark.max(2 * self.recorded as u64);
     }
 
-    /// Whether somebody pressed "Stop" for the latest turn. What a person ends themselves is
-    /// no failure, and nothing that came for them.
-    fn was_stopped(&self) -> bool {
+    /// Whether a "Stop" for the latest turn is under way. What a person ends themselves is no
+    /// failure, and nothing that came for them.
+    ///
+    /// `said.jsonl` is read as a whole before the record. So for a line of the record, only what
+    /// was said until its time counts, and a later press changes nothing. A runner writes what a
+    /// press made it do at that time or later.
+    fn is_stopping(&self, until: Option<Timestamp>) -> bool {
         let turn = self.turn();
-        self.said()
-            .any(|one| matches!(one.what, What::Stop { turn: of } if of == turn))
+        self.said().any(|one| {
+            matches!(one.what, What::Stop { turn: of } if of == turn)
+                && !self.stopped.contains(&one.id)
+                && until.is_none_or(|until| one.at <= until)
+        })
     }
 
     fn add_asked(
@@ -996,15 +1011,16 @@ impl Talk {
         });
     }
 
-    /// The latest question comes for the person, unless what was allowed for the conversation
-    /// before answers it, and nobody is asked.
+    /// The latest question comes for the person, unless nobody is asked: what was allowed for
+    /// the conversation before answers it, or a "Stop" is under way and cancels it.
     fn asks_the_person(&mut self) {
         let new = self.asked.last();
         let is_allowed = new.is_some_and(|new| {
-            let mut allowed = self.allowed();
+            let mut allowed = self.allowed(Some(new.at));
             allowed.any(|(_, before)| before.id != new.id && before.is_yes_to(new))
         });
-        if !is_allowed {
+        let cancels = new.is_some_and(|new| self.is_stopping(Some(new.at)));
+        if !is_allowed && !cancels {
             self.comes();
         }
     }
@@ -1056,13 +1072,18 @@ impl Talk {
     }
 
     /// The answers that allow something for the whole conversation, and what they were given for.
-    fn allowed(&self) -> impl Iterator<Item = (&Said, &Asked)> {
-        self.said().filter_map(|said| {
+    /// With `until`, as it was then.
+    fn allowed(&self, until: Option<Timestamp>) -> impl Iterator<Item = (&Said, &Asked)> {
+        let then = move || {
+            let was_said = move |one: &&Said| until.is_none_or(|until| one.at <= until);
+            self.said().filter(was_said)
+        };
+        then().filter_map(move |said| {
             let What::Answer { request, answer } = &said.what else {
                 return None;
             };
             let forgotten = || {
-                let mut all = self.said();
+                let mut all = then();
                 all.any(|one| matches!(&one.what, What::Forget { answer } if *answer == said.id))
             };
             if *answer != Choice::Conversation || forgotten() {
@@ -1092,7 +1113,7 @@ impl Talk {
             _ => None,
         });
         own.or_else(|| {
-            let mut allowed = self.allowed();
+            let mut allowed = self.allowed(None);
             let (said, _) = allowed.find(|(_, before)| before.is_yes_to(asked))?;
             let option = option(&asked.request, ONCE)?.to_owned();
             Some((said.id.as_str(), Answer::Permission(Some(option))))
@@ -1107,11 +1128,17 @@ impl Talk {
 
     /// Whoever held the engine is gone, or the engine is.
     pub fn lose(&mut self, reason: &str) {
+        self.lose_at(reason, None);
+    }
+
+    /// The same as a line of the record says it, with its time.
+    fn lose_at(&mut self, reason: &str, until: Option<Timestamp>) {
+        let stopping = self.is_stopping(until);
         if self.is_busy() {
             self.interrupted = Some(reason.to_owned());
             self.over = Some(self.heard);
             // Right after the last line, so that the line which says it later doesn't come again.
-            if !self.was_stopped() {
+            if !stopping {
                 self.mark = self.mark.max(2 * self.heard_line as u64 + 1);
             }
         }
@@ -1119,6 +1146,7 @@ impl Talk {
             && turn.end == TurnEnd::Open
         {
             turn.end = TurnEnd::Interrupted;
+            turn.stopped = stopping;
         }
         for asked in &mut self.asked {
             if asked.end == AskedEnd::Open {
@@ -1435,7 +1463,7 @@ impl Talk {
                 }
             }
             What::Forget { answer } => {
-                if self.allowed().any(|(said, _)| said.id == *answer) {
+                if self.allowed(None).any(|(said, _)| said.id == *answer) {
                     Ok(())
                 } else {
                     refuse(&format!("{answer} allows nothing now"))
@@ -1679,7 +1707,7 @@ impl Talk {
         let turn = self.turns.last()?;
         let why = match turn.end {
             TurnEnd::Ended(_) => turn.failed.as_deref(),
-            TurnEnd::Interrupted => self.interrupted.as_deref().filter(|_| !self.was_stopped()),
+            TurnEnd::Interrupted => self.interrupted.as_deref().filter(|_| !turn.stopped),
             TurnEnd::Open => None,
         };
         why.map(|why| first_of(why, CAME))
@@ -1702,7 +1730,7 @@ impl Talk {
                 .extend(asked.filter_map(|one| self.asked_span(one)));
             agent.spans.sort_by_key(|span| span.from);
         }
-        let allowed = self.allowed().filter_map(|(said, asked)| {
+        let allowed = self.allowed(None).filter_map(|(said, asked)| {
             let by = AskedEnd::Answered(Some(said.id.clone()));
             Some(Allowed {
                 answer: said.id.clone(),
@@ -2389,5 +2417,122 @@ mod tests {
             (report.failed.as_deref(), report.mark),
             (Some("cancelled it"), 4)
         );
+    }
+
+    #[test]
+    fn work_without_words_after_a_turn_is_nothing_that_comes() {
+        let said = [message("m1", 0, "Go")];
+        let by_itself = |update: Value| {
+            let params = json!({ "sessionId": "s1", "update": update });
+            line(
+                3,
+                json!({ "type": "engine.notified", "method": "session/update", "params": params }),
+            )
+        };
+        let text = |text: &str| json!({ "type": "text", "text": text });
+        let events = [
+            sending(1, 1),
+            ended(2),
+            by_itself(json!({ "sessionUpdate": "agent_thought_chunk", "content": text("Hm.") })),
+            by_itself(json!({ "sessionUpdate": "tool_call", "toolCallId": "1" })),
+            by_itself(json!({ "sessionUpdate": "tool_call_update", "toolCallId": "1" })),
+            by_itself(json!({ "sessionUpdate": "agent_message_chunk", "content": text("") })),
+            chunk(4, "Done too."),
+        ];
+        assert_eq!(marks(&said, &events), [0, 4, 4, 4, 4, 4, 14]);
+    }
+
+    fn stop(minute: i64) -> Value {
+        json!({ "id": "s1", "at": at(minute), "type": "stop", "turn": 1 })
+    }
+
+    fn failed(minute: i64) -> Value {
+        line(
+            minute,
+            json!({ "type": "turn.ended", "stop_reason": "error", "error": "no", "turn": 1 }),
+        )
+    }
+
+    #[test]
+    fn a_later_stop_leaves_what_an_error_brought() {
+        let child = json!({
+            "rootSessionId": "s1", "childSessionId": "a", "parentSessionId": "s1",
+            "type": "status", "status": "running",
+        });
+        let events = [
+            line(0, json!({ "type": "session.opened", "session": "s1" })),
+            sending(1, 1),
+            line(
+                1,
+                json!({
+                    "type": "engine.notified",
+                    "method": "opencode/session/child_update",
+                    "params": child,
+                }),
+            ),
+            failed(2),
+            line(2, json!({ "type": "agents.waiting" })),
+        ];
+        let before = read(&[message("m1", 0, "Go")], &events).report(true);
+        assert_eq!((before.state, before.mark), (State::Working, 8));
+
+        // The person stops the agent that still works.
+        let said = [message("m1", 0, "Go"), stop(5)];
+        let report = read(&said, &events).report(true);
+        assert_eq!((report.mark, report.failed.as_deref()), (8, Some("no")));
+        let ends = [
+            line(6, json!({ "type": "engine.exited" })),
+            line(6, json!({ "type": "stopped", "stop": "s1" })),
+        ];
+        let report = read(&said, &[&events[..], &ends].concat()).report(false);
+        assert_eq!((report.mark, report.failed.as_deref()), (8, Some("no")));
+    }
+
+    #[test]
+    fn the_last_words_of_what_was_stopped_are_nothing_that_comes() {
+        let said = [message("m1", 0, "Go"), stop(2)];
+        let stopped = line(3, json!({ "type": "stopped", "stop": "s1" }));
+        let events = [sending(1, 1), failed(3), stopped, chunk(4, "Half a")];
+        assert_eq!(marks(&said, &events), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn what_was_allowed_or_taken_back_later_changes_no_mark() {
+        let yes = |minute| {
+            json!({
+                "id": "a1", "at": at(minute), "type": "answer", "request": "r1",
+                "answer": "conversation",
+            })
+        };
+        let events = [sending(1, 1), asks(2, "r1", "ls"), asks(3, "r2", "ls")];
+        // Both were open when the person allowed the first one for the conversation.
+        let said = [message("m1", 0, "Go"), yes(4)];
+        assert_eq!(marks(&said, &events), [0, 4, 6]);
+        // Said at the same time as the question, it was said before it.
+        let said = [message("m1", 0, "Go"), yes(3)];
+        assert_eq!(marks(&said, &events), [0, 4, 4]);
+        // Taking it back later doesn't make the second one one that was asked.
+        let back = json!({ "id": "f1", "at": at(9), "type": "forget", "answer": "a1" });
+        let said = [message("m1", 0, "Go"), yes(2), back];
+        assert_eq!(marks(&said, &events), [0, 4, 4]);
+    }
+
+    #[test]
+    fn a_question_during_a_stop_asks_nobody() {
+        let said = [message("m1", 0, "Go"), stop(2), message("m2", 5, "Again")];
+        let cancelled = line(
+            3,
+            json!({ "type": "turn.ended", "stop_reason": "cancelled", "turn": 1 }),
+        );
+        let events = [
+            sending(1, 1),
+            asks(3, "r1", "ls"),
+            cancelled,
+            line(3, json!({ "type": "stopped", "stop": "s1" })),
+            sending(5, 2),
+            // The next turn's question is asked, whatever was stopped before.
+            asks(6, "r2", "rm notes"),
+        ];
+        assert_eq!(marks(&said, &events), [0, 0, 0, 0, 0, 12]);
     }
 }

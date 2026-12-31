@@ -51,7 +51,7 @@ const rows = $derived.by(() => {
 })
 
 async function read<T>(ask: (reader: ReturnType<FlabApi['reader']>) => Promise<T>) {
-  const reader = api.reader(() => {})
+  const reader = api.reader('flab', () => {})
   try {
     return await ask(reader)
   } finally {

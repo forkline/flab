@@ -75,7 +75,9 @@ fn a_run_from_start_to_branch() {
         let evidence = visits[visit]["evidence"].as_array().unwrap().iter();
         let found = evidence.clone().find(|one| one["type"] == kind).unwrap();
         let path = found["id"].as_str().unwrap().split_once('/').unwrap().1;
-        server.get(&format!("{run}/evidence/{path}"))
+        let read = server.get(&format!("{run}/evidence/{path}"));
+        assert_eq!(server.get(&format!("{run}/evidence/{path}?of=run")), read);
+        read
     };
     assert_eq!(evidence(0, "check")["status"], "failed");
     assert_eq!(evidence(0, "check")["log"], "wrong\n");
