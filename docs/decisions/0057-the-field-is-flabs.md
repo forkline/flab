@@ -20,7 +20,7 @@ The good part of a conversation is often its end: "so round once, at the total".
 
 1. one line with what the agent does now, and its clock
 2. one question of the engine ([0055](0055-where-a-conversation-works.md)), with the agent that asks. If there are more, "1 of 3" and two arrows lead through them. A map of agents ([0081](0081-every-way-of-working.md)) can point at one, and you answer it here.
-3. a message that waits, a tool that the agent made, and "3 files changed" with "Keep…"
+3. a message that waits, a tool that the agent made, and [what the private copy holds](#what-the-private-copy-holds-stays-in-view) with "Keep…"
 4. the field, with [what goes along](#what-goes-along), [the engine and the model](#the-engine-and-the-model-are-in-the-field), and "Send" and "Stop"
 5. one quiet line that says where it works
 
@@ -33,6 +33,28 @@ Without a conversation, the same strip starts one.
 **A tool can suggest, and you send.** `flab.request('flab/conversation.draft', conversation, { text })` puts text into the field if it is empty. Otherwise it is refused with a reason. So is a request without a click in the tool, so it never comes while you have the keyboard in the field. Empty lines at both ends, and more than one in a row, are taken out. The strip says which tool it came from until the text is sent or you empty the field, also after you change it: “From the tool “Conversation””, quietly, and for a tool of your own also where it is, so that it can't pass for one of Flab's with the same title. A second press on a block in an answer ([0028](0028-shape-of-blocks.md)) may replace the text that the first one put there, if you haven't changed it.
 
 **What you wrote and didn't send stays** in the page's storage in this browser, one draft for each conversation. Every tab has the same one: what one tab sends leaves the field of the others, unless it was changed there. Flab empties a field only if it holds exactly the words that were sent. It never cuts them out of a longer text. So what you type while the first message of a new conversation is on its way is in the field of the conversation that the message made, after the words that were sent, and the next new one begins empty. What another tab writes meanwhile stays in that tab's new one. So do the words if you are writing another new one then, such as in another workspace. The cards of the notes, which Flab put there for the next one, stay in the new one. The cards of “Work on this” and the link to the work item are removed when the message arrives, as before. The page keeps in the same way what you typed for a new work item, for a run that you didn't start, for a new tool and for a change of each of yours. So nothing has to ask before a window closes, also not the window of the desktop app, which keeps this storage in Flab's data folder ([experiment 84](../experiments/0084-what-the-tests-found-in-webkit.md)).
+
+### What the private copy holds stays in view
+
+**The line says all that the copy holds and no branch has,** such as "2 files changed +11 −2, in no branch of your repository", and not what the last turn changed. It stays through turns that change nothing, a reload and a new start of Flab.
+
+**There is no line** while the copy is as the conversation began, also with the files that you took along; if all is as at the commit it was made from; if a branch that Flab made has exactly what the copy holds; and after the copy was removed. A conversation in your own folder or in an empty one never has one.
+
+**Kept means that your repository still has it,** by the same test as [removing the copy](0088-finding-and-deleting.md) uses: some branch, tag or other ref there has the commit. So if you delete the branch, or move it away from that commit, the line comes back. If Flab can't tell, it says so and doesn't call it kept.
+
+**The number is what a branch made now would get,** not what the engine showed, because a command can change files without that. So:
+
+- A renamed file counts as one that is gone and one that is new. A binary file, and one from 1 MB on, has no lines.
+- Once something changed, the files that you took along count too, because a branch has them. That is why the line says "in no branch of your repository" and not that they are only in the copy: you may have them yourself, and the engine can have branches of its own there.
+- After a branch, more changes bring the line back, also when a file of the branch is removed again. It counts all since the copy was made, as the next branch has all of it, and says "changed since the branch was made".
+- **If no branch can be made, the line says why,** as making one would: a repository of its own inside the copy, a submodule with files that aren't committed, or one moved to a commit that nobody else has. Only while the count is new, because the reason may be over.
+- While the engine works, nothing is counted and nothing can be kept. The line stays, says "before this turn", or "as of an earlier turn" if turns followed each other, and has no button. A page that was loaded during a turn has no line until the engine is done.
+- Right after something happened, and until it is counted again, the line has the old numbers, says nothing of where they are, and has no button.
+- **If it can't be counted, the line says why.** It never says nothing instead.
+
+**Counting stores nothing.** It happens when you open a conversation, and nobody asked for that yet, so no content of a file may end up in a repository, however large it is. Git compares the files with an index of Flab's own that has the paths that a branch would have, and what it writes goes away with that folder ([experiment 152](../experiments/0152-counting-what-a-private-copy-holds.md)). It still reads every file. So the page asks only for the conversation that it shows, once at a time: when it opens it, after something happened in it, and when you come back to the window. A list doesn't count.
+
+**A known limit:** a filter of yours runs on every file that it is for, also an unchanged one, each time. Git LFS would copy all of its files for each count, into the folder that goes with it.
 
 ### The engine and the model are in the field
 
@@ -243,7 +265,7 @@ How this is done is in [the plan](../plans/wave-4-the-working-day.md#9-next-step
 - `flab talk` has no way to add something yet. Nor the notes of a product.
 - "Next step" works when the engine is gone, or the conversation is a year old. Flab's own text is plain. It is a start, not a summary. If you let the engine write, it sees its own summary in later turns.
 - Changing the title after a failure can leave a branch or a work item from the first try. The form lists what was made.
-- Looking at the copy writes Git objects into the private repository, as making a branch does. Nothing in the person's folder changes its content.
+- Looking at the copy writes Git objects into the private repository, as making a branch does. Counting it doesn't. Nothing in the person's folder changes its content.
 - A work item made before this has no `wrote`, and an older Flab refuses a source with it.
 
 ## See also

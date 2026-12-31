@@ -103,6 +103,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 124 | [Why did “Add to the menu” go away before the press?](0124-the-button-that-went-before-the-press.md) | A look that the page had sent earlier brought the button, and the next one saw the file that the test wrote then. The test was at fault. It now writes the file while the press is on its way. |
 | 130 | [What do the real engines do when a test runs them without an account?](0130-the-real-engines-in-a-test.md) | Both work behind a proxy that leads nowhere. OpenCode asks for its list of models at each start. Claude Code takes the mode that asks nothing only in a session that began in it, and `auto` only with some models. |
 | 151 | [How do T3 Code and Flab compare in use?](0151-a-walk-through-t3-code-and-flab.md) | One walk through both with small tasks. T3 Code shows more without a press, and a change is easier to read. Flab is ahead in private copies, messages that wait, and approvals that show the change. |
+| 152 | [What does it cost to count what a private copy holds?](0152-counting-what-a-private-copy-holds.md) | Git compares with an index of the paths that a branch would have, which stores nothing: about 1 s for 50,000 files of 4 kB. It grows with all files of the copy. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

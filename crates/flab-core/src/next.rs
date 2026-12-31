@@ -58,6 +58,31 @@ pub struct NextLook {
     pub busy: Option<String>,
 }
 
+/// What the private copy of a conversation holds that no branch has, which the line at the field
+/// says. All zero and empty without a copy, and if there is nothing to keep.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct InCopy {
+    /// Those that a branch made now would have.
+    pub files: usize,
+    pub added: u64,
+    pub removed: u64,
+    /// The person's repository has a branch that was made from the copy, with less than this.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub partly: bool,
+    /// Why no branch can be made of the copy as it is, so that something in it can't be kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
+    /// Why it isn't known whether a branch has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unsure: Option<String>,
+    /// The engine works, so nothing is counted.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub works: bool,
+    /// Why it isn't known. This is never the same as nothing.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
 /// How far the engine is with the summary that was asked for.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -197,6 +222,42 @@ impl Core {
             elsewhere: talk::elsewhere(&dir),
             copy_problem,
             busy,
+        })
+    }
+
+    /// Counts what the private copy holds, which reads every file of it. So it is only asked for
+    /// the conversation that somebody looks at, and not for a list. Stores nothing of what the
+    /// files hold.
+    pub async fn in_copy(&self, id: &str) -> Result<InCopy> {
+        let summary = self.conversation(id)?.summary;
+        // `copy` is false as soon as somebody asked to remove it.
+        if !summary.copy || summary.closing.is_some() {
+            return Ok(InCopy::default());
+        }
+        if matches!(summary.state, Some(State::Working | State::Asking)) {
+            return Ok(InCopy {
+                works: true,
+                ..InCopy::default()
+            });
+        }
+        let dir = self.conversation_folder(id)?;
+        Ok(match talk::copy_held(&dir).await {
+            Ok(held) => {
+                let held = held.unwrap_or_default();
+                InCopy {
+                    files: held.files,
+                    added: held.added,
+                    removed: held.removed,
+                    partly: held.partly,
+                    blocked: held.blocked,
+                    unsure: held.unsure,
+                    ..InCopy::default()
+                }
+            }
+            Err(error) => InCopy {
+                problem: Some(error.to_string()),
+                ..InCopy::default()
+            },
         })
     }
 

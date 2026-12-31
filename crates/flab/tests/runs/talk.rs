@@ -1309,3 +1309,39 @@ fn everybody_learns_when_a_command_in_the_background_ends() {
     let record = fs::read_to_string(bench.talk_dir(&own).join("events.jsonl")).unwrap();
     assert!(!record.contains("engine.stopping"), "{record}");
 }
+
+/// Conversations of before have this file too.
+#[test]
+fn the_file_of_claude_codes_cost_is_not_said_to_be_somebody_elses() {
+    let bench = Bench::talking(&json!([]));
+    let script = json!({"turns": [[{"say": "Done"}, {"result": true}]]});
+    let variables = with_claude(&bench, &script);
+    let variables = variables
+        .each_ref()
+        .map(|(name, value)| (*name, value.as_str()));
+    let server = bench.serve_in(&[], &variables);
+    let own = start_with_claude(&server);
+    let folder = bench.talk_dir(&own);
+    wait_until("the end of the turn and of the runner", || {
+        let now = server.get(&format!("/api/conversations/{own}"));
+        now["state"] == "ready"
+            && now["turn"] == 1
+            && !flab_runner::talk::has_runner(&folder).unwrap()
+    });
+    let costs: Vec<_> = fs::read_dir(&folder)
+        .unwrap()
+        .map(|one| one.unwrap().file_name().into_string().unwrap())
+        .filter(|name| name.starts_with("claude-"))
+        .collect();
+    assert_eq!(costs.len(), 1, "{costs:?}");
+    let named = || {
+        let path = format!("/api/conversations/{own}/delete");
+        server.post(&path, &json!({}))["loses"]["others"].clone()
+    };
+    assert_eq!(named(), Value::Null);
+    fs::write(folder.join("claude-notes.json"), "{}").unwrap();
+    assert_eq!(named(), json!(["claude-notes.json"]));
+    // The right name, and something else in it.
+    fs::write(folder.join(&costs[0]), "mine").unwrap();
+    assert_eq!(named(), json!([costs[0], "claude-notes.json"]));
+}

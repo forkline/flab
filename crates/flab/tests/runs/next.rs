@@ -411,6 +411,13 @@ fn a_repository_inside_the_copy_stops_only_what_would_be_made_from_it() {
 
         let work = json!({"make": "work", "title": "A part", "wrote": "flab", "key": "w"});
         made(&server, &own, &work);
+        // The line at the field says why as well, and never that there is nothing.
+        let found = in_copy(&server, &own);
+        let why = found["blocked"].as_str().or(found["problem"].as_str());
+        assert!(
+            why.unwrap_or_default().contains(says),
+            "{break_it}: {found}"
+        );
         let branch = json!({
             "make": "branch", "title": "A part", "wrote": "flab", "key": "b",
             "from": {"type": "copy", "tree": "0".repeat(40)},
@@ -526,6 +533,9 @@ fn looking_at_a_copy_runs_nothing_that_the_engine_left_there() {
     assert_eq!(shown["copy_problem"], Value::Null, "{shown}");
     let noted = shown["copy"]["uncommitted"].as_str().unwrap_or_default();
     assert!(noted.contains("aren't committed"), "{shown}");
+    // Counting looks at the same files, and runs nothing either.
+    assert!(in_copy(&server, &own)["blocked"].is_string());
+    assert_eq!(ran(&bench), Vec::<String>::new());
     // A branch is refused, since it wouldn't get what was changed in the repository inside.
     let (status, refused) = make(&server, &own, &from_copy(&server, &own, "k"));
     assert_eq!(status, 409, "{refused}");
@@ -616,6 +626,8 @@ fn the_persons_own_filters_still_work_on_a_copy() {
         bench.git("shop", &["cat-file", "blob", &format!("{name}:a.up")]),
         "ABC"
     );
+    // A count goes through them too, so it finds the branch to hold the same.
+    assert_eq!(in_copy(&server, &own), held(0, 0, 0));
 }
 
 #[test]
@@ -702,6 +714,7 @@ fn git_goes_into_no_repository_inside_the_copy_however_it_got_there() {
     let shown = look(&server, &own);
     let problem = shown["copy_problem"].as_str().unwrap();
     assert!(problem.contains("repository of its own"), "{shown}");
+    assert!(in_copy(&server, &own)["blocked"].is_string());
     assert_eq!(ran(&bench), Vec::<String>::new());
     springs(&bench, &bench.talk_dir(&own), &["ran-new", "ran-deep"]);
 }
@@ -857,4 +870,314 @@ fn a_run_has_the_notes_that_the_person_saw() {
     assert!(notes.contains("About new.rs."), "{notes}");
     assert!(notes.contains("- old (about greeting.txt)"), "{notes}");
     assert!(!notes.contains("About greeting.txt."), "{notes}");
+}
+
+/// What the line at the field says of the private copy.
+fn in_copy(server: &Server, conversation: &str) -> Value {
+    server.get(&format!("/api/conversations/{conversation}/copy"))
+}
+
+fn held(files: usize, added: u64, removed: u64) -> Value {
+    json!({"files": files, "added": added, "removed": removed})
+}
+
+/// Sends another message and waits for the end of the turn with this number.
+fn turn(server: &Server, conversation: &str, number: u64) {
+    let message = json!({"text": "Go on", "key": format!("message {number}")});
+    server.post(
+        &format!("/api/conversations/{conversation}/messages"),
+        &message,
+    );
+    wait_until("the turn", || {
+        let now = server.get(&format!("/api/conversations/{conversation}"));
+        now["turn"] == number && now["state"] == "ready"
+    });
+}
+
+/// The same with something that isn't a number, such as why it can't be kept.
+fn held_and(files: usize, added: u64, removed: u64, name: &str, value: impl Into<Value>) -> Value {
+    let mut held = held(files, added, removed);
+    held[name] = value.into();
+    held
+}
+
+/// As many as "Keep…" shows.
+fn shown_files(server: &Server, conversation: &str) -> usize {
+    let copy = look(server, conversation)["copy"].clone();
+    copy["files"].as_array().unwrap().len()
+}
+
+/// Every file of the private repository, with its size.
+fn stored(bench: &Bench, conversation: &str) -> Vec<(std::path::PathBuf, u64)> {
+    let mut folders = vec![bench.talk_dir(conversation).join("repo.git")];
+    let mut files = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for entry in fs::read_dir(folder).unwrap() {
+            let entry = entry.unwrap();
+            if entry.file_type().unwrap().is_dir() {
+                folders.push(entry.path());
+            } else {
+                files.push((entry.path(), entry.metadata().unwrap().len()));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+fn branch_of(server: &Server, conversation: &str, key: &str) {
+    let tree = look(server, conversation)["copy"]["tree"].clone();
+    let branch = json!({
+        "make": "branch", "title": "Keep it", "wrote": "person",
+        "from": {"type": "copy", "tree": tree}, "key": key,
+    });
+    made(server, conversation, &branch);
+}
+
+#[test]
+fn what_the_copy_holds_is_counted_until_it_is_kept_or_gone() {
+    let bench = Bench::talking(&json!([
+        [{"run": "printf 'a\\nb\\n' > new.txt; echo changed > greeting.txt"}, {"say": "Done."}],
+        [{"say": "Nothing to change."}],
+        [{"run": "echo c >> new.txt"}, {"say": "Done."}],
+        [{"run": "git checkout -q -- greeting.txt; rm new.txt"}, {"say": "Undone."}],
+    ]));
+    let server = bench.serve();
+    let own = talk(&server, "Change it", copy_of(&[]));
+    assert_eq!(in_copy(&server, &own), held(2, 3, 1));
+    // A turn that changes nothing leaves all of it.
+    turn(&server, &own, 2);
+    assert_eq!(in_copy(&server, &own), held(2, 3, 1));
+    // So does a new start of Flab.
+    server.stop();
+    let server = bench.serve();
+    assert_eq!(in_copy(&server, &own), held(2, 3, 1));
+
+    // A branch has as many files as were counted.
+    let files = look(&server, &own)["copy"]["files"].clone();
+    assert_eq!(files.as_array().unwrap().len(), 2, "{files}");
+    branch_of(&server, &own, "first");
+    assert_eq!(in_copy(&server, &own), held(0, 0, 0));
+
+    // Without the branch in the person's repository, it's only in the copy again.
+    let commit = bench.git("shop", &["rev-parse", "flab/keep-it"]);
+    bench.git("shop", &["branch", "--quiet", "-D", "flab/keep-it"]);
+    assert_eq!(in_copy(&server, &own), held(2, 3, 1));
+    // So also if the branch no longer has that commit.
+    bench.git("shop", &["branch", "flab/keep-it", "HEAD"]);
+    assert_eq!(in_copy(&server, &own), held(2, 3, 1));
+    // Any branch that has it will do.
+    bench.git("shop", &["branch", "mine", &commit]);
+    assert_eq!(in_copy(&server, &own), held(0, 0, 0));
+
+    // More was changed, and the next branch has all of it, also what the first one has.
+    turn(&server, &own, 3);
+    assert_eq!(in_copy(&server, &own), held_and(2, 4, 1, "partly", true));
+    assert_eq!(shown_files(&server, &own), 2);
+
+    // All is as it was at the start.
+    turn(&server, &own, 4);
+    assert_eq!(in_copy(&server, &own), held(0, 0, 0));
+}
+
+#[test]
+fn whether_a_branch_has_it_is_not_guessed() {
+    let bench = Bench::talking(&json!([[{"run": "echo x > new.txt"}, {"say": "Done."}]]));
+    let server = bench.serve();
+    let own = talk(&server, "Add a file", copy_of(&[]));
+    branch_of(&server, &own, "first");
+    assert_eq!(in_copy(&server, &own), held(0, 0, 0));
+    // The person's repository can't be read as one. The copy still borrows its objects.
+    fs::rename(bench.path("shop/.git/HEAD"), bench.path("HEAD")).unwrap();
+    let found = in_copy(&server, &own);
+    assert_eq!(found["files"], 1, "{found}");
+    assert!(found["unsure"].is_string(), "{found}");
+}
+
+#[test]
+fn what_was_committed_or_staged_counts_and_what_is_ignored_does_not() {
+    let script = "git rm -q --cached greeting.txt && echo greeting.txt >> .gitignore \
+                  && echo a > committed.txt && git add .gitignore committed.txt \
+                  && git commit -qm one && echo s > staged.txt && git add staged.txt \
+                  && mkdir build && echo o > build/out && echo l > x.log";
+    let bench = Bench::talking(&json!([[{"run": script}, {"say": "Done."}]]));
+    bench.write("shop/.gitignore", "build/\n*.log\n");
+    bench.commit("shop");
+    let server = bench.serve();
+    let own = talk(&server, "Change it", copy_of(&[]));
+    // The one that Git no longer follows and now ignores counts as gone, as in a branch.
+    assert_eq!(in_copy(&server, &own), held(4, 3, 1));
+    assert_eq!(shown_files(&server, &own), 4);
+}
+
+#[test]
+fn links_folders_modes_and_empty_files_are_counted_as_a_branch_has_them() {
+    let script = "ln -s greeting.txt link && rm old && mkdir old && echo y > old/inner \
+                  && rm dir/file && rmdir dir && echo z > dir && chmod +x greeting.txt \
+                  && : > empty";
+    let bench = Bench::talking(&json!([[{"run": script}, {"say": "Done."}]]));
+    bench.write("shop/old", "one\ntwo\n");
+    bench.write("shop/dir/file", "x\n");
+    bench.commit("shop");
+    let server = bench.serve();
+    let own = talk(&server, "Change it", copy_of(&[]));
+    assert_eq!(in_copy(&server, &own), held(7, 3, 3));
+    assert_eq!(shown_files(&server, &own), 7);
+}
+
+#[test]
+fn what_was_taken_along_counts_only_once_the_conversation_changed_something() {
+    let bench = Bench::talking(&json!([
+        [{"say": "Nothing to change."}],
+        [{"run": "echo changed > greeting.txt"}, {"say": "Done."}],
+        [{"run": "git checkout -q -- greeting.txt"}, {"say": "Undone."}],
+    ]));
+    untidy(&bench);
+    let server = bench.serve();
+    let own = talk(&server, "Look at it", copy_of(&["notes.txt"]));
+    // The person has all of this already.
+    assert_eq!(in_copy(&server, &own), held(0, 0, 0));
+    turn(&server, &own, 2);
+    assert_eq!(in_copy(&server, &own), held(2, 2, 1));
+    assert_eq!(shown_files(&server, &own), 2);
+    turn(&server, &own, 3);
+    assert_eq!(in_copy(&server, &own), held(0, 0, 0));
+}
+
+#[test]
+fn a_count_stores_nothing_in_the_private_repository() {
+    let script = "head -c 3000000 /dev/urandom > large && echo more >> greeting.txt \
+                  && echo new > new.txt";
+    let bench = Bench::talking(&json!([[{"run": script}, {"say": "Done."}]]));
+    let server = bench.serve();
+    let own = talk(&server, "Add data", copy_of(&[]));
+    wait_until("the runner", || {
+        !flab_runner::talk::has_runner(&bench.talk_dir(&own)).unwrap()
+    });
+    let before = stored(&bench, &own);
+    // Two at once, and both are answered.
+    let both = std::thread::scope(|scope| {
+        let other = scope.spawn(|| in_copy(&server, &own));
+        [in_copy(&server, &own), other.join().unwrap()]
+    });
+    assert_eq!(both, [held(3, 2, 0), held(3, 2, 0)]);
+    assert_eq!(stored(&bench, &own), before);
+}
+
+#[test]
+fn a_submodule_with_files_that_are_not_committed_is_not_said_to_be_kept() {
+    let clone = "git clone -q \"$HOME/../shop/sub\" sub";
+    for (step, blocked) in [
+        ("echo x > sub/new".to_owned(), true),
+        (format!("{clone} && echo y >> sub/a"), true),
+        (clone.to_owned(), false),
+    ] {
+        let bench = Bench::talking(&json!([[{"run": step}, {"say": "Done."}]]));
+        with_inner(&bench);
+        let server = bench.serve();
+        let own = talk(&server, "Change the part", copy_of(&[]));
+        let found = in_copy(&server, &own);
+        assert_eq!(found["files"], 0, "{step}: {found}");
+        let why = found["blocked"].as_str().unwrap_or_default();
+        assert_eq!(why.contains("aren't committed"), blocked, "{step}: {found}");
+        if blocked {
+            // "Keep…" refuses for the same reason.
+            let (status, refused) = make(&server, &own, &from_copy(&server, &own, "k"));
+            assert_eq!(status, 409, "{step}: {refused}");
+            assert!(
+                refused.to_string().contains("aren't committed"),
+                "{refused}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_linked_repository_counts_as_a_branch_has_it_also_where_git_is_told_to_ignore_it() {
+    let ignored = "[submodule \"sub\"]\n\tpath = sub\n\turl = ./elsewhere\n\tignore = all\n";
+    let clone = "git clone -q \"$HOME/../shop/sub\" sub";
+    let gone = "git rm -q --cached sub && git commit -qm gone && rmdir sub";
+    for (modules, step, counted) in [
+        (None, clone, held(1, 1, 1)),
+        (Some(ignored), clone, held(0, 0, 0)),
+        (None, gone, held(1, 0, 1)),
+    ] {
+        let bench = Bench::talking(&json!([[{"run": step}, {"say": "Done."}]]));
+        with_inner(&bench);
+        if let Some(modules) = modules {
+            bench.write("shop/.gitmodules", modules);
+            bench.commit("shop");
+        }
+        // Where the submodule comes from went on since.
+        bench.write("shop/sub/a", "later\n");
+        bench.commit("shop/sub");
+        let server = bench.serve();
+        let own = talk(&server, "Update the part", copy_of(&[]));
+        assert_eq!(in_copy(&server, &own), counted, "{step} {modules:?}");
+        let files = usize::try_from(counted["files"].as_u64().unwrap()).unwrap();
+        assert_eq!(shown_files(&server, &own), files, "{step} {modules:?}");
+    }
+}
+
+#[test]
+fn new_deleted_renamed_and_binary_files_are_counted() {
+    let script = "rm greeting.txt; mv old.txt moved.txt; echo x > new.txt; \
+                  printf 'a\\000b' > picture";
+    let bench = Bench::talking(&json!([[{"run": script}, {"say": "Done."}]]));
+    bench.write("shop/old.txt", "one\ntwo\n");
+    bench.commit("shop");
+    let server = bench.serve();
+    let own = talk(&server, "Change it", copy_of(&[]));
+    // A renamed one is one that is gone and one that is new, and a binary one has no lines.
+    assert_eq!(in_copy(&server, &own), held(5, 3, 3));
+    let shown = look(&server, &own)["copy"]["files"].clone();
+    assert_eq!(shown.as_array().unwrap().len(), 5, "{shown}");
+}
+
+#[test]
+fn nothing_is_counted_without_a_copy_or_while_it_works() {
+    let bench = Bench::talking(&json!([
+        [{"run": "echo x > new.txt"}, {"say": "Done."}],
+        [Bench::wait_step()],
+    ]));
+    let server = bench.serve();
+    // In the person's own folder, the files are theirs already.
+    let folder = talk(&server, "Add a file", json!({"type": "folder"}));
+    assert_eq!(in_copy(&server, &folder), held(0, 0, 0));
+
+    let new = json!({"text": "Wait", "key": "w", "product": "shop", "place": copy_of(&[])});
+    let own = id(&server.post("/api/conversations", &new));
+    wait_until("the turn", || {
+        server.get(&format!("/api/conversations/{own}"))["turn"] == 1
+    });
+    let mut working = held(0, 0, 0);
+    working["works"] = true.into();
+    assert_eq!(in_copy(&server, &own), working);
+    bench.let_go();
+}
+
+#[test]
+fn a_copy_that_cannot_be_counted_is_not_said_to_hold_nothing() {
+    let bench = Bench::talking(&json!([[{"run": "echo x > new.txt"}, {"say": "Done."}]]));
+    let server = bench.serve();
+    let own = talk(&server, "Add a file", copy_of(&[]));
+    let worktree = bench.talk_dir(&own).join("worktree");
+    let away = bench.path("away");
+    fs::rename(&worktree, &away).unwrap();
+    let gone = in_copy(&server, &own);
+    assert!(gone["problem"].is_string(), "{gone}");
+    std::os::unix::fs::symlink(&away, &worktree).unwrap();
+    let linked = in_copy(&server, &own);
+    assert!(linked["problem"].is_string(), "{linked}");
+
+    // A copy that a person removed holds nothing any more.
+    fs::remove_file(&worktree).unwrap();
+    fs::rename(&away, &worktree).unwrap();
+    wait_until("the runner", || {
+        !flab_runner::talk::has_runner(&bench.talk_dir(&own)).unwrap()
+    });
+    let path = format!("/api/conversations/{own}/remove-copy");
+    let sure = server.post(&path, &json!({}))["sure"].clone();
+    server.post(&path, &json!({"sure": sure}));
+    assert_eq!(in_copy(&server, &own), held(0, 0, 0));
 }

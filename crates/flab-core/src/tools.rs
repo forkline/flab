@@ -101,7 +101,7 @@ pub use share::{
     SharedFile,
 };
 pub use shown::{Decided, InTalk, Replace, SHOW, ShownTool};
-pub(crate) use shown::{FILE as SHOWN_FILE, read as shown_in};
+pub(crate) use shown::{FILE as SHOWN_FILE, is_record as is_shown_record, read as shown_in};
 pub use there::ThereEntries;
 pub use workspaces::{
     Arrangement, Change, DraftChange, DraftKept, FileEdit, KeepDraft, ListedWorkspace,

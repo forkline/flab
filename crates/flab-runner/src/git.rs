@@ -5,6 +5,7 @@
 //! repository that borrows the user's objects, and its worktree belongs to that one.
 
 pub mod checkout;
+mod count;
 pub mod elsewhere;
 mod inside;
 mod own;
@@ -21,10 +22,11 @@ use tokio::process::Command;
 
 use crate::run::Branch;
 use crate::{Error, Result, at, process};
-pub(crate) use inside::{none_inside, nothing_left, repository_inside, uncommitted_note};
+pub(crate) use count::CopyNow;
+pub(crate) use inside::{blocked, none_inside, nothing_left, repository_inside, uncommitted_note};
 use own::Own;
 pub use unkept::{Unkept, unkept};
-pub(crate) use unkept::{branches as own_branches, other_worktrees};
+pub(crate) use unkept::{branches as own_branches, has_commit, other_worktrees};
 
 const REPOSITORY: &str = "repo.git";
 /// Of the paths that one command gets, in bytes. Every system that Flab runs on takes more.
@@ -290,19 +292,24 @@ pub(crate) async fn save_diff(
     Ok(tree)
 }
 
+/// Git would follow a link, and take files from elsewhere.
+fn a_folder(worktree: &Path) -> Result<()> {
+    if fs::symlink_metadata(worktree).is_ok_and(|about| about.is_dir()) {
+        return Ok(());
+    }
+    Err(Error::Invalid(format!(
+        "{} isn't a folder any more, such as a link that was put in its place, so Flab takes \
+         nothing from there",
+        worktree.display()
+    )))
+}
+
 /// Puts everything that is in the working copy into `index`, and returns the tree of it.
 ///
 /// Git never goes into a repository inside the copy: it would run there what its configuration
 /// says, which the engine wrote.
 async fn stage(own: &Own, worktree: &Path, commit: &str, index: &Path) -> Result<String> {
-    // Git would follow a link, and take files from elsewhere.
-    if !fs::symlink_metadata(worktree).is_ok_and(|about| about.is_dir()) {
-        return Err(Error::Invalid(format!(
-            "{} isn't a folder any more, such as a link that was put in its place, so Flab takes \
-             nothing from there",
-            worktree.display()
-        )));
-    }
+    a_folder(worktree)?;
     // From what the engine committed, which can include files that are ignored.
     let head = own.head().await.unwrap_or_else(|| commit.to_owned());
     let mut read = own.staged(worktree, index);

@@ -29,11 +29,12 @@ mod state;
 mod title;
 mod wide;
 
+pub use crate::access::is_note;
 pub use crate::git::Unkept;
 pub use choices::Choices;
 pub use copy::{
-    CopyFile, CopyLook, Elsewhere, KEPT_DIFF, elsewhere, keep as keep_copy_diff, look as copy_look,
-    look_in as copy_look_in, unkept,
+    CopyFile, CopyLook, Elsewhere, Held, KEPT_DIFF, elsewhere, held as copy_held,
+    keep as keep_copy_diff, look as copy_look, look_in as copy_look_in, unkept,
 };
 pub use entries::{Entries, Long, Step, Steps, Text, change, evidence};
 pub use runner::{Context, LOOK, work};
