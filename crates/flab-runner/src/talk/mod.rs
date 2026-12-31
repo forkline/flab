@@ -10,6 +10,7 @@
 //! lock                held while a runner is alive
 //! engine/<n>.log      what the engine wrote to stderr after its nth start
 //! repo.git/, worktree/  the private copy, or files/ if it works in an empty folder
+//! trees.git/          what that folder held before and after each turn
 //! ```
 //!
 //! Both `.jsonl` files only grow. Whoever has something to say calls [`say`], and starts a runner
@@ -27,10 +28,12 @@ mod same;
 mod started;
 mod state;
 mod title;
+mod turns;
 mod wide;
 
 pub use crate::access::is_note;
 pub use crate::git::Unkept;
+pub use crate::git::trees::{LeftOut, TREES};
 pub use choices::Choices;
 pub use copy::{
     CopyFile, CopyLook, Elsewhere, Held, KEPT_DIFF, elsewhere, held as copy_held,

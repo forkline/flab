@@ -10,6 +10,7 @@ pub mod elsewhere;
 mod inside;
 mod own;
 pub mod strange;
+pub mod trees;
 mod unkept;
 
 use std::ffi::{OsStr, OsString};

@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agents::{AgentState, Agents, Speaker};
 use crate::asker::{self, Asker};
+use crate::git::trees::LeftOut;
 use crate::harness::{self, Description};
 use crate::run::{Branch, Question, RunResult};
 use crate::talk::Wide;
@@ -127,6 +128,28 @@ pub enum Event {
         /// Only in a conversation: the ignored files that were copied.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         included: Vec<String>,
+    },
+
+    /// Only in a conversation: what its folder held, as a tree in its `trees.git`.
+    #[serde(rename = "tree.kept")]
+    TreeKept {
+        /// The turn that it was taken for.
+        turn: u32,
+        moment: Moment,
+        tree: String,
+        /// Something still worked while it was taken.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        busy: bool,
+        /// What is in the folder and not in the tree, apart from what Git ignores.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        left_out: Vec<LeftOut>,
+    },
+    /// No tree could be kept there, and why.
+    #[serde(rename = "tree.failed")]
+    TreeFailed {
+        turn: u32,
+        moment: Moment,
+        reason: String,
     },
 
     #[serde(rename = "engine.starting")]
@@ -356,6 +379,14 @@ impl Event {
                 | Self::FormAnswering { .. }
         )
     }
+}
+
+/// When a tree was taken: just before a message was sent, or after what it began was over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Moment {
+    Before,
+    After,
 }
 
 /// How an attempt ended.

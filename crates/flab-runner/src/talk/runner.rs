@@ -20,15 +20,17 @@ use super::form;
 use super::said::{self, Pen, Place, Prompt, What, prompt};
 use super::same;
 use super::state::{Answer, Closing, Talk};
+use super::turns;
 use super::wide::Wide;
 use crate::access::{self, Access, Server};
 use crate::engine::{
     self, Asked, Connected, Deletion, End, Engine, NoSession, Session, TurnEnd, Wanted, internal,
 };
 use crate::git::checkout::{self, Copied};
+use crate::git::trees::Taken;
 use crate::harness::ENGINE_ENDED;
 use crate::models;
-use crate::record::{self, Event, Mode, Recorder, Settled, Stopped};
+use crate::record::{self, Event, Mode, Moment, Recorder, Settled, Stopped};
 use crate::rest::Live;
 use crate::run::{Branch, Content, Leave, leave_branch, short_name};
 use crate::{Error, Result, at, git};
@@ -45,6 +47,10 @@ const STOP: Duration = Duration::from_secs(5);
 const UNREADABLE: Duration = Duration::from_secs(10);
 /// How long the engine may take to delete its sessions, with its start.
 const FORGET: Duration = Duration::from_secs(30);
+/// For how long a message waits for the tree of the folder before it, at most.
+const BEFORE: Duration = Duration::from_secs(5);
+/// How long reading for a tree may take when nobody waits for it.
+const AFTER: Duration = Duration::from_secs(60);
 
 /// A runner whose folder was removed, or replaced by another one, ends after this at the latest.
 pub const LOOK: Duration = Duration::from_secs(10);
@@ -438,10 +444,40 @@ impl<'a> Runner<'a> {
                     base,
                     included,
                 })?;
+                turns::begin(&self.dir, &self.talk.about.place, self.talk.base()).await;
                 Ok(None)
             }
             Err(error) => Ok(Some(error.to_string())),
         }
+    }
+
+    /// A tree of the folder as it is now, which reads for `limit` at most.
+    fn taking(&self, limit: Duration) -> Pin<Box<dyn Future<Output = Result<Taken>>>> {
+        let base = self.talk.base().map(str::to_owned);
+        let place = self.talk.about.place.clone();
+        let until = Instant::now() + limit;
+        Box::pin(turns::take(self.dir.clone(), place, base, until))
+    }
+
+    /// Writes down the tree that was taken, or why there is none, for all that asked for it.
+    fn kept(&mut self, taken: Result<Taken>, wanted: &[(u32, Moment)]) -> Result<()> {
+        for &(turn, moment) in wanted {
+            self.record(match &taken {
+                Ok(taken) => Event::TreeKept {
+                    turn,
+                    moment,
+                    tree: taken.tree.clone(),
+                    busy: self.talk.is_busy(),
+                    left_out: taken.left_out.clone(),
+                },
+                Err(error) => Event::TreeFailed {
+                    turn,
+                    moment,
+                    reason: error.to_string(),
+                },
+            })?;
+        }
+        Ok(())
     }
 
     /// Leaves the private copy as a branch in the person's repository.
@@ -563,6 +599,7 @@ impl<'a> Runner<'a> {
         let (open, busy) = (self.talk.has_open_turn(), self.talk.is_busy());
         let said = self.talk.lines();
         self.read()?;
+        let ending = self.talk.closing().is_some() || self.shutdown.is_cancelled();
         match end {
             End::Done(Why::Idle | Why::Closed) => {}
             End::Done(Why::Stop) => {
@@ -594,6 +631,12 @@ impl<'a> Runner<'a> {
                 }
                 // An engine that worked and ended between two turns is just started again.
             }
+        }
+        // A turn that was cut short, also by "Stop", has no tree of its end yet. Nothing that
+        // was sent before this engine gets one now, because much may have happened since.
+        if !ending && self.talk.turn() > turn && self.talk.lacks_tree {
+            let taken = self.taking(AFTER).await;
+            self.kept(taken, &[(self.talk.turn(), Moment::After)])?;
         }
         Ok(())
     }
@@ -832,6 +875,14 @@ impl<'a> Runner<'a> {
         let mut seen = live.sign();
         let mut ask_at = Instant::now();
         let mut used = Instant::now();
+        // The tree that is being taken, and the turns and moments that it is for.
+        let mut keeping: Pending<'_, Result<Taken>> = None;
+        let mut wanted: Vec<(u32, Moment)> = Vec::new();
+        // The turn about to begin that has its tree, or goes without one.
+        let mut ready = None;
+        // Until when the next message waits for it.
+        let mut waits: Option<Instant> = None;
+        let (mut ended, mut was_busy) = (false, self.talk.is_busy());
         loop {
             self.read().map_err(internal)?;
             // Only when nothing works, so there is nothing to end but the engine.
@@ -880,8 +931,38 @@ impl<'a> Runner<'a> {
                 self.make_branch().await.map_err(internal)?;
                 used = Instant::now();
             }
+            // What worked is over, so this is what it left.
+            let busy = turn.is_some() || self.talk.is_busy();
+            if std::mem::take(&mut ended) || (was_busy && !busy) {
+                wanted.retain(|(_, moment)| *moment == Moment::Before);
+                wanted.push((self.talk.turn(), Moment::After));
+                keeping = Some(self.taking(AFTER));
+                ready = None;
+            }
+            was_busy = busy;
+            // A tree for a message that is no longer about to go out is out of date.
+            if self.talk.next_message().is_none() {
+                ready = None;
+            }
             let can_send = turn.is_none() && !self.talk.goes_on();
-            if can_send && self.talk.next_message().is_some() && ask_at <= Instant::now() {
+            let due = can_send && self.talk.next_message().is_some() && ask_at <= Instant::now();
+            let next = self.talk.turn() + 1;
+            if due && ready != Some(next) {
+                if !wanted.contains(&(next, Moment::Before)) {
+                    wanted.push((next, Moment::Before));
+                    // Reading stops a little earlier, so that what was read is remembered.
+                    let limit = BEFORE - Duration::from_secs(1);
+                    keeping = keeping.or_else(|| Some(self.taking(limit)));
+                    waits = Some(Instant::now() + BEFORE);
+                } else if waits.is_some_and(|until| until <= Instant::now()) {
+                    keeping = None;
+                    let slow = format!("it took more than {} seconds", BEFORE.as_secs());
+                    let slow = Err(Error::Invalid(slow));
+                    self.kept(slow, &std::mem::take(&mut wanted))
+                        .map_err(internal)?;
+                    ready = Some(next);
+                }
+            } else if due {
                 used = Instant::now();
                 match self.send_next(session, live).await? {
                     Next::Sent(Prompt { text, typed }) => {
@@ -890,6 +971,8 @@ impl<'a> Runner<'a> {
                     }
                     Next::Nothing => {}
                     Next::MainWorks => {
+                        // What it does until the message goes out isn't part of that turn.
+                        ready = None;
                         ask_at = Instant::now() + ASK;
                         if rest.is_none() {
                             let unasked = !session.can_ask();
@@ -908,6 +991,7 @@ impl<'a> Runner<'a> {
                     }
                     seen = live.sign();
                     used = Instant::now();
+                    ended = true;
                     let settled = end.as_ref().is_ok_and(|end| end.settled);
                     self.end_turn(end, session, live)?;
                     if stopping.take().is_some() {
@@ -939,6 +1023,14 @@ impl<'a> Runner<'a> {
                     rest = Some(Box::pin(session.settle()));
                 }
                 Some(request) = asked.recv() => self.take(request, &mut open)?,
+                taken = done(&mut keeping) => {
+                    for (turn, moment) in &wanted {
+                        if *moment == Moment::Before {
+                            ready = Some(*turn);
+                        }
+                    }
+                    self.kept(taken, &std::mem::take(&mut wanted)).map_err(internal)?;
+                }
                 () = sleep(POLL) => {}
             }
             if stopping.is_some_and(|until| until <= Instant::now()) {
@@ -948,6 +1040,7 @@ impl<'a> Runner<'a> {
             if let Some(idle) = self.context.idle
                 && turn.is_none()
                 && rest.is_none()
+                && keeping.is_none()
                 && open.is_empty()
                 && !self.talk.runs_on()
                 && self.talk.next_message().is_none()
