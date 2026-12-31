@@ -17,6 +17,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::choices::Choices;
 use super::form;
+use super::pictures::{PICTURES, Picture, WithBytes, get as get_picture};
 use super::said::{self, Pen, Place, Prompt, What, prompt};
 use super::same;
 use super::state::{Answer, Closing, Talk};
@@ -884,8 +885,10 @@ impl<'a> Runner<'a> {
             if can_send && self.talk.next_message().is_some() && ask_at <= Instant::now() {
                 used = Instant::now();
                 match self.send_next(session, live).await? {
-                    Next::Sent(Prompt { text, typed }) => {
-                        turn = Some(Box::pin(async move { session.prompt(&text, typed).await }));
+                    Next::Sent(Prompt { text, typed }, pictures) => {
+                        turn = Some(Box::pin(async move {
+                            session.prompt(&text, typed, &pictures).await
+                        }));
                         rest = None;
                     }
                     Next::Nothing => {}
@@ -1106,16 +1109,48 @@ impl<'a> Runner<'a> {
         self.read().map_err(internal)?;
         let next = self.talk.next_message();
         let next = next.filter(|_| self.talk.open_stops().next().is_none() && !self.talk.goes_on());
-        let Some(What::Message { text, along }) = next.map(|said| said.what.clone()) else {
+        let Some(What::Message {
+            text,
+            along,
+            pictures,
+        }) = next.map(|said| said.what.clone())
+        else {
             return Ok(Next::Nothing);
         };
         let message = next.map(|said| said.id.clone()).unwrap_or_default();
+        let pictures = match self.load_pictures(session, &pictures) {
+            Ok(pictures) => pictures,
+            // Without them it would be another message, so it waits for the person.
+            Err(why) => {
+                let lines = self.talk.lines();
+                self.hold(&why, lines).map_err(internal)?;
+                return Ok(Next::Nothing);
+            }
+        };
         let turn = self.talk.turn() + 1;
         let mark = said::mark().map_err(internal)?;
         let prompt = prompt(&message, &text, &along, &mark);
         self.record(Event::MessageSending { message, turn })
             .map_err(internal)?;
-        Ok(Next::Sent(prompt))
+        Ok(Next::Sent(prompt, pictures))
+    }
+
+    /// The bytes of the pictures of a message, or why it can't be sent with them.
+    fn load_pictures(
+        &self,
+        session: &Session<'_>,
+        pictures: &[Picture],
+    ) -> std::result::Result<Vec<WithBytes>, String> {
+        if pictures.is_empty() {
+            return Ok(Vec::new());
+        }
+        session.takes_pictures().map_err(str::to_owned)?;
+        let folder = self.dir.join(PICTURES);
+        let load = |picture: &Picture| {
+            let found = get_picture(&folder, &picture.id).map_err(|error| error.to_string())?;
+            found.ok_or_else(|| format!("the picture {} of your message is gone", picture.id))
+        };
+        pictures.iter().map(load).collect()
     }
 
     fn end_turn(
@@ -1155,8 +1190,8 @@ impl<'a> Runner<'a> {
 
 /// What came of the look for something to send.
 enum Next {
-    /// This text has to go out now.
-    Sent(Prompt),
+    /// This text has to go out now, with these pictures.
+    Sent(Prompt, Vec<WithBytes>),
     Nothing,
     /// It has to wait for the main agent.
     MainWorks,
@@ -1227,6 +1262,7 @@ mod tests {
         let message = What::Message {
             text: "Just in time".into(),
             along: Vec::new(),
+            pictures: Vec::new(),
         };
         say(&dir, &Asker::command(), None, vec![message]).unwrap();
         // So nobody else starts a runner.

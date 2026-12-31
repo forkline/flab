@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::form;
+use super::pictures::{
+    MOST_BYTES_IN_A_CONVERSATION, MOST_IN_A_CONVERSATION, MOST_IN_A_MESSAGE, Picture,
+};
 use super::said::{Card, Choice, Conversation, Place, SAID, Said, Tail, What};
 use super::same::{Covers, Same};
 use super::started::{Started, Starts};
@@ -1498,13 +1501,16 @@ impl Talk {
             }
         }
         match what {
-            What::Message { text, along } if text.trim().is_empty() && along.is_empty() => {
+            What::Message {
+                text,
+                along,
+                pictures,
+            } if text.trim().is_empty() && along.is_empty() && pictures.is_empty() => {
                 invalid("the message is empty")
             }
+            What::Message { pictures, .. } => self.check_pictures(pictures),
             What::Mode { mode } if mode.trim().is_empty() => invalid("the mode is empty"),
-            What::Message { .. } | What::Title { .. } | What::Model { .. } | What::Mode { .. } => {
-                Ok(())
-            }
+            What::Title { .. } | What::Model { .. } | What::Mode { .. } => Ok(()),
             What::TakeBack { message } => {
                 if self.waiting().any(|said| said.id == *message) {
                     Ok(())
@@ -1581,6 +1587,54 @@ impl Talk {
                 }
             }
         }
+    }
+
+    /// Whether these pictures can go with another message.
+    fn check_pictures(&self, pictures: &[Picture]) -> Result<()> {
+        if pictures.is_empty() {
+            return Ok(());
+        }
+        if pictures.len() > MOST_IN_A_MESSAGE {
+            return Err(Error::Invalid(format!(
+                "one message takes {MOST_IN_A_MESSAGE} pictures at most"
+            )));
+        }
+        let mut new = HashSet::new();
+        if !pictures.iter().all(|one| new.insert(one.id.as_str())) {
+            let message = "the message names a picture twice";
+            return Err(Error::Invalid(message.to_owned()));
+        }
+        // What the engine said last. Before its first session, nothing is known.
+        let harness = self.harness.as_ref();
+        if let Some(why) = harness.and_then(|harness| harness.cannot(harness::TAKE_PICTURES)) {
+            return Err(Error::Refused(why.to_owned()));
+        }
+        // Each counts once, however often it was sent.
+        let said = self.said().filter_map(|said| match &said.what {
+            What::Message { pictures, .. } => Some(pictures),
+            _ => None,
+        });
+        let all: BTreeMap<&str, u64> = said
+            .flatten()
+            .chain(pictures)
+            .map(|one| (one.id.as_str(), one.bytes))
+            .collect();
+        if all.len() > MOST_IN_A_CONVERSATION {
+            return Err(Error::Refused(format!(
+                "a conversation takes {MOST_IN_A_CONVERSATION} pictures at most: send this one in a \
+                 new one"
+            )));
+        }
+        let bytes = all
+            .values()
+            .fold(0_u64, |sum, &one| sum.saturating_add(one));
+        if bytes > MOST_BYTES_IN_A_CONVERSATION {
+            return Err(Error::Refused(format!(
+                "the pictures of a conversation can have {MOST_BYTES_IN_A_CONVERSATION} bytes \
+                 together, and these would be {bytes}: make them smaller or begin a new one"
+            )));
+        }
+        Ok(())
     }
 
     /// Finds a question that still can be answered.

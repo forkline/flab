@@ -40,7 +40,7 @@ const LEFT: &str = "left.json";
 const FILES: usize = 200;
 /// What Flab itself puts into the folder of a conversation, besides the copy or the folder of its
 /// own, and is known by its name. See [`is_flabs`] for the rest.
-const FLABS: [&str; 16] = [
+const FLABS: [&str; 17] = [
     "runner.log",
     "conversation.json",
     "said.jsonl",
@@ -48,6 +48,7 @@ const FLABS: [&str; 16] = [
     "lock",
     "agent.json",
     "engine",
+    talk::PICTURES,
     "branch.diff",
     "result.revisions",
     "taken.index",
@@ -242,6 +243,7 @@ fn remove_text(all: &Path, name: &str) {
         let _ = remove::file(&dir, file);
     }
     let _ = remove::folder_in(all, name, "engine");
+    let _ = remove::folder_in(all, name, talk::PICTURES);
     for file in &DRAFT_FILES[..2] {
         let _ = remove::file(&dir, file);
     }

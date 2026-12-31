@@ -286,6 +286,7 @@ impl Core {
                 ASK_FOR_SUMMARY.to_owned()
             },
             along: Vec::new(),
+            pictures: Vec::new(),
         }];
         let said = self.say(id, Some(&key), &all, by).await?;
         let message = said.into_iter().next().map(|said| said.id);

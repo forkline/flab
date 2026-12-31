@@ -11,8 +11,8 @@ use flab_runner::asker::{self, Asker, Who};
 use flab_runner::git;
 use flab_runner::harness::{self, Check, InRepository, RepositoryFiles, Starts};
 use flab_runner::talk::{
-    self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Long, Look, Makes, Open, Place,
-    Said, Started, State, Usage, What,
+    self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Long, Look, Makes, Open,
+    Picture, Place, Said, Started, State, Usage, What, WithBytes,
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -25,6 +25,7 @@ use crate::error::at;
 use crate::folder::{Limit, end_of_part};
 use crate::map::{self, MapAgent};
 use crate::model::{About, Content, Ref};
+use crate::pictures::about as about_pictures;
 use crate::removal::{self, CopyRemoved, LeftOver};
 use crate::tools::{self, ShownTool, TalkWorkspace, WorkspaceWish};
 use crate::work::WorkFilter;
@@ -247,6 +248,8 @@ pub struct Waiting<C = Card> {
     /// The cards that go with it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub along: Vec<C>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub pictures: Vec<Picture>,
 }
 
 /// Which conversations to list. Without a filter, the newest of all.
@@ -287,6 +290,8 @@ pub struct NewConversation {
     pub text: String,
     /// What goes along with it: cards as [`cards`](crate::cards) made them and the person saw them.
     pub along: Vec<Card>,
+    /// The ids of the pictures that go with it, as [`Core::add_picture`] gave them.
+    pub pictures: Vec<String>,
     /// Without one, it is about nothing in particular.
     pub product: Option<String>,
     /// By default a private copy for a product, and an empty folder without one.
@@ -400,6 +405,8 @@ pub struct NewMessage {
     pub text: String,
     /// As in [`NewConversation`].
     pub along: Vec<Card>,
+    /// As in [`NewConversation`].
+    pub pictures: Vec<String>,
     /// As in [`NewConversation`].
     pub key: Option<String>,
 }
@@ -954,6 +961,20 @@ impl Core {
         if let Some(existing) = existing {
             return self.same_conversation(&existing, &new).await;
         }
+        let pictures = match self.pictures_for(&new.pictures, None) {
+            Ok(pictures) => pictures,
+            Err(error) => {
+                // Another request with the same key may have sent them just now.
+                let made = match &new.key {
+                    Some(key) => self.index()?.conversation_of(key)?,
+                    None => None,
+                };
+                return match made {
+                    Some(made) => self.same_conversation(&made, &new).await,
+                    None => Err(error),
+                };
+            }
+        };
         let id = new_id()?;
         let mut about = self.about(&id, &new, by).await?;
         about.automation = automation;
@@ -964,10 +985,14 @@ impl Core {
         let hidden = hidden.map_err(at(&all))?;
         let prepared = hidden.path().join("conversation");
         talk::create(&prepared, &about)?;
-        let message = message(new.text.clone(), new.along.clone());
+        let message = message(
+            new.text.clone(),
+            new.along.clone(),
+            about_pictures(&pictures),
+        );
         let title = new.title.clone().map(|title| What::Title { title });
         let said = [message].into_iter().chain(title).collect();
-        talk::say(&prepared, by, new.key.as_deref(), said)?;
+        talk::say_with_pictures(&prepared, by, new.key.as_deref(), said, &pictures)?;
         if let Some(work) = &new.works_on {
             works_on::write(&prepared, Some(work), by)?;
         }
@@ -980,6 +1005,7 @@ impl Core {
         if added != id {
             return self.same_conversation(&added, &new).await;
         }
+        self.sent_pictures(&new.pictures);
         let begun = self.have_runner(&id).await;
         begun.map_err(|error| {
             Error::Failed(format!(
@@ -994,7 +1020,14 @@ impl Core {
         let dir = self.conversation_folder(id)?;
         let first = talk::said(&dir)?.into_iter().next().map(|said| said.what);
         let conversation = self.conversation(id)?;
-        if first != Some(message(new.text.clone(), new.along.clone()))
+        let pictures = self.pictures_for(&new.pictures, Some(&dir));
+        let pictures = pictures.map_err(|_| used_before(id))?;
+        let wanted = message(
+            new.text.clone(),
+            new.along.clone(),
+            about_pictures(&pictures),
+        );
+        if first != Some(wanted)
             || conversation.summary.product != new.product
             || conversation.summary.makes != new.makes
             || new.workspace.as_ref().is_some_and(|wish| {
@@ -1004,6 +1037,7 @@ impl Core {
         {
             return Err(used_before(id));
         }
+        self.sent_pictures(&new.pictures);
         // The earlier one may have ended before it came to this.
         self.have_runner(id).await?;
         self.conversation(id)
@@ -1125,11 +1159,15 @@ impl Core {
         may_talk(by)?;
         check_key(new.key.as_deref())?;
         along::check_message(&new.text, &new.along)?;
-        let wanted = vec![message(new.text, new.along)];
-        let said = self.say(id, new.key.as_deref(), &wanted, by).await?;
+        let dir = self.conversation_folder(id)?;
+        let pictures = self.pictures_for(&new.pictures, Some(&dir))?;
+        let wanted = vec![message(new.text, new.along, about_pictures(&pictures))];
+        let key = new.key.as_deref();
+        let said = self.say_with(id, key, &wanted, pictures, by).await?;
         if said.into_iter().map(|said| said.what).ne(wanted) {
             return Err(used_before(id));
         }
+        self.sent_pictures(&new.pictures);
         self.after(id).await
     }
 
@@ -1141,7 +1179,8 @@ impl Core {
             (Some(answer), None, None) => vec![What::Answer { request, answer }],
             (Some(answer @ Choice::No), None, Some(text)) => {
                 along::check_message(&text, &[])?;
-                vec![What::Answer { request, answer }, message(text, Vec::new())]
+                let instead = message(text, Vec::new(), Vec::new());
+                vec![What::Answer { request, answer }, instead]
             }
             (None, Some(values), None) => vec![What::Form { request, values }],
             _ => {
@@ -1270,11 +1309,25 @@ impl Core {
         all: &[What],
         by: &Asker,
     ) -> Result<Vec<Said>> {
+        self.say_with(id, key, all, Vec::new(), by).await
+    }
+
+    /// The same for messages with pictures.
+    async fn say_with(
+        &self,
+        id: &str,
+        key: Option<&str>,
+        all: &[What],
+        pictures: Vec<WithBytes>,
+        by: &Asker,
+    ) -> Result<Vec<Said>> {
         // Once more, right before the only place that writes.
         may_talk(by)?;
         let dir = self.conversation_folder(id)?;
         let (key, all, by) = (key.map(str::to_owned), all.to_vec(), by.clone());
-        let said = tokio::task::spawn_blocking(move || talk::say(&dir, &by, key.as_deref(), all));
+        let said = tokio::task::spawn_blocking(move || {
+            talk::say_with_pictures(&dir, &by, key.as_deref(), all, &pictures)
+        });
         let said = said
             .await
             .map_err(|error| Error::Failed(error.to_string()))?;
@@ -1340,12 +1393,17 @@ async fn own_folder(path: PathBuf, flab: bool) -> Result<Place> {
 
 fn waiting_of(said: Said) -> Option<Waiting> {
     match said.what {
-        What::Message { text, along } => Some(Waiting {
+        What::Message {
+            text,
+            along,
+            pictures,
+        } => Some(Waiting {
             id: said.id,
             at: said.at,
             by: said.by,
             text,
             along,
+            pictures,
         }),
         _ => None,
     }
@@ -1355,8 +1413,12 @@ fn named(Card { about, title, .. }: Card) -> Named {
     Named { about, title }
 }
 
-fn message(text: String, along: Vec<Card>) -> What {
-    What::Message { text, along }
+fn message(text: String, along: Vec<Card>, pictures: Vec<Picture>) -> What {
+    What::Message {
+        text,
+        along,
+        pictures,
+    }
 }
 
 fn used_before(id: &str) -> Error {
@@ -1454,6 +1516,7 @@ pub(crate) fn read(
             by: one.by,
             text: one.text,
             along: one.along.into_iter().map(named).collect(),
+            pictures: one.pictures,
         });
     let folder = match &report.place {
         Place::Folder { path, .. } => Some(path.clone()),

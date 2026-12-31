@@ -15,12 +15,15 @@
 //! | `GET /api/conversations/search?text=&product=` | Where the words are: [`crate::Found`] |
 //! | `POST /api/conversations/{id}/remove-copy` | Says what would be lost, and with its `sure` removes the private copy: [`crate::Removal`] |
 //! | `POST /api/conversations/{id}/delete` | The same for all of the conversation |
+//! | `POST /api/pictures?name=` | Takes the picture that is the body, so that a message can name it: its [`Picture`](flab_runner::talk::Picture), with the `id`. A PNG, JPEG, GIF or WebP, known by its first bytes. One that no message names is kept for a day |
+//! | `POST /api/pictures/{picture}/remove` | Lets go of one that no message names |
 //! | `POST /api/conversations` | Makes one with its first message, from [`NewConversation`]. It needs a `key`. `works_on` is only for a person on Flab's page |
 //! | `GET /api/conversations/{id}` | Everything about one but its entries: [`crate::Conversation`] |
 //! | `GET /api/attention` | What you did with each conversation: [`crate::Attention`]. Only for Flab's page |
 //! | `POST /api/conversations/{id}/attention` | Writes one [`crate::Fact`] about one, and returns its [`crate::Attended`]. Only for Flab's page |
 //! | `GET /api/conversations/{id}/entries?before=&limit=&agent=` | A page of entries: [`crate::Page`] |
 //! | `GET /api/conversations/{id}/entries?since=&agent=` | What is new since the `end` of an earlier answer: [`crate::News`] |
+//! | `GET /api/conversations/{id}/pictures/{picture}` | The bytes of a picture of a message, with its content type, never run as a page |
 //! | `POST /api/along` | A card with the exact text for each thing of [`NewAlong`]. Changes nothing |
 //! | `POST /api/conversations/{id}/messages` | Another message, from [`NewMessage`]. It needs a `key` |
 //! | `POST /api/conversations/{id}/answer` | Answers an open request with [`Reply`] |
@@ -39,10 +42,15 @@
 //! Everything that changes something is only for a person or a program with the token. A page that
 //! names one of its tools gets 403.
 
+use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
 use axum::extract::{DefaultBodyLimit, Path, State};
+use axum::http::{StatusCode, header};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Router};
 use flab_runner::asker::Asker;
+use flab_runner::talk::LARGEST_PICTURE;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -56,6 +64,8 @@ use crate::{
 
 /// A message with all its cards.
 const LARGEST_MESSAGE: usize = 8 * 1024 * 1024;
+/// A picture as it is given. More than one can have, so that Flab says why it's too large.
+const LARGEST_UPLOAD: usize = 8 * 1024 * 1024;
 
 pub fn routes() -> Router<Core> {
     Router::new()
@@ -64,6 +74,15 @@ pub fn routes() -> Router<Core> {
         .route("/api/engines/{name}", get(engine_check))
         .route("/api/engine-models", get(engine_models).post(ask_models))
         .route("/api/along", post(along))
+        .route(
+            "/api/pictures",
+            post(add_picture).layer(DefaultBodyLimit::max(LARGEST_UPLOAD)),
+        )
+        .route("/api/pictures/{picture}/remove", post(remove_picture))
+        .route(
+            "/api/conversations/{id}/pictures/{picture}",
+            get(read_picture),
+        )
         .route("/api/flab-place", get(flab_place))
         .route("/api/agent-blocks", get(agent_blocks).post(tell_blocks))
         .route(
@@ -276,6 +295,63 @@ async fn along(
 ) -> Answer {
     may_talk(&by)?;
     reply(cards(&tools, &core, wanted).await?)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FileName {
+    name: Option<String>,
+}
+
+async fn add_picture(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Query(FileName { name }): Query<FileName>,
+    body: std::result::Result<Bytes, BytesRejection>,
+) -> Answer {
+    may_talk(&by)?;
+    let body = body.map_err(|rejection| {
+        Error::Invalid(if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            format!("a picture can have {LARGEST_PICTURE} bytes: make it smaller first")
+        } else {
+            rejection.body_text()
+        })
+    })?;
+    let add = move |core: &Core| core.add_picture(name.as_deref(), &body, &by);
+    reply(reading(core, add).await?)
+}
+
+async fn remove_picture(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(picture): Path<String>,
+) -> Answer {
+    reading(core, move |core| core.remove_picture(&picture, &by)).await?;
+    reply(json!({}))
+}
+
+/// What a person gave can be anything, so a browser is told its type and to take nothing else for
+/// it, and that it is no page: nothing in it runs or loads, also if somebody opens the address.
+async fn read_picture(
+    State(core): State<Core>,
+    Path((id, picture)): Path<(String, String)>,
+) -> Result<Response> {
+    let read = move |core: &Core| core.picture(&id, &picture);
+    let (bytes, kind) = reading(core, read).await?;
+    let headers = [
+        (header::CONTENT_TYPE, kind),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'none'; sandbox",
+        ),
+        (header::CACHE_CONTROL, "no-store"),
+        (
+            header::HeaderName::from_static("cross-origin-resource-policy"),
+            "same-origin",
+        ),
+    ];
+    Ok((headers, bytes).into_response())
 }
 
 async fn talk(

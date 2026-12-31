@@ -43,6 +43,8 @@ The description of a session says:
 - **who holds the permission mode.** The engine does, or that is unknown. Flab never holds or imitates one.
 - **what it can do and what it can't, with the reason,** by the name of the operation. Only operations that Flab uses are there. One that isn't there isn't known, which is neither yes nor no.
 
+**Whether it takes pictures** is `take_pictures`, from `promptCapabilities.image` in the answer to `initialize` ([0061](0061-a-conversation.md#pictures-in-a-message)). Without it, a message with pictures isn't sent.
+
 **Flab asks an engine to continue a session, to delete one, or whether it works only if the description says that it can.** Otherwise it is refused with the reason, also if that isn't known.
 
 It comes from the command, the answer to `initialize` and the answer that opens a session. A new event, `session.described`, keeps it in the record right after `session.opened`. Older records don't have it. The API gives it for the latest session of a conversation, and for each engine: from the latest conversation that had the command which the engine has now, and otherwise as far as that command says.

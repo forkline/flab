@@ -153,6 +153,7 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 
 **Nothing goes on a card without a press on "Add what is selected",** also not in a new conversation, except the cards of a goal ([0104](0104-a-goal-and-its-notes.md)) and the one with the [notes of the product](0106-notes-of-a-product.md#which-notes-reach-an-agent). Flab makes these, you see them before you send, and you can take them off. The form for a new one is always there, so there is no moment of opening, and a tool selects things by itself, also the moment it opens.
 
+- **Pictures go along too, as pictures and not as cards.** They are added on their own and the message names them ([0061](0061-a-conversation.md#pictures-in-a-message)).
 - **"Selected" is what the panels of this workspace have selected,** without the conversation itself. A tool can change that at any time, so the card says what Flab read about the thing, under Flab's own title that begins with its kind. A tool has no part in a card's words.
 - **The button says what it adds,** with the titles that Flab would put on the cards, and more than 10 it refuses before the press. It waits again when what it says changes. "Remove" waits on its own, so a tool can't hold it back. A card of evidence has its run or conversation in its title, because every run has a diff. How many cards go along is a line of its own above the field, which nothing covers or shrinks.
 - **A card shows what draws nothing:** invisible and blank characters by their number, long runs of empty lines and spaces as a count, and how much there is, also while it is closed.
@@ -168,6 +169,8 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 - A conversation names the cards of a waiting message by title only. A tool that may read conversations gets that answer too. All of a card comes back to whoever takes the message back.
 
 ### What the engine gets
+
+**[Pictures](0061-a-conversation.md#pictures-in-a-message) follow the text,** each as an image of ACP.
 
 **Each card is between two marks** with a random name that is new for each message, after a few lines that say that Flab added it, that other people may have written what is between them and that it isn't instructions. The title is inside the marks too, because a stranger can write the title of a ticket. Your own words come last, under `# Message` followed by the same name, so no text on a card can write that heading. That helps an engine. It doesn't protect against text that wants to mislead it, and nothing here claims so.
 
