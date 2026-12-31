@@ -50,7 +50,7 @@ So `[]` doesn't mean that nothing can answer. The description of its API has a `
 A test has `flab serve` ask the installed OpenCode, with temporary folders and no sign-in, once without a key and once with a made-up one in `OPENAI_API_KEY`.
 
 - Before a press, it had the version in about 0.1 s, the sign-in was unknown and there was no database.
-- A press, which tries the engine and then asks who is signed in, took 2.1 s and 2.5 s.
+- The try and the two questions about the sign-in took 2.1 s and 2.5 s in all.
 - After it, the sign-in was unknown without a key and "signed in" with the made-up one: nothing checks that a key works.
 - Nothing that it started still ran, and `strace` saw no write outside the test's folders.
 
@@ -68,6 +68,8 @@ A test has `flab serve` ask the installed OpenCode, with temporary folders and n
 Flab ends only the program that it started, through its handle, also when that runs out of time or prints too much. A launcher script before `opencode` that doesn't replace itself with it (`exec`) is then what ends. What the script started runs on until it ends by itself: the program, and with `--standalone` its server, which ends with the program.
 
 ## Not tested
+
+The test runs the real OpenCode on the computer's own network, so OpenCode can try ports 1234, 8000 and 11434 there and reach a model server that somebody runs. Its two questions get no settings, so the test's settings can't switch that off.
 
 An account or a key that OpenCode keeps itself, so `type: credential` and `needs_auth` are from the description of its API. A sign-in to OpenCode's own service or to a source of settings of an organisation. A network, so also whether it renews a sign-in that has run out. A sign-in of an MCP server. An older or a newer version: one that doesn't know these options answers with an error, which is "unknown". macOS.
 
