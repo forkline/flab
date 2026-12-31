@@ -1620,8 +1620,9 @@ test('the field names the mode of a new conversation also before its engine has 
   create,
 }) => {
   const bench = await create({ talk: [] })
-  // The mode that asks nothing is there only where a session begins in it.
-  gated(bench, claude(bench, { mode: 'bypassPermissions', turns: [[{ say: 'One.' }]] }))
+  // One that takes the mode that asks nothing, and begins in another.
+  const script = { mode: 'plan', own_mode: 'bypassPermissions', turns: [[{ say: 'One.' }]] }
+  gated(bench, claude(bench, script))
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'First')
@@ -1637,13 +1638,13 @@ test('the field names the mode of a new conversation also before its engine has 
   await expect(choice(page)).toContainText(' · Asks nothing')
   // Another one can be chosen until then.
   await openChoice(page)
-  await mode.selectOption({ label: 'Plan' })
+  await mode.selectOption({ label: 'Accept edits' })
   await page.keyboard.press('Escape')
-  await expect(choice(page)).toContainText(' · Plan')
+  await expect(choice(page)).toContainText(' · Accept edits')
   bench.let('go')
   const latest = async () => (await conversationsOf(bench))[0]?.mode?.mode
-  await expect.poll(latest).toBe('plan')
-  await expect(choice(page)).toContainText(' · Plan')
+  await expect.poll(latest).toBe('acceptEdits')
+  await expect(choice(page)).toContainText(' · Accept edits')
 })
 
 test('the field names no mode of a new conversation that nobody chose or said', async ({
