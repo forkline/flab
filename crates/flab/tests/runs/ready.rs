@@ -554,6 +554,31 @@ fn engines_that_are_tried_at_once_both_count() {
     }
 }
 
+#[test]
+fn an_engine_that_hangs_does_not_hold_up_another() {
+    let bench = Bench::simple();
+    let session = bench.path("session.json");
+    bench.change_settings(|settings| {
+        let script =
+            "touch \"$HOME/slow\"; until test -e \"$HOME/go\"; do sleep 0.02; done; exit 3";
+        settings["engines"]["slow"] = json!(["sh", "-c", script]);
+        settings["engines"]["quick"] = Bench::engine_command(&session, &json!([]));
+    });
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let tried = |name: &str| page.post("/api/ready/engine", None, &json!({"name": name}));
+    std::thread::scope(|scope| {
+        let slow = scope.spawn(|| tried("slow"));
+        crate::bench::wait_until("the slow one to work", || bench.path("home/slow").exists());
+        let (status, quick) = tried("quick");
+        assert_eq!((status, &quick["ok"]), (200, &json!(true)), "{quick}");
+        assert!(!slow.is_finished(), "it still waits");
+        bench.write("home/go", "");
+        let (status, slow) = slow.join().unwrap();
+        assert_eq!((status, &slow["ok"]), (200, &json!(false)), "{slow}");
+    });
+}
+
 /// A connector in the Flab repository that starts `program`, and whose code is `main`.
 fn program_connector(bench: &Bench, name: &str, program: &str, main: &str) {
     let text = format!(
