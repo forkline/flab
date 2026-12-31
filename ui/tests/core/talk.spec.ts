@@ -111,10 +111,10 @@ test('before the engine has started there is no turn that “Stop and send” co
 })
 
 /** An engine that starts while `go` is there, and ends by itself if a test fails before that. */
-function gated(bench: Bench, turns: Step[][]) {
+function gated(bench: Bench, command: string[]) {
   const wait = `for i in $(seq 3000); do test -e '${bench.path('go')}' && break; sleep 0.02; done; exec "$0" "$@"`
   bench.changeSettings({
-    engines: { opencode: ['sh', '-c', wait, ...bench.engine('talk', turns)] },
+    engines: { opencode: ['sh', '-c', wait, ...command] },
   })
   bench.let('go')
 }
@@ -124,7 +124,7 @@ test('while the engine of an older conversation starts, “Stop” works and the
   create,
 }) => {
   const bench = await create()
-  gated(bench, [[{ say: 'One.' }]])
+  gated(bench, bench.engine('talk', [[{ say: 'One.' }]]))
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'First')
@@ -145,7 +145,7 @@ test('“Stop and send” leaves “Stop” usable while the engine that sends i
 }) => {
   const bench = await create()
   // It doesn't end the turn, so Flab ends it, and needs another one for what waits.
-  gated(bench, [['hang']])
+  gated(bench, bench.engine('talk', [['hang']]))
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'First')
@@ -160,6 +160,32 @@ test('“Stop and send” leaves “Stop” usable while the engine that sends i
   await click(page, 'Stop')
   await expect(field(page)).toHaveValue('Second')
   await expect(status(page)).toContainText('It’s your turn.')
+})
+
+test('the time that the agent works is on one line, also on a small phone', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'One.' }, 'hang']] })
+  await bench.serve()
+  await page.setViewportSize({ width: 320, height: 568 })
+  await openTalk(page, bench)
+  await write(page, 'Go')
+  const time = strip(page).locator('.now time')
+  await expect(time).toHaveText(/^0:\d\d$/)
+  // Whatever the agent does, and however long it is.
+  await strip(page)
+    .locator('.now span')
+    .evaluate((name) => {
+      name.textContent = `OpenCode · ${'just test and what comes after it '.repeat(5)}`
+    })
+  const lines = () =>
+    time.evaluate((one) => {
+      const range = document.createRange()
+      range.selectNodeContents(one)
+      return new Set([...range.getClientRects()].map(({ top }) => top)).size
+    })
+  await expect.poll(lines).toBe(1)
 })
 
 /** Holds what goes to an address until it is let go. */
@@ -486,6 +512,57 @@ test('words that are on their way with a “No” are not sent as a message too'
   await expect(said).toHaveText(['Go', 'Use nextest instead', 'And now?'])
 })
 
+test('words for a question stay its “No” after a visit to another conversation', async ({
+  page,
+  create,
+}) => {
+  const turns: Step[][] = [
+    [{ say: 'Hi.' }],
+    [asks('cargo test'), 'answered', { say: 'Done.' }],
+    [{ say: 'Yes.' }],
+  ]
+  const bench = await create({ talk: turns })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Other')
+  await ended(bench, 1)
+  await command(page, 'New conversation')
+  await write(page, 'Go')
+  await expect(press(page, 'Allow once')).toBeVisible()
+  const no = press(page, 'No, and send this')
+  await field(page).fill('Use nextest')
+  await expect(no).not.toHaveAttribute('aria-disabled', 'true')
+  await choose(page, 'Other')
+  await expect(field(page)).toHaveValue('')
+  await choose(page, 'Go')
+  await expect(field(page)).toHaveValue('Use nextest')
+  await expect(no).toBeVisible()
+
+  // Also if the answer gets lost meanwhile.
+  const held = await holdAnswers(page, 'is lost')
+  await click(page, 'No, and send this')
+  await expect.poll(() => held.count).toBe(1)
+  await choose(page, 'Other')
+  await expect(field(page)).toHaveValue('')
+  const lost = page.waitForEvent('requestfailed', (request) => /\/answer$/.test(request.url()))
+  held.go()
+  await lost
+  await choose(page, 'Go')
+  await expect(strip(page).getByRole('alert')).toContainText('Flab didn’t answer')
+  await expect(field(page)).toHaveValue('Use nextest')
+  await expect(press(page, 'Send')).toHaveCount(0)
+
+  // And after a reload. The engine gets the words once, after the “No”.
+  await page.unroute(/\/answer$/)
+  await page.reload()
+  await expect(field(page)).toHaveValue('Use nextest')
+  await click(page, 'No, and send this')
+  await expect(field(page)).toHaveValue('')
+  await ended(bench, 2)
+  const said = talk(page).getByRole('article', { name: /^You, / })
+  await expect(said).toHaveText(['Go', 'Use nextest'])
+})
+
 /** Two that wait at the same time. */
 const two = (): Step[] => {
   const second = asks('cargo clippy') as { request: object }
@@ -626,7 +703,7 @@ test('a message that waits for the engine is only shown as that after a moment',
   create,
 }) => {
   const bench = await create()
-  gated(bench, [[{ say: 'Done.' }], [{ say: 'Again.' }]])
+  gated(bench, bench.engine('talk', [[{ say: 'Done.' }], [{ say: 'Again.' }]]))
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Go')
@@ -844,7 +921,7 @@ for (const [width, height] of [
     await field(page).focus()
     await page.waitForTimeout(1_000)
     await field(page).press('Enter')
-    await expect(press(page, 'Send')).toBeVisible()
+    await expect(press(page, 'No, and send this')).toBeVisible()
     await page.waitForTimeout(1_000)
     await expect(field(page)).toHaveValue('Kept')
     await expect(strip(page).getByRole('list', { name: /wait to be sent/ })).toHaveCount(0)
@@ -1476,6 +1553,67 @@ test('a mode counts for the new conversation that it was chosen for, and the fie
   await expect.poll(latest).toEqual([3, 'default'])
 })
 
+test('the field names the mode of a new conversation also before its engine has started', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [] })
+  gated(bench, claude(bench, { turns: [[{ say: 'One.' }]] }))
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'First')
+  await ended(bench, 1)
+  await command(page, 'New conversation')
+  await openChoice(page)
+  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
+  await mode.selectOption({ label: 'Asks nothing' })
+  await page.keyboard.press('Escape')
+  rmSync(bench.path('go'))
+  await write(page, 'Second')
+  await expect(strip(page).getByText('Waits for the engine')).toBeVisible()
+  await expect(choice(page)).toContainText(' · Asks nothing')
+  // Another one can be chosen until then.
+  await openChoice(page)
+  await mode.selectOption({ label: 'Plan' })
+  await page.keyboard.press('Escape')
+  await expect(choice(page)).toContainText(' · Plan')
+  bench.let('go')
+  const latest = async () => (await conversationsOf(bench))[0]?.mode?.mode
+  await expect.poll(latest).toBe('plan')
+  await expect(choice(page)).toContainText(' · Plan')
+})
+
+test('a new conversation names the mode of the engine’s own settings', async ({ page, create }) => {
+  const bench = await create({ talk: [] })
+  gated(
+    bench,
+    claude(bench, { mode: 'bypassPermissions', turns: [[{ say: 'One.' }], [{ say: 'Two.' }]] }),
+  )
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'First')
+  await ended(bench, 1)
+  // One that somebody chooses for a conversation is only its own.
+  await openChoice(page)
+  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
+  await mode.selectOption({ label: 'Plan' })
+  await page.keyboard.press('Escape')
+  await write(page, 'Go on')
+  await ended(bench, 2)
+  await expect(choice(page)).toContainText(' · Plan')
+
+  await command(page, 'New conversation')
+  await expect(choice(page)).toContainText(' · Asks nothing')
+  // Nobody chose it, so the list says whose it is.
+  await openChoice(page)
+  await expect(mode.locator('option:checked')).toHaveText('As in its settings')
+  await page.keyboard.press('Escape')
+  rmSync(bench.path('go'))
+  await write(page, 'Second')
+  await expect(strip(page).getByText('Waits for the engine')).toBeVisible()
+  await expect(choice(page)).toContainText(' · Asks nothing')
+})
+
 test('a mode that the engine does not go back to holds the message until another is chosen', async ({
   page,
   create,
@@ -1806,6 +1944,7 @@ function claude(bench: Bench, script: object) {
   const fake = scripted('examples/fake-claude')
   const command = [scripted('flab'), 'claude-acp', '--claude', fake]
   bench.changeSettings({ engines: { opencode: command } })
+  return command
 }
 
 test('the page says what still runs after a turn, and when it has ended, by itself', async ({

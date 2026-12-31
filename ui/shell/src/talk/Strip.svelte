@@ -484,6 +484,8 @@ const keyOf = (request: string) => `${conversation?.id} ${request}`
 let wanted = $state<string>()
 const asking = $derived(
   open.find(({ id }) => id === wanted && !answered.has(keyOf(id))) ??
+    // The one that the words in the field are for, also after a visit to another conversation.
+    open.find(({ id }) => id === draft?.instead && !answered.has(keyOf(id))) ??
     open.find(({ id }) => !answered.has(keyOf(id))) ??
     open[0],
 )
@@ -992,11 +994,14 @@ $effect(() => {
   const takesWords = asking?.kind === 'permission' || ownForm !== undefined
   const id = asking && takesWords && !answered.has(keyOf(asking.id)) ? asking.id : undefined
   const isEmpty = !text.trim() && cards.length === 0
+  const words = draft?.instead
   untrack(() => {
     if (!id) instead = undefined
-    else if (isEmpty) instead = id
+    else if (isEmpty || (words === id && cards.length === 0)) instead = id
     // Another one than the words were for. They stay, and wait as a message does.
     else if (instead !== id || cards.length > 0) instead = undefined
+    // The draft remembers it for when the person comes back to this conversation.
+    if (id && !isEmpty && (instead || cards.length > 0)) drafts.answers(draftId, instead)
   })
 })
 $effect(() => {
@@ -1566,8 +1571,8 @@ $effect(() => {
                 wish.engine = name
               }}
               onModel={chooseModel}
-              modes={conversation ? (talk?.opened?.modes ?? []) : wish.modes}
-              mode={conversation ? talk?.mode : undefined}
+              modes={(conversation && talk?.opened?.modes) || (wish.about[engine]?.modes ?? [])}
+              mode={talk?.mode ?? (conversation && !talk ? undefined : wish.about[engine]?.own_mode)}
               chosenMode={(conversation ? talk?.chosen_mode : wish.mode) || undefined}
               onMode={chooseMode}
               onOpen={() => void models?.read()}

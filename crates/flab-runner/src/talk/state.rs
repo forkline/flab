@@ -106,6 +106,9 @@ pub struct Report {
     pub chosen_mode: Option<String>,
     /// The mode that its latest session was opened with.
     pub opened: Option<Opened>,
+    /// The mode of the engine's own settings, which it had when it began, before anybody chose one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub own_mode: Option<Mode>,
     /// What runs although no turn is open. Missing if nothing does.
     pub runs_on: Option<RunsOn>,
     /// What a message can begin with after a `/`, as the engine last listed it.
@@ -338,6 +341,7 @@ pub struct Talk {
     model: Option<String>,
     mode: Option<Mode>,
     opened: Option<Opened>,
+    own_mode: Option<Mode>,
     /// The latest choice of a mode that the engine took.
     mode_from: Option<String>,
     runs_on: RunsOn,
@@ -539,6 +543,7 @@ impl Talk {
             mode: None,
             mode_from: None,
             opened: None,
+            own_mode: None,
             runs_on: RunsOn::default(),
             commands: Vec::new(),
             usage: Usage::default(),
@@ -655,6 +660,10 @@ impl Talk {
                 modes,
                 chosen,
             } => {
+                // Later ones are of this conversation: it keeps its mode in each session.
+                if chosen.is_none() && self.own_mode.is_none() {
+                    self.own_mode = mode.clone();
+                }
                 self.opened = mode.clone().map(|mode| Opened { at, mode, modes });
                 self.mode_from = chosen.or(self.mode_from.take());
                 self.mode = mode;
@@ -1506,6 +1515,7 @@ impl Talk {
             mode: self.mode.clone(),
             chosen_mode: self.wanted_mode().map(|(_, mode)| mode.to_owned()),
             opened: self.opened.clone(),
+            own_mode: self.own_mode.clone(),
             commands: self.commands.clone(),
             runs_on: (self.runs_on() && !self.has_open_turn()).then(|| self.runs_on.clone()),
             session: self.session.clone(),

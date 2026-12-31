@@ -269,7 +269,7 @@ $effect(() => {
           {/each}
         </fieldset>
       {:else}
-        <p class="heading small quiet">{visibly(title)}{mode?.paid ? ' · paid by use' : ''}</p>
+        <p class="heading small quiet">{visibly(title)}{conversation && mode?.paid ? ' · paid by use' : ''}</p>
       {/if}
       <input
         bind:this={search}
@@ -309,7 +309,7 @@ $effect(() => {
         <label class="mode">
           <span>Mode</span>
           <select
-            value={chosenMode ?? mode?.mode ?? ''}
+            value={chosenMode ?? (conversation && mode?.mode) ?? ''}
             onchange={(event) => onMode(event.currentTarget.value)}
           >
             {#if !conversation}<option value="">As in its settings</option>{/if}
