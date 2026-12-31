@@ -131,7 +131,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | W20 | What the private copy holds stays in view. The line at the field counts all that nobody has kept, and not only what the last turn changed, with + and −. | 100 | 0b | Open |
 | W2 | The list beside the conversation shows new, failed, pinned, later and done, by product or repository, and you set them there. "New" is a group of its own. Each row names its engine and its product. "Done" offers to remove the private copy. "Done" and "Later" can be undone. | 2 parts, 700 | W1, W18 | Open |
 | W19 | [The arrangement of Work](#the-arrangement-of-work): the list on the left, the narrow bar, and room on the right for one tool. After "Arrange", one small button takes the place of the row "Arranged only on this computer". | 250 | With W2 | Open |
-| W3 | Open a file or the folder of a conversation in your editor. The button for the folder is in the title of the conversation. | 250 | 0b for its button. The core can begin now. | Open |
+| W3 | Open a file or the folder of a conversation in your editor. The button for the folder is in the title of the conversation. | 250 | 0b, W1 and W18 for its button | The core is built ([0109](../decisions/0109-open-in-your-editor.md#what-the-page-calls)). The button and the choice in Settings are open. |
 | W21 | An address for each conversation, for a reload, the way back, a link and a notification. The palette finds conversations, also old ones. | 2 parts, 300 | 0b | Open |
 | W4 | A notification of the system when a conversation asks or comes back, and not while you look at it. A press on it opens that conversation. | 300 | D7, W21, 0b for its message. The window can begin now. | Open |
 | H1 | The module for harnesses, and the description in the record and the API | 500 | 0b | Merged |
@@ -226,7 +226,7 @@ Each part follows the [rules for every step](README.md#rules-for-every-step).
 
 **What runs side by side**
 
-- **The open branches go one after the other,** because they change the same files. Beside them there is room for 0a, 0c, the core of W3 and the window's side of W4.
+- **The open branches go one after the other,** because they change the same files. Beside them there is room for 0a, 0c, the core of W3, which is built, and the window's side of W4.
 - **After that, one part of W and one of H.** W is mostly the files of the page, H the runner and the adapters. Where both need the runner, as with W5 and H1, one waits for the other.
 - **The rest of making by talking takes its turn with W,** because it changes the same files of the page.
 
