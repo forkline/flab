@@ -17,7 +17,7 @@ use flab_runner::Description;
 use flab_runner::harness::{CHOOSE_MODE, CHOOSE_MODEL, of_command};
 use serde_json::{Value, json};
 
-use bench::{Chat, Harness};
+use bench::{Chat, Harness, StartMode};
 use checks::{attempt, verdict};
 
 const FLAB: &str = env!("CARGO_BIN_EXE_flab");
@@ -84,12 +84,15 @@ const CLAUDE: Harness = Harness {
     free_mode: "acceptEdits",
     // Claude Code refuses it in any other session, unless it is started with an option that Flab
     // doesn't use.
-    only_from_the_start: Some(("bypassPermissions", |dir| {
-        let settings = json!({"permissions": {"defaultMode": "bypassPermissions"}});
-        let folder = dir.join("home/claude");
-        fs::create_dir_all(&folder).expect("a folder for its settings");
-        fs::write(folder.join("settings.json"), settings.to_string()).expect("its settings");
-    })),
+    only_from_the_start: Some(StartMode {
+        mode: "bypassPermissions",
+        begin: |dir| {
+            let settings = json!({"permissions": {"defaultMode": "bypassPermissions"}});
+            let folder = dir.join("home/claude");
+            fs::create_dir_all(&folder).expect("a folder for its settings");
+            fs::write(folder.join("settings.json"), settings.to_string()).expect("its settings");
+        },
+    }),
     shell: |command| Reply::Tool {
         name: "Bash".into(),
         arguments: json!({"command": command, "description": "test"}),

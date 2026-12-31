@@ -40,9 +40,8 @@ pub struct Harness {
     pub other_model: (&'static str, &'static str),
     /// A mode in which it changes files without a question.
     pub free_mode: &'static str,
-    /// A mode that a session takes only if it began in it, and what makes that so in the person's
-    /// settings, below the folder of this test. All other modes that a session offers are taken.
-    pub only_from_the_start: Option<(&'static str, fn(&Path))>,
+    /// A mode that a session takes only if it began in it. All others that it offers are taken.
+    pub only_from_the_start: Option<StartMode>,
     /// The model calls its shell with this command.
     pub shell: fn(&str) -> Reply,
     /// The model starts a subagent, with a title and a task.
@@ -51,6 +50,13 @@ pub struct Harness {
     pub denies: &'static [&'static str],
     /// Where the versions that Flab was tried with are listed.
     pub tried_in: &'static str,
+}
+
+/// See [`Harness::only_from_the_start`].
+pub struct StartMode {
+    pub mode: &'static str,
+    /// Has a session begin in it, with the person's settings below the folder of this test.
+    pub begin: fn(&Path),
 }
 
 impl Harness {

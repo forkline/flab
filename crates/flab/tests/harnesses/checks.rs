@@ -16,7 +16,7 @@ use flab_runner::talk::{Choice, State, What};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
-use crate::bench::{Chat, Harness, folder, until};
+use crate::bench::{Chat, Harness, StartMode, folder, until};
 
 /// Gets what the description says: it can, or it can't for this reason.
 type Check = fn(&Case, Result<(), &str>) -> Result<(), String>;
@@ -334,18 +334,18 @@ fn choose_mode(case: &Case, can: Result<(), &str>) -> Result<(), String> {
     if can.is_err() {
         return Ok(());
     }
-    let only = case.harness.only_from_the_start;
-    let offered = takes_every_mode(case, folder(), only.map(|(mode, _)| mode))?;
-    let Some((mode, begin_in)) = only else {
+    let only = case.harness.only_from_the_start.as_ref();
+    let offered = takes_every_mode(case, folder(), only.map(|only| only.mode))?;
+    let Some(StartMode { mode, begin }) = only else {
         return Ok(());
     };
-    let is_there = |offered: &[String]| offered.iter().any(|one| one == mode);
+    let is_there = |offered: &[String]| offered.iter().any(|one| one == *mode);
     require(
         !is_there(&offered),
         format!("“{mode}” is offered to a session that didn't begin in it"),
     )?;
     let dir = folder();
-    begin_in(dir.path());
+    begin(dir.path());
     let offered = takes_every_mode(case, dir, None)?;
     require(
         is_there(&offered),
