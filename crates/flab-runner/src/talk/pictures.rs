@@ -28,9 +28,9 @@ pub const LONGEST_SIDE: u32 = 3000;
 pub const MOST_IN_A_MESSAGE: usize = 10;
 /// As many are in one conversation: what Claude takes at once with its smaller models.
 pub const MOST_IN_A_CONVERSATION: usize = 100;
-/// And as many bytes together. A model gets all of them again with every turn, and what it takes
-/// at once is limited.
-pub const MOST_BYTES_IN_A_CONVERSATION: u64 = 30_000_000;
+/// And as many bytes together. A model gets all of them again with every turn, and some ways to
+/// reach Claude take 20 MB a request, which as base64 is little more than this.
+pub const MOST_BYTES_IN_A_CONVERSATION: u64 = 14_000_000;
 
 const LONGEST_NAME: usize = 100;
 
@@ -72,8 +72,9 @@ pub fn accept(id: &str, name: Option<&str>, bytes: &[u8]) -> Result<WithBytes> {
     };
     if cleaned.bytes.len() > LARGEST_PICTURE {
         return refuse(format!(
-            "this picture has {} bytes, and one can have {LARGEST_PICTURE}: make it smaller first",
-            cleaned.bytes.len()
+            "this picture has {}, and one can have {}: make it smaller first",
+            megabytes(cleaned.bytes.len() as u64),
+            megabytes(LARGEST_PICTURE as u64)
         ));
     }
     let (width, height) = (cleaned.width, cleaned.height);
@@ -95,6 +96,14 @@ pub fn accept(id: &str, name: Option<&str>, bytes: &[u8]) -> Result<WithBytes> {
         about,
         bytes: cleaned.bytes,
     })
+}
+
+/// A size as a person reads it. It is rounded up, so that what is too large never reads as the
+/// limit itself.
+pub fn megabytes(bytes: u64) -> String {
+    let hundredths = bytes.div_ceil(10_000);
+    let number = format!("{}.{:02}", hundredths / 100, hundredths % 100);
+    format!("{} MB", number.trim_end_matches('0').trim_end_matches('.'))
 }
 
 /// The last part of a name, cleaned. A name is text from outside.
@@ -206,10 +215,18 @@ pub(crate) mod tests {
             long.extend_from_slice(b"\x2c\0\0\0\0\x01\0\x01\0\0\x02\x02\x44\x01\0");
         }
         assert!(
-            why(&long).contains("one can have 3750000"),
+            why(&long).contains("one can have 3.75 MB"),
             "{}",
             why(&long)
         );
+        for (bytes, read) in [
+            (3_750_000, "3.75 MB"),
+            (3_750_001, "3.76 MB"),
+            (14_000_000, "14 MB"),
+            (100_500_000, "100.5 MB"),
+        ] {
+            assert_eq!(megabytes(bytes), read);
+        }
         assert!(why(b"<svg/>").contains("PNG, JPEG, GIF or WebP"));
         assert!(why(b"\x89PNG\r\n\x1a\n").contains("can't be read"));
     }

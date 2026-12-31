@@ -46,7 +46,7 @@ pub(crate) use pictures::tests::gif as tests_gif;
 pub use pictures::{
     LARGEST_PICTURE, LONGEST_SIDE, MOST_BYTES_IN_A_CONVERSATION, MOST_IN_A_CONVERSATION,
     MOST_IN_A_MESSAGE, PICTURES, Picture, WithBytes, accept as accept_picture, get as get_picture,
-    put as put_picture, remove as remove_picture,
+    megabytes, put as put_picture, remove as remove_picture,
 };
 pub use runner::{Context, LOOK, work};
 pub use said::{

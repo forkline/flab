@@ -214,9 +214,9 @@ fn what_is_no_picture_or_too_large_is_refused_with_the_reason_and_not_kept() {
         (b"plain words".to_vec(), "PNG, JPEG, GIF or WebP"),
         (b"\x89PNG\r\n\x1a\n".to_vec(), "can't be read"),
         (gif(3001, 1), "3001 by 1 pixels"),
-        (long_gif(3_750_001), "one can have 3750000"),
+        (long_gif(3_750_001), "one can have 3.75 MB"),
         // One byte more than is read at all.
-        (vec![0; 8 * 1024 * 1024 + 1], "3750000 bytes"),
+        (vec![0; 8 * 1024 * 1024 + 1], "can have 3.75 MB"),
     ] {
         // The name says nothing about what it is.
         let (status, answer) = upload(&server, "shot.png", &bytes);
@@ -252,13 +252,6 @@ fn what_is_no_picture_or_too_large_is_refused_with_the_reason_and_not_kept() {
         "{answer}"
     );
 
-    // As many bytes wait at once, and no more. The file is only long, and takes no room.
-    let full = fs::File::create(waiting.join("zzz")).unwrap();
-    full.set_len(100_000_000).unwrap();
-    let (status, answer) = upload(&server, "shot.gif", &gif(1, 1));
-    assert_eq!(status, 409, "{answer}");
-    fs::remove_file(waiting.join("zzz")).unwrap();
-
     // What a message and a conversation take.
     let refused = |pictures: &[String], status: u16, wanted: &str| {
         let body = json!({"text": "Look", "pictures": pictures, "key": "k2"});
@@ -269,10 +262,108 @@ fn what_is_no_picture_or_too_large_is_refused_with_the_reason_and_not_kept() {
     refused(&vec![new.clone(); 11], 400, "10 pictures at most");
     refused(&[new.clone(), new.clone()], 400, "twice");
     refused(&["../../token".to_owned()], 409, "add it again");
-    let large: Vec<_> = (0..9).map(|_| add(&server, &long_gif(3_500_000))).collect();
-    refused(&large, 409, "30000000 bytes");
+    let large: Vec<_> = (0..5).map(|_| add(&server, &long_gif(3_500_000))).collect();
+    refused(&large, 409, "can have 14 MB together");
     let list = server.get("/api/conversations");
     assert_eq!(list["conversations"], json!([]));
+}
+
+/// As many bytes wait at once, and no more, also when they come at the same time.
+#[test]
+fn uploads_at_the_same_time_dont_take_more_room_together() {
+    let bench = Bench::talking(&json!([]));
+    let server = bench.serve();
+    let first = add(&server, &gif(1, 1));
+    server.post(&format!("/api/pictures/{first}/remove"), &json!({}));
+    // Room for exactly one more. The file is only long, and takes none on the disk.
+    let full = fs::File::create(bench.data().join("pictures/zzz")).unwrap();
+    full.set_len(100_000_000 - 3_600_000).unwrap();
+    let large = long_gif(3_500_000);
+    let statuses: Vec<u16> = std::thread::scope(|scope| {
+        let all = [(); 8].map(|()| scope.spawn(|| upload(&server, "shot.gif", &large).0));
+        all.map(|one| one.join().unwrap()).to_vec()
+    });
+    let taken = statuses.iter().filter(|status| **status == 200).count();
+    let refused = statuses.iter().filter(|status| **status == 409).count();
+    assert_eq!((taken, refused), (1, 7), "{statuses:?}");
+}
+
+#[test]
+fn a_conversation_takes_a_hundred_pictures_and_none_of_a_message_taken_back() {
+    let bench = Bench::talking(&json!([]));
+    let go = bench.path("go");
+    bench.change_settings(|settings| {
+        let mut turns = vec![json!([{"say": "takes_pictures"}, {"until_exists": go}])];
+        turns.resize(12, json!([{"say": "takes_pictures"}]));
+        settings["engines"]["opencode"][2] = Value::from(turns).to_string().into();
+    });
+    let server = bench.serve();
+    let new = json!({"text": "First", "key": "k0"});
+    let own = id(&server.post("/api/conversations", &new));
+    wait_for(&server, &own, "working");
+    let path = format!("/api/conversations/{own}/messages");
+    let send = |pictures: &[String], key: &str| {
+        let body = json!({"text": "Look", "pictures": pictures, "key": key});
+        server.request("POST", &path, Some(&body))
+    };
+    for message in 0..10 {
+        let ten: Vec<_> = (0..10).map(|_| add(&server, &gif(1, 1))).collect();
+        let (status, answer) = send(&ten, &format!("k{}", message + 1));
+        assert_eq!(status, 200, "{message}: {answer}");
+    }
+    let one = [add(&server, &gif(1, 1))];
+    let (status, answer) = send(&one, "one");
+    assert_eq!(status, 409, "{answer}");
+    let why = "100 pictures at most: begin a new conversation";
+    assert!(answer["error"].to_string().contains(why), "{answer}");
+
+    // One that is taken back never reaches the engine, and counts no more.
+    let about = server.get(&format!("/api/conversations/{own}"));
+    let back = about["waiting"][9].clone();
+    let change = format!("/api/conversations/{own}/change");
+    server.post(&change, &json!({"take_back": back["id"]}));
+    let (status, answer) = send(&one, "one");
+    assert_eq!(status, 200, "{answer}");
+    // And what was taken back can be sent again with the same pictures, once there is room.
+    let again: Vec<String> = back["pictures"].as_array().unwrap()[..9]
+        .iter()
+        .map(|one| one["id"].as_str().unwrap().to_owned())
+        .collect();
+    let (status, answer) = send(&again, "again");
+    assert_eq!(status, 200, "{answer}");
+}
+
+/// A crash while a conversation is made leaves it out of sight, with its pictures.
+#[test]
+fn what_a_crash_left_unfinished_goes_after_a_day() {
+    let bench = Bench::talking(&json!([]));
+    let before = SystemTime::now() - Duration::from_secs(25 * 60 * 60);
+    let [old, new] = [".new-old", ".new-now"].map(|name| {
+        let folder = bench.data().join("conversations").join(name);
+        fs::create_dir_all(folder.join("conversation/pictures")).unwrap();
+        fs::write(folder.join("conversation/pictures/p1"), gif(1, 1)).unwrap();
+        folder
+    });
+    fs::File::open(&old).unwrap().set_modified(before).unwrap();
+    let _server = bench.serve();
+    wait_until("the old one to be gone", || !old.exists());
+    assert!(new.exists());
+}
+
+/// A picture that a conversation has isn't one that waited too long.
+#[test]
+fn a_picture_of_another_conversation_is_said_to_be_there() {
+    let bench = Bench::talking(&takes_pictures(2));
+    let server = bench.serve();
+    let picture = add(&server, &gif(2, 2));
+    let new = json!({"text": "Look", "pictures": [picture], "key": "k1"});
+    let own = id(&server.post("/api/conversations", &new));
+    wait_for(&server, &own, "ready");
+    let other = json!({"text": "Look", "pictures": [picture], "key": "k2"});
+    let (status, answer) = server.request("POST", "/api/conversations", Some(&other));
+    assert_eq!(status, 409, "{answer}");
+    let why = "is in another conversation";
+    assert!(answer["error"].to_string().contains(why), "{answer}");
 }
 
 #[test]

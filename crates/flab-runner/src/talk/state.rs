@@ -13,7 +13,7 @@ use serde_json::{Map, Value};
 
 use super::form;
 use super::pictures::{
-    MOST_BYTES_IN_A_CONVERSATION, MOST_IN_A_CONVERSATION, MOST_IN_A_MESSAGE, Picture,
+    MOST_BYTES_IN_A_CONVERSATION, MOST_IN_A_CONVERSATION, MOST_IN_A_MESSAGE, Picture, megabytes,
 };
 use super::said::{Card, Choice, Conversation, Place, SAID, Said, Tail, What};
 use super::same::{Covers, Same};
@@ -1609,11 +1609,18 @@ impl Talk {
         if let Some(why) = harness.and_then(|harness| harness.cannot(harness::TAKE_PICTURES)) {
             return Err(Error::Refused(why.to_owned()));
         }
-        // Each counts once, however often it was sent.
+        // Those of the messages that the engine got or is still to get. One that was taken back, or
+        // that didn't arrive, costs no later turn anything.
+        let arrived = self.turns.iter().filter(|turn| !turn.unsent);
+        let counted: HashSet<&str> = arrived
+            .map(|turn| turn.message.as_str())
+            .chain(self.waiting().map(|said| said.id.as_str()))
+            .collect();
         let said = self.said().filter_map(|said| match &said.what {
-            What::Message { pictures, .. } => Some(pictures),
+            What::Message { pictures, .. } if counted.contains(said.id.as_str()) => Some(pictures),
             _ => None,
         });
+        // Each counts once, however often it was sent.
         let all: BTreeMap<&str, u64> = said
             .flatten()
             .chain(pictures)
@@ -1621,8 +1628,8 @@ impl Talk {
             .collect();
         if all.len() > MOST_IN_A_CONVERSATION {
             return Err(Error::Refused(format!(
-                "a conversation takes {MOST_IN_A_CONVERSATION} pictures at most: send this one in a \
-                 new one"
+                "a conversation takes {MOST_IN_A_CONVERSATION} pictures at most: begin a new \
+                 conversation for this one"
             )));
         }
         let bytes = all
@@ -1630,8 +1637,10 @@ impl Talk {
             .fold(0_u64, |sum, &one| sum.saturating_add(one));
         if bytes > MOST_BYTES_IN_A_CONVERSATION {
             return Err(Error::Refused(format!(
-                "the pictures of a conversation can have {MOST_BYTES_IN_A_CONVERSATION} bytes \
-                 together, and these would be {bytes}: make them smaller or begin a new one"
+                "the pictures of a conversation can have {} together, and these would be {}: begin a \
+                 new conversation, which starts without them",
+                megabytes(MOST_BYTES_IN_A_CONVERSATION),
+                megabytes(bytes)
             )));
         }
         Ok(())

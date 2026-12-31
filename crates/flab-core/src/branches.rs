@@ -565,6 +565,7 @@ impl Core {
             let core = self.clone();
             let _ = tokio::task::spawn_blocking(move || {
                 core.forget_old_pictures();
+                core.forget_unfinished_conversations();
                 core.forget_looks()
             })
             .await;

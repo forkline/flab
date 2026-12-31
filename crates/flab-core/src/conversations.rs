@@ -602,6 +602,25 @@ pub fn may_talk(by: &Asker) -> Result<()> {
 }
 
 impl Core {
+    /// A conversation is made out of sight first. What a crash left there, with its first message
+    /// and its pictures, goes after a day.
+    pub(crate) fn forget_unfinished_conversations(&self) {
+        let Ok(all) = fs::read_dir(self.conversations_dir()) else {
+            return;
+        };
+        for one in all.flatten() {
+            let name = one.file_name();
+            let unfinished = name.to_str().is_some_and(|name| name.starts_with(".new-"));
+            let changed = one.metadata().and_then(|about| about.modified());
+            let age = changed.ok().and_then(|changed| changed.elapsed().ok());
+            let day = std::time::Duration::from_secs(24 * 60 * 60);
+            // What doesn't go now goes another time.
+            if unfinished && age.is_some_and(|age| age > day) {
+                let _ = fs::remove_dir_all(one.path());
+            }
+        }
+    }
+
     pub(crate) fn conversations_dir(&self) -> PathBuf {
         self.data().join("conversations")
     }
