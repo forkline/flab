@@ -183,13 +183,26 @@ impl Own {
     }
 
     /// A command that compares the files of the working copy with `index`, such as `diff-files`.
-    /// Each of these goes through here.
+    /// Each of these goes through here, or through the one below.
     ///
     /// Without the option, Git would start `git status` inside a repository that the index links,
     /// and run what the configuration there says, which the engine wrote.
     pub(super) fn compared(&self, worktree: &Path, index: &Path, command: &str) -> Command {
         let mut compared = self.staged(worktree, index);
         compared.args([command, "--ignore-submodules=dirty"]);
+        compared
+    }
+
+    /// The same, and it says nothing of a link that is new, on another commit or gone, whatever
+    /// `.gitmodules` says of it. Git doesn't look into any then.
+    pub(super) fn compared_apart_from_links(
+        &self,
+        worktree: &Path,
+        index: &Path,
+        command: &str,
+    ) -> Command {
+        let mut compared = self.staged(worktree, index);
+        compared.args([command, "--ignore-submodules=all"]);
         compared
     }
 

@@ -107,7 +107,9 @@ impl CopyNow {
         refresh.args(["update-index", "-q", "--unmerged", "--refresh"]);
         own.output(refresh).await?;
 
-        let mut differ = own.compared(worktree, index, "diff-index");
+        // What `.gitmodules` says to ignore is as it was in the index, as `stage` leaves it. So
+        // the links are compared below, from the two indexes, and not with the folders.
+        let mut differ = own.compared_apart_from_links(worktree, index, "diff-index");
         differ.args(["--raw", "--numstat", "-z", "--no-renames"]);
         differ.args(["--no-ext-diff", "--no-textconv", commit, "--"]);
         let printed = own.printed(differ).await?;
@@ -130,19 +132,34 @@ impl CopyNow {
             against.added += numbers.next().unwrap_or(0);
             against.removed += numbers.next().unwrap_or(0);
         }
-        for (path, (mode, hash)) in entries(own, worktree, index).await? {
-            let before = base.get(&path);
-            if mode != LINK || before.is_some_and(|(of, was)| of == LINK && *was == hash) {
+        let now = entries(own, worktree, index).await?;
+        // A link is one line, the commit that it is on. A file that took the place of one, or
+        // gave its place to one, is named above.
+        for (path, (mode, hash)) in &now {
+            let before = base.get(path);
+            if mode != LINK || before.is_some_and(|(of, was)| of == LINK && was == hash) {
                 continue;
+            }
+            let was_link = before.is_some_and(|(of, _)| of == LINK);
+            if before.is_none() || was_link {
+                against.files += 1;
+                against.added += 1;
+                against.removed += u64::from(was_link);
             }
             against.links.push(Differs {
                 letter: 'M',
                 link: Some(Link {
-                    was_link: before.is_some_and(|(of, _)| of == LINK),
-                    commit: String::from_utf8_lossy(&hash).into_owned(),
+                    was_link,
+                    commit: String::from_utf8_lossy(hash).into_owned(),
                 }),
-                path: String::from_utf8_lossy(&path).into_owned(),
+                path: String::from_utf8_lossy(path).into_owned(),
             });
+        }
+        for (path, (mode, _)) in &base {
+            if mode == LINK && !now.contains_key(path) {
+                against.files += 1;
+                against.removed += 1;
+            }
         }
         Ok(against)
     }

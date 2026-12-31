@@ -287,7 +287,7 @@ test('the line at the field counts all that nobody has kept, until it is kept', 
   await ready(page, bench, 'Add a file')
   const line = kept(page)
   const keep = line.getByRole('button', { name: 'Keep…' })
-  await expect(line).toContainText('1 file changed +2 −0, in no branch')
+  await expect(line).toContainText('1 file changed +2 −0, in no branch of your repository')
 
   // A turn that changes nothing leaves it, and so does a reload.
   await write(page, 'Is that all?')
@@ -317,7 +317,7 @@ test('the line at the field counts all that nobody has kept, until it is kept', 
 
   // The next branch has all of the file, so all of it is counted.
   await write(page, 'One more line')
-  await expect(line).toContainText('1 file changed +3 −0, not all of it in a branch')
+  await expect(line).toContainText('1 file changed +3 −0, changed since the branch was made')
 })
 
 test('while turns follow each other, the line says that its numbers are older', async ({
@@ -334,7 +334,7 @@ test('while turns follow each other, the line says that its numbers are older', 
   await bench.serve()
   await ready(page, bench, 'Add a file')
   const line = kept(page)
-  await expect(line).toContainText('1 file changed +1 −0, in no branch')
+  await expect(line).toContainText('1 file changed +1 −0, in no branch of your repository')
 
   await write(page, 'Second')
   await expect(line).toContainText('1 file changed +1 −0 before this turn')
@@ -350,7 +350,7 @@ test('while turns follow each other, the line says that its numbers are older', 
   await expect(status(page)).toHaveText('It works.')
   await expect(line).toHaveCount(0)
   bench.let('more')
-  await expect(line).toContainText('1 file changed +2 −0, in no branch')
+  await expect(line).toContainText('1 file changed +2 −0, in no branch of your repository')
 })
 
 test('a count that fails is said, and not taken for nothing', async ({ page, create }) => {
@@ -365,6 +365,41 @@ test('a count that fails is said, and not taken for nothing', async ({ page, cre
   )
 })
 
+test('why no branch can be made is said, and not while that may be over', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [
+      [{ run: 'git init -q sub && echo a > sub/a' }, { say: 'One.' }],
+      [Bench.until('go'), { say: 'Two.' }],
+    ],
+  })
+  await bench.serve()
+  await ready(page, bench, 'Add a part')
+  const line = kept(page)
+  const why = 'No branch can be made of it: "sub" is a repository of its own inside the copy'
+  await expect(line).toContainText(why)
+
+  await write(page, 'Go on')
+  await expect(line).toContainText('before this turn')
+  await expect(line).not.toContainText('No branch can be made')
+  bench.let('go')
+  await expect(line).toContainText(why)
+})
+
+test('where it isn’t known whether a branch has it, the line says so', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ run: 'echo a > new.txt' }, { say: 'Done.' }]] })
+  await bench.serve()
+  await page.route(copyCount, (route) =>
+    route.fulfill({ json: { files: 1, added: 1, removed: 0, unsure: 'it can’t be read' } }),
+  )
+  await ready(page, bench, 'Add a file')
+  await expect(kept(page)).toContainText(
+    '1 file changed +1 −0, and Flab can’t tell whether a branch has it',
+  )
+})
+
 test('a count that arrives late is not shown for another conversation', async ({
   page,
   create,
@@ -373,30 +408,39 @@ test('a count that arrives late is not shown for another conversation', async ({
     talk: [[{ run: 'echo a > new.txt' }, { say: 'Done.' }], [{ say: 'Nothing.' }]],
   })
   await bench.serve()
-  const asked = Promise.withResolvers<string>()
+  // Says when the page has done with the late answer. A timer runs after all that waited for it.
+  await page.addInitScript(() => {
+    const read = Response.prototype.json
+    Response.prototype.json = async function () {
+      const answer = await read.call(this)
+      if (answer?.files === 7) setTimeout(() => (document.documentElement.dataset.late = 'done'))
+      return answer
+    }
+  })
+  const asked = Promise.withResolvers<void>()
   const held = Promise.withResolvers<void>()
   let isFirst = true
   await page.route(copyCount, async (route) => {
     if (!isFirst) return route.continue()
     isFirst = false
-    asked.resolve(route.request().url())
+    asked.resolve()
     await held.promise
-    await route.continue()
+    // Numbers that no other count here has.
+    await route.fulfill({ json: { files: 7, added: 7, removed: 0 } })
   })
   await ready(page, bench, 'Add a file')
-  const ofFirst = await asked.promise
+  await asked.promise
 
   await command(page, 'New conversation')
   await write(page, 'Change nothing')
   await expect(talk(page).getByRole('main')).toContainText('Nothing.')
   await expect(status(page)).toContainText('It’s your turn.')
-  const late = page.waitForResponse((response) => response.url() === ofFirst)
   held.resolve()
-  await late
+  await expect(page.locator('html')).toHaveAttribute('data-late', 'done')
   await expect(kept(page)).toHaveCount(0)
 
   await fromList(page, /Add a file/)
-  await expect(kept(page)).toContainText('1 file changed +1 −0, in no branch')
+  await expect(kept(page)).toContainText('1 file changed +1 −0, in no branch of your repository')
 })
 
 test('a lost answer and a reload don’t make a second thing', async ({ page, create }) => {

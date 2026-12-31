@@ -1093,6 +1093,33 @@ fn a_submodule_with_files_that_are_not_committed_is_not_said_to_be_kept() {
 }
 
 #[test]
+fn a_linked_repository_counts_as_a_branch_has_it_also_where_git_is_told_to_ignore_it() {
+    let ignored = "[submodule \"sub\"]\n\tpath = sub\n\turl = ./elsewhere\n\tignore = all\n";
+    let clone = "git clone -q \"$HOME/../shop/sub\" sub";
+    let gone = "git rm -q --cached sub && git commit -qm gone && rmdir sub";
+    for (modules, step, counted) in [
+        (None, clone, held(1, 1, 1)),
+        (Some(ignored), clone, held(0, 0, 0)),
+        (None, gone, held(1, 0, 1)),
+    ] {
+        let bench = Bench::talking(&json!([[{"run": step}, {"say": "Done."}]]));
+        with_inner(&bench);
+        if let Some(modules) = modules {
+            bench.write("shop/.gitmodules", modules);
+            bench.commit("shop");
+        }
+        // Where the submodule comes from went on since.
+        bench.write("shop/sub/a", "later\n");
+        bench.commit("shop/sub");
+        let server = bench.serve();
+        let own = talk(&server, "Update the part", copy_of(&[]));
+        assert_eq!(in_copy(&server, &own), counted, "{step} {modules:?}");
+        let files = usize::try_from(counted["files"].as_u64().unwrap()).unwrap();
+        assert_eq!(shown_files(&server, &own), files, "{step} {modules:?}");
+    }
+}
+
+#[test]
 fn new_deleted_renamed_and_binary_files_are_counted() {
     let script = "rm greeting.txt; mv old.txt moved.txt; echo x > new.txt; \
                   printf 'a\\000b' > picture";

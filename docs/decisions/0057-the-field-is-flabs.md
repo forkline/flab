@@ -36,7 +36,7 @@ Without a conversation, the same strip starts one.
 
 ### What the private copy holds stays in view
 
-**The line says all that the copy holds and no branch has,** such as "2 files changed +11 −2, in no branch", and not what the last turn changed. It stays through turns that change nothing, a reload and a new start of Flab.
+**The line says all that the copy holds and no branch has,** such as "2 files changed +11 −2, in no branch of your repository", and not what the last turn changed. It stays through turns that change nothing, a reload and a new start of Flab.
 
 **There is no line** while the copy is as the conversation began, also with the files that you took along; if all is as at the commit it was made from; if a branch that Flab made has exactly what the copy holds; and after the copy was removed. A conversation in your own folder or in an empty one never has one.
 
@@ -45,14 +45,16 @@ Without a conversation, the same strip starts one.
 **The number is what a branch made now would get,** not what the engine showed, because a command can change files without that. So:
 
 - A renamed file counts as one that is gone and one that is new. A binary file, and one from 1 MB on, has no lines.
-- Once something changed, the files that you took along count too, because a branch has them. That is why the line says "in no branch" and not that they are only in the copy.
-- After a branch, more changes bring the line back. It counts all since the copy was made, as the next branch has all of it, and says "not all of it in a branch".
-- **What no branch can take is said,** with the reason that making one gives: a repository of its own inside the copy, a submodule with files that aren't committed, or one moved to a commit that nobody else has.
+- Once something changed, the files that you took along count too, because a branch has them. That is why the line says "in no branch of your repository" and not that they are only in the copy: you may have them yourself, and the engine can have branches of its own there.
+- After a branch, more changes bring the line back, also when a file of the branch is removed again. It counts all since the copy was made, as the next branch has all of it, and says "changed since the branch was made".
+- **If no branch can be made, the line says why,** as making one would: a repository of its own inside the copy, a submodule with files that aren't committed, or one moved to a commit that nobody else has. Only while the count is new, because the reason may be over.
 - While the engine works, nothing is counted and nothing can be kept. The line stays, says "before this turn", or "as of an earlier turn" if turns followed each other, and has no button. A page that was loaded during a turn has no line until the engine is done.
 - Right after something happened, and until it is counted again, the line has the old numbers, says nothing of where they are, and has no button.
 - **If it can't be counted, the line says why.** It never says nothing instead.
 
-**Counting stores nothing.** It happens when you open a conversation, and nobody asked for that yet, so no content of a file may end up in a repository, however large it is. Git compares the files with an index of Flab's own that has the paths that a branch would have, and what it writes goes away with that folder ([experiment 152](../experiments/0152-counting-what-a-private-copy-holds.md)). It still reads every file. So the page asks only for the conversation that it shows: when it opens it, after something happened in it, and when you come back to the window. Flab counts each conversation once at a time, and whoever asks meanwhile gets the next count. A list doesn't count.
+**Counting stores nothing.** It happens when you open a conversation, and nobody asked for that yet, so no content of a file may end up in a repository, however large it is. Git compares the files with an index of Flab's own that has the paths that a branch would have, and what it writes goes away with that folder ([experiment 152](../experiments/0152-counting-what-a-private-copy-holds.md)). It still reads every file. So the page asks only for the conversation that it shows, once at a time: when it opens it, after something happened in it, and when you come back to the window. A list doesn't count.
+
+**A known limit:** a filter of yours runs on every file that it is for, also an unchanged one, each time. Git LFS would copy all of its files for each count, into the folder that goes with it.
 
 ### The engine and the model are in the field
 

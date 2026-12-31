@@ -37,17 +37,20 @@ The Git steps that "Keep…" takes: `read-tree`, `add --all`, `write-tree`, `dif
 
 "Comparing again" is with the same index and another commit, such as a branch: Git reads only what differs. `update-index --index-info` took 0.04 s for 20,000 new paths.
 
-A throwaway model of the steps agreed with `add --all` and `diff-tree` in 600 made-up sequences of writes, deletes, links, folders in place of files, commits, files that Git stopped following and new ignore rules.
+A throwaway model of the steps agreed with `add --all` and `diff-tree` in 600 made-up sequences of writes, deletes, symbolic links, folders in place of files, commits, files that Git stopped following and new ignore rules. None had a submodule.
+
+Git says nothing of a submodule's commit here (`--ignore-submodules=all`), because `.gitmodules` can ask for one to be ignored, and Flab compares the two indexes itself. One case is known to differ: a submodule that was removed, committed and then cloned again at the same path counts as gone and as a repository of its own, so the line says that no branch can be made, although "Keep…" makes one.
 
 The index of the copy would know which files are unchanged, and would be much faster. The engine can write it, so it could make Git leave a changed file out.
 
 ## What follows
 
 - A count is asked for the conversation that is on the screen, and never for a list. The conversation is there first, and the line comes when it is counted.
-- One count at a time for each conversation. It is made again after something happened in the conversation, and when the person comes back to the window.
+- A page asks once at a time for each conversation. It is counted again after something happened in the conversation, and when the person comes back to the window.
+- The program of a filter runs on all files that it is for on each count, also on unchanged ones, because a new index knows none of them. Git LFS would copy all of its files each time, into the folder of the count. This is a known limit.
 - A list that is to show these numbers needs them kept somewhere. It must not count for each row.
 
-Not tried: a cold cache, a slow disk, a filter such as Git LFS, which writes each of its files into the folder of the count, and the whole way through Flab, which adds the start of a few processes and one test of each branch.
+Not tried: a cold cache, a slow disk, Git LFS itself, and the whole way through Flab, which adds the start of a few processes and one test of each branch.
 
 ## Repeat it
 

@@ -564,11 +564,14 @@ $effect(() => {
 const inCopy = $derived.by(() => {
   const counted = copied ? counts[copied] : undefined
   if (!counted || open.length > 0) return
-  const { files, problem, blocked } = counted.found
+  const isNow = counted.sign === countSign
+  const { files, problem } = counted.found
+  // Why nothing can be kept may be over, and unlike the numbers it wouldn’t say that it is old.
+  const blocked = isNow ? counted.found.blocked : undefined
   if (files === 0 && !problem && !blocked) return
   // More than one turn began since, such as for a message that was waiting.
   const isOld = counted.turn < (talk?.turn ?? 0) - 1
-  return { ...counted.found, isNow: counted.sign === countSign, isOld }
+  return { ...counted.found, blocked, isNow, isOld }
 })
 /**
  * Where the counted files are. Nothing while a newer count is on its way, because a press of “Keep…”
@@ -579,7 +582,8 @@ const whereItIs = $derived.by(() => {
   if (isWorking) return inCopy.isOld ? ' as of an earlier turn' : ' before this turn'
   if (!inCopy.isNow) return ''
   if (inCopy.unsure) return ', and Flab can’t tell whether a branch has it'
-  return inCopy.partly ? ', not all of it in a branch' : ', in no branch'
+  // The engine can have branches of its own in the copy.
+  return inCopy.partly ? ', changed since the branch was made' : ', in no branch of your repository'
 })
 
 // Pressing something never does something else than what it said. See `steady.svelte.ts`.
@@ -1505,7 +1509,7 @@ $effect(() => {
                   {#if inCopy.added || inCopy.removed}+{inCopy.added} −{inCopy.removed}{/if}{whereItIs}
                 {/if}
                 {#if inCopy.blocked}
-                  {#if inCopy.files > 0}<br />{/if}<b>Not all of it can be kept</b>: {visibly(inCopy.blocked)}
+                  {#if inCopy.files > 0}<br />{/if}<b>No branch can be made of it</b>: {visibly(inCopy.blocked)}
                 {/if}
               {/if}
             </p>
