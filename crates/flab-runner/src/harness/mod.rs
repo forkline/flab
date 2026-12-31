@@ -29,7 +29,6 @@ use serde_json::{Map, Value};
 
 use crate::models::shown;
 
-use claude::{CLAUDE, installed_claude};
 /// One thing that an engine starts or uses of a repository without asking.
 pub use flab_claude::{Kind as StartKind, Starts};
 
@@ -672,6 +671,7 @@ pub(crate) fn server_in_script<'a>(name: &'a str, tool: &str) -> Option<&'a str>
 mod tests {
     use serde_json::json;
 
+    use super::claude::CLAUDE;
     use super::*;
 
     fn about(answer: Value) -> InitializeResponse {
