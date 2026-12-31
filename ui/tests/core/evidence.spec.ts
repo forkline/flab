@@ -92,7 +92,11 @@ const turns: Step[][] = [
     },
     { say: 'Changed.' },
   ],
-  [{ request: { ...change('2', 'proposed'), locations: [{ path: '/copy/greeting.txt' }] } }],
+  [
+    { request: { ...change('2', 'proposed'), locations: [{ path: '/copy/greeting.txt' }] } },
+    // Else the turn ends, and the message that waits is sent.
+    'answered',
+  ],
 ]
 
 /** The ids of the long texts in a conversation. */
