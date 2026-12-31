@@ -109,7 +109,9 @@ test('the keyboard goes on in what came instead of the list', async ({ page, cre
   await page.waitForTimeout(500)
   await expect(list(page)).toBeVisible()
   await expect(slot(page, 'Work item')).toBeHidden()
-  await item.focus()
+  // Somebody goes there. What takes the keyboard from the field by itself doesn't keep it.
+  await command(page, 'Open Work items')
+  await expect(slot(page, 'Work items')).toBeFocused()
   await item.press('Enter')
   await expect(slot(page, 'Work item')).toBeVisible()
   await expect(slot(page, 'Work items')).toBeHidden()

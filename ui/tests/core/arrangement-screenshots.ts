@@ -58,7 +58,9 @@ try {
   await row.click()
   await expect(slot(page, 'Work item')).toBeVisible()
   await each(async (page, theme, width) => {
-    // After a reload, a narrow window has the list again until somebody asks for the item.
+    // After a reload, a narrow window has the list again until somebody asks for the item. On a phone,
+    // the commands are beside the list.
+    if (width < 500) await openList(page)
     await command(page, 'Open Work item')
     await shot('item', theme, width)
   })
