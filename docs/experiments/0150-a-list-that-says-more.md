@@ -26,7 +26,7 @@ One conversation with the fake model: a message of 460 characters and 50 answers
 
 ## What went wrong on the way
 
-- **Every list was 16 ms slower at first.** A list reads the summary of every conversation and sorts them, to give back 50 of them, and a summary had become four times as large. Sorting alone took SQLite 11 ms instead of 3, on a table of the same shape. Now the summaries leave out `wanted` and `came`, and a list takes them for the rows that it gives from the full record, which the index has anyway.
+- **Every list was 16 ms slower at first.** A list reads the summary of every conversation and sorts them, to give back 50 of them, and a summary had become four times as large. Sorting alone took SQLite 11 ms instead of 3, on a table of the same shape. Now the summaries leave out `wanted` and `came`. The index keeps these two in a table of their own, `conversation_words`, and a list reads it for the rows that it gives.
 
 ## What follows
 

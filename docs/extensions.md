@@ -1197,7 +1197,7 @@ See [0017](decisions/0017-tools-communicate-through-flab.md#when-something-a-too
 - **`entries` gives the newest first,** and its `end` says how far the record went at that moment. `follow` goes on from there, until the input points at something else or the tool closes.
 - **There is no connection for each conversation.** While a conversation is working and a page follows it, the core looks at the size of that one file every 25 ms. If it grew, the page's stream says `conversation.grew` with the id, and the page asks for the parts after the last one that it has: `GET /api/conversations/{id}/entries?since=…`.
 - **After a new start of the core or a lost connection,** the page asks again from the last part that it has.
-- **`read` gives a conversation's title, state, place and agents,** and not its text. `watch` runs again when one of these changes.
+- **`read` gives a conversation's title, state, place and agents,** and not its entries. A tool of your own gets no `wanted` or `came`, and only `yes` for `failed`. `watch` runs again when one of these changes.
 - **A list says of each one** since when it is in its state (`since`), that the latest turn ended without an answer (`failed`), that a message of yours can't be sent (`held`), your last message (`wanted`), what came back (`came`), and a number that grows when something comes for you (`mark`). See [what each one is](decisions/0061-a-conversation.md#what-a-list-says-of-each-one). In a list and a query, a tool of your own gets no `wanted` and no `came`, and only `yes` for `failed` and `held`.
 
 See [0017](decisions/0017-tools-communicate-through-flab.md#a-tool-can-follow-something-that-grows-and-gets-only-what-is-new).
