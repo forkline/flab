@@ -96,7 +96,7 @@ const steady = new Steady(
   () => false,
 )
 
-/** What comes or grows above it moves it, such as “First steps”, which may arrive late. */
+/** What comes or grows above it moves it, such as a sentence below the title, which may arrive late. */
 function followPlace(element: HTMLElement) {
   const around = element.parentElement as HTMLElement
   const sizes = new ResizeObserver(() => steady.look())

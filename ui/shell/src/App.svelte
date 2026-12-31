@@ -1336,7 +1336,9 @@ $effect(() => {
 
 const position = $derived.by(() => {
   if (phone.current) return 'phone'
-  return tight.current && navigation.value === 'side' ? 'narrow' : navigation.value
+  const { value } = navigation
+  if (value !== 'fit') return tight.current && value === 'side' ? 'narrow' : value
+  return tight.current || current === 'work' ? 'narrow' : 'side'
 })
 /** Without the page of one repository, which is reached by choosing it. */
 /** In your order, without the page of one repository and Tools. */
@@ -2759,10 +2761,13 @@ $effect(() => {
 {/snippet}
 
 <!-- Today is about everything, so it only leads to one repository. -->
-{#snippet todayAbove()}
+{#snippet firstSteps()}
   {#if readyNow}
     <FirstSteps ready={readyNow} onLook={() => lookAt(product?.name)} onSetUp={openSetup} />
   {/if}
+{/snippet}
+
+{#snippet todayAbove()}
   {#if api.endOfDay}<DayEndBand {api} onRead={() => (bandRead = true)} />{/if}
   <AddedWaiting />
 {/snippet}
@@ -2933,6 +2938,7 @@ $effect(() => {
                   : 'Choose a repository at the top.'
                 : { today: todaysNote, runs: runsNote }[workspace.id]}
             above={{ today: todayAbove, factories: factoriesAbove }[workspace.id]}
+            after={workspace.id === 'today' ? { panel: 'needs-you', content: firstSteps } : undefined}
             isRead={workspace.id !== 'today' || todayIsRead}
             isHeadingRead={headingIsRead &&
               // On a phone, Today's heading also has the link to Setup, with how much is missing.

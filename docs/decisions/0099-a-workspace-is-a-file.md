@@ -39,7 +39,7 @@ A workspace is `workspaces/<name>.yaml` in the Flab repository: a title and a tr
 - **Their panels are free,** as before: what you close isn't remembered as something that the file says, and what followed it goes on. A tool with commands doesn't wait there, as these files are Flab's.
 - **A panel can stay out while there is nothing to show,** `when_empty: hidden`: the automations in Runs, and in Work the conversations, the product notes, the work items and the one that you choose. Only those five tools can, as the page has to know how to tell. It doesn't come or go under a pointer or the keyboard. One that you closed stays closed, and one that you opened yourself isn't opened twice.
 - **Tools stays a page of Flab.** It isn't made of panels, and it's where you repair the others.
-- **What you arrange in one of them is yours, whole.** An update of Flab doesn't touch it and is never mixed in. If Flab's own one is different now, a line says so, with "Show the difference" and "Back to Flab's", which can be undone.
+- **What you arrange in one of them is yours, whole.** An update of Flab doesn't touch it and is never mixed in. If Flab's own one is different now, the button about it says so, with "Show the difference" and "Back to Flab's", which can be undone.
 - **A file in your repository with one of these names,** such as `workspaces/today.yaml`, takes the place of Flab's only after you said so on this computer, with "Use the file" in that workspace (saving from the page says it too). Otherwise a `git pull` could give you another Work ([0015](0015-three-ways-to-make-a-tool.md)). The yes is for the name, on this computer: later changes of the file count, as those of any workspace. "Show Flab's own" takes it back. Only Flab's page can say either. A file that is off counts as not used.
 
 ### The file, yours, and for now
@@ -53,6 +53,10 @@ A workspace is `workspaces/<name>.yaml` in the Flab repository: a title and a tr
 **Built:** all three. If the file changes, every page shows the new one at once, and tools that stay are not loaded again. A file that disappears while you look at it stays as it was, with a line, until you reload. A panel that you open has a column of its own on the right and stays when the file changes; one that you closed comes back when the file says something else.
 
 **What you open from a list comes where the detail is,** not in a new column: a note in Work, or anything else that is chosen and has no panel yet. The detail is the last panel that follows another one and isn't a conversation. The new one is a tab there, the detail stays loaded behind it, and the list stays in sight. The next one takes the same tab, unless you pinned or changed it. Selecting something in the list brings the detail to the front again. On a page that flows, and with "Open" from the commands, it gets a place of its own.
+
+**In Flab's own Work there is one place for all of it,** at the right of the conversation, whether it comes from a list, a conversation or the commands. More than one are tabs there. So the conversation never gets narrower with the second thing that you open, and it's always clear where to look. With one of its lists and something at the right, "Keep" writes 20, 40 and 40 of 100 as widths, which is what you saw. Work that you arranged yourself, and a file of that name, go by the rule above as before.
+
+**Below 1200 pixels the lists of Flab's own Work give way** while something is at the right, because three columns would leave the conversation about 300. Closing it brings them back, and so does going to a list by its name. They stay loaded meanwhile. The keyboard goes from the list to what came. While you arrange, all panels are there.
 
 **Opening what is open goes to it,** as what you opened now stays: with "Open" from the commands or in Tools, and for a thing that a panel of that tool already shows. It comes to the front and gets the keyboard. A second panel of a tool is made only if you ask for it, with "Another …" in the commands, which is there while one is open.
 
@@ -68,14 +72,14 @@ A note that you keep from what a panel shows, with "Keep as a note" or "Keep as 
 
 - **Yours counts before the file,** and is a whole arrangement, not a list of differences. Merging layouts gave results that nobody wanted ([earlier design](../research/earlier-design.md#clean-merges-that-nobody-wanted)). It says which panels there are, their places, sizes and what follows what. The title and the note stay those of the file, and so does what a panel without code is: yours names it by its id, as it names a tool.
 - **It is kept as data, not as YAML,** so that nothing has to write a file to keep it.
-- **The heading says it:** "Arranged only on this computer", with "Show the difference" and "Use the file" or "Back to Flab's". That puts yours away, and "Bring it back" undoes it.
+- **One small button says it,** "Arranged by you", beside "Arrange". It opens "Arranged only on this computer" with "Show the difference", "Save to the file" and "Use the file" or "Back to Flab's". The last one puts yours away, and a line with "Bring it back" undoes it. This was a line of its own above the panels until 31 December 2026, and cost them its height on every visit for something that is said once.
 - **A tool with commands waits in yours as in a file,** unless you had opened it in what you kept. The yes is for the whole wiring of yours, so a change of the file doesn't ask again.
 - **Nothing of it is lost by itself.** What a newer Flab wrote and this one can't read stays as it is, with a line that says so. A file that isn't JSON is put aside, as `<name>.json.unreadable`, before anything is written there. Files with an arrangement are never removed to make room. With `--safe`, yours isn't read and Flab refuses every change of a workspace, so the page offers none and says why.
 - **Only Flab's page changes yours.** A tool, an agent and a program with Flab's token get no.
 
 ### Into the repository
 
-- **"Save to the file" is one commit of that one file,** with the plan, the difference and the rules of [0015](0015-three-ways-to-make-a-tool.md#every-change-from-the-page-is-a-commit-of-one-tool-and-you-see-it-first): your name, never a push, and everything else that is changed or staged stays. It is in the line about your arrangement and in the commands. Without a Git repository everything works but this.
+- **"Save to the file" is one commit of that one file,** with the plan, the difference and the rules of [0015](0015-three-ways-to-make-a-tool.md#every-change-from-the-page-is-a-commit-of-one-tool-and-you-see-it-first): your name, never a push, and everything else that is changed or staged stays. It is behind the button about your arrangement and in the commands. Without a Git repository everything works but this.
 - **Unlike for a tool, there is never a second commit first.** A file with changes that nobody committed is refused, with how to commit or drop them. Saving would mix them with yours, in a commit that you didn't read as two.
 - **What goes in is what others have.** A pin stays only to a product, a note of one, a factory, the address of a repository, or a thing of a connection that the repository has, and one that the file had already. A pin to a run, a work item or a conversation stays out, and so does a path of this computer. The plan names each one. What the file said for that input stays.
 - **The file stays yours to write.** Flab changes its text where the arrangement says something else, so comments, order and unknown fields stay, and the plan names the comments that would go. A panel without code keeps what the file says it is.
@@ -85,7 +89,7 @@ A note that you keep from what a panel shows, with "Keep as a note" or "Keep as 
 
 - **Settings are apart from this.** A value of yours, such as which account or which filter, doesn't make the workspace your own copy ([0101](0101-shared-and-yours.md)). "Save to the file" gives each a tick, "in the file too", which isn't set ([part 6 of step 22](../plans/wave-4-the-working-day.md#part-6-configured-dashboards)).
 - **A pin to a run, a work item or a conversation stays out of the file,** because others don't have it. The plan names each one.
-- **If the file changes while you have your own, or are arranging,** yours goes on. A line says so, "The file changed", or for Flab's own "Flab's own one is different now", with "Show the difference", which lists both column by column, and "Use the file" or "Back to Flab's".
+- **If the file changes while you have your own, or are arranging,** yours goes on. The button about your arrangement says so then, in the colour for what wants attention, "The file changed", or for Flab's own "Flab's own one is different now", with "Show the difference", which lists both column by column, and "Use the file" or "Back to Flab's".
 - **Two tabs:** every change names the turn that it saw. If another tab was faster, this one shows that arrangement and says so.
 
 ### Leaving the page while something is on its way

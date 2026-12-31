@@ -65,6 +65,15 @@ export interface Opened {
   keptAs?: string | undefined
 }
 
+/** What stands where in Flab's own Work. */
+export interface Sides {
+  lists: Opened[]
+  talks: Opened | undefined
+  beside: Opened[]
+  /** The panels that the file has at both sides, also those that stay out while they are empty. */
+  ids: { lists: string[]; beside: string[] }
+}
+
 /** What the person changed without arranging, which stays in the tab and isn't a layout. */
 export interface ForNow {
   /** That of the layout, whose closed panels come back when it says something else. */
@@ -264,6 +273,30 @@ export class Board {
   /** The first slot below which a person can talk. */
   talking() {
     return this.ordered().find(({ tool }) => tool.talks)
+  }
+
+  /**
+   * Flab's own Work as one sees it, as long as nobody arranged it: the lists, the conversation, and
+   * at its other side one place for all that somebody chooses or opens.
+   */
+  sides(): Sides | undefined {
+    const at = this.#layout.findIndex((column) =>
+      panelsIn([column]).some(({ tool }) => tool === 'flab/conversation'),
+    )
+    if (!this.#isFlab || this.#flows || at < 0) return
+    const idsOf = (columns: FileColumn[]) => panelsIn(columns).map(({ id }) => id)
+    const ids = {
+      lists: idsOf(this.#layout.slice(0, at)),
+      beside: idsOf(this.#layout.slice(at + 1)),
+    }
+    const isIn = (some: string[]) => (slot: Opened) => !!slot.panel && some.includes(slot.panel.id)
+    // Without the panel of the conversation, the first one that is opened takes its place.
+    const talks =
+      this.slots.find(isIn(idsOf(this.#layout.slice(at, at + 1)))) ??
+      this.slots.find(({ panel, tool }) => !panel && tool.talks)
+    const lists = this.slots.filter(isIn(ids.lists))
+    const beside = this.slots.filter((slot) => slot !== talks && !lists.includes(slot))
+    return { lists, talks, beside, ids }
   }
 
   /** The panels in the order that one sees them. In the page they keep the order of opening. */
@@ -1041,6 +1074,7 @@ export class Board {
    * what it follows, so that it doesn't change with the next panel.
    */
   arrangement() {
+    const sides = this.sides()
     const others = this.slots.filter(({ panel }) => !panel)
     const ids = new Set([...this.#panels.map(({ id }) => id), ...this.setIds])
     for (const slot of others) {
@@ -1082,7 +1116,7 @@ export class Board {
       const all = panels.flatMap((panel) => [
         panel,
         ...others
-          .filter((one) => one.over !== undefined && this.#idOf(one.over) === panel.id)
+          .filter((one) => !sides && one.over !== undefined && this.#idOf(one.over) === panel.id)
           .map((one) => write(one)),
       ])
       return all.length > 1 ? [{ tabs: all, height }] : all.map((one) => ({ ...one, height }))
@@ -1103,10 +1137,27 @@ export class Board {
       column(one).map((made) => ({ made, ids: new Set(panelsIn([made]).map(({ id }) => id)) })),
     )
     const placed = new Set(columns.flatMap(({ ids }) => [...ids]))
+    let beside = sides && columns.find(({ ids }) => sides.ids.beside.some((id) => ids.has(id)))
     for (const slot of others) {
       if (placed.has(slot.keptAs as string)) continue
       const panel = write(slot)
-      const own = { made: { panels: [panel] }, ids: new Set([panel.id]) }
+      const own: (typeof columns)[number] = { made: { panels: [panel] }, ids: new Set([panel.id]) }
+      if (sides && slot === sides.talks) {
+        columns.splice(beside ? columns.indexOf(beside) : columns.length, 0, own)
+        continue
+      }
+      if (sides) {
+        if (beside) {
+          const { panels } = beside.made
+          const tabs = [...panelsIn([beside.made]), panel]
+          beside.made.panels = [{ tabs, height: panels[0]?.height ?? 1 }]
+          beside.ids.add(panel.id)
+        } else {
+          columns.push(own)
+          beside = own
+        }
+        continue
+      }
       if (this.#flows && columns.length > 0) {
         const few = Math.min(...columns.map(({ made }) => made.panels.length))
         const into = columns.find(({ made }) => made.panels.length === few) ?? own
@@ -1117,6 +1168,11 @@ export class Board {
       const from = slot.from === undefined ? undefined : this.#idOf(slot.from)
       const at = columns.findIndex(({ ids }) => from !== undefined && ids.has(from))
       columns.splice(at < 0 ? columns.length : at + 1, 0, own)
+    }
+    // What was opened stays now, so the columns are written as wide as one sees them.
+    if (sides && others.some((slot) => slot !== sides.talks)) {
+      for (const { made, ids } of columns)
+        made.width = sides.ids.lists.some((id) => ids.has(id)) ? 20 : 40
     }
     const opened = this.slots.flatMap((slot) => {
       const id = key(slot)
@@ -1140,10 +1196,12 @@ export class Board {
    * stays in sight. One that was opened like this and not pinned shows the new one instead.
    */
   openOver(tool: Tool, shows?: Ref): number {
+    const lists = this.sides()?.lists
     const host = this.ordered().findLast(
       (slot) =>
         slot.over === undefined &&
         !slot.tool.talks &&
+        !lists?.includes(slot) &&
         Object.values(slot.inputs).some(
           (source) =>
             'follow' in source ||
