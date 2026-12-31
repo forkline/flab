@@ -113,12 +113,13 @@ async function putAway(event: Event, { name, revision }: ShownTool) {
 {#each cards as { tool, title, answer, made, fresh }, index (tool.name)}
   <section aria-label={`Preview of ${quoted(title)}`} {@attach seen}>
     {#snippet larger()}
+      <!-- Not before Flab has answered: what it says then moves this up, over the preview. -->
       <button
         class="close"
         title="Open it large"
         aria-label={`Open ${quoted(title)} large`}
-        aria-disabled={!steady.ready}
-        onclick={(event) => open(event, tool)}
+        aria-disabled={!steady.ready || answer === undefined}
+        onclick={(event) => answer !== undefined && open(event, tool)}
       >
         <Icon path="M14 5h5v5M19 5l-6 6M10 19H5v-5M5 19l6-6" />
       </button>
