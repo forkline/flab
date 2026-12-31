@@ -14,12 +14,20 @@
   const hasMeta = getter(KeyboardEvent, 'metaKey')
   const now = performance.now.bind(performance)
   const tell = port1.postMessage.bind(port1)
+  // A press with a mouse or a finger moves the keyboard here, and Flab takes that back unless it hears
+  // of the press first. In WebKit the port nearly always tells too late for that, and a message to the
+  // window doesn't. The tool can send one too, so Flab's name a secret that the tool never sees.
+  const page = parent === window ? undefined : parent
+  const secret = crypto.getRandomValues(new Uint32Array(4)).join()
   // Only a person's press is trusted, and no script can change that.
   const listen = (type, counts) =>
     addEventListener(
       type,
       (event) => {
-        if (event.isTrusted && counts(event)) tell([now(), time(event), type === 'pointerdown'])
+        if (!event.isTrusted || !counts(event)) return
+        const isPointer = type === 'pointerdown'
+        if (isPointer) page?.postMessage([secret, now(), time(event)], '*')
+        tell([now(), time(event), isPointer])
       },
       true,
     )
@@ -54,7 +62,7 @@
     if (target !== window || now() > until || document.activeElement !== document.body) return
     chosen?.focus({ preventScroll: true })
   })
-  if (parent !== window) parent.postMessage('flab:presses', '*', [port2])
+  page?.postMessage(['flab:presses', secret], '*', [port2])
   tell([now()])
   // What is left is what the tool wrote.
   document.currentScript.remove()

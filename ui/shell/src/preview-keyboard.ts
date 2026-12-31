@@ -76,8 +76,12 @@ function goesInto(event: Event) {
 let forgets: (() => void)[] = []
 
 /**
- * So that {@link isPressedIn} can tell for this tool. What `hear` gets first has to be the port of
- * `server/first.js`, which runs before anything of the tool and keeps its own end to itself.
+ * So that {@link isPressedIn} can tell for this tool. What `hear` gets first has to be the port and the
+ * secret of `server/first.js`, which runs before anything of the tool and keeps both to itself.
+ *
+ * It tells of a press with a mouse or a finger twice: over the port, and with a message to this window,
+ * which `told` gets. In WebKit only the second is here before Flab would take the keyboard back. See
+ * `docs/experiments/0155-the-words-typed-after-a-press-in-a-tool.md`.
  */
 export function notePresses(frame: Element) {
   if (noted.size === 0) {
@@ -89,22 +93,29 @@ export function notePresses(frame: Element) {
   }
   noted.add(frame)
   let port: MessagePort | undefined
+  let secret: string | undefined
+  // Each page has a clock of its own. The message that took the shortest tells best how far this
+  // one is ahead, and never too little. So a press can seem later than it was only by that.
+  let ahead = Infinity
+  function learn(sent: number, pressed?: number, isPointer = false) {
+    ahead = Math.min(ahead, performance.now() - sent)
+    if (pressed === undefined) return
+    const time = pressed + ahead
+    if (!inTool || time > inTool.time) inTool = { frame, time }
+    if (isPointer) pressedIn(frame, time)
+  }
   return {
-    hear(first: MessagePort) {
+    hear(first: MessagePort, itsSecret: unknown) {
       if (port) return
       port = first
-      // Each page has a clock of its own. The message that took the shortest tells best how far this
-      // one is ahead, and never too little. So a press can seem later than it was only by that.
-      let ahead = Infinity
-      port.onmessage = ({
-        data: [sent, pressed, isPointer],
-      }: MessageEvent<[number, number?, boolean?]>) => {
-        ahead = Math.min(ahead, performance.now() - sent)
-        if (pressed === undefined) return
-        const time = pressed + ahead
-        if (!inTool || time > inTool.time) inTool = { frame, time }
-        if (isPointer) pressedIn(frame, time)
-      }
+      if (typeof itsSecret === 'string' && itsSecret) secret = itsSecret
+      port.onmessage = ({ data }: MessageEvent<[number, number?, boolean?]>) => learn(...data)
+    },
+    /** Whether this message to the window is from the script. The tool can send any other. */
+    told(data: unknown) {
+      if (secret === undefined || !Array.isArray(data) || data[0] !== secret) return false
+      learn(data[1], data[2], true)
+      return true
     },
     forget() {
       port?.close()
