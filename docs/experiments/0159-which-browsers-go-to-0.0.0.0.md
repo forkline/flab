@@ -1,4 +1,4 @@
-# 158. Which browsers go to `http://0.0.0.0`?
+# 159. Which browsers go to `http://0.0.0.0`?
 
 1 January 2027 · Chromium 161 and WebKit 27.2 as Playwright has them, headless, Linux · For [the links in what a command printed](../decisions/0014-isolated-tools.md#an-address-in-what-a-command-printed)
 
