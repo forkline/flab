@@ -36,6 +36,10 @@ const came = $derived(yours.came?.id === conversation ? yours.came : undefined)
 const says = $derived(
   yours.going === conversation ? 'opening' : came?.opened ? 'opened' : 'open',
 )
+/** All of it, also where the bar has room for less. */
+const full = $derived(
+  { open: `Open in ${name}`, opening: `Opening ${name}…`, opened: `Opened in ${name}` }[says],
+)
 const problem = $derived(came?.problem)
 const tellsTrust = $derived(isCopy && !yours.knowsTrust && !problem)
 
@@ -111,6 +115,7 @@ function press(event: MouseEvent) {
       bind:this={button}
       type="button"
       class={['opens', isNarrow && 'narrow']}
+      aria-label={full}
       aria-describedby="{id}-about"
       aria-disabled={says !== 'open' || yours.going !== undefined || !opens.ready}
       title={isCopy ? `Opens the folder of this conversation. ${trustWords}` : 'Opens the folder of this conversation.'}
@@ -241,8 +246,11 @@ function press(event: MouseEvent) {
     max-width: 92px;
   }
 
-  /* In a narrow bar the title needs the room, so it stays only for a screen reader. */
-  .narrow .more,
+  /* In a narrow bar the title needs the room. */
+  .narrow .more {
+    display: none;
+  }
+
   .unseen {
     position: absolute;
     overflow: hidden;
