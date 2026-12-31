@@ -1,7 +1,7 @@
+import { isGap, setPrinted } from '../printed.ts'
 import { visibly } from '../visibly.ts'
 import { type Block, type BlockOptions, createBlock } from './block.ts'
 import { make, setText } from './dom.ts'
-import { isGap, setPrinted } from './printed.ts'
 import { maxHeight, virtualRows } from './virtual.ts'
 
 export interface LogOptions extends BlockOptions {

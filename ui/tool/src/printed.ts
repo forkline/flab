@@ -3,8 +3,9 @@
  * and nothing in it is read as markup: a link there says exactly the address that opens, and where
  * that isn't sure, there is none.
  */
-import { visibly } from '../visibly.ts'
-import { addStyle, make } from './dom.ts'
+
+import { addStyle, make } from './blocks/dom.ts'
+import { visibly } from './visibly.ts'
 
 /** What opens from a link in a tool. An answer has addresses of mail besides. */
 export const web = ['http:', 'https:']

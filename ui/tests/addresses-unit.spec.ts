@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { clean, plain } from '../tool/src/blocks/log.ts'
-import { addressesIn, addressesOf, type Cut } from '../tool/src/blocks/printed.ts'
+import { addressesIn, addressesOf, type Cut } from '../tool/src/printed.ts'
 
 /** What of the line is a link, in the words that stand there. */
 const linked = (line: string, cut?: Cut) =>

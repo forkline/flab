@@ -1,9 +1,9 @@
 import { Lexer, type MarkedToken, type Token, type Tokens } from 'marked'
+import { link, web } from '../printed.ts'
 import { visibly } from '../visibly.ts'
 import { type Block, type BlockOptions, createBlock } from './block.ts'
 import { make, revealHidden, setAttribute, setChildren } from './dom.ts'
 import { type CodeBlock, fenced } from './fenced.ts'
-import { link, web } from './printed.ts'
 
 export type { CodeBlock } from './fenced.ts'
 
