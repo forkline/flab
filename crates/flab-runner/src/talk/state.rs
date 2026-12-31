@@ -2201,6 +2201,7 @@ mod tests {
         for placeholder in [
             "New session - 2026-12-31T10:15:00.000Z",
             "Child session - 2026-12-31T10:15:00.000Z",
+            "New session - 2026-12-31T10:15:00.000Z (fork #12)",
         ] {
             events.push(named("s1", &json!(placeholder)));
             assert_eq!(title(&events), "Please round the totals");
@@ -2222,8 +2223,14 @@ mod tests {
         // It is text from outside.
         events.push(named("s1", &json!("Fix\n\u{202e}the\u{1b} rounding")));
         assert_eq!(title(&events), "Fix the rounding");
-        events.push(named("s1", &json!("New session - ideas")));
-        assert_eq!(title(&events), "New session - ideas");
+        for own in [
+            "New session - ideas",
+            "New session - ideas (fork #1)",
+            "New session - 2026-12-31T10:15:00.000Z (copy)",
+        ] {
+            events.push(named("s1", &json!(own)));
+            assert_eq!(title(&events), own);
+        }
         for nothing in [json!(null), json!(""), json!(" \u{200b}\n")] {
             events.push(named("s1", &json!("Round the totals")));
             events.push(named("s1", &nothing));

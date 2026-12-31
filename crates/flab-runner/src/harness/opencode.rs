@@ -29,8 +29,14 @@ const TOOLS_LIMIT: Duration = Duration::from_secs(15);
 const TOOLS_READ: Duration = Duration::from_millis(500);
 
 /// What it puts where a session has no title, such as `New session - ` and when it began. It says
-/// nothing. See `docs/research/opencode.md`.
+/// nothing, also not with the number that a fork puts behind it. See `docs/research/opencode.md`.
 pub(crate) fn is_placeholder_title(title: &str) -> bool {
+    let forked = title.strip_suffix(')');
+    let forked = forked.and_then(|title| title.rsplit_once(" (fork #"));
+    let title = match forked {
+        Some((of, number)) if number.parse::<u64>().is_ok() && !number.starts_with('+') => of,
+        _ => title,
+    };
     let date = title.strip_prefix("New session - ");
     let date = date.or_else(|| title.strip_prefix("Child session - "));
     date.is_some_and(|date| date.parse::<Timestamp>().is_ok())
