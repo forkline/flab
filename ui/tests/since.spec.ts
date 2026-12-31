@@ -529,7 +529,7 @@ test('after a change, nothing that tools read holds up what Flab shows', async (
   const { data, state, going, seen, here, there, change } = slowly()
   const told: string[] = []
   const reader = (what: string, isTool: boolean) =>
-    data.reader(() => told.push(what), undefined, isTool)
+    data.reader(() => told.push(what), undefined, isTool ? ['flab/run'] : undefined)
   const ofTool = reader('tool', true)
   for (let n = 0; n < 100; n++) {
     await here(ofTool, `t${n}`)
@@ -550,6 +550,34 @@ test('after a change, nothing that tools read holds up what Flab shows', async (
   change()
   await expect.poll(() => told).toContain('both')
   await giveBack([ofTool])
+})
+
+test('evidence for a tool is of runs only, unless it reads conversations too', async () => {
+  const asked: unknown[] = []
+  const source = {
+    async read(ref: { id: string }, _: number, onlyOfRuns: boolean) {
+      asked.push([ref.id, onlyOfRuns])
+    },
+    follow: () => () => {},
+  }
+  const data = createData(source as unknown as Source)
+  const reads = {
+    tool: ['flab/evidence'],
+    both: ['flab/evidence', 'flab/conversation'],
+    none: [],
+    page: undefined,
+  }
+  for (const [id, kinds] of Object.entries(reads)) {
+    const reader = data.reader(() => {}, undefined, kinds)
+    await reader.read({ connection: 'local', kind: 'flab/evidence', id })
+    reader.close()
+  }
+  expect(asked).toEqual([
+    ['tool', true],
+    ['both', false],
+    ['none', true],
+    ['page', false],
+  ])
 })
 
 test('no tool has a connection asked more often than once in a minute', async () => {

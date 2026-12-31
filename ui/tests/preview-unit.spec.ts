@@ -570,8 +570,8 @@ test('what a tool runs and what its kinds are called stand in quotes that they c
   ])
 })
 
-test('Flab knows which readers are those of a tool, also in a preview', async () => {
-  const who: (boolean | undefined)[] = []
+test('Flab knows what the tool of a reader may read, also in a preview', async () => {
+  const who: (string[] | undefined)[] = []
   const { api } = there()
   const real = {
     ...api,
@@ -581,12 +581,13 @@ test('Flab knows which readers are those of a tool, also in a preview', async ()
     },
   } as unknown as FlabApi
   const { close } = await preview({ isIn: false, pressed: false }, { api: real })
-  expect(new Set(who)).toEqual(new Set([true]))
+  expect(who.length).toBeGreaterThan(0)
+  for (const reads of who) expect(reads).toEqual(['flab/run', kind])
   who.length = 0
   const copy = copyOf(real, 'local/notes')
-  copy.reader(() => {}, undefined, true)
+  copy.reader(() => {}, undefined, ['flab/evidence'])
   copy.reader(() => {})
-  expect(who).toEqual([true, undefined])
+  expect(who).toEqual([['flab/evidence'], undefined])
   close()
 })
 
