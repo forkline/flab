@@ -70,6 +70,8 @@ let heading = $state<HTMLElement>()
 let box = $state<HTMLInputElement>()
 /** Ends what is being fetched. */
 let fetching: AbortController | undefined
+/** What still waits for an answer then asks for nothing more. */
+let isClosed = false
 let key = crypto.randomUUID()
 
 const who = $derived(look?.of.opened_by ? visibly(look.of.opened_by) : undefined)
@@ -152,8 +154,13 @@ async function fetchTicket() {
   if (!ticket) return
   phase = 'fetching'
   if (!fitting) {
+    // Stop and closing count while this is read too: no branch is asked for after them.
+    fetching?.abort()
+    const mine = new AbortController()
+    fetching = mine
     const address = repositoryOf(ticket.url)?.toLowerCase()
     const found = address ? await productsOf(address) : []
+    if (mine.signal.aborted) return
     fitting = found
     const wanted = found.find((one) => one.name === first) ?? found[0]
     if (!wanted) {
@@ -185,6 +192,7 @@ async function fetchBranch(event?: Event) {
 }
 
 async function fetchLook(wanted: NewLook) {
+  if (isClosed) return
   fetching?.abort()
   const mine = new AbortController()
   fetching = mine
@@ -309,7 +317,10 @@ function open(element: HTMLDialogElement) {
     else document.getElementById('check-branch')?.focus()
   })
 }
-onDestroy(() => fetching?.abort())
+onDestroy(() => {
+  isClosed = true
+  fetching?.abort()
+})
 
 /** The products can be read after this has opened, and a pull request waits for them. */
 const hasProducts = $derived(products.length > 0)
