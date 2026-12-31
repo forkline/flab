@@ -1600,6 +1600,8 @@ impl Watches {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::DirBuilderExt as _;
+
     use flab_runner::harness::StartKind;
 
     use super::*;
@@ -1660,8 +1662,9 @@ mod tests {
             .status()
             .unwrap();
         assert!(written.success());
+        // Closed to others, as Flab makes it: an open one is refused.
         let data = folder.path().join("data");
-        fs::create_dir(&data).unwrap();
+        fs::DirBuilder::new().mode(0o700).create(&data).unwrap();
         let settings = serde_json::json!({"engines": {"mine": [program, "acp"]}});
         fs::write(data.join("settings.json"), settings.to_string()).unwrap();
         let core = Core::open(&data, vec!["true".into()]).unwrap();
