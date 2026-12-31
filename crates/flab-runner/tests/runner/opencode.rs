@@ -124,6 +124,33 @@ fn opencode_completes_a_stage() {
             .contains("+bye")
     );
     assert_eq!(opencode.model.requests().len(), 2);
+    let described = &opencode.bench.events_of("session.described")[0]["harness"];
+    let version = opencode.bench.command("opencode").arg("--version").output();
+    let version = String::from_utf8(version.unwrap().stdout).unwrap();
+    assert_eq!(described["id"], "opencode", "{described:#}");
+    // It prints its name before the number, as `opencode v2.6.6`.
+    let version = version
+        .split_whitespace()
+        .last()
+        .unwrap()
+        .trim_start_matches('v');
+    assert_eq!(described["version"].as_str(), Some(version));
+    let tried = match version {
+        "2.6.6" => "tried",
+        _ => "other",
+    };
+    assert_eq!(described["tried"]["state"], tried);
+    for operation in [
+        "continue_session",
+        "delete_session",
+        "say_if_working",
+        "show_agents",
+        "choose_model",
+        "choose_mode",
+    ] {
+        let state = &described["operations"][operation]["state"];
+        assert_eq!(state, "can", "{operation}: {described:#}");
+    }
     // Its terminal service ends by itself, but a moment later than OpenCode.
     wait_until("OpenCode's helpers to end", || {
         opencode.bench.processes().is_empty()
