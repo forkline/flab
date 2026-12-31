@@ -3,7 +3,7 @@
  * stays where it is, also when Flab answers slowly. Otherwise a press lands on something else.
  */
 import type { Page } from '@playwright/test'
-import { resize } from '../flab.ts'
+import { goToRuns, resize } from '../flab.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
 import { allLoaded, part, parts, writeDay, writeItem } from './today.ts'
@@ -110,6 +110,43 @@ for (const [device, size] of [
     const { moves, panels } = await moved(page)
     expect(panels).toEqual(expect.arrayContaining(Object.values(parts)))
     expect(moves).toEqual([])
+  })
+}
+
+/*
+ * On a phone, two buttons stand before what Flab has yet to say something about. One answer is held
+ * back, so that what comes with it surely comes after they are seen. At this width it would fit
+ * beside them at first, also in a browser whose scrollbar takes room.
+ */
+for (const [title, held, role, late] of [
+  ['Today', 'ready', 'link', /^Setup/],
+  ['Runs', 'products', 'button', 'Start a run'],
+] as const) {
+  test(`on a phone, what comes late in the heading of ${title} pushes no button`, async ({
+    page,
+    create,
+  }) => {
+    const bench = await create()
+    await bench.serve(undefined, [])
+    await resize(page, { width: 430, height: 932 })
+    await bench.openToday(page)
+    if (title === 'Runs') await goToRuns(page)
+    const gate = Promise.withResolvers<void>()
+    await page.route(`**/api/${held}`, async (route) => {
+      await gate.promise
+      await route.continue().catch(() => {})
+    })
+    await page.reload()
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(title)
+    const places = async () => {
+      const names = ['New work item', 'Commands']
+      const boxes = names.map((name) => page.getByRole('button', { name, exact: true }))
+      return Promise.all(boxes.map((button) => button.boundingBox()))
+    }
+    const before = await places()
+    gate.resolve()
+    await expect(page.getByRole(role, { name: late })).toBeVisible()
+    expect(await places()).toEqual(before)
   })
 }
 

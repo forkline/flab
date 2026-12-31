@@ -90,6 +90,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 103 | [Why did Flab ask about a press that was real?](0103-presses-that-flab-wasnt-sure-of.md) | It went by when the keyboard came into the tool. It now goes by where the last press was, which a few lines of its own in each tool's page tell. |
 | 104 | [Why did "Start a run" lead to "Add a product"?](0104-a-run-asked-for-before-the-products-were-read.md) | Flab took a list of products that it had not read yet for an empty one. The form now waits for it. |
 | 105 | [Why did the other conversation get nothing in WebKit?](0105-the-press-that-the-picker-lost.md) | A fault of the test, not of the script that Flab puts in every tool. A press was lost because the picker made its buttons anew during it, and the test didn't see that. |
+| 106 | [Why did two buttons of Today jump on a phone?](0106-the-buttons-that-a-late-link-pushed.md) | A link after them, not seen yet, was shorter before Flab had said what is left to set up. What follows them now has a row of its own. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
