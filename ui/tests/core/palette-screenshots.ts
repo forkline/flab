@@ -158,5 +158,5 @@ async function held(page: Page, run: () => Promise<void>) {
   })
   await run()
   release()
-  await page.unroute('**/conversations/search*')
+  await page.unrouteAll({ behavior: 'wait' })
 }

@@ -222,8 +222,8 @@ function onkeydown(event: KeyboardEvent) {
       </small>
       {#if place}
         <small class="place">
-          <span class="quiet">{whoWrote(place)}</span>
-          <q>{#each nearWords(place.text) as piece, at (at)}{#if piece.found}<mark>{piece.text}</mark>{:else}{piece.text}{/if}{/each}</q>
+          <span class="who quiet">{whoWrote(place)}</span>
+          <q>{#each nearWords(place.text) as piece, at (at)}{#if piece.found}<mark>{piece.text}</mark>{:else}{#if piece.far}<span class="far">{piece.far}</span>{/if}{piece.text}{/if}{/each}</q>
         </small>
       {/if}
     {/if}
@@ -245,7 +245,7 @@ function onkeydown(event: KeyboardEvent) {
     aria-expanded="true"
     aria-controls="commands"
     aria-activedescendant={rows.length ? `command-${chosen}` : undefined}
-    placeholder="Find a command or a conversation"
+    placeholder="Command or conversation"
     autocomplete="off"
     spellcheck="false"
     autofocus
@@ -374,14 +374,29 @@ function onkeydown(event: KeyboardEvent) {
   }
 
   .title,
-  .place {
+  .who,
+  .place q {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
 
+  /* An agent can have a long name, and what it wrote still has room. */
   .place {
+    display: flex;
     flex: 0 0 100%;
+    gap: 0.4em;
+    min-width: 0;
+  }
+
+  .who {
+    flex: none;
+    max-width: 50%;
+  }
+
+  .place q {
+    flex: 1;
+    min-width: 0;
   }
 
   mark {
@@ -392,6 +407,16 @@ function onkeydown(event: KeyboardEvent) {
   @media (max-width: 480px) {
     .title {
       flex: 0 0 100%;
+    }
+
+    /* The words that were found are in view. */
+    .far {
+      font-size: 0;
+    }
+
+    .far::before {
+      content: '…';
+      font-size: var(--flab-type-size-small);
     }
   }
 

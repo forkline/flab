@@ -123,16 +123,26 @@ const whose = { title: 'Title', message: 'You wrote', answer: 'The engine wrote'
 export const whoWrote = (hit: Hit) =>
   !hit.below ? whose[hit.kind] : hit.by ? `${visibly(hit.by)} wrote` : 'An agent below wrote'
 
+/** The last letters of a text, from the beginning of a word on. */
+function endOf(text: string, most: number) {
+  const letters = [...text]
+  if (letters.length <= most) return text
+  const end = letters.slice(-most).join('')
+  return end.slice(end.indexOf(' ') + 1)
+}
+
 /**
  * What a search found, for one short line: only the end of what is before the words, so that they
- * are on the screen. Nothing in it can look like anything else.
+ * are on the screen. `far` is the part of it that a phone has no room for either. Nothing in it can
+ * look like anything else.
  */
-export function nearWords(text: Hit['text']) {
+export function nearWords(text: Hit['text']): { text: string; found?: boolean; far?: string }[] {
   return text.map(({ text, found }, at) => {
     const line = text.replace(/\s+/g, ' ')
-    const letters = [...line]
-    if (at > 0 || found || letters.length <= 24) return { text: visibly(line), found }
-    const end = letters.slice(-20).join('')
-    return { text: `…${visibly(end.slice(end.indexOf(' ') + 1))}`, found }
+    if (at > 0 || found) return { text: visibly(line), found: found === true }
+    const end = endOf(line, 24)
+    const near = endOf(end, 8)
+    const far = `${end === line ? '' : '…'}${visibly(end.slice(0, end.length - near.length))}`
+    return { text: visibly(near), far }
   })
 }

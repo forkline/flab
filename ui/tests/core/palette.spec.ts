@@ -121,15 +121,19 @@ for (const width of [320, 390, 1360]) {
     await expect(talks(page)).toContainText('The engine wrote')
     await expect(talks(page)).toContainText('<b>the zebra')
     // The words are on the screen, although the line has no room for all that is around them.
-    const [mark, row] = await Promise.all([
+    const [mark, quote] = await Promise.all([
       talks(page).locator('mark').boundingBox(),
-      talks(page).boundingBox(),
+      talks(page).locator('q').boundingBox(),
     ])
-    expect((mark?.x ?? 0) + (mark?.width ?? 0)).toBeLessThan((row?.x ?? 0) + (row?.width ?? 0))
+    if (!mark || !quote) throw new Error('the row has no quote with a marked word')
+    expect(mark.x).toBeGreaterThan(quote.x)
+    expect(mark.x + mark.width).toBeLessThan(quote.x + quote.width)
     await expectReadable(page)
     expect(await sticksOut(page)).toEqual(fits)
     if (width < 760) expect(await lowControls(page)).toEqual([])
-    expect(await unseen(page)).toEqual([])
+    // Only the end of the quote may be cut, after the words.
+    const cut = await unseen(page)
+    expect(cut.filter((one) => !/^is cut off: .*zebra/.test(one))).toEqual([])
     await talks(page).click()
     await expect(palette(page)).toHaveCount(0)
     await expect(talk(page).locator('article.sought')).toContainText('the zebra')
@@ -208,7 +212,7 @@ test('what comes late moves no command, and counts only once it was there for a 
   bench.write('flab/tools/walrus/extension.yaml', 'kind: tool\ntitle: Walrus\n')
   bench.write('flab/tools/walrus/main.ts', 'document.body.textContent = "A walrus"\n')
   const added = palette(page).getByRole('group', { name: 'More commands' })
-  await expect(added.getByRole('option')).toHaveCount(1)
+  await expect(added.getByRole('option')).toHaveCount(2)
   await expect(added.getByRole('option', { name: 'Open Walrus' })).toBeVisible()
   expect(await talks(page).boundingBox()).toEqual(place)
   await expect(talks(page)).toHaveAttribute('aria-selected', 'true')

@@ -2,7 +2,7 @@
 import { expect, test } from '@playwright/test'
 import { askedOf, patchOf } from '../shell/src/talk/asks.ts'
 import { formOf, valuesOf } from '../shell/src/talk/form.ts'
-import { checkOf } from '../shell/src/talk/words.ts'
+import { checkOf, nearWords } from '../shell/src/talk/words.ts'
 import { exactly } from '../shell/src/visibly.ts'
 import { plain } from '../tool/src/blocks/log.ts'
 import { parseDiff } from '../tool/src/blocks/parse-diff.ts'
@@ -276,4 +276,21 @@ test('a sign-in that Flab kept is said with its time, and one of now without', (
   expect(said(false, '2026-12-31T12:40:00Z')).toContain('· not signed in when checked on ')
   expect(said(true, 'soon')).toBe('Engine 2.0 · signed in when last checked')
   expect(said(null)).toBe('Engine 2.0 · Flab couldn’t tell whether it is signed in')
+})
+
+test('a line of what was found keeps only the end of what is before the words', () => {
+  const near = (before: string) =>
+    nearWords([{ text: before }, { text: 'receipts', found: true }, { text: ' of\n May' }])
+  const rest = [
+    { text: 'receipts', found: true },
+    { text: ' of May', found: false },
+  ]
+  expect(near('Only the ')).toEqual([{ text: 'the ', far: 'Only ' }, ...rest])
+  expect(near('the ')).toEqual([{ text: 'the ', far: '' }, ...rest])
+  expect(near('It looked at all of them in January, so the ')).toEqual([
+    { text: 'so the ', far: '…in January, ' },
+    ...rest,
+  ])
+  // Not even there can a letter that turns text around do so.
+  expect(near('a\u202eb ')[0]?.text).toBe('a⟨202E⟩b ')
 })
