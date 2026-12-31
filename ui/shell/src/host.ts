@@ -157,6 +157,10 @@ export const inPreview = {
 export const outOfReach = (right: string) =>
   `Either no look at a connection has listed this, or “reads” in extension.yaml doesn’t have ${right}.`
 
+/** What a tool hears when it asks to have something checked here that Flab doesn't check for it. */
+export const notCheckedHere =
+  'Flab can’t check this here. Either it isn’t an open pull request, or “reads” in extension.yaml doesn’t have flab/ticket.'
+
 /** Missing for what has no rule. */
 export const ruleOf = (type: string) =>
   Object.hasOwn(inPreview, type) ? inPreview[type as keyof typeof inPreview] : undefined
@@ -617,15 +621,20 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
 
   /**
    * Why a tool can't point at this, whether to show, choose or select it or to ask for something
-   * about it. A conversation elsewhere needs the right to read connections, unless the tool shows it,
-   * and a look has to have listed it. Without the right, nothing is looked up. A press comes first,
-   * where one is needed.
+   * about it. A text for a field needs the right to read conversations. A check, and a work item
+   * from a ticket, need the one to read tickets. A conversation elsewhere needs the right to read
+   * connections, unless the tool shows it, and a look has to have listed it. Without the right,
+   * nothing is looked up. A press comes first, where one is needed.
    */
   async function notReached(ref: Ref | null, action?: string) {
-    if (ref?.kind === 'flab/ticket' && action === 'flab/work.create')
-      return manifest.reads.includes(ref.kind) ? undefined : outOfReach(ref.kind)
+    const reads = (kind: string) => manifest.reads.includes(kind)
+    if (action === 'flab/branch.check' && !reads('flab/ticket')) return notCheckedHere
+    if (action === 'flab/work.create' && ref?.kind === 'flab/ticket' && !reads(ref.kind))
+      return outOfReach(ref.kind)
+    if (action === 'flab/conversation.draft' && !reads('flab/conversation'))
+      return '“reads” in extension.yaml doesn’t have flab/conversation.'
     if (ref?.kind !== 'flab/conversation' || !isThere(ref)) return
-    const may = isShown(ref) || manifest.reads.includes('flab/connection')
+    const may = isShown(ref) || reads('flab/connection')
     return may && (await isListed(ref)) ? undefined : outOfReach('flab/connection')
   }
 

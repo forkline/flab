@@ -172,7 +172,8 @@ export interface Actions {
   /**
    * Puts a text into the field where the person writes, if this conversation is open and the field is
    * empty, or still has exactly the text that your tool put there before and that you name in
-   * `instead`. Nothing is sent. Flab says next to it which tool it is from.
+   * `instead`. Nothing is sent. Flab says next to it which tool it is from. Needs
+   * `flab/conversation` in `reads`, or an input of that kind.
    */
   'flab/conversation.draft': {
     target: 'flab/conversation'
@@ -245,7 +246,8 @@ export interface Actions {
   'flab/conversation.start': { target: 'flab/work' }
   /**
    * Opens Flab's form to check a pull request from elsewhere here. The form says whose code it is,
-   * and only the person can start it there. `done` means that they did.
+   * and only the person can start it there. `done` means that they did. Needs `flab/ticket` in
+   * `reads`, or an input of that kind.
    */
   'flab/branch.check': { target: 'flab/ticket' }
   /**

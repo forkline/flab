@@ -61,7 +61,7 @@ import DayEndRun from './DayEndRun.svelte'
 import { eodChanges } from './eod.svelte.ts'
 import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
-import { type Consent, type Hold, outOfReach, valuesOf, type Would } from './host.ts'
+import { type Consent, type Hold, notCheckedHere, outOfReach, valuesOf, type Would } from './host.ts'
 import LinksForm, { type LinkWords } from './LinksForm.svelte'
 import { latePanels } from './late-automations.svelte.ts'
 import { add, addInSight, panelsIn, type Spot } from './layout.ts'
@@ -2086,7 +2086,7 @@ function checkHere(ticket?: Ticket, answer?: (started: boolean) => void) {
 /** Flab's own form is the question here: it says whose code it is, and only the person starts it. */
 async function checkForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   const pull = await pullOf(target)
-  if (!pull) return { result: 'refused', reason: 'Flab can’t check this here. It isn’t an open pull request.' }
+  if (!pull) return { result: 'refused', reason: notCheckedHere }
   if (isWithoutProduct()) {
     return { result: 'refused', reason: 'There is no product yet. Add one in Setup.' }
   }
