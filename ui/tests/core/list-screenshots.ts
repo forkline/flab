@@ -81,6 +81,7 @@ try {
   const each = async (page: Page, theme: string, width: number) => {
     await resize(page, { width, height: width < 500 ? 844 : 900 })
     await openList(page)
+    await expect(rowOf(page, /^Why is a cent/)).toBeVisible()
     await page.mouse.move(0, 0)
     await shot('groups', theme, width)
     await rowOf(page, /^Look at/).hover()
@@ -130,6 +131,7 @@ try {
     for (const width of widths) {
       await resize(phone, { width, height: width < 500 ? 844 : 900 })
       await openList(phone)
+      await expect(rowOf(phone, /^Why is a cent/)).toBeVisible()
       await shot('finger', theme, width, phone)
     }
   }
@@ -164,6 +166,8 @@ try {
       await command(page, 'Go to Today')
       const row = tool(page, 'Needs you').getByText('Your message wasn’t sent')
       await expect(row).toBeVisible()
+      // Nothing moves in a tool that is out of sight, so its panel comes first.
+      await slot(page, 'Needs you').scrollIntoViewIfNeeded()
       await row.scrollIntoViewIfNeeded()
       await page.waitForTimeout(500)
       await shot('unsent-today')
