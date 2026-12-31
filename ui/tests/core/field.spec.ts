@@ -1,6 +1,6 @@
 /** The engine and the model of a conversation, chosen in the field on Flab's page. */
 import type { Locator, Page } from '@playwright/test'
-import { command, resize, tool } from '../flab.ts'
+import { command, resize, slot } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench, type Turns } from './bench.ts'
 import { withModels } from './setup-states.ts'
@@ -348,7 +348,9 @@ test('a key that was meant for a tool doesn’t open the choice', async ({ page,
   await expect(choice(page)).not.toHaveAttribute('aria-disabled', 'true')
   await page.waitForTimeout(500)
   await command(page, 'Open Runs')
-  await tool(page, 'Runs')
+  // A workspace out of sight can have one too.
+  await slot(page, 'Runs')
+    .frameLocator('iframe')
     .locator('body')
     .click({ position: { x: 5, y: 5 } })
   await expect(strip(page)).toContainText('Press Enter to use the keys here')

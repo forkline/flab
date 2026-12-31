@@ -1122,7 +1122,8 @@ test('after a tool, what Flab opens takes keys, and a mouse counts at once', asy
   await bench.serve()
   await openTalk(page, bench)
   await command(page, 'Open Runs')
-  const tool = page.locator('iframe[title="Runs"]')
+  // A workspace out of sight can have one too.
+  const tool = slot(page, 'Runs').locator('iframe')
   await expect(tool).toBeVisible()
   await page.waitForTimeout(600)
   await tool.click()
