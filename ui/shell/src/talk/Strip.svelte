@@ -913,12 +913,19 @@ $effect(() => {
 
 // On a small screen, a question gets the room
 
+/**
+ * The question that the words in the field answer, with a “No” to what an agent asks for. Only words
+ * that began while it was asked: what somebody was writing before is a message, whatever is asked
+ * meanwhile.
+ */
+let instead = $state<string>()
+
 /** Where there isn't room for a question and all of what writing needs. The same as in the styles. */
 const small = '(width < 760px), (height < 560px)'
 /** The person went to the field, so it is all there, also with a question open. */
 let opened = $state(false)
-/** On a small screen, the field is one line then. */
-const isBrief = $derived(open.length > 0 && !opened)
+/** On a small screen, the field is one line then, unless its words are the answer to the question. */
+const isBrief = $derived(open.length > 0 && !opened && !(instead && text.trim()))
 /** Flab asks with which data a preview opens. A line that the preview brings up isn't one of these. */
 let previewAsks = $state(false)
 /** Without the choice of engine and model, which would take room from a question. */
@@ -985,11 +992,6 @@ const ownForm = $derived.by(() => {
 /** The conversations whose words are on their way with an answer. Nobody sends them twice. */
 let onTheirWay = $state.raw<ReadonlySet<string>>(new Set())
 const isAnswering = $derived(Boolean(conversation && onTheirWay.has(conversation.id)))
-/**
- * The question that the words in the field answer, with a “No” to what an agent asks for. Only words that began while it was
- * asked: what somebody was writing before is a message, whatever is asked meanwhile.
- */
-let instead = $state<string>()
 $effect(() => {
   const takesWords = asking?.kind === 'permission' || ownForm !== undefined
   const id = asking && takesWords && !answered.has(keyOf(asking.id)) ? asking.id : undefined

@@ -87,7 +87,7 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 
 **A question gets the room.** While one is open, of the engine, of Flab below the tool, or about [the data of a preview](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything), the field has no choice of engine and model, until you go to it. What was written stays, and the first `Enter` in a field that you weren't in sends nothing.
 
-**What you write while a question is open is a "No".** The button then says "No, and send this". Words that were in the field before the question came are sent as a message, as always.
+**What you write while a question is open is a "No".** The button then says "No, and send this". Words that were in the field before the question came are sent as a message, as always. On a phone the field is one line while a question is open, without its button. With words that are the "No" it is there in full, so that the button is too.
 
 ### The conversation is in Work
 

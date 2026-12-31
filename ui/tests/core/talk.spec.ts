@@ -3,6 +3,7 @@ import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { command, resize, slot, tool, untilItCounts } from '../flab.ts'
+import { fits, sticksOut } from '../look.ts'
 import { expect, runsOf, test } from './base.ts'
 import { Bench, type Step } from './bench.ts'
 import {
@@ -912,16 +913,40 @@ for (const [width, height] of [
     await expect(press(page, 'Send')).toBeVisible()
     await field(page).fill('Kept')
 
-    // What was written stays, and a key on the one line sends none of it.
+    // What was written stays, and so does the button that sends it with the “No”.
     await page.reload()
-    // Whoever is in the field before the question comes keeps all of it.
     await expect(once).toBeVisible()
-    await expect(press(page, 'Send')).toBeHidden()
     await expect(field(page)).toHaveValue('Kept')
+    await expect(field(page)).not.toBeFocused()
+    await expect(press(page, 'Send')).toHaveCount(0)
+    await expect(press(page, 'No, and send this')).toBeInViewport({ ratio: 1 })
+    expect(await sticksOut(page)).toEqual(fits)
+    await click(page, 'No, and send this')
+    await expect(once).toHaveCount(0)
+    await expect(field(page)).toHaveValue('')
+  })
+
+  test(`a key on the one line sends none of what was written before, at ${width}x${height}`, async ({
+    page,
+    create,
+  }) => {
+    await page.setViewportSize({ width, height: Math.max(height, 640) })
+    const bench = await create({ talk: [[Bench.until('go'), asks('pnpm test'), 'answered']] })
+    await bench.serve()
+    await openTalk(page, bench)
+    await write(page, 'Run it')
+    await field(page).fill('Kept')
+    // Whoever is in the field before the question comes keeps all of it.
+    await field(page).blur()
+    bench.let('go')
+    await asked(bench)
+    await resize(page, { width, height })
+    await expect(press(page, 'Allow once')).toBeVisible()
+    await expect(press(page, 'Send')).toBeHidden()
     await field(page).focus()
     await page.waitForTimeout(1_000)
     await field(page).press('Enter')
-    await expect(press(page, 'No, and send this')).toBeVisible()
+    await expect(press(page, 'Send')).toBeVisible()
     await page.waitForTimeout(1_000)
     await expect(field(page)).toHaveValue('Kept')
     await expect(strip(page).getByRole('list', { name: /wait to be sent/ })).toHaveCount(0)
