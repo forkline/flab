@@ -1,0 +1,122 @@
+//! OpenCode, which speaks ACP by itself. What it has beyond ACP is written here. See
+//! `docs/research/opencode.md`.
+
+use std::path::Path;
+use std::time::Duration;
+
+use agent_client_protocol as acp;
+use agent_client_protocol::v1::schema::InitializeResponse;
+use serde_json::{Value, json};
+
+use super::{Description, Harness, Holder, LONGEST_VERSION, SAY_IF_WORKING, SHOW_AGENTS};
+use crate::models::shown;
+
+/// Its own notification about a subagent.
+pub(crate) const CHILD_UPDATE: &str = "opencode/session/child_update";
+/// Its mark in `_meta`, for the words of a subagent that come with the main session.
+pub(crate) const CHILD_MARK: &str = "opencode/child-session";
+/// How it names its own tool that runs a model's script.
+pub(crate) const SCRIPT: &str = "execute";
+/// What a client says to hear from OpenCode what its subagents do.
+const CHILD_UPDATES: &str = "opencode/child-session-updates";
+/// The versions that Flab was tried with. See experiment 96.
+const TRIED: [&str; 1] = ["2.6.6"];
+/// How long a session waits for its engine to list Flab's operations. OpenCode 2.6.6 took 6.4 s to
+/// connect them on a very busy machine, and a person who waits for a first answer waits too.
+const TOOLS_LIMIT: Duration = Duration::from_secs(15);
+/// After a wait, the engine still has to read what it was told.
+const TOOLS_READ: Duration = Duration::from_millis(500);
+
+/// The subagent that the result of a tool call says goes on. After a session was loaded, that is
+/// all OpenCode says about one that gets more work.
+pub(crate) fn running_child(update: &Value) -> Option<&str> {
+    let about = &update["rawOutput"]["metadata"];
+    let id = about["sessionID"].as_str()?;
+    (about["status"].as_str() == Some("running")).then_some(id)
+}
+
+pub(super) struct OpenCode;
+
+impl Harness for OpenCode {
+    fn id(&self) -> Option<&'static str> {
+        Some("opencode")
+    }
+
+    fn answers(&self, about: &InitializeResponse) -> bool {
+        let info = about.agent_info.as_ref();
+        info.is_some_and(|info| info.name == "OpenCode")
+    }
+
+    fn starts(&self, command: &[String]) -> bool {
+        let program = command.first().map(Path::new).and_then(Path::file_name);
+        program.is_some_and(|program| program == "opencode")
+    }
+
+    /// What it can depends on its version, so nothing of that is known before it answers.
+    fn known(&self) -> Description {
+        let mut known = Description {
+            id: self.id().map(str::to_owned),
+            name: "OpenCode".to_owned(),
+            mode_holder: Holder::Engine,
+            ..Description::default()
+        };
+        known.tried_with(TRIED.map(str::to_owned).to_vec());
+        known
+    }
+
+    fn initialized(&self, about: &InitializeResponse, description: &mut Description) {
+        let info = about.agent_info.as_ref();
+        description.version = info.and_then(|info| shown(&info.version, LONGEST_VERSION));
+        description.tried_with(TRIED.map(str::to_owned).to_vec());
+        description.set(SHOW_AGENTS, Ok(()));
+        // It isn't part of ACP, and what [`Self::question`] sends could mean something else to
+        // another engine.
+        let steering = about.meta.as_ref().and_then(|meta| meta.get("steering"));
+        let steers = steering.is_some_and(|steering| steering["supported"] == true);
+        let why = "this OpenCode can't be asked whether it still works";
+        description.set(SAY_IF_WORKING, steers.then_some(()).ok_or(why));
+    }
+
+    fn client_option(&self) -> Option<&'static str> {
+        Some(CHILD_UPDATES)
+    }
+
+    /// It can answer before it has Flab's server, and then goes without it. See
+    /// `docs/experiments/0056-does-the-first-turn-have-labs-server.md`.
+    fn waits_for_tools(&self) -> Option<(Duration, Duration)> {
+        Some((TOOLS_LIMIT, TOOLS_READ))
+    }
+
+    /// It offers to add something to a turn that is going on, and refuses if there is none. This
+    /// sends an image without content. That can't be added, so nothing changes in either case.
+    fn question(&self, session: &str) -> Option<(&'static str, Value)> {
+        let nothing = json!({"type": "image", "mimeType": "image/png", "data": ""});
+        let params = json!({"sessionId": session, "prompt": [nothing]});
+        Some(("_session/steering", params))
+    }
+
+    fn answer(&self, answer: acp::Result<Value>) -> Option<bool> {
+        match answer {
+            Ok(answer) => (answer["reason"] == "noRunningTurn").then_some(false),
+            Err(error) => {
+                let field = error.data.as_ref().map(|data| &data["field"]);
+                field.is_some_and(|field| field == "prompt").then_some(true)
+            }
+        }
+    }
+
+    /// It doesn't have ACP's form of subagents, and answers only for sessions that this client
+    /// opened.
+    fn open_to_ask(&self, session: &str, folder: &Path) -> Option<(&'static str, Value)> {
+        let params = json!({"sessionId": session, "cwd": folder, "mcpServers": []});
+        Some(("session/resume", params))
+    }
+
+    fn tool_names(&self) -> Option<(&'static str, &'static str)> {
+        Some(("", "_"))
+    }
+
+    fn script_tool(&self) -> Option<(&'static str, &'static str)> {
+        Some((SCRIPT, "."))
+    }
+}

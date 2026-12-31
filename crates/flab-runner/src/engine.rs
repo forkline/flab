@@ -3,8 +3,6 @@
 
 use std::borrow::Cow;
 use std::collections::HashSet;
-use std::env;
-use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -17,10 +15,10 @@ use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
     CancelNotification, ClientCapabilities, ContentBlock, DeleteSessionRequest,
     ElicitationCapabilities, ElicitationFormCapabilities, EnvVariable, InitializeRequest,
-    InitializeResponse, LoadSessionRequest, McpServer, McpServerStdio, NewSessionRequest,
-    PermissionOptionKind, PromptRequest, RequestPermissionRequest, SessionConfigKind,
-    SessionConfigOption, SessionConfigSelect, SessionConfigSelectOption,
-    SessionConfigSelectOptions, SetSessionConfigOptionRequest, StopReason, SubagentCapabilities,
+    LoadSessionRequest, McpServer, McpServerStdio, NewSessionRequest, PermissionOptionKind,
+    PromptRequest, RequestPermissionRequest, SessionConfigKind, SessionConfigOption,
+    SessionConfigSelect, SessionConfigSelectOption, SessionConfigSelectOptions,
+    SetSessionConfigOptionRequest, StopReason, SubagentCapabilities,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -28,6 +26,7 @@ use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
 use crate::access::{self, Access};
 use crate::agents;
+use crate::harness::{self, Description, Harness};
 use crate::models;
 use crate::process::{self, Process};
 use crate::record::{Cost, Event, Mode, Recorder, Settled, Stopped, Tokens, Usage};
@@ -38,14 +37,6 @@ use crate::{CancellationToken, Error, Permissions, Result, Stage};
 const EXIT_GRACE: Duration = Duration::from_secs(3);
 /// How long to keep reading after the engine exited. Its children may hold the pipe open.
 const DRAIN: Duration = Duration::from_millis(500);
-/// How long a session waits for its engine to list Flab's operations. OpenCode 2.6.6 took 6.4 s to
-/// connect them on a very busy machine, and a person who waits for a first answer waits too.
-const TOOLS_LIMIT: Duration = Duration::from_secs(15);
-/// After a wait, the engine still has to read what it was told.
-const TOOLS_READ: Duration = Duration::from_millis(500);
-/// What a client says to hear from OpenCode what its subagents do.
-const CHILD_UPDATES: &str = "opencode/child-session-updates";
-
 /// How to start an engine, and where it works.
 pub struct Engine<'a> {
     pub recorder: &'a Recorder,
@@ -86,49 +77,6 @@ pub struct Asked {
     pub responder: acp::v1::Responder<Value>,
 }
 
-/// The command of the engine `claude` that Flab offers by itself. It names no program, because an
-/// update can move Flab or Claude Code, and whatever keeps the command must still start.
-pub const CLAUDE: &str = "flab:claude";
-
-/// Claude Code on this computer. `FLAB_CLAUDE` names another one, and none if it is empty. From the
-/// `PATH`, never one that a repository brought along: a relative one, one inside `outside`, or one
-/// that a package manager put there for a project.
-pub fn installed_claude(outside: Option<&Path>) -> Option<PathBuf> {
-    if let Some(given) = env::var_os("FLAB_CLAUDE") {
-        return Some(PathBuf::from(given)).filter(|path| !path.as_os_str().is_empty());
-    }
-    let path = env::var_os("PATH")?;
-    let mut all = env::split_paths(&path).map(|folder| folder.join("claude"));
-    all.find(|one| {
-        let is_program = one
-            .metadata()
-            .is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o111 != 0);
-        let for_a_project = one
-            .components()
-            .any(|part| part.as_os_str() == "node_modules");
-        let inside = outside.is_some_and(|folder| one.starts_with(folder));
-        one.is_absolute() && !for_a_project && !inside && is_program
-    })
-}
-
-/// What starts this engine now. Only the one that Flab offers by itself is looked up. Any other
-/// command is somebody's own, with whatever it holds back or adds, so it is started as it was
-/// written, or not at all.
-fn command_now<'a>(
-    command: &'a [String],
-    folder: &Path,
-) -> std::result::Result<Cow<'a, [String]>, String> {
-    if !matches!(command, [only] if only == CLAUDE) {
-        return Ok(Cow::Borrowed(command));
-    }
-    let claude = installed_claude(Some(folder)).ok_or("there is no `claude` on the PATH")?;
-    let flab = env::current_exe().map_err(|error| format!("Flab doesn't find itself: {error}"))?;
-    let flab = flab.to_str().ok_or("the path of Flab isn't text")?;
-    let claude = claude.to_str().ok_or("the path of `claude` isn't text")?;
-    let command = [flab, "claude-acp", "--claude", claude].map(str::to_owned);
-    Ok(Cow::Owned(command.to_vec()))
-}
-
 impl Engine<'_> {
     /// Starts the engine, does `work` with it until that is done or `stop` says so, and ends it.
     /// Whatever happens, the engine itself is not running afterwards.
@@ -143,9 +91,10 @@ impl Engine<'_> {
         work: impl AsyncFnOnce(Connected<'_>) -> acp::Result<T>,
     ) -> Result<End<T>> {
         let run_dir = self.recorder.run_dir();
-        let now = match command_now(self.command, self.folder) {
-            Ok(command) => command,
-            Err(why) => {
+        let (now, program) = match harness::look_up(self.command, self.folder) {
+            None => (Cow::Borrowed(self.command), None),
+            Some(Ok((command, program))) => (Cow::Owned(command), Some(program)),
+            Some(Err(why)) => {
                 return Ok(End::NotStarted(format!(
                     "could not start the engine: {why}"
                 )));
@@ -177,7 +126,7 @@ impl Engine<'_> {
         let keeps = self.keeps.map(|data| Keeps {
             data,
             command: self.command,
-            path: self.program(&now),
+            path: program.or_else(|| models::program_path(&now[0])),
         });
 
         let (stdin, stdout) = process.take_pipes().expect("both were piped");
@@ -213,14 +162,6 @@ impl Engine<'_> {
             End::Failed(reason) if !status.success() => End::Failed(format!("{reason} ({status})")),
             end => end,
         })
-    }
-
-    /// Where the program of the engine is. Of Claude Code, the one that Flab's adapter starts.
-    fn program(&self, now: &[String]) -> Option<PathBuf> {
-        match matches!(self.command, [only] if only == CLAUDE) {
-            true => installed_claude(Some(self.folder)),
-            false => models::program_path(&now[0]),
-        }
     }
 
     async fn connect<T>(
@@ -338,10 +279,9 @@ impl<'a> Connected<'a> {
 
         // For ACP's form of subagents, a client has to leave their sessions alone: no prompt, no
         // loading, no setting. It may only answer their requests. The runner keeps to that.
-        let options = [(CHILD_UPDATES.to_owned(), Value::Bool(true))];
         let mut capabilities = ClientCapabilities::new()
             .subagents(SubagentCapabilities::new())
-            .meta(options.into_iter().collect::<serde_json::Map<_, _>>());
+            .meta(harness::client_options());
         if self.forms {
             let forms = ElicitationFormCapabilities::new();
             capabilities = capabilities.elicitation(ElicitationCapabilities::new().form(forms));
@@ -349,13 +289,13 @@ impl<'a> Connected<'a> {
         let initialize =
             InitializeRequest::new(ProtocolVersion::V1).client_capabilities(capabilities);
         let about = engine.send_request(initialize).block_task().await?;
+        let (harness, mut description) = harness::describe(&about);
 
         let servers = access.map(servers).unwrap_or_default();
         let is_new = session.is_none();
-        let (id, options) = if let Some(session) = session {
-            if !about.agent_capabilities.load_session {
-                let reason = "this engine can't continue a session".to_owned();
-                return Err(NoSession::Lost(reason));
+        let (id, options, meta) = if let Some(session) = session {
+            if let Err(reason) = description.require(harness::CONTINUE_SESSION) {
+                return Err(NoSession::Lost(reason.to_owned()));
             }
             record(Event::SessionLoading {
                 session: session.to_owned(),
@@ -372,15 +312,20 @@ impl<'a> Connected<'a> {
                 }
             })?;
             self.replaying.store(false, Ordering::SeqCst);
-            (session.to_owned(), loaded.config_options)
+            (session.to_owned(), loaded.config_options, loaded.meta)
         } else {
             record(Event::SessionCreating)?;
             let new = NewSessionRequest::new(self.folder).mcp_servers(servers);
             let created = engine.send_request(new).block_task().await?;
-            (created.session_id.to_string(), created.config_options)
+            let id = created.session_id.to_string();
+            (id, created.config_options, created.meta)
         };
         record(Event::SessionOpened {
             session: id.clone(),
+        })?;
+        harness::opened(harness, &mut description, meta.as_ref(), options.as_deref());
+        record(Event::SessionDescribed {
+            harness: Some(description.clone()),
         })?;
         self.live.open(&id);
         if let Some(keeps) = self.keeps {
@@ -394,13 +339,12 @@ impl<'a> Connected<'a> {
             };
             models::keep(keeps.data, heard);
         }
-        // OpenCode can answer before it has Flab's server, and then goes without it. See
-        // `docs/experiments/0056-does-the-first-turn-have-labs-server.md`.
-        if let Some(access) = access.filter(|access| is_opencode(&about) && !access.is_listed()) {
-            match tokio::time::timeout(TOOLS_LIMIT, access.listed()).await {
-                Ok(()) => tokio::time::sleep(TOOLS_READ).await,
+        let unlisted = access.filter(|access| !access.is_listed());
+        if let Some((access, (limit, read))) = unlisted.zip(harness.waits_for_tools()) {
+            match tokio::time::timeout(limit, access.listed()).await {
+                Ok(()) => tokio::time::sleep(read).await,
                 Err(_) => record(Event::ToolsMissing {
-                    waited_seconds: TOOLS_LIMIT.as_secs(),
+                    waited_seconds: limit.as_secs(),
                 })?,
             }
         }
@@ -411,7 +355,8 @@ impl<'a> Connected<'a> {
             folder: self.folder,
             live: self.live,
             options: Mutex::new(options),
-            about,
+            harness,
+            description,
             can_ask: false,
             opened: Mutex::default(),
         })
@@ -423,7 +368,8 @@ impl Connected<'_> {
     pub async fn delete_sessions(self, sessions: &[Deletion]) -> acp::Result<()> {
         let initialize = InitializeRequest::new(ProtocolVersion::V1);
         let about = self.engine.send_request(initialize).block_task().await?;
-        delete_sessions(&self.engine, &about, self.recorder, sessions).await
+        let (_, description) = harness::describe(&about);
+        delete_sessions(&self.engine, &description, self.recorder, sessions).await
     }
 }
 
@@ -437,29 +383,25 @@ pub struct Deletion {
 /// Only with an engine that says that it can. It deletes those of the agents below them too.
 async fn delete_sessions(
     engine: &ConnectionTo<acp::Agent>,
-    about: &InitializeResponse,
+    description: &Description,
     recorder: &Recorder,
     sessions: &[Deletion],
 ) -> acp::Result<()> {
-    let can = about
-        .agent_capabilities
-        .session_capabilities
-        .delete
-        .is_some();
+    let can = description.require(harness::DELETE_SESSION);
     for Deletion {
         session,
         asked_before,
     } in sessions
     {
-        let done = if can {
+        let done = if let Err(why) = can {
+            Err(why.to_owned())
+        } else {
             let asking = session.clone();
             let asking = Event::SessionDeleting { session: asking };
             recorder.record(asking).map_err(internal)?;
             let delete = DeleteSessionRequest::new(session.clone());
             let done = engine.send_request(delete).block_task().await;
             done.map(drop).map_err(|error| report(recorder, &error))
-        } else {
-            Err("this engine doesn't offer to delete a session".to_owned())
         };
         let session = session.clone();
         let event = match done {
@@ -482,7 +424,8 @@ pub struct Session<'a> {
     folder: &'a Path,
     live: &'a Live,
     options: Mutex<Option<Vec<SessionConfigOption>>>,
-    about: InitializeResponse,
+    harness: &'static dyn Harness,
+    description: Description,
     /// The engine can say who works.
     can_ask: bool,
     /// Sessions of subagents that this client opened, to ask about them.
@@ -603,8 +546,8 @@ impl Session<'_> {
     /// Finds out whether the engine can say who works. Only before the first prompt: nothing works
     /// yet, so an engine that says something else can't be asked.
     pub async fn learn_to_ask(&mut self) {
-        self.can_ask =
-            says_who_works(&self.about) && works(&self.engine, &self.id).await == Some(false);
+        self.can_ask = self.description.require(harness::SAY_IF_WORKING).is_ok()
+            && works(&self.engine, self.harness, &self.id).await == Some(false);
     }
 
     /// Whether the engine can say who works.
@@ -617,13 +560,12 @@ impl Session<'_> {
         if !self.can_ask {
             return None;
         }
-        works(&self.engine, &self.id).await
+        works(&self.engine, self.harness, &self.id).await
     }
 
     /// Has the engine delete this session, if it offers that. Whether it did.
     pub async fn delete(&self) -> bool {
-        let capabilities = &self.about.agent_capabilities.session_capabilities;
-        if capabilities.delete.is_none() {
+        if self.description.require(harness::DELETE_SESSION).is_err() {
             return false;
         }
         let delete = DeleteSessionRequest::new(self.id.clone());
@@ -632,12 +574,12 @@ impl Session<'_> {
 
     /// Has the engine delete sessions that this conversation made, this one or earlier ones.
     pub async fn delete_sessions(&self, sessions: &[Deletion]) -> acp::Result<()> {
-        delete_sessions(&self.engine, &self.about, self.recorder, sessions).await
+        delete_sessions(&self.engine, &self.description, self.recorder, sessions).await
     }
 
     /// The engine can load this session again after it ended.
     pub fn can_come_back(&self) -> bool {
-        self.about.agent_capabilities.load_session
+        self.description.require(harness::CONTINUE_SESSION).is_ok()
     }
 
     /// The engine closed its side, so nothing that is sent now arrives.
@@ -677,15 +619,14 @@ impl Session<'_> {
             if !self.can_ask {
                 return None;
             }
-            // Only for OpenCode, which doesn't have ACP's form. It answers only for sessions that
-            // this client opened.
             let is_new = |opened: &mut HashSet<_>| opened.insert(session.clone());
-            if session != main && is_new(&mut self.opened.lock().expect("no panic while locked")) {
-                let open = json!({"sessionId": session, "cwd": self.folder, "mcpServers": []});
-                let opened = request(&self.engine, "session/resume", open).await;
-                opened.ok()?;
+            if session != main
+                && is_new(&mut self.opened.lock().expect("no panic while locked"))
+                && let Some((method, params)) = self.harness.open_to_ask(&session, self.folder)
+            {
+                request(&self.engine, method, params).await.ok()?;
             }
-            works(&self.engine, &session).await
+            works(&self.engine, self.harness, &session).await
         };
         self.live.settle(main, ask).await
     }
@@ -829,34 +770,14 @@ fn without(title: &str) -> String {
     )
 }
 
-/// Whether this engine can be asked if a session works. It isn't part of ACP, and what
-/// [`works`] sends could mean something else to another engine.
-fn says_who_works(about: &InitializeResponse) -> bool {
-    let steering = about.meta.as_ref().and_then(|meta| meta.get("steering"));
-    is_opencode(about) && steering.is_some_and(|steering| steering["supported"] == true)
-}
-
-fn is_opencode(about: &InitializeResponse) -> bool {
-    about
-        .agent_info
-        .as_ref()
-        .is_some_and(|info| info.name == "OpenCode")
-}
-
-/// Asks OpenCode whether a session works now. Nothing if the answer isn't clear.
-///
-/// OpenCode offers to add something to a turn that is going on, and refuses if there is none. This
-/// sends an image without content. That can't be added, so nothing changes in either case.
-async fn works(engine: &ConnectionTo<acp::Agent>, session: &str) -> Option<bool> {
-    let nothing = json!({"type": "image", "mimeType": "image/png", "data": ""});
-    let params = json!({"sessionId": session, "prompt": [nothing]});
-    match request(engine, "_session/steering", params).await {
-        Ok(answer) => (answer["reason"] == "noRunningTurn").then_some(false),
-        Err(error) => {
-            let field = error.data.as_ref().map(|data| &data["field"]);
-            field.is_some_and(|field| field == "prompt").then_some(true)
-        }
-    }
+/// Asks the engine whether a session works now. Nothing if it can't say.
+async fn works(
+    engine: &ConnectionTo<acp::Agent>,
+    harness: &dyn Harness,
+    session: &str,
+) -> Option<bool> {
+    let (method, params) = harness.question(session)?;
+    harness.answer(request(engine, method, params).await)
 }
 
 async fn request(

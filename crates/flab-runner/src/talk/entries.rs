@@ -20,6 +20,7 @@ use super::compare::compare;
 use super::said::{self, Choice, Conversation, Place, Said, What};
 use super::state::MAIN;
 use crate::agents::{AgentState, Agents, Speaker};
+use crate::harness;
 use crate::record::{self, EVENTS, Event};
 use crate::{Error, Result, at};
 
@@ -752,9 +753,7 @@ fn seconds(start: Timestamp, end: Timestamp) -> Value {
 /// The operation of Flab, if this names one as an engine does. The names that engines give them say
 /// nothing to a person.
 fn own_operation(name: &str) -> Option<&str> {
-    let operation = name
-        .strip_prefix("mcp__flab__")
-        .or_else(|| name.strip_prefix("flab_"))?;
+    let operation = harness::tool_of(name, "flab")?;
     let is_name = |c: char| c.is_ascii_lowercase() || c == '_';
     (!operation.is_empty() && operation.chars().all(is_name)).then_some(operation)
 }

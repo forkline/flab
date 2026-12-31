@@ -193,7 +193,7 @@ fn listed(options: Option<&[SessionConfigOption]>) -> Option<(Vec<Model>, Option
 }
 
 /// Text of a stranger on one line, with nothing that can't be seen, and not longer than `longest`.
-fn shown(text: &str, longest: usize) -> Option<String> {
+pub(crate) fn shown(text: &str, longest: usize) -> Option<String> {
     let line: String = text
         .chars()
         // Far more than is kept, so that a text of spaces doesn't take long.

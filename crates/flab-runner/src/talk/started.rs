@@ -1,8 +1,8 @@
 //! Work that an agent started at a service with a tool of an MCP server, as far as the record has
 //! it. See experiment 0059 and "What hangs below an agent here" in decision 0084.
 //!
-//! A harness names such a tool `server_start_task` (OpenCode) or `mcp__server__start_task` (Claude
-//! Code), and gives the answer as `content` or as `rawOutput`.
+//! How a harness names such a tool is in [`crate::harness`]. The answer comes as `content` or as
+//! `rawOutput`.
 //!
 //! An id counts only from the server's own answer to a direct call. A script's return value, the
 //! arguments of a call and what a shell printed are the model's words, and no id is taken from
@@ -11,10 +11,10 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::harness;
+
 /// The name of the tool that starts work.
 const START: &str = "start_task";
-/// How OpenCode names its own tool that runs a model's script.
-const SCRIPT: &str = "execute";
 const LONGEST_ID: usize = 200;
 /// So many calls are kept. A conversation that starts more shows the newest.
 const MOST: usize = 500;
@@ -63,11 +63,8 @@ impl Starts {
             Some(index) => index,
             None => {
                 let name = update["name"].as_str().unwrap_or_default();
-                let server = match name.strip_prefix("mcp__") {
-                    Some(name) => direct(name, "__"),
-                    None => direct(name, "_"),
-                };
-                if server.is_none() && name != SCRIPT {
+                let server = harness::server_of(name, START);
+                if server.is_none() && !harness::is_script(name) {
                     return;
                 }
                 if self.0.len() >= MOST {
@@ -108,7 +105,7 @@ impl Starts {
                 let name = one["tool"].as_str().or_else(|| one["name"].as_str())?;
                 Some(Started {
                     agent: call.agent.clone(),
-                    server: direct(name, ".")?.to_owned(),
+                    server: harness::server_in_script(name, START)?.to_owned(),
                     task: None,
                 })
             });
@@ -128,12 +125,6 @@ impl Starts {
         let all = self.0.iter().flat_map(|call| call.started.iter().cloned());
         all.collect()
     }
-}
-
-/// The server, if this names the start tool of one, as `server_start_task` or `server.start_task`.
-fn direct<'a>(name: &'a str, between: &str) -> Option<&'a str> {
-    let server = name.strip_suffix(START)?.strip_suffix(between)?;
-    (!server.is_empty()).then_some(server)
 }
 
 /// The task that the server's answer names, if the answer is whole.
@@ -161,6 +152,7 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::harness::opencode::SCRIPT;
 
     fn call(id: &str, name: &str) -> Value {
         json!({"sessionUpdate": "tool_call", "toolCallId": id, "name": name, "status": "pending"})

@@ -26,6 +26,7 @@ use crate::engine::{
     self, Asked, Connected, Deletion, End, Engine, NoSession, Session, TurnEnd, Wanted, internal,
 };
 use crate::git::checkout::{self, Copied};
+use crate::harness::ENGINE_ENDED;
 use crate::models;
 use crate::record::{self, Event, Recorder, Settled, Stopped};
 use crate::rest::Live;
@@ -44,8 +45,6 @@ const STOP: Duration = Duration::from_secs(5);
 const UNREADABLE: Duration = Duration::from_secs(10);
 /// How long the engine may take to delete its sessions, with its start.
 const FORGET: Duration = Duration::from_secs(30);
-/// The code under which Flab's adapter for Claude Code answers a prompt when its `claude` is gone.
-const ENGINE_ENDED: i32 = -32050;
 
 /// A runner whose folder was removed, or replaced by another one, ends after this at the latest.
 pub const LOOK: Duration = Duration::from_secs(10);

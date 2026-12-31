@@ -22,6 +22,7 @@ mod agents;
 pub mod asker;
 mod engine;
 pub mod git;
+pub mod harness;
 mod models;
 mod probe;
 mod process;
@@ -40,7 +41,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-pub use engine::{CLAUDE, installed_claude};
+pub use harness::{CLAUDE, Description, installed_claude};
 pub use models::{LONGEST_MODEL, Model, Offered, is_model, offered};
 pub use probe::{Answered, Unanswered, Why, try_engine};
 pub use process::leave_no_core_dumps;

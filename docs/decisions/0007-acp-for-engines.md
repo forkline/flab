@@ -1,6 +1,6 @@
 # 0007. Engines connect over ACP, isolation is theirs, and Flab asks them when a turn has ended
 
-**Accepted** on 23 December 2026. When a turn has ended was added on 24 December 2026.
+**Accepted** on 23 December 2026. When a turn has ended was added on 24 December 2026, and the description of a harness on 31 December 2026.
 
 ## Context
 
@@ -18,6 +18,25 @@ An engine can end a turn while agents that it started still work. When they are 
 - An engine is a few lines of YAML with the command that starts it.
 - OpenCode and Claude Code are the engines in V1. Claude Code joins through an adapter ([0100](0100-claude-code-through-an-adapter-of-flabs-own.md)).
 - Flab keeps its own record of what the runner saw. It doesn't trust the engine's list of running commands ([0012](0012-record-before-acting.md)).
+
+### A harness describes itself
+
+A harness is an engine such as OpenCode or Claude Code. What Flab knows about each is in one file of `crates/flab-runner/src/harness/`: how to recognise it, what it does beyond ACP, and its description. `engine.rs` stays the only code that sends ACP. A harness says what to send and what an answer means. Another harness needs only its adapter and one new file there.
+
+The description of a session says:
+
+- **which engine it is,** with a name to show and the version of the engine itself. For Claude Code that is the version of `claude`, which the adapter says, and not that of the adapter.
+- **how well this version was tried:** it is one that Flab was tried with, another one, or unknown, and which ones were tried.
+- **who holds the permission mode.** The engine does, or that is unknown. Flab never holds or imitates one.
+- **what it can do and what it can't, with the reason,** by the name of the operation. Only operations that Flab uses are there. One that isn't there isn't known, which is neither yes nor no.
+
+**Flab does an operation only if the description says that the engine can.** Otherwise it is refused with the reason, also if it isn't known.
+
+It comes from the command, the answer to `initialize` and the answer that opens a session. A new event, `session.described`, keeps it in the record right after `session.opened`. Older records don't have it. The API gives it for the latest session of a conversation, and for each engine: from the latest conversation with it, and otherwise as far as the command says.
+
+**It survives a newer Flab.** Fields, operations and values that a version doesn't know are kept when it reads and writes them again, and they never make a line of the record unreadable.
+
+**The text in it is a stranger's,** so it is cut and cleaned. What an engine says about itself never widens what it may do.
 
 ### Isolation belongs to the engine, not to Flab
 
@@ -38,7 +57,7 @@ After a turn with other agents, the runner waits: while an agent works, as the e
 - A turn without other agents ends as before, without waiting.
 - The record says that the runner waited, and whether the engine or silence ended it.
 - **An engine can say it with the end of the turn.** Then nothing of it works any more, and the runner doesn't wait. Claude Code does ([0100](0100-claude-code-through-an-adapter-of-flabs-own.md)).
-- **The question is only for OpenCode.** It has to give its name, offer `_session/steering`, and say before the prompt that nothing works. Otherwise the runner waits for silence.
+- **Flab asks only an engine whose description says that it can be asked,** and that said before the prompt that nothing works. Today that is OpenCode, which has to give its name and offer `_session/steering`. Otherwise the runner waits for silence.
 
 ## Alternatives
 
@@ -62,7 +81,7 @@ After a turn with other agents, the runner waits: while an agent works, as the e
 
 - When the ACP connection closes, the agent exits and its running command is lost ([experiment 1](../experiments/0001-interrupting-an-engine.md)). That led to [0008](0008-one-runner-per-run.md).
 - Features differ between engines. Cost, modes and questions to the user need a fallback.
-- ACP moves fast. All of its code is in `crates/flab-runner/src/engine.rs`, so an update touches one place.
+- ACP moves fast. It is sent only from `crates/flab-runner/src/engine.rs`, so an update starts there. What one harness does beyond it is in its file.
 - Flab can't guarantee that a run stays inside its copy, and says so.
 - Unattended work in V3 depends on people choosing a suitable engine configuration. The docs need a tested example.
 - What we learned while building the sandbox is recorded, for anyone who wraps an engine ([experiment 6](../experiments/0006-bubblewrap-sandbox.md)).
