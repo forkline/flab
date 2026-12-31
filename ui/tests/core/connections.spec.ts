@@ -331,6 +331,90 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
   })
 }
 
+// How a connection answers comes by itself, after the line with its buttons is there. With a long
+// title, what comes beside it needs room that the title had.
+for (const title of [
+  'Issues assigned to me',
+  'Pull requests that wait for my review',
+  'Pull requests that I opened',
+]) {
+  test(`the buttons of “${title}” stay where they are once Flab has asked`, async ({
+    page,
+    create,
+  }) => {
+    const bench = await create()
+    await openWithout(page, bench)
+    await command(page, 'Connections')
+    await add(page, 'GitHub')
+    await main(page).getByLabel(title).check()
+    await saysWhatItMayDo(page)
+    await main(page).getByRole('button', { name: 'Add', exact: true }).click()
+    const added = line(page, title)
+    await expect(added).toBeVisible()
+
+    let gate = Promise.withResolvers<number>()
+    await page.route('**/api/connections/look', async (route) => {
+      const count = await gate.promise
+      const response = await route.fetch()
+      const look = await response.json()
+      const answered = { state: 'ready', asking: false, at: '2026-09-30T12:00:00Z', more: 0 }
+      // The program that stands for GitHub here knows no pull requests.
+      const fine = { problem: undefined, todo: undefined, notes: undefined }
+      for (const one of look.connections) Object.assign(one, answered, fine, { count })
+      await route.fulfill({ response, json: look })
+    })
+    const places = async () => ({
+      line: await added.locator('.line').boundingBox(),
+      share: await added
+        .getByRole('link', { name: `Share with your team: ${title}` })
+        .boundingBox(),
+    })
+    for (const width of [320, 360, 390, 1360]) {
+      await resize(page, { width, height: 844 })
+      for (const count of [0, 3, 1234]) {
+        gate = Promise.withResolvers<number>()
+        await page.reload()
+        await openLine(page, title)
+        await added.getByText('More', { exact: true }).click()
+        await expect(added.getByRole('link', { name: /^Share with your team/ })).toBeVisible()
+        const before = await places()
+        gate.resolve(count)
+        await expect(added).toContainText(`${count} found 30`)
+        expect(await places(), `${count} found at ${width}`).toEqual(before)
+      }
+    }
+  })
+}
+
+// While the look fails, nothing says how many there are, and the page asks again and again.
+test('a line says that Flab can’t ask, and its buttons stay', async ({ page, create }) => {
+  const bench = await create()
+  await openWithout(page, bench)
+  await command(page, 'Connections')
+  await add(page, 'GitHub')
+  await saysWhatItMayDo(page)
+  await main(page).getByRole('button', { name: 'Add', exact: true }).click()
+  const added = line(page, 'Issues assigned to me')
+  await expect(added).toContainText('1 found')
+  await resize(page, { width: 320, height: 844 })
+  const gate = Promise.withResolvers<void>()
+  await page.route('**/api/connections/look', async (route) => {
+    await gate.promise
+    await route.fulfill({ status: 500, json: { error: 'the disk is gone' } })
+  })
+  await page.reload()
+  await openLine(page, 'Issues assigned to me')
+  await added.getByText('More', { exact: true }).click()
+  const share = added.getByRole('link', { name: /^Share with your team/ })
+  await expect(share).toBeVisible()
+  const before = await share.boundingBox()
+  gate.resolve()
+  await expect(added).toContainText('Flab can’t ask it right now.')
+  await expect(added.locator('.line')).toContainText('Not known')
+  await expect(added).not.toContainText('Asking…')
+  expect(await share.boundingBox()).toEqual(before)
+})
+
 /** Flab does what it is asked, and the answer to the yes never arrives. */
 async function loseTheReply(page: Page) {
   await page.route('**/api/**', async (route) => {

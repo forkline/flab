@@ -42,6 +42,16 @@ const top = (page: Page) =>
     .locator('header')
     .evaluate((one) => one.scrollIntoView())
 
+/**
+ * Starts a conversation on the goal, once the item shows what another place has changed. What comes
+ * in above the button moves it, and a press that is on its way then does nothing.
+ */
+async function startOne(page: Page, shows: string) {
+  await expect(notes(page)).toContainText(shows)
+  // As long as a person holds a press.
+  await item(page).getByRole('button', { name: 'Start one' }).click({ delay: 300 })
+}
+
 /** What a press would do counts only once the button was there to be read. */
 async function ready(page: Page, name: string | RegExp) {
   const one = dialog(page).getByRole('button', { name })
@@ -267,11 +277,41 @@ test('taking it back counts right after something wrote the notes', async ({ pag
   expect(allowed).toBeFalsy()
 })
 
+test('a conversation is started also when the item hears late of what another place wrote', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const bench = await create()
+  const goal = await begin(page, bench)
+  const gate = Promise.withResolvers<void>()
+  await page.route(/\/notes\?versions=true/, async (route) => {
+    await gate.promise
+    await route.continue()
+  })
+  await post(page, `/api/work/${goal}/notes/change`, { text: 'Euros first.\n', revision: 0 })
+  // Flab's answer comes a second later, or as soon as the button is pressed.
+  const button = item(page).getByRole('button', { name: 'Start one' })
+  await button.evaluate((one) => {
+    const pressed = new Promise((resolve) => one.addEventListener('pointerdown', resolve))
+    Object.assign(window, { pressed })
+  })
+  void button
+    .evaluate(() => (window as unknown as { pressed: Promise<unknown> }).pressed)
+    .then(() => gate.resolve())
+    .catch(() => {})
+  setTimeout(gate.resolve, 1_000)
+  await startOne(page, 'Euros first.')
+  await expect(strip(page)).toContainText('Notes of the goal')
+})
+
 test('a run says what its workers got of the goal', async ({ page, create }) => {
   await page.setViewportSize({ width: 1440, height: 900 })
   const bench = await create()
   const goal = await begin(page, bench)
   await post(page, `/api/work/${goal}/notes/change`, { text: 'Euros first.\n', revision: 0 })
+  // It moves what is below when the item hears of it.
+  await expect(notes(page)).toContainText('Euros first.')
   await item(page)
     .locator('#around')
     .getByRole('button', { name: /^Change the schema/ })
@@ -330,7 +370,7 @@ test.describe('with a finger', () => {
       const goal = await begin(page, bench, true)
       await post(page, `/api/work/${goal}/notes/change`, { text: 'Euros first.\n', revision: 0 })
       await post(page, `/api/work/${goal}/notes/allow`, {})
-      await item(page).getByRole('button', { name: 'Start one' }).click()
+      await startOne(page, 'may write these notes')
       await expect(strip(page)).toContainText('Notes of the goal')
       await write(page, 'Look at the taxes')
       await expect(news(page)).toContainText('The notes changed once')
