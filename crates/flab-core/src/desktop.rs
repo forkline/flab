@@ -99,7 +99,7 @@ pub fn on_path(name: &str) -> Option<PathBuf> {
         .find(|program| is_program(program))
 }
 
-fn is_program(path: &Path) -> bool {
+pub(crate) fn is_program(path: &Path) -> bool {
     fs::metadata(path).is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o111 != 0)
 }
 

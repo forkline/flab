@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 use super::{SETTINGS, changeable, only_a_person, read_or_none, settings_file, write_whole};
 use crate::day::{DailyFile, path_of};
 use crate::definitions::{Settings, ToolMaker, checked_model};
-use crate::{Core, Error, Result};
+use crate::{Core, Error, Result, editor};
 
 const OPENCODE: &str = "opencode";
 
@@ -34,18 +34,20 @@ pub enum Name {
     ToolMakerModel,
     IdleMinutes,
     DailyFile,
+    Editor,
     /// The usual model of the engine of this name.
     Model(String),
 }
 
 /// All but the models of the engines, with how they are written.
-const FIXED: [(Name, &str); 6] = [
+const FIXED: [(Name, &str); 7] = [
     (Name::ConversationEngine, "conversation.engine"),
     (Name::ConversationModel, "conversation.model"),
     (Name::ToolMakerEngine, "tool_maker.engine"),
     (Name::ToolMakerModel, "tool_maker.model"),
     (Name::IdleMinutes, "idle_minutes"),
     (Name::DailyFile, "daily_file"),
+    (Name::Editor, "editor"),
 ];
 
 impl TryFrom<String> for Name {
@@ -89,7 +91,7 @@ impl Name {
             Self::ConversationModel => Some(Self::ConversationEngine),
             Self::ToolMakerEngine => Some(Self::ToolMakerModel),
             Self::ToolMakerModel => Some(Self::ToolMakerEngine),
-            Self::IdleMinutes | Self::DailyFile | Self::Model(_) => None,
+            Self::IdleMinutes | Self::DailyFile | Self::Editor | Self::Model(_) => None,
         }
     }
 
@@ -106,11 +108,13 @@ impl Name {
             Self::ToolMakerModel => vec!["tool_maker", "model"],
             Self::IdleMinutes => vec!["idle_minutes"],
             Self::DailyFile => vec!["daily_file"],
+            Self::Editor => vec!["editor"],
             Self::Model(engine) => vec!["models", engine],
         }
     }
 
-    /// What counts while the file says nothing. `null` is the engine's own model, or no file.
+    /// What counts while the file says nothing. `null` is the engine's own model, no file, or the
+    /// first editor that is there.
     /// `engine` is the usual one.
     fn usual(&self, file: &Value, engine: &str) -> Value {
         // The usual model of the engine that `conversation` or `tool_maker` comes to.
@@ -124,7 +128,8 @@ impl Name {
             Self::ConversationEngine | Self::ToolMakerEngine => json!(engine),
             Self::ConversationModel => of_engine(Self::ConversationEngine),
             Self::ToolMakerModel => of_engine(Self::ToolMakerEngine),
-            Self::DailyFile => Value::Null,
+            // The first editor that is there is found at each press.
+            Self::DailyFile | Self::Editor => Value::Null,
             Self::IdleMinutes => json!(10),
             // What an older file says for the conversations with this engine.
             Self::Model(of) => json!(usage(file, "conversation").model_of(of)),
@@ -307,6 +312,13 @@ fn checked(name: &Name, value: Value, settings: &Settings) -> Result<Value> {
             Err(invalid(
                 "write a number of minutes from 0 to 525600, which is a year, or choose never",
             ))
+        }
+        Name::Editor => {
+            let editor = value.as_str().ok_or_else(|| invalid("name an editor"))?;
+            if editor::ids().any(|id| id == editor) {
+                return Ok(value);
+            }
+            Err(Error::Invalid(editor::unknown(editor)))
         }
         Name::DailyFile => {
             let file = DailyFile::deserialize(&value).map_err(|_| {

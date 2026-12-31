@@ -77,6 +77,16 @@ A file opens together with its folder, so that it falls under the trust of that 
 
 **Flab can't tell for certain that you sit at the computer where it runs.** It listens only there, but a forwarded port, as with `ssh -L`, looks the same. So Flab refuses where it has no desktop, over SSH and in WSL, and says that it is the computer that it runs on. If it has a desktop and you are elsewhere, the editor opens there.
 
+### What the page calls
+
+| Call | Answer |
+| --- | --- |
+| `GET /api/editors` | `{"editors": [{"id": "zed", "name": "Zed"}], "usual": "zed", "problem": null}`. `usual` is the one that opens. If none can, `problem` says why, as a sentence for the person. Starts nothing. |
+| `POST /api/conversations/{id}/open-in-editor` with `{}`, or `{"file": "src/a.rs"}` | `{"editor": "Zed", "file": null}` once the editor is there, which can take two seconds. Otherwise `{"error": "…"}` with a sentence for the person. |
+| `POST /api/ready/setting` with `{"name": "editor", "value": "zed"}`, or `"usual": true` in place of `value` | As for every setting, with what it takes to undo it |
+
+The page calls the second one only from a button of its own, and never in answer to a message from the frame of a tool.
+
 ## Alternatives
 
 | Option | Why not |

@@ -34,6 +34,8 @@ pub struct Settings {
     pub idle_minutes: Option<f64>,
     /// The person's own file of a day, such as `~/notes/{year}/{month}/{day}.md`. Flab only reads it.
     pub daily_file: Option<DailyFile>,
+    /// The person's editor, by its name in the list of [`crate::editor`]. Any other name opens nothing.
+    pub editor: Option<String>,
     /// The file these came from.
     #[serde(skip)]
     file: PathBuf,
