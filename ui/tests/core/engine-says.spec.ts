@@ -105,6 +105,9 @@ test('one press more says what an engine can’t do, also with the keyboard and 
 /**
  * Flab's core with a harness that this page has never heard of, as the engine `third`. Somebody is
  * signed in with it once the page has the mark `data-signed-in`.
+ *
+ * The page asks for these again by itself, so a test that uses this ends with `unrouteAll`: a request
+ * that is still on its way when the core stops would fail a test that has passed.
  */
 async function third(page: Page, bench: Bench, turns: Turns) {
   bench.changeSettings({
@@ -213,6 +216,7 @@ test('a harness that the page has never heard of has all of it', async ({ page, 
   await write(page, 'Good morning')
   await expect(talk(page).getByRole('article', { name: /^Answer/ })).toHaveText('Hello.')
   await expect(choice(page)).toHaveText('Engine and model: Third Engine · Local Large')
+  await page.unrouteAll({ behavior: 'wait' })
 })
 
 test('a harness that the page has never heard of is named where a run is started, and in Settings', async ({
@@ -243,6 +247,7 @@ test('a harness that the page has never heard of is named where a run is started
     'https://example.com/asks',
   )
   await expect(page.getByRole('button', { name: 'Check that Third Engine answers' })).toBeVisible()
+  await page.unrouteAll({ behavior: 'wait' })
 })
 
 test('all that is said of the engines can be got to in a low window', async ({ page, create }) => {
@@ -273,4 +278,5 @@ test('all that is said of the engines can be got to in a low window', async ({ p
     expect(await menu(page).evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0)
     await page.keyboard.press('Escape')
   }
+  await page.unrouteAll({ behavior: 'wait' })
 })
