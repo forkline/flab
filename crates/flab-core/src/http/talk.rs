@@ -24,6 +24,8 @@
 //! | `POST /api/along` | A card with the exact text for each thing of [`NewAlong`]. Changes nothing |
 //! | `POST /api/conversations/{id}/messages` | Another message, from [`NewMessage`]. It needs a `key` |
 //! | `POST /api/conversations/{id}/answer` | Answers an open request with [`Reply`] |
+//! | `GET /api/editors` | The editors that are on this computer, the `usual` one, and in `problem` why none can open: [`crate::Editors`]. Starts none. Only for Flab's page |
+//! | `POST /api/conversations/{id}/open-in-editor` | Opens the folder of the conversation in the person's editor, on the computer that runs Flab, and with `file` this file in it, by its path inside the folder. Answers [`crate::Opened`] once the editor is there, after two seconds at most. Only for a press on Flab's own surface, never for a tool that asks |
 //! | `POST /api/conversations/{id}/stop` | Ends the turn that [`Stop`] names |
 //! | `POST /api/conversations/{id}/change` | Another title or model, taking something back, or the work item that it works on, with [`ChangeConversation`]. Says what was taken back |
 //! | `POST /api/conversations/{id}/put-tool-away` | Says that the person doesn't want a tool that its agent shows, with its `tool` and `revision` |
@@ -82,6 +84,11 @@ pub fn routes() -> Router<Core> {
             post(write).layer(DefaultBodyLimit::max(LARGEST_MESSAGE)),
         )
         .route("/api/conversations/{id}/answer", post(answer))
+        .route("/api/editors", get(editors))
+        .route(
+            "/api/conversations/{id}/open-in-editor",
+            post(open_in_editor),
+        )
         .route("/api/conversations/{id}/stop", post(stop))
         .route("/api/conversations/{id}/change", post(change))
         .route("/api/conversations/{id}/put-tool-away", post(put_tool_away))
@@ -179,6 +186,25 @@ pub(crate) fn finish_removals(core: &Core) {
             eprintln!("flab: something isn't removed yet: {error}");
         }
     });
+}
+
+async fn editors(State(core): State<Core>, Extension(by): Extension<Asker>) -> Answer {
+    reply(reading(core, move |core| core.editors(&by)).await?)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToOpen {
+    file: Option<String>,
+}
+
+async fn open_in_editor(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(ToOpen { file }): Json<ToOpen>,
+) -> Answer {
+    reply(reading(core, move |core| core.open_in_editor(&id, file, &by)).await?)
 }
 
 async fn remove_copy(
