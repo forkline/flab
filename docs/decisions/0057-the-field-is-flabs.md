@@ -4,7 +4,7 @@
 
 ## Context
 
-Whoever can write in a conversation can make an engine run commands with your user account. The same goes for whoever can allow a request. A tool runs isolated so that it can't do such things ([0014](0014-isolated-tools.md)). If a tool could send messages, it could get around that by asking the engine. But our conversation tool must not have a path that others don't have, or your own copy of it would be worth less ([0015](0015-three-ways-to-make-a-tool.md)).
+Whoever can write in a conversation can make an engine run commands with your user account. The same goes for whoever can allow a request. A tool runs isolated so that it can't do such things ([0014](0014-isolated-tools.md)). If a tool could send messages, it could get around that by asking the engine. But our conversation tool must not have a path that others don't have, or your own copy of it would be worth less ([0015](0015-three-ways-to-make-a-tool.md)). There is one exception: only Flab's own tool gets the [pictures of a message](#pictures), and your copy gets their name, kind and size. A picture can show more than anybody meant to say. Giving it to every tool later breaks nothing, and taking it away again would.
 
 If you select a run and ask "why did this fail?", the engine has to know which run. Many tools add such things silently. Then nobody knows what the engine was told, or what left the computer.
 
@@ -173,7 +173,7 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 **Paste one, drop one on the field, or choose one with "Add a picture".** The button opens the chooser of the computer or the phone, which also works with the keyboard alone. A message can also be only pictures.
 
 - **Pasted text stays text.** Many programs put a picture of the text beside it, such as a table from a spreadsheet. Then only the text goes in. A copied file has its name as text, and there the picture counts.
-- **A drop beside the field does nothing,** because the browser would open the file in place of Flab.
+- **A drop beside the field does nothing,** because the browser would open the file in place of Flab. The page of every tool sees to that too, and leaves alone what the tool takes itself, such as a field for files.
 - **What isn't a picture is said and not added.** More than 10 don't go into one message, and Flab says how many it left out.
 
 **Each one has a small picture above the field at once,** with its name, how large it is and a button to take it out. The name is a stranger's text, so invisible characters are shown. Once the core has the picture, it has the name that the core keeps, which is without them, so it is the same at the field and in the message. One without a name is called "Picture without a name".
@@ -200,6 +200,7 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 
 - **Flab's own tool gets it through the page,** with one request that names a conversation, a message's picture and nothing else: `view.picture`. Its frame still has no network. The right is `flab/conversation`, for a conversation of this computer.
 - **A tool that isn't Flab's own gets only the name, kind and size.** A screenshot can show more than anybody meant to say, and a person who lets a tool read conversations thinks of words. Your copy of our tool shows the name instead. That can be opened later without a new form.
+- **One that couldn't be read says so in its place,** with a button to try again. It is also tried again when it comes back into view, at most three times.
 - **It is made into an address of the page itself (`blob:`),** and given back when the conversation or the large view closes.
 
 ### What the engine gets

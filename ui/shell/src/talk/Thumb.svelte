@@ -1,6 +1,7 @@
 <script lang="ts">
 /** A small picture. It opens large if there is something to open. */
 import { untrack } from 'svelte'
+import Icon from '../Icon.svelte'
 import { exactly } from '../visibly.ts'
 
 interface Props {
@@ -16,9 +17,12 @@ const { name, small, whole, refuses, onOpen }: Props = $props()
 
 let read = $state('')
 let isMissing = $state(false)
+/** Only a press reads it again. */
+let tries = $state(0)
 const reads = $derived(!small && whole !== undefined)
 $effect(() => {
   // `whole` is a new function each time that something else at the field changes.
+  void tries
   const get = reads && untrack(() => whole)
   if (!get) return
   let address = ''
@@ -29,7 +33,9 @@ $effect(() => {
       address = URL.createObjectURL(blob)
       read = address
     },
-    () => (isMissing = true),
+    () => {
+      if (!isOver) isMissing = true
+    },
   )
   return () => {
     isOver = true
@@ -38,10 +44,14 @@ $effect(() => {
   }
 })
 const address = $derived(small ?? read)
+/** The same as on “Add a picture”. */
+const mark = 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9.5h.01'
 </script>
 
 {#snippet picture()}
-  {#if address && !isMissing}
+  {#if isMissing}
+    <Icon path={mark} size={18} />
+  {:else if address}
     <!-- Once it is drawn, the address isn't needed any more. The name is said beside it. -->
     <img
       src={address}
@@ -52,14 +62,19 @@ const address = $derived(small ?? read)
   {/if}
 {/snippet}
 
-{#if whole && !isMissing}
+{#if whole}
   <button
     type="button"
     class="thumb"
     aria-label="Open “{exactly(name)}” large"
-    title="Open it large"
+    title={isMissing ? 'It couldn’t be read. Press to try again.' : 'Open it large'}
     onclick={(event) => {
-      if (!refuses(event)) onOpen()
+      if (refuses(event)) return
+      if (isMissing && reads) {
+        isMissing = false
+        tries += 1
+      }
+      onOpen()
     }}
   >
     {@render picture()}
@@ -70,8 +85,10 @@ const address = $derived(small ?? read)
 
 <style>
   .thumb {
-    display: block;
+    display: grid;
+    grid-template: 100% / 100%;
     flex: none;
+    place-items: center;
     overflow: hidden;
     width: 44px;
     height: 44px;
@@ -80,6 +97,7 @@ const address = $derived(small ?? read)
     border: 1px solid var(--flab-line);
     border-radius: 7px;
     background: var(--flab-code);
+    color: var(--flab-text-quiet);
   }
 
   img {

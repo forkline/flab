@@ -82,6 +82,67 @@ export function gif(name: string, width: number, height: number, images: number)
   return { name, mimeType: 'image/gif', buffer }
 }
 
+/**
+ * A photo as a phone writes it that is held upright: stored on its side, with a mark that says so. Its
+ * left half is red as it is stored, and its right half blue.
+ */
+export async function photo(
+  page: Page,
+  name: string,
+  width: number,
+  height: number,
+): Promise<Given> {
+  const stored = await page.evaluate(
+    ({ width, height }) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const on = canvas.getContext('2d') as CanvasRenderingContext2D
+      on.fillStyle = 'rgb(255 0 0)'
+      on.fillRect(0, 0, width / 2, height)
+      on.fillStyle = 'rgb(0 0 255)'
+      on.fillRect(width / 2, 0, width / 2, height)
+      return canvas.toDataURL('image/jpeg', 0.9).split(',')[1] ?? ''
+    },
+    { width, height },
+  )
+  const whole = Buffer.from(stored, 'base64')
+  // One entry of EXIF: which way up it is meant, a quarter turn to the right.
+  const mark = Buffer.from(
+    'ffe100224578696600004d4d002a00000008000101120003000000010006000000000000',
+    'hex',
+  )
+  const buffer = Buffer.concat([whole.subarray(0, 2), mark, whole.subarray(2)])
+  return { name, mimeType: 'image/jpeg', buffer }
+}
+
+/** How large a picture is when it is drawn, and the colours at these places, each from 0 to 1. */
+export const pixelsOf = (
+  page: Page,
+  given: { mimeType: string; data: string } | undefined,
+  places: [number, number][],
+) =>
+  page.evaluate(
+    async ({ mimeType, data, places }) => {
+      const bytes = Uint8Array.from(atob(data), (one) => one.charCodeAt(0))
+      const image = new Image()
+      image.src = URL.createObjectURL(new Blob([bytes], { type: mimeType }))
+      await image.decode()
+      URL.revokeObjectURL(image.src)
+      const { naturalWidth: width, naturalHeight: height } = image
+      const canvas = document.createElement('canvas')
+      canvas.width = width
+      canvas.height = height
+      const on = canvas.getContext('2d') as CanvasRenderingContext2D
+      on.drawImage(image, 0, 0)
+      const pixels = places.map(([x, y]) => [
+        ...on.getImageData(Math.floor(x * width), Math.floor(y * height), 1, 1).data,
+      ])
+      return { width, height, pixels }
+    },
+    { mimeType: given?.mimeType ?? '', data: given?.data ?? '', places },
+  )
+
 /** Takes them in the chooser that the button opens. */
 export async function choosePictures(page: Page, files: Given[], how: 'click' | 'key' = 'click') {
   const chooser = page.waitForEvent('filechooser')

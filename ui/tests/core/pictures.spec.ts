@@ -4,7 +4,17 @@ import type { Locator, Page } from '@playwright/test'
 import { allowClipboard, command, counts } from '../flab.ts'
 import { errorsOf, expect, saved, test } from './base.ts'
 import { Bench, type Turns } from './bench.ts'
-import { choosePictures, type Given, gif, give, png, vastPng } from './making-pictures.ts'
+import {
+  choosePictures,
+  type Given,
+  gif,
+  give,
+  paintedPng,
+  photo,
+  pixelsOf,
+  png,
+  vastPng,
+} from './making-pictures.ts'
 import { withModels } from './setup-states.ts'
 import {
   choice,
@@ -411,6 +421,85 @@ test('a large one is made smaller and says so, and one that moves never is', asy
   expect(same?.data).toBe(moving.buffer.toString('base64'))
 })
 
+test('a photo that lies on its side stands upright, as it is and made smaller', async ({
+  page,
+  create,
+}) => {
+  const bench = await begin(page, create)
+  // Red at the left as it is stored, and at the top as it is meant.
+  const small = await photo(page, 'small.jpg', 300, 200)
+  await choosePictures(page, [small, await photo(page, 'large.jpg', 2600, 1300)])
+  await expect(row(page, 'large.jpg')).toContainText('1,000 × 2,000')
+  await expect(row(page, 'large.jpg')).toContainText('Made smaller, from 1,300 × 2,600.')
+  await isTaken(page, 'small.jpg')
+  await click(page, 'Send')
+  await expect(answers(page)).toContainText('takes_pictures')
+  const isUpright = ([top, bottom]: number[][]) => {
+    expect(top?.[0]).toBeGreaterThan(200)
+    expect(top?.[2]).toBeLessThan(60)
+    expect(bottom?.[0]).toBeLessThan(60)
+    expect(bottom?.[2]).toBeGreaterThan(200)
+  }
+  for (const [index, width, height] of [
+    [0, 200, 300],
+    [1, 1000, 2000],
+  ] as const) {
+    const given = got(bench)[index]
+    const seen = await pixelsOf(page, given, [
+      [0.5, 0.1],
+      [0.5, 0.9],
+    ])
+    expect([seen.width, seen.height]).toEqual([width, height])
+    isUpright(seen.pixels)
+    const image = said(page).locator('img').nth(index)
+    await isDrawn(image)
+    const box = await image.boundingBox()
+    expect((box?.width ?? 0) / (box?.height ?? 1)).toBeCloseTo(width / height, 1)
+  }
+})
+
+test('what is see-through stays so, also when a picture loses some detail', async ({
+  page,
+  create,
+  browserName,
+}) => {
+  const bench = await begin(page, create)
+  // The left quarter is see-through. The rest is flat, or has more detail than fits without loss.
+  const isThere = (x: number) => (x < 600 ? 0 : 255)
+  let last = 1
+  const any = () => {
+    last = (last * 48_271) % 2_147_483_647
+    return 90 + (last % 60)
+  }
+  const flat = paintedPng('flat.png', 2400, 1200, (x) => [40, 90, 200, isThere(x)])
+  const rich = paintedPng('rich.png', 2400, 1200, (x) => [any(), any(), any(), isThere(x)])
+  expect(rich.buffer.length).toBeGreaterThan(3_750_000)
+  await choosePictures(page, [flat, rich])
+  await expect(row(page, 'flat.png')).toContainText('Made smaller, from 2,400 × 1,200.')
+  await expect(row(page, 'rich.png')).toContainText('Made smaller, from 2,400 × 1,200.')
+  await click(page, 'Send')
+  await expect(answers(page)).toContainText('takes_pictures')
+  // WebKit writes no WebP, and JPEG has nothing for what is see-through, so it stands on white.
+  const isWebkit = browserName === 'webkit'
+  const [plain, detailed] = got(bench)
+  expect(plain?.mimeType).toBe('image/png')
+  expect(detailed?.mimeType).toBe(isWebkit ? 'image/jpeg' : 'image/webp')
+  expect(Buffer.from(detailed?.data ?? '', 'base64').length).toBeLessThanOrEqual(1_000_000)
+  for (const [given, behind] of [
+    [plain, 0],
+    [detailed, isWebkit ? 255 : 0],
+  ] as const) {
+    const { pixels } = await pixelsOf(page, given, [
+      [0.1, 0.5],
+      [0.9, 0.5],
+    ])
+    const [left, right] = pixels
+    expect(left?.[3]).toBe(behind)
+    if (behind) expect(Math.min(...(left ?? []))).toBeGreaterThan(245)
+    expect(right?.[3]).toBe(255)
+  }
+})
+
 test('one that would fill the memory is refused before it is opened', async ({ page, create }) => {
   await page.addInitScript(() => {
     const opened: number[] = []
@@ -677,6 +766,135 @@ test('several stand in their message, and no address of one is kept', async ({ p
   await expect.poll(() => addresses(page)).toBe(0)
 })
 
+/** The next pictures that Flab gives to its page get lost, until this is called. */
+async function lose(page: Page) {
+  const given = /\/api\/conversations\/[^/]+\/pictures\//
+  let lost = 0
+  await page.route(given, (route) => {
+    lost += 1
+    return route.abort()
+  })
+  return { lost: () => lost, end: () => page.unroute(given) }
+}
+
+test('a picture that got lost is tried again, by a press or when it is seen again', async ({
+  page,
+  create,
+}) => {
+  const long = Array.from({ length: 120 }, (_, line) => `Line ${line}`).join('\n\n')
+  await begin(page, create, [[{ say: `takes_pictures\n\n${long}` }]])
+  await choosePictures(page, [png('lost.png', 80, 40)])
+  await isTaken(page, 'lost.png')
+  const way = await lose(page)
+  await click(page, 'Send')
+  const words = said(page).getByText('Picture “lost.png”, 80 × 40. It can’t be shown here.')
+  const top = () => said(page).evaluate((one) => one.scrollIntoView())
+  const bottom = () =>
+    talk(page)
+      .getByText('Line 119', { exact: true })
+      .evaluate((one) => one.scrollIntoView())
+  await bottom()
+  await top()
+  await expect(words).toBeVisible()
+  // It isn't asked for all the time while it is in sight.
+  await page.waitForTimeout(1_000)
+  const before = way.lost()
+  await page.waitForTimeout(1_000)
+  expect(way.lost()).toBe(before)
+
+  // By itself this has an end, and a press works after it too.
+  for (let round = 0; round < 6; round++) {
+    await bottom()
+    await page.waitForTimeout(200)
+    await top()
+    await page.waitForTimeout(200)
+  }
+  const after = way.lost()
+  expect(after).toBeGreaterThan(before)
+  expect(after).toBeLessThanOrEqual(4)
+  const again = said(page).getByRole('button', { name: 'Try again: lost.png' })
+  await again.focus()
+  await again.press('Enter')
+  await expect.poll(way.lost).toBe(after + 1)
+  await expect(again).toBeFocused()
+  await way.end()
+  await again.press('Enter')
+  const picture = said(page).getByRole('button', { name: /^Picture “lost.png”/ })
+  await isDrawn(picture.locator('img'))
+  await expect(picture).toBeFocused()
+  await expect(words).toHaveCount(0)
+
+  const second = await lose(page)
+  await page.reload()
+  await expect(talk(page).getByText('Line 119', { exact: true })).toBeVisible()
+  await top()
+  await expect(words).toBeVisible()
+  await second.end()
+  await bottom()
+  await page.waitForTimeout(200)
+  await top()
+  await isDrawn(picture.locator('img'))
+})
+
+test('a small picture that got lost still opens large, and is there from then on', async ({
+  page,
+  create,
+}) => {
+  const bench = await begin(page, create, [
+    [{ say: 'takes_pictures' }, Bench.until('go')],
+    [{ say: 'two' }],
+  ])
+  await write(page, 'First')
+  await expect(answers(page)).toContainText('takes_pictures')
+  await choosePictures(page, [png('waits.png', 80, 40)])
+  await isTaken(page, 'waits.png')
+  const way = await lose(page)
+  await click(page, 'Send')
+  const open = press(page, 'Open “waits.png” large')
+  await expect(open).toHaveAttribute('title', 'It couldn’t be read. Press to try again.')
+  await expect(open.locator('img')).toHaveCount(0)
+  await way.end()
+  await open.click()
+  await isDrawn(page.getByRole('dialog', { name: 'waits.png' }).getByRole('img'))
+  await page.keyboard.press('Escape')
+  await isDrawn(open.locator('img'))
+  bench.let('go')
+  await ended(bench, 2)
+})
+
+test('a tool’s own field for files gets what is dropped on it', async ({ page, create }) => {
+  await begin(page, create)
+  await write(page, 'First')
+  await expect(answers(page)).toContainText('takes_pictures')
+  const isStopped = (on: 'the page' | 'a field' | 'a field that is off') =>
+    talk(page)
+      .locator('body')
+      .evaluate((body, on) => {
+        const input = document.createElement('input')
+        input.type = 'file'
+        input.disabled = on === 'a field that is off'
+        body.append(input)
+        const data = new DataTransfer()
+        data.items.add(new File(['x'], 'x.txt'))
+        const stopped = ['dragover', 'drop'].map((type) => {
+          const event = new DragEvent(type, {
+            bubbles: true,
+            cancelable: true,
+            composed: true,
+            dataTransfer: data,
+          })
+          ;(on === 'the page' ? body : input).dispatchEvent(event)
+          return event.defaultPrevented
+        })
+        input.remove()
+        return stopped
+      }, on)
+  expect(await isStopped('the page')).toEqual([true, true])
+  expect(await isStopped('a field')).toEqual([false, false])
+  // The browser would open the file there.
+  expect(await isStopped('a field that is off')).toEqual([true, true])
+})
+
 test('a tool that isn’t Flab’s own gets the name and not the picture', async ({ page, create }) => {
   test.setTimeout(120_000)
   await begin(page, create)
@@ -700,4 +918,6 @@ test('a tool that isn’t Flab’s own gets the name and not the picture', async
     timeout: 30_000,
   })
   await expect(said(page).locator('img')).toHaveCount(0)
+  // Another try gets the same answer.
+  await expect(said(page).getByRole('button', { name: /^Try again/ })).toHaveCount(0)
 })
