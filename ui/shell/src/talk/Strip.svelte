@@ -16,6 +16,7 @@ import Along from './Along.svelte'
 import AskCard from './AskCard.svelte'
 import AskForm from './AskForm.svelte'
 import { agentIn, askedOf } from './asks.ts'
+import { isOldIn } from './context.ts'
 import { mostCards, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
 import { shownAs } from './engines.ts'
@@ -199,6 +200,7 @@ const fromNext = $derived.by(() => {
 const context = $derived(
   !talk?.chosen_model || talk.chosen_model === talk.model ? talk?.usage.context : undefined,
 )
+const isOld = $derived(talk !== undefined && isOldIn(talk))
 
 function chooseMode(mode: string) {
   if (conversation) return change({ mode })
@@ -1661,7 +1663,7 @@ $effect(() => {
                 ? {
                     model: talk?.model,
                     context,
-                    isWorking,
+                    isOld,
                     commands: talk?.commands ?? [],
                     descriptions: talk?.command_descriptions,
                   }
@@ -1737,7 +1739,7 @@ $effect(() => {
         <GetsFull
           {context}
           engine={engineName}
-          {isWorking}
+          {isOld}
           isAsked={open.length > 0 || asksBelowTool || previewAsks}
         />
       {/if}

@@ -1,6 +1,6 @@
 /** How full a context is, in words. */
 import { expect, test } from '@playwright/test'
-import { contextOf, fullLine, shareOf } from '../shell/src/talk/context.ts'
+import { contextOf, fullLine, isOldIn, shareOf } from '../shell/src/talk/context.ts'
 
 const of = (used: number, size = 200_000) => ({ used, size })
 const unsure = { used: 190_000, size: 200_000, size_unsure: true as const }
@@ -31,7 +31,9 @@ test('it says both numbers, and what is not certain or not known', () => {
       main: 'Context: not known',
       more: 'If OpenCode says how full it is, that comes after a turn.',
     })
-  expect(contextOf(of(1), 'OpenCode', true).more).toContain('That can be from before this turn.')
+  expect(contextOf(of(1), 'OpenCode', true).more).toBe(
+    'OpenCode says that 1 of 200,000 tokens are used. That is from when OpenCode last said it, and can have changed since.',
+  )
 })
 
 test('the line comes from 80 % on, and never from a size that is not certain', () => {
@@ -44,6 +46,14 @@ test('the line comes from 80 % on, and never from a size that is not certain', (
   )
   for (const nothing of [undefined, unsure, of(5, 0)])
     expect(fullLine(nothing, 'OpenCode', false)).toBeUndefined()
+})
+
+test('a number is an old one while a turn works, and after one that was cut off or failed', () => {
+  for (const state of ['working', 'asking', 'interrupted'] as const)
+    expect(isOldIn({ state })).toBe(true)
+  expect(isOldIn({ state: 'ready' })).toBe(false)
+  // Its reason can be empty.
+  expect(isOldIn({ state: 'ready', failed: '' })).toBe(true)
 })
 
 test('the name of an engine can’t hide or turn anything', () => {

@@ -28,6 +28,7 @@ const states: Record<string, Step[]> = {
   full: [commands, uses(82_000)],
   unsure: [commands, ...unsure(128_000)],
   asks: [uses(82_000), asks('just test')],
+  works: [uses(82_000), Bench.until('go')],
 }
 
 const browser = await chromium.launch({ channel: 'chromium' })
@@ -61,6 +62,11 @@ async function take(theme: string, width: number, state: string, steps: Step[]) 
     await asked(bench)
     await press(page, 'Allow once').waitFor()
     await shot('asks')
+  } else if (state === 'works') {
+    await line(page).waitFor()
+    await shot('full-while-it-works')
+    bench.let('go')
+    await ended(bench, 1)
   } else {
     await ended(bench, 1)
     if (state === 'full') {
@@ -73,6 +79,8 @@ async function take(theme: string, width: number, state: string, steps: Step[]) 
       await whatTheyDo(page).click()
       await menu(page).getByRole('listitem').first().waitFor()
       await shot('commands')
+      await menu(page).getByRole('listitem').last().scrollIntoViewIfNeeded()
+      await shot('commands-end')
     }
   }
   await context.close()

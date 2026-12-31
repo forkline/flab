@@ -68,7 +68,7 @@ Without a conversation, the same strip starts one.
 - **Another model counts from your next message.** As long as the engine still has the one before, a line says from which message on, and with which one a turn that works goes on.
 - **A model that the engine doesn't take holds the message.** The line says so, the choice is marked, and choosing another one sends what waits.
 - **In a conversation that is there, the list also says how full the context is, and what the engine's commands do** ([0061](0061-a-conversation.md#how-full-the-context-is)). The first stands right below the engine. The commands are the last thing in it, closed, because there can be hundreds.
-- **When the context gets full, a line below the field says so.** It is as quiet as the one with the place, and has no button. It gives way to everything that you have to answer: it isn't there while a question or an approval is open, here or in what a tool shows, and neither in a very low window, such as above the keyboard of a phone.
+- **When the context gets full, a line below the field says so.** It is as quiet as the one with the place, and has no button. It gives way to everything that you have to answer: it isn't there while a question or an approval is open, here or in what a tool shows, and neither in a very low window, such as above the keyboard of a phone. It takes the same height while a turn works and after it, so the field doesn't move with each message.
 - **It is one of Flab's buttons:** after the keyboard was in a tool, no key opens it or chooses in it.
 
 ### A key that was meant for the tool does nothing in the strip

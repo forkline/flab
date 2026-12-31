@@ -10,6 +10,13 @@ const GETS_FULL = 80
 const tokens = (count: number) =>
   `${count.toLocaleString('en')} ${count === 1 ? 'token' : 'tokens'}`
 
+/**
+ * Whether what the engine last said of it can be from before the latest turn: one works, or was cut
+ * off or failed before the engine said it again.
+ */
+export const isOldIn = ({ state, failed }: Pick<ConversationSummary, 'state' | 'failed'>) =>
+  state !== 'ready' || failed !== undefined
+
 /** In percent, rounded down. Nothing if nobody knows it for sure. */
 export function shareOf(context: ContextUse | undefined): number | undefined {
   if (!context || context.size_unsure || context.size <= 0) return
@@ -17,7 +24,7 @@ export function shareOf(context: ContextUse | undefined): number | undefined {
 }
 
 /** What stands there when somebody looks: the main thing, and what there is to know about it. */
-export function contextOf(context: ContextUse | undefined, engine: string, isWorking: boolean) {
+export function contextOf(context: ContextUse | undefined, engine: string, isOld: boolean) {
   const name = visibly(engine)
   if (!context || context.size <= 0) {
     return {
@@ -33,16 +40,18 @@ export function contextOf(context: ContextUse | undefined, engine: string, isWor
       : `${name} says that ${used.toLocaleString('en')} of ${tokens(size)} are used.`
   return {
     main: share === undefined ? `Context: ${tokens(used)} used` : `Context: ${share}% full`,
-    more: isWorking ? `${said} That can be from before this turn.` : said,
+    more: isOld
+      ? `${said} That is from when ${name} last said it, and can have changed since.`
+      : said,
   }
 }
 
-/** The line that comes by itself. Nothing until the context gets full. */
-export function fullLine(context: ContextUse | undefined, engine: string, isWorking: boolean) {
+/** The line that comes by itself. Nothing until the context gets full. The old one is the longer. */
+export function fullLine(context: ContextUse | undefined, engine: string, isOld: boolean) {
   const share = shareOf(context)
   if (share === undefined || share < GETS_FULL) return
   const name = visibly(engine)
-  const now = isWorking
+  const now = isOld
     ? `The context was ${share}% full when ${name} last said it.`
     : `The context is ${share}% full.`
   return `${now} ${name} may soon sum up what was said earlier, and details can get lost.`

@@ -157,13 +157,13 @@ Flab also asks the engine to delete its session, if it offers that, and only the
 | A size that may be made up | How much is used, that the size isn't certain, and no share |
 | Nothing, or you chose another model that hasn't answered yet | That it isn't known, and that an engine says it after a turn, if it does. An old number never stands there. |
 
-While a turn works, it adds that the numbers can be from before this turn. A share is rounded down, and is never more than 100%.
+While a turn works, and after one that was cut off or failed, it adds that the numbers are from when the engine last said them, and can have changed since. The line below the field says "was" then, and not "is". This holds until the engine says a new number. After a "Stop", nothing tells the page whether the engine still got to say one, so Flab drops a number that is from before the turn that was stopped. A share is rounded down, and is never more than 100%.
 
-**By itself Flab says it only from 80% on,** in [one quiet line below the field](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field). Engines make a summary of what was said earlier before the context is full: Claude Code at 92 to 97% of it in [experiment 133](../experiments/0133-how-full-an-engine-says-its-context-is.md). Details can get lost then, so the line says that, and names the engine as the one that does it. There is no line from an unsure size.
+**By itself Flab says it only from 80% on,** in [one quiet line below the field](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field). Engines make a summary of what was said earlier before the context is full: Claude Code at 92 to 97% of it in [experiment 133](../experiments/0133-how-full-an-engine-says-its-context-is.md). Details can get lost then, so the line says that, and names the engine as the one that does it. There is no line from an unsure size. A screen reader hears once that the context gets full, and gets the numbers as the description of the list.
 
 ### What each command does
 
-The list of the engine and the model has all of the engine's commands behind one press, until there is a menu at `/` ([W17](../plans/workspace-and-harnesses.md#the-parts)). It says that the words are the engine's or the repository's and not Flab's, and shows them as text only. A command without a description says so.
+The list of the engine and the model has all of the engine's commands behind one press, until there is a menu at `/` ([W17](../plans/workspace-and-harnesses.md#the-parts)). It says that the words are the engine's or the repository's and not Flab's, and shows them as text only. That sentence stays in view, however long the list is. A command without a description says so.
 
 ### What it makes
 

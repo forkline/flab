@@ -25,7 +25,8 @@ interface Going {
   /** The one that its engine uses now. */
   model: string | undefined
   context: ContextUse | undefined
-  isWorking: boolean
+  /** What is known of the context can be from before the latest turn. */
+  isOld: boolean
   commands: string[]
   descriptions: Record<string, string> | undefined
 }
@@ -267,6 +268,7 @@ $effect(() => {
       popover="manual"
       role="dialog"
       aria-label="Engine and model"
+      aria-describedby={conversation ? `${id}-context` : undefined}
       tabindex="-1"
       {onkeydown}
     >
@@ -303,9 +305,9 @@ $effect(() => {
       {/if}
       {#if conversation}
         {const { main, more } = $derived(
-          contextOf(conversation.context, title, conversation.isWorking),
+          contextOf(conversation.context, title, conversation.isOld),
         )}
-        <div class="context small">
+        <div id="{id}-context" class="context small">
           <p>{main}</p>
           <p class="quiet">{more}</p>
         </div>
