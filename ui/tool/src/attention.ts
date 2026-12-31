@@ -38,6 +38,8 @@ export type ConversationFacts = Pick<ConversationSummary, 'ref' | 'title' | 'sta
   /** The work item that the person said it works on. A query gives only its id. */
   work?: string | Ref
   repository?: string[]
+  /** A message of yours can’t be sent. A query says only that. */
+  held?: string
   /** When the latest turn ended with an answer. */
   answered?: string
   /** How many files that turn edited, as far as its engine showed it. */
@@ -261,6 +263,9 @@ export function needsYou(facts: Facts, now: number): Need[] {
     if (state === 'asking') {
       const why = 'An agent can’t go on without your answer'
       add(key, { reason: 'asks', why, ref, title, rank: at })
+    } else if (conversation.held !== undefined) {
+      // However old: your own message still waits.
+      add(key, { reason: 'stopped', why: 'Your message wasn’t sent', ref, title, rank: -at })
     } else if (state === 'interrupted' && now - at < recently) {
       add(key, { reason: 'stopped', why: 'A conversation stopped half way', ref, title, rank: -at })
     }

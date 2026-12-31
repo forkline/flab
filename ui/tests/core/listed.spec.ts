@@ -1,0 +1,71 @@
+/** What a list says of a conversation, on the page and in a tool of your own. */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { command, tool } from '../flab.ts'
+import { expect, test } from './base.ts'
+import { openTalk } from './talking.ts'
+
+const peek = `kind: tool
+title: Peek
+reads: [flab/conversation]
+`
+
+/** Shows what it gets of the conversations with a list, with \`read\` and with a query. */
+const code = `import { connect } from '@forkline/flab-tool'
+
+const flab = await connect()
+const said = document.body.appendChild(document.createElement('pre'))
+const words = ({ title, wanted, came, failed, held }) => ({ title, wanted, came, failed, held })
+flab.watch(async (_, view) => {
+  const list = await view.list('flab/conversation')
+  const read = await Promise.all(list.map((one) => view.read(one.ref)))
+  const { rows } = await view.query({ from: 'flab/conversation', sort: 'title' })
+  said.textContent = JSON.stringify({
+    list: list.map(words).sort((a, b) => a.title.localeCompare(b.title)),
+    read: read.map(words).sort((a, b) => a.title.localeCompare(b.title)),
+    held: rows.map(({ data }) => data.held ?? 'no'),
+  })
+})
+`
+
+test('a message that can’t be sent is under “Needs you”, and a tool of yours gets no words of it with a list', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'The cent is in the tax.' }]] })
+  const listed = async () => (await bench.flab('conversations')).conversations
+  await bench.serve()
+  await bench.talk('A missing cent')
+  await expect.poll(async () => (await listed())[0]?.came).toBe('The cent is in the tax.')
+  const { engines } = JSON.parse(readFileSync(join(bench.data, 'settings.json'), 'utf8'))
+  bench.changeSettings({ engines: { ...engines, opencode: [bench.path('no-such-engine')] } })
+  await bench.talk('Book the hall')
+  const unsent = async () => (await listed()).find((one: { held?: string }) => one.held)
+  await expect.poll(async () => (await unsent())?.title).toBe('Book the hall')
+
+  await bench.open(page)
+  await command(page, 'Go to Today')
+  const needs = tool(page, 'Needs you')
+  await expect(needs.getByText('Your message wasn’t sent')).toBeVisible()
+  await openTalk(page, bench)
+  const list = tool(page, 'Conversations').getByRole('list', { name: 'Needs you' })
+  await expect(list.getByRole('button', { name: /Book the hall/ })).toContainText(
+    'Your message wasn’t sent',
+  )
+  await expect(list.getByRole('button')).toHaveCount(1)
+
+  bench.write('flab/tools/peek/extension.yaml', peek)
+  bench.write('flab/tools/peek/main.ts', code)
+  await command(page, 'Go to Tools')
+  await page.getByRole('button', { name: 'Open Peek' }).click()
+  const said = tool(page, 'Peek').locator('pre')
+  await expect(said).toContainText('Book the hall')
+  const got = JSON.parse((await said.textContent()) ?? '')
+  expect(got.list).toEqual([{ title: 'A missing cent' }, { title: 'Book the hall', held: '' }])
+  // `read` has always said why.
+  expect(got.read).toEqual([
+    { title: 'A missing cent' },
+    { title: 'Book the hall', held: expect.stringContaining('settings.json') },
+  ])
+  expect(got.held).toEqual(['no', 'yes'])
+})
