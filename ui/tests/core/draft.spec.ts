@@ -45,6 +45,16 @@ show: { list: { title: name } }
 `
 const withWord = (word: string) => `id: says, tool: local/says, settings: { word: ${word} }`
 
+/** No panel is on its way to its place any more. */
+const atRest = (page: Page) =>
+  expect
+    .poll(() =>
+      page.evaluate(
+        () => document.getAnimations().filter(({ playState }) => playState === 'running').length,
+      ),
+    )
+    .toBe(0)
+
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 760
 
 /** The counter is there alone, and was pressed once. The next messages follow the script. */
@@ -443,6 +453,8 @@ for (const theme of ['paper', 'night'])
       await send(page, 'All of it')
       await expect(inBar(page, 'Undo')).toBeVisible()
       await expect(inBar(page, 'Keep')).toBeInViewport({ ratio: 1 })
+      // The panels slide to their places, and what moves isn't measured exactly.
+      await atRest(page)
       if (process.env.SHOTS) await page.waitForTimeout(1200)
       if (process.env.SHOTS)
         await page.screenshot({ path: `${process.env.SHOTS}/${width}-${height}-${theme}.png` })
