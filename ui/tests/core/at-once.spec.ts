@@ -92,6 +92,35 @@ test('an answer goes to the run with the press, and Flab says which', async ({ p
   await expect(title(page)).toHaveText('Round totals once')
 })
 
+test('an answer or going on needs a run, and says no more about what is none', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  const id = await add(bench, 'Fix the login')
+  const ask = (action: string, id: string) =>
+    `const { result, reason } = await flab.request('${action}', work('${id}'), { question: 0, answer: 'accept' }); say(result + ': ' + reason)`
+  await begin(
+    page,
+    bench,
+    buttons('requests: [flab/run.answer, flab/run.resume]\n', {
+      'Answer one there': ask('flab/run.answer', id),
+      'Answer one not there': ask('flab/run.answer', 'not-there'),
+      'Go on with one there': ask('flab/run.resume', id),
+      'Go on with one not there': ask('flab/run.resume', 'not-there'),
+    }),
+  )
+  let all = ''
+  for (const name of ['Answer', 'Go on with'])
+    for (const which of ['one there', 'one not there']) {
+      await press(page, `${name} ${which}`)
+      all += 'refused: This needs a run.; '
+      await expect(said(page)).toHaveText(all)
+      await later(page)
+    }
+  await expect(dialog(page)).toHaveCount(0)
+})
+
 test('a work item is made from a ticket that the tool may read', async ({ page, create }) => {
   const bench = await create()
   addTickets(bench)

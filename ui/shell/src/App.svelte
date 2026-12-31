@@ -2298,6 +2298,8 @@ async function askForOther(
   values: ActionValues,
   way: Way,
 ): Promise<ActionResult | undefined> {
+  // Before anything is read, so that the answer is the same for each thing of another kind.
+  if (target.kind !== 'flab/run') return { result: 'refused', reason: 'This needs a run.' }
   let run: Run
   try {
     run = (await readOnce(target)) as Run
@@ -2305,7 +2307,6 @@ async function askForOther(
     return { result: 'refused', reason: String(error) }
   }
   const who = `The tool ${quoted(tool.title)} in ${folderOf(tool)} wants to do this.`
-  if (target.kind !== 'flab/run') return { result: 'refused', reason: 'This needs a run.' }
   if (action === 'flab/run.resume') {
     if (run.state !== 'unknown') return { result: 'refused', reason: 'The run doesn’t need this.' }
     return askOr({
