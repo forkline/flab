@@ -13,6 +13,7 @@ There is one record for each topic, and a large topic has up to three. A record 
 | 0102 | [A first start has no tour: empty places, a page to set up, and a conversation that you start](0102-first-start-without-a-tour.md) |
 | 0107 | [Flab is under the MIT licence and comes through npm as `@forkline/flab`](0107-distribution-name-and-licence.md) |
 | 0108 | [Flab opens in a window of its own, which is a second program that can only show it](0108-the-desktop-app.md) |
+| 0109 | [Your editor opens with your press, and only an editor that asks before a folder runs something](0109-open-in-your-editor.md) |
 
 ### Factories and automations
 
