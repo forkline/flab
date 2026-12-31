@@ -24,7 +24,7 @@ import {
   wish,
 } from './making.ts'
 import { cost, writePanel } from './panels.ts'
-import { asks } from './talking.ts'
+import { asks, rowOf } from './talking.ts'
 
 const read = (bench: Bench, file: string) => readFileSync(bench.path(`flab/tools/${file}`), 'utf8')
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 760
@@ -242,9 +242,7 @@ test('one that makes a tool can be told apart in the list of conversations', asy
     .getByRole('link', { name: /^Work\b/ })
     .first()
     .click()
-  const row = page
-    .frameLocator('iframe[title="Conversations"]')
-    .getByRole('button', { name: /Count something for me/ })
+  const row = rowOf(page, /Count something for me/)
   await expect(row).toContainText('makes a tool')
   await row.click()
   await expect(page).toHaveURL(new RegExp(`#tools/make/${id}$`))

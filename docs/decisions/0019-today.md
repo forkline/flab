@@ -1,6 +1,6 @@
 # 0019. Flab opens on Today, which only reads your daily file, and what needs you is one set of rules
 
-**Accepted** on 23 December 2026. The daily file and the rules for what needs you were accepted on 24 December 2026. On 25 December 2026, "Finished" became "Since you looked", and questions from connections were added. Both were built as [part 3 of step 28](../plans/wave-4-work-everywhere.md#3-since-you-looked). [The queue](#the-queue-one-after-the-other) was proposed on 28 December 2026 and agreed on 30 December 2026. Built is only what it needs from the core: [what a list says of each conversation and what you did with it](0061-a-conversation.md#what-a-list-says-of-each-one).
+**Accepted** on 23 December 2026. The daily file and the rules for what needs you were accepted on 24 December 2026. On 25 December 2026, "Finished" became "Since you looked", and questions from connections were added. Both were built as [part 3 of step 28](../plans/wave-4-work-everywhere.md#3-since-you-looked). [The queue](#the-queue-one-after-the-other) was proposed on 28 December 2026 and agreed on 30 December 2026. Built are what it needs from the core, [what a list says of each conversation and what you did with it](0061-a-conversation.md#what-a-list-says-of-each-one), and "Done", "Later" and "Pin" in [the list beside the conversation](0061-a-conversation.md#the-list-beside-the-conversation).
 
 ## Context
 
