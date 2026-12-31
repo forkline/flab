@@ -323,9 +323,11 @@ const givesWay = $derived.by(() => {
   if (!sides || phone || isArranging || !cramped.current) return []
   if (sides.lists.length === 0 || sides.beside.length === 0) return []
   if (!sides.beside.some(({ id, panel }) => !panel || raised.includes(id))) return sides.beside
-  // One that somebody goes to by name is there again.
-  const isWanted = sides.lists.some(({ id }) => id === raised.at(-1))
-  return isWanted ? [] : sides.lists
+  // A list that somebody brought back stays while they go through it, until they open something else.
+  const last = raised.findLast((one) =>
+    [...sides.lists, ...sides.beside].some(({ id }) => id === one),
+  )
+  return sides.lists.some(({ id }) => id === last) ? [] : sides.lists
 })
 
 // Whoever was in what gives way goes on in what came instead, or in the conversation.
@@ -496,22 +498,56 @@ export function show(id: number) {
 /** The button where nothing is open. */
 let nothing = $state<HTMLButtonElement>()
 
+/** The list in Work that a panel follows, or followed before what it shows was pinned. */
+const listOf = (lists: Opened[], { inputs }: Opened) =>
+  lists.find(({ id }) =>
+    Object.values(inputs).some((source) => {
+      const follows = 'pin' in source ? source.before : source
+      return follows && 'follow' in follows && follows.follow.startsWith(`${id}/`)
+    }),
+  )
+
+/** The list again, for those who read in the conversation that somebody else waits. */
+async function bringBack(id: number) {
+  show(id)
+  await tick()
+  document.getElementById(`slot-${id}`)?.focus({ preventScroll: true })
+}
+
 /**
  * A panel that was opened from another one gives the person back to that one. Otherwise the
- * keyboard goes to the one that takes its place, and never gets lost.
+ * keyboard goes to one that is seen, and never gets lost: to what is in front in its place, then to
+ * the list that it was chosen from, then to the conversation.
  */
-async function close({ id, from }: Opened) {
-  const back = board.slots.find((slot) => slot.id === from)
-  const at = board.slots.findIndex((slot) => slot.id === id)
+async function close(slot: Opened) {
+  const { id, from, over } = slot
+  const sides = board.sides()
+  // In Work, what was opened over another panel leaves all as it was before. The person may never
+  // have opened that other one.
+  const isAsBefore = sides !== undefined && over !== undefined
+  const back = isAsBefore ? undefined : board.slots.find((one) => one.id === from)
+  const at = board.slots.findIndex((one) => one.id === id)
+  const place = (cells.get(id)?.ids ?? []).filter((one) => one !== id)
+  const origin = sides && listOf(sides.lists, slot)
+  const isList = sides?.lists.includes(slot)
+  raised = raised.filter((one) => one !== id)
   board.close(id)
   draft?.onChanged()
-  const next = back ?? board.slots[Math.min(at, board.slots.length - 1)]
   if (back) show(back.id)
+  else if (isAsBefore) front = raised.at(-1)
   await tick()
-  if (!next) return nothing?.focus()
-  const panel = document.getElementById(`slot-${next.id}`)
+  const beside = board.slots[Math.min(at, board.slots.length - 1)]?.id
+  const talks = sides?.talks?.id
+  const next = [
+    back?.id,
+    frontOf(place),
+    ...(sides && !isList ? [origin?.id, talks, beside] : [beside, talks]),
+    ...board.slots.map((one) => one.id),
+  ].find((one) => one !== undefined && document.getElementById(`slot-${one}`)?.checkVisibility())
+  if (next === undefined) return nothing?.focus()
+  const panel = document.getElementById(`slot-${next}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  const tool = back ? panel?.querySelector('iframe') : undefined
+  const tool = back || isAsBefore ? panel?.querySelector('iframe') : undefined
   if (tool) brings(tool)
   ;(tool ?? panel)?.focus({ preventScroll: true })
 }
@@ -807,6 +843,7 @@ $effect(() => {
             picked={slot.tool.talks ? board.picked() : []}
             onList={isTalking && slot === shown && list ? () => show(list.id) : undefined}
             hasList={list !== undefined && !phone && !givesWay.includes(list)}
+            onOthers={list && givesWay.includes(list) ? () => void bringBack(list.id) : undefined}
             isBare={slot === list && isFlabs(workspace.id) && !workspace.file && talksAmongOthers}
             onMenu={() => onMenu(slot)}
             onReload={() => slot.load++}
@@ -991,9 +1028,11 @@ $effect(() => {
     flex: none;
     gap: 6px;
     min-width: 0;
-    margin: 0;
-    padding: 0;
+    /* Room for the outline of the button that has the keyboard, which this would cut off. */
+    margin: -4px;
+    padding: 4px;
     overflow-x: auto;
+    scroll-padding: 4px;
     border: 0;
   }
 
