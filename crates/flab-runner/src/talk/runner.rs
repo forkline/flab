@@ -394,11 +394,7 @@ impl<'a> Runner<'a> {
 
     /// The folder in which the engine works.
     fn folder(&self) -> PathBuf {
-        match &self.talk.about.place {
-            Place::Copy { .. } => self.dir.join("worktree"),
-            Place::Folder { path, .. } => path.clone(),
-            Place::Empty => self.dir.join("files"),
-        }
+        self.talk.about.place.folder(&self.dir)
     }
 
     /// Makes the private copy or the empty folder. Says why if it can't.
