@@ -180,6 +180,7 @@ fn two_messages_are_two_turns_of_one_engine() {
             "engine.started",
             "session.creating",
             "session.opened",
+            "session.described",
             "mode.set",
             "model.set",
             "message.sending",
@@ -193,6 +194,41 @@ fn two_messages_are_two_turns_of_one_engine() {
             "engine.exited",
         ]
     );
+}
+
+#[test]
+fn each_session_is_described_in_the_record_and_the_report() {
+    let turn = |text| json!([{"busy": false}, {"say": text}]);
+    let chat = Chat::new(&json!([turn("one"), turn("two")]));
+    chat.say("First");
+    chat.work();
+    chat.say("Second");
+    let report = chat.work();
+
+    let kinds = chat.kinds();
+    let after_opening = kinds.windows(2).filter(|two| two[0] == "session.opened");
+    let after_opening: Vec<_> = after_opening.map(|two| two[1].as_str()).collect();
+    assert_eq!(after_opening, ["session.described"; 2]);
+    let events = chat.bench.events_of("session.described");
+    assert_eq!(events.len(), 2);
+    let harness = &report["harness"];
+    assert_eq!(*harness, events[1]["harness"], "{report:#}");
+    assert_eq!(
+        (&harness["id"], &harness["version"], &harness["mode_holder"]),
+        (&json!("opencode"), &json!("0"), &json!("engine"))
+    );
+    assert_eq!(harness["tried"]["state"], "other");
+    for operation in [
+        "continue_session",
+        "delete_session",
+        "say_if_working",
+        "choose_mode",
+    ] {
+        assert_eq!(
+            harness["operations"][operation]["state"], "can",
+            "{operation}"
+        );
+    }
 }
 
 #[test]
@@ -556,6 +592,9 @@ fn a_turn_whose_runner_went_away_is_interrupted_and_not_sent_again() {
     assert_eq!(before["state"], "interrupted", "{before:#}");
     assert_eq!(before["reason"], "the runner went away");
     assert_eq!(before["unsure"], json!(["m1"]));
+    // A record from before sessions were described says nothing about the engine.
+    assert_eq!(before["session"], "s1");
+    assert_eq!(before.get("harness"), None);
     assert_eq!(before["waiting"], json!([]));
     let states = ["unknown", "unknown"];
     assert_eq!(before["agents"][0]["state"], states[0]);

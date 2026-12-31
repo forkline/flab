@@ -20,6 +20,7 @@ use tokio_util::sync::CancellationToken;
 
 use crate::agents::{AgentState, Agents, Speaker};
 use crate::asker::{self, Asker};
+use crate::harness::{self, Description};
 use crate::run::{Branch, Question, RunResult};
 use crate::talk::Wide;
 use crate::{Error, Result, at};
@@ -152,6 +153,16 @@ pub enum Event {
     SessionLoading { session: String },
     #[serde(rename = "session.opened")]
     SessionOpened { session: String },
+    /// What the engine of the session that was just opened is, and what it can do.
+    #[serde(rename = "session.described")]
+    SessionDescribed {
+        #[serde(
+            default,
+            deserialize_with = "harness::if_readable",
+            skip_serializing_if = "Option::is_none"
+        )]
+        harness: Option<Description>,
+    },
     /// The engine didn't list Flab's operations in time. It got its prompt without them.
     #[serde(rename = "tools.missing")]
     ToolsMissing { waited_seconds: u64 },
@@ -933,6 +944,28 @@ mod tests {
         let mut history = History::default();
         history.add(Timestamp::UNIX_EPOCH, update("dead", "in_progress", true));
         assert!(history.report(false).unknown.is_empty());
+    }
+
+    #[test]
+    fn a_description_never_makes_its_line_unreadable() {
+        let line = |harness: &str| {
+            let line = format!(
+                r#"{{"at":"2026-01-01T00:00:00Z","type":"session.described","harness":{harness}}}"#
+            );
+            let (_, event) = parse(line.as_bytes()).next().expect("it is readable");
+            let Event::SessionDescribed { harness } = event else {
+                panic!("{event:?}")
+            };
+            harness
+        };
+        for unreadable in ["5", r#""x""#, "null"] {
+            assert_eq!(line(unreadable), None, "{unreadable}");
+        }
+        assert_eq!(line(r#"{"name":[]}"#), Some(Description::default()));
+        let newer = r#"{"name":"A","operations":{"fly":{"state":"soon"}},"wings":2}"#;
+        let written = serde_json::to_value(line(newer).unwrap()).unwrap();
+        assert_eq!(written["operations"]["fly"]["state"], "soon");
+        assert_eq!(written["wings"], 2);
     }
 
     #[test]

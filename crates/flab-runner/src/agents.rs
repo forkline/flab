@@ -17,10 +17,9 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::harness::opencode::{CHILD_MARK, CHILD_UPDATE, running_child};
 use crate::{Cost, Tokens};
 
-const CHILD_UPDATE: &str = "opencode/session/child_update";
-const CHILD_MARK: &str = "opencode/child-session";
 /// Titles come from a model. More than this many characters are cut.
 const TITLE_LIMIT: usize = 200;
 
@@ -378,9 +377,7 @@ impl Agents {
         if let Some(task) = update["rawInput"]["description"].as_str() {
             self.task = Some((call.to_owned(), task.to_owned()));
         }
-        let about = &update["rawOutput"]["metadata"];
-        let (Some(id), Some("running")) = (about["sessionID"].as_str(), about["status"].as_str())
-        else {
+        let Some(id) = running_child(update) else {
             return;
         };
         let parent = match speaker {

@@ -18,6 +18,7 @@ use super::started::{Started, Starts};
 use super::wide::Wide;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
 use crate::engine;
+use crate::harness::Description;
 use crate::record::{self, Cost, Event, Mode, Opened, Tokens};
 use crate::run::Branch;
 use crate::{Error, Result};
@@ -104,6 +105,9 @@ pub struct Report {
     /// The mode that was chosen for it, if it only counts from the next message on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chosen_mode: Option<String>,
+    /// What the engine of its latest session is, and what it can do.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub harness: Option<Description>,
     /// The mode that its latest session was opened with.
     pub opened: Option<Opened>,
     /// What runs although no turn is open. Missing if nothing does.
@@ -335,6 +339,7 @@ pub struct Talk {
     /// Nobody knows about one of them.
     deletion_unknown: bool,
     lost: Option<String>,
+    harness: Option<Description>,
     model: Option<String>,
     mode: Option<Mode>,
     opened: Option<Opened>,
@@ -535,6 +540,7 @@ impl Talk {
             asked_to_delete: Vec::new(),
             deletion_unknown: false,
             lost: None,
+            harness: None,
             model: None,
             mode: None,
             mode_from: None,
@@ -637,8 +643,10 @@ impl Talk {
                     self.sessions.push(session.clone());
                 }
                 self.session = Some(session);
+                self.harness = None;
                 self.lost = None;
             }
+            Event::SessionDescribed { harness } => self.harness = harness,
             Event::SessionLost { reason, .. } => self.lost = Some(reason),
             Event::SessionDeleting { session } => self.asking_to_delete.push(session),
             Event::SessionUnknown { session } => {
@@ -1505,6 +1513,7 @@ impl Talk {
             chosen_model: self.wanted_model().map(str::to_owned),
             mode: self.mode.clone(),
             chosen_mode: self.wanted_mode().map(|(_, mode)| mode.to_owned()),
+            harness: self.harness.clone(),
             opened: self.opened.clone(),
             commands: self.commands.clone(),
             runs_on: (self.runs_on() && !self.has_open_turn()).then(|| self.runs_on.clone()),

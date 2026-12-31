@@ -61,6 +61,26 @@ fn a_turn_answers_and_comes_back_with_the_same_session_tokens_and_cost() {
 }
 
 #[test]
+fn the_session_is_described_with_the_version_of_claude_code() {
+    for (version, tried) in [("2.1.358", "tried"), ("9.9.9", "other")] {
+        let chat = Chat::new(&json!({"version": version, "turns": [say("Hello.")]}));
+        chat.say("First");
+        chat.work();
+        let harness = serde_json::to_value(chat.look().harness).unwrap();
+        assert_eq!(
+            (&harness["id"], &harness["name"], &harness["version"]),
+            (&json!("claude"), &json!("Claude Code"), &json!(version))
+        );
+        assert_eq!(
+            harness["tried"],
+            json!({"state": tried, "versions": ["2.1.358"]})
+        );
+        assert_eq!(harness["operations"]["delete_session"]["state"], "cannot");
+        assert_eq!(harness["operations"]["choose_model"]["state"], "can");
+    }
+}
+
+#[test]
 fn it_is_started_without_the_variables_of_an_outer_session() {
     let chat = Chat::new(&json!({"turns": [say("Hello.")]}));
     chat.say("First");

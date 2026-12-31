@@ -912,7 +912,13 @@ impl Adapter {
             return;
         };
         warn_of(&session.options);
-        let result = json!({"sessionId": session.id, "configOptions": session.options.list()});
+        // For Flab's description of this engine.
+        let version = self.version.as_deref().filter(|one| *one != "unknown");
+        let harness = json!({"name": "Claude Code", "version": version, "tried": TRIED});
+        let result = json!({
+            "sessionId": session.id, "configOptions": session.options.list(),
+            "_meta": {"flab/harness": harness},
+        });
         self.reply(&request, result);
         let names = self.names.clone();
         self.speaker = None;
