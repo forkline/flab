@@ -129,6 +129,10 @@ impl Harness for OpenCode {
          folder of the work. What it asks you first is set in OpenCode’s configuration."
     }
 
+    fn asks_link(&self) -> Option<&'static str> {
+        Some("https://opencode.ai/docs/permissions")
+    }
+
     fn install(&self) -> Option<&'static str> {
         Some("Install it from https://opencode.ai, then look again.")
     }
@@ -143,7 +147,6 @@ impl Harness for OpenCode {
             command: &["opencode", "acp"],
             rank: 0,
             only_installed: None,
-            asks_link: Some("https://opencode.ai/docs/permissions"),
         })
     }
 }

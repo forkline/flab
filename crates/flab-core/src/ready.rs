@@ -849,12 +849,14 @@ impl Core {
         let own = read_or_none(&self.settings_path())?;
         let own = own.and_then(|text| serde_json::from_str::<Value>(&text).ok());
         let built_in = harness::built_in();
-        let as_built_in = |name: &str| built_in.iter().find(|one| one.name == name);
         let engine = |name: &str, command: &[String]| ReadyEngine {
             name: name.to_owned(),
             title: harness::title_of(name),
-            rank: as_built_in(name).map(|one| one.rank),
-            asks_link: as_built_in(name).and_then(|one| one.asks_link),
+            rank: built_in
+                .iter()
+                .find(|one| one.name == name)
+                .map(|one| one.rank),
+            asks_link: harness::by_command(command).asks_link(),
             command: command.to_vec(),
             program: engines::program(command),
             path: engines::path(command),

@@ -229,8 +229,6 @@ pub struct BuiltIn {
     pub rank: u8,
     /// Missing for one that is in the settings also while it isn't installed.
     pub only_installed: Option<Installed>,
-    /// Where its documentation says how to change what it asks first.
-    pub asks_link: Option<&'static str>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -383,6 +381,11 @@ pub(crate) trait Harness: Sync {
          tell what it may do."
     }
 
+    /// Where its documentation says how to change what it asks first.
+    fn asks_link(&self) -> Option<&'static str> {
+        None
+    }
+
     /// How to get its program.
     fn install(&self) -> Option<&'static str> {
         None
@@ -502,6 +505,11 @@ impl ByCommand<'_> {
     /// See [`Harness::may_do`].
     pub fn may_do(&self) -> &'static str {
         self.harness.may_do()
+    }
+
+    /// See [`Harness::asks_link`].
+    pub fn asks_link(&self) -> Option<&'static str> {
+        self.harness.asks_link()
     }
 
     /// See [`Harness::install`].
@@ -887,6 +895,7 @@ mod tests {
         assert_eq!(engine.missing().as_deref(), Some("flab-no-such-program"));
         assert!(engine.may_do().starts_with("A command of your own"));
         assert!(engine.may_do().ends_with("can’t tell what it may do."));
+        assert_eq!(engine.asks_link(), None);
         assert_eq!(engine.install(), None);
         assert!(engine.repository().is_none());
         assert!(engine.check(Path::new("/")).is_none());
@@ -915,6 +924,40 @@ mod tests {
         );
         let command = words(&["flab", "claude-acp"]);
         assert_eq!(by_command(&command).program().as_deref(), Some("claude"));
+    }
+
+    #[test]
+    fn what_a_person_reads_about_each_engine() {
+        let claude = words(&[CLAUDE]);
+        let claude = by_command(&claude);
+        assert_eq!(
+            claude.may_do(),
+            "Runs with your user account. It can read and write what you can, also outside the \
+             folder of the work. What it asks you first is set by Claude Code, and by Flab’s \
+             question in a conversation."
+        );
+        assert_eq!(
+            claude.install(),
+            Some(
+                "Install it from https://claude.com/product/claude-code and sign in, then look again."
+            )
+        );
+        assert_eq!(claude.asks_link(), None);
+        let opencode = words(&["opencode", "acp"]);
+        let opencode = by_command(&opencode);
+        assert_eq!(
+            opencode.may_do(),
+            "Runs with your user account. Its shell can read and write what you can, also outside \
+             the folder of the work. What it asks you first is set in OpenCode’s configuration."
+        );
+        assert_eq!(
+            opencode.install(),
+            Some("Install it from https://opencode.ai, then look again.")
+        );
+        assert_eq!(
+            opencode.asks_link(),
+            Some("https://opencode.ai/docs/permissions")
+        );
     }
 
     #[test]
@@ -996,7 +1039,6 @@ mod tests {
                 command: &["third", "acp"],
                 rank: 2,
                 only_installed: None,
-                asks_link: None,
             })
         }
     }

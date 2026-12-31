@@ -193,7 +193,6 @@ impl Harness for Claude {
                 program: PROGRAM,
                 is_there: || installed_claude(None).is_some(),
             }),
-            asks_link: None,
         })
     }
 }
