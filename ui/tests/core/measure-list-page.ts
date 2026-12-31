@@ -58,25 +58,34 @@ try {
   console.log('from a reload until the list is there:', ms(there))
   console.log('rows on the page:', await slot(page, 'Conversations').locator('li').count())
 
-  // From the press until its title is at the top and its words are in the tool.
+  // From the press until the row is marked, and until its words are in the tool.
+  await rowOf(page, /^Two of two/)
+    .first()
+    .click()
+  await talk(page).getByText('Two of two', { exact: true }).first().waitFor()
+  await page.waitForTimeout(600)
   const shown: number[] = []
   const marked: number[] = []
   for (let round = 0; round < rounds * 2; round++) {
     const title = round % 2 ? 'Two of two' : 'One of two'
     const one = rowOf(page, new RegExp(`^${title}`)).first()
     await one.scrollIntoViewIfNeeded()
-    marked.push(
-      await one.evaluate(async (row: HTMLElement) => {
-        const start = performance.now()
-        row.click()
-        while (row.getAttribute('aria-current') !== 'true')
-          await new Promise((next) => requestAnimationFrame(next))
-        return performance.now() - start
-      }),
-    )
-    const start = performance.now()
-    await talk(page).getByText(title, { exact: true }).first().waitFor()
-    shown.push((marked.at(-1) as number) + performance.now() - start)
+    // Both ends are taken where they happen, as asking from here takes up to 100 ms by itself.
+    const frame = await talk(page).locator('body').elementHandle()
+    const words = frame?.evaluate(async (body, title) => {
+      while (!body.textContent?.includes(title))
+        await new Promise((next) => requestAnimationFrame(next))
+      return Date.now()
+    }, title)
+    const [pressed, took] = await one.evaluate(async (row: HTMLElement) => {
+      const [at, start] = [Date.now(), performance.now()]
+      row.click()
+      while (row.getAttribute('aria-current') !== 'true')
+        await new Promise((next) => requestAnimationFrame(next))
+      return [at, performance.now() - start] as const
+    })
+    marked.push(took)
+    shown.push(((await words) ?? Number.NaN) - pressed)
     await page.waitForTimeout(600)
   }
   console.log('from the press until its row is marked:', ms(marked))
@@ -84,11 +93,12 @@ try {
 
   // From when the record says so until the row does.
   await command(page, 'New conversation')
-  bench.changeSettings({
-    engines: { opencode: bench.engine('asking', [[asks('make'), 'answered']]) },
-  })
   const late: number[] = []
   for (let round = 0; round < 5; round++) {
+    // Each with its own, as an engine goes through its turns once, whoever asks.
+    bench.changeSettings({
+      engines: { opencode: bench.engine(`asking-${round}`, [[asks('make'), 'answered']]) },
+    })
     const id = await bench.talk(`It asks ${round}`)
     ids.push(id)
     await rowOf(page, new RegExp(`^It asks ${round}`))
