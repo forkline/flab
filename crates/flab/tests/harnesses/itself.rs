@@ -2,6 +2,7 @@
 //! and then with a made-up key. The page asks by itself, and a press has Flab try the engine.
 
 use std::fs;
+use std::path::Path;
 use std::time::{Duration, Instant};
 
 use flab_fake_model::{engines_are_required, not_installed};
@@ -22,9 +23,33 @@ fn timed(ask: impl FnOnce() -> Result<Value, String>) -> Result<(Value, Duration
     Ok((answer, start.elapsed()))
 }
 
+/// Looks with a short pause until this holds, for at most so long. Whether it did.
+fn within(
+    limit: Duration,
+    mut holds: impl FnMut() -> Result<bool, String>,
+) -> Result<bool, String> {
+    let start = Instant::now();
+    loop {
+        let held = holds()?;
+        if held || start.elapsed() >= limit {
+            return Ok(held);
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Whether there is a folder that Flab made for asking an engine something.
+fn is_being_asked(data: &Path) -> bool {
+    let mut all = fs::read_dir(data).into_iter().flatten().flatten();
+    all.any(|one| {
+        let name = one.file_name();
+        name.to_string_lossy().starts_with("engine-check-")
+    })
+}
+
 /// What Flab answers about this engine, with `key` in its environment if there is one, or what
-/// wasn't as it should be on the way.
-fn asked(harness: &Harness, key: Option<&str>) -> Result<Answers, String> {
+/// wasn't as it should be on the way. `signed_in` is what there is to wait for after a press.
+fn asked(harness: &Harness, key: Option<&str>, signed_in: Option<bool>) -> Result<Answers, String> {
     let dir = folder();
     // All that isn't Flab's own is written below the temporary home.
     let home = dir.path().join("home");
@@ -54,9 +79,22 @@ fn asked(harness: &Harness, key: Option<&str>) -> Result<Answers, String> {
         return Err("before a press, a server of it ran".to_owned());
     }
     let press = timed(|| server.press())?;
+    let data = dir.path().join("data");
     if harness.on_press.is_some() {
-        // The sign-in is asked after the answer, and an unknown one leaves no sign of being done.
-        std::thread::sleep(Duration::from_secs(1));
+        // The sign-in is asked after the press was answered, so it comes later.
+        if signed_in.is_some() {
+            within(Duration::from_secs(10), || {
+                Ok(!server.get("/api/engines/harness")?["signed_in"].is_null())
+            })?;
+        }
+        // Two programs are asked, one after the other, so between them nothing runs. The question
+        // has ended when its folder is gone, which is there before the press is answered. Each
+        // program has 10 s.
+        if !within(Duration::from_secs(25), || Ok(!is_being_asked(&data)))? {
+            return Err("the question about the sign-in didn't end".to_owned());
+        }
+        // An answer is kept right after that.
+        std::thread::sleep(Duration::from_millis(500));
     }
     nothing_is_left(&server, "the press")?;
     if let Some(file) = harness.on_press
@@ -79,10 +117,8 @@ fn asked(harness: &Harness, key: Option<&str>) -> Result<Answers, String> {
     if beside != [home.file_name().expect("it has a name")] {
         return Err(format!("beside Flab's data folder there is {beside:?}"));
     }
-    let folders = fs::read_dir(dir.path().join("data")).map_err(|error| error.to_string())?;
-    let mut folders = folders.flatten().map(|one| one.file_name());
-    if let Some(left) = folders.find(|name| name.to_string_lossy().starts_with("engine-check-")) {
-        return Err(format!("the folder of the check stayed: {left:?}"));
+    if is_being_asked(&data) {
+        return Err("the folder of a check stayed".to_owned());
     }
     Ok(Answers {
         before,
@@ -109,7 +145,7 @@ fn hold_to(harness: &Harness) -> Vec<String> {
     ];
     for (case, key, signed_in) in cases {
         let line = |what: String| format!("{name} {version} · {case} · {what}");
-        let answers = match asked(harness, key) {
+        let answers = match asked(harness, key, signed_in) {
             Ok(answers) => answers,
             Err(what) => {
                 lines.push(line(what));
