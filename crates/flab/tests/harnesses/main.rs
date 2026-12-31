@@ -7,6 +7,7 @@
 
 mod bench;
 mod checks;
+mod itself;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -60,6 +61,12 @@ const OPENCODE: Harness = Harness {
     },
     denies: &[],
     tried_in: "TRIED in crates/flab-runner/src/harness/opencode.rs",
+    quiet: |_| Vec::new(),
+    // It has models that need no sign-in, so it can't say that nobody is signed in.
+    signed_out: None,
+    key: "OPENAI_API_KEY",
+    // Its server says it, which would run what its settings name.
+    on_press: Some("data/opencode/opencode.db"),
 };
 
 const CLAUDE: Harness = Harness {
@@ -104,6 +111,15 @@ const CLAUDE: Harness = Harness {
     },
     denies: &["delete_session", "say_if_working"],
     tried_in: "TRIED in crates/flab-claude/src/adapter.rs",
+    quiet: |home| {
+        vec![
+            ("CLAUDE_CODE_TMPDIR", home.join("tmp").display().to_string()),
+            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
+        ]
+    },
+    signed_out: Some(false),
+    key: "ANTHROPIC_API_KEY",
+    on_press: None,
 };
 
 /// Settings of Claude Code in this folder, which have a session begin in this mode.
@@ -251,6 +267,10 @@ const SCRIPTED: Harness = Harness {
     subagent: |_, _| Reply::Text(String::new()),
     denies: &[],
     tried_in: "",
+    quiet: |_| Vec::new(),
+    signed_out: None,
+    key: "",
+    on_press: None,
 };
 
 /// What the scripted engine says of itself, without all but this operation.
