@@ -167,6 +167,8 @@ for (const [width, height] of [
     await press(page, 'Keep')
     await expect(bar(page)).toContainText('Kept.')
     await expect(dialog(page)).toHaveCount(0)
+    // The button is gone, so the keyboard is at the name of what was kept.
+    await expect(stage(page).locator('h2.title')).toBeFocused()
     await expect(pressed).toHaveText('Pressed 1 times')
     // The link looks like the button beside it.
     const link = bar(page).getByRole('link', { name: 'Open it' })

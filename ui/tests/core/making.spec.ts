@@ -97,6 +97,8 @@ for (const [width, height] of [
 
     await keepMade(page)
     await expect(stage(page)).toContainText('In your tools')
+    // The button is gone, so the keyboard is at the name of what was kept.
+    await expect(stage(page).getByRole('heading', { name: 'Presses' })).toBeFocused()
     expect(read(bench, 'counter/extension.yaml')).toContain('title: Presses')
     expect(log(bench)).toHaveLength(2)
 
@@ -349,10 +351,27 @@ async function changeCounter(page: Page, bench: Bench) {
   await bench.serve(undefined, [])
   await bench.open(page)
   await command(page, 'Ask for a change in Counter')
-  await expect(wish(page)).toBeVisible()
+  // It is the next thing to do, and the tool is beside it.
+  await expect(wish(page)).toBeFocused()
   await look(page)
   await expect(madeTool(page).getByRole('button', { name: 'Pressed 0' })).toBeVisible()
 }
+
+test.describe('with a finger', () => {
+  test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
+  test('a change begins without the keyboard of the phone', async ({ page, create }) => {
+    const bench = await create()
+    for (const [name, text] of Object.entries(counter))
+      bench.write(`flab/tools/counter/${name}`, text)
+    bench.commit('flab')
+    await bench.serve(undefined, [])
+    await bench.open(page)
+    await page.goto(new URL('/#tools/change/counter', page.url()).href)
+    await expect(page.getByRole('region', { name: 'What goes along' })).toContainText('Counter')
+    await expect(wish(page)).toBeVisible()
+    await expect(wish(page)).not.toBeFocused()
+  })
+})
 
 test('at 320, “Talk” says that somebody waits for an answer', async ({ page, create }) => {
   await page.setViewportSize({ width: 320, height: 568 })

@@ -6,13 +6,14 @@
  */
 import type { Conversation, Product } from '@forkline/flab-tool'
 import type { Theme } from '@forkline/flab-tool/protocol'
-import { untrack } from 'svelte'
+import { tick, untrack } from 'svelte'
 import type { Edits, FileWorkspace, FlabApi, LocalTool, MadePanel } from './api.ts'
 import type { Chosen } from './asked.ts'
 import { Board, type Opened } from './board.svelte.ts'
 import DraftBar from './DraftBar.svelte'
 import { Drafting } from './drafting.svelte.ts'
 import type { Editor } from './editor.svelte.ts'
+import { goTo } from './go-to.ts'
 import { panelsIn } from './layout.ts'
 import type { Boards } from './making-board.ts'
 import type { Wired } from './Preview.svelte'
@@ -172,7 +173,14 @@ function keep() {
   const base = draft?.name ? boards.find(draft.name) : undefined
   // What yours is built on, as when it is arranged by hand.
   const from = base?.yours?.columns ? base.yours.base : base?.base?.revision
-  void drafting?.keep(from, draft?.name ? undefined : title)
+  void drafting?.keep(from, draft?.name ? undefined : title).then(toTitle)
+}
+let head = $state<HTMLElement>()
+/** The button that did it is gone, so the keyboard goes to the name of what was kept. */
+async function toTitle() {
+  if (!drafting?.isKept) return
+  await tick()
+  goTo(head?.querySelector<HTMLElement>('.title'), document.activeElement?.closest('fieldset'))
 }
 
 /** Tools of the conversation that are there to be pointed at, by panel. */
@@ -226,9 +234,9 @@ const isMade = (slot: Opened) =>
 
 {#snippet heading(arrange: (() => void) | undefined)}
   {#if draft && !alone}
-    <div class="head">
+    <div class="head" bind:this={head}>
       {#if draft.name}
-        <h2 class="title panel-title">{visibly(title)}</h2>
+        <h2 class="title panel-title" tabindex="-1">{visibly(title)}</h2>
       {:else}
         <!-- It can have another title until it is kept. -->
         <input

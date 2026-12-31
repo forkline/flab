@@ -138,13 +138,14 @@ export function toField() {
     target?.dispatchEvent(new Event('flab:chosen', { bubbles: true }))
   })
 }
-// Before the first message for something new, nothing else is there to decide. Where a tool is shown,
-// who opens the page can want to go there as well.
+// Before the first message, nothing else is there to decide. In a conversation that shows a tool, who
+// opens the page can want to go there as well.
 $effect(() => {
   void draftNow
   if (hasStarted.has(id)) hasStarted.delete(id)
   else if (id) opened = id
-  else if (!untrack(() => tool)) untrack(toField)
+  // On a phone its keyboard would cover the tool that somebody wants to change.
+  else if (!untrack(() => tool) || !matchMedia('(pointer: coarse)').matches) untrack(toField)
 })
 /** The conversation that the person came to, until it is there. */
 let opened = $state<string>()

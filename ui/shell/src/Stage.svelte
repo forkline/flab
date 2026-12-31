@@ -7,11 +7,12 @@
  */
 import type { Conversation, Product } from '@forkline/flab-tool'
 import type { Theme } from '@forkline/flab-tool/protocol'
-import { untrack } from 'svelte'
+import { tick, untrack } from 'svelte'
 import type { Edited, Edits, FlabApi, LocalTool, MadePanel } from './api.ts'
 import type { Chosen, Failure } from './asked.ts'
 import Conflict from './Conflict.svelte'
 import type { Editor } from './editor.svelte.ts'
+import { goTo } from './go-to.ts'
 import Icon from './Icon.svelte'
 import KeepBar from './KeepBar.svelte'
 import { Made } from './made.svelte.ts'
@@ -201,6 +202,20 @@ $effect(() => {
 const press = (can: boolean | undefined, what: () => void) => (event: Event) => {
   if (steady.allows(event) && can && !made?.busy) what()
 }
+
+/** What keeps it or takes it back goes away with the press, so the keyboard goes to its name. */
+let heading = $state<HTMLElement>()
+let decides = $state<boolean>()
+const decide = (what: () => Promise<void>) => () => {
+  decides = made?.isKept
+  void what()
+}
+$effect(() => {
+  // The plan has the keyboard while it is open.
+  if (decides === undefined || editor.open || made?.isKept === decides) return
+  decides = undefined
+  void tick().then(() => goTo(heading, bar))
+})
 const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
 </script>
 
@@ -219,13 +234,13 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
 >
   <header>
     {#if others.length > 1}
-      <select aria-label="Tool" value={name} onchange={(event) => onChoose(event.currentTarget.value)}>
+      <select aria-label="Tool" bind:this={heading} value={name} onchange={(event) => onChoose(event.currentTarget.value)}>
         {#each others as one (one.name)}
           <option value={one.name}>{visibly(one.title)}</option>
         {/each}
       </select>
     {:else}
-      <h2 class="panel-title">{title}</h2>
+      <h2 class="panel-title" tabindex="-1" bind:this={heading}>{title}</h2>
     {/if}
     {#if tag}<span class={['tag', tag.tone]}>{tag.words}</span>{/if}
     {#if canSee}
@@ -410,7 +425,7 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
       {#if made.isKept}
         <p class="kept"><strong>Kept.</strong> <span class="quiet says">In tools/{name}.</span></p>
         {#if made.canTakeBack}
-          <button aria-disabled={isOff(true)} onclick={press(true, () => void made.takeBack())}>
+          <button aria-disabled={isOff(true)} onclick={press(true, decide(() => made.takeBack()))}>
             Take it back
           </button>
         {/if}
@@ -446,7 +461,7 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
         <button
           class={{ main: !made.isBroken }}
           aria-disabled={isOff(made.canKeep)}
-          onclick={press(made.canKeep, () => void made.keep())}
+          onclick={press(made.canKeep, decide(() => made.keep()))}
         >
           Keep
         </button>
