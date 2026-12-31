@@ -9,7 +9,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use crate::asked::Page;
-use crate::bench::{Bench, Server, approve, write};
+use crate::bench::{Bench, Server, approve, wait_until, write};
 
 /// Somebody who has nothing: no settings, no Git identity and no engine, with only `git` on the
 /// `PATH`.
@@ -590,7 +590,7 @@ echo "$1" >> "$HOME/asked"
 case "$1" in
 acp) test -e "$HOME/broken" && exit 3; exec '{engine}' '{session}' '{turns}';;
 --version) echo 'opencode v2.6.6';;
-auth) echo '[{{"id":"openai","connections":[{{"type":"env"}}]}}]';;
+auth) while test -e "$HOME/hold"; do sleep 0.05; done; echo '[{{"id":"openai","connections":[{{"type":"env"}}]}}]';;
 models) echo openai/one;;
 esac
 "#
@@ -619,13 +619,18 @@ esac
     let asked = fs::read_to_string(bench.path("home/asked")).unwrap();
     assert_eq!(asked, "--version\n--version\n");
 
+    // The try is answered and kept while the question about the sign-in still waits.
+    bench.write("home/hold", "");
     let press = tried();
-    assert_eq!(
-        (&press["ok"], &press["signed_in"]),
-        (&json!(true), &json!(true))
-    );
+    assert_eq!(press["ok"], true, "{press}");
+    assert_eq!(press.get("signed_in"), None, "{press}");
+    let now = ready(&page);
+    assert_eq!(named(&now["engines"], "mine")["tried"]["ok"], true, "{now}");
+    unknown(check());
+    fs::remove_file(bench.path("home/hold")).unwrap();
+    let signed_in = || wait_until("the sign-in", || check()["signed_in"] == true);
+    signed_in();
     let now = check();
-    assert_eq!(now["signed_in"], true, "{now}");
     assert_eq!(now["signed_in_at"], press["at"], "{now}");
 
     // A try that fails keeps nothing about the sign-in.
@@ -638,6 +643,7 @@ esac
     // What was kept before there was a sign-in in it is still read.
     fs::remove_file(bench.path("home/broken")).unwrap();
     tried();
+    signed_in();
     let file = bench.data().join("engine-checks.json");
     let mut kept: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
     kept["mine"].as_object_mut().unwrap().remove("signed_in");

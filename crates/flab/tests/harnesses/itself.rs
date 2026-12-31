@@ -54,6 +54,10 @@ fn asked(harness: &Harness, key: Option<&str>) -> Result<Answers, String> {
         return Err("before a press, a server of it ran".to_owned());
     }
     let press = timed(|| server.press())?;
+    if harness.on_press.is_some() {
+        // The sign-in is asked after the answer, and an unknown one leaves no sign of being done.
+        std::thread::sleep(Duration::from_secs(1));
+    }
     nothing_is_left(&server, "the press")?;
     if let Some(file) = harness.on_press
         && !served(file)
