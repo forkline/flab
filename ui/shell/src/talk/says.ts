@@ -3,8 +3,11 @@ import { readWhen } from '@forkline/flab-tool/when'
 import { visibly } from '../visibly.ts'
 import type { EngineCheck } from './source.ts'
 
-/** `asking` before the first answer, and `cannot` for an engine that Flab knows no question for. */
-export type Says = EngineCheck | 'asking' | 'cannot'
+/**
+ * `asking` before the first answer, `cannot` for an engine that Flab knows no question for, and
+ * `unheard` if the last question got no answer.
+ */
+export type Says = EngineCheck | 'asking' | 'cannot' | 'unheard'
 
 const listed = new Intl.ListFormat('en-GB', { type: 'conjunction' })
 

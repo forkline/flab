@@ -117,6 +117,9 @@ async function lookAgain() {
 }
 </script>
 
+<!-- Somebody may have signed in meanwhile, in a terminal. Asking starts no server of an engine. -->
+<svelte:window onfocus={ask} />
+
 {#snippet engine(name: 'conversation.engine' | 'tool_maker.engine', title: string)}
   {const saving = $derived(values.saving(name))}
   <Setting id={name} {title} {saving}>
@@ -140,9 +143,10 @@ async function lookAgain() {
     {const { title } = $derived(engine)}
     {const [state, tone] = $derived(stateOf(engine))}
     {const key = $derived(`engine-${engine.name}`)}
+    {const why = $derived(page.tries.why(engine.name))}
     <Row {key} {title} value={nowOf(engine)} {state} {tone} open={page.open === key} onToggle={() => page.toggle(key)}>
-      {#if page.tries.refused[engine.name]}
-        <p class="note" role="alert"><Words text={page.tries.refused[engine.name] ?? ''} /></p>
+      {#if why}
+        <p class="note" role="alert"><Words text={why} /></p>
       {/if}
       {#if engine.missing}
         <Told text={engine.install ?? `Flab can’t find ${engine.missing}.`} />
@@ -170,12 +174,12 @@ async function lookAgain() {
             <dt>Version</dt>
             <dd>
               {#if says === 'asking'}Flab asks for it…{:else if says === 'cannot'}It isn’t known: Flab can’t ask
-                this engine.{:else}{versionOf(says)}{/if}
+                this engine.{:else if says === 'unheard'}It isn’t known: Flab couldn’t ask just now.{:else}{versionOf(says)}{/if}
             </dd>
             <dt>Sign-in</dt>
             <dd>
-              {#if says === 'asking'}Flab asks for it…{:else if says === 'cannot'}Whether somebody is signed in
-                isn’t known.{:else}
+              {#if says === 'asking'}Flab asks for it…{:else if says === 'cannot' || says === 'unheard'}Whether somebody is
+                signed in isn’t known.{:else}
                 {signInOf(says)}
                 {#if says.signed_in === false}
                   Run <code>{visibly(says.sign_in_with)}</code> in a terminal, and sign in there.
@@ -191,7 +195,7 @@ async function lookAgain() {
             aria-disabled={page.tries.going.has(engine.name)}
             onclick={() => void check(engine.name)}
           >
-            {page.tries.going.has(engine.name) ? 'Starting it…' : engine.tried ? 'Check again' : 'Check that it answers'}
+            {page.tries.elsewhere.has(engine.name) ? 'Being tried…' : page.tries.going.has(engine.name) ? 'Starting it…' : engine.tried ? 'Check again' : 'Check that it answers'}
           </button>
         </div>
         {const name = $derived(`models.${engine.name}` as const)}
