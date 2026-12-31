@@ -32,7 +32,7 @@ import {
   works,
 } from './listed.ts'
 import RowMenu, { type Items } from './RowMenu.svelte'
-import { becameOf } from './removing.ts'
+import { becameOf, lookAt } from './removing.ts'
 import type { TalkServices } from './services.ts'
 import type { How, Removal } from './source.ts'
 import { Steady, settle } from './steady.svelte.ts'
@@ -455,9 +455,16 @@ async function removeCopy(event: Event) {
     if (bar === last) return shows(asked, outcome.value)
     return tell(rest, 'Something changed in its private copy, so it wasn’t removed.')
   }
-  // Flab tries again by itself, after longer and longer pauses, so nobody asks for it here.
-  if (outcome.result === 'unknown' && outcome.reason)
-    return tell(rest, `As far as Flab knows, its private copy wasn’t removed. ${visibly(outcome.reason)}`)
+  // It can have failed after it was decided, also half way. Flab tries that again by itself, after
+  // longer and longer pauses, so nobody asks for it here.
+  if (outcome.result === 'unknown' && outcome.reason) {
+    const now = await lookAt(talks, id)
+    const why = visibly(outcome.reason)
+    if (!now) return tell(rest, `It isn’t known if its private copy was removed. ${why}`)
+    if (now.going_on)
+      return tell({ id, title }, `Its private copy isn’t all removed. Flab tries again later. ${why}`)
+    return tell(rest, now.done ? whatBecame(now) : notRemoved(outcome.reason))
+  }
   // Nothing is offered to be undone until it is known.
   tell(
     { id, title },

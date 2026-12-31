@@ -186,7 +186,12 @@ pub fn talk_stamp(dir: &Path) -> Stamp {
         crate::tools::SHOWN_FILE,
         crate::tools::DRAFT_FILES[0],
     ];
-    stamp_with(dir, &others)
+    let mut stamp = stamp_with(dir, &others);
+    // Only then, so that every other conversation keeps its stamp.
+    if crate::removal::is_removing(dir) {
+        stamp.others.push_str(" removing");
+    }
+    stamp
 }
 
 /// Whether all that happened between these stamps, and after byte `heard` of the record, is that the

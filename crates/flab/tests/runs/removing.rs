@@ -573,9 +573,13 @@ fn who_asks_again_hears_what_became_of_a_removal() {
     let path = format!("/api/conversations/{own}");
     assert_eq!(server.get(&path)["copy_removed"]["unfinished"], true);
     assert!(folder.join(".removing").exists());
+    let start = server.events(None).next().cursor;
     let (status, answer) = remove_copy(&server, &own, None);
     assert_eq!((status, &answer["done"]), (200, &json!(true)), "{answer}");
     assert!(!folder.join(".removing").exists());
+    // Whoever shows the conversation hears that the last file is gone.
+    let mut events = server.events(Some(&start));
+    assert_eq!(events.next_of("conversation.changed").about, own);
     // Then nothing is left to be done, and the conversation says since when.
     let (status, answer) = remove_copy(&server, &own, None);
     assert_eq!(status, 409, "{answer}");
