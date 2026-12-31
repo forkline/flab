@@ -1344,10 +1344,12 @@ test('in my own folder, the page says so in quiet words, and who else is there',
   await openTalk(page, bench)
   await choosePlace(page, /^In my own folder/)
   await write(page, 'First one')
-  const line = strip(page).getByText(`In your own folder, ${bench.path('shop')}`)
+  // The line of the conversation, and not the choice of a place before it, which says the same.
+  const line = strip(page).locator('.where')
+  await expect(line).toContainText(`In your own folder, ${bench.path('shop')}`)
   await expect(line).toBeVisible()
-  const quiet = (one: Locator) => one.evaluate((element) => getComputedStyle(element).color)
-  expect(await quiet(line)).toBe(await quiet(choice(page)))
+  const quiet = await choice(page).evaluate((element) => getComputedStyle(element).color)
+  await expect(line).toHaveCSS('color', quiet)
   await command(page, 'New conversation')
   // The next one begins in a copy again.
   await expect(press(page, 'Where it works: In a private copy')).toBeVisible()
