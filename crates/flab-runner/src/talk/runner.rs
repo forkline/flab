@@ -469,7 +469,7 @@ impl<'a> Runner<'a> {
             return Err(Error::Invalid("there is no private copy".into()));
         };
         let (title, asked, planned) = self.talk.next_branch().expect("somebody asked for one");
-        let mut name = short_name(title);
+        let mut name = short_name(&title);
         if name.is_empty() {
             name.push_str("conversation");
         }
@@ -477,7 +477,7 @@ impl<'a> Runner<'a> {
             repository,
             start: commit,
             is_fetched: false,
-            title,
+            title: &title,
             name: &name,
         };
         if let Some(planned) = planned {

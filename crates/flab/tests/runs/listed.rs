@@ -517,3 +517,37 @@ fn a_deleted_conversation_takes_its_entry_with_it() {
     let (status, answer) = page.post(&path(first), None, &json!({"pinned": true}));
     assert_eq!(status, 404, "{answer}");
 }
+
+#[test]
+fn the_engines_title_is_the_one_of_the_list_and_changes_no_order() {
+    let names = json!({"send": ["session/update", {"sessionId": "s1", "update": {
+        "sessionUpdate": "session_info_update", "title": "Round the totals",
+    }}]});
+    let bench = Bench::talking(&json!([[{"say": "Done."}, names], [{"say": "Yes."}]]));
+    let server = bench.serve();
+    let turn_ended = |one: &Value| one["state"] == "ready" && one["turn"] == 1;
+    let first = start(&server, "Why is a cent\nmissing?", json!({}));
+    wait_for(&server, &first, "answer", turn_ended);
+    let second = start(&server, "Another", json!({}));
+    wait_for(&server, &second, "answer", turn_ended);
+
+    let order = |server: &Server| {
+        let all = server.get("/api/conversations");
+        let all = all["conversations"].as_array().unwrap().iter();
+        all.map(|one| one["title"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(order(&server), ["Another", "Round the totals"]);
+    // Words of the first message find it still, and words of the title do too.
+    for words in ["missing", "totals"] {
+        let found = server.get(&format!("/api/conversations/search?text={words}"));
+        assert_eq!(found["conversations"][0]["ref"]["id"], first, "{found}");
+    }
+
+    let change = format!("/api/conversations/{first}/change");
+    let mine = server.post(&change, &json!({"title": "Mine"}));
+    assert_eq!(mine["title"], "Mine");
+    assert_eq!(order(&server), ["Another", "Mine"]);
+    let emptied = server.post(&change, &json!({"title": ""}));
+    assert_eq!(emptied["title"], "Round the totals");
+}

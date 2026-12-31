@@ -82,6 +82,19 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 - **A line in the conversation says where it changed.** The old session stays, and going back to it is one more change, with what was said since.
 - **Never while something works,** and what you allowed "in this conversation" ends, because the tools of another engine have other names.
 
+### Its title
+
+One title, worked out from the two files each time, so that the list, the bar above the conversation, search, the terminal, notes and tools all say the same:
+
+1. **Yours,** if you gave one. The engine never replaces it. You give it with "Rename…" in the menu of the conversation, and emptying it gives the title back.
+2. **The engine's:** the latest that the session of the main agent sent, with ACP's `session_info_update`. An agent below it, or another session, names nothing. `null` or an empty one takes it away. What OpenCode calls a session before it has a title, `New session - ` and a date, says nothing and is passed over. In a new session of the conversation, the old title stays until there is another. Claude Code sent none when it was tried.
+3. **The beginning of your first message** otherwise, as much of it as fits. No model sums it up, and nothing tries to understand it.
+
+- **Each is one line of at most 200 characters,** cut at a word, without characters that can't be seen or that turn text around. A title is text from outside.
+- **A title that Flab gives when it begins a conversation counts as yours,** such as "End of the day" or "A look at shop". Flab's words are the first message there, so the engine would name its own instructions. Only a person, their program or an automation that they set can begin one. No tool and no agent can name a conversation.
+- **A title moves no row.** The list stays in the order in which the conversations began.
+- **Two conversations can have the same title.** No numbers are added.
+
 ### What a list says of each one
 
 **Proposed on 28 December 2026, agreed on 30 December 2026 and built.** [The queue](0019-today.md#the-queue-one-after-the-other) needs a little more than the four states, for every conversation in the list and without opening its record again:
@@ -114,7 +127,9 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 
 **No limits** for time, turns or cost. Tokens and cost are shown if the engine reports them. OpenCode leaves out what the agents below used, so the screen says "without its 3 agents".
 
-**Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers. The title is the first line of your first message until you change it.
+**Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers.
+
+**Its [title](#its-title)** says something, so that you can tell two apart.
 
 **They stay until you delete them.** Nothing is deleted for its age or size. The list shows how much space each takes. There are two steps:
 

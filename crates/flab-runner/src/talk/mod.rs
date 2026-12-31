@@ -26,6 +26,7 @@ mod said;
 mod same;
 mod started;
 mod state;
+mod title;
 mod wide;
 
 pub use crate::git::Unkept;

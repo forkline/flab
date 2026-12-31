@@ -288,7 +288,7 @@ pub struct NewConversation {
     pub model: Option<String>,
     /// One that the engine offers, as it calls it. By default the engine's own.
     pub mode: Option<String>,
-    /// By default the first words of the message. It can be changed as any title.
+    /// One that counts as yours. Without one, the engine's title, or the beginning of the message.
     pub title: Option<String>,
     /// Any text that is new for each conversation a person wants. Asking twice with the same key
     /// makes one, so a client that got no reply can safely ask again.
@@ -413,6 +413,8 @@ pub struct Stopping {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChangeConversation {
+    /// Yours, which the engine never replaces. An empty one gives the title back to the engine, or
+    /// to your first message.
     pub title: Option<String>,
     /// From the next message on, as the engine calls it. With `null`, Flab chooses none any more,
     /// and the engine goes on with what it has.
