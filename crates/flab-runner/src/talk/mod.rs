@@ -24,6 +24,7 @@ mod form;
 mod runner;
 mod said;
 mod same;
+mod shows;
 mod started;
 mod state;
 mod wide;
@@ -41,6 +42,7 @@ pub use said::{
     READ_NOTES, Said, What, create, load as said, mark, prompt, say, say_unchanged,
 };
 pub use same::Covers;
+pub use shows::{Named, Shows};
 pub use started::Started;
 pub use state::{
     Allowed, Allows, Asks, Became, Closing, Kind, Look, MAIN, Open, Report, RunsOn, State, Usage,

@@ -68,7 +68,12 @@ pub fn write(request: &Value) -> String {
             (Some("diff"), Some(path), Some(new)) => {
                 // In the block, where each space of it counts.
                 let path = path.replace('\n', "⟨000A⟩");
-                let patch = patch(item["oldText"].as_str(), new);
+                let old = item["oldText"].as_str();
+                let patch = if is_part(item, input) {
+                    patch_of_part(old.unwrap_or_default(), new)
+                } else {
+                    patch(old, new)
+                };
                 html.push_str(&block("Change to the file", &format!("{path}\n{patch}")));
             }
             _ => others.push(item),
@@ -90,6 +95,31 @@ pub fn write(request: &Value) -> String {
         text(kind)
     );
     html
+}
+
+/// It is only what the tool was given, and nobody knows where in the file that is. An adapter from
+/// before that didn't say so.
+fn is_part(change: &Value, input: &Value) -> bool {
+    let old = &change["oldText"];
+    let is_given = || {
+        let mut names = ["oldString", "old_string", "oldText", "old_text"].iter();
+        old.as_str().is_some_and(|old| !old.is_empty()) && names.any(|name| input[name] == *old)
+    };
+    let said = change["_meta"]["flab/part"].as_bool();
+    said.unwrap_or_else(is_given)
+}
+
+/// Without the number of a line, and without a word about its end: what follows isn't known.
+fn patch_of_part(old: &str, new: &str) -> String {
+    let mark = |mark: char, text: &str| {
+        let lines = text.split('\n').map(|line| format!("{mark}{line}"));
+        lines.collect::<Vec<_>>().join("\n")
+    };
+    format!(
+        "@@ a part of the file @@\n{}\n{}",
+        mark('-', old),
+        mark('+', new)
+    )
 }
 
 fn lines(text: &str) -> Vec<String> {
@@ -157,6 +187,34 @@ mod tests {
         );
         // The end of a text counts.
         assert!(patch(Some("x\n"), "x").contains("No line break"));
+    }
+
+    #[test]
+    fn a_part_of_a_file_has_no_number_and_no_end() {
+        let drawn = |change: Value, input: Value| {
+            let call = json!({"rawInput": input, "content": [change]});
+            write(&json!({"toolCall": call}))
+        };
+        let change = json!({"type": "diff", "path": "a", "oldText": "one", "newText": "two"});
+        let input = json!({"old_string": "one", "new_string": "two"});
+        // As an adapter from before sent it.
+        let part = drawn(change.clone(), input.clone());
+        assert!(
+            part.contains("@@ a part of the file @@\n-one\n+two"),
+            "{part}"
+        );
+        assert!(!part.contains("No line break") && !part.contains("from line"));
+        let mut marked = change.clone();
+        marked["_meta"] = json!({"flab/part": true});
+        assert!(!drawn(marked.clone(), json!({})).contains("from line"));
+        // The whole file, although the tool was given all of it.
+        marked["_meta"] = json!({"flab/part": false});
+        for whole in [drawn(marked, input), drawn(change, json!({}))] {
+            assert!(
+                whole.contains("@@ from line 1 @@\n-one\n\\ No line break"),
+                "{whole}"
+            );
+        }
     }
 
     #[test]

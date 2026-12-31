@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Agent, OpenRequest } from '@forkline/flab-tool'
 import { diff } from '@forkline/flab-tool/diff'
-import { agentIn, askedOf } from './asks.ts'
+import { agentIn, askedOf, type Change, type Part } from './asks.ts'
 import type { Answer } from './source.ts'
 import type { Steady } from './steady.svelte.ts'
 
@@ -32,7 +32,9 @@ const {
   onAnswer,
 }: Props = $props()
 
-const asked = $derived(askedOf(request.request, request.covers, folder, request.allows))
+const asked = $derived(
+  askedOf(request.request, request.covers, folder, request.allows, request.shows),
+)
 /** Nobody allows what they can't see. */
 const may = (answer: 'once' | 'conversation') =>
   !asked.hidden && request.answers?.includes(answer) === true
@@ -80,8 +82,12 @@ function watchEnd(article: HTMLElement) {
   }
   function look() {
     pin()
-    if (!seen && end) {
-      if (!isInSight(end)) isLong = true
+    if (!end) return
+    const isAtEnd = isInSight(end)
+    // The text fades out above the answers for as long as more of it is under them.
+    bar?.classList.toggle('covers', !isAtEnd)
+    if (!seen) {
+      if (!isAtEnd) isLong = true
       else {
         seen = true
         // It came into sight by itself, so there was only too little room for a moment, such as
@@ -111,12 +117,20 @@ function press(event: MouseEvent, answer: Answer) {
   if (!sent && steady.allows(event)) onAnswer(answer)
 }
 
-function show(place: HTMLElement, { path, patch }: { path: string; patch: string }) {
+function show(place: HTMLElement, { path, patch }: Change) {
   const block = diff(place, { label: `Change to ${path}`, files: false, whole: true })
   block.show(patch)
   return () => block.remove()
 }
 </script>
+
+{#snippet part({ label, text, notes }: Part)}
+  <div class={['part', isSaid(label) && 'command', label === 'In the folder' && 'beside']}>
+    <p class="quiet">{label}</p>
+    {#if text !== undefined}<pre>{text}</pre>{/if}
+    {#each notes as note, index (index)}<p class="note">{note}</p>{/each}
+  </div>
+{/snippet}
 
 <article aria-labelledby="{id}-title" {@attach watchEnd}>
   <h3 id="{id}-title" tabindex="-1">
@@ -126,15 +140,32 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
       <span class="quiet">“{words}”</span>
     {/each}
   </h3>
-  {#each asked.parts as { label, text }, index (index)}
-    <div class={['part', isSaid(label) && 'command']}>
-      <p class="quiet">{label}</p>
-      <pre>{text}</pre>
-    </div>
-  {/each}
+  {#each asked.parts as one, index (index)}{@render part(one)}{/each}
+  {#each asked.notes as note, index (index)}<p class="setting">{note}</p>{/each}
   {#each asked.changes as change, index (index)}
-    <div class="change" {@attach (place) => show(place, change)}></div>
+    {#if change.file}{@render part(change.file)}{/if}
+    {#if change.isSame}
+      <p class="setting">The file stays as it is.</p>
+    {:else}
+      {#if change.isPart}
+        <p class="quiet">Flab doesn’t know where in the file this is.</p>
+      {/if}
+      <div
+        class={['change', change.isPart && 'unnumbered']}
+        {@attach (place) => show(place, change)}
+      ></div>
+    {/if}
   {/each}
+  {#if asked.more}
+    {const { count, text } = $derived(asked.more)}
+    <!-- What is below it moves, so no press counts that was meant for what was there. -->
+    <details ontoggle={() => steady.touch()}>
+      <summary>
+        {count === 1 ? 'One more thing' : `${count} more things`} that the engine sends and Flab doesn’t know
+      </summary>
+      <pre>{text}</pre>
+    </details>
+  {/if}
   {#if asked.hidden}
     <p>Flab can’t show all of it, so it can’t be allowed here.</p>
   {:else if !may('once')}
@@ -207,6 +238,24 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
     background: var(--flab-panel);
   }
 
+  /* More of the text is under them. */
+  .answers:global(.pinned.covers)::before {
+    content: '';
+    position: absolute;
+    inset: auto 0 100%;
+    height: 28px;
+    background: linear-gradient(transparent, var(--flab-panel));
+    pointer-events: none;
+  }
+
+  /* Half of the window is for what was said, so that somebody can look at both. With the keyboard of a
+     phone open, half would be less than the answers and the start of the question. */
+  @media (width >= 760px), (height >= 480px) {
+    :global(.above):has(article) {
+      max-height: 50dvh;
+    }
+  }
+
   .answers:global(.pinned) {
     position: sticky;
     bottom: 0;
@@ -258,8 +307,39 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
     white-space: pre-wrap;
   }
 
+  /* Its name stands before it, so that a short question has room for its answers. */
+  .beside:has(pre) {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    column-gap: 10px;
+  }
+
+  .beside .note {
+    grid-column: 1 / -1;
+  }
+
   p {
     overflow-wrap: anywhere;
+  }
+
+  .note {
+    color: var(--flab-attention-text);
+    font-weight: 600;
+  }
+
+  summary {
+    min-height: 24px;
+    color: var(--flab-text-quiet);
+    cursor: pointer;
+    overflow-wrap: anywhere;
+  }
+
+  summary:hover {
+    color: var(--flab-text);
+  }
+
+  details pre {
+    margin-top: 4px;
   }
 
   /* It keeps its place, so that no answer moves under a finger. */
@@ -273,6 +353,29 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
 
   .change {
     min-width: 0;
+  }
+
+  /* Its file stands above it. Between two places in it is a line, and the numbers go on after it. */
+  .change :global(:is(.row.file, .row.hunk)) {
+    display: none;
+  }
+
+  .change :global(.row.hunk ~ .row.hunk) {
+    display: block;
+    height: 0;
+    margin-block: 8px;
+    padding: 0;
+    border-top: 1px dashed var(--flab-line);
+    font-size: 0;
+  }
+
+  .unnumbered :global(.flab-diff .short .row) {
+    padding-left: calc(8px + 2ch);
+    text-indent: -2ch;
+  }
+
+  .unnumbered :global(.flab-diff .short .flab-line-number) {
+    display: none;
   }
 
   .buttons {

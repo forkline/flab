@@ -19,6 +19,7 @@ use super::choices::Choices;
 use super::form;
 use super::said::{self, Pen, Place, Prompt, What, prompt};
 use super::same;
+use super::shows::Shows;
 use super::state::{Answer, Closing, Talk};
 use super::wide::Wide;
 use crate::access::{self, Access, Server};
@@ -994,6 +995,7 @@ impl<'a> Runner<'a> {
                     id,
                     leads_away,
                     wide: Wide::of(&params, &folder).filter(|_| !leads_away),
+                    shows: Some(Shows::of(&params, &folder)),
                     request: params,
                 }
             }
