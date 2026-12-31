@@ -955,6 +955,12 @@ async function showMaking({ id }: Ref, byTool: boolean) {
   return target
 }
 
+/** A new conversation, with the keyboard in its field. */
+async function newTalk() {
+  const target = await showTalk(null)
+  target?.closest<HTMLElement>('.slot')?.querySelector<HTMLElement>('[data-draft]')?.focus()
+}
+
 /** The form that puts it on a work item, which belongs to the part below the conversation. */
 async function workOnFor(conversation: Ref) {
   const target = await showTalk(conversation)
@@ -2022,8 +2028,11 @@ function toAddProduct() {
 /** The factory that a first run begins with. */
 let startWith = $state<string>()
 
+/** Not while they are still being read: the form waits for them. */
+const isWithoutProduct = () => products.value?.length === 0 || hasNoProducts()
+
 function startRun() {
-  if (!products.value?.length) return toAddProduct()
+  if (isWithoutProduct()) return toAddProduct()
   if (!dialog) before = document.activeElement
   dialog = 'start'
 }
@@ -2034,7 +2043,7 @@ async function startForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   if (target.kind !== 'flab/work' || !work) {
     return { result: 'refused', reason: 'There is no such work item.' }
   }
-  if (!products.value?.length) {
+  if (isWithoutProduct()) {
     return { result: 'refused', reason: 'There is no product yet. Add one in Setup.' }
   }
   // Flab's own tools ask only when somebody presses the button, also soon after another question.
@@ -2047,8 +2056,28 @@ async function startForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   return { result: started ? 'done' : 'declined' }
 }
 
+/** Why the list of products can't be read, while none was ever read. */
+function whyNoProducts() {
+  if (products.value !== undefined || products.problem === undefined) return undefined
+  return hasNoProducts() ? undefined : String(products.problem)
+}
+
+// A form for a run or a check was opened before the products were read, and there is none.
+$effect(() => {
+  if ((dialog !== 'start' && dialog !== 'check') || !isWithoutProduct()) return
+  untrack(() => {
+    startFrom?.answer(false)
+    startFrom = undefined
+    startWith = undefined
+    checking.answer?.(false)
+    checking = {}
+    dialog = undefined
+    toAddProduct()
+  })
+})
+
 function checkHere(ticket?: Ticket, answer?: (started: boolean) => void) {
-  if (!products.value?.length) return toAddProduct()
+  if (isWithoutProduct()) return toAddProduct()
   if (!dialog) before = document.activeElement
   checking = { ...(ticket && { ticket }), ...(answer && { answer }) }
   dialog = 'check'
@@ -2058,7 +2087,7 @@ function checkHere(ticket?: Ticket, answer?: (started: boolean) => void) {
 async function checkForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   const pull = await pullOf(target)
   if (!pull) return { result: 'refused', reason: 'Flab can’t check this here. It isn’t an open pull request.' }
-  if (!products.value?.length) {
+  if (isWithoutProduct()) {
     return { result: 'refused', reason: 'There is no product yet. Add one in Setup.' }
   }
   if (tool.from === 'flab' ? isBusy() : !mayInterrupt()) return { result: 'declined' }
@@ -2439,8 +2468,7 @@ const talk: Services['talk'] = {
     return products.value !== undefined || hasNoProducts()
   },
   get productsProblem() {
-    if (products.value !== undefined || products.problem === undefined) return undefined
-    return hasNoProducts() ? undefined : String(products.problem)
+    return whyNoProducts()
   },
   get product() {
     return product?.name
@@ -2764,9 +2792,7 @@ $effect(() => {
 
 {#snippet workControls()}
   {@render productChoice()}
-  {#if !phone.current}
-    <button class="start" onclick={() => newWork()}>New work item</button>
-  {/if}
+  <button onclick={() => void newTalk()}>New</button>
 {/snippet}
 
 {#snippet runControls()}
@@ -2898,6 +2924,7 @@ $effect(() => {
             {theme}
             phone={phone.current}
             crumb={workspace.id === 'tools' && makes(toolsPath) ? 'Ask an agent' : undefined}
+            isHere={workspace.id === current}
             note={workspace.file && (!isFlabs(workspace.id) || workspace.file.note)
               ? undefined
               : isPage
@@ -3012,6 +3039,7 @@ $effect(() => {
   <StartRun
     {api}
     products={products.value ?? []}
+    productsProblem={whyNoProducts()}
     product={product?.name}
     live={connection.now === 'live'}
     work={startFrom?.work}
@@ -3032,6 +3060,7 @@ $effect(() => {
   <CheckHere
     {api}
     products={products.value ?? []}
+    productsProblem={whyNoProducts()}
     product={product?.name}
     ticket={checking.ticket}
     onStarted={(run, of) => {
@@ -3293,6 +3322,28 @@ $effect(() => {
   /* Whoever writes on a phone needs the field and what is right above it. */
   .cramped :global(:is(nav, .workspace > header, .workspace > fieldset)) {
     display: none;
+  }
+
+  /* A conversation has the whole screen of a phone. An arrow leads back to the list of them. */
+  .phone:has(> .room > main > .workspace:not([hidden]) > :global(header.talking)) {
+    > :global(nav) {
+      display: none;
+    }
+
+    .workspace {
+      padding: 0;
+    }
+
+    .workspace :global(.slots) {
+      margin: 0;
+      padding: 0;
+    }
+
+    .workspace :global(section[id^='slot-']) {
+      border-width: 0;
+      border-radius: 0;
+      box-shadow: none;
+    }
   }
 
   .cramped .phone .workspace {

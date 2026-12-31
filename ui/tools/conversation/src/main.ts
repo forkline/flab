@@ -3,17 +3,15 @@ import './style.css'
 import {
   type AgentRow,
   type Conversation,
-  type ConversationSummary,
   connect,
+  conversations,
   countWords,
-  format,
-  list,
+  type Entry,
   mapRows,
   plain,
   type Ref,
   type Run,
   runsFrom,
-  type Tone,
   type View,
   visibly,
 } from '@forkline/flab-tool'
@@ -22,38 +20,21 @@ import { arrivals } from './arriving.ts'
 import { inTheMiddle, neighbour, showAgent, showAll } from './entries.ts'
 import { gathered } from './gather.ts'
 import { make, setText } from './make.ts'
-import { replies } from './replies.ts'
-import { aboutThere, noticesOf, stateOf } from './words.ts'
+import { isPerson, replies } from './replies.ts'
+import { aboutThere, noticesOf } from './words.ts'
 
 const flab = await connect<{
   inputs: { conversation: 'flab/conversation'; product: 'flab/product' }
 }>()
+/** Where a list of them is beside it, there is none in here. */
+const hasList = flab.settings.list !== 'beside'
 
 // Without a conversation: the last ones
 
-const tones: Record<string, Tone> = {
-  'Asks you': 'attention',
-  Works: 'running',
-  Interrupted: 'attention',
-  'Your turn': 'quiet',
-  'Can’t be read': 'bad',
-}
-const urgent = Object.keys(tones)
-
-interface Row {
-  id: string
-  ref: Ref<'flab/conversation'>
-  title: string
-  note: string
-  state: string
-}
-
 const lastOnes = make('section')
 lastOnes.id = 'last'
-const talks = list<Row>(lastOnes, {
+const talks = conversations(lastOnes, {
   label: 'Conversations',
-  tones,
-  empty: 'No conversations yet. Write the first message below, and one begins.',
   onSelect: ({ ref }) => void flab.show(ref),
 })
 
@@ -62,7 +43,7 @@ const talks = list<Row>(lastOnes, {
 const talk = make('div')
 talk.id = 'talk'
 const head = make('header')
-const title = make('h1')
+const title = make('h1', 'words')
 const about = make('p', 'small quiet')
 const notices = make('div')
 notices.id = 'notices'
@@ -225,6 +206,7 @@ function seek() {
   setFollowing(false)
   main.querySelector('article.sought')?.classList.remove('sought')
   entry.classList.add('sought')
+  if (entry.hidden) entry.hidden = false
   // One that is higher than the page shows its beginning.
   const show = () =>
     entry.scrollIntoView({ block: entry.offsetHeight < main.clientHeight ? 'center' : 'start' })
@@ -244,6 +226,20 @@ function stay() {
   // At the very top, the browser doesn't keep the place when older ones come.
   // What is known is enough: asking would make it lay out everything with each new word.
   else if (lastTop < 1) main.scrollTop = 1
+}
+/** The messages of the person that this page knew to wait. Missing until it knows the conversation. */
+let waited: Set<string> | undefined
+/** Who sends something wants to see it and the answer, wherever they were reading. */
+function sent() {
+  setFollowing(true)
+  stay()
+}
+/** One that waits for its turn brings the end when it is sent, and not again when it is its turn. */
+function hearWaiting({ waiting = [] }: Conversation) {
+  const mine = waiting.filter(({ by }) => isPerson(by)).map(({ id }) => id)
+  const isNew = waited && mine.some((id) => !waited?.has(id))
+  waited = new Set([...(waited ?? []), ...mine])
+  if (isNew) sent()
 }
 toEnd.onclick = () => {
   setFollowing(true)
@@ -283,11 +279,18 @@ let isKnown = false
 let showing: AbortController | undefined
 let products: { ref: Ref<'flab/product'> | null; view: View } | undefined
 
+/** What was read last with no input, for the blocks that ask. A change asks them again. */
+let asking: View | undefined
+let blocks: Lives | undefined
+/** The steps that say something that is only in the conversation, such as the title of a tool. */
+const hearHead = new Set<(now: Conversation) => void>()
+
+// With a conversation that is known already, this begins at once: what it needs is above.
 flab.watch('conversation', (ref, view) => {
   const isOther = !isKnown || ref?.id !== current?.id || ref?.connection !== current?.connection
   isKnown = true
   current = ref
-  lastOnes.hidden = ref !== null
+  lastOnes.hidden = ref !== null || !hasList
   talk.hidden = ref === null
   if (!ref) {
     showing?.abort()
@@ -304,9 +307,6 @@ flab.watch('conversation', (ref, view) => {
   }
   void loadHead(ref, view)
 })
-/** What was read last with no input, for the blocks that ask. A change asks them again. */
-let asking: View | undefined
-let blocks: Lives | undefined
 flab.watch((_, view) => {
   asking = view
   if (view.isUpdate) blocks?.changed()
@@ -345,6 +345,7 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   main.replaceChildren()
   readRuns.stop()
   lastHead = undefined
+  hearHead.clear()
   runsMissing = false
   runs = []
   top = undefined
@@ -353,6 +354,7 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   about.textContent = ''
   notices.replaceChildren()
   setFollowing(true)
+  waited = undefined
   arriving = arrivals()
   /** What the last press put into the field, which the next one may take the place of. */
   const putKey = `put ${ref.connection} ${ref.id}`
@@ -385,10 +387,17 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
     elsewhere: ref.connection !== 'local',
     keep: ref.connection === 'local' ? keepDecision : undefined,
     open: (address: string) => void flab.open(address),
+    head(hear: (now: Conversation) => void) {
+      hearHead.add(hear)
+      if (lastHead) hear(lastHead)
+    },
     agent: (place: HTMLElement, id: string, inside: AbortSignal) =>
       void showAgent(place, ref, id, uses, AbortSignal.any([signal, inside])),
   }
-  showAll(main, ref, uses, signal, { isAtEnd: () => following, stay }).catch((error: Error) => {
+  const came = (entry: Entry) => {
+    if (entry.type === 'message' && isPerson(entry.by) && !waited?.has(entry.id)) sent()
+  }
+  showAll(main, ref, uses, signal, stay, came).catch((error: Error) => {
     if (signal.aborted) return
     main.setAttribute('aria-busy', 'false')
     main.append(make('p', 'problem', `The messages can’t be read. ${error.message}`))
@@ -426,22 +435,17 @@ async function loadHead(ref: Ref<'flab/conversation'>, view: View) {
 
 function showHead(now: Conversation) {
   lastHead = now
+  hearWaiting(now)
+  for (const hear of hearHead) hear(now)
   // What a service lists is whole, or was cut there. Nothing of it still arrives.
   const goes = now.ref.connection === 'local' && (now.state === 'working' || now.state === 'asking')
   arriving.head(goes, now.turn)
-  const { product, model, usage, unsure = [] } = now
+  const { unsure = [] } = now
   setText(title, plain(now.title))
   showMap(now)
-  const used = usage.tokens && `${format(usage.tokens.total, { format: 'compact' })} tokens`
   talk.classList.toggle('there', now.there !== undefined)
-  setText(
-    about,
-    now.there
-      ? aboutThere(now)
-      : [stateOf(now), product && plain(product), model && plain(model), used, moneyOf(now)]
-          .filter(Boolean)
-          .join(' · '),
-  )
+  // Flab says the rest around the tool: its title above, and what it does now at the field.
+  setText(about, now.there ? aboutThere(now) : '')
   const words = noticesOf(now)
   if (unsure.length > 0)
     words.push('Nobody knows whether your last message arrived. Look before you send it again.')
@@ -462,46 +466,18 @@ function showMap({ ref, agents = [] }: Conversation) {
   showAgents(rows, there.id === ref.id ? there.behind : undefined)
 }
 
-const moneyOf = ({ usage: { cost } }: Conversation) => cost && format(cost)
-
 async function loadList() {
-  if (!products) return
+  if (!products || !hasList) return
   const { ref: product, view } = products
   try {
     const all = await view.list('flab/conversation')
-    const mine = product ? await view.list('flab/conversation', product) : []
     // Those of other products only if somebody has to answer, so that nobody overlooks them.
-    const others = all.filter(
+    const mine = all.filter(
       (one) => !product || !one.product || one.state === 'asking' || one.product === product.id,
     )
-    const each = new Map([...mine, ...others].map((one) => [one.ref.id, one]))
-    talks.show([...each.values()].toSorted(byUrgency).map((one) => rowOf(one, product?.id)))
+    talks.change({ product: product?.id })
+    talks.show(mine)
   } catch (error) {
     talks.fail(`The conversations can’t be read. ${(error as Error).message}`, '', loadList)
-  }
-}
-
-const changedAt = ({ changed, started }: ConversationSummary) =>
-  Date.parse(changed ?? started ?? '') || 0
-
-/** Those that ask something first, and then the newest. */
-const byUrgency = (a: ConversationSummary, b: ConversationSummary) =>
-  Number(b.state === 'asking') - Number(a.state === 'asking') || changedAt(b) - changedAt(a)
-
-function rowOf(one: ConversationSummary, product: string | undefined): Row {
-  const at = changedAt(one)
-  const note = [
-    one.product !== product && one.product && plain(one.product),
-    at > 0 && format(at, { format: Date.now() - at < 72_000_000 ? 'time' : 'date' }),
-    one.folder && 'in your own folder',
-    one.makes && 'makes a tool',
-  ]
-  const state = stateOf(one)
-  return {
-    id: one.ref.id,
-    ref: one.ref,
-    title: plain(one.title),
-    note: note.filter(Boolean).join(' · '),
-    state: urgent.includes(state) ? state : '',
   }
 }

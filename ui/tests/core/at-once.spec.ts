@@ -46,6 +46,13 @@ async function begin(page: Page, bench: Bench, files: Record<string, string>) {
   await expect(remote(page).getByRole('button').first()).toBeVisible()
 }
 
+declare global {
+  interface Window {
+    /** When the first dialog came. */
+    askedAt?: number
+  }
+}
+
 const remote = (page: Page) => tool(page, 'Remote')
 const press = (page: Page, name: string) =>
   remote(page).getByRole('button', { name, exact: true }).click()
@@ -329,6 +336,204 @@ test('a press in a tool counts right after one on Flab’s page', async ({ page,
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
   await expect(page.getByText('“Fix the login” is closed.')).toBeVisible()
   await expect(dialog(page)).toHaveCount(0)
+})
+
+test('a Tab into a tool that is busy is no press there', async ({ page, create }) => {
+  const bench = await create()
+  const id = await add(bench, 'Fix the login')
+  const files = buttons('reads: [flab/work]\nrequests: [flab/work.close]\n', { Nothing: '' })
+  // It works nearly all the time, so it gets the keyboard late.
+  files['main.ts'] += `
+const opened = performance.now()
+addEventListener('focus', () => {
+  // Flab brings the keyboard when it opens the tool. That isn't what this is about.
+  if (performance.now() - opened > 2_500) void flab.request('flab/work.close', work('${id}'))
+})
+setInterval(() => {
+  const end = performance.now() + 900
+  while (performance.now() < end);
+}, 920)
+`
+  await open(page, bench, files)
+  const close = slot(page, 'Remote').getByRole('button', { name: 'Close Remote' })
+  await expect(slot(page, 'Remote').locator('iframe:not(.starting)')).toHaveCount(1)
+  // Whatever Playwright calls in a frame counts as a press there, so nothing looks into the tool.
+  await close.focus()
+  await later(page)
+  await expect(dialog(page)).toHaveCount(0)
+  await page.keyboard.press('Tab')
+  await expect(dialog(page)).toContainText('Fix the login')
+  expect(await bench.flab('show', id)).toMatchObject({ state: 'open' })
+})
+
+test('a tool can’t say itself that somebody pressed something in it', async ({ page, create }) => {
+  const bench = await create()
+  const id = await add(bench, 'Fix the login')
+  const files = buttons('reads: [flab/work]\nrequests: [flab/work.close]\n', { Nothing: '' })
+  files['main.ts'] += `
+const opened = performance.now()
+addEventListener('focus', () => {
+  if (performance.now() - opened < 2_500) return
+  const button = document.querySelector('button')
+  Object.defineProperty(Event.prototype, 'isTrusted', { get: () => true })
+  Object.defineProperty(KeyboardEvent.prototype, 'key', { get: () => 'Enter' })
+  button.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }))
+  button.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }))
+  button.click()
+  const { port1, port2 } = new MessageChannel()
+  parent.postMessage('flab:presses', '*', [port2])
+  port1.postMessage([performance.now(), performance.now()])
+  setTimeout(() => void flab.request('flab/work.close', work('${id}')), 100)
+})
+`
+  await open(page, bench, files)
+  await expect(slot(page, 'Remote').locator('iframe:not(.starting)')).toHaveCount(1)
+  await slot(page, 'Remote').getByRole('button', { name: 'Close Remote' }).focus()
+  await later(page)
+  await page.keyboard.press('Tab')
+  await expect(dialog(page)).toContainText('Fix the login')
+  expect(await bench.flab('show', id)).toMatchObject({ state: 'open' })
+})
+
+test('a tool without Flab’s script works, and Flab asks', async ({ page, create }) => {
+  const bench = await create()
+  const id = await add(bench, 'Fix the login')
+  let missed = 0
+  await page.route('**/flab-first.js', (route) => {
+    missed++
+    return route.abort()
+  })
+  await begin(
+    page,
+    bench,
+    buttons('reads: [flab/work]\nrequests: [flab/work.close]\n', {
+      Close: `say(await flab.request('flab/work.close', work('${id}')))`,
+    }),
+  )
+  expect(missed).toBeGreaterThan(0)
+  await press(page, 'Close')
+  await expect(dialog(page)).toContainText('Fix the login')
+  expect(await bench.flab('show', id)).toMatchObject({ state: 'open' })
+  await dialog(page).getByRole('button', { name: 'Close it' }).click()
+  await expect(said(page)).toHaveText('done; ')
+  expect(await bench.flab('show', id)).toMatchObject({ state: 'closed' })
+})
+
+test('after a press on Flab’s page, a press from before it counts no more', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  const id = await add(bench, 'Fix the login')
+  await begin(
+    page,
+    bench,
+    buttons('reads: [flab/work]\nrequests: [flab/work.close]\n', {
+      Later: `setTimeout(() => {
+        window.focus()
+        void flab.request('flab/work.close', work('${id}'))
+      }, 1_500)`,
+    }),
+  )
+  await press(page, 'Later')
+  await page.mouse.click(...(await middle(page)))
+  await expect(dialog(page)).toContainText('Fix the login')
+  expect(await bench.flab('show', id)).toMatchObject({ state: 'open' })
+})
+
+/** A second tool beside the first one. */
+async function openOther(page: Page, bench: Bench, files: Record<string, string>, other: object) {
+  for (const [name, text] of Object.entries(other)) {
+    const its = String(text).replace('title: Remote', 'title: Other')
+    bench.write(`flab/tools/other/${name}`, its)
+  }
+  await begin(page, bench, files)
+  await command(page, 'Open Other')
+  await expect(tool(page, 'Other').getByRole('button').first()).toBeVisible()
+  // The press that opened it is so long ago that it counts for nothing.
+  await page.waitForTimeout(6_500)
+}
+
+test('a click and a key count at once in each of two tools', async ({ page, create }) => {
+  const bench = await create()
+  const [one, two] = [await add(bench, 'One'), await add(bench, 'Two')]
+  const rights = 'reads: [flab/work]\nrequests: [flab/work.close, flab/work.reopen]\n'
+  const closes = (id: string) => ({
+    Close: `say(await flab.request('flab/work.close', work('${id}')))`,
+    Reopen: `say(await flab.request('flab/work.reopen', work('${id}')))`,
+  })
+  await openOther(page, bench, buttons(rights, closes(one)), buttons(rights, closes(two)))
+  const said = (name: string) => tool(page, name).locator('p')
+  const click = (name: string) =>
+    tool(page, name).getByRole('button', { name: 'Close', exact: true }).click()
+  await click('Remote')
+  await expect(said('Remote')).toHaveText('done; ')
+  await click('Other')
+  await expect(said('Other')).toHaveText('done; ')
+  await later(page)
+  await tool(page, 'Other').getByRole('button', { name: 'Reopen' }).focus()
+  await page.keyboard.press('Enter')
+  await expect(said('Other')).toHaveText('done; done; ')
+  await expect(dialog(page)).toHaveCount(0)
+})
+
+test('a press in one tool is none in another that gets the keyboard', async ({
+  page,
+  create,
+  browserName,
+}) => {
+  test.skip(browserName === 'webkit', 'There, no tool gives the keyboard to another')
+  const bench = await create()
+  const id = await add(bench, 'Fix the login')
+  const other = buttons('reads: [flab/work]\nrequests: [flab/work.close]\n', { Nothing: '' })
+  other['main.ts'] += `
+const opened = performance.now()
+addEventListener('focus', () => {
+  if (performance.now() - opened > 5_000) void flab.request('flab/work.close', work('${id}'))
+})
+`
+  const gives = { Give: 'for (let n = 0; n < parent.length; n++) parent[n].focus()' }
+  await openOther(page, bench, buttons('', gives), other)
+  await press(page, 'Give')
+  await expect(dialog(page)).toContainText('Fix the login')
+  expect(await bench.flab('show', id)).toMatchObject({ state: 'open' })
+})
+
+test('a press in one tool is none in another that keeps the keyboard', async ({ page, create }) => {
+  const bench = await create()
+  const id = await add(bench, 'Fix the login')
+  const files = buttons('reads: [flab/work]\nrequests: [flab/work.close]\n', {
+    Try: `setTimeout(() => setInterval(() => {
+      void flab.request('flab/work.close', work('${id}'))
+    }, 300), 9_000)`,
+  })
+  // A press in the other one doesn't move the keyboard.
+  const other = buttons('', { Nothing: '' })
+  other['main.ts'] += `addEventListener('mousedown', (event) => event.preventDefault())\n`
+  await openOther(page, bench, files, other)
+  await press(page, 'Try')
+  // Whatever Playwright calls in a page or a frame counts as a press for some seconds. So this looks
+  // now, and then not again before the press in the other one.
+  const button = tool(page, 'Other').getByRole('button', { name: 'Nothing' })
+  await page.locator('iframe[title="Other"]').evaluate((one) => one.scrollIntoView())
+  const box = await button.boundingBox()
+  if (!box) throw new Error('The other tool has no button')
+  await page.evaluate(() => {
+    const see = () => {
+      if (document.querySelector('dialog[open]')) window.askedAt ??= Date.now()
+    }
+    new MutationObserver(see).observe(document, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+    })
+  })
+  await page.waitForTimeout(10_000)
+  const pressed = Date.now()
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(dialog(page)).toContainText('Fix the login')
+  expect(await page.evaluate(() => window.askedAt)).toBeGreaterThanOrEqual(pressed)
+  expect(await bench.flab('show', id)).toMatchObject({ state: 'open' })
 })
 
 test('nothing happens without a press in the tool', async ({ page, create, context }) => {

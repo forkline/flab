@@ -263,7 +263,7 @@ for (const { when, idle, says } of [
       ((await field(page).boundingBox())?.height ?? 0)
     const was = await height()
     await pressFor(() => chat.click(), 'What should it be called? flab chat', page)
-    const from = strip(page).getByText('From the tool “Conversation”. Read it first.')
+    const from = strip(page).getByText('From the tool “Conversation”')
     await expect(from).toBeVisible()
     await expect(strip(page)).toContainText('Press Enter to use the keys here')
     // One line, with the room that there is between lines there.

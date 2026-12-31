@@ -4,7 +4,7 @@ import { expectReadable } from '../look.ts'
 import { bars, fence, line, numbers, table, timeline } from './answers.ts'
 import { expect, test } from './base.ts'
 import type { Bench, Turns } from './bench.ts'
-import { click, field, openTalk, press, status, talk, write } from './talking.ts'
+import { field, more, openTalk, status, talk, write } from './talking.ts'
 
 const answers = (page: Page) => talk(page).getByRole('article', { name: /^Answer, / })
 const drawn = (page: Page, label: string) =>
@@ -301,8 +301,7 @@ test('a search shows the words of a block as they were written, and leads to the
   await expect(status(page)).toContainText('It’s your turn.')
   await write(page, 'More')
   await expect(talk(page).getByText('Paragraph 39.')).toBeInViewport()
-  await click(page, /^Place and permissions/)
-  await press(page, 'Search all').click()
+  await more(page, 'Find or delete conversations')
   const finder = page.getByRole('dialog', { name: 'All conversations' })
   await finder.getByRole('searchbox').fill('zebra')
   const hit = finder.getByRole('button', { name: /The engine wrote/ })

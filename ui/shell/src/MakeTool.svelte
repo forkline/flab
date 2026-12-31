@@ -195,7 +195,7 @@ const title = $derived(
   bind:clientWidth={width}
 >
   {#if hasSwitch}
-    <fieldset class="switch" aria-label="What to see">
+    <fieldset class={['switch', id && 'beside']} aria-label="What to see">
       <button aria-pressed={!looks} onclick={() => look(false)}>Talk</button>
       <button aria-pressed={looks} onclick={() => look(true)}>
         Look{#if fresh > 0 && !looks}{' '}<span class="new">{fresh} new</span>{/if}
@@ -291,7 +291,7 @@ const title = $derived(
     min-height: 0;
   }
 
-  /* The title is that of what is beside it. */
+  /* Before it begins, it has no title of its own and no menu. */
   .talk > :global(section > header:not(:has(button))) {
     display: none;
   }
@@ -335,6 +335,28 @@ const title = $derived(
     font-size: 12px;
   }
 
+  /* The menu of the conversation is beside it, which takes no line from the messages. */
+  .switch.beside {
+    margin-right: 48px;
+  }
+
+  .narrow .talk > :global(section > header:has(button)) {
+    position: absolute;
+    top: -60px;
+    right: 12px;
+    min-height: 52px;
+    padding: 0;
+    border: 0;
+    visibility: visible;
+  }
+
+  .narrow .talk > :global(section > header > h2) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
   /* As wide as the window. The page has 12px beside it. */
   .narrow .both {
     grid-template-columns: minmax(0, 1fr);
@@ -348,7 +370,6 @@ const title = $derived(
     background: none;
     box-shadow: none;
   }
-
 
   /* Over the messages, and the field stays below it. Neither loses its place while the other one is
      seen, because both stay there. */
@@ -364,7 +385,7 @@ const title = $derived(
 
   /* There isn't enough for both, so the field is under “Talk”. */
   .narrow.looks .low .stage {
-    bottom: 0;
+    bottom: 8px;
   }
 
   .narrow.looks .low .talk {

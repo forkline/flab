@@ -41,6 +41,8 @@ interface Props {
   services: Services
   theme: Theme
   phone: boolean
+  /** The page shows this workspace, and no other one. */
+  isHere?: boolean
   /** Below the title, if there is more to say than the workspace's own note. */
   note?: string
   /** Where in the workspace this is, beside its title, which then leads back to all of it. */
@@ -99,6 +101,7 @@ const {
   services,
   theme,
   phone,
+  isHere = true,
   note,
   crumb,
   controls,
@@ -154,7 +157,29 @@ async function addFirst() {
 /** The one panel that a phone shows. */
 let front = $state<number>()
 const panels = $derived(board.ordered())
-const shown = $derived(panels.find(({ id }) => id === front) ?? panels[0])
+/** The list of conversations has a panel of its own here, and the one that is talked in none. */
+const list = $derived(panels.find(({ tool }) => tool.name === 'flab/conversations'))
+const talker = $derived(panels.find(({ tool }) => tool.talks))
+/** Without a conversation that is open, a phone begins at the list, if it's known to have some. */
+const first = $derived(
+  phone && list?.panel?.hidden_when_empty && talker && !board.talk(talker) ? list : panels[0],
+)
+const shown = $derived(panels.find(({ id }) => id === front) ?? first)
+// The list can come while somebody writes already.
+$effect.pre(() => {
+  if (!list) return
+  untrack(() => {
+    const at = talker && document.getElementById(`slot-${talker.id}`)
+    if (front === undefined && at?.contains(document.activeElement)) front = talker?.id
+  })
+})
+// Coming back to a conversation that never began is the same as coming here.
+$effect(() => {
+  if (isHere) return
+  untrack(() => {
+    if (talker && front === talker.id && !board.talk(talker)) front = undefined
+  })
+})
 
 const flows = $derived(workspace.layout?.flows ?? workspace.flows ?? false)
 /*
@@ -193,8 +218,14 @@ const isUnseen = (id: number) => flows && !isLate && !isArranging && !seen.has(i
 const settle = (id: number) =>
   requestAnimationFrame(() => requestAnimationFrame(() => answered.add(id)))
 
+const talksAmongOthers = $derived(list !== undefined && talker !== undefined)
+/** On a phone, a conversation has the whole screen then, and an arrow leads back to the list. */
+const isTalking = $derived(
+  phone && !flows && talksAmongOthers && shown?.tool.talks !== undefined && shown.tool.talks !== null,
+)
 /** A phone shows one of several panels, and a row to choose it. */
-const hasTabs = $derived(phone && !flows && panels.length > 1)
+const inTabs = $derived(talksAmongOthers ? panels.filter(({ tool }) => !tool.talks) : panels)
+const hasTabs = $derived(phone && !flows && !isTalking && inTabs.length > 1)
 
 /** How far below its cell a panel begins, where tabs are above it. */
 const bar = 50
@@ -446,7 +477,7 @@ $effect(() => {
     {@render ownHeading(canArrange && !isArranging ? arrange : undefined)}
   </div>
 {:else}
-<header bind:this={heading}>
+<header class={[isTalking && 'talking']} bind:this={heading}>
   {#if crumb}
     <div class="beside">
       <h1 class="page-title"><a href="#{workspace.id}">{workspace.title}</a></h1>
@@ -455,13 +486,15 @@ $effect(() => {
   {:else}
     <div class="named">
       <h1 class="page-title">{workspace.title}</h1>
-      <p class="quiet">{note ?? workspace.note}</p>
+      {#if note ?? workspace.note}<p class="quiet">{note ?? workspace.note}</p>{/if}
     </div>
   {/if}
-  {#if phone}
+  {#if phone && !talksAmongOthers}
     <button aria-label="New work item" onclick={onNewWork}>
       <Icon path="M12 5v14M5 12h14" />
     </button>
+  {/if}
+  {#if phone}
     <button aria-label="Commands" onclick={onCommands}>
       <Icon path="M11 5a6 6 0 100 12 6 6 0 000-12M15.500 15.500L20 20" />
     </button>
@@ -565,7 +598,7 @@ $effect(() => {
 {:else}
   {#if hasTabs && !isArranging}
     <fieldset aria-label="Panels">
-      {#each panels as slot (slot.id)}
+      {#each inTabs as slot (slot.id)}
         <button
           aria-pressed={slot.id === shown?.id}
           onclick={() => show(slot.id)}
@@ -666,6 +699,9 @@ $effect(() => {
             onTogglePin={(name) => board.togglePin(slot, name)}
             onTalk={(ref) => board.setTalk(slot, ref)}
             picked={slot.tool.talks ? board.picked() : []}
+            onList={isTalking && slot === shown && list ? () => show(list.id) : undefined}
+            hasList={list !== undefined && !phone}
+            isBare={slot === list && isFlabs(workspace.id) && !workspace.file && talksAmongOthers}
             onMenu={() => onMenu(slot)}
             onReload={() => slot.load++}
             onClose={() => close(slot)}
@@ -757,7 +793,20 @@ $effect(() => {
   }
 
   .named {
-    flex: 1 1 160px;
+    flex: 1 1 140px;
+  }
+
+  /* What Flab says after a press lies over these words, and has two lines on a phone. See
+     `said-place.ts`. */
+  @media (width < 760px) {
+    .named:has(p) {
+      padding-bottom: 12px;
+    }
+  }
+
+  /* The conversation has the whole screen. */
+  header.talking {
+    display: none;
   }
 
   .beside {
@@ -997,9 +1046,18 @@ $effect(() => {
     text-decoration: none;
   }
 
+  /* For now and then, so it doesn't look like what a page is for. */
   header .arrange {
     width: auto;
-    padding: 0 19px;
+    padding: 0 12px;
+    background: none;
+    color: var(--flab-text-quiet);
+    font-weight: 500;
+  }
+
+  header .arrange:hover {
+    background: var(--flab-quiet);
+    box-shadow: none;
   }
 
   /* With room, the buttons follow the title, and what the workspace says is below both. Without,
@@ -1011,7 +1069,7 @@ $effect(() => {
 
     h1 {
       min-width: 0;
-      margin-right: 8px;
+      margin-right: 2px;
     }
 
     header p {
@@ -1023,6 +1081,17 @@ $effect(() => {
     header .share,
     header .arrange {
       align-self: center;
+    }
+  }
+
+  @media (width >= 760px) and (pointer: fine) {
+    header :global(button),
+    header .share {
+      min-height: 36px;
+    }
+
+    .actions > :global(button) {
+      padding: 0 14px;
     }
   }
 

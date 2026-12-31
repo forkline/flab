@@ -10,6 +10,7 @@ import { dialog, form } from './forms.ts'
 import {
   begin,
   card,
+  choose,
   crate,
   done,
   isFirefox,
@@ -22,7 +23,7 @@ import {
   shows,
 } from './previewing.ts'
 import { floor, greedy, hangs, noAllowlist, pushy, thief } from './previews.ts'
-import { choose, click, ended, field, press, strip, write } from './talking.ts'
+import { click, ended, field, more, press, strip, write } from './talking.ts'
 
 /** Loads the page anew, which begins with no conversation, and goes back to the one that was open. */
 async function again(page: Page) {
@@ -207,20 +208,20 @@ test('the line fits on a phone, can be read, and stands still for who wants that
   else {
     // It has no room here, so what opens it large is in sight, as a whole.
     await crate(page).click()
-    const more = await pressable(page, 'Open large')
-    await expect(more).toBeInViewport({ ratio: 1 })
+    const larger = await pressable(page, 'Open large')
+    await expect(larger).toBeInViewport({ ratio: 1 })
     // It stays there when something around it takes its room.
-    await page.setViewportSize({ width: 390, height: 800 })
+    await page.setViewportSize({ width: 390, height: 560 })
     await page.waitForTimeout(300)
-    await expect(more).toBeInViewport({ ratio: 1 })
+    await expect(larger).toBeInViewport({ ratio: 1 })
     // And who scrolls it away has it away.
     await line(page).evaluate((words) => {
       for (let box = words.parentElement; box; box = box.parentElement) box.scrollTop = 0
     })
     await page.waitForTimeout(300)
-    await expect(more).not.toBeInViewport({ ratio: 1 })
+    await expect(larger).not.toBeInViewport({ ratio: 1 })
     await page.setViewportSize({ width: 390, height: 844 })
-    await more.scrollIntoViewIfNeeded()
+    await larger.scrollIntoViewIfNeeded()
     await page.waitForTimeout(700)
     await (await pressable(page, 'Open large')).click()
     await onlyLarge(page)
@@ -320,7 +321,7 @@ test('a preview that hung isn’t opened again by itself, but its next version i
   await expect(card(page, 'Factory floor')).toContainText(
     'This preview stopped working the last time, so Flab didn’t open it by itself.',
   )
-  await expect(page.getByTitle('Factory floor')).toHaveCount(0)
+  await expect(page.getByTitle('Factory floor', { exact: true })).toHaveCount(0)
 
   // On its page too, where the agent can be told.
   await large(page)
@@ -367,10 +368,10 @@ test('one that hung opens when you say so', async ({ page, create, browserName }
   await done(page, bench, 1)
   await expect(card(page, 'Factory floor')).toContainText('This tool isn’t responding.')
   await again(page)
-  await expect(page.getByTitle('Factory floor')).toHaveCount(0)
+  await expect(page.getByTitle('Factory floor', { exact: true })).toHaveCount(0)
   await click(page, 'Open it anyway')
   // One that hangs answers nothing, also not what a test asks it. So Flab's page has to say it.
-  await expect(page.getByTitle('Factory floor')).toBeVisible()
+  await expect(page.getByTitle('Factory floor', { exact: true })).toBeVisible()
   await expect(card(page, 'Factory floor')).toContainText('This tool isn’t responding.')
 })
 
@@ -390,7 +391,7 @@ test('where a tool can send what it reads, Flab asks once for each conversation'
   await expect(card(page, 'Factory floor')).toContainText(
     'can’t keep a tool from sending what it reads. Show it with your work, or with made-up data?',
   )
-  await expect(page.getByTitle('Factory floor')).toHaveCount(0)
+  await expect(page.getByTitle('Factory floor', { exact: true })).toHaveCount(0)
   await expectReadable(page)
   await click(page, 'With made-up data')
   const crates = tool(page, 'Factory floor').getByRole('button')
@@ -418,10 +419,10 @@ test('where a tool can send what it reads, Flab asks once for each conversation'
   await click(page, 'Show it with my work')
   await expect(crate(page)).toBeVisible()
 
-  await slot(page, 'Conversation').getByRole('button', { name: 'All conversations' }).click()
+  await more(page, 'New conversation')
   await write(page, 'Once more, from the start')
   await expect(press(page, 'With my work')).toBeVisible()
-  await expect(page.getByTitle('Factory floor')).toHaveCount(0)
+  await expect(page.getByTitle('Factory floor', { exact: true })).toHaveCount(0)
 })
 
 test('one yes is for the commands of all that a conversation makes', async ({ page, create }) => {

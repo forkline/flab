@@ -2,7 +2,19 @@
 import type { Page } from '@playwright/test'
 import { command } from '../flab.ts'
 import { expect, test } from './base.ts'
-import { choose, click, field, openTalk, press, status, strip, talk, write } from './talking.ts'
+import {
+  choice,
+  choose,
+  choosePlace,
+  click,
+  field,
+  openTalk,
+  press,
+  status,
+  strip,
+  talk,
+  write,
+} from './talking.ts'
 import { add, choose as chooseItem, openWork } from './work.ts'
 
 const first = 'Why is it wrong?'
@@ -42,7 +54,7 @@ const cursor = (page: Page) =>
  * another key, and both tabs of a test count as the one in front.
  */
 const settled = (page: Page) =>
-  expect(strip(page).getByRole('radio', { name: 'A private copy' })).toBeChecked()
+  expect(press(page, 'Where it works: In a private copy')).toBeVisible()
 
 const made = (page: Page) => expect(field(page)).toHaveAttribute('aria-label', 'Message')
 
@@ -100,8 +112,8 @@ test('it waits there for somebody who went to another conversation', async ({ pa
   await choose(page, 'Old one')
   await made(page)
   // Where the person is now, on something else than the field.
-  const about = press(page, 'Place and permissions')
-  await about.focus()
+  const engine = choice(page)
+  await engine.focus()
   letGo('arrive')
   await expect
     .poll(async () => (await drafts(page)).map(([name]) => name))
@@ -110,12 +122,34 @@ test('it waits there for somebody who went to another conversation', async ({ pa
   expect(name).not.toBe(`draft ${old}`)
   expect(text).toBe(`${first} And why`)
   await expect(field(page)).toHaveValue('')
-  await expect(about).toBeFocused()
+  await expect(engine).toBeFocused()
 
   await command(page, 'New conversation')
   await expect(field(page)).toHaveValue('')
   await choose(page, first)
   await expect(field(page)).toHaveValue(`${first} And why`)
+})
+
+test('a field follows another tab that chose another place before it wrote', async ({
+  page,
+  context,
+  create,
+}) => {
+  const bench = await create({ talk: [answer] })
+  await bench.serve()
+  await openTalk(page, bench)
+  const other = await context.newPage()
+  await openTalk(other, bench)
+  await settled(page)
+  await settled(other)
+  await field(other).blur()
+  await field(page).fill(first)
+  await expect(field(page)).toBeFocused()
+  await expect(field(other)).toHaveValue(first)
+  await choosePlace(other, /^In my own folder/)
+  await field(page).blur()
+  await field(other).fill('Something else')
+  await expect(field(page)).toHaveValue('Something else')
 })
 
 test('what another tab writes meanwhile stays in its new one', async ({
@@ -243,7 +277,7 @@ test('somebody who writes another new one elsewhere keeps it under their fingers
 
 for (const [where, control] of [
   ['“Send”', (page: Page) => press(page, 'Send')],
-  ['a choice', (page: Page) => strip(page).getByRole('radio', { name: 'A private copy' })],
+  ['a choice', (page: Page) => press(page, 'Where it works: In a private copy')],
 ] as const) {
   test(`and so does somebody whose keyboard is on ${where} there`, async ({ page, create }) => {
     const bench = await create({ talk: [answer] })
@@ -281,8 +315,8 @@ test('it still says that Flab wrote it, beside what was written in the made one'
     await promise
     await route.fulfill({ response })
   })
-  await click(page, 'Look at this repository with me')
-  await expect(strip(page)).toContainText('From Flab. Read it first.')
+  await click(page, 'Look at shop with me')
+  await expect(strip(page)).toContainText('From Flab')
   const words = await field(page).inputValue()
   await expect(press(page, 'Send')).not.toHaveAttribute('aria-disabled', 'true')
   await field(page).press('Enter')
@@ -295,5 +329,5 @@ test('it still says that Flab wrote it, beside what was written in the made one'
   await field(page).fill('Mine')
   arrive()
   await expect(field(page)).toHaveValue(`${words} And this\n\nMine`)
-  await expect(strip(page)).toContainText('From Flab. Read it first.')
+  await expect(strip(page)).toContainText('From Flab')
 })

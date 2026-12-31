@@ -69,13 +69,16 @@ export class Drafts {
       const before = read(oldValue)
       const here = id in this.#all ? this.#all[id] : before
       if (here?.key !== before?.key) return
-      // Not under somebody's fingers: from here on this one stays as it is.
+      const next = read(newValue)
+      const isSameMessage =
+        !!next && JSON.stringify({ ...next, key: '' }) === JSON.stringify({ ...here, key: '' })
+      // Not under somebody's fingers: from here on this one stays as it is. The same message with
+      // another key changes nothing that they see, and both tabs go on having the same.
       const at = document.activeElement
-      if (document.hasFocus() && at?.getAttribute('data-draft') === id) {
+      if (!isSameMessage && document.hasFocus() && at?.getAttribute('data-draft') === id) {
         this.#all = { ...this.#all, [id]: here }
         return
       }
-      const next = read(newValue)
       this.#all = { ...this.#all, [id]: next }
       if (next?.text === here?.text) return
       this.#theirs.add(id)

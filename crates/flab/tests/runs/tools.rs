@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::bench::{Answer, Bench, Server, wait_until};
+use crate::bench::{Answer, Bench, Server, wait_until, with_first};
 
 const NOTES: &str = "flab/tools/notes";
 
@@ -340,7 +340,10 @@ fn two_tools_with_one_name() {
         (&json!("flab/runs"), &json!("flab"))
     );
     let host = format!("0b1c.localhost:{}", server.port());
-    assert_eq!(server.file(&host, "/runs/").body, "<title>Runs</title>");
+    assert_eq!(
+        server.file(&host, "/runs/").body,
+        with_first("<title>Runs</title>")
+    );
 }
 
 #[test]
@@ -562,14 +565,23 @@ fn a_build_of_its_own_is_followed_too() {
 
     bench.write("flab/tools/big/dist/index.html", "<title>ONE</title>");
     let one = ready(&server, "big");
-    assert_eq!(file(&server, &one, "").body, "<title>ONE</title>");
+    assert_eq!(
+        file(&server, &one, "").body,
+        with_first("<title>ONE</title>")
+    );
     // Its source isn't what the page is made of.
     bench.write("flab/tools/big/src/main.ts", "2");
     bench.write("flab/tools/big/dist/index.html", "<title>TWO</title>");
+    bench.write("flab/tools/big/dist/flab-first.js", "not Flab's");
     let two = wait_for(&server, "big", "changed", |tool| {
         tool["version"] != one["version"]
     });
-    assert_eq!(file(&server, &two, "").body, "<title>TWO</title>");
+    assert_eq!(
+        file(&server, &two, "").body,
+        with_first("<title>TWO</title>")
+    );
+    let first = include_str!("../../../../ui/shell/server/first.js");
+    assert_eq!(file(&server, &two, "flab-first.js").body, first);
 }
 
 #[test]

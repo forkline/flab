@@ -180,8 +180,7 @@ test('one that makes a tool can be told apart in the list of conversations', asy
     .first()
     .click()
   const row = page
-    .frameLocator('iframe[title="Conversation"]')
-    .getByRole('list', { name: 'Conversations' })
+    .frameLocator('iframe[title="Conversations"]')
     .getByRole('button', { name: /Count something for me/ })
   await expect(row).toContainText('makes a tool')
   await row.click()

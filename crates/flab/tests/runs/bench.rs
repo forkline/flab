@@ -13,6 +13,11 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 
+/// The page of a tool as Flab serves it.
+pub fn with_first(page: &str) -> String {
+    format!("<!doctype html><script src=\"flab-first.js\"></script>{page}")
+}
+
 pub const FACTORY: &str = "name: feature
 start: build
 stages:

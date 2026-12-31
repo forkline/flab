@@ -602,7 +602,7 @@ const announced = $derived(question ? `${service} asks you something.` : '')
   <!-- While somebody decides about a cancel, the field is out of the way. -->
   <div class="below" hidden={isCancelling}>
     {#if draft?.from}
-      <p class="small quiet">From {draft.from.replace(/^The /, 'the ')}. Read it first.</p>
+      <p class="small quiet">From {draft.from.replace(/^The /, 'the ')}</p>
     {/if}
     {#if drafts.lost}
       <p class="small attention" role="alert">

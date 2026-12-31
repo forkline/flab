@@ -58,7 +58,7 @@ test('a choice puts its words into the strip for Forkline, and only its button s
 }) => {
   const fake = await open(page, create, fence(choice))
   await pressBlock(page, () => expect(box(page)).toHaveValue(words, { timeout: 700 }))
-  await expect(there(page)).toContainText('From the tool “Conversation”. Read it first.')
+  await expect(there(page)).toContainText('From the tool “Conversation”')
   // No field of an engine here has them, and nothing has left.
   await expect(
     slot(page, 'Conversation').getByRole('region', { name: 'Write to the engine' }),

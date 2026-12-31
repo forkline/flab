@@ -32,6 +32,13 @@ const NO_PAGE: &str = "<!doctype html>\n<meta charset=\"utf-8\">\n<title>Flab</t
                        choose that folder with `flab serve --ui <folder>`.</p>\n\
                        <p><a href=\"/recovery\">Your work is on the recovery screen</a>.</p>\n";
 
+/// Runs first in the page of every tool, and says when somebody pressed something there.
+const FIRST: &str = include_str!("../../../../ui/shell/server/first.js");
+
+/// Its name in the folder of every tool. It's answered before the tool's own files, so none of them
+/// can take its place.
+const FIRST_FILE: &str = "flab-first.js";
+
 pub struct Site {
     pub interface: Interface,
     pub tools: Tools,
@@ -163,6 +170,8 @@ impl Site {
             _ => (String::new(), String::new(), None),
         };
         let mut response = match bytes {
+            _ if file == FIRST_FILE => file_response(&file, FIRST.as_bytes().into()),
+            Some(bytes) if file == "index.html" => file_response(&file, with_first(&bytes)),
             Some(bytes) => file_response(&file, bytes),
             None => StatusCode::NOT_FOUND.into_response(),
         };
@@ -186,6 +195,13 @@ impl Site {
         set(&mut response, headers);
         response
     }
+}
+
+/// The page of a tool, with [`FIRST`] before all that the tool wrote.
+fn with_first(page: &[u8]) -> Bytes {
+    let page = page.strip_prefix("\u{feff}".as_bytes()).unwrap_or(page);
+    let start = format!("<!doctype html><script src=\"{FIRST_FILE}\"></script>");
+    [start.as_bytes(), page].concat().into()
 }
 
 fn is_version(part: &str) -> bool {
@@ -310,6 +326,18 @@ mod tests {
             "/raw/%FF",
         ] {
             assert_eq!(file(path), None, "{path}");
+        }
+    }
+
+    #[test]
+    fn flabs_script_comes_before_all_of_a_tool() {
+        let start = "<!doctype html><script src=\"flab-first.js\"></script>";
+        for page in ["<!doctype html><p>", "\u{feff}<!doctype html><p>"] {
+            let page = with_first(page.as_bytes()).into_owned();
+            assert_eq!(
+                String::from_utf8(page).unwrap(),
+                format!("{start}<!doctype html><p>")
+            );
         }
     }
 

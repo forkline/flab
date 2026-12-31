@@ -6,6 +6,7 @@ import { dialog } from './forms.ts'
 import {
   begin,
   card,
+  choose,
   done,
   isFirefox,
   large,
@@ -15,7 +16,7 @@ import {
   restingBox,
   shows,
 } from './previewing.ts'
-import { choose, click } from './talking.ts'
+import { click } from './talking.ts'
 
 const head = `import '@forkline/flab-tool/base.css'
 import { connect } from '@forkline/flab-tool'

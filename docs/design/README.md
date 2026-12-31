@@ -38,7 +38,7 @@ The first round, before choosing a layout for each workspace.
 
 | Layout | Desktop | Phone | Used for |
 | --- | --- | --- | --- |
-| Conversation | [open](prototypes/layout-conversation.html) | [open](prototypes/layout-conversation-phone.html) | Work |
+| Conversation | [open](prototypes/layout-conversation.html), and [each state of it](prototypes/conversation.html) | [open](prototypes/layout-conversation-phone.html) | Work |
 | Control room | [open](prototypes/layout-control-room.html) | [open](prototypes/layout-control-room-phone.html) | Runs |
 | Columns | [open](prototypes/layout-columns.html) | [open](prototypes/layout-columns-phone.html) | Not used by default. Good for following a thread from one thing to the next. |
 | Canvas | [open](prototypes/layout-canvas.html) | [open](prototypes/layout-canvas-phone.html) | Factories, and the lines while arranging a layout |
@@ -108,13 +108,13 @@ colors:                       # "#rrggbb", or "#rrggbbaa" with transparency
 type:                         # typefaces in order of preference, sizes in pixels
   text: Inter, system-ui, sans-serif
   title: Inter, system-ui, sans-serif
-  answer: Source Serif 4, Georgia, serif            # long answers from an agent
+  answer: Inter, system-ui, sans-serif              # answers from an agent
   code: JetBrains Mono, ui-monospace, monospace
   size: 14.5
   size-small: 13.5
   size-code: 12.5
-  page-title: { size: 34, weight: 600, spacing: -0.025 }    # spacing in em
-  panel-title: { size: 15.5, weight: 600, spacing: 0 }
+  page-title: { size: 24, weight: 600, spacing: -0.015 }    # spacing in em
+  panel-title: { size: 15, weight: 600, spacing: 0 }
 
 shape:                        # pixels
   panel: 18                   # corners of a panel
@@ -126,9 +126,9 @@ shape:                        # pixels
   shadow: none                # as in CSS, with colours as above
 
 space:                        # pixels
-  page: 28                    # around the page
-  gap: 18                     # between panels
-  panel: 18                   # inside a panel
+  page: 18                    # around the page
+  gap: 16                     # between panels
+  panel: 16                   # inside a panel
 ```
 
 **Which text goes on which background**

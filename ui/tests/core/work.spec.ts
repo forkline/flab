@@ -1,15 +1,15 @@
 /** Work items: the field that makes one, the Work workspace, and what a tool can do to one. */
 import type { Page } from '@playwright/test'
 import { chooseProduct, command, resize, slot, tool } from '../flab.ts'
-import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
+import { expectReadable, fits, forMouse, frameOf, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, question, runsOf, state, test, viewer } from './base.ts'
 import { approve, type Turns, write } from './bench.ts'
 import {
   add,
   addMany,
   choose,
+  chosen,
   dayIn,
-  filter,
   goToWork,
   item,
   items,
@@ -17,6 +17,7 @@ import {
   openWork,
   press,
   row,
+  which,
 } from './work.ts'
 
 const dialog = (page: Page) => page.getByRole('dialog')
@@ -167,12 +168,17 @@ test('no work items, and one', async ({ page, create }) => {
   const bench = await create()
   await bench.serve(undefined, [])
   await openWork(page, bench)
+  // Nothing is there that would be empty, until somebody opens it.
+  await expect(page.getByText('What should be done?')).toBeVisible()
+  await expect(slot(page, 'Work items')).toHaveCount(0)
+  await command(page, 'Open Work items')
+  await command(page, 'Open Work item')
   await expect(items(page).getByText('No work items yet. Press Ctrl+I')).toBeVisible()
   // There is no list to choose from yet.
   await expect(item(page).getByText('to write down the first one')).toBeVisible()
   await add(bench, 'Only this one')
   await expect(row(page, 'Only this one')).toBeVisible()
-  await expect(filter(page, /^Open 1$/)).toHaveAttribute('aria-pressed', 'true')
+  await expect(chosen(page)).toHaveText('Open 1')
 })
 
 test('1,000 work items', async ({ page, create }) => {
@@ -180,7 +186,7 @@ test('1,000 work items', async ({ page, create }) => {
   addMany(bench, 1_000)
   await bench.serve(undefined, [])
   await openWork(page, bench)
-  await expect(filter(page, /^Open 1000$/)).toBeVisible()
+  await expect(chosen(page)).toHaveText('Open 1000')
   await expect(row(page, /^Item/)).toHaveCount(200)
   await expect(items(page).getByText('These are the first 200 of 1000.')).toBeVisible()
   await expect(itemTitle(page)).toHaveText('Item 1000')
@@ -213,18 +219,18 @@ test('the filters, and what comes first', async ({ page, create }) => {
     'Old and quiet',
     'Wait for the price',
   ])
-  await filter(page, /^Look at now 2$/).click()
+  await which(page).selectOption('Look at now 2')
   await expect(titles).toHaveText(['The day is there', 'Renew the certificate'])
-  await filter(page, /^Waiting 2$/).click()
+  await which(page).selectOption('Waiting 2')
   await expect(titles).toHaveText(['The day is there', 'Wait for the price'])
   await expect(row(page, /Wait for the price/)).toContainText('Waits for Kim')
-  await filter(page, /^Closed 1$/).click()
+  await which(page).selectOption('Closed 1')
   await expect(titles).toHaveText(['Done long ago'])
 
   // One without a product stays, and Flab says how many others there are.
-  await filter(page, /^Open/).click()
+  await which(page).selectOption('open')
   await chooseProduct(page, 'shop')
-  await expect(filter(page, /^Open 6$/)).toBeVisible()
+  await expect(chosen(page)).toHaveText('Open 6')
   await expect(row(page, /For billing/)).toHaveCount(0)
   await expect(items(page).getByText('1 more belongs to other products.')).toBeVisible()
 })
@@ -263,8 +269,8 @@ test('one item from its first step to closing it', async ({ page, create }) => {
   await form.getByLabel('Who or what').fill('')
   await form.getByLabel('Look at it again').fill('')
   await form.getByRole('button', { name: 'Save' }).click()
-  await expect(fact(page, 'Waiting for')).toHaveText('Nothing yet')
-  await expect(fact(page, 'Look again')).toHaveText('Nothing yet')
+  await expect(fact(page, 'Waiting for')).toHaveCount(0)
+  await expect(fact(page, 'Look again')).toHaveCount(0)
   await history(page).locator('summary').click()
   await expect(history(page).getByRole('listitem')).toHaveCount(3)
   await expect(history(page)).toContainText('Waiting for: nothing, before: Kim')
@@ -300,7 +306,7 @@ test('one item from its first step to closing it', async ({ page, create }) => {
   await expect(item(page).locator('.label')).toHaveText('Closed')
   await expect(item(page).getByText('Its last run succeeded.')).toBeHidden()
   await press(page, 'Open again')
-  await expect(item(page).locator('.label')).toHaveText('Open')
+  await expect(item(page).locator('.label')).toBeHidden()
   await expect(history(page).getByRole('listitem').first()).toContainText('Opened again')
 })
 
@@ -510,7 +516,7 @@ test('what is written and not saved waits for the person', async ({ page, create
   await expect(form.getByLabel('Next step')).toHaveValue('Half a thought')
   await press(page, 'Don’t save')
   await expect(form).toHaveCount(0)
-  await expect(fact(page, 'Next step')).toHaveText('Nothing yet')
+  await expect(fact(page, 'Next step')).toHaveCount(0)
 })
 
 test('what is written is still there after a reload, and can be got back', async ({
@@ -724,48 +730,63 @@ test('the whole workspace with the keyboard alone', async ({ page, create }) => 
 })
 
 for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
-  test(`everything can be read, and fits on a phone, in ${theme}`, async ({ page, create }) => {
-    await page.addInitScript((theme) => {
-      if (location.hostname === 'localhost') localStorage.setItem('theme', theme)
-    }, theme)
-    const bench = await create({ products: ['shop', 'billing'] })
-    const id = await add(bench, 'Fix the rounding\n\nIt is one cent off.', '--product', 'shop')
-    await bench.flab('change', id, '--next', 'Ask Kim', '--look-again', '2026-01-01')
-    await bench.serve(undefined, [])
-    await openWork(page, bench)
-    await expect(itemTitle(page)).toHaveText('Fix the rounding')
-    const check = async (target: Parameters<typeof expectReadable>[0]) => {
+  test.describe(`in ${theme}`, () => {
+    const begin = async (page: Page, create: () => Promise<Bench>) => {
+      await page.addInitScript((theme) => {
+        if (location.hostname === 'localhost') localStorage.setItem('theme', theme)
+      }, theme)
+      const bench = await create()
+      const id = await add(bench, 'Fix the rounding\n\nIt is one cent off.', '--product', 'shop')
+      await bench.flab('change', id, '--next', 'Ask Kim', '--look-again', '2026-01-01')
+      await bench.serve(undefined, [])
+      await openWork(page, bench)
+      await expect(itemTitle(page)).toHaveText('Fix the rounding')
+      await history(page).locator('summary').click()
+      return { list: await frameOf(page, 'Work items'), one: await frameOf(page, 'Work item') }
+    }
+    const checkOf = (least?: number) => async (target: Parameters<typeof expectReadable>[0]) => {
       await expectReadable(target)
-      expect(await lowControls(target)).toEqual([])
+      expect(await lowControls(target, least)).toEqual([])
       expect(await sticksOut(target)).toEqual(fits)
     }
-    const list = await frameOf(page, 'Work items')
-    const one = await frameOf(page, 'Work item')
-    await history(page).locator('summary').click()
-    for (const target of [page, list, one]) await check(target)
-    await press(page, 'Change')
-    await check(one)
 
-    await resize(page, { width: 390, height: 844 })
-    await page
-      .getByRole('group', { name: 'Panels' })
-      .getByRole('button', { name: 'Work item', exact: true })
-      .click()
-    await expect(slot(page, 'Work item')).toBeVisible()
-    await check(one)
-    await press(page, 'Don’t save')
-    await check(one)
-    await page
-      .getByRole('group', { name: 'Panels' })
-      .getByRole('button', { name: 'Work items' })
-      .click()
-    await check(list)
-    await page.getByRole('button', { name: 'New work item' }).click()
-    await field(page).fill('Send the report tomorrow at 3')
-    await expect(read(page)).toContainText('No date yet')
-    await check(page)
-    await field(page).fill('Send the report tomorrow at 15:00')
-    await expect(read(page)).toContainText('Flab reads')
-    await check(page)
+    test('everything can be read', async ({ page, create }) => {
+      const { list, one } = await begin(page, () => create({ products: ['shop', 'billing'] }))
+      const check = checkOf(forMouse)
+      for (const target of [page, list, one]) await check(target)
+      await press(page, 'Change')
+      await check(one)
+    })
+
+    test.describe('on a phone', () => {
+      test.use({ hasTouch: true })
+
+      test('everything can be read, and fits', async ({ page, create }) => {
+        const { list, one } = await begin(page, () => create({ products: ['shop', 'billing'] }))
+        const check = checkOf()
+        const panel = (name: string) =>
+          page
+            .getByRole('group', { name: 'Panels' })
+            .getByRole('button', { name, exact: true })
+            .click()
+        await resize(page, { width: 390, height: 844 })
+        await panel('Work item')
+        await expect(slot(page, 'Work item')).toBeVisible()
+        await check(one)
+        await press(page, 'Change')
+        await check(one)
+        await press(page, 'Don’t save')
+        await check(one)
+        await panel('Work items')
+        await check(list)
+        await command(page, 'New work item')
+        await field(page).fill('Send the report tomorrow at 3')
+        await expect(read(page)).toContainText('No date yet')
+        await check(page)
+        await field(page).fill('Send the report tomorrow at 15:00')
+        await expect(read(page)).toContainText('Flab reads')
+        await check(page)
+      })
+    })
   })
 }

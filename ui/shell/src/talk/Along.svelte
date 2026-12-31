@@ -4,8 +4,8 @@
  * gets. See `docs/decisions/0057-the-field-is-flabs.md#what-goes-along`.
  */
 import { tick } from 'svelte'
+import Icon from '../Icon.svelte'
 import { exactly } from '../visibly.ts'
-import { mostCards } from './drafts.svelte.ts'
 import type { Card } from './source.ts'
 import type { Steady } from './steady.svelte.ts'
 import { sizeOf } from './words.ts'
@@ -13,42 +13,13 @@ import { sizeOf } from './words.ts'
 interface Props {
   id: string
   cards: readonly Card[]
-  /** How many things are selected. */
-  selected: number
-  /** The titles of the cards that a press would make, once Flab has said them. */
-  naming: { titles: readonly string[]; without: readonly string[]; failed: boolean } | undefined
-  adding: boolean
-  adds: Steady
   removes: Steady
   /** A key that was meant for a tool. */
   refuses(event: Event): boolean
-  onAdd(event: MouseEvent): void
   onRemove(event: MouseEvent, at: number): boolean
 }
 
-const {
-  id,
-  cards,
-  selected,
-  naming,
-  adding,
-  adds,
-  removes,
-  refuses,
-  onAdd,
-  onRemove,
-}: Props = $props()
-
-const isTooMany = $derived(selected > mostCards)
-/** What the button names. Nothing, as long as Flab hasn’t said. */
-const titles = $derived(isTooMany ? [] : (naming?.titles ?? []))
-const without = $derived(isTooMany ? [] : (naming?.without ?? []))
-const isListed = $derived(isTooMany || titles.length > 1 || without.length > 0)
-/** Once it was there, the row stays: a tool that selects and lets go would move all around it. */
-let offered = $state(false)
-$effect(() => {
-  if (selected > 0) offered = true
-})
+const { id, cards, removes, refuses, onRemove }: Props = $props()
 
 let root = $state<HTMLElement>()
 let list = $state<HTMLElement>()
@@ -89,7 +60,7 @@ function remove(event: MouseEvent, at: number) {
   if (open !== undefined) open = open === at ? undefined : open - (open > at ? 1 : 0)
   // What was pressed is gone, and the keyboard with it. It goes to what doesn't remove anything.
   requestAnimationFrame(() => {
-    const titles = root?.querySelectorAll<HTMLElement>('.title, .add') ?? []
+    const titles = root?.querySelectorAll<HTMLElement>('.title') ?? []
     if (root?.contains(document.activeElement) || document.activeElement === document.body)
       titles[Math.min(at, titles.length - 1)]?.focus({ preventScroll: true })
   })
@@ -105,49 +76,6 @@ $effect(() => {
 </script>
 
 <section class="along" aria-label="What goes along" bind:this={root}>
-  <!-- One row of one height, whatever is selected, so that nothing around it moves. -->
-  <div class={['bar', (offered || selected > 0 || cards.length > 0) && 'offers']}>
-    {#if offered || selected > 0}
-      <button
-        class="add"
-        aria-disabled={!adds.ready ||
-          adding ||
-          selected === 0 ||
-          isTooMany ||
-          (titles.length === 0 && !naming?.failed)}
-        aria-describedby={isListed ? `${id}-names` : undefined}
-        title={titles.length === 1 ? exactly(titles[0] as string) : undefined}
-        onclick={(event) => onAdd(event)}
-      >
-        {#if isTooMany}
-          At most {mostCards} at once
-        {:else if titles.length === 1}
-          <span>Add</span>
-          <span class="what">{exactly(titles[0] as string)}</span>
-        {:else if titles.length > 1}
-          Add {titles.length} things
-        {:else}
-          Add what is selected
-        {/if}
-      </button>
-    {/if}
-    {#if selected > 0 && isListed}
-      <!-- It scrolls sideways, so the keyboard has to get there. -->
-      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-      <ul id="{id}-names" class="names small" tabindex="0" aria-label="What would be added">
-        {#if isTooMany}
-          <li>{selected} things are selected</li>
-        {:else if titles.length > 1}
-          {#each titles as title, at (at)}
-            <li>{exactly(title)}</li>
-          {/each}
-        {/if}
-        {#each without as reason, at (at)}
-          <li class="quiet">Not added: {exactly(reason)}</li>
-        {/each}
-      </ul>
-    {/if}
-  </div>
   {#if cards.length > 0}
     <ul
       bind:this={list}
@@ -158,7 +86,7 @@ $effect(() => {
         <li>
           <div class="head">
             <button class="title" aria-expanded={open === at} onclick={(event) => toggle(event, at)}>
-              <span aria-hidden="true">{open === at ? '▾' : '▸'}</span>
+              <Icon path="M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3zM9 9h5" size={14} />
               <span class="named">
                 <span class="words-of-title">{exactly(card.title)}</span>
                 <span class="small quiet">{measure(card)}</span>
@@ -168,9 +96,10 @@ $effect(() => {
               class="remove"
               aria-disabled={!removes.ready}
               aria-label="Remove “{exactly(card.title)}”"
+              title="Remove"
               onclick={(event) => remove(event, at)}
             >
-              Remove
+              <Icon path="M6 6l12 12M18 6L6 18" size={14} />
             </button>
           </div>
           {#if open === at}
@@ -206,10 +135,6 @@ $effect(() => {
 
 <style>
   .along {
-    display: grid;
-    /* A long title is cut, and doesn't make all of it wider than its place. */
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
     min-width: 0;
   }
 
@@ -217,53 +142,11 @@ $effect(() => {
     display: none;
   }
 
-  .bar {
-    display: flex;
-    align-items: center;
-    gap: 4px 12px;
-  }
-
-  .bar:empty {
-    display: none;
-  }
-
-  .bar.offers {
-    height: 44px;
-  }
-
-  .add {
-    display: flex;
-    flex: 0 1 auto;
-    align-items: center;
-    justify-content: center;
-    gap: 6px;
-    min-width: 0;
-    max-width: 75%;
-    white-space: nowrap;
-  }
-
-  .what {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .names {
-    display: flex;
-    flex: 1 1 0;
-    gap: 16px;
-    min-width: 0;
-    overflow-x: auto;
-    white-space: nowrap;
-    scrollbar-width: thin;
-  }
-
-
   /* It never takes the room of a question or of the field. */
   .cards {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
     max-height: min(100px, 14dvh);
     overflow-y: auto;
   }
@@ -275,8 +158,13 @@ $effect(() => {
 
   .cards li {
     min-width: 0;
-    border: 1px solid var(--flab-line);
-    border-radius: var(--flab-shape-item);
+    max-width: 100%;
+    border-radius: 9px;
+    background: var(--flab-quiet);
+  }
+
+  .cards li:has([aria-expanded='true']) {
+    flex: 1 1 100%;
   }
 
   .head {
@@ -284,21 +172,34 @@ $effect(() => {
     align-items: center;
   }
 
-  .title {
-    border-radius: var(--flab-shape-item);
-    display: flex;
-    align-items: center;
-    flex: 1;
-    gap: 8px;
-    min-width: 0;
+  .head button {
+    min-height: 28px;
+    border-radius: 9px;
     background: none;
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  .title {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    padding: 0 4px 0 10px;
     text-align: start;
   }
 
   .named {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
+    display: flex;
+    gap: 7px;
     min-width: 0;
+  }
+
+  .named .quiet {
+    flex: none;
+    font-size: 12.5px;
+    font-weight: 400;
   }
 
   .words-of-title {
@@ -314,17 +215,19 @@ $effect(() => {
   }
 
   .remove {
+    display: grid;
     flex: none;
-    padding: 0 12px;
-    background: none;
-    text-decoration: underline;
-    text-underline-offset: 3px;
+    place-items: center;
+    width: 28px;
+    padding: 0;
+    color: var(--flab-text-quiet);
   }
 
   .exact {
     max-height: min(180px, 20dvh);
     overflow: auto;
     border-block: 1px solid var(--flab-line);
+    background: var(--flab-code);
   }
 
   pre {
@@ -337,14 +240,24 @@ $effect(() => {
 
   .cards p {
     padding: 4px 12px 6px;
+    font-size: 12.5px;
   }
 
   .missing {
     border-top: 1px solid var(--flab-line);
   }
 
-
   [aria-disabled='true'] {
     opacity: 0.6;
+  }
+
+  @media (pointer: coarse) {
+    .head button {
+      min-height: 44px;
+    }
+
+    .remove {
+      width: 44px;
+    }
   }
 </style>

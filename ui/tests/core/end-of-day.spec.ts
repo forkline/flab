@@ -239,7 +239,10 @@ test('what it asks is said where you pressed, at 390 px and with the keyboard', 
   expect(await lowControls(page)).toEqual([])
   await picture(page, 'asks-390')
   await run(page).getByRole('button', { name: 'Answer' }).press('Enter')
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Work')
+  // On a phone, the conversation with the question has the whole screen.
+  await expect(
+    slot(page, 'Conversation').getByRole('button', { name: 'All conversations' }),
+  ).toBeVisible()
   await expect(run(page)).toBeHidden()
 })
 

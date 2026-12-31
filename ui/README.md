@@ -100,6 +100,7 @@ flab.watch('conversation', async (conversation, view) => {
 - **Begin once for each conversation.** It goes on when `watch` runs again with `view.isUpdate`, and ends when the input points at another one.
 - **Nothing piles up.** While `show` works, what is new is put together. If it gives back a promise, Flab waits for that too.
 - **Older entries** come with `{ before: entries[0].n }`, as long as `more` is true.
+- **A step that is one of Flab's own operations** has `operation`, such as `show_tool`, and `about`, such as the name of the tool. The engine's name for it is for the agent, so `sayOperation` gives the words for people. `path`, `command`, `new` and `bytes` are there if the engine says them.
 - **Other agents** are one entry each. `{ agent: id }` gives the entries of that one, and `{ agent: 'all' }` those of all.
 - **All texts come from a person, a model or a program.** Show them as text, and never as HTML.
 
@@ -231,8 +232,9 @@ The address says which workspace is open, such as `#runs`, and which page of it,
 1. **Every opened tool gets a random host**, `<random>.localhost`, or `<random>-<key>.localhost` for one from a Flab repository, on the same port as the shell. Chromium then gives it its own process. Tools that share a host share a process: a loop in one freezes the others, and goes on after its frame is closed.
 2. **`sandbox="allow-scripts"`**, in the frame and as a header, so a tool has no origin, storage or cookies.
 3. **A policy without network access.** CSP blocks requests. `Connection-Allowlist` blocks what CSP misses: WebRTC, DNS lookups and connections opened ahead of a blocked page. The shell's `frame-src` keeps a tool from navigating its frame elsewhere.
-4. **One message port per tool.** The port is the tool's identity. The shell checks each message and compares it with what `extension.yaml` declares. Only one word goes to the window instead, without content, right before a tool asks for an address: a browser opens a window only from there (`shell/src/press.ts`). Any other message to the window stops the tool.
-5. **A heartbeat.** After about four seconds without an answer the slot offers a reload. Closing or reloading ends the process.
+4. **One message port per tool.** The port is the tool's identity. The shell checks each message and compares it with what `extension.yaml` declares. Only one word goes to the window instead, without content, right before a tool asks for an address: a browser opens a window only from there (`shell/src/press.ts`). Any other message to the window stops the tool, apart from the first port of the script below.
+5. **A script of Flab's runs first** in the page of every tool (`shell/server/first.js`). It says over a port of its own that somebody pressed something there, and never what, so Flab knows a press in this tool from any other. Flab serves it as `flab-first.js` in the folder of the tool, whatever the tool has under that name. Without this script a tool works too, and Flab asks before it does something for a press.
+6. **A heartbeat.** After about four seconds without an answer the slot offers a reload. Closing or reloading ends the process.
 
 `Connection-Allowlist` needs Chromium 152 or later. In other browsers a tool can still send data out through host names or WebRTC, the page warns about that once, and a preview asks before it opens. See [experiment 13](../docs/experiments/0013-tools-in-firefox.md) for Firefox.
 
@@ -273,4 +275,4 @@ Playwright's WebKit is newer than any that a system has. So in this project the 
 
 ## Tests in Firefox
 
-Firefox can't keep a tool offline, and lets it take the keyboard at any time ([experiment 92](../docs/experiments/0092-was-it-pressed-in-the-preview.md)). `FLAB_FIREFOX=1 pnpm exec playwright test --project=firefox` runs the tests of previews and of early presses there, after `pnpm build:tests` and once `pnpm exec playwright install firefox`. The checks don't.
+Firefox can't keep a tool offline, and lets it take the keyboard at any time ([experiment 92](../docs/experiments/0092-was-it-pressed-in-the-preview.md)). `FLAB_FIREFOX=1 pnpm exec playwright test --project=firefox` runs the tests of previews, of early presses and of isolation there, after `pnpm build:tests` and once `pnpm exec playwright install firefox`. The checks don't.

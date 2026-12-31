@@ -6,8 +6,9 @@ import type { Bench } from './bench.ts'
 export const items = (page: Page) => tool(page, 'Work items')
 export const item = (page: Page) => tool(page, 'Work item')
 export const itemTitle = (page: Page) => item(page).getByRole('heading', { level: 2 })
-export const filter = (page: Page, name: RegExp) =>
-  items(page).getByRole('group', { name: 'Which work items' }).getByRole('button', { name })
+/** Which items the list shows. Its words have how many there are. */
+export const which = (page: Page) => items(page).getByRole('combobox', { name: 'Which work items' })
+export const chosen = (page: Page) => which(page).locator('option:checked')
 export const row = (page: Page, name: string | RegExp) =>
   items(page).getByRole('list', { name: 'Work items' }).getByRole('button', { name })
 

@@ -287,7 +287,7 @@ async function throughPage(set: Set, model: string, shots: string) {
   await page.goto(link)
   await page.getByRole('button', { name: 'Commands' }).waitFor()
   await page.goto(`${server.url}/#work`)
-  await page.getByRole('button', { name: 'Look at this repository with me' }).click()
+  await page.getByRole('button', { name: 'Look at a repository with me' }).click()
   const field = page.getByRole('textbox', { name: 'First message' })
   await page.waitForFunction(() => document.querySelector<HTMLTextAreaElement>('textarea')?.value)
   await page.screenshot({ path: join(shots, 'button-pressed.png') })

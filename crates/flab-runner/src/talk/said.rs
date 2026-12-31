@@ -103,6 +103,9 @@ pub struct Engine {
     /// The engine's own name for the model. Without it, the engine picks.
     #[serde(default)]
     pub model: Option<String>,
+    /// The mode to begin in. Without it, it is the one of the engine's own settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mode: Option<String>,
 }
 
 /// A line in `said.jsonl`.
@@ -173,6 +176,10 @@ pub enum What {
     Model {
         model: Option<String>,
     },
+    /// How much the engine may do without a question, from the next message on.
+    Mode {
+        mode: String,
+    },
     /// The private copy goes, and the conversation can't go on.
     RemoveCopy {},
     /// All of the conversation goes. Nothing can be said after it.
@@ -221,13 +228,17 @@ impl What {
             Self::TakeBack { .. }
             | Self::Forget { .. }
             | Self::Title { .. }
-            | Self::Model { .. } => 'c',
+            | Self::Model { .. }
+            | Self::Mode { .. } => 'c',
         }
     }
 
     /// Whether what couldn't be sent is worth another try after this.
     pub(super) fn tries_again(&self) -> bool {
-        matches!(self, Self::Message { .. } | Self::Model { .. })
+        matches!(
+            self,
+            Self::Message { .. } | Self::Model { .. } | Self::Mode { .. }
+        )
     }
 }
 

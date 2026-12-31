@@ -5,20 +5,19 @@ import type { AddressInfo } from 'node:net'
 import { chromium, expect, type Frame } from '@playwright/test'
 import { test } from './base.ts'
 import { openRaw, openRuns, slot, title, tool } from './flab.ts'
-import { leaks, navigations, webrtc } from './leaks.ts'
+import { connects, integrity, leaks, navigations, webrtc } from './leaks.ts'
 
 const all = { ...leaks, ...navigations }
+
+async function attempt(frame: Frame, name: string, host: string) {
+  const code = `(${all[name]})('${host}', '${integrity}')`
+  await frame.evaluate(`Promise.resolve().then(() => { ${code} }).catch(() => {})`).catch(() => {})
+}
 
 test('nothing a tool does reaches the network', async ({ baseURL, enter, browserName }, info) => {
   test.skip(browserName === 'webkit', 'It starts a Chromium of its own, and reads its net log')
   // It tries one way after the other, and opens the page again for each that leaves it.
   test.slow()
-  const attempt = async (frame: Frame, name: string, place: string) => {
-    const code = `(${all[name]})('${name}.${place}.test')`
-    await frame
-      .evaluate(`Promise.resolve().then(() => { ${code} }).catch(() => {})`)
-      .catch(() => {})
-  }
   // Without isolation the same code must show up in the log, otherwise the test proves nothing.
   const open = createServer((_, res) => res.setHeader('Content-Type', 'text/html').end('<body>'))
   await new Promise<void>((resolve) => open.listen(0, 'localhost', resolve))
@@ -37,13 +36,13 @@ test('nothing a tool does reaches the network', async ({ baseURL, enter, browser
   const control = await browser.newPage()
   const url = `http://localhost:${(open.address() as AddressInfo).port}/`
   await control.goto(url)
-  for (const name in leaks) await attempt(control.mainFrame(), name, 'control')
+  for (const name in leaks) await attempt(control.mainFrame(), name, `${name}.control.test`)
   await expect.poll(() => reached('control', Object.keys(leaks))).toEqual(Object.keys(leaks))
   for (const name in navigations) {
     // A page for each: one that is still on its way somewhere can't be sent back for the next.
     const leaving = await browser.newPage()
     await leaving.goto(url)
-    await attempt(leaving.mainFrame(), name, 'control')
+    await attempt(leaving.mainFrame(), name, `${name}.control.test`)
     await expect.poll(() => reached('control', [name])).toEqual([name])
     await leaving.close()
   }
@@ -52,11 +51,11 @@ test('nothing a tool does reaches the network', async ({ baseURL, enter, browser
   await enter(page)
   await page.goto(`${baseURL}/#runs`)
   const frame = await openRaw(page)
-  for (const name in leaks) await attempt(frame, name, 'tool')
+  for (const name in leaks) await attempt(frame, name, `${name}.tool.test`)
   await page.waitForTimeout(1_000)
   for (const name in navigations) {
     await page.goto(`${baseURL}/#runs`)
-    await attempt(await openRaw(page), name, 'tool')
+    await attempt(await openRaw(page), name, `${name}.tool.test`)
     await page.waitForTimeout(300)
   }
 
@@ -66,9 +65,53 @@ test('nothing a tool does reaches the network', async ({ baseURL, enter, browser
   expect(await reached('tool')).toEqual([])
 })
 
+test('the policy alone lets no request of a tool out', async ({ page, context }) => {
+  const asked = new Set<string>()
+  const server = createServer((request, res) => {
+    asked.add(request.url?.split('/', 3).slice(1).join(' ') ?? '')
+    res.setHeader('Access-Control-Allow-Origin', '*')
+    res.setHeader('Content-Type', 'text/html')
+    res.end('<!doctype html><body>')
+  })
+  server.on('upgrade', (request, socket) => {
+    asked.add(request.url?.split('/', 3).slice(1).join(' ') ?? '')
+    socket.destroy()
+  })
+  await new Promise<void>((resolve) => server.listen(0, 'localhost', resolve))
+  const host = `localhost:${(server.address() as AddressInfo).port}`
+  const names = Object.keys(leaks).filter((name) => !connects.includes(name))
+  const reached = (place: string) => names.filter((name) => asked.has(`${place} ${name}`))
+
+  // Without isolation, a browser asks for most of these, each as far as it knows it.
+  const control = await context.newPage()
+  await control.goto(`http://${host}/`)
+  for (const name of names) await attempt(control.mainFrame(), name, `${host}/control/${name}`)
+  const known = ['fetch', 'script', 'known-script', 'known-modulepreload', 'known-preload']
+  await expect.poll(() => reached('control')).toEqual(expect.arrayContaining(known))
+  await control.close()
+
+  // As in a browser that doesn't know this header.
+  let without = 0
+  await page.route(/^http:\/\/[\w-]+\.localhost:/, async (route) => {
+    const response = await route.fetch()
+    const { 'connection-allowlist': allowlist, ...headers } = response.headers()
+    if (allowlist) without++
+    await route.fulfill({ response, headers })
+  })
+  await openRuns(page)
+  const frame = await openRaw(page)
+  expect(without).toBeGreaterThan(0)
+  for (const name of names) await attempt(frame, name, `${host}/tool/${name}`)
+  await page.waitForTimeout(1_000)
+  // It ran all of them, and is still there.
+  expect(await frame.evaluate(() => document.querySelectorAll('script[integrity]').length)).toBe(1)
+  expect(reached('tool')).toEqual([])
+  server.close()
+})
+
 test('WebRTC cannot send anything', async ({ page, browserName }) => {
   // The app's window switches it off itself (experiment 81).
-  test.skip(browserName === 'webkit', 'WebKit lets a tool send through WebRTC')
+  test.skip(browserName !== 'chromium', 'WebKit and Firefox let a tool send through WebRTC')
   const socket = createSocket('udp4')
   await new Promise<void>((resolve) => socket.bind(0, '127.0.0.1', resolve))
   const { port } = socket.address()
@@ -131,6 +174,22 @@ test('a tool cannot touch the shell or keep browser data', async ({ page, contex
     broadcast: 'worked', // Only reaches the same opaque origin, so nobody.
     origin: 'null',
   })
+})
+
+test('no file of a tool takes the place of Flab’s own script in it', async ({ page }) => {
+  const scripts: string[] = []
+  page.on('response', async (response) => {
+    if (/\/raw\/(\w+\/)?flab-first\.js$/.test(response.url())) scripts.push(await response.text())
+  })
+  await openRuns(page)
+  const frame = await openRaw(page)
+  const first = await readFile(new URL('../shell/server/first.js', import.meta.url), 'utf8')
+  await expect.poll(() => scripts).toEqual([first])
+  expect(await frame.evaluate(() => 'taken' in window)).toBe(false)
+  // It ran before the tool's own, and is gone.
+  expect(
+    await frame.evaluate(() => [...document.scripts].map((one) => one.getAttribute('src'))),
+  ).toEqual(['./raw.js'])
 })
 
 test('navigating away stops the tool, and the page and other tools stay', async ({

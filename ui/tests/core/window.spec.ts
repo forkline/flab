@@ -7,7 +7,7 @@ import { command, slot, tool } from '../flab.ts'
 import { type Bench, expect, saved, test } from './base.ts'
 import { goTo } from './forms.ts'
 import { wish } from './making.ts'
-import { field, openTalk, strip } from './talking.ts'
+import { field, openTalk, press } from './talking.ts'
 import { add, itemTitle, row } from './work.ts'
 
 const openFolder = (page: Page, folder: string) =>
@@ -35,7 +35,7 @@ async function isAbout(page: Page, product: string) {
   await expect(dialog(page).getByLabel('Product')).toHaveValue(product)
   await page.keyboard.press('Escape')
   await command(page, 'New conversation')
-  await expect(strip(page).getByLabel('About')).toHaveValue(product)
+  await expect(press(page, `About: ${product}`)).toBeVisible()
 }
 
 test('a window opened on a folder is about its product, also after a reload', async ({

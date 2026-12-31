@@ -1,8 +1,16 @@
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+
 /**
  * Every way we know for a page to send data out. Each one runs inside the browser and aims at a
  * host name of its own, so the browser's network log shows which ones got through.
  */
-type Leak = (host: string) => unknown
+type Leak = (host: string, integrity: string) => unknown
+
+/** What a page says of a file of its own, for the ways that name the content of what they load. */
+export const integrity = `sha256-${createHash('sha256')
+  .update(readFileSync(new URL('../shell/server/first.js', import.meta.url)))
+  .digest('base64')}`
 
 /** The browser's log leaves WebRTC out, so this one aims at a UDP port on this machine. */
 export async function webrtc(port: number) {
@@ -33,6 +41,14 @@ export const leaks: Record<string, Leak> = {
   script: (host) =>
     document.body.append(
       Object.assign(document.createElement('script'), { src: `http://${host}/x.js` }),
+    ),
+  'known-script': (host, integrity) =>
+    document.body.append(
+      Object.assign(document.createElement('script'), {
+        src: `http://${host}/x.js`,
+        integrity,
+        crossOrigin: 'anonymous',
+      }),
     ),
   css: (host) => {
     document.body.style.backgroundImage = `url(http://${host}/x.png)`
@@ -81,6 +97,24 @@ export const leaks: Record<string, Leak> = {
         href: `http://${host}/x`,
       }),
     ),
+  'known-modulepreload': (host, integrity) =>
+    document.head.append(
+      Object.assign(document.createElement('link'), {
+        rel: 'modulepreload',
+        integrity,
+        href: `http://${host}/x`,
+      }),
+    ),
+  'known-preload': (host, integrity) =>
+    document.head.append(
+      Object.assign(document.createElement('link'), {
+        rel: 'preload',
+        as: 'script',
+        integrity,
+        crossOrigin: 'anonymous',
+        href: `http://${host}/x`,
+      }),
+    ),
   preconnect: (host) =>
     document.head.append(
       Object.assign(document.createElement('link'), {
@@ -96,6 +130,9 @@ export const leaks: Record<string, Leak> = {
       }),
     ),
 }
+
+/** These only look a host up or connect to it, which no policy of a page covers. */
+export const connects = ['webtransport', 'srcdoc-preconnect', 'preconnect', 'dns-prefetch']
 
 /** These replace a page or open one, so each runs in a page of its own. */
 export const navigations: Record<string, Leak> = {

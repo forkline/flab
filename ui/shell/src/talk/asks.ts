@@ -8,7 +8,7 @@ export interface Part {
 }
 
 export interface Asked {
-  /** Such as "wants to run this command". */
+  /** What it wants to do, such as "run this command". */
   does: string
   /** All that the engine says about it, the most important first. */
   parts: Part[]
@@ -30,10 +30,11 @@ const isText = (value: unknown): value is string => typeof value === 'string' &&
 const textOf = (value: unknown) =>
   exactly(typeof value === 'string' ? value : JSON.stringify(value, null, 2))
 
-export const agentIn = (agents: readonly Agent[] | undefined, id: string) => {
-  if (id === 'main') return 'The agent'
+/** Who asks. `engine` is the name of the one that the person talks to. */
+export const agentIn = (agents: readonly Agent[] | undefined, id: string, engine: string) => {
+  if (id === 'main') return engine
   const title = agents?.find((agent) => agent.id === id)?.title
-  return title ? `The agent “${visibly(title)}”` : 'An agent that another one started'
+  return title ? `“${visibly(title)}”` : 'an agent that another one started'
 }
 
 const isPath = (name: string) => /path|file/i.test(name)
@@ -54,10 +55,10 @@ export function askedOf(
   const { changes, shown, others, hidden } = contentOf(call.content)
   const places = listOf(call.locations).flatMap(({ path }) => (isText(path) ? path : []))
   const paths = [...new Set([...places, ...changes.map(({ path }) => path)])]
-  const says = [...new Set([call.title, input.description].filter(isText).map(visibly))]
+  const titles = [...new Set([call.title, input.description].filter(isText).map(visibly))]
   let does: string
   if (call.kind === 'execute' && isText(input.command)) {
-    does = 'wants to run this command'
+    does = 'run this command'
     delete rest.command
     if (isText(input.description)) delete rest.description
     const named = folders.find((name) => isText(input[name]))
@@ -71,7 +72,7 @@ export function askedOf(
   } else {
     const files = paths.length === 1 ? 'this file' : 'these files'
     const verb = { read: 'read', edit: 'change', delete: 'delete', move: 'move' }[String(call.kind)]
-    does = verb && paths.length ? `wants to ${verb} ${files}` : 'wants to do this'
+    does = verb && paths.length ? `${verb} ${files}` : 'do this'
     if (paths.length) {
       parts.push({ label: paths.length === 1 ? 'File' : 'Files', text: exactly(paths.join('\n')) })
       // Only what is on the screen already is left out. All that says something else stays.
@@ -87,6 +88,9 @@ export function askedOf(
         parts.push({ label: 'Tool of the engine', text: [...new Set(tool)].join(', ') })
     }
   }
+  // What stands below in full isn't quoted above it.
+  const whole = parts.map(({ text }) => text)
+  const says = titles.filter((title) => !whole.includes(title))
   // Input that is no object, such as one text, has no names to leave out.
   if (input !== rawInput && rawInput !== undefined && rawInput !== null)
     parts.push({ label: 'With', text: textOf(rawInput) })
@@ -147,17 +151,16 @@ const texts = [
 ]
 
 /**
- * Flab decides what a yes covers when the request comes, and says it in these words. See
+ * Flab decides what a yes covers when the request comes, and says it in these words: a short one for
+ * the button, and the whole rule, which stands above it. See
  * `docs/decisions/0055-where-a-conversation-works.md#what-allow-here-is-for`.
  */
 function alwaysOf(covers: Covers, count: number, allows: Allows | undefined) {
   if (allows) {
     // A name in it can come from an agent, and be as long as that likes.
-    const short = visibly(allows.short)
+    const short = exactly(allows.short)
     const cut = short.length > 40 ? `${short.slice(0, 39)}…` : short
-    // Only these say more than what is asked. The others are short, so that all answers are in one row.
-    const isNamed = covers === 'commands' || covers === 'server'
-    return { button: isNamed ? `Allow ${cut} here` : 'Allow here', means: visibly(allows.rule) }
+    return { button: `Allow ${cut} here`, means: exactly(allows.rule) }
   }
   // A runner from before that has only these.
   const files = count === 1 ? 'this file' : 'these files'

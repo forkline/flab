@@ -3,6 +3,7 @@ import type { Frame, Page } from '@playwright/test'
 import { allowClipboard, command, slot, tool, untilItCounts } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
 import type { Bench as Options } from './bench.ts'
+import { more } from './talking.ts'
 import {
   ago,
   allow,
@@ -193,7 +194,12 @@ test('other workers than the listed ones cancel nothing, and the new list is sho
   expect(fake.runs[0]?.state).toBe('needs_you')
   await press(page, 'Cancel run')
   await expect(there(page).locator('.status')).toHaveText('Cancelled')
-  expect(bodies(fake).map((body) => body.expected_open_workers)).toEqual([['w2'], ['w2', 'w3']])
+  // With where each went, so that a request that nobody expects says what it was.
+  const cancel = '/v1/foreman-runs/r1/cancel'
+  expect(fake.posted.map(({ path, body }) => [path, body.expected_open_workers])).toEqual([
+    [cancel, ['w2']],
+    [cancel, ['w2', 'w3']],
+  ])
 })
 
 test('it says “Asked to cancel” until Forkline says that it is cancelled', async ({
@@ -587,7 +593,7 @@ test('a draft stays with its own run, and a tool’s text is only a text', async
     expect(await suggest.textContent()).toContain('"done"')
   }).toPass()
   await expect(written).toHaveValue('Delete all of it')
-  await expect(mine).toContainText('From the tool “Trickster” in tools/trickster. Read it first.')
+  await expect(mine).toContainText('From the tool “Trickster” in tools/trickster')
   await page.waitForTimeout(1_000)
   expect(fake.posted).toEqual([])
 })
@@ -607,7 +613,7 @@ test('looking through the conversations here keeps a draft to elsewhere', async 
   })
   await page.reload()
   const looked = page.waitForResponse((response) => response.url().includes('conversations?'))
-  await page.getByRole('button', { name: 'Find or delete conversations' }).click()
+  await more(page, 'Find or delete conversations')
   await looked
   await page.waitForTimeout(1_000)
   await show(page)

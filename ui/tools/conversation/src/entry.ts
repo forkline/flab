@@ -1,5 +1,6 @@
 import {
   type Block,
+  type Conversation,
   diff,
   type Entry,
   type Evidence,
@@ -7,6 +8,7 @@ import {
   log,
   plain,
   type Ref,
+  sayOperation,
   type TextOptions,
   text,
   type View,
@@ -44,6 +46,8 @@ export interface Uses {
   open(address: string): void
   /** Shows what another agent said and did, until `signal` aborts. */
   agent(place: HTMLElement, id: string, signal: AbortSignal): void
+  /** Calls `hear` with what the conversation says beside its entries, now and after each change. */
+  head(hear: (now: Conversation) => void): void
   /** It goes on elsewhere, so each answer says when it was. */
   elsewhere?: boolean
   /** Opens Flab's form for a decision of the product: a question, its options and the answer. */
@@ -61,12 +65,8 @@ export interface Drawn {
   arriving?(is: boolean): void
   /** The first message of a person after it, for an answer. */
   replied?(reply: string): void
-  /** Makes what can wait until nothing else happens, such as a short diff. */
-  prepare?(): Promise<void> | undefined
 }
 
-/** A change with at most this many lines is there without a click. */
-const shortChange = 40
 /** Bytes of a long output that are read at once. */
 const mostOutput = 2_000_000
 
@@ -196,37 +196,81 @@ function wentAlong(
   return details
 }
 
-/** A line that opens. What is in it is made when somebody opens it, if `fill` is given. */
-function fold(element: HTMLElement) {
+/** A picture before a line, which `style.css` draws. */
+type Mark = 'read' | 'edit' | 'run' | 'find' | 'web' | 'show' | 'agent' | 'thought' | 'other'
+
+interface Line {
+  mark: Mark
+  /** Its state in words. The eye only gets them if something is wrong, and a screen reader always. */
+  state: string
+  isBad?: boolean
+  works?: boolean
+  asks?: boolean
+  /** What was done, such as "Read", before the name of what it was done to. */
+  verb?: string | undefined
+  title: string
+  /** All of the title, for who can't see that it is short for something. */
+  whole?: string
+  /** Small things about it, at the right. */
+  more?: (string | undefined | false)[]
+}
+
+/** One line that says one step, and opens. What is in it is made when somebody opens it. */
+function step(element: HTMLElement) {
   const details = make('details')
   const line = make('summary')
   const state = make('span', 'state')
+  const verb = make('span')
   const title = make('span', 'title')
+  const others = make('span', 'others')
   const more = make('span', 'more')
-  line.append(state, ' ', more, ' ', title)
+  const words = make('span', 'step')
+  words.append(state, ' ', verb, title, others)
+  line.append(words, ' ', more)
   details.append(line)
   element.append(details)
   return {
     details,
-    /** Its state in words, what it is, and small things about it. */
-    say(words: string, name: string, others: (string | undefined | false)[], isBad = false) {
-      setText(state, words)
-      state.classList.toggle('bad', isBad)
+    others,
+    say({
+      mark,
+      state: says,
+      isBad,
+      works,
+      asks,
+      verb: did,
+      title: name,
+      whole,
+      more: small,
+    }: Line) {
+      element.dataset.mark = mark
+      element.classList.toggle('works', works === true)
+      element.classList.toggle('bad', isBad === true)
+      element.classList.toggle('asks', asks === true)
+      setText(state, says)
+      setText(verb, did ? `${did} ` : '')
+      title.classList.toggle('name', did !== undefined)
       setText(title, plain(name))
-      const text = others.filter(Boolean).join(', ')
+      const text = (small ?? []).filter(Boolean).join(' · ')
       setText(more, text)
-      element.setAttribute('aria-label', [words, plain(name), text].filter(Boolean).join(', '))
+      element.setAttribute(
+        'aria-label',
+        [says, [did, plain(whole ?? name)].filter(Boolean).join(' '), text]
+          .filter(Boolean)
+          .join(', '),
+      )
     },
   }
 }
 
 function thought(_: Entry, { open }: Uses): Drawn {
   const element = article('thought')
-  const { details, say } = fold(element)
+  const { details, say } = step(element)
   let source = ''
   let block: Block<string, TextOptions> | undefined
   function write() {
-    say('Thought', source.trim().split('\n', 1)[0]?.replaceAll('**', '').slice(0, 200) ?? '', [])
+    const first = source.trim().split('\n', 1)[0]?.replaceAll('**', '').slice(0, 200) ?? ''
+    say({ mark: 'thought', state: 'Thought', title: first })
     // While it's folded, nobody needs its drawing with each new word.
     if (details.open) {
       block ??= text(details, { heading: 3, onLink: open })
@@ -248,30 +292,87 @@ function thought(_: Entry, { open }: Uses): Drawn {
   }
 }
 
+/** What an engine calls its kinds of tools, in Flab's words: while it goes on, and after. */
+const verbs: Record<string, [Mark, string, string]> = {
+  read: ['read', 'Reads', 'Read'],
+  edit: ['edit', 'Changes', 'Changed'],
+  delete: ['edit', 'Removes', 'Removed'],
+  move: ['edit', 'Moves', 'Moved'],
+}
+const marksOf: Record<string, Mark> = { execute: 'run', search: 'find', fetch: 'web' }
+
+const size = (bytes: number) =>
+  bytes < 1_024 ? `${bytes} bytes` : `${Math.round(bytes / 1_024)} KB`
+const fileOf = (path: string) => path.split('/').findLast(Boolean) ?? path
+
 function toolCall(first: Entry, uses: Uses): Drawn {
   const element = article('tool')
-  const { details, say } = fold(element)
+  const { details, say } = step(element)
+  /** What it did exactly, where the line only has the engine's words for it, or a part of them. */
+  const exact = make('pre', 'exact')
   // One text for all of it, so that searching finds it although it's folded.
   const output = make('pre')
   const all = make('div')
-  details.append(output, all)
+  details.append(exact, output, all)
   const changes = changesIn(element, uses)
   let latest: Entry = first
   let whole = ''
+  let tools: Conversation['tools']
+  let listens = false
+  /** The title of a tool is only in the conversation, and can come after the step. */
+  function listen() {
+    listens = true
+    uses.head((now) => {
+      if (JSON.stringify(tools) === JSON.stringify(now.tools)) return
+      tools = now.tools
+      show(latest)
+    })
+  }
 
   function show(entry: Entry) {
     if (entry.type !== 'tool') return
     latest = entry
-    const { state, exit, seconds: time, title, all_output } = entry
+    const { state, exit, seconds: time, title, kind = '', command, path, all_output } = entry
     const isBad = state === 'failed' || state === 'unknown' || Boolean(exit)
-    const code = exit === undefined ? undefined : `exit ${exit}`
-    say(toolStates[state], title, [code, seconds(time)], isBad)
+    const works = state === 'pending' || state === 'in_progress'
+    if (entry.operation && entry.about !== undefined && !listens) listen()
+    const own = sayOperation(entry, tools)
+    const [mark, does, did]: [Mark, string?, string?] = own
+      ? [own.kind, own.verb, own.verb]
+      : (path && verbs[kind]) || [marksOf[kind] ?? 'other']
+    // A file that is done with says less than the time that it took, which is next to nothing.
+    const isLong = time !== undefined && time >= 1
+    say({
+      mark,
+      state: toolStates[state],
+      isBad,
+      works,
+      verb: works ? does : did,
+      title: own ? (own.title ?? '') : did && path ? fileOf(path) : title,
+      whole: own ? (own.title ?? '') : did && path ? path : title,
+      more: [
+        exit ? `exit ${exit}` : (state === 'unknown' || state === 'stopped') && toolStates[state],
+        isLong && seconds(time),
+        own?.kind === 'read' &&
+          state === 'completed' &&
+          entry.bytes !== undefined &&
+          size(entry.bytes),
+      ],
+    })
+    const whatExactly = command ?? (did ? path : undefined) ?? title
+    setText(exact, plain(whatExactly))
+    // The engine's name for an operation of Flab is for the agent.
+    exact.hidden =
+      own !== undefined ||
+      (plain(whatExactly) === plain(title) && !title.includes('\n') && title.length < 60)
     const text = entry.output ? plain(entry.output) : ''
     setText(output, text)
     output.hidden = text === ''
     // Something that scrolls has to be reachable with the keyboard.
     output.tabIndex = text.split('\n', 16).length > 15 ? 0 : -1
-    details.classList.toggle('empty', !text && !all_output)
+    // Its files say all of it, each in a line of its own.
+    details.hidden = did !== undefined && state === 'completed' && (entry.changes?.length ?? 0) > 0
+    if (kind === 'read' && !own && state === 'completed') element.dataset.read = ''
     if (all_output && all_output.id !== whole) {
       whole = all_output.id
       all.replaceChildren(
@@ -307,7 +408,6 @@ function toolCall(first: Entry, uses: Uses): Drawn {
     add(more) {
       if (latest.type === 'tool') show({ ...latest, output: (latest.output ?? '') + more })
     },
-    prepare: changes.prepare,
   }
 }
 
@@ -318,6 +418,7 @@ function request(_: Entry, uses: Uses): Drawn {
   const title = make('span', 'title')
   line.append(state, ' ', title)
   element.append(line)
+  // Of what was refused, no other line says what it would have been.
   const changes = changesIn(element, uses)
   const options = ['Allow', 'Don’t allow']
   const keep = make('button', 'keep', 'Keep as a decision')
@@ -332,12 +433,14 @@ function request(_: Entry, uses: Uses): Drawn {
     show(entry) {
       if (entry.type !== 'permission' && entry.type !== 'form') return
       const words = requestState(entry)
-      const by = entry.by && nameOf(entry.by) !== 'You' ? ` by ${nameOf(entry.by)}` : ''
-      setText(state, words + by)
-      state.classList.toggle('open', entry.state === 'open')
+      setText(state, words)
+      // Flab asks it below, and only there.
+      element.classList.toggle('open', entry.state === 'open' && !uses.elsewhere)
+      element.classList.toggle('before', 'remembered' in entry && entry.remembered === true)
       setText(title, plain(entry.title))
-      element.setAttribute('aria-label', `${words}${by}, ${plain(entry.title)}`)
-      changes.show(entry.type === 'permission' ? entry.changes : undefined)
+      element.setAttribute('aria-label', `${words}, ${plain(entry.title)}`)
+      const isRefused = entry.type === 'permission' && entry.state === 'refused'
+      changes.show(isRefused ? entry.changes : undefined)
       // Only what a person decided just then.
       const isAnswered = entry.state === 'allowed' || entry.state === 'refused'
       const isTheirs = (!entry.by || entry.by.who === 'person') && !('remembered' in entry)
@@ -346,24 +449,25 @@ function request(_: Entry, uses: Uses): Drawn {
       else keep.remove()
     },
     add() {},
-    prepare: changes.prepare,
   }
 }
 
-/** The files that a tool call changed, each as one line, and the short ones open. */
+/** The files that a tool call changed, each as one line that opens to the change. */
 function changesIn(place: HTMLElement, { view }: Uses) {
   let shown = ''
-  let waiting: (() => Promise<void>)[] = []
 
-  function one({ path, added, removed, evidence }: FileChange) {
+  function one({ path, new: isNew, added, removed, evidence }: FileChange) {
     const details = make('details', 'change')
     const line = make('summary')
-    line.append(
-      make('span', 'title', plain(path)),
-      ' ',
-      make('span', 'added', `+${added}`),
-      ' ',
-      make('span', 'removed', `−${removed}`),
+    const words = make('span', 'step', isNew ? 'Wrote ' : 'Changed ')
+    const name = make('b', 'title name', plain(fileOf(path)))
+    name.title = plain(path)
+    words.append(name)
+    const count = [added > 0 && `+${added}`, removed > 0 && `−${removed}`].filter(Boolean)
+    line.append(words, ' ', make('span', 'more', count.join(' ')))
+    line.setAttribute(
+      'aria-label',
+      `${isNew ? 'Wrote' : 'Changed'} ${plain(path)}, ${count.join(' ')}`,
     )
     details.append(line)
     let isThere = false
@@ -387,12 +491,6 @@ function changesIn(place: HTMLElement, { view }: Uses) {
     details.addEventListener('toggle', () => {
       if (details.open) void fill()
     })
-    if (added + removed <= shortChange) {
-      waiting.push(async () => {
-        await fill()
-        if (isThere) details.open = true
-      })
-    }
     return details
   }
 
@@ -401,22 +499,16 @@ function changesIn(place: HTMLElement, { view }: Uses) {
       const sign = JSON.stringify(changes)
       if (sign === shown) return
       shown = sign
-      waiting = []
       for (const old of place.querySelectorAll(':scope > .change')) old.remove()
       place.append(...changes.map(one))
-    },
-    prepare() {
-      if (waiting.length === 0) return
-      const now = waiting
-      waiting = []
-      return Promise.all(now.map((fill) => fill())).then(() => {})
     },
   }
 }
 
 function agent(first: Entry, uses: Uses): Drawn {
   const element = article('agent')
-  const { details, say } = fold(element)
+  const { details, say } = step(element)
+  let latest = first
   const inside = make('div', 'inside')
   details.append(inside)
   let following: AbortController | undefined
@@ -429,16 +521,35 @@ function agent(first: Entry, uses: Uses): Drawn {
     inside.replaceChildren()
     uses.agent(inside, first.id, following.signal)
   })
-  return {
-    element,
-    show(entry) {
-      if (entry.type !== 'agent') return
-      const { state, title } = entry
-      const isBad = state === 'failed' || state === 'unknown'
-      say(agentStates[state], title || 'Another agent', ['agent', seconds(entry.seconds)], isBad)
-    },
-    add() {},
+  /** What asks is open in the conversation, and its own state doesn’t have to say it. */
+  let asksNow = false
+  uses.head(({ open = [] }) => {
+    const asks = first.type === 'agent' && open.some(({ agent }) => agent === first.id)
+    if (asks === asksNow) return
+    asksNow = asks
+    show(latest)
+  })
+  function show(entry: Entry) {
+    latest = entry
+    if (entry.type !== 'agent') return
+    const { title } = entry
+    const state = asksNow ? 'asking' : entry.state
+    const isBad = state === 'failed' || state === 'unknown'
+    say({
+      mark: 'agent',
+      state: agentStates[state],
+      isBad,
+      works: ['queued', 'starting', 'working', 'waiting'].includes(state),
+      asks: state === 'asking',
+      title: title || 'Another agent',
+      more: [
+        (isBad || state === 'asking' || state === 'waiting' || state === 'stopped') &&
+          agentStates[state],
+        entry.seconds !== undefined && entry.seconds >= 1 && seconds(entry.seconds),
+      ],
+    })
   }
+  return { element, show, add() {} }
 }
 
 /** What the service says about some work. It is never a check that Flab has seen pass. */
@@ -485,6 +596,13 @@ function note(_: Entry): Drawn {
     show(entry) {
       if (entry.type !== 'note') return
       const words = noteOf(entry)
+      // What went wrong is a line that one looks for, and not one between two parts.
+      element.classList.toggle(
+        'wrong',
+        ['turn_failed', 'interrupted', 'session_lost', 'branch_failed', 'no_tools'].includes(
+          entry.what,
+        ),
+      )
       setText(line, words)
       element.setAttribute('aria-label', words)
     },
