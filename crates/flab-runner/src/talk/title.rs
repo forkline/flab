@@ -20,16 +20,7 @@ pub(super) fn short(text: &str) -> Option<String> {
 /// very short.
 pub(super) fn of_message(text: &str) -> Option<String> {
     let mut title = String::new();
-    for line in text.lines().map(unmarked) {
-        // A line that only opens or closes a block of code says nothing.
-        let fence = line.starts_with("```") || line.starts_with("~~~");
-        if fence && !line.trim_end().contains(' ') {
-            continue;
-        }
-        let line = one_line(line, SHORT);
-        if line.is_empty() {
-            continue;
-        }
+    for line in lines(text) {
         if !title.is_empty() {
             title.push(' ');
         }
@@ -43,13 +34,41 @@ pub(super) fn of_message(text: &str) -> Option<String> {
 
 /// Only the first line of a message that says something, so never more than that.
 pub(super) fn first_line(text: &str) -> Option<String> {
-    let mut lines = text.lines().map(|line| one_line(unmarked(line), SHORT));
-    cut(lines.find(|line| !line.is_empty())?, SHORT)
+    cut(lines(text).next()?, SHORT)
 }
 
-/// The marks of a heading in Markdown say nothing.
+/// The lines of a message that say something, as a title has them. Where none does, as in a message
+/// of only a fence, the first line that isn't empty.
+fn lines(text: &str) -> impl Iterator<Item = String> {
+    let lines = text.lines().map(str::trim_start);
+    let lines = lines.filter(|line| !is_fence(line)).map(unmarked);
+    let mut said = lines.filter_map(shown).peekable();
+    let none = said.peek().is_none();
+    let fence = none.then(|| text.lines().find_map(shown)).flatten();
+    said.chain(fence)
+}
+
+fn shown(line: &str) -> Option<String> {
+    Some(one_line(line, SHORT)).filter(|line| !line.is_empty())
+}
+
+/// A line that only opens or closes a block of code says nothing. With more backticks after the
+/// first ones, it is code within a line.
+fn is_fence(line: &str) -> bool {
+    let Some(sign @ ('`' | '~')) = line.chars().next() else {
+        return false;
+    };
+    let after = line.trim_start_matches(sign);
+    line.len() - after.len() >= 3 && !after.contains('`')
+}
+
+/// The marks of a heading in Markdown say nothing. A space follows them, unlike the `#` of `#318`.
 fn unmarked(line: &str) -> &str {
-    line.trim_start_matches(|c: char| c == '#' || c.is_whitespace())
+    let after = line.trim_start_matches('#');
+    match after.starts_with(char::is_whitespace) {
+        true => after.trim_start(),
+        false => line,
+    }
 }
 
 fn cut(mut line: String, longest: usize) -> Option<String> {
@@ -107,7 +126,28 @@ mod tests {
             "Do these: - round totals"
         );
         assert_eq!(first_line("## Hi\nRound the totals").as_deref(), Some("Hi"));
-        assert_eq!(of_message(" \n```\n"), None);
+        assert_eq!(of_message(" \n\u{200b}\n# \n"), None);
+    }
+
+    #[test]
+    fn a_fence_is_passed_over_and_a_message_of_only_that_still_has_a_title() {
+        let code = "```rust\nfn total()\n```";
+        assert_eq!(first_line(code).as_deref(), Some("fn total()"));
+        assert_eq!(message("~~~\nboom\n~~~"), "boom");
+        assert_eq!(message("```ls```"), "```ls```");
+        assert_eq!(
+            first_line("```ls``` fails").as_deref(),
+            Some("```ls``` fails")
+        );
+        assert_eq!(message("\n```rust\n```"), "```rust");
+        assert_eq!(first_line(" \n```\n").as_deref(), Some("```"));
+    }
+
+    #[test]
+    fn only_the_marks_of_a_heading_are_left_out() {
+        assert_eq!(message("#318 rounding"), "#318 rounding");
+        assert_eq!(first_line("  ### Rounding").as_deref(), Some("Rounding"));
+        assert_eq!(message("#!/bin/sh fails"), "#!/bin/sh fails");
     }
 
     #[test]
