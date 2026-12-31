@@ -18,6 +18,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::harness::opencode::{CHILD_MARK, CHILD_UPDATE, running_child};
+use crate::models::one_line;
 use crate::{Cost, Tokens};
 
 /// Titles come from a model. More than this many characters are cut.
@@ -528,19 +529,7 @@ fn announced(state: &Value) -> AgentState {
 
 /// One line without characters that hide or move others.
 fn shown(text: &str) -> Option<String> {
-    let moves = |c: &char| matches!(c, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
-    let text = text.chars().filter(|c| !moves(c));
-    let text: String = text.map(|c| if c.is_control() { ' ' } else { c }).collect();
-    let mut line = String::new();
-    for word in text.split_whitespace() {
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        line += word;
-        if line.len() > 4 * TITLE_LIMIT {
-            break;
-        }
-    }
+    let mut line = one_line(text, TITLE_LIMIT);
     if let Some((end, _)) = line.char_indices().nth(TITLE_LIMIT) {
         line.truncate(end);
         line.push('…');
@@ -748,7 +737,7 @@ mod tests {
     #[test]
     fn a_hostile_engine_gets_short_plain_titles_and_no_circles() {
         let mut agents = agents();
-        let title = format!("\u{202e}Safe\n\u{1b}[2J  title{}", "x".repeat(5000));
+        let title = format!("\u{202e}Sa\u{61c}fe\n\u{1b}[2J  title{}", "x".repeat(5000));
         let hostile = |parent: &str, id: &str| {
             let mut params = status(id, parent, "running");
             params["title"] = json!(title);

@@ -1,7 +1,7 @@
 //! The title of a conversation, as text: yours, the engine's or your first message. See
 //! `docs/decisions/0061-a-conversation.md`.
 
-use flab_factory::is_unseen;
+use crate::models::one_line;
 
 /// As long as other titles in Flab can be.
 const LONGEST: usize = 200;
@@ -11,22 +11,7 @@ const LONGEST: usize = 200;
 pub(super) fn short(text: &str) -> Option<String> {
     // The marks of a heading in Markdown say nothing.
     let text = text.trim_start_matches(|c: char| c == '#' || c.is_whitespace());
-    let words = text.split(|c: char| c.is_whitespace() || c.is_control());
-    let mut line = String::new();
-    for word in words {
-        let mut seen = word.chars().filter(|&c| !is_unseen(c)).peekable();
-        if seen.peek().is_none() {
-            continue;
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        line.extend(seen.take(LONGEST + 1));
-        // A message can be very long, and no more than this is shown.
-        if line.len() > 4 * LONGEST {
-            break;
-        }
-    }
+    let mut line = one_line(text, LONGEST);
     if line.chars().count() > LONGEST {
         // One less, for the mark that says that there is more.
         let (end, next) = line.char_indices().nth(LONGEST - 1)?;
