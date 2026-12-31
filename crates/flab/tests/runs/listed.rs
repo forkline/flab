@@ -363,34 +363,36 @@ fn only_the_page_reads_and_writes_it() {
 }
 
 #[test]
-fn two_who_write_at_once_lose_nothing_of_each_other() {
+fn those_who_write_at_once_lose_nothing_of_each_other() {
     let three = three();
     let [first, second] = &three.answered;
-    let (one, two) = (three.page(), three.page());
-    let seen = listed(&three.server, first)["since"].clone();
-    for round in 0..15 {
-        std::thread::scope(|scope| {
-            scope.spawn(|| {
-                write(&one, first, json!({"pinned": round % 2 == 0}));
-                write(&one, second, json!({"done": {"turn": 1}}));
+    let all = [first, second, &three.asking];
+    // A writer for each fact of each conversation, so nobody else changes what it wrote.
+    let writers: Vec<_> = all
+        .iter()
+        .flat_map(|conversation| {
+            let seen = listed(&three.server, conversation)["since"].clone();
+            [
+                ("pinned", json!(true), json!(false)),
+                ("done", json!({"turn": 1}), Value::Null),
+                ("later", json!({"seen": seen}), Value::Null),
+            ]
+            .map(|fact| (three.page(), conversation.as_str(), fact))
+        })
+        .collect();
+    std::thread::scope(|scope| {
+        for (page, conversation, (name, set, unset)) in &writers {
+            scope.spawn(move || {
+                for round in 0..10 {
+                    let is_set = round % 2 == 0;
+                    let value = if is_set { set } else { unset };
+                    write(page, conversation, json!({ *name: value }));
+                    let kept = &attention(page)[*conversation][*name];
+                    assert_eq!(!kept.is_null(), is_set, "{conversation} {name} {round}");
+                }
             });
-            scope.spawn(|| {
-                let later = (round % 2 == 0).then(|| json!({"seen": seen}));
-                write(&two, first, json!({"later": later}));
-                write(&two, second, json!({"pinned": true}));
-            });
-        });
-        let all = attention(&one);
-        let entry = &all[first.as_str()];
-        assert_eq!(
-            (entry["pinned"].is_string(), entry["later"].is_object()),
-            (round % 2 == 0, round % 2 == 0),
-            "{round}: {all}"
-        );
-        let entry = &all[second.as_str()];
-        assert_eq!(entry["done"]["turn"], 1, "{round}: {all}");
-        assert!(entry["pinned"].is_string(), "{round}: {all}");
-    }
+        }
+    });
 }
 
 #[test]

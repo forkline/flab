@@ -65,7 +65,7 @@ test('a message that can’t be sent is under “Needs you”, and a tool of you
   // `read` has always said why.
   expect(got.read).toEqual([
     { title: 'A missing cent' },
-    { title: 'Book the hall', held: expect.stringContaining('settings.json') },
+    { title: 'Book the hall', held: expect.stringContaining('no-such-engine') },
   ])
   expect(got.held).toEqual(['no', 'yes'])
 })
