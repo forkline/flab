@@ -15,7 +15,7 @@ use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
     CancelNotification, ClientCapabilities, ContentBlock, DeleteSessionRequest,
     ElicitationCapabilities, ElicitationFormCapabilities, EnvVariable, InitializeRequest,
-    LoadSessionRequest, McpServer, McpServerStdio, NewSessionRequest, PermissionOptionKind,
+    LoadSessionRequest, McpServer, McpServerStdio, Meta, NewSessionRequest, PermissionOptionKind,
     PromptRequest, RequestPermissionRequest, SessionConfigKind, SessionConfigOption,
     SessionConfigSelect, SessionConfigSelectOption, SessionConfigSelectOptions,
     SetSessionConfigOptionRequest, StopReason, SubagentCapabilities,
@@ -339,9 +339,11 @@ impl From<NoSession> for acp::Error {
 
 impl<'a> Connected<'a> {
     /// Agrees with the engine on what both can do, and opens a session: this one, or a new one.
+    /// `had_mode` says that the conversation of a new one had a mode in an earlier session.
     pub async fn open(
         self,
         session: Option<&str>,
+        had_mode: bool,
         access: Option<&Access>,
     ) -> std::result::Result<Session<'a>, NoSession> {
         let engine = self.engine;
@@ -389,7 +391,10 @@ impl<'a> Connected<'a> {
             (session.to_owned(), loaded.config_options, loaded.meta)
         } else {
             record(Event::SessionCreating)?;
-            let new = NewSessionRequest::new(self.folder).mcp_servers(servers);
+            let mut new = NewSessionRequest::new(self.folder).mcp_servers(servers);
+            if had_mode {
+                new = new.meta(Meta::from_iter([("flab/hadMode".to_owned(), true.into())]));
+            }
             let settings = self.settings.clone();
             let created = ask(&engine, new, move |created| {
                 let options = created.config_options.clone();
@@ -828,7 +833,7 @@ impl Turn<'_> {
         refused: &Mutex<Option<String>>,
     ) -> acp::Result<StopReason> {
         let record = |event| self.recorder.record(event).map_err(internal);
-        let mut session = engine.open(self.session, self.access).await?;
+        let mut session = engine.open(self.session, false, self.access).await?;
         // Nobody is there to say yes, so an engine that names a mode in which it writes files
         // without asking gets that. If the person has set up one that asks even less, it stays.
         let model = self.stage.model.as_deref();

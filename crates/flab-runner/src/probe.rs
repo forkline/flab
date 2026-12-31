@@ -77,7 +77,10 @@ pub async fn try_engine(
         Stopped::Timeout
     };
     let work = async |engine: Connected<'_>| {
-        let session = engine.open(None, None).await.map_err(acp::Error::from)?;
+        let session = engine
+            .open(None, false, None)
+            .await
+            .map_err(acp::Error::from)?;
         let model = session.model();
         let deleted = tokio::time::timeout(DELETE, session.delete()).await;
         Ok(Answered {

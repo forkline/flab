@@ -90,15 +90,3 @@ A `.wasm` runs in Wasmtime, locked in two steps ([0075](../decisions/0075-where-
 | 8. Docs and a try | "Sharing" in Extending Flab with pictures of the question, and a try by somebody who only has the guide, with a repository on a real Git host, on Linux and macOS | S | The person says in their own words what an extension with a command can do |
 
 1 to 4 belong together and are useful without the rest. 5 comes before 6, because nothing should be made to share without it. The list, "Add to Flab" and updates by themselves [wait for the name](../decisions/0072-what-an-extension-is-made-of.md#what-waits-for-the-list).
-
-## Step 21. A week in Flab
-
-**Result:** the proof that V1 works.
-
-- Five working days building Flab in Flab. Another tool only when Flab can't do something, and each time gets one line: what, why and how long it took.
-- At the end of each day, fix the one thing that cost the most.
-- Measure: time to open, time until a conversation can be used, memory after a day, runs accepted at the first try, and how often we left.
-
-**Done when** the list in [the plan](../plan.md#v1) is true.
-
-Afterwards, write what we learned into an experiment record, turn rescued runs into cases, and review the order of V2.
