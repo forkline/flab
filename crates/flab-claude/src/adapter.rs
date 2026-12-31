@@ -240,7 +240,7 @@ impl Adapter {
             opening: None,
             place: folder.clone(),
             folder: None,
-            options: Options::default(),
+            options: Options::of(resume),
             // The same for each process of a session, or its history would name other tools and
             // none of it would still be cached.
             servers: Servers::given(&params["mcpServers"], &session[..8], self.writing),

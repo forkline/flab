@@ -39,7 +39,13 @@ pub struct Options {
     /// As `claude` listed them.
     pub models: Vec<Value>,
     pub mode: String,
-    /// The one before plan mode, which comes back after it.
+    /// The session is loaded again, so its process begins in a mode that needn't be the one that
+    /// the session had.
+    is_loaded: bool,
+    /// The mode is only the one in which the process of a loaded session began.
+    is_foreign: bool,
+    /// The one before plan mode, which comes back after it. In a loaded session, it is one that was
+    /// set or taken in this process.
     before_plan: Option<String>,
     /// The person's own settings let this session ask nothing, so `claude` takes that mode too.
     bypass: bool,
@@ -50,6 +56,14 @@ pub struct Options {
 }
 
 impl Options {
+    /// Those of a new session, or of one that is loaded again.
+    pub fn of(is_loaded: bool) -> Self {
+        Self {
+            is_loaded,
+            ..Self::default()
+        }
+    }
+
     pub fn list(&self) -> Value {
         let modes = MODES
             .iter()
@@ -108,6 +122,7 @@ impl Options {
     /// The mode in which `claude` says that it begins.
     pub fn begins_in(&mut self, mode: String) {
         self.bypass = mode == BYPASS;
+        self.is_foreign = self.is_loaded;
         self.mode = mode;
     }
 
@@ -159,8 +174,10 @@ impl Options {
 
     pub fn now_in(&mut self, mode: String) {
         if mode == PLAN && self.mode != PLAN {
-            self.before_plan = Some(std::mem::take(&mut self.mode)).filter(|one| !one.is_empty());
+            let before = Some(std::mem::take(&mut self.mode));
+            self.before_plan = before.filter(|one| !one.is_empty() && !self.is_foreign);
         }
+        self.is_foreign = false;
         self.mode = mode;
     }
 
@@ -327,6 +344,23 @@ mod tests {
             options.read(&json!({"effective": effective, "sources": sources}));
             assert_eq!(options.takes(BYPASS), takes, "{begins} {own} {effective}");
             assert_eq!(options.after_plan(), "default");
+        }
+    }
+
+    #[test]
+    fn the_mode_that_a_loaded_session_begins_in_is_not_the_one_before_a_plan() {
+        for mode in ["acceptEdits", "auto", "dontAsk", BYPASS] {
+            for (is_loaded, after) in [(false, mode), (true, "default")] {
+                let mut options = Options::of(is_loaded);
+                options.begins_in(mode.to_owned());
+                options.now_in(PLAN.to_owned());
+                assert_eq!(options.after_plan(), after, "{mode}, loaded: {is_loaded}");
+
+                // What is set from then on counts, also the same one.
+                options.now_in(mode.to_owned());
+                options.now_in(PLAN.to_owned());
+                assert_eq!(options.after_plan(), mode, "loaded: {is_loaded}");
+            }
         }
     }
 
