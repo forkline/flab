@@ -866,32 +866,6 @@ test('a button that was scrolled to counts at the next press', async ({ page, cr
   await expect(field(page)).toHaveValue('')
 })
 
-test('a short question keeps no room for a line that only a long one has', async ({
-  page,
-  create,
-}) => {
-  await page.setViewportSize({ width: 390, height: 640 })
-  // What is below the question has more room for a moment, as when the field is still open.
-  await page.addInitScript(() => {
-    new MutationObserver((_, observer) => {
-      const above = document.querySelector('.strip article')?.closest<HTMLElement>('.above')
-      if (!above) return
-      observer.disconnect()
-      above.style.maxHeight = '100px'
-      setTimeout(() => (above.style.maxHeight = ''), 60)
-    }).observe(document, { childList: true, subtree: true })
-  })
-  const bench = await create({ talk: [[asks('pnpm test'), 'answered']] })
-  await bench.serve()
-  await openTalk(page, bench)
-  await write(page, 'Run it')
-  await asked(bench)
-  const card = strip(page).getByRole('article')
-  const once = card.getByRole('button', { name: 'Allow once' })
-  await expect(once).not.toHaveAttribute('aria-disabled', 'true')
-  await expect(card.locator('p[role=status]')).toHaveCount(0)
-})
-
 for (const [width, height] of [
   [390, 844],
   [360, 640],
@@ -971,6 +945,32 @@ for (const [width, height] of [
     expect(seen / line).toBeGreaterThanOrEqual(5)
   })
 }
+
+test('a command that fits keeps no place for a line about scrolling', async ({ page, create }) => {
+  await page.setViewportSize({ width: 390, height: 640 })
+  const command = 'pnpm test receipts --reporter=dot && git diff --stat'
+  const bench = await create({ talk: [[asks(command, 'packages/shop'), 'answered']] })
+  await bench.serve()
+  await openTalk(page, bench)
+  // Too little room while the question comes, as for a moment on a phone, before the conversation
+  // has the whole screen.
+  await resize(page, { width: 390, height: 380 })
+  await write(page, 'Run it')
+  await asked(bench)
+  const card = strip(page).getByRole('article')
+  await expect(card).toContainText('Scroll to its end to allow it')
+  // All of it comes into sight by itself, and nobody scrolled to it.
+  await resize(page, { width: 390, height: 640 })
+  const once = card.getByRole('button', { name: 'Allow once' })
+  await expect(once).not.toHaveAttribute('aria-disabled', 'true')
+  // Then the keyboard opens.
+  await resize(page, { width: 390, height: 420 })
+  for (const part of ['h3', '.part:nth-of-type(1) pre', '.part:nth-of-type(2) pre']) {
+    const { seen, all } = await inSight(card, part)
+    expect(seen, part).toBeGreaterThanOrEqual(all - 1)
+  }
+  await expect(card).not.toContainText('That is all of it')
+})
 
 test('the first key of a message doesn’t make “Enter” wait', async ({ page, create }) => {
   const bench = await create({ talk: [[{ say: 'Here.' }]] })

@@ -90,6 +90,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 103 | [Why did Flab ask about a press that was real?](0103-presses-that-flab-wasnt-sure-of.md) | It went by when the keyboard came into the tool. It now goes by where the last press was, which a few lines of its own in each tool's page tell. |
 | 104 | [Why did "Start a run" lead to "Add a product"?](0104-a-run-asked-for-before-the-products-were-read.md) | Flab took a list of products that it had not read yet for an empty one. The form now waits for it. |
 | 106 | [Why did two buttons of Today jump on a phone?](0106-the-buttons-that-a-late-link-pushed.md) | A link after them, not seen yet, was shorter before Flab had said what is left to set up. What follows them now has a row of its own. |
+| 107 | [Why was a short command cut under its answers?](0107-the-line-that-kept-its-place.md) | For a moment the card had too little room, and said to scroll to the end. All of it came into sight by itself, but the line kept its place, unseen, and pushed the folder under the answers when the keyboard opened. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
