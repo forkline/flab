@@ -45,8 +45,8 @@ pub use said::{
 pub use same::Covers;
 pub use started::Started;
 pub use state::{
-    Allowed, Allows, Asks, Became, Closing, Kind, Look, MAIN, Open, Report, RunsOn, State, Usage,
-    Watch, has_runner,
+    Allowed, Allows, Asks, Became, Closing, ContextUse, Kind, Look, MAIN, Open, Report, RunsOn,
+    State, Usage, Watch, has_runner,
 };
 pub use wide::Wide;
 

@@ -47,6 +47,11 @@ The description of a session says:
 
 It comes from the command, the answer to `initialize` and the answer that opens a session. A new event, `session.described`, keeps it in the record right after `session.opened`. Older records don't have it. The API gives it for the latest session of a conversation, and for each engine: from the latest conversation that had the command which the engine has now, and otherwise as far as that command says.
 
+**How full the context is goes through the harness too,** though a description doesn't have it. The API gives it as `context` in a conversation's `usage`, with `used` and `size`. ACP's way is `usage_update`, where a size of 0 stands for one that isn't known. A harness can read more into an engine's updates:
+
+- **OpenCode says 200,000 for a model whose size nobody told it,** and a model can have exactly that. So this one size comes with `size_unsure: true`: show `used`, and warn of nothing from it. After a summary that went through, OpenCode says nothing until the next turn, so what it said before is dropped ([experiment 133](../experiments/0133-how-full-an-engine-says-its-context-is.md)).
+- **For Claude Code only what the adapter marks as said of the session counts** ([0100](0100-claude-code-through-an-adapter-of-flabs-own.md#what-building-it-settled)). Records from before have a size that can be too large.
+
 **It survives a newer Flab.** Fields, operations and values that a version doesn't know are kept when it reads and writes them again. A field or an operation whose value has another type than the version expects counts as unknown, and isn't written again. The rest stays. Neither makes a line of the record unreadable. If what is there isn't a description at all, only the description is left out.
 
 **The text in it is a stranger's,** so it is cut and cleaned. What an engine says about itself never widens what it may do. **`id`, `name` and `tried` are what the engine says about itself,** so they are for showing and wording only: any engine can claim to be another. Whatever protects somebody goes by the command.
