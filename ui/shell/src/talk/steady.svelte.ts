@@ -39,6 +39,8 @@ export class Steady {
         this.#since = performance.now()
         this.#place = this.#placeNow()
         setTimeout(() => {
+          // It can have slid here meanwhile, such as a panel that gets another place.
+          if (mine === this.#turn) this.look()
           if (mine === this.#turn) this.ready = true
         }, settle)
       }),

@@ -955,18 +955,18 @@ fn a_person_keeps_the_tools_that_they_saw() {
     let asked = talk.run("cost", None);
     assert_eq!(talk.allow("cost", &Value::Null, &asked, None), 200);
 
-    // They look at another one, and the agent shows one more, which is no turn of the draft.
+    // They look at another one, and the agent shows one more.
     talk.show("cost", &saying("two")).unwrap();
     let read = talk.read(None);
     let more = with_column(&read.yaml(), "{ id: more, tool: flab/work-list }");
     talk.workspace(&more, read.turn).unwrap();
     let looked = talk.draft();
     talk.show("cost", &saying("three")).unwrap();
-    assert_eq!(talk.draft()["turn"], looked["turn"]);
+    let now = talk.draft()["turn"].clone();
+    assert_eq!(now, looked["turn"].as_u64().unwrap() + 1);
 
     let commits = talk.flab.log().len();
-    let mut wanted =
-        json!({"turn": looked["turn"], "seen": looked["seen"], "base": "b", "key": "later"});
+    let mut wanted = json!({"turn": now, "seen": looked["seen"], "base": "b", "key": "later"});
     for seen in [
         Value::Null,
         json!({}),
@@ -1025,4 +1025,140 @@ fn a_panel_whose_tool_alone_changes_has_a_mark() {
     assert_eq!(marks(), with_cost(Value::Null));
     talk.show("cost", &saying("two")).unwrap();
     assert_eq!(marks(), with_cost(json!("changed")));
+}
+
+/// What the conversation shows of the tool `cost`, as the agent would read it.
+fn agents_cost(talk: &Talk) -> String {
+    let read = json!({"read": "tools/cost/extension.yaml"});
+    talk.call("tool_guide", read).unwrap()
+}
+
+/// The revision that the panel `cost` shows, and what is in it.
+fn cost_in(talk: &Talk) -> Option<String> {
+    let view = talk.draft();
+    let columns = view["columns"].as_array().unwrap().iter();
+    let mut panels = columns.flat_map(|column| column["panels"].as_array().unwrap());
+    let panel = panels
+        .find(|panel| panel["id"] == "cost")
+        .expect("it is there");
+    let revision = panel["shown"]["revision"].as_u64()?;
+    let title = talk.preview("cost", revision)["title"].clone();
+    Some(title.as_str().unwrap().to_owned())
+}
+
+#[test]
+fn a_version_of_a_tool_is_a_step_that_goes_back_and_forth() {
+    let talk = Talk::begin(&[]);
+    let step = |what: &str| {
+        let turn = talk.draft()["turn"].clone();
+        talk.done("/change", &json!({"turn": turn, "do": what}))
+    };
+    let can = |view: &Value| (view["can_undo"] == true, view["can_redo"] == true);
+    talk.show("cost", &saying("one")).unwrap();
+    talk.workspace(COSTS, 0).unwrap();
+    talk.show("cost", &saying("two")).unwrap();
+    talk.show("cost", &saying("three")).unwrap();
+    let view = talk.draft();
+    assert_eq!(view["steps"].as_array().unwrap().len(), 3, "{view}");
+    let last = &view["steps"][2];
+    assert_eq!(
+        (&last["did"], &last["by"]),
+        (&json!("tool"), &json!("agent"))
+    );
+    assert_eq!(last["changes"][0]["panel"], "cost");
+    assert_eq!(can(&view), (true, false));
+
+    // Only the tool goes back, and the workspace stays.
+    let view = step("undo");
+    assert_eq!(ids(&view), [["runs"], ["cost"]]);
+    assert_eq!(cost_in(&talk).unwrap(), "Says two");
+    assert!(agents_cost(&talk).contains("echo two"));
+    let view = step("undo");
+    assert_eq!(cost_in(&talk).unwrap(), "Says one");
+    assert_eq!(can(&view), (true, true));
+    // Then the workspace too, and all of it forth again.
+    let view = step("undo");
+    assert_eq!(view["columns"], json!([]));
+    assert_eq!(can(&view), (false, true));
+    for title in ["Says one", "Says two", "Says three"] {
+        step("redo");
+        assert_eq!(cost_in(&talk).unwrap(), title);
+    }
+    assert_eq!(can(&talk.draft()), (true, false));
+    let turn = talk.draft()["turn"].clone();
+    let (status, _) = talk.person("/change", &json!({"turn": turn, "do": "redo"}));
+    assert_eq!(status, 409);
+
+    // Another step ends the way forward.
+    step("undo");
+    let said = talk.read(None);
+    assert!(
+        said.around.contains("the person took back a step"),
+        "{}",
+        said.around
+    );
+    assert!(said.around.contains("changed `cost`"), "{}", said.around);
+    talk.show("cost", &saying("four")).unwrap();
+    assert_eq!(can(&talk.draft()), (true, false));
+    step("undo");
+    assert_eq!(cost_in(&talk).unwrap(), "Says two");
+    step("undo");
+    assert_eq!(cost_in(&talk).unwrap(), "Says one");
+
+    // "Keep" takes the one that is there.
+    let view = talk.draft();
+    let revision = talk.tools()[0]["revision"].clone();
+    let mut wanted = keep(view["turn"].as_u64().unwrap(), "press");
+    wanted["tools"] = json!({"cost": revision});
+    talk.done("/keep", &wanted);
+    assert!(talk.kept("cost").contains("echo one"));
+
+    // After it, one step back is what was kept, and that says so.
+    talk.show("cost", &saying("five")).unwrap();
+    assert_eq!(talk.draft()["kept"]["is_now"], false);
+    let view = step("undo");
+    assert_eq!(view["kept"]["is_now"], true, "{view}");
+    assert_eq!(cost_in(&talk), None);
+    assert_eq!(can(&view), (false, true));
+    assert!(agents_cost(&talk).contains("echo one"));
+
+    // It can be taken back from there, and kept again.
+    talk.done("/take-back", &json!({"turn": view["turn"], "key": "back"}));
+    assert!(!talk.flab.bench.path("flab/tools/cost").exists());
+    assert_eq!(cost_in(&talk).unwrap(), "Says one");
+    assert_eq!(talk.tools()[0]["new"], true);
+    let view = talk.draft();
+    let mut wanted = keep(view["turn"].as_u64().unwrap(), "again");
+    wanted["tools"] = json!({"cost": talk.tools()[0]["revision"]});
+    talk.done("/keep", &wanted);
+    assert!(talk.kept("cost").contains("echo one"));
+}
+
+#[test]
+fn going_back_to_the_tool_that_you_have_leaves_nothing_to_decide() {
+    let talk = Talk::begin(&[
+        ("tools/cost/extension.yaml", &saying("mine")),
+        ("workspaces/mine.yaml", COSTS),
+    ]);
+    talk.read(Some("mine"));
+    let more = with_column(COSTS, "{ id: more, tool: flab/work-list }");
+    let show = json!({"content": more, "turn": 0, "name": "mine"});
+    talk.call("show_workspace", show).unwrap();
+    talk.show("cost", &saying("two")).unwrap();
+    assert_eq!(cost_in(&talk).unwrap(), "Says two");
+    // Its own step makes no turn old that the agent knows.
+    let known = talk.draft()["turn"].as_u64().unwrap() - 1;
+    let less = more.replace("title: Costs", "title: Costs, and more");
+    let said = talk.workspace(&less, known).unwrap_err();
+    assert!(said.contains("stay as you read them"), "{said}");
+
+    let turn = talk.draft()["turn"].clone();
+    let view = talk.done("/change", &json!({"turn": turn, "do": "undo"}));
+    assert_eq!(cost_in(&talk), None, "{view}");
+    assert_eq!(talk.tools()[0]["decided"], "kept");
+    assert!(agents_cost(&talk).contains("echo mine"));
+    let turn = &view["turn"];
+    talk.done("/change", &json!({"turn": turn, "do": "redo"}));
+    assert_eq!(cost_in(&talk).unwrap(), "Says two");
+    assert_eq!(talk.tools()[0]["new"], Value::Null);
 }

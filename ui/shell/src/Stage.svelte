@@ -62,6 +62,8 @@ interface Props {
   panel?: PanelOf | undefined
   /** The one that the workspace has, if that isn't the newest. */
   revision?: number | undefined
+  /** It was in a workspace, which “Undo” took back. */
+  onRedo?: (() => void) | undefined
   /** There is something to look at, which says what it reads and gives. */
   onBuilt?: ((tool: LocalTool, revision: number) => void) | undefined
 }
@@ -86,6 +88,7 @@ let {
   onKept,
   panel,
   revision,
+  onRedo,
   onBuilt,
 }: Props = $props()
 
@@ -192,7 +195,7 @@ const placeNow = () => {
 }
 const steady = new Steady(placeNow, () => false)
 $effect(() => {
-  void [made?.canKeep, made?.isKept, made?.canRepair, shown?.revision, choosesPlace]
+  void [made?.canKeep, made?.isKept, made?.canRepair, shown?.revision, choosesPlace, onRedo !== undefined]
   steady.touch()
 })
 const press = (can: boolean | undefined, what: () => void) => (event: Event) => {
@@ -432,6 +435,9 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
         {/if}
       {:else}
         <p><strong>Not kept yet</strong></p>
+        {#if onRedo}
+          <button aria-disabled={isOff(true)} onclick={press(true, onRedo)}>Redo</button>
+        {/if}
         {#if shown.decided !== 'put_away'}
           <button aria-disabled={isOff(true)} onclick={press(true, () => void made.putAway())}>
             Put it away
@@ -799,7 +805,7 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
 
     /* The one above says that it is kept. */
     .kept {
-      visibility: hidden;
+      display: none;
     }
   }
 </style>

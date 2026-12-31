@@ -176,9 +176,9 @@ impl Tools {
 
         // The draft is there again: what was kept, or what was done with it since.
         let latest = draft.latest()?;
-        let source = if latest.turn == kept.turn {
+        let source = if latest.source == kept.turn {
             let versions = &draft.meta.versions;
-            let before = versions.len().checked_sub(2).map(|index| &versions[index]);
+            let before = versions.iter().rev().find(|one| one.turn < kept.turn);
             before.map_or(latest.source, |one| one.source)
         } else {
             latest.source
@@ -194,6 +194,7 @@ impl Tools {
             by: Actor::Person,
             did: Did::TakenBack,
             source: Some(source),
+            ahead: Vec::new(),
             message: 0,
             after: last_entry(core, id),
             known: &known::known(core, &dir, &flab.manifests()?),

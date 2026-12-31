@@ -46,12 +46,8 @@ export class Drafting {
   /** Of a press that nobody knows the end of, so that the next one means the same. */
   #key: string | undefined
   readonly #panels = $derived(panelsIn(this.draft?.columns ?? []))
-  /** Nothing is new since it was kept. A newer version of a tool alone is no turn of the draft. */
-  readonly isKept = $derived(
-    this.draft?.kept !== undefined &&
-      this.draft.kept.turn === this.draft.turn &&
-      !this.#panels.some(({ shown }) => shown),
-  )
+  /** Nothing is new since it was kept. */
+  readonly isKept = $derived(this.draft?.kept?.is_now === true)
   /** The tools that “Keep” puts into yours, or changes there. */
   readonly tools = $derived.by(() => {
     const names = new Set(this.#panels.flatMap(({ shown }) => (shown ? [shown.tool] : [])))
@@ -206,6 +202,13 @@ export class Drafting {
     })
   }
 
+  /** Brings back what the last “Undo” took. */
+  redo() {
+    return this.#doing(async () => {
+      if (this.draft?.can_redo) await this.#change(this.draft.turn, { do: 'redo' })
+    })
+  }
+
   /** How it was after this step. */
   backTo(turn: number) {
     return this.#doing(async () => {
@@ -264,7 +267,11 @@ export class Drafting {
   revisionOf(tool: string | undefined): number | undefined {
     const panels = this.#panels.filter((one) => one.tool === tool)
     const shown = panels.find((one) => one.shown)?.shown?.revision
-    return shown ?? (panels.length > 0 ? this.#kept[tool ?? ''] : undefined)
+    if (shown !== undefined || panels.length === 0) return shown
+    const kept = this.#kept[tool ?? '']
+    // Going back to what was kept gives it a new number.
+    const now = this.#of.talk()?.tools?.find(({ name }) => `local/${name}` === tool)
+    return kept !== undefined && now?.decided === 'kept' ? now.revision : kept
   }
 
   /** In a new workspace all is new, so nothing says so. */

@@ -24,8 +24,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 
 use flab_factory::{
-    OWN_WORKSPACES, WORKSPACES, Workspace, check_workspace_name, read_draft, read_workspace,
-    workspace_files, write_yaml,
+    OWN_WORKSPACES, WORKSPACES, Workspace, WorkspacePanel, check_workspace_name, read_draft,
+    read_workspace, workspace_files, write_yaml,
 };
 use flab_runner::asker::Asker;
 use flab_runner::talk;
@@ -42,6 +42,7 @@ use crate::error::at;
 use crate::off::Extension;
 use crate::tools::Tools;
 use crate::tools::edit::may_edit;
+use crate::tools::shown::{self, ShownTool};
 use crate::{Conversation, Core, EntryFilter, Error, Result, folder};
 use check::{PanelChange, What};
 
@@ -123,9 +124,13 @@ pub(super) enum Did {
     Begin,
     /// The agent sent the workspace.
     Change,
+    /// It showed another version of a tool that is in it.
+    Tool,
     /// The person arranged it.
     Arrange,
     Undo,
+    /// What "Undo" took back is there again.
+    Redo,
     Back,
     /// "Keep". The draft began anew from what the workspace says then.
     Kept,
@@ -177,6 +182,13 @@ struct Version {
     after: u64,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     changes: Vec<PanelChange>,
+    /// Which version of each tool of the Flab repository its panels had, as `ShownTool::origin`
+    /// says it. Missing in old files.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    tools: Option<BTreeMap<String, u64>>,
+    /// The sources that "Redo" goes to, the next one last. Whatever is done otherwise ends that.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    ahead: Vec<u64>,
 }
 
 /// What makes a new version.
@@ -185,6 +197,7 @@ struct Step<'a> {
     did: Did,
     /// The version that it goes back to, if it does.
     source: Option<u64>,
+    ahead: Vec<u64>,
     message: u32,
     after: u64,
     known: &'a BTreeMap<String, known::Known>,
@@ -286,10 +299,51 @@ impl Draft {
         self.content(self.latest()?.turn)
     }
 
-    /// Whether the draft says what the workspace said.
+    /// Whether the draft says what the workspace said. A tool in it can be another one.
     fn is_clean(&self) -> bool {
-        let latest = self.meta.versions.last();
-        latest.is_none_or(|latest| latest.source == self.meta.base_turn)
+        let Some(latest) = self.meta.versions.last() else {
+            return true;
+        };
+        let base = self.meta.base_turn;
+        let is_same = || Ok::<_, Error>(self.content(latest.turn)? == self.content(base)?);
+        latest.source == base || is_same().unwrap_or_default()
+    }
+
+    /// Nothing is new since "Keep".
+    fn is_kept(&self) -> bool {
+        let source = self.meta.versions.last().map(|latest| latest.source);
+        let shown = known::shown_tools(&self.dir);
+        let tools = self.latest().ok().and_then(|latest| latest.tools.as_ref());
+        let mut names = tools.into_iter().flatten().map(|(name, _)| name);
+        let kept = self.meta.kept.as_ref().map(|kept| kept.turn);
+        kept.is_some() && source == kept && !names.any(|name| shown.contains_key(name))
+    }
+
+    /// Which version of each tool the panels of this text have now.
+    fn tools_of(&self, text: &str) -> BTreeMap<String, u64> {
+        let workspace = read(text, self.name().unwrap_or("new"));
+        let shown = shown::read(&self.dir);
+        let origin = |name: &str| {
+            let tool = shown.iter().find(|tool| tool.name == name);
+            tool.map_or(0, ShownTool::origin)
+        };
+        let panels = workspace.panels().into_iter();
+        panels
+            .filter_map(tool_of)
+            .map(|name| (name.to_owned(), origin(name)))
+            .collect()
+    }
+
+    /// Puts the tools back that this version had.
+    fn restore_tools(&self, core: &Core, version: &Version, by: &Asker) -> Result<()> {
+        for (name, origin) in version.tools.iter().flatten() {
+            let shown = shown::read(&self.dir);
+            let now = shown.iter().find(|tool| tool.name == *name);
+            if now.is_some_and(|now| now.origin() != *origin) {
+                shown::go_back(core, &self.dir, name, *origin, by)?;
+            }
+        }
+        Ok(())
     }
 
     /// Begins from what the workspace says. The turn goes on, unless there was none. The steps
@@ -301,6 +355,7 @@ impl Draft {
             self.meta.turn + 1
         };
         self.put_content(turn, text)?;
+        let tools = self.tools_of(text);
         self.meta.turn = turn;
         self.meta.base_turn = turn;
         self.meta.base_hash = hash_of(text);
@@ -315,6 +370,8 @@ impl Draft {
             message: 0,
             after: 0,
             changes: Vec::new(),
+            tools: Some(tools),
+            ahead: Vec::new(),
         });
         self.put_away_old()
     }
@@ -344,7 +401,26 @@ impl Draft {
     /// Adds a version with this text.
     fn push(&mut self, text: &str, stem: &str, step: Step) -> Result<()> {
         let before = read(&self.now()?, stem);
-        let changes = check::changes(&before, &read(text, stem), step.known);
+        let after = read(text, stem);
+        let mut changes = check::changes(&before, &after, step.known);
+        let tools = self.tools_of(text);
+        // Such a step can change a tool alone.
+        if matches!(step.did, Did::Tool | Did::Undo | Did::Redo | Did::Back)
+            && let Some(was) = &self.latest()?.tools
+        {
+            for panel in after.panels() {
+                let is_other = tool_of(panel).is_some_and(|name| was.get(name) != tools.get(name));
+                if is_other && !changes.iter().any(|one| one.panel == panel.id) {
+                    changes.push(PanelChange {
+                        what: What::Changed,
+                        panel: panel.id.clone(),
+                        title: check::title_of(panel, step.known),
+                        tool: panel.tool.clone(),
+                        place: None,
+                    });
+                }
+            }
+        }
         let turn = self.meta.turn + 1;
         self.put_content(turn, text)?;
         self.meta.versions.push(Version {
@@ -356,6 +432,8 @@ impl Draft {
             message: step.message,
             after: step.after,
             changes,
+            tools: Some(tools),
+            ahead: step.ahead,
         });
         self.meta.turn = turn;
         self.put_away_old()
@@ -392,14 +470,14 @@ impl Draft {
         self.name().map_or_else(|| draft_stem(id), str::to_owned)
     }
 
-    /// The newest version that the agent made, or the one that the draft began from.
+    /// The newest version that the agent sent, or the one that the draft began from.
     fn known_to_agent(&self) -> u64 {
         let by_agent = self
             .meta
             .versions
             .iter()
             .rev()
-            .find(|one| one.by == Actor::Agent);
+            .find(|one| one.did == Did::Change);
         by_agent.map_or(self.meta.base_turn, |one| one.turn)
     }
 
@@ -408,6 +486,19 @@ impl Draft {
         let after = self.meta.versions.iter().filter(|one| one.turn > turn);
         after.map(describe).collect()
     }
+
+    /// Whether the agent knows all that happened after this turn, because it only showed tools.
+    fn is_known_since(&self, turn: u64) -> bool {
+        let after = self.meta.versions.iter().filter(|one| one.turn > turn);
+        let own = after.filter(|one| one.did == Did::Tool).count() as u64;
+        turn <= self.meta.turn && own == self.meta.turn - turn
+    }
+}
+
+/// The folder of the tool of the Flab repository that this panel has.
+fn tool_of(panel: &WorkspacePanel) -> Option<&str> {
+    let tool = panel.tool.as_deref().filter(|_| panel.own.is_none())?;
+    tool.strip_prefix("local/")
 }
 
 fn read_meta(dir: &Path) -> Result<Meta> {
@@ -440,8 +531,10 @@ fn describe(version: &Version) -> String {
     let what = match version.did {
         Did::Begin => "the workspace changed, outside of this draft",
         Did::Change => "changed it",
+        Did::Tool => "showed a tool in it anew",
         Did::Arrange => "arranged it",
         Did::Undo => "took back a step",
+        Did::Redo => "wants a step after all that they had taken back",
         Did::Back => "went back to an earlier step",
         Did::Kept => "kept it",
         Did::TakenBack => "took back what they had kept",
@@ -458,6 +551,9 @@ fn describe(version: &Version) -> String {
         if !ids.is_empty() {
             all.push(format!("{word} {}", ids.join(", ")));
         }
+    }
+    if matches!(version.did, Did::Undo | Did::Redo | Did::Back) && !version.changes.is_empty() {
+        all.push("the files of its tools are as they were then".to_owned());
     }
     let how = if all.is_empty() {
         String::new()
@@ -913,7 +1009,7 @@ impl TalkAgent<'_> {
                 return Err(other_one(&draft));
             }
             let changed = draft.sync(core)?;
-            if turn != draft.meta.turn {
+            if turn != draft.meta.turn && !draft.is_known_since(turn) {
                 let since = draft.since(turn);
                 let what = if since.is_empty() {
                     "it is another one now".to_owned()
@@ -938,7 +1034,7 @@ impl TalkAgent<'_> {
             .meta
             .versions
             .iter()
-            .filter(|one| one.by == Actor::Agent && one.message == message)
+            .filter(|one| one.did == Did::Change && one.message == message)
             .count();
         if in_turn >= MOST_IN_A_TURN {
             return Err(Error::NotAllowed(format!(
@@ -956,9 +1052,10 @@ impl TalkAgent<'_> {
             file: live.as_ref().and_then(|live| live.file.as_deref()),
             live: from.as_ref(),
             known: &known,
-            is_first: draft.meta.versions.iter().all(|one| one.by != Actor::Agent),
+            is_first: draft.meta.versions.iter().all(|one| one.did != Did::Change),
         })?;
         if !is_unbound && content == current {
+            let turn = draft.meta.turn;
             return Ok(format!("It already is like this. It is turn {turn}."));
         }
         if is_unbound {
@@ -973,6 +1070,7 @@ impl TalkAgent<'_> {
             by: Actor::Agent,
             did: Did::Change,
             source: None,
+            ahead: Vec::new(),
             message,
             after: last_entry(core, &self.id),
             known: &known,
@@ -981,6 +1079,50 @@ impl TalkAgent<'_> {
         write_drafted(core, &self.id, &draft)?;
         told(&draft, &known, &read(content, &stem))
     }
+
+    /// Shows another version of a tool, which is a step of the draft if it is in there.
+    pub(in crate::tools) fn in_steps(
+        &self,
+        name: &str,
+        show: impl FnOnce() -> Result<ShownTool>,
+    ) -> Result<ShownTool> {
+        if summary(&self.dir).is_none() {
+            return show();
+        }
+        let core = self.core;
+        let mut draft = Draft::open(&self.dir)?;
+        let text = draft.now()?;
+        // A file from before these were noted.
+        let before = draft.tools_of(&text);
+        if let Some(latest) = draft.meta.versions.last_mut()
+            && latest.tools.is_none()
+        {
+            latest.tools = Some(before.clone());
+            draft.save()?;
+        }
+        let tool = show()?;
+        if draft.tools_of(&text).get(name) != before.get(name) {
+            let step = Step {
+                by: Actor::Agent,
+                did: Did::Tool,
+                source: None,
+                ahead: Vec::new(),
+                message: talk::inspect(&self.dir)?.turn,
+                after: last_entry(core, &self.id),
+                known: &known::known(core, &self.dir, &[]),
+            };
+            let stem = draft.stem(&self.id);
+            draft.push(&text, &stem, step)?;
+        }
+        Ok(tool)
+    }
+}
+
+/// The revisions of this tool that a step of the draft in this folder can go back to.
+pub(in crate::tools) fn needs(dir: &Path, name: &str) -> BTreeSet<u64> {
+    let versions = read_meta(dir).unwrap_or_default().versions;
+    let tools = versions.iter().flat_map(|one| &one.tools);
+    tools.filter_map(|tools| tools.get(name).copied()).collect()
 }
 
 fn other_one(draft: &Draft) -> Error {
@@ -1039,6 +1181,7 @@ pub struct DraftChange {
 enum Does {
     Arrange,
     Undo,
+    Redo,
     Back,
 }
 
@@ -1087,10 +1230,11 @@ impl Tools {
             ));
         }
         let known = known::known(core, &dir, flabs);
-        let step = |did, source| Step {
+        let step = |did, source, ahead| Step {
             by: Actor::Person,
             did,
             source,
+            ahead,
             message: 0,
             after: last_entry(core, id),
             known: &known,
@@ -1100,7 +1244,7 @@ impl Tools {
                 let current = draft.now()?;
                 let next = arranged(core, id, &draft, &current, change)?;
                 if next != current && !is_resend {
-                    draft.push(&next, &stem, step(Did::Arrange, None))?;
+                    draft.push(&next, &stem, step(Did::Arrange, None, Vec::new()))?;
                 } else if is_resend && next != current {
                     return Err(Error::Conflict(
                         "the draft changed meanwhile. Look at it again".to_owned(),
@@ -1113,7 +1257,22 @@ impl Tools {
                 };
                 let target = draft.meta.versions[before].clone();
                 let text = draft.content(target.turn)?;
-                draft.push(&text, &stem, step(Did::Undo, Some(target.source)))?;
+                let latest = draft.latest()?;
+                let mut ahead = latest.ahead.clone();
+                ahead.push(latest.source);
+                draft.restore_tools(core, &target, by)?;
+                draft.push(&text, &stem, step(Did::Undo, Some(target.source), ahead))?;
+            }
+            Does::Redo => {
+                let Some(target) = next_of(&draft)?.cloned() else {
+                    let message = "there is nothing that was taken back";
+                    return Err(Error::Conflict(message.to_owned()));
+                };
+                let text = draft.content(target.turn)?;
+                let mut ahead = draft.latest()?.ahead.clone();
+                ahead.pop();
+                draft.restore_tools(core, &target, by)?;
+                draft.push(&text, &stem, step(Did::Redo, Some(target.source), ahead))?;
             }
             Does::Back => {
                 let turn = change.to.as_ref().and_then(Value::as_u64);
@@ -1126,7 +1285,9 @@ impl Tools {
                 };
                 let target = draft.meta.versions[index].clone();
                 let text = draft.content(target.turn)?;
-                draft.push(&text, &stem, step(Did::Back, Some(target.source)))?;
+                draft.restore_tools(core, &target, by)?;
+                let step = step(Did::Back, Some(target.source), Vec::new());
+                draft.push(&text, &stem, step)?;
             }
         }
         write_drafted(core, id, &draft)?;
@@ -1244,10 +1405,12 @@ impl Tools {
             "taken_out": taken_out,
             "steps": steps,
             "can_undo": before_of(draft)?.is_some(),
+            "can_redo": next_of(draft)?.is_some(),
         });
         if let Some(kept) = &draft.meta.kept {
             view["kept"] = json!({
                 "turn": kept.turn, "name": kept.name, "at": kept.at, "tools": kept.tools,
+                "is_now": draft.is_kept(),
             });
         }
         Ok(view)
@@ -1263,6 +1426,13 @@ fn before_of(draft: &Draft) -> Result<Option<usize>> {
     let index = found.unwrap_or(versions.len() - 1);
     let is_base = matches!(versions[index].did, Did::Begin | Did::Kept);
     Ok((!is_base).then(|| index.checked_sub(1)).flatten())
+}
+
+/// The version that "Redo" goes to, which is what the last "Undo" took back.
+fn next_of(draft: &Draft) -> Result<Option<&Version>> {
+    let next = draft.latest()?.ahead.last();
+    let mut versions = draft.meta.versions.iter().rev();
+    Ok(next.and_then(|next| versions.find(|one| one.source == *next)))
 }
 
 /// The number of the last entry of the main agent, which is where a step belongs.

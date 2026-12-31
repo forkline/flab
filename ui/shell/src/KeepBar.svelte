@@ -93,4 +93,16 @@ $effect(() => {
     }
   }
 
+  /* What it says has a line of its own if three buttons leave no room for it. */
+  @media (width < 760px) {
+    .keep {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      row-gap: 0;
+    }
+
+    .keep > :global(p) {
+      flex: 1 1 auto;
+    }
+  }
 </style>

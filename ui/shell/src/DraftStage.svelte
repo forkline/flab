@@ -212,6 +212,7 @@ const isMade = (slot: Opened) =>
     {onChoose}
     {onKept}
     revision={drafting?.revisionOf(`local/${tool}`)}
+    onRedo={alone && draft?.can_redo ? () => void drafting?.redo() : undefined}
     onBuilt={(built, revision) => drafting?.took(built, revision)}
     panel={slot && wired && !alone
       ? { id: slot.id, mark: drafting?.markOf(slot.panel?.id), wired, onMenu: () => boards.onMenu(board, slot) }
@@ -285,6 +286,7 @@ const isMade = (slot: Opened) =>
     />
   {:else}
     {@render stage(name, undefined, undefined)}
+    {#if draft?.can_redo}{@render bar()}{/if}
   {/if}
 </section>
 

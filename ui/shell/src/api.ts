@@ -559,14 +559,17 @@ export interface DraftWorkspace {
   taken_out: { id: string; tool?: string; title?: string }[]
   steps: DraftStep[]
   can_undo: boolean
-  /** The last “Keep”, while it can be taken back. */
-  kept?: { turn: number; name: string; at: string; tools: string[] }
+  /** The last thing was “Undo”, so there is a way forward again. */
+  can_redo: boolean
+  /** The last “Keep”, while it can be taken back. `is_now` says that nothing is new since. */
+  kept?: { turn: number; name: string; at: string; tools: string[]; is_now: boolean }
 }
 
 export interface DraftStep {
   turn: number
   by: 'agent' | 'person'
-  did: 'change' | 'arrange' | 'undo' | 'back' | 'kept' | 'taken_back'
+  /** `tool` is another version of a tool that is in it. */
+  did: 'change' | 'tool' | 'arrange' | 'undo' | 'redo' | 'back' | 'kept' | 'taken_back'
   at: string
   /** The number of the entry of the conversation that it comes after. */
   after: number

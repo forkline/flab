@@ -141,7 +141,7 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 
 - **A panel that a step changed has a soft ring for a moment,** also for those who want less motion. On a phone, the button with its name says that it has something new.
 - **In a workspace that you had, "New" and "Changed" stand at the panel's title.** In a new workspace all of it is new, so nothing says so. An earlier prototype had a dashed outline around each new panel. With three of them it was the loudest thing on the screen, and said nothing.
-- **"Not kept yet", with "Undo" and "Keep", is below the workspace.** It has no number of changes: nobody needs it, and panels and steps give different ones. The bar is the same for a single tool and at the same place, so "Keep" doesn't move when a tool becomes a workspace.
+- **"Not kept yet", with "Undo", "Redo" and "Keep", is below the workspace.** It has no number of changes: nobody needs it, and panels and steps give different ones. The bar is the same for a single tool and at the same place, so "Keep" doesn't move when a tool becomes a workspace.
 - **A line above the bar names the tools** that "Keep" adds to yours or changes there. A panel says "Changed" also when only its tool is another one.
 - "Show mine" on a changed panel shows yours in its place while you want it.
 
@@ -149,7 +149,10 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 
 **One line of steps, for both of you.** While there is a draft, what you arrange is a step of it too, with your name on it.
 
-- **"Undo" takes back the last one,** whoever made it, as `Ctrl+Z` does. It doesn't go back beyond the last "Keep".
+- **"Undo" takes back the last one,** whoever made it, as `Ctrl+Z` does. It doesn't go back beyond the last "Keep". "Redo" brings back what "Undo" took, until there is another step.
+- **A new version of a tool in it is a step as well,** also when nothing else changed. Each step knows the version of every tool, and "Undo", "Redo" and going back bring the tools with it. A version that comes back has a new number, and the agent goes on from its files. That "Undo" took back a tool with the whole workspace, and kept the newer version of it, was a mistake.
+- **Back at what was kept, it says "Kept",** and "Redo" is still there.
+- **What an agent shows of a tool doesn't make its own turn old,** so it can show a tool and then the workspace with it. A step of yours does.
 - **Each step in the conversation has "Back to before"**, and says which others go with it. Each step says where in the conversation it happened, and what it did to which panel.
 - The agent hears at its next call what you took back, and is told not to do it again.
 - Steps stay after a reload, the last 50, and also after the agent has ended.

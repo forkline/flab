@@ -349,6 +349,7 @@ impl Tools {
             by: Actor::Person,
             did: Did::Kept,
             source: None,
+            ahead: Vec::new(),
             message: 0,
             after: last_entry(core, id),
             known: &known::known(core, &dir, &flab.manifests()?),

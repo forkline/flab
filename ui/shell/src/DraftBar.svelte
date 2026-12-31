@@ -70,9 +70,17 @@ const isOff = (can: boolean | undefined) => !can || drafting.busy || !steady.rea
   {/if}
   {#if does}<p class="does">{does}</p>{/if}
 {/if}
+{#snippet redo()}
+  {#if draft?.can_redo}
+    <button aria-disabled={isOff(true)} onclick={press(true, () => void drafting.redo())}>
+      Redo
+    </button>
+  {/if}
+{/snippet}
 <KeepBar bind:element={low} onMoved={() => steady.look()}>
   {#if kept}
     <p role="status"><strong>Kept.</strong> <span class="quiet">The workspace{also}</span></p>
+    {@render redo()}
     <button aria-disabled={isOff(true)} onclick={press(true, () => void drafting.takeBack())}>
       Take it back
     </button>
@@ -85,6 +93,7 @@ const isOff = (can: boolean | undefined) => !can || drafting.busy || !steady.rea
     >
       Undo
     </button>
+    {@render redo()}
     <button
       class="main"
       aria-disabled={isOff(drafting.canKeep)}

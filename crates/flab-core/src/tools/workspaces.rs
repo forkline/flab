@@ -31,6 +31,7 @@ mod draft;
 mod made;
 mod save;
 
+pub(super) use draft::needs as draft_needs;
 pub use draft::{
     DraftChange, DraftKept, KeepDraft, READ_WORKSPACE, SHOW_WORKSPACE, TakeBack, TalkWorkspace,
     WishNew, WorkspaceWish,

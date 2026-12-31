@@ -222,6 +222,69 @@ test('the first step can be undone too, and the tool is alone again', async ({ p
   await expect(pressed).toHaveText('Pressed 1 times')
 })
 
+for (const [width, height] of [
+  [1360, 820],
+  [320, 640],
+] as const)
+  test(`“Undo” takes back a version of a tool alone, and “Redo” all of it, at ${width}`, async ({
+    page,
+    create,
+  }) => {
+    await page.setViewportSize({ width, height })
+    const second = { ...counter, 'main.ts': counter['main.ts'].replaceAll('Pressed', 'Second') }
+    const { bench, id } = await begin(
+      page,
+      create,
+      [arranges(beside(), 0)],
+      [shows('counter', second)],
+      [shows('counter', counter)],
+    )
+    const inside = panel(page, 'Counter').frameLocator('iframe[title="Counter"]')
+    const hasRuns = (is: boolean) =>
+      expect(
+        isPhone(page) ? stage(page).getByRole('button', { name: /^Runs/ }) : panel(page, 'Runs'),
+      ).toHaveCount(is ? 1 : 0)
+    await send(page, 'Put my runs at its left')
+    await endedTurns(bench, id, 2)
+    await send(page, 'Another word')
+    await expect(inside.getByText('Second 0 times')).toBeVisible()
+    await endedTurns(bench, id, 3)
+    await expect(inBar(page, 'Redo')).toHaveCount(0)
+
+    await press(page, 'Undo')
+    await expect(inside.getByText('Pressed 0 times')).toBeVisible()
+    await hasRuns(true)
+    // Then the workspace, and from the tool alone all of it again.
+    await press(page, 'Undo')
+    await hasRuns(false)
+    await expect(inBar(page, 'Put it away')).toBeVisible()
+    await atRest(page)
+    expect(await sticksOut(page)).toEqual(fits)
+    await press(page, 'Redo')
+    await hasRuns(true)
+    await press(page, 'Redo')
+    await expect(inside.getByText('Second 0 times')).toBeVisible()
+    await expect(inBar(page, 'Redo')).toHaveCount(0)
+
+    // After “Keep”, one step back is what was kept.
+    await press(page, 'Keep')
+    await expect(bar(page)).toContainText('Kept.')
+    expect(readFileSync(bench.path('flab/tools/counter/main.ts'), 'utf8')).toContain('Second')
+    await send(page, 'As it was')
+    await expect(inside.getByText('Pressed 0 times')).toBeVisible()
+    await endedTurns(bench, id, 4)
+    await press(page, 'Undo')
+    await expect(bar(page)).toContainText('Kept.')
+    await expect(inside.getByText('Second 0 times')).toBeVisible()
+    expect(await sticksOut(page)).toEqual(fits)
+    for (const name of ['Redo', 'Take it back']) await expect(inBar(page, name)).toBeInViewport()
+    await expect(bar(page).getByRole('link', { name: 'Open it' })).toBeInViewport({ ratio: 1 })
+    await expect(bar(page).getByText('Kept.')).toBeInViewport({ ratio: 1 })
+    await press(page, 'Redo')
+    await expect(bar(page)).toContainText('Not kept yet')
+    await expect(inside.getByText('Pressed 0 times')).toBeVisible()
+  })
+
 test('what the person arranges is a step like any other, and one that they close too', async ({
   page,
   create,
@@ -332,7 +395,7 @@ test('“Keep” keeps the version of a tool that is on the page', async ({ page
   await expect(panel(page, 'Runs')).toBeVisible()
   await expect(stage(page)).toContainText('“Keep” adds “Counter” to your tools.')
   await endedTurns(bench, id, 2)
-  // Only the tool is another one, which is no step of the draft.
+  // Only the tool is another one.
   let build = () => {}
   const mayBuild = new Promise<void>((done) => {
     build = done
