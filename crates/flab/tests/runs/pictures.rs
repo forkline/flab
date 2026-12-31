@@ -395,8 +395,10 @@ fn a_held_message_keeps_its_picture_until_it_goes() {
         about = server.get(&format!("/api/conversations/{own}"));
         about["waiting"][0]["pictures"][0]["id"] == picture.as_str() && !about["held"].is_null()
     });
-    // Sent again while it is held.
-    server.post(&path, &held);
+    // Sent again while it is held, as after an answer that got lost: it stays held.
+    let again = server.post(&path, &held);
+    assert!(!again["held"].is_null(), "{again:#}");
+    assert_eq!(again["waiting"].as_array().unwrap().len(), 1);
     assert_eq!(engine_got(&bench), Vec::<Value>::new());
 
     server.post(&path, &json!({"text": "Go on", "key": "k4"}));
