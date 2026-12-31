@@ -427,20 +427,20 @@ test('an address with a name before its host is no link in what a connector says
   await main(page).getByRole('button', { name: 'Add', exact: true }).click()
   const added = line(page, 'Issues assigned to me')
   await expect(added).toContainText('1 found')
-  // It says one address twice, and one that reads like another place.
+  // It says its note twice, with one address twice and one that reads like another place.
   const note =
     'See https://a.example/help or https://a.example/help, not https://a.example@evil.example/x.'
   await page.route('**/api/connections/look', async (route) => {
     const response = await route.fetch()
     const look = await response.json()
-    for (const one of look.connections) Object.assign(one, { notes: [note] })
+    for (const one of look.connections) Object.assign(one, { notes: [note, note] })
     await route.fulfill({ response, json: look })
   })
   await page.reload()
   await openLine(page, 'Issues assigned to me')
-  await expect(added.getByRole('link', { name: 'a.example/help' })).toHaveCount(2)
+  await expect(added.getByRole('link', { name: 'a.example/help' })).toHaveCount(4)
   await expect(added.getByRole('link', { name: /evil\.example/ })).toHaveCount(0)
-  await expect(added).toContainText('https://a.example@evil.example/x')
+  await expect(added.getByText('https://a.example@evil.example/x')).toHaveCount(2)
 })
 
 /** Flab does what it is asked, and the answer to the yes never arrives. */
