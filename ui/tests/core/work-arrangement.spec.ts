@@ -118,6 +118,32 @@ test('the keyboard goes on in what came instead of the list', async ({ page, cre
   await expect(slot(page, 'Work item')).toBeFocused()
 })
 
+test('a list that was closed comes back to its place, and leads to the detail', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  await bench.flab('add', 'Move billing', '--as-is')
+  await bench.flab('add', 'Answer the letter', '--as-is')
+  await work(page, bench, 1440)
+  await expect(slot(page, 'Work item')).toBeVisible()
+  await slot(page, 'Work items').getByRole('button', { name: 'Close Work items' }).click()
+  await expect(slot(page, 'Work items')).toHaveCount(0)
+
+  await command(page, 'Open Work items')
+  await expect(slot(page, 'Work items')).toBeVisible()
+  const isAtLeft = async () =>
+    (await box(page, 'Work items')).right <= (await box(page, 'Conversation')).left
+  expect(await isAtLeft()).toBe(true)
+  await expect(tabs(page)).toHaveCount(0)
+  await expect(slot(page, 'Work item')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Keep', exact: true }).click()
+  await expect(yours(page)).toHaveText('Arranged by you')
+  await expect.poll(isAtLeft).toBe(true)
+  await expect(slot(page, 'Work items')).toHaveCount(1)
+})
+
 test('nothing in the list sticks out of the corners of its panel', async ({ page, create }) => {
   const bench = await create({ talk: [[{ say: 'Yes.' }]] })
   await work(page, bench, 1440)

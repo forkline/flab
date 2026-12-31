@@ -294,6 +294,9 @@ test('the agents that a conversation started need both rights', async ({ page, c
   }
   /** The agents that the tool gets for a conversation, or why not. */
   const listed = async (title: string, id: string) => {
+    // They have one place in Work, and only the one in front is seen.
+    const tabs = page.getByRole('group', { name: 'Panels here', exact: true })
+    await tabs.getByRole('button', { name: title, exact: true }).click()
     const frame = await frameOf(page, title)
     return frame.evaluate(async (id) => {
       const of = { connection: 'local', kind: 'flab/conversation', id }

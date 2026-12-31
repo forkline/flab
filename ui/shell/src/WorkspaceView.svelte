@@ -279,7 +279,9 @@ const measured = (id: number) => (element: HTMLElement) => {
 /** The columns of the layout with the panels that are open, and those that the person opened. */
 function columnsOf(layout: readonly FileColumn[]) {
   const flabs = isFlabs(workspace.id)
-  const slotOf = (id: string) => board.slots.find((slot) => slot.panel?.id === id)
+  const places = board.sides()?.places
+  const slotOf = (id: string) =>
+    board.slots.find((slot) => slot.panel?.id === id) ?? places?.get(id)
   const column = (width: number | undefined, cells: Cell[]): Column => {
     const slots = cells.flatMap(inside)
     // In one of Flab's own, the panel on top says how wide its column is.
