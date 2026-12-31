@@ -164,6 +164,16 @@ From the rest of part 6:
 - **Which engine and model you talk to is only yours** ([0101](0101-shared-and-yours.md)): `"conversation": { "engine": "claude" }` in `settings.json`, next to `tool_maker`. Without it, [the usual engine](0102-first-start-without-a-tour.md#settled-while-building). The page lets you choose for each new conversation and for each tool that an agent makes. A maker that is Claude Code gets `acceptEdits`.
 - **Before the first message Flab says if Claude Code isn't signed in,** and Settings has its version, from `claude --version` and the exit code of `claude auth status`. Flab reads nothing else of it, and holds nothing back: how an agent asks is up to its harness.
 
+From the first part of [H5](../plans/workspace-and-harnesses.md), how full the context is:
+
+- **Both numbers come from `get_context_usage`** with `"detail": "summary"`, which asks no model: `totalTokens` and `maxTokens`. Until then the adapter passed on the largest `contextWindow` of `modelUsage`, which can be larger than what the session has ([experiment 133](../experiments/0133-how-full-an-engine-says-its-context-is.md)).
+- **It asks once after each `result`,** also of a turn that Claude Code began by itself. So it repeats no more than turns do, and nothing asks by a clock.
+- **No turn waits for the answer.** It goes out as a `usage_update` of its own. The one that comes with the turn's end has only the cost, and what was said before holds until the answer is there. If Claude Code can't say, the size is unknown. An answer of before another model, or of before a summary, is thrown away.
+- **A summary in the middle of a turn** (`compact_boundary`) takes back what was said: it is too much then, and the turn's end asks again.
+- **Each of these updates has a mark,** `flab/context` in `_meta`. A record without it is from the time of the window of a model, so its size isn't taken.
+- **A command's name is passed on whole or not at all,** because a cut one can't be sent. Its description keeps its beginning, up to 500 characters.
+- **Not on a press.** That would need a way from the page to the engine, and an engine that ended for being unused would have to start again. What a press shows is what was said after the latest turn.
+
 ### What changes something in Flab
 
 `write_notes` and `add_below` are the only operations of Flab's that change something, for a conversation on a goal ([0031](0031-operations-for-agents.md#two-operations-that-write)). They say so, so they aren't among those that only read.

@@ -19,6 +19,7 @@ use super::{
     SHOW_AGENTS, SigningIn,
 };
 use crate::models::shown;
+use crate::talk::ContextUse;
 
 /// Its own notification about a subagent.
 pub(crate) const CHILD_UPDATE: &str = "opencode/session/child_update";
@@ -28,6 +29,11 @@ pub(crate) const CHILD_MARK: &str = "opencode/child-session";
 pub(crate) const SCRIPT: &str = "execute";
 /// What a client says to hear from OpenCode what its subagents do.
 const CHILD_UPDATES: &str = "opencode/child-session-updates";
+/// The size that it takes for a model whose size nobody told it, and says like any other. See
+/// `docs/experiments/0133-how-full-an-engine-says-its-context-is.md`.
+const TAKEN_SIZE: u64 = 200_000;
+/// Its mark in `_meta` for a summary that takes the place of the conversation's history.
+const COMPACTION: &str = "opencode/compaction";
 /// The versions that Flab was tried with. See experiment 96.
 const TRIED: [&str; 1] = ["2.6.6"];
 /// How long a session waits for its engine to list Flab's operations. OpenCode 2.6.6 took 6.4 s to
@@ -113,6 +119,21 @@ impl Harness for OpenCode {
         let steers = steering.is_some_and(|steering| steering["supported"] == true);
         let why = "this OpenCode can't be asked whether it still works";
         description.set(SAY_IF_WORKING, steers.then_some(()).ok_or(why));
+    }
+
+    /// Two things differ from ACP's way. A model can have exactly the size that OpenCode takes
+    /// where it knows none, so that one is only said to be unsure. And no `usage_update` follows a
+    /// summary before the next turn, so what was said before is too much by then. A client that
+    /// announces ACP's `session.compaction`, as Flab doesn't, would be told of it in another way.
+    fn context_in(&self, update: &Value) -> Option<Option<ContextUse>> {
+        if update["_meta"][COMPACTION]["status"] == "completed" {
+            return Some(None);
+        }
+        (update["sessionUpdate"] == "usage_update").then(|| {
+            let mut said = ContextUse::said(update)?;
+            said.size_unsure = said.size == TAKEN_SIZE;
+            Some(said)
+        })
     }
 
     fn client_option(&self) -> Option<&'static str> {

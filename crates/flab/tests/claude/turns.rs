@@ -340,7 +340,11 @@ fn only_what_the_person_typed_can_be_a_command_or_name_a_file() {
     chat.say_with_card("/greet the log", strange);
     chat.say_with_card("What is this?", strange);
     chat.work();
-    assert_eq!(chat.look().commands, ["greet"]);
+    let look = chat.look();
+    assert_eq!(look.commands, ["greet", "bare"]);
+    // One that Claude Code says nothing about has no description.
+    let described: Vec<_> = look.command_descriptions.into_iter().collect();
+    assert_eq!(described, [("greet".into(), "Says hello".into())]);
     let got = messages(&chat);
     let text = |number: usize| {
         got[number]["message"]["content"][0]["text"]
@@ -354,6 +358,35 @@ fn only_what_the_person_typed_can_be_a_command_or_name_a_file() {
     assert!(text(2).contains("Its beginning, not a `/greet` of yours."));
     let composed = got.iter().map(|one| one["client_composed"] == true);
     assert_eq!(composed.collect::<Vec<_>>(), [false, false, true]);
+}
+
+/// The `result` of the scripted program names a window of 200,000.
+#[test]
+fn how_full_the_context_is_is_asked_of_claude_once_after_each_turn() {
+    let chat = Chat::new(&json!({
+        "context": {"totalTokens": 32_500, "maxTokens": 150_000},
+        "turns": [say("1"), say("2")],
+    }));
+    for text in ["First", "Second"] {
+        chat.say(text);
+        // Long enough for the answer, which comes after the turn.
+        assert!(chat.runner("2").wait().unwrap().success());
+        let context = chat.look().usage.context.expect("what Claude Code said");
+        assert_eq!((context.used, context.size), (32_500, 150_000));
+    }
+    let got = chat.got();
+    let asked = got
+        .iter()
+        .filter(|one| one["in"]["request"]["subtype"] == "get_context_usage");
+    assert_eq!(asked.count(), 2);
+}
+
+#[test]
+fn a_context_that_claude_doesnt_say_is_not_guessed() {
+    let chat = Chat::new(&json!({"turns": [say("1")]}));
+    chat.say("First");
+    chat.work();
+    assert_eq!(chat.look().usage.context, None);
 }
 
 #[test]

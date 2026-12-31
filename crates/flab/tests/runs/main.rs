@@ -13,6 +13,7 @@ mod choose;
 mod commands;
 mod connections;
 mod day;
+mod editor;
 mod edits;
 mod end_of_day;
 mod engine_tools;

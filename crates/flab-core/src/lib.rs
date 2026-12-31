@@ -49,6 +49,7 @@ mod day;
 mod definition_guide;
 mod definitions;
 pub mod desktop;
+mod editor;
 pub mod elsewhere;
 mod end_of_day;
 pub mod engine_models;
@@ -121,6 +122,7 @@ pub use conversations::{
 };
 pub use day::{Day, DayFile};
 pub use definition_guide::DEFINITIONS;
+pub use editor::{Editor, Editors, Opened};
 pub use end_of_day::{
     EndOfDay, Finish, FinishState, Own, OwnDay, OwnPlace, OwnTime, Press, SetOwn, Start,
 };

@@ -130,6 +130,10 @@ One title, worked out from the two files each time, so that the list, the bar ab
 
 **No limits** for time, turns or cost. Tokens and cost are shown if the engine reports them. OpenCode leaves out what the agents below used, so the screen says "without its 3 agents".
 
+**How full the context is** comes with them, if the engine says it: how many tokens of the main agent's context are used, and how many there is room for, as it said last. Flab works out neither number. It's missing where the engine says nothing, and after another model or a new session until the engine says it again. Where an engine may have taken a size without knowing it, it comes with `size_unsure`, and nothing should be warned from it ([0007](0007-acp-for-engines.md#a-harness-describes-itself)).
+
+**What a command does** comes with its name, in the engine's words, cut and cleaned like other text of a stranger. A name that couldn't be shown and sent as it is is left out.
+
 **Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers.
 
 **Its [title](#its-title)** says something, so that you can tell two apart.

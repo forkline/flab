@@ -40,6 +40,8 @@ pub struct Harness {
     pub model: Option<&'static str>,
     /// Another model that can be chosen, and what the requests to it name.
     pub other_model: (&'static str, &'static str),
+    /// The size of the context that it says for the scripted model, if its settings decide that.
+    pub window: Option<u64>,
     /// A mode in which it changes files without a question.
     pub free_mode: &'static str,
     /// A mode that a session takes only if it began in it. All others that it offers are taken.
