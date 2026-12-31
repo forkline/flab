@@ -1301,7 +1301,7 @@ Your own takes the draft's place in that panel once you set it: a message that y
 
 #### What a tool gets of an agent
 
-This is all that a tool that isn't Flab's own gets of each one, of a conversation and of a connection: `ref`, `parent`, `id`, `title`, `state`, `kind`, `started`, `ended`, `since`, `seconds`, `repository`, `container`, `place`, `role`, `stage`, `word`, `doing`, `asks`, `asked`, `waits_for`, `spans` with `state`, `from` and `to`, `tokens` with `input`, `output` and `total`, `cost` with `amount` and `currency`, `folded`, `seen`, `can`, `cannot`, `session` and `task`.
+This is all that a tool that isn't Flab's own gets of each one, of a conversation and of a connection: `ref`, `parent`, `id`, `title`, `state`, `kind`, `started`, `ended`, `since`, `seconds`, `repository`, `container`, `place`, `role`, `stage`, `word`, `doing`, `asks`, `asked`, `waits_for`, `spans` with `state`, `from` and `to`, `tokens` with `input`, `output` and `total`, `cost` with `amount` and `currency`, `folded`, `seen`, `can` and `cannot`. `session` and `task` say to which conversation it belongs, so they are there only if `flab/conversation` is in `reads` too.
 
 ### Since you looked
 

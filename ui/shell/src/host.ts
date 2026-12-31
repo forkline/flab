@@ -540,7 +540,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       wait_until,
       back_days,
       more,
-      agents: agents?.map((agent) => only(agent, ofAgent)),
+      agents: agents?.map((agent) => plainAgent(agent, manifest.reads)),
     })
     return Array.isArray(value) ? value.map(plain) : plain(value as ConnectionAgents)
   }
@@ -1101,8 +1101,7 @@ const anAsker = {
 } as const satisfies Fields<Asker>
 
 /** What only a connection says of its agents. */
-type OfAConnection =
-  'kind' | 'since' | 'seconds' | 'container' | 'asked' | 'folded' | 'session' | 'task'
+type OfAConnection = 'kind' | 'since' | 'seconds' | 'container' | 'asked' | 'folded'
 /** What a tool that isn't Flab's own gets of an agent, of a conversation and of a connection. */
 const ofAgent = {
   ref: aRef,
@@ -1132,9 +1131,12 @@ const ofAgent = {
   seen: true,
   can: true,
   cannot: { message: true, answer: true, stop: true, wake: true },
-  session: true,
-  task: true,
 } as const satisfies Fields<Agent> & { [K in OfAConnection]: true }
+/** With what belongs to a conversation, so it needs the right to read those too. */
+const ofAgentAndItsConversation = { ...ofAgent, session: true, task: true } as const
+
+const plainAgent = (agent: object, reads: string[]) =>
+  only(agent, reads.includes('flab/conversation') ? ofAgentAndItsConversation : ofAgent)
 
 /**
  * What `read` and a list give of a conversation. Of a message that waits and of an open request, it
@@ -1189,7 +1191,7 @@ const ofConversation = {
   branches: { id: true, name: true, commit: true, failed: true },
   unsure: true,
   unread: true,
-  agents: ofAgent,
+  agents: ofAgentAndItsConversation,
   started_elsewhere: { agent: true, server: true, task: true },
   copy_removed: { at: true, files: true },
   there: { service: true, container: true, seen: true, word: true, can: true },
