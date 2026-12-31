@@ -1,6 +1,6 @@
 /** A tool follows a conversation: every piece once and in order, whatever happens on the way. */
 import type { Frame, Page } from '@playwright/test'
-import { openRaw } from '../flab.ts'
+import { openRaw, tool } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench, type Server, type Step, type Turns } from './bench.ts'
 import { askCore, changeTitle, type Follower, followerIn, openFollower, pick } from './following.ts'
@@ -117,12 +117,35 @@ test('what comes from another conversation never gets into this one', async ({ p
   bench.let('one')
   await pick(page, 'Second')
   await expect.poll(async () => said((await followerIn(frame)).main, true)).toBe('only this')
+  await expect.poll(async () => (await followerIn(frame)).title).toBe('Second')
   await expect.poll(async () => (await bench.flab('show', first)).state).toBe('ready')
   const { entries } = await askCore(bench, server.url, `conversations/${second}/entries`)
   expect((await followerIn(frame)).main).toEqual(entries)
   await pick(page, 'First')
+  // It's ready for the second one too, so first it has to have the first one.
+  await expect.poll(async () => (await followerIn(frame)).title).toBe('First')
   await expect.poll(async () => (await followerIn(frame)).ready).toBe(true)
   await expectAll(bench, server, frame, first, 40)
+})
+
+test('a press in the picker counts when the list is read during it', async ({ page, create }) => {
+  const bench = await create({ talk: [...talk('one'), [{ say: 'only this' }]] })
+  await bench.serve()
+  await bench.talk('First')
+  const frame = await open(page, bench, 'First')
+  const second = await bench.talk('Second')
+  await expect.poll(async () => (await bench.flab('show', second)).state).toBe('ready')
+  const picker = tool(page, 'Picker')
+  const looks = async () => Number(await picker.locator('body').getAttribute('data-looks'))
+
+  await picker.getByRole('button', { name: 'Second' }).hover()
+  await page.mouse.down()
+  const before = await looks()
+  // The first one ends, and the list says so.
+  bench.let('one')
+  await expect.poll(looks).toBeGreaterThan(before)
+  await page.mouse.up()
+  await expect.poll(async () => (await followerIn(frame)).title).toBe('Second')
 })
 
 test('it goes on after a new start of the core and a lost connection', async ({
