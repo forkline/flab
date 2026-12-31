@@ -15,7 +15,8 @@ import { type Watched, watched } from '../watched.svelte.ts'
 import { type Form, keep, load } from './next.ts'
 import Starts from './Starts.svelte'
 import type { TalkServices } from './services.ts'
-import type { Made, NewNext, NextLook, Where } from './source.ts'
+import type { EngineAbout, Made, NewNext, NextLook, Where } from './source.ts'
+import { canLook, startsOfAny } from './starts.ts'
 import { Steady } from './steady.svelte.ts'
 import { sizeOf } from './words.ts'
 
@@ -127,19 +128,19 @@ function lookAgain() {
     void lookAtCheckout(productName)
 }
 
-/** Whether a worker can be Claude Code, which starts things of the repository by itself. */
-let claude = $state<boolean | 'failed'>()
+/** What a worker can be, because some start things of the repository by themselves. */
+let canBe = $state.raw<Record<string, EngineAbout> | 'failed'>()
 /** Why the list of engines didn’t come. */
 let noEngines = $state<string>()
 function lookForEngines() {
-  claude = undefined
+  canBe = undefined
   void talks.engines().then(
     ({ about = {} }) => {
-      claude = Object.values(about).some((one) => one.kind === 'claude' && !one.missing)
+      canBe = about
     },
     (error) => {
       noEngines = visibly(String(error))
-      claude = 'failed'
+      canBe = 'failed'
     },
   )
 }
@@ -261,8 +262,8 @@ const blocked = $derived.by(() => {
     if (from === 'commit' && !where?.commit)
       return where ? 'There is no commit to start from.' : 'Flab is still looking at the folder.'
     // What the repository starts by itself has to be there to see.
-    if (claude === 'failed') return `Flab couldn’t load the list of engines. ${noEngines}`
-    if (claude === undefined || (claude === true && !where))
+    if (canBe === 'failed') return `Flab couldn’t load the list of engines. ${noEngines}`
+    if (canBe === undefined || (canLook(canBe) && !where))
       return 'Flab is still looking at what this repository starts by itself.'
   }
   return ''
@@ -614,8 +615,10 @@ const wrote = {
         />
       {/if}
 
-      {#if make === 'run' && claude === true}
-        <Starts starts={where?.claude_starts} who="A worker that is Claude Code" />
+      {#if make === 'run' && canBe && canBe !== 'failed'}
+        {#each startsOfAny(where, canBe) as found (found.kind)}
+          <Starts {found} worker />
+        {/each}
       {/if}
 
       {#if make === 'run' && look?.copy_problem && talk.product === productName && from !== 'copy'}
@@ -700,7 +703,7 @@ const wrote = {
     {#if blocked && first}
       <p class="small quiet" role="status">
         {blocked}
-        {#if make === 'run' && claude === 'failed'}
+        {#if make === 'run' && canBe === 'failed'}
           <button onclick={lookForEngines}>Try again</button>
         {/if}
       </p>

@@ -77,7 +77,7 @@ const wish = untrack(() => new Wish(talks, () => edits.maker()))
 wish.chosen = ''
 const engine = $derived(wish.about[wish.engine])
 $effect(() => {
-  if (engine?.kind === 'claude' && !engine.missing) untrack(() => wish.check(wish.engine))
+  if (engine && !engine.missing) untrack(() => wish.check(wish.engine))
 })
 $effect(() => {
   if (live && !wish.learned) untrack(() => wish.learn())
@@ -225,9 +225,12 @@ const setUp = $derived(services.talk.openSetup)
         <p>{quoted(wish.engine)} isn’t on this computer, or Flab can’t find it.</p>
         {#if setUp}<button onclick={setUp}>Open Setup</button>{/if}
       </div>
-    {:else if engine?.kind === 'claude' && check?.signed_in === false}
+    {:else if check?.signed_in === false}
       <div class="needs" role="status">
-        <p>Claude Code isn’t signed in. Run <code>claude</code> in a terminal and sign in.</p>
+        <p>
+          {visibly(check.name)} isn’t signed in. Run <code>{visibly(check.sign_in_with)}</code> in a
+          terminal and sign in.
+        </p>
         {#if setUp}<button onclick={setUp}>Open Setup</button>{/if}
       </div>
     {:else if examples.length > 0}

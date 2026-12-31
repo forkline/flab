@@ -22,7 +22,7 @@ import type { Connections, Looking } from './connections.ts'
 import type { Followed } from './following.ts'
 import type { Ready } from './ready.ts'
 import type { Sharing } from './share.ts'
-import type { ClaudeStarts, NewNext, Talks } from './talk/source.ts'
+import type { NewNext, RepositoryStart, Talks } from './talk/source.ts'
 
 /**
  * - `live`: changes arrive as they happen.
@@ -907,7 +907,7 @@ export interface SetOwn {
   repository?: string
   /** The ignored files and what the repository starts by itself, as the form showed them. */
   included: string[]
-  starts: ClaudeStarts[]
+  starts: RepositoryStart[]
   /** Without it, nothing starts by itself. */
   time?: OwnTime
 }

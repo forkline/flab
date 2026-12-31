@@ -27,7 +27,7 @@ export class Wish {
   #model = $state.raw({ engine: '', name: '' })
   #mode = $state.raw({ engine: '', name: '' })
   about = $state.raw<Record<string, EngineAbout>>({})
-  /** What Claude Code said about itself, by the name of the engine. */
+  /** What the engines that Flab can ask said about themselves, by their names. */
   checks = $state.raw<Record<string, EngineCheck>>({})
   /** Whether Flab has said which engines there are. */
   learned = $state(false)
@@ -62,7 +62,7 @@ export class Wish {
     )
   }
 
-  /** Asks an installed Claude Code for its version and whether it is signed in. */
+  /** Asks an installed engine for its version and whether it is signed in, if Flab can. */
   check(name: string) {
     void this.#talks.engine(name).then(
       (found) => {

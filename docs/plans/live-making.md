@@ -1,6 +1,6 @@
 # Making by talking, live, and the queue
 
-**Decided on 28 December 2026,** as what comes after 0.1.0-rc.4. **Of the parts, [the first](#1-a-preview-opens-by-itself), [the third](#3-engine-and-model-in-the-field), steps A and B of [the fourth](#4-one-conversation-for-a-tool-or-a-whole-workspace) and [16](#16-commands-of-this-conversation) are built,** and the times below are aims or estimates unless they say that they were measured. [How the queue works](../decisions/0019-today.md#the-queue-one-after-the-other) is still proposed.
+**Decided on 28 December 2026,** as what comes after 0.1.0-rc.4. **Of the parts, [the first](#1-a-preview-opens-by-itself), [the third](#3-engine-and-model-in-the-field), steps A and B of [the fourth](#4-one-conversation-for-a-tool-or-a-whole-workspace) and [16](#16-commands-of-this-conversation) are built,** and the times below are aims or estimates unless they say that they were measured. [How the queue works](../decisions/0019-today.md#the-queue-one-after-the-other) was agreed on 30 December 2026, and of it [part 9](#9-what-a-list-says-and-what-you-did-with-it) is built.
 
 **You talk, and what you talk about takes shape beside you:** a tool in Tools, or any workspace, at its place, with your data. And while agents work on other things, one page brings you the next one that needs you. How it looks can be played: [from one tool to a workspace](../design/prototypes/live-making.html), [a tool](../design/prototypes/live-tools.html), [a workspace](../design/prototypes/live-workspace.html), [the queue](../design/prototypes/live-queue.html), [on a phone](../design/prototypes/live-phone.html).
 
@@ -228,9 +228,11 @@ What it is for, and why it isn't a second kind of conversation, is in [0019](../
 
 ### 9. What a list says, and what you did with it
 
-- **Core:** `since`, `wanted`, `came` and `failed` in what a list gives of each conversation, for all without opening each record. A small file with what you did: dealt with up to which turn or request, put off until, pinned. Only Flab's page writes it, one entry at a time, so two tabs don't lose anything of each other.
-- **Page:** nothing yet.
-- **Tests:** 1,000 conversations in the time that the list takes now. Deleting one removes its entry. A file that can't be read is put aside, and all are shown again. An agent and a tool get a no.
+**Built.** [0061](../decisions/0061-a-conversation.md#what-a-list-says-of-each-one) says what each fact is and how the file is read and written.
+
+- **Core:** `since`, `wanted`, `came`, `failed` and `held` in what a list gives of each conversation, for all without opening each record. A small file with what you did: dealt with up to which `mark` (how far the record was when something last came for you), put off until, pinned. Only Flab's page reads and writes it, one fact at a time, so two tabs don't lose anything of each other.
+- **Page:** a message of yours that can't be sent is under "Needs you", on Today and in the list of conversations. Nothing else shows yet.
+- **Tests:** 1,000 conversations are listed [about as fast as before](../experiments/0150-a-list-that-says-more.md). Deleting one removes its entry. A file that can't be read is put aside, and all are shown again. An agent, a tool and the command line get a no.
 
 ### 10. The queue
 

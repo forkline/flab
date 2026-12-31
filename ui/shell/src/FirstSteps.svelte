@@ -5,7 +5,7 @@
  */
 import { untrack } from 'svelte'
 import type { ReadyNow } from './setup/now.svelte.ts'
-import { engineTitle, hasEngine, installed, type Part, toDos } from './setup/todos.ts'
+import { hasEngine, installed, type Part, toDos } from './setup/todos.ts'
 import { visibly } from './visibly.ts'
 
 interface Props {
@@ -84,7 +84,7 @@ const found = $derived.by(() => {
   const programs = now.connectors.flatMap(({ programs }) => programs.filter((one) => one.path))
   return [
     'Git',
-    ...installed(now).map(({ name }) => engineTitle(name)),
+    ...installed(now).map(({ title }) => title),
     ...new Set(programs.map(({ name }) => name)),
   ]
 })

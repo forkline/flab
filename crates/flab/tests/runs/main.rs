@@ -23,6 +23,7 @@ mod goals;
 mod history;
 mod leaving;
 mod limits;
+mod listed;
 mod menu;
 mod models;
 mod named_commands;

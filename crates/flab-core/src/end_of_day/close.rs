@@ -156,7 +156,7 @@ impl Core {
             let why = more.reason.clone();
             return failed(why.unwrap_or_else(|| "it was interrupted".to_owned()));
         }
-        if let Some(why) = &more.held {
+        if let Some(why) = &found.summary.held {
             return failed(why.clone());
         }
         if found.summary.answered.is_none() || !more.waiting.is_empty() {

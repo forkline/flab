@@ -14,8 +14,8 @@ export interface ConversationsOptions extends BlockOptions {
 const groups = ['Needs you', 'At work', 'Earlier'] as const
 type Group = (typeof groups)[number]
 
-const groupOf = ({ state }: ConversationSummary): Group => {
-  if (state === 'asking' || state === 'interrupted') return 'Needs you'
+const groupOf = ({ state, held }: ConversationSummary): Group => {
+  if (state === 'asking' || state === 'interrupted' || held !== undefined) return 'Needs you'
   return state === 'working' ? 'At work' : 'Earlier'
 }
 
@@ -47,8 +47,13 @@ function noteOf(one: ConversationSummary, product: string | undefined) {
     working: undefined,
     ready: undefined,
   }
+  const isUnsent = one.held !== undefined && one.state !== 'asking'
   return [
-    one.state ? says[one.state] : 'Its folder can’t be read',
+    isUnsent
+      ? 'Your message wasn’t sent'
+      : one.state
+        ? says[one.state]
+        : 'Its folder can’t be read',
     one.product !== product && one.product && visibly(one.product),
     one.folder && 'in your own folder',
     one.makes && 'makes a tool',
@@ -116,6 +121,7 @@ export function conversations(
           drawn.one = one
           drawn.button.onclick = () => now.onSelect?.(drawn.one)
           setAttribute(drawn.button, 'data-state', one.state ?? 'unknown')
+          setAttribute(drawn.button, 'data-held', one.held === undefined ? undefined : 'true')
           setAttribute(drawn.button, 'aria-current', one.ref.id === selected ? 'true' : undefined)
           const title = visibly(one.title)
           const note = noteOf(one, now.product)
@@ -163,6 +169,7 @@ const style = `
 .flab-conversation[data-state=asking] i { background: var(--flab-attention-text); }
 .flab-conversation[data-state=interrupted] i { border-radius: 2px; background: var(--flab-bad-text); }
 .flab-conversation[data-state=working] i { border: 2px solid var(--flab-line); border-top-color: var(--flab-selected-text); animation: flab-turn 1s linear infinite; }
+.flab-conversation[data-held]:not([data-state=asking]) i { border: 0; border-radius: 2px; background: var(--flab-bad-text); animation: none; }
 @keyframes flab-turn { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .flab-conversation i { animation: none !important; } }
 @media (pointer: coarse) { .flab-block .flab-conversation { min-height: 44px; align-content: center; } }
