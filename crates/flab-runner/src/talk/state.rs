@@ -985,15 +985,16 @@ impl Talk {
         });
     }
 
-    /// The latest question comes for the person, unless what was allowed for the conversation
-    /// before answers it, and nobody is asked.
+    /// The latest question comes for the person, unless nobody is asked: what was allowed for
+    /// the conversation before answers it, or a "Stop" is under way and cancels it.
     fn asks_the_person(&mut self) {
         let new = self.asked.last();
         let is_allowed = new.is_some_and(|new| {
             let mut allowed = self.allowed(Some(new.at));
             allowed.any(|(_, before)| before.id != new.id && before.is_yes_to(new))
         });
-        if !is_allowed {
+        let cancels = new.is_some_and(|new| self.is_stopping(Some(new.at)));
+        if !is_allowed && !cancels {
             self.comes();
         }
     }
@@ -2343,5 +2344,24 @@ mod tests {
         let back = json!({ "id": "f1", "at": at(9), "type": "forget", "answer": "a1" });
         let said = [message("m1", 0, "Go"), yes(2), back];
         assert_eq!(marks(&said, &events), [0, 4, 4]);
+    }
+
+    #[test]
+    fn a_question_during_a_stop_asks_nobody() {
+        let said = [message("m1", 0, "Go"), stop(2), message("m2", 5, "Again")];
+        let cancelled = line(
+            3,
+            json!({ "type": "turn.ended", "stop_reason": "cancelled", "turn": 1 }),
+        );
+        let events = [
+            sending(1, 1),
+            asks(3, "r1", "ls"),
+            cancelled,
+            line(3, json!({ "type": "stopped", "stop": "s1" })),
+            sending(5, 2),
+            // The next turn's question is asked, whatever was stopped before.
+            asks(6, "r2", "rm notes"),
+        ];
+        assert_eq!(marks(&said, &events), [0, 0, 0, 0, 0, 12]);
     }
 }
