@@ -866,6 +866,32 @@ test('a button that was scrolled to counts at the next press', async ({ page, cr
   await expect(field(page)).toHaveValue('')
 })
 
+test('a short question keeps no room for a line that only a long one has', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 390, height: 640 })
+  // What is below the question has more room for a moment, as when the field is still open.
+  await page.addInitScript(() => {
+    new MutationObserver((_, observer) => {
+      const above = document.querySelector('.strip article')?.closest<HTMLElement>('.above')
+      if (!above) return
+      observer.disconnect()
+      above.style.maxHeight = '100px'
+      setTimeout(() => (above.style.maxHeight = ''), 60)
+    }).observe(document, { childList: true, subtree: true })
+  })
+  const bench = await create({ talk: [[asks('pnpm test'), 'answered']] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Run it')
+  await asked(bench)
+  const card = strip(page).getByRole('article')
+  const once = card.getByRole('button', { name: 'Allow once' })
+  await expect(once).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(card.locator('p[role=status]')).toHaveCount(0)
+})
+
 for (const [width, height] of [
   [390, 844],
   [360, 640],

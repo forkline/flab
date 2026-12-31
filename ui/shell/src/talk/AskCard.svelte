@@ -46,6 +46,8 @@ const locked = $derived(sent || !steady.ready)
 let seen = $state(false)
 /** It wasn't at first, so the card says why “Allow” waits. */
 let isLong = $state(false)
+/** What is below gets lower when a question comes. Until then, a short one can look like a long one. */
+const settles = 150
 let end = $state<HTMLElement>()
 let bar = $state<HTMLElement>()
 
@@ -78,12 +80,12 @@ function watchEnd(article: HTMLElement) {
     // Buttons that appear under a finger don't count at once.
     if (isBelowStart) steady.touch()
   }
+  let timer: ReturnType<typeof setTimeout> | undefined
   function look() {
     pin()
-    if (!seen && end) {
-      if (isInSight(end)) seen = true
-      else isLong = true
-    }
+    if (seen || !end) return
+    if (isInSight(end)) seen = true
+    else timer ??= setTimeout(() => (isLong = !seen), settles)
   }
   // These come after the page has been laid out, so the changes are drawn by then.
   const resized = new ResizeObserver(look)
@@ -93,6 +95,7 @@ function watchEnd(article: HTMLElement) {
   if (end) sighted.observe(end)
   addEventListener('scroll', look, { capture: true, passive: true })
   return () => {
+    clearTimeout(timer)
     resized.disconnect()
     sighted.disconnect()
     removeEventListener('scroll', look, { capture: true })
