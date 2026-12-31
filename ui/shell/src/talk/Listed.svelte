@@ -760,8 +760,11 @@ function open(one: ConversationSummary) {
 {/if}
 
 <style>
+  /* What is said at the end has a color, which stays inside of the panel's corners. */
   .listed {
     container-type: inline-size;
+    overflow: clip;
+    border-radius: 0 0 var(--flab-shape-panel) var(--flab-shape-panel);
     display: flex;
     flex: 1;
     flex-direction: column;

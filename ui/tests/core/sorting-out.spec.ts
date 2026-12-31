@@ -295,7 +295,9 @@ test('a list that comes back takes a press on a row that stayed where it was', a
   await settled(other)
   await list(other).getByRole('button', { name: 'Done with “Two”' }).click()
   expect(await pressed).toBe('Three')
-  await expect(isOpen(page)).toHaveCount(1)
+  // The conversation is in front of the list again.
+  await expect(list(page)).toBeHidden()
+  await expect(page.locator('.listed [aria-current=true]')).toContainText('Three')
 })
 
 test('“Undo” leaves what another tab did since', async ({ page, create }) => {
