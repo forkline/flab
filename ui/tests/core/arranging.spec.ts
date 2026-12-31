@@ -14,12 +14,30 @@ const run = '{ id: run, tool: flab/run-viewer, inputs: { run: { follow: list.run
 const work = '{ id: work, tool: flab/work-list }'
 const three = file('X', [list], [run], [work])
 
-async function open(page: Page, bench: Bench, name = 'x') {
+/** Opens the workspace `x`, which is called X. */
+async function open(page: Page, bench: Bench) {
   await page.setViewportSize({ width: 1440, height: 900 })
   const { url } = await bench.serve()
   await bench.openToday(page)
-  await page.goto(new URL(`/#${name}`, url).href)
+  await page.goto(new URL('/#x', url).href)
+  // The browser can have the address before the page shows what it names, as WebKit does. Until it
+  // does, what is in front is Today, which has an "Arrange" of its own.
+  await expect(heading(page)).toHaveText('X')
 }
+
+/** The page hears that the address is that of `x` only a moment after the browser has it. */
+const followsLate = (page: Page) =>
+  page.addInitScript(() =>
+    window.addEventListener(
+      'hashchange',
+      (event) => {
+        if (!event.isTrusted || location.hash !== '#x') return
+        event.stopImmediatePropagation()
+        setTimeout(() => window.dispatchEvent(new HashChangeEvent('hashchange')), 500)
+      },
+      true,
+    ),
+  )
 
 const heading = (page: Page) => page.getByRole('heading', { level: 1 })
 const bar = (page: Page) => page.getByRole('group', { name: 'Arranging' })
@@ -100,6 +118,18 @@ test('a dialog about a panel that has closed doesn’t keep the next one shut', 
   await place(page, 'Run', 'Below', 'Runs')
   await place(page, 'Run', 'In exchange with', 'Work items')
   await expect(said(page)).toHaveText('“Run” and “Work items” have changed places.')
+})
+
+test('keys reach the workspace of the address, also if the page follows it late', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  bench.write('flab/workspaces/x.yaml', three)
+  await followsLate(page)
+  await open(page, bench)
+  await start(page)
+  await expect(handle(page, 'Runs')).toBeFocused()
 })
 
 test('every operation in words, with the keyboard alone, and no frame loads again', async ({
