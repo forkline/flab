@@ -7,7 +7,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 
 use super::said::{Conversation, Place};
-use crate::{Result, git};
+use super::state::Talk;
+use crate::{Result, at, git};
 
 /// As much of the change as is shown.
 const DIFF: usize = 100_000;
@@ -115,6 +116,50 @@ pub async fn look_in(dir: &Path, from: &Path) -> Result<Option<CopyLook>> {
         ignored,
         more_ignored,
         uncommitted,
+    }))
+}
+
+/// How much a private copy holds that no branch has.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Held {
+    /// Those that a branch made now would have, as [`CopyLook::files`] and `more_files` count them.
+    pub files: usize,
+    pub added: u64,
+    pub removed: u64,
+}
+
+/// Counts it in the copy as it is now. All zero if the copy holds no change, or a branch that Flab
+/// made from it has exactly what it holds. Nothing if it isn't a copy, or there is none yet. Like
+/// [`look`], it writes only into the private repository, and only if nothing works there, which the
+/// caller has to make sure of.
+pub async fn held(dir: &Path) -> Result<Option<Held>> {
+    let (has_place, report) = {
+        let (talk, alive) = Talk::look(dir)?;
+        (talk.has_place, talk.report(alive))
+    };
+    if !has_place {
+        return Ok(None);
+    }
+    let Place::Copy { commit, .. } = &report.place else {
+        return Ok(None);
+    };
+    let worktree = dir.join("worktree");
+    // It was made, so one that is gone isn't one that holds nothing.
+    fs::symlink_metadata(&worktree).map_err(at(&worktree))?;
+    let (tree, added, removed) = git::count_lines(dir, &worktree, commit).await?;
+    for asked in &report.branches {
+        let Some(branch) = &asked.branch else {
+            continue;
+        };
+        if matches!(git::tree_of(dir, &branch.commit).await, Ok(kept) if kept == tree) {
+            return Ok(Some(Held::default()));
+        }
+    }
+    let files = git::differing(dir, commit, &tree).await?.len();
+    Ok(Some(Held {
+        files,
+        added,
+        removed,
     }))
 }
 

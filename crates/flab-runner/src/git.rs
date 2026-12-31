@@ -477,6 +477,36 @@ pub(crate) async fn look(
     })
 }
 
+/// The tree of what the working copy holds now, as [`look`] makes it, and how many lines of the
+/// change since `commit` are new and gone. A file that counts as binary has none.
+pub(crate) async fn count_lines(
+    run_dir: &Path,
+    worktree: &Path,
+    commit: &str,
+) -> Result<(String, u64, u64)> {
+    let own = Own::new(run_dir, commit)?.with_large_files_from("1m");
+    let index = own.folder().join("index");
+    let tree = stage(&own, worktree, commit, &index).await?;
+
+    let mut count = own.staged(worktree, &index);
+    count.args(["diff-index", "--cached", "--numstat", "-z", "--no-renames"]);
+    count.args([
+        "--no-ext-diff",
+        "--no-textconv",
+        "--submodule=short",
+        commit,
+    ]);
+    let printed = own.output(count).await?;
+    let (mut added, mut removed) = (0, 0);
+    for file in printed.split_terminator('\0') {
+        // For a binary one, both are `-`.
+        let mut numbers = file.split('\t').map(|one| one.parse::<u64>().unwrap_or(0));
+        added += numbers.next().unwrap_or(0);
+        removed += numbers.next().unwrap_or(0);
+    }
+    Ok((tree, added, removed))
+}
+
 /// A file that differs between a commit and a tree.
 pub(crate) struct Differs {
     /// Git's letter for how: `A`, `M`, `D` or `T`.
@@ -518,7 +548,7 @@ pub(crate) async fn differing(run_dir: &Path, commit: &str, tree: &str) -> Resul
     Ok(files)
 }
 
-async fn tree_of(run_dir: &Path, commit: &str) -> Result<String> {
+pub(crate) async fn tree_of(run_dir: &Path, commit: &str) -> Result<String> {
     // Kept, because its folder goes with it.
     let own = Own::new(run_dir, commit)?;
     let mut command = own.owned(run_dir);

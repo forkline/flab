@@ -125,8 +125,8 @@ pub use error::{Error, Result};
 pub use flab_runner::remove::Left;
 use goal::GoalStart;
 pub use next::{
-    ASK_FOR_NOTE, ASK_FOR_SUMMARY, Asked, From as NextFrom, Made, Make, NewNext, NewSummary,
-    NextLook, Summary as NextSummary,
+    ASK_FOR_NOTE, ASK_FOR_SUMMARY, Asked, From as NextFrom, InCopy, Made, Make, NewNext,
+    NewSummary, NextLook, Summary as NextSummary,
 };
 use note_agents::NotesFor;
 pub use note_agents::{NewNotes, NewNotesLook, NoteLine, NotesBefore, NotesThen};

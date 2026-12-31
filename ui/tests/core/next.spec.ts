@@ -265,6 +265,43 @@ test.describe('on a phone', () => {
   })
 })
 
+test('the line at the field counts all that nobody has kept, until it is kept', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [
+      [{ run: "printf 'a\\nb\\n' > new.txt" }, { say: 'Done.' }],
+      [{ say: 'Nothing to change.' }],
+      [{ run: 'echo c >> new.txt' }, { say: 'One more.' }],
+    ],
+  })
+  await bench.serve()
+  await ready(page, bench, 'Add a file')
+  const line = strip(page).locator('.one').filter({ hasText: 'file changed' })
+  const keep = line.getByRole('button', { name: 'Keep…' })
+  await expect(line).toContainText('1 file changed +2 −0, only in the private copy')
+
+  // A turn that changes nothing leaves it, and so does a reload.
+  await write(page, 'Is that all?')
+  await expect(talk(page).getByRole('main')).toContainText('Nothing to change.')
+  await expect(keep).toBeVisible()
+  await expect(line).toContainText('1 file changed +2 −0')
+  await page.reload()
+  await expect(line).toContainText('1 file changed +2 −0')
+
+  await expect(keep).not.toHaveAttribute('aria-disabled', 'true')
+  await keep.click()
+  await choose(page, 'Only a branch')
+  await push(page, 'Make the branch')
+  await expect(strip(page).getByText(/Made the branch/)).toBeVisible()
+  await expect(line).toHaveCount(0)
+
+  // The next branch has all of the file, so all of it is counted.
+  await write(page, 'One more line')
+  await expect(line).toContainText('1 file changed +3 −0, not all of it in a branch')
+})
+
 test('a lost answer and a reload don’t make a second thing', async ({ page, create }) => {
   const bench = await create({ talk: [[{ say: 'So once.' }]] })
   await bench.serve()

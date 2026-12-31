@@ -32,7 +32,7 @@ import Now from './Now.svelte'
 import ShownTools from './ShownTools.svelte'
 import type { TalkServices } from './services.ts'
 import { FLAB, type SetUp, titleOf, wordsFor } from './set-up.ts'
-import type { Answer, Card, How, TakenBack, Talked } from './source.ts'
+import type { Answer, Card, How, InCopy, TakenBack, Talked } from './source.ts'
 import type { TalkAbout } from './talk-about.ts'
 import WorkOnForm from './WorkOnForm.svelte'
 import { Wish } from './wish.svelte.ts'
@@ -162,7 +162,9 @@ $effect(() => {
 
 /** What isn't committed changes while the person writes in their editor. */
 function lookAgain() {
-  if (!conversation && (product || inFlab) && document.visibilityState === 'visible')
+  if (document.visibilityState !== 'visible') return
+  if (conversation) cameBack += 1
+  else if (product || inFlab)
     void wish.look(inFlab ? FLAB : product, wish.where?.repository || undefined)
 }
 
@@ -505,17 +507,67 @@ function turn(event: MouseEvent, by: number) {
 /** The engine, as a person calls it. */
 const engineName = $derived(visibly(engineTitle(engine)))
 
-/** What the last turn changed and nobody has kept, in a copy that somebody has to know about. */
-const files = $derived(
-  talk?.state === 'ready' &&
-    talk.place?.type === 'copy' &&
-    !talk.copy_removed &&
-    !talk.closing &&
-    !talk.branches?.some(({ commit }) => commit) &&
-    waiting.length === 0
-    ? (talk.files ?? 0)
-    : 0,
+// What the private copy holds that no branch has
+
+/** A copy that there is something to count in, or could be. */
+const copied = $derived(
+  talk?.place?.type === 'copy' && !talk.copy_removed && !talk.closing ? talk.ref.id : undefined,
 )
+/** It changes when the copy may hold something else than it did. Not while the engine works. */
+const countSign = $derived(
+  copied && !isWorking
+    ? JSON.stringify([copied, talk?.turn, talk?.changed, talk?.runs_on?.commands])
+    : undefined,
+)
+/** The last count of each conversation, and what was known of it then. */
+let counts = $state.raw<Record<string, { sign: string; found: InCopy } | undefined>>({})
+/** Grows when the person comes back, who may have changed a file in the copy meanwhile. */
+let cameBack = $state(0)
+/** It reads every file of the copy, so one at a time for each conversation. */
+const counting = new Set<string>()
+async function count() {
+  const id = copied
+  if (!id || counting.has(id)) return
+  counting.add(id)
+  try {
+    // Until nothing happened while it counted. In another conversation, this one is left alone.
+    while (copied === id && countSign && services.connection === 'live') {
+      const sign = countSign
+      const asked = cameBack
+      let found: InCopy
+      try {
+        found = await talks.copy(id)
+      } catch (error) {
+        // If Flab doesn’t answer at all, the line about that says so, and it counts when it’s back.
+        if (!(error instanceof Refusal)) return
+        found = { files: 0, added: 0, removed: 0, problem: error.message }
+      }
+      if (sign !== countSign) continue
+      // A turn began that this page hasn’t heard of yet.
+      if (found.works) return
+      counts = { ...counts, [id]: { sign, found } }
+      if (asked === cameBack) return
+    }
+  } finally {
+    counting.delete(id)
+  }
+}
+$effect(() => {
+  void [countSign, cameBack, live]
+  untrack(() => void count())
+})
+/**
+ * What the line says of it. Only a count of the copy as it is now comes with a button: until then,
+ * and while the engine works, it says what was there before.
+ */
+const inCopy = $derived.by(() => {
+  const counted = copied ? counts[copied] : undefined
+  if (!counted || open.length > 0) return
+  const { files, problem } = counted.found
+  if (files === 0 && !problem) return
+  return { ...counted.found, isNow: counted.sign === countSign }
+})
+const isPartKept = $derived(talk?.branches?.some(({ commit }) => commit) ?? false)
 
 // Pressing something never does something else than what it said. See `steady.svelte.ts`.
 
@@ -549,7 +601,7 @@ const askSign = $derived(
     // “Stop and send” ends this turn, and no other.
     waiting.length > 0 && [isWorking, isRunning, talk?.turn],
     allowed.map(({ answer }) => answer),
-    files,
+    inCopy,
     talk?.tools?.map(({ name, revision }) => [name, revision]),
     showsAbout,
   ]),
@@ -1429,23 +1481,33 @@ $effect(() => {
             <Made {api} {talk} onOpen={(thing) => services.show(thing)} />
           {/key}
         {/if}
-        {#if files > 0}
+        {#if inCopy}
           <div class="one">
             <p>
-              <b>{files === 1 ? '1 file changed,' : `${files} files changed,`}</b> only in the
-              private copy
+              {#if inCopy.problem}
+                <b>Flab can’t count what changed</b> in the private copy: {visibly(inCopy.problem)}
+              {:else}
+                <b>{inCopy.files === 1 ? '1 file changed' : `${inCopy.files} files changed`}</b>
+                {#if inCopy.added || inCopy.removed}+{inCopy.added} −{inCopy.removed}{/if}{isWorking
+                  ? ' before this turn'
+                  : isPartKept
+                    ? ', not all of it in a branch'
+                    : ', only in the private copy'}
+              {/if}
             </p>
-            <button
-              class="main"
-              aria-disabled={!asks.ready}
-              onclick={(event) => {
-                if (!asks.allows(event)) return
-                madeNow = ''
-                nextFor = which
-              }}
-            >
-              Keep…
-            </button>
+            {#if inCopy.isNow}
+              <button
+                class="main"
+                aria-disabled={!asks.ready}
+                onclick={(event) => {
+                  if (!asks.allows(event)) return
+                  madeNow = ''
+                  nextFor = which
+                }}
+              >
+                Keep…
+              </button>
+            {/if}
           </div>
         {/if}
       {/if}
