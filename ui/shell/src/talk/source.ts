@@ -138,6 +138,24 @@ export interface NextLook {
   copy_problem?: string
 }
 
+/** How much a private copy holds that no branch has, as Flab counts it when it’s asked. */
+export interface InCopy {
+  /** Those that a branch made now would have. */
+  files: number
+  added: number
+  removed: number
+  /** A branch that was made from the copy is in the repository, with less than this. */
+  partly?: boolean
+  /** Why no branch can be made of the copy as it is. */
+  blocked?: string
+  /** Why it isn’t known whether a branch has it. */
+  unsure?: string
+  /** The engine works, so nothing was counted. */
+  works?: boolean
+  /** Why it isn’t known, which is never the same as nothing. */
+  problem?: string
+}
+
 export type Wrote = 'flab' | 'engine' | 'person'
 
 export interface NewNext {
@@ -345,6 +363,8 @@ export interface Talks {
   answer(id: string, request: string, answer: Answer): Promise<Talked>
   /** `turn` is the one that the person saw. With `send`, the messages that wait go out after it. */
   stop(id: string, turn: number, send: boolean): Promise<Talked>
+  /** Counts what the private copy holds. Changes nothing. */
+  copy(id: string): Promise<InCopy>
   /** What “Next step” begins with. Changes nothing. */
   next(id: string): Promise<NextLook>
   /** Makes what the person pressed the button for. */
@@ -355,7 +375,7 @@ export interface Talks {
   summary(id: string, message: string): Promise<Summary>
   /**
    * Takes back a message that waits, or something that was allowed. A `model` counts from the next
-   * message on, and `null` chooses none any more.
+   * message on, and `null` chooses none any more. An empty `title` is none of your own.
    */
   change(
     id: string,
@@ -364,7 +384,8 @@ export interface Talks {
       | { forget: string }
       | { works_on: string | null }
       | { model: string | null }
-      | { mode: string },
+      | { mode: string }
+      | { title: string },
   ): Promise<Talked>
   /** The person doesn’t want this tool, as its agent shows it now. */
   putAway(id: string, tool: string, revision: number): Promise<Talked>
@@ -452,6 +473,7 @@ export function talksOf({ get, post, pathOf }: Core): Talks {
     remove: (id, how, sure) => outcome(of(id, how), { sure }),
     // What is undefined isn't sent.
     begin: (talk) => change('conversations', talk),
+    copy: (id) => get(of(id, 'copy')) as Promise<InCopy>,
     next: (id) => get(of(id, 'next')) as Promise<NextLook>,
     make: (id, next) => outcome(of(id, 'next'), next),
     summarize: (id, key, note) => outcome(of(id, 'summary'), { key, note }),
@@ -543,6 +565,7 @@ export const noTalks: Talks = {
   search: async () => ({ conversations: [], more: false }),
   isGone: async () => false,
   remove: async () => ({ result: 'refused', reason }),
+  copy: async () => ({ files: 0, added: 0, removed: 0 }),
   next: async () => ({ title: '', text: '', answer: '', copy: null }),
   make: async () => ({ result: 'refused', reason }),
   summarize: async () => ({ result: 'refused', reason }),

@@ -156,6 +156,11 @@ pub(crate) fn read(dir: &Path) -> Vec<ShownTool> {
     lines::read(&dir.join(FILE)).map_or_else(|_| Vec::new(), |bytes| tools_in(&bytes))
 }
 
+/// Whether all of these lines are ones that are written into [`FILE`].
+pub fn is_record(bytes: &[u8]) -> bool {
+    lines::all(bytes, |line| serde_json::from_slice::<Line>(line).is_ok())
+}
+
 fn lines_in(bytes: &[u8]) -> impl Iterator<Item = Line> {
     let lines = bytes.split(|byte| *byte == b'\n');
     lines.filter_map(|line| serde_json::from_slice::<Line>(line).ok())

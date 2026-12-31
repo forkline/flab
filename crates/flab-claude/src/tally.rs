@@ -23,6 +23,19 @@ pub struct Sum {
     pub cost: f64,
 }
 
+/// What the file of a session is called in which [`Tally`] keeps its sum.
+pub fn file_of(session: &str) -> String {
+    format!("claude-{session}.json")
+}
+
+/// Whether this is what such a file holds, and nothing else.
+pub fn is_sum(bytes: &[u8]) -> bool {
+    let Ok(Value::Object(all)) = serde_json::from_slice(bytes) else {
+        return false;
+    };
+    all.len() == 2 && serde_json::from_value::<Sum>(Value::Object(all)).is_ok()
+}
+
 /// The tokens of one turn, in ACP's fields.
 #[derive(Debug, PartialEq)]
 pub struct Tokens {
@@ -127,6 +140,24 @@ mod tests {
             "usage": {"input_tokens": turn[0], "output_tokens": turn[1]},
             "modelUsage": {"m": {"inputTokens": all[0], "outputTokens": all[1]}},
         })
+    }
+
+    #[test]
+    fn only_what_is_kept_here_counts_as_kept() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(file_of("abc"));
+        Tally::new(Some(file.clone()), false).add(&result(0.5, [10, 5], [10, 5]));
+        assert!(is_sum(&fs::read(file).unwrap()));
+        for other in [
+            "",
+            "{}",
+            "[1,2]",
+            r#"{"cost":1.0}"#,
+            r#"{"tokens":[1,2,3],"cost":1.0}"#,
+            r#"{"tokens":[1,2,3,4],"cost":1.0,"note":"mine"}"#,
+        ] {
+            assert!(!is_sum(other.as_bytes()), "{other}");
+        }
     }
 
     #[test]

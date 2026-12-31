@@ -8,6 +8,7 @@ use std::time::Duration;
 use agent_client_protocol as acp;
 use agent_client_protocol::v1::schema::InitializeResponse;
 use flab_claude::ask_about_itself;
+use jiff::Timestamp;
 use serde::Deserialize;
 use serde::de::IgnoredAny;
 use serde_json::{Value, json};
@@ -45,6 +46,20 @@ const SETTINGS_FROM: [&str; 4] = [
     "OPENCODE_CONFIG_DIR",
     "OPENCODE_CLI_CONFIG_CONTENT",
 ];
+
+/// What it puts where a session has no title, such as `New session - ` and when it began. It says
+/// nothing, also not with the number that a fork puts behind it. See `docs/research/opencode.md`.
+pub(crate) fn is_placeholder_title(title: &str) -> bool {
+    let forked = title.strip_suffix(')');
+    let forked = forked.and_then(|title| title.rsplit_once(" (fork #"));
+    let title = match forked {
+        Some((of, number)) if number.parse::<u64>().is_ok() && !number.starts_with('+') => of,
+        _ => title,
+    };
+    let date = title.strip_prefix("New session - ");
+    let date = date.or_else(|| title.strip_prefix("Child session - "));
+    date.is_some_and(|date| date.parse::<Timestamp>().is_ok())
+}
 
 /// The subagent that the result of a tool call says goes on. After a session was loaded, that is
 /// all OpenCode says about one that gets more work.

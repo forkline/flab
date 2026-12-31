@@ -508,6 +508,59 @@ async fn lost_tags(
     Ok(())
 }
 
+/// Those of these commits that no branch, tag or other ref of the person's repository has. Where
+/// that can't be told, a commit counts as not there, and the reason is given.
+async fn not_theirs(
+    own: &Own,
+    from: &Path,
+    theirs: &Path,
+    hashes: Vec<String>,
+) -> Result<(Vec<String>, Option<Error>)> {
+    let mut there = git(from, theirs);
+    // What a partial clone doesn't have isn't fetched for this.
+    there.env("GIT_NO_LAZY_FETCH", "1");
+    there.args(["cat-file", "--batch-check=%(objectname)"]);
+    there.stdin(listed(own, &hashes)?);
+    let there = match own.output(there).await {
+        Ok(there) => there,
+        // Then all of them are named, which may be more than are lost.
+        Err(error) => return Ok((hashes, Some(error))),
+    };
+    let (gone, here): (Vec<_>, Vec<_>) = there.lines().partition(|line| line.ends_with(" missing"));
+    let mut lost: Vec<_> = gone
+        .iter()
+        .filter_map(|line| Some(line.strip_suffix(" missing")?.to_owned()))
+        .collect();
+    // Being there isn't enough: Git removes what no branch has.
+    let mut why = None;
+    if !here.is_empty() {
+        let mut reach = git(from, theirs);
+        reach.env("GIT_NO_LAZY_FETCH", "1");
+        reach.args(["rev-list", "--stdin", "--not", "--all"]);
+        let here: Vec<_> = here.into_iter().map(str::to_owned).collect();
+        reach.stdin(listed(own, &here)?);
+        match own.output(reach).await {
+            Ok(alone) => lost.extend(
+                here.into_iter()
+                    .filter(|hash| alone.lines().any(|one| one == hash)),
+            ),
+            Err(error) => {
+                why = Some(error);
+                lost.extend(here);
+            }
+        }
+    }
+    Ok((lost, why))
+}
+
+/// Whether the person's repository still has this commit of the copy in `from`, as removing the
+/// copy sees it. It fails if that can't be told.
+pub(crate) async fn has_commit(from: &Path, theirs: &Path, commit: &str) -> Result<bool> {
+    let own = Own::new(from, commit)?;
+    let (lost, why) = not_theirs(&own, from, theirs, vec![commit.to_owned()]).await?;
+    why.map_or(Ok(lost.is_empty()), Err)
+}
+
 async fn commits(
     from: &Path,
     theirs: &Path,
@@ -556,42 +609,11 @@ async fn commits(
     }
     // Such as a branch that was made from here.
     if !hashes.is_empty() {
-        let mut there = git(from, theirs);
-        // What a partial clone doesn't have isn't fetched for this.
-        there.env("GIT_NO_LAZY_FETCH", "1");
-        there.args(["cat-file", "--batch-check=%(objectname)"]);
-        there.stdin(listed(&own, &hashes)?);
-        match own.output(there).await {
-            Ok(there) => {
-                let (gone, here): (Vec<_>, Vec<_>) =
-                    there.lines().partition(|line| line.ends_with(" missing"));
-                let mut lost: Vec<_> = gone
-                    .iter()
-                    .filter_map(|line| Some(line.strip_suffix(" missing")?.to_owned()))
-                    .collect();
-                // Being there isn't enough: Git removes what no branch has.
-                if !here.is_empty() {
-                    let mut reach = git(from, theirs);
-                    reach.env("GIT_NO_LAZY_FETCH", "1");
-                    reach.args(["rev-list", "--stdin", "--not", "--all"]);
-                    let here: Vec<_> = here.into_iter().map(str::to_owned).collect();
-                    reach.stdin(listed(&own, &here)?);
-                    match own.output(reach).await {
-                        Ok(alone) => lost.extend(
-                            here.into_iter()
-                                .filter(|hash| alone.lines().any(|one| one == hash)),
-                        ),
-                        Err(error) => {
-                            unsure(found, &error);
-                            lost.extend(here);
-                        }
-                    }
-                }
-                hashes = lost;
-            }
-            // Then all of them are named, which may be more than are lost.
-            Err(error) => unsure(found, &error),
+        let (lost, why) = not_theirs(&own, from, theirs, hashes).await?;
+        if let Some(why) = why {
+            unsure(found, &why);
         }
+        hashes = lost;
     }
 
     let mut commits = Vec::new();

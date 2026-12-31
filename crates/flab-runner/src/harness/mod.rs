@@ -442,6 +442,12 @@ pub(crate) trait Harness: Sync {
         &[]
     }
 
+    /// Whether this file in the folder of a conversation is one that it wrote there for one of
+    /// these sessions, by its name and what it holds.
+    fn wrote(&self, _name: &str, _content: &[u8], _sessions: &[String]) -> bool {
+        false
+    }
+
     /// Where a repository says what it starts or uses by itself, if Flab can read that.
     fn repository_files(&self) -> Option<RepositoryFiles> {
         None
@@ -633,6 +639,12 @@ pub fn instructions() -> Vec<&'static str> {
 fn instructions_of(all: &[&dyn Harness]) -> Vec<&'static str> {
     let each = all.iter().flat_map(|one| one.instructions());
     each.copied().collect()
+}
+
+/// Whether any engine wrote this file into the folder of a conversation for one of these sessions.
+/// All of them are asked, because the conversation may have had another engine before.
+pub fn wrote(name: &str, content: &[u8], sessions: &[String]) -> bool {
+    ALL.iter().any(|one| one.wrote(name, content, sessions))
 }
 
 /// The engines that Flab offers by itself, the one to begin with first.

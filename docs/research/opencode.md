@@ -50,6 +50,14 @@ Read and tried on 23 December 2026 with version 2.6.6, and again on 30 December 
 | A command such as `auth list` starts the background service, which stays. With `--standalone` it has a server of its own, which ends with it and loads the plugins and MCP servers of the settings. | [Experiment 131](../experiments/0131-what-opencode-says-about-itself.md) |
 | It looks for skills in the folders above the project too, past the root of the repository | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
 
+## Titles of sessions
+
+Read on 31 December 2026 in the source of the tag `v2.6.6`, and not tried.
+
+- A new session is stored without a title. A model makes one from the first message, at most 100 characters, and ACP sends it with `session_info_update` when the session is renamed ([`title.ts`](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/session/title.ts), [`sessions.ts`](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/cli/src/acp/sessions.ts)).
+- Where a title is missing, `session/list` gives `New session - ` or `Child session - ` and the date, and older sessions can have that stored ([`session-title-fallback.ts`](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/util/src/session-title-fallback.ts)). It says nothing, so Flab passes it over.
+- A fork gets the title of its parent with ` (fork #1)`, counted up from there, and none if the parent has none ([`projector.ts`](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/session/projector.ts)). A child session has no form of its own. So a fork of one that has a stored fallback is `New session - <date> (fork #1)`, which Flab passes over too.
+
 ## Plugins
 
 A package can extend the server, the terminal, the desktop app or offer its own calls.

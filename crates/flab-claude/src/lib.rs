@@ -31,6 +31,7 @@ use lines::{Line, Lines};
 pub use mcp::Writing;
 pub use program::{Said, ask_about_itself};
 pub use repository::{FILES as REPOSITORY_FILES, Kind, Starts, starts, starts_in};
+pub use tally::{file_of as tally_file, is_sum as is_tally};
 
 /// The longest line that the runner sends. A message can carry cards.
 const LINE: usize = 64 << 20;
