@@ -963,12 +963,11 @@ export interface ConversationSummary {
   came?: string
   /**
    * The latest turn ended without an answer, and why. Not if you stopped it. A tool that isn’t
-   * Flab’s own gets no words of it.
+   * Flab’s own gets `yes`.
    */
   failed?: string
   /**
-   * A message of yours waits and can’t be sent, and why. With a list, a tool that isn’t Flab’s own
-   * gets no words of it.
+   * A message of yours waits and can’t be sent, and why. A tool that isn’t Flab’s own gets `yes`.
    */
   held?: string
   /** When the latest turn ended with an answer. */

@@ -1198,7 +1198,7 @@ See [0017](decisions/0017-tools-communicate-through-flab.md#when-something-a-too
 - **There is no connection for each conversation.** While a conversation is working and a page follows it, the core looks at the size of that one file every 25 ms. If it grew, the page's stream says `conversation.grew` with the id, and the page asks for the parts after the last one that it has: `GET /api/conversations/{id}/entries?since=…`.
 - **After a new start of the core or a lost connection,** the page asks again from the last part that it has.
 - **`read` gives a conversation's title, state, place and agents,** and not its text. `watch` runs again when one of these changes.
-- **A list says of each one** since when it is in its state (`since`), that the latest turn ended without an answer (`failed`) and that a message of yours can't be sent (`held`). The words of these two, your last message (`wanted`) and what came back (`came`) are [for Flab's own tools](decisions/0061-a-conversation.md#what-a-list-says-of-each-one). A tool of your own gets `failed` and `held` in a list without words, so ask whether they are there, not whether they are empty.
+- **A list says of each one** since when it is in its state (`since`), that the latest turn ended without an answer (`failed`) and that a message of yours can't be sent (`held`). The words of these two, your last message (`wanted`) and what came back (`came`) are [for Flab's own tools](decisions/0061-a-conversation.md#what-a-list-says-of-each-one). A tool of your own gets `yes` for `failed` and `held`, as a query has it for `held`.
 
 See [0017](decisions/0017-tools-communicate-through-flab.md#a-tool-can-follow-something-that-grows-and-gets-only-what-is-new).
 

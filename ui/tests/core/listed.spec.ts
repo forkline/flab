@@ -28,7 +28,7 @@ flab.watch(async (_, view) => {
 })
 `
 
-test('a message that can’t be sent is under “Needs you”, and a tool of yours gets no words of it with a list', async ({
+test('a message that can’t be sent is under “Needs you”, and a tool of yours gets no words of it', async ({
   page,
   create,
 }) => {
@@ -61,11 +61,7 @@ test('a message that can’t be sent is under “Needs you”, and a tool of you
   const said = tool(page, 'Peek').locator('pre')
   await expect(said).toContainText('Book the hall')
   const got = JSON.parse((await said.textContent()) ?? '')
-  expect(got.list).toEqual([{ title: 'A missing cent' }, { title: 'Book the hall', held: '' }])
-  // `read` has always said why.
-  expect(got.read).toEqual([
-    { title: 'A missing cent' },
-    { title: 'Book the hall', held: expect.stringContaining('no-such-engine') },
-  ])
+  const each = [{ title: 'A missing cent' }, { title: 'Book the hall', held: 'yes' }]
+  expect([got.list, got.read]).toEqual([each, each])
   expect(got.held).toEqual(['no', 'yes'])
 })

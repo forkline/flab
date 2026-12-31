@@ -136,9 +136,9 @@ test('a message that can’t be sent needs you, however old it is', () => {
     ...more,
   })
   const conversations = [
-    // A query says only that it is held, and a list can say it without words.
+    // A query says only that it is held.
     one('query', { held: 'yes' }),
-    one('list', { held: '', changed: at(now - 20 * day) }),
+    one('list', { held: 'no engine', changed: at(now - 20 * day) }),
     one('half way', { held: 'no engine', state: 'interrupted', changed: at(now) }),
     one('asking', { held: 'no engine', state: 'asking' }),
     one('sent', {}),
