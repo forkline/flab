@@ -9,7 +9,7 @@ import { type FlabApi, Refusal } from '../api.ts'
 import { type KnownModels, ModelsOf, nameOfModel } from '../form/models.svelte.ts'
 import Icon from '../Icon.svelte'
 import { engineTitle } from '../setup/todos.ts'
-import { exactly, visibly } from '../visibly.ts'
+import { exactly, untitled, visibly } from '../visibly.ts'
 import { type Watched, watched } from '../watched.svelte.ts'
 import About from './About.svelte'
 import AddSelected from './AddSelected.svelte'
@@ -1211,7 +1211,7 @@ const isOwn = $derived(talk?.place?.type === 'folder')
 
 $effect(() => {
   about = {
-    title: conversation ? (talk ? visibly(talk.title) : '') : 'New conversation',
+    title: conversation ? (talk ? visibly(talk.title) || untitled : '') : 'New conversation',
     canGoOn: Boolean(talk && !talk.closing && ((talk.turn ?? 0) > 0 || waiting.length > 0)),
     hasCopy: talk?.copy === true,
     hasWork: talk?.work !== undefined,

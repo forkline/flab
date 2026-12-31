@@ -8,7 +8,7 @@
 import type { ConversationSummary, Ref } from '@forkline/flab-tool'
 import { onDestroy, tick, untrack } from 'svelte'
 import { when } from '../shared.ts'
-import { exactly, visibly } from '../visibly.ts'
+import { exactly, untitled, visibly } from '../visibly.ts'
 import type { TalkServices } from './services.ts'
 import type { Found, FoundIn, How, LeftOver, Removal } from './source.ts'
 import { Steady } from './steady.svelte.ts'
@@ -252,7 +252,7 @@ function show(ref: Ref, at?: number) {
 {#snippet row(one: ConversationSummary)}
   <div class="head">
     <button class="title" onclick={() => show(one.ref)}>
-      <bdi>{exactly(one.title) || 'Without a title'}</bdi>
+      <bdi>{exactly(one.title) || untitled}</bdi>
     </button>
     <span class="small quiet">{about(one)}</span>
   </div>

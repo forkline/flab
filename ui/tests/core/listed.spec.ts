@@ -145,3 +145,17 @@ test('the engine’s title arrives by itself, and yours is set from the keyboard
   await expect(bar('Round the totals')).toBeVisible()
   bench.let('seen')
 })
+
+test('a conversation whose message shows nothing says in the list and the bar that it has no title', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  await bench.serve()
+  await bench.talk('\u200b')
+  await openTalk(page, bench)
+  const list = tool(page, 'Conversations')
+  await list.getByRole('button', { name: /Without a title/ }).click()
+  const bar = slot(page, 'Conversation').getByRole('heading', { name: 'Without a title' })
+  await expect(bar).toBeVisible()
+})
