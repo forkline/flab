@@ -28,9 +28,17 @@ A harness is an engine such as OpenCode or Claude Code. What Flab knows about ea
 - which program has to be there, and whether it is,
 - what a person reads about what it may do, how to change what it asks first, and how to get it,
 - what a repository starts or uses by itself. Flab says it before, and the end of the day waits if it changed,
-- its version and whether somebody is signed in.
+- its version, how well that version was tried, and whether somebody is signed in.
 
 **None of this is in a description, and each of these goes by the command that Flab starts.** A description has what an engine says about itself, and much of the above protects somebody. For a command that Flab doesn't know, the answers are the careful ones: it is a command of your own, Flab can't tell what it may do, and it has no version or sign-in that Flab could ask for. Flab looks in a repository only for the harnesses that can say what to look for.
+
+**The version and the sign-in are what the installed program says about itself.** Nothing is sent to a model, and Flab reads no file of a sign-in. The program gets a time limit, no terminal, no input and an empty folder of Flab's, and Flab ends it through its own handle. Who asks while an engine is being asked gets the same answer, so one question runs at a time for each.
+
+- **The page asks by itself, so no server of an engine is started for that** ([0102](0102-first-start-without-a-tour.md#settled-while-building)). A harness says which questions have to wait for a press. Claude Code has none. Of OpenCode only the version is asked without one: who is signed in takes a server of its own, so Flab asks that after somebody had it try the engine and it answered. The result of the try doesn't wait for it. The answer is added to that try, never to a newer one, and is given with its time until the next one. A try that fails keeps nothing about it.
+- **How well the version was tried** comes with the answer, in the words of the description, so the page needs no rule of its own. It is information and holds nothing back.
+- **"Not signed in" is only said where the engine says it,** and otherwise "unknown", never a guess. Claude Code says both, with the exit code of `claude auth status`.
+- **OpenCode never says no.** It can be signed in to several providers, take keys from variables and from its settings, and has models that need none. It is signed in if it lists a key or an account for a provider whose models it lists ([experiment 131](../experiments/0131-what-opencode-says-about-itself.md)).
+- **The server that answers for OpenCode gets none of its settings,** because it would run the plugins and MCP servers that they name. What a source of settings of an organisation does then [wasn't tried](../experiments/0131-what-opencode-says-about-itself.md#not-tested). `--version` starts nothing, and is asked with the person's own variables and settings.
 
 Two things go by the name in the settings instead: **the title of an engine and the order to begin with.** A harness says under which name Flab offers it without being told. An engine of that name has its title and its place in the order, also if the person put a command of their own under it. Where the settings name no engine, that order decides, and a model that names none was written for the first.
 
@@ -68,6 +76,7 @@ It comes from the command, the answer to `initialize` and the answer that opens 
 
 Each thing that isn't as described is one line, with the engine, its version and the operation. The checks name no engine.
 
+- **What each engine says about itself is asked of the real one too,** through `flab serve`, without a sign-in and with a made-up key, before and after a press: its version, what Flab says about the sign-in, that nothing it started still runs and that nothing was written beside the temporary home in the test's own folder.
 - **A new harness** needs its adapter, its file in `harness/` and its entry in `crates/flab/tests/harnesses/main.rs`: how to start it, its settings for a scripted model, and how that model calls its tools.
 - **Two places outside of `harness/` still know what an engine sends,** in `crates/flab-runner/src/`. A new harness that speaks plain ACP needs neither, but then this holds:
   - **`agents.rs` tells who is speaking.** It understands ACP's own `subagent_update`, after which an agent speaks with a `sessionId` of its own. A harness that sends this has nothing to do. The rest in there is OpenCode's: its notification `opencode/session/child_update`, its mark in the `_meta` of updates and requests, and what its tool answers when it gives more work to an earlier agent. A harness that tells of its agents in another way needs its adapter to send `subagent_update`, or its own notification and mark read there. Without either, its agents aren't listed, and what they say and do in the session of the main agent counts as the main agent's.

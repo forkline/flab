@@ -23,6 +23,7 @@ use agent_client_protocol as acp;
 use agent_client_protocol::v1::schema::{
     InitializeResponse, Meta, SessionConfigKind, SessionConfigOption,
 };
+use jiff::Timestamp;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
@@ -182,12 +183,18 @@ impl Description {
 
     /// Judges the version that is there by those that were tried.
     fn tried_with(&mut self, versions: Vec<String>) {
-        self.tried.state = match &self.version {
-            Some(version) if versions.contains(version) => Trial::Tried,
+        self.tried.judge(self.version.as_deref(), versions);
+    }
+}
+
+impl Tried {
+    fn judge(&mut self, version: Option<&str>, versions: Vec<String>) {
+        self.state = match version {
+            Some(version) if versions.iter().any(|one| one == version) => Trial::Tried,
             Some(_) if !versions.is_empty() => Trial::Other,
             _ => Trial::Unknown,
         };
-        self.tried.versions = versions;
+        self.versions = versions;
     }
 }
 
@@ -271,20 +278,50 @@ pub struct InRepository {
 }
 
 /// What an installed engine answers about itself.
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Check {
     pub version: Option<String>,
-    /// Those that Flab was tried with.
-    pub tried: &'static [&'static str],
-    /// Missing if it didn't say.
+    /// How well this version was tried, as a [`Description`] says it. For showing only.
+    pub tried: Tried,
+    /// Missing if it can't be said surely, or if it takes a press that nobody made.
     pub signed_in: Option<bool>,
+    /// When `signed_in` was said, if it is what a press found out and not said now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signed_in_at: Option<Timestamp>,
     /// The engine, to show to a person.
     pub name: String,
     /// The program in which a person signs in.
     pub sign_in_with: &'static str,
 }
 
+impl Check {
+    /// The version is a stranger's text, so it is cut and cleaned, and judged by those in `tried`.
+    fn new(
+        name: String,
+        sign_in_with: &'static str,
+        version: Option<String>,
+        tried: &[&str],
+        signed_in: Option<bool>,
+    ) -> Self {
+        let version = version.and_then(|version| shown(&version, LONGEST_VERSION));
+        let mut judged = Tried::default();
+        let tried = tried.iter().map(|&one| one.to_owned()).collect();
+        judged.judge(version.as_deref(), tried);
+        Self {
+            version,
+            tried: judged,
+            signed_in,
+            signed_in_at: None,
+            name,
+            sign_in_with,
+        }
+    }
+}
+
 pub type Checking = Pin<Box<dyn Future<Output = Check> + Send>>;
+
+/// Whether somebody is signed in, if that can be said surely.
+pub type SigningIn = Pin<Box<dyn Future<Output = Option<bool>> + Send>>;
 
 /// What one harness does in its own way. The answers given here are those for an engine that Flab
 /// doesn't know.
@@ -424,9 +461,16 @@ pub(crate) trait Harness: Sync {
         None
     }
 
-    /// Asks the installed engine for its version and whether somebody is signed in, which sends
-    /// nothing to a model. Nothing for one that can't be asked.
+    /// Asks the installed engine about itself, such as for its version, which sends nothing to a
+    /// model. The page asks this by itself, so it starts no server of the engine, and nothing that
+    /// the engine's settings name. Nothing for one that can't be asked.
     fn check(&self, _command: &[String], _folder: &Path) -> Option<Checking> {
+        None
+    }
+
+    /// Asks whether somebody is signed in, for an engine that can only be asked that by starting a
+    /// server of it. It is asked only after a press, and [`Self::check`] doesn't say it.
+    fn sign_in_on_press(&self, _command: &[String], _folder: &Path) -> Option<SigningIn> {
         None
     }
 
@@ -434,6 +478,28 @@ pub(crate) trait Harness: Sync {
     fn built_in(&self) -> Option<BuiltIn> {
         None
     }
+}
+
+/// A program of this name that does what `body` says. A process of its own writes it: one that
+/// this process holds open for writing can't be started.
+#[cfg(test)]
+fn scripted(folder: &Path, name: &str, body: &str) -> String {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+
+    let program = folder.join(name);
+    let mut write = Command::new("sh")
+        .args(["-c", "cat > \"$0\" && chmod +x \"$0\""])
+        .arg(&program)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let script = format!("#!/bin/sh\n{body}\n");
+    let mut input = write.stdin.take().unwrap();
+    input.write_all(script.as_bytes()).unwrap();
+    drop(input);
+    assert!(write.wait().unwrap().success());
+    program.into_os_string().into_string().unwrap()
 }
 
 /// Whether a program of this name can be started. A relative path is left to the engine, because it
@@ -555,6 +621,11 @@ impl ByCommand<'_> {
     /// See [`Harness::check`].
     pub fn check(&self, folder: &Path) -> Option<Checking> {
         self.harness.check(self.command, folder)
+    }
+
+    /// See [`Harness::sign_in_on_press`].
+    pub fn sign_in_on_press(&self, folder: &Path) -> Option<SigningIn> {
+        self.harness.sign_in_on_press(self.command, folder)
     }
 }
 
@@ -943,6 +1014,7 @@ mod tests {
         assert_eq!(engine.install(), None);
         assert!(engine.repository().is_none());
         assert!(engine.check(Path::new("/")).is_none());
+        assert!(engine.sign_in_on_press(Path::new("/")).is_none());
 
         let empty = by_command(&[]);
         assert_eq!((empty.program(), empty.missing()), (None, None));
@@ -1067,13 +1139,7 @@ mod tests {
 
         fn check(&self, _command: &[String], _folder: &Path) -> Option<Checking> {
             Some(Box::pin(async {
-                Check {
-                    version: None,
-                    tried: &[],
-                    signed_in: Some(false),
-                    name: "Third".to_owned(),
-                    sign_in_with: "third",
-                }
+                Check::new("Third".to_owned(), "third", None, &[], Some(false))
             }))
         }
 

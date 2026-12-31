@@ -9,7 +9,7 @@ use std::process::Command;
 use serde_json::{Value, json};
 
 use crate::asked::Page;
-use crate::bench::{Bench, Server, approve, write};
+use crate::bench::{Bench, Server, approve, wait_until, write};
 
 /// Somebody who has nothing: no settings, no Git identity and no engine, with only `git` on the
 /// `PATH`.
@@ -552,6 +552,105 @@ fn engines_that_are_tried_at_once_both_count() {
         assert!(folder.starts_with(bench.data()), "{}", folder.display());
         assert!(!folder.exists(), "nothing is left");
     }
+}
+
+#[test]
+fn an_engine_that_hangs_does_not_hold_up_another() {
+    let bench = Bench::simple();
+    let session = bench.path("session.json");
+    bench.change_settings(|settings| {
+        let script =
+            "touch \"$HOME/slow\"; until test -e \"$HOME/go\"; do sleep 0.02; done; exit 3";
+        settings["engines"]["slow"] = json!(["sh", "-c", script]);
+        settings["engines"]["quick"] = Bench::engine_command(&session, &json!([]));
+    });
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let tried = |name: &str| page.post("/api/ready/engine", None, &json!({"name": name}));
+    std::thread::scope(|scope| {
+        let slow = scope.spawn(|| tried("slow"));
+        crate::bench::wait_until("the slow one to work", || bench.path("home/slow").exists());
+        let (status, quick) = tried("quick");
+        assert_eq!((status, &quick["ok"]), (200, &json!(true)), "{quick}");
+        assert!(!slow.is_finished(), "it still waits");
+        bench.write("home/go", "");
+        let (status, slow) = slow.join().unwrap();
+        assert_eq!((status, &slow["ok"]), (200, &json!(false)), "{slow}");
+    });
+}
+
+#[test]
+fn who_is_signed_in_to_opencode_is_asked_on_a_press_and_kept() {
+    let bench = Bench::simple();
+    let engine = Bench::engine_command(&bench.path("session.json"), &json!([]));
+    let [engine, session, turns] = [0, 1, 2].map(|at| engine[at].as_str().unwrap());
+    let script = format!(
+        r#"#!/bin/sh
+echo "$1" >> "$HOME/asked"
+case "$1" in
+acp) test -e "$HOME/broken" && exit 3; exec '{engine}' '{session}' '{turns}';;
+--version) echo 'opencode v2.6.6';;
+auth) while test -e "$HOME/hold"; do sleep 0.05; done; echo '[{{"id":"openai","connections":[{{"type":"env"}}]}}]';;
+models) echo openai/one;;
+esac
+"#
+    );
+    bench.write("programs/opencode", &script);
+    let program = bench.path("programs/opencode");
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o755)).unwrap();
+    bench.change_settings(|settings| settings["engines"]["mine"] = json!([program, "acp"]));
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let check = || server.get("/api/engines/mine");
+    let tried = || {
+        let (status, tried) = page.post("/api/ready/engine", None, &json!({"name": "mine"}));
+        assert_eq!(status, 200, "{tried}");
+        tried
+    };
+    let unknown = |check: Value| {
+        assert_eq!(check["version"], "2.6.6", "{check}");
+        assert_eq!(check["signed_in"], Value::Null, "{check}");
+        assert_eq!(check.get("signed_in_at"), None, "{check}");
+    };
+
+    // Before a press, nothing that starts a server is asked.
+    unknown(check());
+    unknown(check());
+    let asked = fs::read_to_string(bench.path("home/asked")).unwrap();
+    assert_eq!(asked, "--version\n--version\n");
+
+    // The try is answered and kept while the question about the sign-in still waits.
+    bench.write("home/hold", "");
+    let press = tried();
+    assert_eq!(press["ok"], true, "{press}");
+    assert_eq!(press.get("signed_in"), None, "{press}");
+    let now = ready(&page);
+    assert_eq!(named(&now["engines"], "mine")["tried"]["ok"], true, "{now}");
+    unknown(check());
+    fs::remove_file(bench.path("home/hold")).unwrap();
+    let signed_in = || wait_until("the sign-in", || check()["signed_in"] == true);
+    signed_in();
+    let now = check();
+    assert_eq!(now["signed_in_at"], press["at"], "{now}");
+
+    // A try that fails keeps nothing about the sign-in.
+    bench.write("home/broken", "");
+    let press = tried();
+    assert_eq!(press["ok"], false, "{press}");
+    assert_eq!(press.get("signed_in"), None, "{press}");
+    unknown(check());
+
+    // What was kept before there was a sign-in in it is still read.
+    fs::remove_file(bench.path("home/broken")).unwrap();
+    tried();
+    signed_in();
+    let file = bench.data().join("engine-checks.json");
+    let mut kept: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    kept["mine"].as_object_mut().unwrap().remove("signed_in");
+    fs::write(&file, kept.to_string()).unwrap();
+    unknown(check());
+    let now = ready(&page);
+    assert_eq!(named(&now["engines"], "mine")["tried"]["ok"], true, "{now}");
 }
 
 /// A connector in the Flab repository that starts `program`, and whose code is `main`.

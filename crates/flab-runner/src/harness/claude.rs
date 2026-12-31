@@ -197,13 +197,7 @@ impl Harness for Claude {
         let name = self.known().name;
         Some(Box::pin(async move {
             let about = flab_claude::about(program.as_ref(), &folder).await;
-            Check {
-                version: about.version,
-                tried: about.tried,
-                signed_in: about.signed_in,
-                name,
-                sign_in_with: PROGRAM,
-            }
+            Check::new(name, PROGRAM, about.version, about.tried, about.signed_in)
         }))
     }
 
@@ -229,4 +223,36 @@ fn adapter(folder: &Path) -> Result<(Vec<String>, PathBuf), String> {
     let program = claude.to_str().ok_or("the path of `claude` isn't text")?;
     let command = [flab, "claude-acp", "--claude", program].map(str::to_owned);
     Ok((command.to_vec(), claude))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::harness::{Trial, scripted};
+
+    async fn checked(body: &str) -> Check {
+        let folder = tempfile::tempdir().unwrap();
+        let program = scripted(folder.path(), "claude", body);
+        let command = ["flab", "claude-acp", "--claude", &program].map(str::to_owned);
+        Claude.check(&command, folder.path()).unwrap().await
+    }
+
+    #[tokio::test]
+    async fn claude_says_its_version_and_whether_somebody_is_signed_in() {
+        let answers = |version: &str, code: u8| {
+            format!("case \"$1\" in --version) echo '{version}';; auth) exit {code};; esac")
+        };
+        for (code, signed_in) in [(0, Some(true)), (1, Some(false)), (2, None)] {
+            let check = checked(&answers("2.1.358 (Claude Code)", code)).await;
+            assert_eq!(check.version.as_deref(), Some("2.1.358"));
+            assert_eq!(check.tried.state, Trial::Tried);
+            assert_eq!(check.signed_in, signed_in, "exit code {code}");
+        }
+        let strange = checked(&answers("9\u{1b}[1m\u{202e}0", 0)).await;
+        assert_eq!(strange.version.as_deref(), Some("9 [1m0"));
+        assert_eq!(strange.tried.state, Trial::Other);
+        let failed = checked("echo 'cannot run'; exit 3").await;
+        assert_eq!((failed.version, failed.signed_in), (None, None));
+        assert_eq!(failed.tried.state, Trial::Unknown);
+    }
 }
