@@ -669,8 +669,8 @@ mod tests {
             let refused = name(Some(chosen)).unwrap_err().to_string();
             assert!(refused.contains(words), "{chosen}: {refused}");
         }
-        let none = choose(None, &look(OsStr::new(""), &[]));
-        let none = none.unwrap_err().to_string();
+        let nothing = look(OsStr::new(""), &[]);
+        let none = choose(None, &nothing).unwrap_err().to_string();
         assert!(none.contains("Flab finds no editor"), "{none}");
     }
 
