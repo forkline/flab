@@ -2,7 +2,7 @@
 //! `docs/decisions/0007-acp-for-engines.md`, section "A harness describes itself".
 //!
 //! Each one has a file here, and a line in `ALL`. An engine that Flab doesn't know gets what
-//! `Harness` answers by itself. Nothing outside asks for a name: it asks the harness, or reads its
+//! `Harness` answers by itself. The runner asks for no name: it asks the harness, or reads its
 //! [`Description`].
 //!
 //! `engine.rs` stays the only module that sends ACP. A harness says what to send, and what an answer
