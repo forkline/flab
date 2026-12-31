@@ -150,6 +150,13 @@ export const inPreview = {
   open: 'line',
 } as const satisfies Record<FromTool['type'], 'happens' | 'inside' | 'press' | 'line'>
 
+/**
+ * What a tool hears about something elsewhere that it can't point at. The same words for each
+ * reason, also in the page, which looks up a ticket.
+ */
+export const outOfReach = (right: string) =>
+  `Either no look at a connection has listed this, or “reads” in extension.yaml doesn’t have ${right}.`
+
 /** Missing for what has no rule. */
 export const ruleOf = (type: string) =>
   Object.hasOwn(inPreview, type) ? inPreview[type as keyof typeof inPreview] : undefined
@@ -593,8 +600,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   async function mayThere(ref: Ref) {
     if (ref.kind !== 'flab/conversation' || !isThere(ref)) return
     declared(manifest.reads.includes('flab/connection'), 'reads', 'flab/connection')
-    const isShown = Object.values(inputs).some((one) => sameRef(one.ref, ref))
-    if (!isShown && !(await isListed(ref)))
+    if (!isShown(ref) && !(await isListed(ref)))
       throw new Error('No look at this connection has listed it.')
   }
 
@@ -606,11 +612,22 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       throw new Error('No look at this connection has listed this agent.')
   }
 
+  const isShown = (ref: Ref) => Object.values(inputs).some((one) => sameRef(one.ref, ref))
   const isListed = async (ref: Ref) => (await api.connections?.listed(ref)) ?? true
 
-  /** A tool can't have Flab's page ask a service for an id that it made up. */
-  const mayPoint = async (ref: Ref | null) =>
-    ref?.kind !== 'flab/conversation' || !isThere(ref) || isListed(ref)
+  /**
+   * Why a tool can't point at this, whether to show, choose or select it or to ask for something
+   * about it. A conversation elsewhere needs the right to read connections, unless the tool shows it,
+   * and a look has to have listed it. Without the right, nothing is looked up. A press comes first,
+   * where one is needed.
+   */
+  async function notReached(ref: Ref | null, action?: string) {
+    if (ref?.kind === 'flab/ticket' && action === 'flab/work.create')
+      return manifest.reads.includes(ref.kind) ? undefined : outOfReach(ref.kind)
+    if (ref?.kind !== 'flab/conversation' || !isThere(ref)) return
+    const may = isShown(ref) || manifest.reads.includes('flab/connection')
+    return may && (await isListed(ref)) ? undefined : outOfReach('flab/connection')
+  }
 
   async function perform(request: Request): Promise<unknown> {
     switch (request.type) {
@@ -661,8 +678,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         return readerOf(request.binding)?.notes(request.ref, request.before)
       case 'show':
         return (
-          (await mayPoint(request.ref)) &&
           (await mayGo(request.type)) &&
+          !(await notReached(request.ref)) &&
           options.onShow(request.ref)
         )
       case 'query': {
@@ -676,9 +693,10 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         const { name, ref } = request
         declared(Object.hasOwn(manifest.selects, name), 'selects', name)
         if (ref) declared(manifest.selects[name] === ref.kind, 'selects', `${name}: ${ref.kind}`)
-        if (!(await mayPoint(ref))) throw new Error('No look at this connection has listed it.')
         // The tool goes on with its own selection, and nothing around a preview hears of it.
         if (isPreview && !(await mayGo(request.type))) return
+        const why = await notReached(ref)
+        if (why) throw new Error(why)
         return onSelect(name, ref)
       }
       case 'choose': {
@@ -686,8 +704,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         declared(Object.hasOwn(manifest.inputs, input), 'inputs', input)
         if (ref) declared(manifest.inputs[input] === ref.kind, 'inputs', `${input}: ${ref.kind}`)
         // Otherwise a tool could change what you look at in another one while you do something else.
-        if (!(await mayPoint(ref))) return false
-        return (await mayGo(request.type)) && (options.onChoose?.(input, ref) ?? false)
+        if (!(await mayGo(request.type)) || (await notReached(ref))) return false
+        return options.onChoose?.(input, ref) ?? false
       }
       case 'act':
         declared(manifest.requests.includes(request.action), 'requests', request.action)
@@ -802,31 +820,31 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     target: Ref,
     values?: ActionValues,
   ): Promise<AddedActionResult> {
+    const asksPage =
+      (!isOwn && needsPress(action)) ||
+      goesThroughPage.includes(action) ||
+      // Those that a tool added have rules of their own.
+      !action.startsWith('flab/')
+    const pressed =
+      (isPreview || asksPage) && (await (isOwn && !isPreview ? hasKeyboard() : pressedNow()))
+    // Not right after somebody typed in Flab's own part, and then the tool can say why.
+    if (!isPreview && asksPage && !pressed) {
+      return {
+        result: 'refused',
+        reason:
+          'Flab only does this after a click in the tool. Right after you typed or sent something, that takes a few seconds.',
+      }
+    }
     // Whoever asks the person looks up what this is about, with no right that the tool declared.
-    if (!(await mayPoint(target)))
-      return { result: 'refused', reason: 'No look at this connection has listed it.' }
+    const why = await notReached(target, action)
+    if (why) return { result: 'refused', reason: why }
     let consent: Consent = { agreed: false }
     if (isPreview) {
-      const pressed = await pressedNow()
       consent = await whileLookedUp(pressed === true ? goes : asked, holdFor(pressed), (hold) =>
         options.onConfirm(action, target, values, hold, false),
       )
-      // Those that a tool added have rules of their own.
-    } else if (
-      (!isOwn && needsPress(action)) ||
-      goesThroughPage.includes(action) ||
-      !action.startsWith('flab/')
-    ) {
-      const isPressed = isOwn ? await hasKeyboard() : await pressedNow()
-      // Not right after somebody typed in Flab's own part, and then the tool can say why.
-      if (!isPressed) {
-        return {
-          result: 'refused',
-          reason:
-            'Flab only does this after a click in the tool. Right after you typed or sent something, that takes a few seconds.',
-        }
-      }
-      consent = await options.onConfirm(action, target, values, undefined, isPressed === true)
+    } else if (asksPage) {
+      consent = await options.onConfirm(action, target, values, undefined, pressed === true)
     }
     if ('result' in consent) return consent
     const { agreed, after } = consent

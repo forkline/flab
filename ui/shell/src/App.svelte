@@ -61,7 +61,7 @@ import DayEndRun from './DayEndRun.svelte'
 import { eodChanges } from './eod.svelte.ts'
 import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
-import { type Consent, type Hold, valuesOf, type Would } from './host.ts'
+import { type Consent, type Hold, outOfReach, valuesOf, type Would } from './host.ts'
 import LinksForm, { type LinkWords } from './LinksForm.svelte'
 import { latePanels } from './late-automations.svelte.ts'
 import { add, addInSight, panelsIn, type Spot } from './layout.ts'
@@ -2220,7 +2220,7 @@ async function askForNewWork(
   if (kind === 'flab/ticket') {
     const ticket = (await readOnce(target).catch(() => undefined)) as Ticket | undefined
     // The item keeps the address, and it's what finds the item again.
-    if (!ticket) return { result: 'refused', reason: 'Flab doesn’t have this ticket any more.' }
+    if (!ticket) return { result: 'refused', reason: outOfReach(kind) }
     if (ticket.url !== url)
       return { result: 'refused', reason: 'The `url` has to be the address of the ticket.' }
   }
