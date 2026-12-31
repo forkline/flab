@@ -1,6 +1,6 @@
 # 0061. A conversation is a thing of its own, and a runner holds its engine
 
-**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built.
+**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026.
 
 ## Context
 
@@ -121,8 +121,47 @@ One title, worked out from the two files each time, so that the list, the bar ab
 
 - **Only Flab's page reads and writes it.** A tool, an agent and the command line are refused, and no list and no query has it.
 - **One fact at a time,** so two tabs lose nothing of each other: `GET /api/attention`, and `POST /api/conversations/{id}/attention` with one of `done`, `later` or `pinned`. Other open pages hear `attention.changed` with the conversation, and nobody else does: a program with the token doesn't get this event.
-- **"Done" and "Later" keep the `mark` that you saw.** A larger one is new, so what came meanwhile stays new, and anything new brings back what you put off, with or without a time. A tab that saw less takes nothing back, and taking "Done" back is its own act. Nothing is done with while it still works.
+- **"Done" and "Later" keep the `mark` that you saw.** A larger one is new, so what came meanwhile stays new, and anything new brings back what you put off, with or without a time. A tab that saw less takes nothing back, and taking "Done" back is its own act.
+- **"Done" is taken also while it works.** At first Flab refused it, because nothing had come yet to be done with. But a turn can begin in the moment in which you press, by a message from another tab or because the engine goes on by itself, and then the press failed for no reason that you could see. Nothing is lost by taking it: it covers only the `mark` that you saw, so the answer to come is new, and until then the list shows that it works.
 - **A file that can't be read is put aside** under another name, and everything is shown again. Deleting a conversation removes its entry.
+
+### The list beside the conversation
+
+**Decided on 31 December 2026.** Flab's own page draws this list, in the panel of the tool `flab/conversations`. The buttons for "Done", "Later" and "Pin" are in its rows, and what you did there is nobody else's business, so the tool in the panel neither draws them nor learns of them. A copy of the tool that you changed is a tool like any other: it is shown instead, without these buttons.
+
+**A row has two lines.** The title and since when it is so, and below it the state, the engine and the product, such as "Asks you · Claude Code · shop". The state is first, because a narrow list cuts the end. Without a product it is the repository.
+
+**Each conversation is in one group,** the first of these that is true:
+
+| Group | What is in it | Order |
+| --- | --- | --- |
+| At work | It works. Shown whatever you did with it. | The latest start first |
+| Done | You were done with it, and nothing came since. Folded, with how many. | The latest first |
+| Later | You put it off, the time isn't there yet and nothing came since. Folded, with how many. | What comes back next is first |
+| Needs you | It asks, stopped half way, can't send your message or can't be read | The latest first |
+| New | An answer or a failure that came since you last had the conversation on the screen, or one that you put off until a time that has passed | The latest first |
+| Earlier | All others | The latest first |
+
+- **On the page they stand in another order:** Pinned, Needs you, New, At work, Earlier, Later, Done. "Pinned" is first, as in [the queue](0019-today.md#the-queue-one-after-the-other), and takes a pinned one out of its group, except out of "Later" and "Done". Its second line still says what it needs. The pin stays for when something comes.
+- **The latest is what last came to this state,** `since`, and not what last wrote something. Otherwise the rows of those that work would change places all the time. A title moves no row.
+- **What you open stays where it is until you leave it.** Otherwise the row would go from "New" to "Earlier" under the pointer. An answer that comes while you look at the conversation isn't new.
+- **A failure has a red mark and the word "Failed", also under "Earlier".** It isn't under "Needs you", because nothing waits for your answer there, and Today has the same rule.
+- **By product or repository:** the list follows the product that is chosen at the top of the page. Where its conversations work in more than one repository, the list has a choice of its own for one of them. One of another product or repository is there only while it asks.
+
+**What you do with one:**
+
+| | Where | Presses | The way back |
+| --- | --- | --- | --- |
+| Open it | The row | 1 | |
+| Done | A button in the row. Not where something waits for you or works. | 1 | "Undo" below the list, or "Not done" under "Done" |
+| Later | The menu of the row: in 1 hour, this evening, tomorrow, next week, or when something new comes. Each says its time. | 2 | "Undo", or "Bring back" under "Later" |
+| Pin | The menu of the row | 2 | "Unpin" |
+| Remove its private copy | "Done" asks at once, and says what would be lost. Or in the menu. | 2 with "Done" | None, so nothing goes without this second press |
+
+- **The buttons take the place of the time** while the pointer or the keyboard is on the row. With a finger they are always there.
+- **"Done" never removes anything by itself.** What it says of the private copy are the facts of ["Remove the copy"](0088-finding-and-deleting.md) in one line: how many changed files are kept as a patch, and what is lost, such as commits. The whole list of it is one press away. Without an answer, the copy stays.
+- **What was said about a press stays until the next one,** or until "Hide". Nobody has to be quick to undo something.
+- **A press right after another one counts for nothing,** for less than half a second. The rows move up after "Done", and a double click would be done with two.
 
 **If the engine can't load the session,** the conversation says so and stays readable. Flab offers a new one with a summary ([0057](0057-the-field-is-flabs.md#next-step-makes-work)). It never shows a new session as if it were the old one.
 
