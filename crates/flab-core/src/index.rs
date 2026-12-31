@@ -179,6 +179,12 @@ const MIGRATIONS: [&str; 13] = [
 "#,
     // A list says more of each conversation, such as since when it is in its state.
     r#"
+    -- The long words, apart from what every list reads of every conversation.
+    CREATE TABLE conversation_words (
+        id TEXT PRIMARY KEY,
+        wanted TEXT,
+        came TEXT
+    ) STRICT;
     UPDATE conversation SET stamp = '{"length":0,"record":"","others":""}';
 "#,
 ];
@@ -475,8 +481,8 @@ impl Index {
 
     /// Puts `wanted` and `came` into these, which `conversations` leaves out.
     pub fn add_words(&self, some: &mut [ConversationSummary]) -> Result<()> {
-        let query = "SELECT json_extract(json, '$.wanted'), json_extract(json, '$.came')
-                     FROM conversation WHERE id = ?";
+        // Out of `json`, this would cost a list a read of all that is known of each one.
+        let query = "SELECT wanted, came FROM conversation_words WHERE id = ?";
         let mut query = self.db.prepare_cached(query)?;
         for one in some {
             let words = |row: &Row<'_>| Ok((row.get(0)?, row.get(1)?));
@@ -990,13 +996,14 @@ fn update_conversation(
     let Some(stamp) = stamp else {
         watches.forget(id);
         index.execute("DELETE FROM conversation WHERE id = ?", [id])?;
+        index.execute("DELETE FROM conversation_words WHERE id = ?", [id])?;
         return announce(index, "conversation.removed", &reference);
     };
     let dir = all.join(id);
     let (conversation, key) = conversations::read(watches.look(&dir, id), &dir, id);
     let now = to_json(&conversation);
     // A list reads the summary of every conversation to give some of them, so the long words are
-    // only in `json`. See `Index::add_words`.
+    // apart. See `Index::add_words`.
     let mut summary = conversation.summary.clone();
     (summary.wanted, summary.came) = (None, None);
     let query = "SELECT json FROM conversation WHERE id = ?";
@@ -1012,6 +1019,11 @@ fn update_conversation(
             to_json(&summary),
             now,
         ],
+    )?;
+    let words = &conversation.summary;
+    index.execute(
+        "INSERT OR REPLACE INTO conversation_words (id, wanted, came) VALUES (?, ?, ?)",
+        params![id, words.wanted, words.came],
     )?;
     match before {
         None => announce(index, "conversation.created", &reference),
