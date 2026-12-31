@@ -181,12 +181,18 @@ impl Description {
 
     /// Judges the version that is there by those that were tried.
     fn tried_with(&mut self, versions: Vec<String>) {
-        self.tried.state = match &self.version {
-            Some(version) if versions.contains(version) => Trial::Tried,
+        self.tried.judge(self.version.as_deref(), versions);
+    }
+}
+
+impl Tried {
+    fn judge(&mut self, version: Option<&str>, versions: Vec<String>) {
+        self.state = match version {
+            Some(version) if versions.iter().any(|one| one == version) => Trial::Tried,
             Some(_) if !versions.is_empty() => Trial::Other,
             _ => Trial::Unknown,
         };
-        self.tried.versions = versions;
+        self.versions = versions;
     }
 }
 
@@ -273,14 +279,37 @@ pub struct InRepository {
 #[derive(Debug, Serialize)]
 pub struct Check {
     pub version: Option<String>,
-    /// Those that Flab was tried with.
-    pub tried: &'static [&'static str],
-    /// Missing if it didn't say.
+    /// How well this version was tried, as a [`Description`] says it. For showing only.
+    pub tried: Tried,
+    /// Missing if it can't be said surely.
     pub signed_in: Option<bool>,
     /// The engine, to show to a person.
     pub name: String,
     /// The program in which a person signs in.
     pub sign_in_with: &'static str,
+}
+
+impl Check {
+    /// The version is a stranger's text, so it is cut and cleaned, and judged by those in `tried`.
+    fn new(
+        name: String,
+        sign_in_with: &'static str,
+        version: Option<String>,
+        tried: &[&str],
+        signed_in: Option<bool>,
+    ) -> Self {
+        let version = version.and_then(|version| shown(&version, LONGEST_VERSION));
+        let mut judged = Tried::default();
+        let tried = tried.iter().map(|&one| one.to_owned()).collect();
+        judged.judge(version.as_deref(), tried);
+        Self {
+            version,
+            tried: judged,
+            signed_in,
+            name,
+            sign_in_with,
+        }
+    }
 }
 
 pub type Checking = Pin<Box<dyn Future<Output = Check> + Send>>;
@@ -420,6 +449,28 @@ pub(crate) trait Harness: Sync {
     fn built_in(&self) -> Option<BuiltIn> {
         None
     }
+}
+
+/// A program of this name that does what `body` says. A process of its own writes it: one that
+/// this process holds open for writing can't be started.
+#[cfg(test)]
+fn scripted(folder: &Path, name: &str, body: &str) -> String {
+    use std::io::Write as _;
+    use std::process::{Command, Stdio};
+
+    let program = folder.join(name);
+    let mut write = Command::new("sh")
+        .args(["-c", "cat > \"$0\" && chmod +x \"$0\""])
+        .arg(&program)
+        .stdin(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let script = format!("#!/bin/sh\n{body}\n");
+    let mut input = write.stdin.take().unwrap();
+    input.write_all(script.as_bytes()).unwrap();
+    drop(input);
+    assert!(write.wait().unwrap().success());
+    program.into_os_string().into_string().unwrap()
 }
 
 /// Whether a program of this name can be started. A relative path is left to the engine, because it
@@ -1039,13 +1090,7 @@ mod tests {
 
         fn check(&self, _command: &[String], _folder: &Path) -> Option<Checking> {
             Some(Box::pin(async {
-                Check {
-                    version: None,
-                    tried: &[],
-                    signed_in: Some(false),
-                    name: "Third".to_owned(),
-                    sign_in_with: "third",
-                }
+                Check::new("Third".to_owned(), "third", None, &[], Some(false))
             }))
         }
 

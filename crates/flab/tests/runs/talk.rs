@@ -990,6 +990,9 @@ fn a_person_sees_what_claude_code_would_start_in_a_repository() {
         (&json!("Claude Code"), &json!("claude")),
         "{check}"
     );
+    // The stand-in for `claude` is Flab, whose answer to `--version` is no version that was tried.
+    assert_eq!(check["tried"]["state"], "other", "{check}");
+    assert!(check["tried"]["versions"][0].is_string(), "{check}");
     // The command line says it too, if a worker or the engine can be Claude Code.
     let talked = bench.try_flab(&[
         "talk",
