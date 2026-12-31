@@ -3,9 +3,10 @@
 //! Whoever writes to an engine, or allows it something, can run commands with your user account. So
 //! every operation here that changes something begins with [`may_talk`].
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, PoisonError, Weak};
 
 use flab_runner::asker::{self, Asker, Who};
 use flab_runner::git;
@@ -17,7 +18,7 @@ use flab_runner::talk::{
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
-use tokio::sync::watch;
+use tokio::sync::{OnceCell, watch};
 
 use crate::definitions::{Settings, checked_model};
 use crate::entries::{EntryFilter, News, Page};
@@ -29,6 +30,10 @@ use crate::removal::{self, CopyRemoved, LeftOver};
 use crate::tools::{self, ShownTool, TalkWorkspace, WorkspaceWish};
 use crate::work::WorkFilter;
 use crate::{Core, Error, Result, along, new_id, runner, works_on};
+
+/// The engines that are being asked about themselves, by their command, each with the answer that
+/// all who ask meanwhile get.
+pub(crate) type AskingAbout = HashMap<Vec<String>, Weak<OnceCell<Option<Check>>>>;
 
 /// How many conversations or entries there are in an answer, unless somebody asks for another number.
 const PAGE: usize = 50;
@@ -658,20 +663,49 @@ impl Core {
     }
 
     /// The version of an installed engine, how well it was tried, and whether somebody is signed
-    /// in. Nothing for one that can't be asked.
+    /// in. Nothing for one that can't be asked. It asks nothing that has to wait for a press: that
+    /// is what the last try of the engine found.
     pub async fn engine_check(&self, name: &str) -> Result<Option<Check>> {
         let Some(command) = self.settings()?.engines.remove(name) else {
             return Ok(None);
         };
-        // An empty folder of Flab's, as for a try of the engine.
-        let folder = tempfile::Builder::new()
-            .prefix("engine-check-")
-            .tempdir_in(self.data())
-            .map_err(at(self.data()))?;
-        Ok(match harness::by_command(&command).check(folder.path()) {
-            Some(check) => Some(check.await),
-            None => None,
-        })
+        let Some(mut check) = self.ask_about(&command).await? else {
+            return Ok(None);
+        };
+        if check.signed_in.is_none()
+            && let Some((signed_in, at)) = self.kept_sign_in(name, &command)?
+        {
+            check.signed_in = Some(signed_in);
+            check.signed_in_at = Some(at);
+        }
+        Ok(Some(check))
+    }
+
+    /// What the engine that `command` starts says about itself. It is asked once at a time: who
+    /// asks meanwhile waits for that answer.
+    async fn ask_about(&self, command: &[String]) -> Result<Option<Check>> {
+        let asked = {
+            let asking = self.shared.asking_about.lock();
+            let mut asking = asking.unwrap_or_else(PoisonError::into_inner);
+            asking.retain(|_, one| one.strong_count() > 0);
+            asking
+                .get(command)
+                .and_then(Weak::upgrade)
+                .unwrap_or_else(|| {
+                    let new = Arc::default();
+                    asking.insert(command.to_vec(), Arc::downgrade(&new));
+                    new
+                })
+        };
+        let answer = asked.get_or_try_init(|| async {
+            // An empty folder of Flab's, as for a try of the engine.
+            let folder = self.empty_folder()?;
+            Ok::<_, Error>(match harness::by_command(command).check(folder.path()) {
+                Some(check) => Some(check.await),
+                None => None,
+            })
+        });
+        Ok(answer.await?.clone())
     }
 
     /// The folder of a conversation, which holds everything about it.
@@ -1593,5 +1627,36 @@ mod tests {
         assert_eq!(starts[1].name, "Third");
         assert_eq!(starts[1].starts[0].file, "third.json");
         assert_eq!(starts[0].starts[0].file, ".mcp.json");
+    }
+
+    #[tokio::test]
+    async fn who_asks_about_an_engine_while_it_is_asked_gets_the_same_answer() {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("opencode");
+        let starts = folder.path().join("starts");
+        let script = "#!/bin/sh\necho x >> \"$(dirname \"$0\")/starts\"\necho 'opencode v2.6.6'\n";
+        // A process of its own writes it: one that this process holds open for writing can't be
+        // started.
+        let written = std::process::Command::new("sh")
+            .args(["-c", "printf %s \"$1\" > \"$0\" && chmod +x \"$0\""])
+            .arg(&program)
+            .arg(script)
+            .status()
+            .unwrap();
+        assert!(written.success());
+        let data = folder.path().join("data");
+        fs::create_dir(&data).unwrap();
+        let settings = serde_json::json!({"engines": {"mine": [program, "acp"]}});
+        fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+        let core = Core::open(&data, vec!["true".into()]).unwrap();
+
+        let ask = || async { core.engine_check("mine").await.unwrap().unwrap() };
+        let (first, second) = tokio::join!(ask(), ask());
+        assert_eq!(first.version.as_deref(), Some("2.6.6"));
+        assert_eq!(second.version, first.version);
+        assert_eq!(fs::read_to_string(&starts).unwrap(), "x\n");
+        // The answer isn't kept for who asks later.
+        ask().await;
+        assert_eq!(fs::read_to_string(&starts).unwrap(), "x\nx\n");
     }
 }

@@ -9,7 +9,8 @@
 //! flab.db            an index of the work items and the runs, and before an upgrade a copy of it
 //! token             what a program needs to use the API
 //! engine-checks.json  what each engine said when somebody had Flab try it. See [`ready`]
-//! engine-check-*/     where an engine works while it is tried, and gone afterwards
+//! engine-check-*/     where an engine works while it is tried or asked about itself, and gone
+//!                   afterwards
 //! first-steps-closed  there if the person doesn't want "First steps" any more
 //! app/              what Flab's own window keeps. See `docs/decisions/0108-the-desktop-app.md`.
 //!                   `menu.log` there says what went wrong when Flab was started from the menu
@@ -195,6 +196,8 @@ struct Shared {
     pressed: Mutex<HashSet<String>>,
     /// The engines that are being asked something right now, by name.
     busy_engines: Mutex<HashSet<String>>,
+    /// What engines are being asked about themselves, by their command.
+    asking_about: Mutex<conversations::AskingAbout>,
     /// The removals that failed when Flab tried to finish them.
     retries: Mutex<removal::Retries>,
     followed: Mutex<Followed>,
@@ -348,6 +351,7 @@ impl Core {
                 search: Mutex::default(),
                 pressed: Mutex::default(),
                 busy_engines: Mutex::default(),
+                asking_about: Mutex::default(),
                 retries: Mutex::default(),
                 followed: Mutex::default(),
                 follows: watch::Sender::new(()),

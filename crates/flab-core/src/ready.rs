@@ -150,6 +150,9 @@ pub struct Tried {
     /// What Flab and the engine said then, without repeated lines.
     #[serde(default)]
     pub details: Option<String>,
+    /// Whether somebody was signed in, for an engine that only says that on a press.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signed_in: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1594,21 +1597,48 @@ impl Core {
             .unwrap_or_default())
     }
 
-    /// Starts an engine, has it open a session, and ends it. Nothing is asked of a model.
+    /// An empty folder of Flab's for an engine that is started, and gone when dropped. In Flab's
+    /// data: an engine also reads settings in the folders above, and in the one for temporary files,
+    /// those can be anybody's.
+    pub(crate) fn empty_folder(&self) -> Result<tempfile::TempDir> {
+        let folder = tempfile::Builder::new()
+            .prefix("engine-check-")
+            .tempdir_in(self.data());
+        folder.map_err(at(self.data()))
+    }
+
+    /// What the last try found about the sign-in of this engine, and when, if it still has this
+    /// command.
+    pub(crate) fn kept_sign_in(
+        &self,
+        name: &str,
+        command: &[String],
+    ) -> Result<Option<(bool, Timestamp)>> {
+        let tried = self.tried()?.remove(name);
+        let tried = tried.filter(|tried| tried.command == command);
+        Ok(tried.and_then(|tried| Some((tried.signed_in?, tried.at))))
+    }
+
+    /// Starts an engine, has it open a session, and ends it. Nothing is asked of a model. An engine
+    /// that only says on a press whether somebody is signed in is asked that too.
     pub async fn try_engine(&self, name: &str, by: &Asker) -> Result<Tried> {
         only_a_person(by)?;
         let command = self.settings()?.engines.remove(name);
         let command =
             command.ok_or_else(|| Error::NotFound(format!("there is no engine `{name}`")))?;
         let _one = self.start_asking(name)?;
-        // In Flab's own folder: an engine also reads settings in the folders above, and in the one
-        // for temporary files, those can be anybody's.
-        let folder = tempfile::Builder::new()
-            .prefix("engine-check-")
-            .tempdir_in(self.data())
-            .map_err(at(self.data()))?;
+        let folder = self.empty_folder()?;
         let keeps = Some(self.data());
         let answer = flab_runner::try_engine(&command, folder.path(), ENGINE_LIMIT, keeps).await?;
+        // Only of one that answered, so nothing is kept about one that didn't.
+        let mut signed_in = None;
+        if answer.is_ok() {
+            let folder = self.empty_folder()?;
+            let asked = harness::by_command(&command).sign_in_on_press(folder.path());
+            if let Some(asked) = asked {
+                signed_in = asked.await;
+            }
+        }
         // Several can be tried at the same time.
         let _one = TRIES.lock().unwrap_or_else(PoisonError::into_inner);
         let mut all = self.tried()?;
@@ -1621,6 +1651,7 @@ impl Core {
                 deleted: answered.deleted,
                 said: None,
                 details: None,
+                signed_in,
             },
             Err(unanswered) => Tried {
                 said: Some(engines::reason(&command, &unanswered)),
@@ -1634,6 +1665,7 @@ impl Core {
                 at: Timestamp::now(),
                 ok: false,
                 deleted: false,
+                signed_in: None,
             },
         };
         all.insert(name.to_owned(), tried.clone());

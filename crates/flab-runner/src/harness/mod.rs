@@ -23,6 +23,7 @@ use agent_client_protocol as acp;
 use agent_client_protocol::v1::schema::{
     InitializeResponse, Meta, SessionConfigKind, SessionConfigOption,
 };
+use jiff::Timestamp;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
@@ -276,13 +277,16 @@ pub struct InRepository {
 }
 
 /// What an installed engine answers about itself.
-#[derive(Debug, Serialize)]
+#[derive(Clone, Debug, Serialize)]
 pub struct Check {
     pub version: Option<String>,
     /// How well this version was tried, as a [`Description`] says it. For showing only.
     pub tried: Tried,
-    /// Missing if it can't be said surely.
+    /// Missing if it can't be said surely, or if it takes a press that nobody made.
     pub signed_in: Option<bool>,
+    /// When `signed_in` was said, if it is what a press found out and not said now.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub signed_in_at: Option<Timestamp>,
     /// The engine, to show to a person.
     pub name: String,
     /// The program in which a person signs in.
@@ -306,6 +310,7 @@ impl Check {
             version,
             tried: judged,
             signed_in,
+            signed_in_at: None,
             name,
             sign_in_with,
         }
@@ -313,6 +318,9 @@ impl Check {
 }
 
 pub type Checking = Pin<Box<dyn Future<Output = Check> + Send>>;
+
+/// Whether somebody is signed in, if that can be said surely.
+pub type SigningIn = Pin<Box<dyn Future<Output = Option<bool>> + Send>>;
 
 /// What one harness does in its own way. The answers given here are those for an engine that Flab
 /// doesn't know.
@@ -439,9 +447,16 @@ pub(crate) trait Harness: Sync {
         None
     }
 
-    /// Asks the installed engine for its version and whether somebody is signed in, which sends
-    /// nothing to a model. Nothing for one that can't be asked.
+    /// Asks the installed engine about itself, such as for its version, which sends nothing to a
+    /// model. The page asks this by itself, so it starts no server of the engine, and nothing that
+    /// the engine's settings name. Nothing for one that can't be asked.
     fn check(&self, _command: &[String], _folder: &Path) -> Option<Checking> {
+        None
+    }
+
+    /// Asks whether somebody is signed in, for an engine that can only be asked that by starting a
+    /// server of it. It is asked only after a press, and [`Self::check`] doesn't say it.
+    fn sign_in_on_press(&self, _command: &[String], _folder: &Path) -> Option<SigningIn> {
         None
     }
 
@@ -584,6 +599,11 @@ impl ByCommand<'_> {
     /// See [`Harness::check`].
     pub fn check(&self, folder: &Path) -> Option<Checking> {
         self.harness.check(self.command, folder)
+    }
+
+    /// See [`Harness::sign_in_on_press`].
+    pub fn sign_in_on_press(&self, folder: &Path) -> Option<SigningIn> {
+        self.harness.sign_in_on_press(self.command, folder)
     }
 }
 
@@ -966,6 +986,7 @@ mod tests {
         assert_eq!(engine.install(), None);
         assert!(engine.repository().is_none());
         assert!(engine.check(Path::new("/")).is_none());
+        assert!(engine.sign_in_on_press(Path::new("/")).is_none());
 
         let empty = by_command(&[]);
         assert_eq!((empty.program(), empty.missing()), (None, None));
