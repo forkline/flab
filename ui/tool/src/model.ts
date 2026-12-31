@@ -1099,8 +1099,14 @@ export interface ConversationDetails {
   commands?: string[]
   /** Working copies that the engine made beside Flab’s own, and a command that brings their commits. */
   elsewhere?: { folder: string; get?: string }[]
-  /** Since when the private copy is gone. */
-  copy_removed?: { at: string; files: number | null }
+  /** Since when the private copy is gone. What couldn't be removed is in `left`. */
+  copy_removed?: {
+    at: string
+    files: number | null
+    left?: { path: string; why: string }[]
+    /** Its changes are safe in the patch, and its files aren't all gone yet. */
+    unfinished?: boolean
+  }
   /** The changes that the copy had, as a patch. */
   kept_diff?: Ref<'flab/evidence'>
   /** Made out of the copy, when somebody asked for it. */

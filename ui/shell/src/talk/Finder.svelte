@@ -177,7 +177,8 @@ async function askAgain(id: string, how: How) {
   const mine = ++waits
   const became = await becameOf(talks, id, how, () => mine !== waits)
   if (mine !== waits) return
-  if (!became) notice += ' That takes long. Open this list again later to see if it is done.'
+  if (!became || ('going_on' in became && became.going_on))
+    notice += ' That takes long. Open this list again later to see if it is done.'
   else if ('refused' in became) {
     notice = ''
     problem = became.refused

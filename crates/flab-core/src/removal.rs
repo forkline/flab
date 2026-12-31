@@ -192,6 +192,15 @@ pub struct CopyRemoved {
     /// What of the copy couldn't be removed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<Left>,
+    /// Its changes are safe in the patch, and its files aren't all gone yet. This is never in the
+    /// file: see [`Core::conversation`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unfinished: bool,
+}
+
+/// Whether files of a removed copy are still there, and nothing says yet that they stay.
+pub(crate) fn is_unfinished(dir: &Path, removed: &CopyRemoved) -> bool {
+    removed.left.is_empty() && fs::symlink_metadata(dir.join(REMOVING)).is_ok()
 }
 
 pub(crate) fn copy_removed(dir: &Path) -> Option<CopyRemoved> {
@@ -822,6 +831,7 @@ impl Core {
                 by: deleter(dir).or(by),
                 files,
                 left: Vec::new(),
+                unfinished: false,
             };
             let json = serde_json::to_vec(&removed).expect("it is valid JSON");
             write_whole(dir, COPY_REMOVED, &json)?;

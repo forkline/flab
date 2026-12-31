@@ -372,7 +372,7 @@ test('nothing takes back a removal that has begun, and what became of it is alwa
   await expect(said(page)).toContainText('“Three” is done.')
 })
 
-test('a removal without a clear answer is asked about until it is known', async ({
+test('a removal without a clear answer is followed by looking, and never sent again', async ({
   page,
   create,
 }) => {
@@ -386,14 +386,17 @@ test('a removal without a clear answer is asked about until it is known', async 
   ])
   await bench.serve()
   await openTalk(page, bench)
-  /** What becomes of the press, and what the questions after it wait for. */
+  /** What becomes of the press, and what the looks after it wait for. */
   let press: 'lost on the way back' | 'lost on the way there' | 'going on' = 'lost on the way back'
-  let ask: Promise<unknown> = Promise.resolve()
+  let look: Promise<unknown> = Promise.resolve()
+  let sent = 0
+  await page.route(/\/api\/conversations\/[^/?]+$/, async (route) => {
+    await look
+    await route.fallback()
+  })
   await page.route('**/api/conversations/*/remove-copy', async (route) => {
-    if (!route.request().postDataJSON()?.sure) {
-      await ask
-      return route.continue()
-    }
+    sent++
+    if (!route.request().postDataJSON()?.sure) return route.continue()
     if (press !== 'lost on the way there') await route.fetch()
     if (press === 'going on') return route.fulfill({ json: { done: false, going_on: true } })
     await route.abort()
@@ -408,11 +411,11 @@ test('a removal without a clear answer is asked about until it is known', async 
     await expect(said(page)).toContainText(`“${title}” is done.`)
   }
   const remove = async (title: string) => {
-    ask = Promise.resolve()
+    sent = 0
     await finish(title)
     await expect(button('Remove the copy')).toBeVisible()
     const { promise, resolve } = Promise.withResolvers<void>()
-    ask = promise
+    look = promise
     await button('Remove the copy').click()
     return resolve
   }
@@ -425,6 +428,8 @@ test('a removal without a clear answer is asked about until it is known', async 
   await expect(said(page)).toContainText('Its private copy is removed.')
   await expect(said(page)).not.toContainText('isn’t known')
   await expect(button('Undo')).toBeVisible()
+  // What would be lost, and the press.
+  expect(sent).toBe(2)
 
   // Flab never heard of it.
   press = 'lost on the way there'
@@ -432,6 +437,7 @@ test('a removal without a clear answer is asked about until it is known', async 
   await expect(said(page)).toContainText('it isn’t known yet if its private copy was removed')
   goOn()
   await expect(said(page)).toContainText('Its private copy wasn’t removed.')
+  expect(sent).toBe(2)
 
   // It takes longer than an answer waits, and somebody goes on with another one.
   press = 'going on'
@@ -441,6 +447,53 @@ test('a removal without a clear answer is asked about until it is known', async 
   goOn()
   await expect(said(page)).toContainText('“Three”: Its private copy is removed.')
   await expect(said(page)).toContainText('“Four” is done.')
+})
+
+test('an error while a private copy is removed is said with its reason, and the press isn’t sent again', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  const [, two] = await talks(bench, [
+    ['One', [{ run: 'echo changed > greeting.txt' }, { say: 'Done' }], 'ready'],
+    ['Two', [{ run: 'echo changed > greeting.txt' }, { say: 'Done' }], 'ready'],
+  ])
+  await bench.serve()
+  await openTalk(page, bench)
+  let sent = 0
+  let isLost = false
+  await page.route('**/api/conversations/*/remove-copy', async (route) => {
+    if (!route.request().postDataJSON()?.sure) return route.continue()
+    sent++
+    if (isLost) return route.abort()
+    await route.fulfill({ status: 500, json: { error: 'the disk is full' } })
+  })
+  const remove = async (title: string) => {
+    await rowOf(page, new RegExp(`^${title}`)).hover()
+    await list(page)
+      .getByRole('button', { name: `Done with “${title}”` })
+      .click()
+    await said(page).getByRole('button', { name: 'Remove the copy', exact: true }).click()
+  }
+  await remove('One')
+  await expect(said(page)).toContainText('its private copy wasn’t removed. The disk is full.')
+  await expect(said(page)).not.toContainText('didn’t answer')
+  // Longer than the pause between two looks.
+  await page.waitForTimeout(5_000)
+  expect(sent).toBe(1)
+
+  // A look that is taken and never answered isn't waited for for ever.
+  isLost = true
+  let looks = 0
+  await remove('Two')
+  await expect(said(page)).toContainText('it isn’t known yet if its private copy was removed')
+  await page.route(`**/api/conversations/${two}`, async (route) => {
+    looks++
+    if (looks > 1) await route.fallback()
+  })
+  await expect(said(page)).toContainText('Its private copy wasn’t removed.', { timeout: 30_000 })
+  expect(looks).toBeGreaterThan(1)
+  expect(sent).toBe(2)
 })
 
 test('one put off comes back also if it is older than all that the list reads', async ({
@@ -568,5 +621,28 @@ test.describe('with a finger', () => {
       expect(await lowControls(page)).toEqual([])
       expect(await sticksOut(page)).toEqual(fits)
     }
+  })
+
+  test('one tap finishes a conversation, and one opens what else can be done', async ({
+    page,
+    create,
+    browserName,
+  }) => {
+    test.skip(browserName === 'firefox', 'It has no such pages')
+    const bench = await create()
+    await talks(bench, [
+      ['One', [{ say: 'Yes.' }], 'ready'],
+      ['Two', [{ say: 'Yes.' }], 'ready'],
+    ])
+    await bench.serve()
+    await openTalk(page, bench)
+    await openList(page)
+    await settled(page)
+    await list(page).getByRole('button', { name: 'Done with “One”' }).tap()
+    await expect(said(page)).toContainText('“One” is done.')
+    await expect(titles(page, 'New')).toHaveText(['Two'])
+    await settled(page)
+    await more(page, 'Two').tap()
+    await expect(item(page, 'Pin')).toBeVisible()
   })
 })
