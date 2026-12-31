@@ -20,17 +20,45 @@ const part = (type: string, data: Buffer) => {
 
 /** Stripes, so that one sees which side is up. */
 export function png(name: string, width: number, height: number, hue = 90): Given {
-  const about = Buffer.alloc(13)
-  about.writeUInt32BE(width, 0)
-  about.writeUInt32BE(height, 4)
-  // Eight bits of red, green and blue.
-  about.set([8, 2, 0, 0, 0], 8)
   const row = width * 3 + 1
   const pixels = Buffer.alloc(row * height)
   for (let y = 0; y < height; y++) {
     const shade = (Math.floor(y / 20) % 2) * 60
     for (let x = 0; x < width; x++) pixels.set([hue, 100 + shade, 160], y * row + 1 + x * 3)
   }
+  return pngOf(name, width, height, 'colours', pixels)
+}
+
+/** What each pixel is, from 0 to 255: red, green, blue, and how much of it covers what is behind. */
+export function paintedPng(
+  name: string,
+  width: number,
+  height: number,
+  paint: (x: number, y: number) => [number, number, number, number],
+): Given {
+  const row = width * 4 + 1
+  const pixels = Buffer.alloc(row * height)
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) pixels.set(paint(x, y), y * row + 1 + x * 4)
+  return pngOf(name, width, height, 'see-through', pixels)
+}
+
+/** Says that it is this large, and is a small file with next to nothing in it. */
+export const vastPng = (name: string, width: number, height: number) =>
+  pngOf(name, width, height, 'colours', Buffer.alloc(1_000))
+
+function pngOf(
+  name: string,
+  width: number,
+  height: number,
+  kind: 'colours' | 'see-through',
+  pixels: Buffer,
+): Given {
+  const about = Buffer.alloc(13)
+  about.writeUInt32BE(width, 0)
+  about.writeUInt32BE(height, 4)
+  // Eight bits of each colour.
+  about.set([8, kind === 'colours' ? 2 : 6, 0, 0, 0], 8)
   const parts = [part('IHDR', about), part('IDAT', deflateSync(pixels)), part('IEND', Buffer.of())]
   const buffer = Buffer.concat([Buffer.from('\x89PNG\r\n\x1a\n', 'latin1'), ...parts])
   return { name, mimeType: 'image/png', buffer }

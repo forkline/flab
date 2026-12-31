@@ -6,11 +6,19 @@ import {
   goAlong,
   isOver,
   isPictureKept,
+  type KeptPicture,
   nameOf,
   nextOver,
 } from '../shell/src/talk/kept-pictures.ts'
-import { kindOf, moves, scaled, scaleOf } from '../shell/src/talk/picture-size.ts'
-import { gif, png } from './core/making-pictures.ts'
+import {
+  kindOf,
+  mostPixels,
+  moves,
+  scaled,
+  scaleOf,
+  sizeIn,
+} from '../shell/src/talk/picture-size.ts'
+import { gif, png, vastPng } from './core/making-pictures.ts'
 
 const latin = (text: string) => new Uint8Array(Buffer.from(text, 'latin1'))
 const webp = (flags: number) => {
@@ -47,6 +55,60 @@ test('one that moves is told from one that stands still', () => {
     for (let end = 0; end < bytes.length; end++) moves(bytes.subarray(0, end), kind)
 })
 
+test('a picture says how large it is before anybody opens it', () => {
+  const size = (width: number, height: number) => ({ width, height })
+  /** Numbers of so many bytes, the largest or the smallest part of each first. */
+  const bytes = (length: number, ...numbers: number[]) =>
+    Buffer.concat(
+      numbers.map((number) => {
+        const one = Buffer.alloc(length)
+        one.writeUIntBE(number, 0, length)
+        return one
+      }),
+    )
+  const turned = (length: number, ...numbers: number[]) =>
+    Buffer.concat(numbers.map((number) => bytes(length, number).reverse()))
+
+  expect(sizeIn(png('a', 300, 20).buffer)).toEqual(size(300, 20))
+  expect(sizeIn(vastPng('a', 12_000, 12_000).buffer)).toEqual(size(12_000, 12_000))
+  expect(sizeIn(gif('a', 60, 40, 2).buffer)).toEqual(size(60, 40))
+  // A first image that is larger than the page it stands on.
+  const wide = Buffer.from(gif('a', 1, 1, 1).buffer)
+  turned(2, 0, 0, 60_000, 50_000).copy(wide, wide.indexOf(0x2c, 19) + 1)
+  expect(sizeIn(wide)).toEqual(size(60_000, 50_000))
+
+  const start = Buffer.of(0xff, 0xd8)
+  // Its colours, with what looks like a size in them, and marks that nothing follows.
+  const before = Buffer.of(0xff, 0xc4, 0, 8, 0xff, 0xc0, 0, 9, 9, 9, 0xff, 0x01, 0xff)
+  const frame = Buffer.concat([Buffer.of(0xff, 0xc2, 0, 17, 8), bytes(2, 3000, 4000)])
+  expect(sizeIn(Buffer.concat([start, before, frame]))).toEqual(size(4000, 3000))
+  expect(sizeIn(Buffer.concat([start, Buffer.of(0xff, 0xda, 0, 2), frame]))).toBeUndefined()
+
+  const webpOf = (type: string, body: Buffer) =>
+    Buffer.concat([latin(`RIFF....WEBP${type}....`), body])
+  const canvas = Buffer.concat([Buffer.alloc(4), turned(3, 15_999, 299)])
+  expect(sizeIn(webpOf('VP8X', canvas))).toEqual(size(16_000, 300))
+  const lossy = Buffer.concat([Buffer.of(0, 0, 0, 0x9d, 1, 0x2a), turned(2, 0x4000 + 700, 500)])
+  expect(sizeIn(webpOf('VP8 ', lossy))).toEqual(size(700, 500))
+  const lossless = Buffer.concat([Buffer.of(0x2f), turned(4, 699 + (499 << 14))])
+  expect(sizeIn(webpOf('VP8L', lossless))).toEqual(size(700, 500))
+
+  const part = (width: number, height: number) =>
+    Buffer.concat([latin('ispe'), bytes(4, 0, width, height)])
+  const avif = Buffer.concat([latin('....ftypavif'), part(512, 512), part(4032, 3024), part(9, 9)])
+  expect(sizeIn(avif)).toEqual(size(4032, 3024))
+  const bmp = Buffer.concat([latin('BM'), Buffer.alloc(16), turned(4, 640, 2 ** 32 - 480)])
+  expect(sizeIn(bmp)).toEqual(size(640, 480))
+
+  for (const none of ['', 'BM', '<svg width="9" height="9">', 'II*\0', '....ftypavif'])
+    expect(sizeIn(latin(none))).toBeUndefined()
+  expect(sizeIn(png('a', 0, 5).buffer)).toBeUndefined()
+  // Cut off anywhere, looking at it still ends.
+  for (const whole of [png('a', 9, 9).buffer, wide, avif, Buffer.concat([start, before, frame])])
+    for (let end = 0; end < whole.length; end++) sizeIn(whole.subarray(0, end))
+  expect(50_000_000).toBeLessThan(mostPixels)
+})
+
 test('a large one gets smaller, and a long narrow one keeps what makes it readable', () => {
   const sizeOf = (width: number, height: number) => {
     const scale = scaleOf(width, height)
@@ -67,7 +129,8 @@ test('a draft keeps only what has the right shape', () => {
   expect(isPictureKept(kept)).toBe(true)
   expect(isPictureKept({ ...kept, at: 1, small: 'data:image/png;base64,', note: 'x' })).toBe(true)
   // Not every picture has a name.
-  const { name: _, ...unnamed } = kept
+  const unnamed: KeptPicture = { ...kept }
+  delete unnamed.name
   expect(isPictureKept(unnamed)).toBe(true)
   expect(nameOf(unnamed)).toBe('Picture without a name')
   for (const wrong of [

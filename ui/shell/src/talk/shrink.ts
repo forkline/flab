@@ -3,7 +3,17 @@
  * small, and else smaller. See `docs/decisions/0057-the-field-is-flabs.md#pictures`.
  */
 import { inPixels } from './kept-pictures.ts'
-import { type Kind, kindOf, largest, moves, scaled, scaleOf, small } from './picture-size.ts'
+import {
+  type Kind,
+  kindOf,
+  largest,
+  mostPixels,
+  moves,
+  scaled,
+  scaleOf,
+  sizeIn,
+  small,
+} from './picture-size.ts'
 import { sizeOf } from './words.ts'
 
 export type Prepared =
@@ -25,14 +35,19 @@ const unread =
 export async function prepare(file: Blob): Promise<Prepared> {
   if (file.size === 0) return { why: 'It is empty.' }
   if (file.size > mostRead) return { why: `It has ${sizeOf(file.size)}, and that is too much.` }
-  let bytes: Uint8Array
-  let bitmap: ImageBitmap
-  try {
-    bytes = new Uint8Array(await file.arrayBuffer())
-    bitmap = await createImageBitmap(file)
-  } catch {
-    return { why: unread }
-  }
+  const bytes = await file.arrayBuffer().then(
+    (all) => new Uint8Array(all),
+    () => undefined,
+  )
+  // A small file can be a picture that fills the memory, so one that doesn't say its size stays closed.
+  const size = bytes && sizeIn(bytes)
+  if (!size) return { why: unread }
+  if (size.width * size.height > mostPixels)
+    return {
+      why: `It has ${inPixels(size)} pixels, and this page opens up to ${mostPixels / 1_000_000} million. Make it smaller, and add it again.`,
+    }
+  const bitmap = await createImageBitmap(file).catch(() => undefined)
+  if (!bitmap) return { why: unread }
   try {
     return await decide(file, bytes, bitmap)
   } catch {
