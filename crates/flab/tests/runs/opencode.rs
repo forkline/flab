@@ -1,4 +1,5 @@
-//! `flab run` with the real OpenCode and a fake model. Skipped where OpenCode isn't installed.
+//! `flab run` with the real OpenCode and a fake model. Skipped where OpenCode isn't installed,
+//! unless `FLAB_REQUIRE_HARNESSES=1`.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -22,7 +23,7 @@ fn is_installed(bench: &Bench) -> bool {
     let version = bench.command("opencode").arg("--version").output();
     let installed = version.is_ok_and(|output| output.status.success());
     if !installed {
-        eprintln!("SKIPPED: OpenCode is not installed");
+        flab_fake_model::not_installed("OpenCode");
     }
     installed
 }
