@@ -176,7 +176,7 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 - **A drop beside the field does nothing,** because the browser would open the file in place of Flab. The page of every tool sees to that too, and leaves alone what the tool takes itself, such as a field for files.
 - **What isn't a picture is said and not added.** More than 10 don't go into one message, and Flab says how many it left out.
 
-**Each one has a small picture above the field at once,** with its name, how large it is and a button to take it out. The name is a stranger's text, so invisible characters are shown. Once the core has the picture, it has the name that the core keeps, which is without them, so it is the same at the field and in the message. One without a name is called "Picture without a name".
+**Each one has a small picture above the field at once,** with its name, how large it is and a button to take it out. The name is a stranger's text, so invisible characters are shown. Once the core has the picture, it has the name that the core keeps, which is without them, so it is the same at the field and in the message. A narrow space, as in the names of a Mac's screenshots, stays a space in both. One without a name is called "Picture without a name".
 
 - **While it is on its way, it says so.** A press on "Send" is kept, and the message goes when all of them are there. It doesn't go by itself if one was refused, or if anything of the message or the model changed since the press. Then the field says so, and "Send" is pressed again.
 - **One that is refused stays with its reason,** in the core's own words, and holds the message until you take it out or try again. The text and the other pictures stay as they are.

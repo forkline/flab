@@ -553,6 +553,22 @@ test('a name is a stranger’s text, at the field and in the message', async ({ 
   await expect(said(page).locator('img[src="x"]')).toHaveCount(0)
 })
 
+test('the name of a Mac’s screenshot reads the same at the field and in the message', async ({
+  page,
+  create,
+}) => {
+  await begin(page, create)
+  // A narrow space stands before “PM” there.
+  const name = 'Screenshot 2026-12-31 at 3.04.05\u202fPM.png'
+  await choosePictures(page, [png(name, 80, 40)])
+  await isTaken(page, name)
+  expect(await rows(page).locator('.words').first().textContent()).toBe(name)
+  await click(page, 'Send')
+  const inMessage = said(page).getByRole('button', { name: /^Picture “Screenshot/ })
+  await expect(inMessage).toHaveAttribute('title', name)
+  await isDrawn(inMessage.locator('img'))
+})
+
 test('one without a name has words instead, wherever it stands', async ({ page, create }) => {
   const bench = await begin(page, create, [
     [{ say: 'takes_pictures' }, Bench.until('go')],

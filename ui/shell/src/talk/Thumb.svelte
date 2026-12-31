@@ -2,7 +2,7 @@
 /** A small picture. It opens large if there is something to open. */
 import { untrack } from 'svelte'
 import Icon from '../Icon.svelte'
-import { exactly } from '../visibly.ts'
+import { visibly } from '../visibly.ts'
 
 interface Props {
   name: string
@@ -66,7 +66,7 @@ const mark = 'M4 5h16v14H4zM4 16l5-5 4 4 2-2 5 5M15 9.5h.01'
   <button
     type="button"
     class="thumb"
-    aria-label="Open “{exactly(name)}” large"
+    aria-label="Open “{visibly(name)}” large"
     title={isMissing ? 'It couldn’t be read. Press to try again.' : 'Open it large'}
     onclick={(event) => {
       if (refuses(event)) return

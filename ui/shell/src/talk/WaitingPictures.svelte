@@ -1,6 +1,6 @@
 <script lang="ts">
 /** The pictures of a message that waits. */
-import { exactly } from '../visibly.ts'
+import { visibly } from '../visibly.ts'
 import type { FieldPictures } from './field-pictures.svelte.ts'
 import { nameOf } from './kept-pictures.ts'
 import type { Picture, Talks } from './source.ts'
@@ -29,7 +29,7 @@ const read = (id: string) => talks.picture(conversation, id)
         {refuses}
         onOpen={() => (pictures.large = { name, whole: () => read(id) })}
       />
-      <span class="words">{exactly(name)}</span>
+      <span class="words">{visibly(name)}</span>
     </li>
   {/each}
 </ul>

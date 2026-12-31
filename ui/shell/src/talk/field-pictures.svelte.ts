@@ -4,7 +4,7 @@
  */
 import { untrack } from 'svelte'
 import type { Attachment } from 'svelte/attachments'
-import { exactly } from '../visibly.ts'
+import { visibly } from '../visibly.ts'
 import { mostPictures, nameOf } from './kept-pictures.ts'
 import type { Pictures } from './pictures.svelte.ts'
 
@@ -61,7 +61,7 @@ export function createFieldPictures(about: About) {
     if (denied !== undefined) return `${denied} Take out the pictures, and it can go.`
     const refused = list.filter(({ state }) => state === 'refused')
     if (refused.length === 0) return ''
-    const which = refused.length === 1 ? `“${exactly(refused[0]?.name ?? '')}”` : 'Some pictures'
+    const which = refused.length === 1 ? `“${visibly(refused[0]?.name ?? '')}”` : 'Some pictures'
     return `Not sent: ${which} can’t go. Above the field it says why.`
   })
   const signNow = () => JSON.stringify([about.sign(), list.map(({ key }) => key)])
@@ -95,13 +95,13 @@ export function createFieldPictures(about: About) {
     const why = [
       isChanged && changed,
       others.length === 1 &&
-        `“${exactly(others[0]?.name ?? '')}” is no picture, so it isn’t added.`,
+        `“${visibly(others[0]?.name ?? '')}” is no picture, so it isn’t added.`,
       others.length > 1 && `${others.length} files are no pictures, so they aren’t added.`,
       left > 0 &&
         `At most ${mostPictures} pictures go with a message, so ${left === 1 ? '1 isn’t' : `${left} aren’t`} added.`,
     ].filter(Boolean)
     about.report(why.join(' ') || undefined)
-    const names = files.slice(0, count).map(({ name }) => exactly(nameOf({ name })))
+    const names = files.slice(0, count).map(({ name }) => visibly(nameOf({ name })))
     if (names.length > 0) about.tell(`Added: ${names.join(', ')}.`)
   }
 
@@ -200,7 +200,7 @@ export function createFieldPictures(about: About) {
       const name = list.find((one) => one.key === key)?.name ?? ''
       pictures.remove(about.draft(), key, about.isFree())
       about.report()
-      about.tell(`Removed: ${exactly(name)}.`)
+      about.tell(`Removed: ${visibly(name)}.`)
     },
   }
 }

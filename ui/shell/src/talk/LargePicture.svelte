@@ -1,6 +1,6 @@
 <script lang="ts">
 /** One picture, as large as the window allows. `Esc` closes it. */
-import { exactly, visibly } from '../visibly.ts'
+import { visibly } from '../visibly.ts'
 
 interface Props {
   id: string
@@ -39,13 +39,13 @@ $effect(() => {
   onclose={onClose}
 >
   <header>
-    <h2 id="{id}-title" class="panel-title">{exactly(name)}</h2>
+    <h2 id="{id}-title" class="panel-title">{visibly(name)}</h2>
     <button type="button" onclick={() => dialog?.close()}>Close</button>
   </header>
   {#if why}
     <p role="alert">It can’t be shown: {why}</p>
   {:else if address}
-    <img src={address} alt={exactly(name)} onerror={() => (why = 'this browser can’t read it.')} />
+    <img src={address} alt={visibly(name)} onerror={() => (why = 'this browser can’t read it.')} />
   {:else}
     <p role="status">Loading…</p>
   {/if}

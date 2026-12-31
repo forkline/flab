@@ -1533,7 +1533,7 @@ $effect(() => {
                   aria-disabled={!asks.ready}
                   aria-label="Take back “{message.text
                     ? visibly(message.text.slice(0, 60))
-                    : exactly(message.pictures?.[0] ? nameOf(message.pictures[0]) : '')}”"
+                    : visibly(message.pictures?.[0] ? nameOf(message.pictures[0]) : '')}”"
                   onclick={(event) => takeBack(event, message)}
                 >
                   Take back
