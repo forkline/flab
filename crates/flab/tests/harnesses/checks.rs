@@ -361,6 +361,7 @@ fn choose_mode(case: &Case, can: Result<(), &str>) -> Result<(), String> {
     if can.is_err() {
         return Ok(());
     }
+    goes_on_without_a_turn(case)?;
     let only = case.harness.only_from_the_start.as_ref();
     let offered = takes_every_mode(case, folder(), only)?;
     let Some(only) = only else {
@@ -391,6 +392,26 @@ fn choose_mode(case: &Case, can: Result<(), &str>) -> Result<(), String> {
         now != *mode && !is_there(&offered),
         format!("the settings of a project are enough for “{mode}”: it is in “{now}”"),
     )
+}
+
+/// A conversation whose first message waited for a mode has one already, and no turn. The next
+/// process gets a new session for it, and the message.
+fn goes_on_without_a_turn(case: &Case) -> Result<(), String> {
+    let chat = Chat::new(case.harness, [text("Hello.")])?;
+    let mode = "none-of-this-name".to_owned();
+    chat.say(What::Mode { mode })?;
+    chat.message("Say hello.")?;
+    let mut runner = chat.runner()?;
+    chat.hold()?;
+    runner.stop();
+    let (mode, _) = modes_now(&chat);
+    chat.say(What::Mode { mode: mode.clone() })?;
+    let mut runner = chat.runner()?;
+    chat.turn(&mut runner)?;
+    let opened = chat.events("session.creating").len();
+    require(opened == 2, format!("it created {opened} sessions"))?;
+    let now = modes_now(&chat).0;
+    require(now == mode, format!("the message went out in “{now}”"))
 }
 
 /// The mode of a session in a repository whose own settings name this one, and what it offers.

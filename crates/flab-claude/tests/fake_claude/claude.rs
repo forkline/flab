@@ -180,6 +180,9 @@ fn main() {
                         settings["mode"] = request["mode"].clone();
                         success(id, &json!({"mode": settings["mode"]}));
                     }
+                    "set_model" if request["model"] == "gone" => {
+                        refuse(id, "There is no such model");
+                    }
                     "set_model" => {
                         settings["model"] = request["model"].clone();
                         if settings["mode"] == "auto" && !has_auto(&settings["model"]) {

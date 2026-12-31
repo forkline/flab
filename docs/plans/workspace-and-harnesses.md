@@ -11,6 +11,8 @@ Two tracks reach it, and they meet at each milestone:
 
 The comparison was made by reading the code of both, with T3 Code at `35ab401` and Flab at `c0f37a9`. Of 80 things that a desktop user of T3 Code meets, Flab had 20, had 24 in part, and lacked 36. [The table](../research/t3-code.md#the-80-rows) says what each is worth and which part brings it. What it says of the two stays as it was at these commits, and is the measure for all that follows. Only its column "Part" changes, when a row is finished or the plan moves it.
 
+On 31 December 2026 both were used side by side for the first time ([record 151](../experiments/0151-a-walk-through-t3-code-and-flab.md)). Parts W18 to W23, H15 and H16, the arrangement of Work and the targets come from that.
+
 ## What parity means here
 
 **It's the same work, not the same screens.** A row of the table is finished when it is in one of these states, or "Later" with its version:
@@ -21,7 +23,15 @@ The comparison was made by reading the code of both, with T3 Code at `35ab401` a
 | **Otherwise** | Flab reaches the same result in another way, and a decision says how |
 | **No** | We don't want it, and a decision says why |
 
-**The 20 rows that Flab "has" were only read so far.** Each is tried at [the milestone that it belongs to](#the-order-of-work), and counts from then on.
+**The 20 rows that Flab "has" were only read so far.** Each is tried at [the milestone that it belongs to](#the-rows-at-each-milestone), and counts from then on.
+
+**It is also judged in use:**
+
+- The same task takes no more presses than in T3 Code.
+- What one sees there without a press, one sees here without a press too.
+- Somebody who comes from T3 Code finds their way in Work at once.
+
+Where Flab differs on purpose, the reason is written down, [beside the target](#the-tasks-and-their-targets) or in a decision.
 
 **What Flab already does differently stays:** Flab opens on Today, a conversation works in a private copy, tools are isolated, a question is answered where it is asked, and one runner belongs to one conversation.
 
@@ -36,6 +46,31 @@ The branch `conversation-window` already makes the conversation the page of Work
 - **The list** gets what [part 9 of making by talking](live-making.md#9-what-a-list-says-and-what-you-did-with-it) proposes: what is new, what failed, pin, later, done. The [queue](live-making.md#the-queue) uses the same facts and the same order.
 - **A change, its review and a pull request** are ordinary tools beside the conversation. Anybody can replace them.
 - **A terminal, a web preview, notifications and keys** can't be tools ([0014](../decisions/0014-isolated-tools.md), [0016](../decisions/0016-named-commands.md)). They would belong to Flab's own page and window.
+
+### The arrangement of Work
+
+The list is on the left, the conversation in the middle, and what one looks at beside it on the right:
+
+```
+┌─────┬────────────┬────────────────────────┬────────────────────┐
+│ bar │ list       │ title         [editor] │ the change         │
+│     │            ├────────────────────────┤ this turn | all    │
+│     │ Needs you  │ your message           │                    │
+│     │ New        │ 8 steps                │ cart.js       +4   │
+│     │ At work    │ the answer             │   25 + count() {   │
+│     │ Earlier    │                        │                    │
+│     │            │ 2 files changed  Keep… │                    │
+│     │            │ field                  │                    │
+│     │            │ in a private copy      │                    │
+└─────┴────────────┴────────────────────────┴────────────────────┘
+```
+
+- **The navigation is the narrow bar** in Work, so that there is room for three columns. At 1440 pixels the bar has 84, the list about 260, and the conversation and the change share the rest.
+- **The change is there only when you open it.** Without it, the conversation has the room. It is a tool like any other, and the same place takes another one.
+- **In a narrow window the list gives way.** Below about 1200 pixels, so also at 1024, the change takes the place of the list, and closing it brings the list back. Without the change, all stays as it is.
+- **Whoever has arranged Work keeps their own arrangement.** "Arrange" can change this one like any other.
+
+T3 Code also has a card with the folder, the branch and the numbers of the change. Flab needs none: the line at the field says how much changed, and the one below it where the conversation works.
 
 ### Every harness speaks ACP to Flab
 
@@ -61,7 +96,7 @@ Each question has a proposal, and is decided before the part that needs it. That
 | D9 | May Flab push and open a pull request? | Yes, by a person's press, which shows what goes where. It never merges. | [0008](../decisions/0008-one-runner-per-run.md), [0055](../decisions/0055-where-a-conversation-works.md), [0070](../decisions/0070-providers-and-connections.md) | W10 |
 | D10 | A message during a turn waits today. May you add it to the turn? | Yes, as a second choice beside waiting. The page says what differs: Claude Code makes it the next turn if it is writing its answer, and in OpenCode it stays after "Stop". | [0061](../decisions/0061-a-conversation.md), [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | H10 |
 | D11 | A terminal in Flab's page? | Yes, as a part of Flab and never as a tool. When it closes, Flab ends the shell that it started and names what still runs. | [0002](../decisions/0002-small-core.md), [0016](../decisions/0016-named-commands.md), [0081](../decisions/0081-every-way-of-working.md) | W12 |
-| D12 | A web preview inside the window, and not only in your browser? | Only if the week in Flab shows that it's missed | [0108](../decisions/0108-the-desktop-app.md) | After the week in Flab |
+| D12 | A web preview inside the window, and not only in your browser? | Only if the tasks of milestone 2 show that it's missed | [0108](../decisions/0108-the-desktop-app.md) | After milestone 2 |
 | D13 | May people use Flab with their Claude subscription? | Somebody asks Anthropic before the next release that says so. Until then as now: only the installed program, and never its token. | [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | The next release |
 | D14 | May Flab switch on the engines' lists of tasks? Both have them off by default. Claude Code needs a variable, and OpenCode a setting that it calls experimental. Either gives the model a tool that it lacks otherwise. | Yes | [0007](../decisions/0007-acp-for-engines.md), [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | The list in H5 |
 
@@ -92,32 +127,40 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
 | W1 | What a list says, and what you did with it: part 9 of making by talking | 400 | 0b, D6 | Open |
-| W2 | The list beside the conversation shows new, failed, pinned, later and done, by product or repository, and you set them there. "Done" offers to remove the private copy. | 2 parts, 600 | W1 | Open |
-| W3 | Open a file or the folder of a conversation in your editor | 250 | 0b for its button. The core can begin now. | Open |
-| W4 | A notification of the system when a conversation asks or comes back, and not while you look at it | 300 | D7, 0b for its message. The window can begin now. | Open |
+| W18 | A title that says something: the one that the engine gives, one that you give, otherwise a short form of the first message. OpenCode sends one already. | 200 | 0b | Open |
+| W20 | What the private copy holds stays in view. The line at the field counts all that nobody has kept, and not only what the last turn changed, with + and −. | 100 | 0b | Open |
+| W2 | The list beside the conversation shows new, failed, pinned, later and done, by product or repository, and you set them there. "New" is a group of its own. Each row names its engine and its product. "Done" offers to remove the private copy. "Done" and "Later" can be undone. | 2 parts, 700 | W1, W18 | Open |
+| W19 | [The arrangement of Work](#the-arrangement-of-work): the list on the left, the narrow bar, and room on the right for one tool. After "Arrange", one small button takes the place of the row "Arranged only on this computer". | 250 | With W2 | Open |
+| W3 | Open a file or the folder of a conversation in your editor. The button for the folder is in the title of the conversation. | 250 | 0b for its button. The core can begin now. | Open |
+| W21 | An address for each conversation, for a reload, the way back, a link and a notification. The palette finds conversations, also old ones. | 2 parts, 300 | 0b | Open |
+| W4 | A notification of the system when a conversation asks or comes back, and not while you look at it. A press on it opens that conversation. | 300 | D7, W21, 0b for its message. The window can begin now. | Open |
 | H1 | The module for harnesses, and the description in the record and the API | 500 | 0b | Merged |
 | H2 | The core, the page and the terminal read the description | 400 | H1 | Open |
 | H3 | One set of tests for all harnesses. What a description promises has to pass, and what it denies has to be refused. The checks on GitHub install OpenCode, and there a test that is skipped fails. The real `claude` takes part without an account, with a scripted model that speaks `/v1/messages`. That changes [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md), whose tests never used the real one. | 500 | H1 | Merged |
-| H4 | Version and sign-in of every engine, and how well that version was tried | 300 | H1 | Open |
+| H4 | Version and sign-in of every engine, and how well that version was tried. Setup tries every engine that it finds, and not only one. | 380 | H1 | Open |
+| H15 | The mode is in view before the first message, also in the first conversation with an engine. "As in its settings" says what it means there. | 200 | H2 | Open |
+| H16 | An approval that reads easily: the path once and from the repository on, no words that only the engine uses, a limited height, and its buttons always in view. The number of the line is the real one, and a missing line break at the end is named only where it is missing. | 200 | 0b | Open |
 
-**You can:** leave five agents working, look away, and be called to the right one. **Then somebody works with it for a day.**
+**You can:** leave five agents working, look away, and be called to the right one.
 
 ### Milestone 2. You review a change without leaving
 
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
 | W5 | The whole change of a conversation and of each turn, as evidence. The runner keeps a Git tree after each turn. | 400 | 0b | Open |
-| W6 | A tool that shows it: files, one or two columns, white space, find. It follows the conversation that is open. | 400 | W5 | Open |
-| W7 | The queue: what W2 leaves of parts 10 to 12 of making by talking | 3 parts, 1,750 | W2 | Open |
-| W8 | Comments on lines, which collect as cards at the field and go as one message, and which files you have seen | 500 | W6 | Open |
-| H5 | How full the context is, the agent's list of tasks, and what each command does. For Claude Code the context comes from `get_context_usage`. The size that the adapter passes on today can be too large, and is repaired here. | 2 parts, 500 | H2, and D14 for the list. Real | Open |
+| W6 | A tool that shows it: files, one or two columns, white space, find. It follows the conversation that is open. The files are open at first. "This turn" and "all" are in view, and "this turn" follows the newest one. In a narrow window the list gives way to it. | 600 | W5, W19 | Open |
+| W8 | Comments on lines. They collect as cards at the field, with file and line, go as one message together with text and pictures, and stay visible in it. Which files you have seen. | 500 | W6 | Open |
+| W22 | Reading an answer: the steps of a finished turn fold into one line, as [the conversation window](conversation-window.md#what-there-is-and-what-became-of-it) has decided, coloured code, and an answered question stands there with its answer, for both engines | 400 | 0b | Open |
+| W23 | "Keep…" shows the change first, before it asks what should become of it, and proposes a short title | 150 | W6, W18 | Open |
+| H5 | How full the context is, on a press, and by itself only when it gets full. The agent's list of tasks, and what each command does. For Claude Code the context comes from `get_context_usage`. The size that the adapter passes on today can be too large, and is repaired here. | 2 parts, 500 | H2, and D14 for the list. Real | Open |
 | H6 | Recordings of real sessions, without private data, that the tests play again. With scripted models, both engines can make them without an account. | 400 | H3. Real | Open |
 | H7 | "Summarized here", and "limit until 15:00" where the engine says it. Flab has to announce `session.compaction` to OpenCode, which says a limit only once it is reached. | 300 | H5. Real | Open |
 | H8 | Effort beside the model, and the mode, as far as `conversation-window` left something open | 250 | H2 | Open |
 | H9 | Pictures in a message, and the field takes them. OpenCode doesn't say which models take pictures. | 500 | H2. Real | Open |
-| W17 | A menu at `/` for commands and at `@` for files and conversations, and a file that you drop or choose | 300 | H5 for the words at `/` | Open |
+| W17 | A menu at `/` for commands and at `@` for files and then conversations, also in the middle of a text, and a file that you drop or choose | 300 | H5 for the words at `/` | Open |
+| W7 | The queue: what W2 leaves of parts 10 to 12 of making by talking | 3 parts, 1,750 | W2. After H9 and W17 | Open |
 
-**You can:** read a change, comment on it and send it back, with both engines, and show the agent a screenshot. H9 and W17 moved here from milestone 3 on 31 December 2026, because one misses them often. **Then comes [the week in Flab](wave-5-living-in-it.md#step-21-a-week-in-flab).** Its list of why we left decides the order of all that follows.
+**You can:** read a change, comment on it and send it back, with both engines, and show the agent a screenshot. H9 and W17 moved here from milestone 3 on 31 December 2026, because one misses them often.
 
 ### Milestone 3. From a conversation to a merged change
 
@@ -125,9 +168,9 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | --- | --- | --- | --- | --- |
 | W9 | Commands that prepare a private copy, and from which branch it starts | 400 | D8 | Waits for D8 |
 | W10 | Commit, push, open a pull request, see its checks and comments, and send what failed to the agent with a press | 4 parts, 1,100 | D9, W6 | Waits for D9 |
-| W11 | Old conversations in the palette, keys, and a title that you change or the engine gives | 2 parts, 400 | – | Open |
+| W11 | Keys that you can change | 200 | – | Open |
 | H10 | Add a message to the turn that works: Claude Code, then OpenCode. While Claude Code writes its answer, the message becomes the next turn. For Claude Code, "Stop" has to take it back with `cancel_queued`. In OpenCode it stays, and the model gets it with the next message. | 2 parts, 750 | D10, 0c, H3. Real | Waits for D10 |
-| W15 | Reading: fold or hide steps, coloured code, find in a conversation, and put a passage on a card | 2 parts, 700 | 0b | Open |
+| W15 | Reading: find in a conversation, and put a passage on a card | 350 | 0b | Open |
 
 ### Milestone 4. The rest of the day
 
@@ -149,9 +192,9 @@ Proposed, and looked at again at each milestone.
 | Row | Proposed |
 | --- | --- |
 | One conversation in several repositories (3) | No, for now. It's large, and only for code that is split. |
-| A conversation in a window of its own (18) | No, until the week in Flab shows that it's missed |
+| A conversation in a window of its own (18) | No, until somebody misses it |
 | Free HTML in an answer (41) | Otherwise: [blocks](../decisions/0028-shape-of-blocks.md) and tools |
-| Pictures and maths in an answer (45) | No, for now. Flab loads no pictures for an answer. Coloured code comes with W15. |
+| Pictures and maths in an answer (45) | No, for now. Flab loads no pictures for an answer. Coloured code comes with W22. |
 | Other actions of a project, as buttons (59) | Otherwise: a tool with [named commands](../decisions/0016-named-commands.md) |
 | A tree of files (67) | Otherwise: your editor, with W3 |
 | Merging a pull request, and stacks (63) | No. The Git host does it. |
@@ -168,8 +211,16 @@ Proposed, and looked at again at each milestone.
 
 1. What is built of [making by talking](live-making.md) is merged. That is part 0b.
 2. Milestones 1 and 2, which take the queue forward.
-3. [The week in Flab](wave-5-living-in-it.md#step-21-a-week-in-flab), which V1 needs. It comes after milestone 2, because until then we would leave Flab for each review.
-4. The rest of making by talking, with the open steps of `ask-agent`, and milestones 3 and 4. What the week shows decides their order.
+3. The rest of making by talking, with the open steps of `ask-agent`, and milestones 3 and 4. What the tasks of milestones 1 and 2 show decides their order.
+
+**Changed on 31 December 2026:** the week in Flab, which stood between 2 and 3, is dropped. Work goes from one milestone to the next without a pause.
+
+**Within milestone 1,** decided on the same day:
+
+- **W:** W1, W18, W20, W2 with W19, W3, W21, W4
+- **H:** H2, H15, H16, H4
+
+In milestone 2, H9 and W17 come before W7.
 
 Each part follows the [rules for every step](README.md#rules-for-every-step).
 
@@ -181,15 +232,52 @@ Each part follows the [rules for every step](README.md#rules-for-every-step).
 
 **A milestone is closed by using it,** and not when its parts are merged:
 
-1. Its tasks are written down before its first part is merged, as things that a person does in a day.
+1. Its tasks and [their targets](#the-tasks-and-their-targets) are written down before its first part is merged, as things that a person does in a day.
 2. Somebody who built none of it does them in a running Flab, with the real Claude Code and the real OpenCode. A task that fails keeps the milestone open.
 3. They do the same in T3 Code, and write down where Flab is slower or clumsier. What weighs most is repaired first, and the rest gets a part or a reason.
-4. Somebody works with it for a day, and after milestone 2 for the week in Flab, and says whether it is done.
+4. It's done when each target is met, or a reason stands beside the one that isn't.
 
-| Milestone | The tasks |
-| --- | --- |
-| 1 | Start five conversations, with both engines. Look away, and be called to the one that asks. Answer it. Find the one that failed. Pin one, put one off until later, and finish one with its private copy. Open a changed file in your editor. See why an engine can't be used, and what it can't do. |
-| 2 | Read what one turn changed, and then the whole change. Comment on three lines, and send them as one message. Show the agent a screenshot. Name a file with `@` and a command with `/`, without knowing either by heart. Go through all that waits, one after the other. See how full the context is. If a limit is reached and the engine says until when, see that time. |
+**Each milestone repeats [the walk through both](../experiments/0151-a-walk-through-t3-code-and-flab.md),** done by somebody else than the last time.
+
+The parts of the next milestone don't wait for this. What it finds is repaired beside them.
+
+### The tasks and their targets
+
+"T3 Code" is what [the walk through both](../experiments/0151-a-walk-through-t3-code-and-flab.md) needed there. A dash means that it wasn't measured. A press is a click or a key, without the typing of a text.
+
+**Milestone 1**
+
+| Task | T3 Code | Target |
+| --- | --- | --- |
+| Start five conversations, with both engines | New, type, Enter | The same, and at most 3 presses more for another engine and model |
+| Tell the five apart | Seen without a press | Seen without a press: title, engine and state. No two rows read the same. |
+| Look away, and be called to the one that asks | In the list within seconds | In the list within 2 s, and a notification within 5 s. One press on it opens the conversation. |
+| Answer it | 1 press | At most 2 presses. The second one is on purpose: a choice alone sends nothing. An approval takes at most half of the window, with its buttons in view. |
+| Find the one that failed | – | Seen without a press, and why after 1 |
+| Pin one | 2 presses | 2 presses |
+| Put one off until later | 2 presses | 2 presses, and it can be undone |
+| Finish one with its private copy | 1 press, without a copy | 2 presses. The second one is on purpose: it says what would be lost with the copy. |
+| See that something changed | Seen without a press | Seen without a press, until it is kept or thrown away |
+| Open a changed file in your editor | 1 press for the folder (seen, not pressed) | 1 press for the folder, 2 for a file |
+| See why an engine can't be used, and what it can't do | 1 press for why | 1 press for why, and 1 more for what it can't do |
+
+**Milestone 2**
+
+| Task | T3 Code | Target |
+| --- | --- | --- |
+| Read a finished answer | Seen without scrolling | Your message and the beginning of the answer are seen without scrolling, however many steps there were |
+| Read what one turn changed | 2 presses, and 1 to open the files | 1 press, with the files open |
+| Then the whole change | 2 presses | 1 press |
+| Comment on three lines, and send them as one message | 2 presses for each, and Enter | The same. All three stay visible at the field and in the message. |
+| Show the agent a screenshot | A button, the file, Enter | Paste and Enter, or a button. A small picture within 1 s. |
+| Name a file with `@`, without knowing it by heart | A menu | A menu. A file whose name begins with the letters comes first. |
+| Name a command with `/`, without knowing it by heart | A menu, also in the middle of a text | The same, with a line on what each does |
+| Go through all that waits, one after the other | 1 press for each | 1 press for each, without going back to the list |
+| See how full the context is | Seen without a press, once it is switched on | At most 1 press, and without one from about 80 % on. On purpose: it matters only when it gets full. |
+| If a limit is reached and the engine says until when, see that time | – | Seen without a press |
+| Change to another conversation | About 80 ms | Under 100 ms |
+
+### The rows at each milestone
 
 **At each milestone** the finished rows are tried in a running Flab, and corrected in the table. So are those that Flab already had:
 

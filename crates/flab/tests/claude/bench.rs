@@ -114,6 +114,11 @@ impl Chat {
         self.say_it(What::Mode { mode });
     }
 
+    pub fn choose_model(&self, model: &str) {
+        let model = Some(model.to_owned());
+        self.say_it(What::Model { model });
+    }
+
     /// With a card whose whole text only Flab's operations can give.
     pub fn say_with_card(&self, text: &str, whole: &str) {
         let card = Card {

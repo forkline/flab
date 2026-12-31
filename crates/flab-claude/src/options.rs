@@ -39,13 +39,14 @@ pub struct Options {
     /// As `claude` listed them.
     pub models: Vec<Value>,
     pub mode: String,
-    /// The session is loaded again, so its process begins in a mode that needn't be the one that
-    /// the session had.
-    is_loaded: bool,
-    /// The mode is only the one in which the process of a loaded session began.
+    /// The conversation had a mode before this process, which needn't be the one that the process
+    /// begins in. That is so for each session that is loaded again, and for a new one if Flab says
+    /// it.
+    had_mode: bool,
+    /// The mode is only the one in which the process of such a conversation began.
     is_foreign: bool,
-    /// The one before plan mode, which comes back after it. In a loaded session, it is one that was
-    /// set or taken in this process.
+    /// The one before plan mode, which comes back after it. In such a conversation, it is one that
+    /// was set or taken in this process.
     before_plan: Option<String>,
     /// The person's own settings let this session ask nothing, so `claude` takes that mode too.
     bypass: bool,
@@ -56,10 +57,9 @@ pub struct Options {
 }
 
 impl Options {
-    /// Those of a new session, or of one that is loaded again.
-    pub fn of(is_loaded: bool) -> Self {
+    pub fn of(had_mode: bool) -> Self {
         Self {
-            is_loaded,
+            had_mode,
             ..Self::default()
         }
     }
@@ -122,7 +122,7 @@ impl Options {
     /// The mode in which `claude` says that it begins.
     pub fn begins_in(&mut self, mode: String) {
         self.bypass = mode == BYPASS;
-        self.is_foreign = self.is_loaded;
+        self.is_foreign = self.had_mode;
         self.mode = mode;
     }
 
@@ -348,19 +348,33 @@ mod tests {
     }
 
     #[test]
-    fn the_mode_that_a_loaded_session_begins_in_is_not_the_one_before_a_plan() {
+    fn the_mode_that_a_process_begins_in_is_not_the_one_before_a_plan_if_there_was_another() {
         for mode in ["acceptEdits", "auto", "dontAsk", BYPASS] {
-            for (is_loaded, after) in [(false, mode), (true, "default")] {
-                let mut options = Options::of(is_loaded);
+            for (had_mode, after) in [(false, mode), (true, "default")] {
+                let mut options = Options::of(had_mode);
                 options.begins_in(mode.to_owned());
                 options.now_in(PLAN.to_owned());
-                assert_eq!(options.after_plan(), after, "{mode}, loaded: {is_loaded}");
+                assert_eq!(options.after_plan(), after, "{mode}, had one: {had_mode}");
 
                 // What is set from then on counts, also the same one.
                 options.now_in(mode.to_owned());
                 options.now_in(PLAN.to_owned());
-                assert_eq!(options.after_plan(), mode, "loaded: {is_loaded}");
+                assert_eq!(options.after_plan(), mode, "had one: {had_mode}");
             }
+        }
+    }
+
+    #[test]
+    fn a_plan_in_which_a_process_begins_has_no_mode_before_it() {
+        for had_mode in [false, true] {
+            let mut options = Options::of(had_mode);
+            options.begins_in(PLAN.to_owned());
+            options.now_in(PLAN.to_owned());
+            assert_eq!(options.after_plan(), "default", "had one: {had_mode}");
+            // One that is set after it is the one before the next plan.
+            options.now_in("acceptEdits".to_owned());
+            options.now_in(PLAN.to_owned());
+            assert_eq!(options.after_plan(), "acceptEdits", "had one: {had_mode}");
         }
     }
 

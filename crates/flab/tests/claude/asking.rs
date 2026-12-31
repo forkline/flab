@@ -341,6 +341,86 @@ fn after_a_restart_a_plan_ends_in_the_mode_that_was_set_again() {
     assert_eq!(leaves_plan_mode(&chat), (said, json!("acceptEdits")));
 }
 
+/// The first message waits for a model that Claude Code doesn't have. So this conversation has a
+/// mode and no turn, and its next process gets a new session. Then plan mode is chosen.
+fn plans_before_the_first_turn(script: &mut Value, before: &str) -> Chat {
+    let leave = ask("a", "ExitPlanMode", &json!({"plan": "Go."}));
+    script["turns"] = json!([[leave]]);
+    let chat = Chat::new(script);
+    chat.choose_mode(before);
+    chat.choose_model("gone");
+    chat.say("Plan it");
+    waits_for_its_model(&chat, before);
+    chat.choose_mode("plan");
+    chat
+}
+
+fn waits_for_its_model(chat: &Chat, mode: &str) {
+    chat.work();
+    let look = chat.look();
+    let held = look.held.expect("the message waits");
+    assert!(held.contains("doesn't take the model “gone”"), "{held}");
+    assert_eq!(look.mode.unwrap().mode, mode);
+}
+
+fn asks_after_its_plan(chat: &Chat) {
+    let asks = "If you allow this, it leaves plan mode and then asks before changes.";
+    let expected = (asks.to_owned(), json!("default"));
+    assert_eq!(leaves_plan_mode(chat), expected);
+    assert_eq!(chat.look().held, None);
+}
+
+#[test]
+fn a_plan_before_the_first_turn_does_not_end_in_the_mode_of_the_settings() {
+    let mut script = json!({"mode": "bypassPermissions"});
+    let chat = plans_before_the_first_turn(&mut script, "default");
+    chat.choose_model("other");
+    asks_after_its_plan(&chat);
+    // The new session is in the chosen mode at once, and not in the one before it for a moment.
+    let recorded = chat.events_of("mode.set").into_iter();
+    let recorded: Vec<Value> = recorded.map(|one| one["mode"].clone()).collect();
+    assert_eq!(recorded, ["bypassPermissions", "default", "plan"]);
+}
+
+/// Then plan mode is the only one that the record still has.
+#[test]
+fn a_plan_that_waited_for_its_model_too_does_not_end_in_the_mode_of_the_settings() {
+    let mut script = json!({"mode": "bypassPermissions"});
+    let chat = plans_before_the_first_turn(&mut script, "default");
+    chat.choose_model("gone");
+    waits_for_its_model(&chat, "plan");
+    chat.choose_model("other");
+    asks_after_its_plan(&chat);
+}
+
+/// The one that is chosen now counts, so the message doesn't wait for the one before.
+#[test]
+fn a_plan_goes_out_also_if_the_mode_before_it_is_gone() {
+    let mut script = json!({"mode": "bypassPermissions"});
+    let chat = plans_before_the_first_turn(&mut script, "auto");
+    // The model that the next process begins with doesn't have it.
+    script["model"] = "claude-other".into();
+    fs::write(chat.path("script.json"), script.to_string()).unwrap();
+    chat.choose_model("other");
+    asks_after_its_plan(&chat);
+}
+
+/// Claude Code goes on in plan mode after a turn in it, whatever the settings say.
+#[test]
+fn a_plan_in_which_a_loaded_session_began_ends_in_the_mode_that_asks() {
+    let leave = ask("a", "ExitPlanMode", &json!({"plan": "Go."}));
+    let mut script = json!({"mode": "bypassPermissions", "turns": [[{"say": "One."}], [leave]]});
+    let chat = Chat::new(&script);
+    chat.choose_mode("plan");
+    chat.say("First");
+    chat.work();
+    script["own_mode"] = "bypassPermissions".into();
+    script["mode"] = "plan".into();
+    fs::write(chat.path("script.json"), script.to_string()).unwrap();
+    chat.say("Second");
+    asks_after_its_plan(&chat);
+}
+
 #[test]
 fn write_and_edit_show_the_change_that_they_made() {
     let done =

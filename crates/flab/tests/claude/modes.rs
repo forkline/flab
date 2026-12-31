@@ -203,11 +203,6 @@ fn change(chat: &Chat, script: &mut Value, key: &str, value: &str) {
     fs::write(chat.path("script.json"), script.to_string()).unwrap();
 }
 
-fn choose_model(chat: &Chat, model: &str) {
-    let model = Some(model.to_owned());
-    chat.say_it(What::Model { model });
-}
-
 fn now(chat: &Chat) -> (String, Option<String>) {
     let look = chat.look();
     (look.mode.unwrap().mode, look.held)
@@ -216,7 +211,7 @@ fn now(chat: &Chat) -> (String, Option<String>) {
 #[test]
 fn a_mode_that_only_the_chosen_model_has_can_be_chosen_with_it() {
     let chat = Chat::new(&json!({"model": "claude-other", "turns": [say("One.")]}));
-    choose_model(&chat, "fake");
+    chat.choose_model("fake");
     chat.choose_mode("auto");
     chat.say("First");
     chat.work();
@@ -229,7 +224,7 @@ fn a_mode_that_only_the_chosen_model_has_can_be_chosen_with_it() {
 fn a_mode_that_only_the_chosen_model_has_comes_back_after_a_restart() {
     let mut script = json!({"turns": [say("One."), say("Two.")]});
     let chat = Chat::new(&script);
-    choose_model(&chat, "fake");
+    chat.choose_model("fake");
     chat.choose_mode("auto");
     chat.say("First");
     chat.work();
@@ -267,7 +262,7 @@ fn a_mode_that_no_model_of_the_conversation_has_holds_the_message_after_a_restar
     assert_eq!(chat.words(), "One.");
 
     // A model that has it is enough.
-    choose_model(&chat, "fake");
+    chat.choose_model("fake");
     chat.work();
     assert_eq!(now(&chat), ("auto".to_owned(), None));
     assert_eq!(chat.words(), "One.Two.");
@@ -277,7 +272,7 @@ fn a_mode_that_no_model_of_the_conversation_has_holds_the_message_after_a_restar
 fn a_mode_that_cannot_be_set_again_is_kept_if_the_model_changes_the_one_of_the_engine() {
     let mut script = json!({"mode": "bypassPermissions", "turns": [say("One."), say("Two.")]});
     let chat = Chat::new(&script);
-    choose_model(&chat, "other");
+    chat.choose_model("other");
     chat.say("First");
     chat.work();
     // This one ends for the chosen model, and Claude goes on in `default`.
@@ -296,7 +291,7 @@ fn a_mode_that_cannot_be_set_again_is_kept_if_the_model_changes_the_one_of_the_e
 fn a_mode_and_a_model_that_do_not_go_together_hold_the_message() {
     let chat = Chat::new(&json!({"turns": [say("One.")]}));
     chat.choose_mode("auto");
-    choose_model(&chat, "other");
+    chat.choose_model("other");
     chat.say("First");
     chat.work();
     let (mode, held) = now(&chat);
