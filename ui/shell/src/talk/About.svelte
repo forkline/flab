@@ -8,6 +8,7 @@ import { type Watched, watched } from '../watched.svelte.ts'
 import { allowedOf } from './asks.ts'
 import type { Talks } from './source.ts'
 import type { Steady } from './steady.svelte.ts'
+import { trustWords } from './your-editor.svelte.ts'
 
 interface Props {
   api: FlabApi
@@ -113,6 +114,7 @@ $effect(() => {
       A private copy of {visibly(place.repository)}, from the commit
       {place.commit.slice(0, 7)}.
     </p>
+    <p class="small quiet">{trustWords}</p>
     {#if place.taken?.length}
       <p>Not committed, and went along: {place.taken.map(visibly).join(', ')}.</p>
     {/if}

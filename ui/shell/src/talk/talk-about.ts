@@ -6,6 +6,8 @@ export interface TalkAbout {
   canGoOn: boolean
   /** It has a private copy that can be removed. */
   hasCopy: boolean
+  /** Where it works is a folder that can be opened. `copy` is a private one. */
+  folder: 'copy' | 'other' | undefined
   /** It works on a work item. */
   hasWork: boolean
   /** More can be said in it. */

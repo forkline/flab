@@ -1,6 +1,6 @@
 # 0109. Your editor opens with your press, and only one that runs nothing before you trust the folder
 
-**Accepted** on 31 December 2026. The core is built. The button in the page isn't.
+**Accepted** on 31 December 2026. Built for the folder of a conversation. No button opens a single file yet.
 
 ## Context
 
@@ -101,7 +101,19 @@ A file opens together with its folder, so that it falls under the trust of that 
 
 The page calls the second one only from a button of its own, and never in answer to a message from the frame of a tool.
 
-**With a private copy, the button says:** "If your editor trusts your home folder, it trusts this copy too, and what the agent wrote can run." Flab can't prevent that: [VS Code's page on Workspace Trust](https://code.visualstudio.com/docs/editing/workspaces/workspace-trust), of 15 December 2026, says that the trust of a folder covers those below it, and we found no way there to open one of them restricted anyway.
+### The button
+
+It stands at the right end of the title of a conversation and names the editor that opens, "Open in VSCodium". One press opens the folder. The button says that it opens and that it opened, and a failure stands below it with the reason.
+
+- **Only a press that was meant for it counts,** as for every button beside a tool ([0057](0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared)): not in the first half second after it appeared, moved or came to mean something else, and not a click of a script. A key that you hold counts once. If the keyboard was in the tool before, the first key only says that you are here, and the button says "Press again". No command and no shortcut opens an editor.
+- **No tool learns of it.** What the button says lies over the tool, because one that got lower would know that there is something to say. The preview of a tool has no such button.
+- **If an editor is there and can't open,** a small button in the same place says why. If your computer has none, only the menu of the conversation says so, because you may want none.
+
+"Your editor" in Settings, under "Appearance", chooses among those that are there. "The first one that is there" is the usual one.
+
+**With a private copy, a line below the button says:** "If your editor trusts your home folder, it trusts this copy too, and what the agent wrote can run." Flab can't prevent that: [VS Code's page on Workspace Trust](https://code.visualstudio.com/docs/editing/workspaces/workspace-trust), of 15 December 2026, says that the trust of a folder covers those below it, and we found no way there to open one of them restricted anyway.
+
+The line is there before the first press, without a mouse and also on a phone. It asks nothing and holds no press up. "Don't show again" puts it away for this browser, for whoever opens copies all day. The sentence then stays in the description of the button and in "About this conversation".
 
 ## Alternatives
 
