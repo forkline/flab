@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { expect, test } from './base.ts'
 import type { Bench, Step } from './bench.ts'
-import { asked, asks, choosePlace, openTalk, readAll, strip, write } from './talking.ts'
+import { asked, asks, choosePlace, ended, openTalk, readAll, strip, write } from './talking.ts'
 
 const lines = Array.from({ length: 60 }, (_, at) => `line ${at + 1}`)
 const file = `${lines.join('\n')}\n`
@@ -30,8 +30,16 @@ const edit = (path: string, before: string | null, after: string, input: object 
   },
 })
 
-/** A conversation in the person's own folder `shop`, which asks for this. Gives the card. */
-async function ask(page: Page, create: typeof Bench.create, step: (bench: Bench) => Step) {
+/**
+ * A conversation in the person's own folder `shop`, which asks for this in each of its turns. Gives
+ * the card of the first one.
+ */
+async function ask(
+  page: Page,
+  create: typeof Bench.create,
+  step: (bench: Bench) => Step,
+  turns = 1,
+) {
   const bench = await create({ talk: [['answered']] })
   bench.write('shop/src/receipt.ts', file)
   bench.write('another/settings.json', '{}\n')
@@ -40,7 +48,7 @@ async function ask(page: Page, create: typeof Bench.create, step: (bench: Bench)
   bench.changeSettings({
     engines: {
       ...settings.engines,
-      opencode: bench.engine('talk', [[step(bench), 'answered']]),
+      opencode: bench.engine('talk', Array(turns).fill([step(bench), 'answered'])),
     },
   })
   await bench.serve(undefined, [])
@@ -224,6 +232,79 @@ for (const [width, height] of [
     await expect.poll(async () => (await look()).fades).toBe(false)
     expect((await look()).part).toBeLessThanOrEqual(0.501)
     for (const button of buttons) await expect(button).toBeInViewport({ ratio: 1 })
+  })
+}
+
+const several = Array.from({ length: 8 }, (_, at) => `shop/src/receipt-${at + 1}.ts`)
+const long: [string, (bench: Bench) => Step][] = [
+  [
+    'a long change',
+    (bench) => edit(bench.path('shop/new.ts'), null, `${lines.slice(0, 18).join('\n')}\n`),
+  ],
+  [
+    'several files',
+    (bench) => {
+      const locations = several.map((name) => ({ path: bench.path(name) }))
+      return {
+        request: { toolCallId: '1', name: 'remove', kind: 'delete', title: 'remove', locations },
+      }
+    },
+  ],
+  [
+    'fields that Flab doesn’t know',
+    (bench) => {
+      const cwd = bench.path('shop')
+      const input = { command: 'pnpm test', cwd, args: lines.slice(0, 14), env: { CI: '1' } }
+      const call = { toolCallId: '1', name: 'run', kind: 'execute', title: 'run', rawInput: input }
+      return { request: call }
+    },
+  ],
+]
+
+for (const [what, step] of long) {
+  test(`the line about scrolling keeps no end of ${what} out of sight, and the end has to be seen`, async ({
+    page,
+    create,
+  }) => {
+    const size = (height: number) =>
+      page.setViewportSize({ width: 1024, height: Math.ceil(height) })
+    await size(1800)
+    const { bench, card } = await ask(page, create, step, 3)
+    const once = card.getByRole('button', { name: 'Allow once' })
+    const waits = card.getByText('Scroll to its end to allow it')
+    // All of it is in sight, so there is no such line, and this is the room that it needs.
+    await expect(once).not.toHaveAttribute('aria-disabled', 'true')
+    await expect(waits).toHaveCount(0)
+    const need = await card.evaluate(
+      (one) => (one.closest('.above') as HTMLElement).getBoundingClientRect().height,
+    )
+    // The layout for low windows is another one, and needs less.
+    expect(need).toBeGreaterThan(350)
+    const again = async (turn: number) => {
+      await card.getByRole('button', { name: 'No', exact: true }).click()
+      await ended(bench, turn)
+      await size(2 * (need - 60))
+      await write(page, 'Again')
+      await asked(bench)
+      await expect(waits).toBeVisible()
+      await expect(once).toHaveAttribute('aria-disabled', 'true')
+    }
+
+    await again(1)
+    // Half of it is enough for all of it, and not for the line too.
+    await size(2 * (need + 10))
+    await expect(waits).toHaveCount(0)
+    await expect(once).not.toHaveAttribute('aria-disabled', 'true')
+
+    await again(2)
+    // A little less than all of it.
+    await size(2 * (need - 12))
+    await page.waitForTimeout(1_000)
+    await expect(waits).toBeVisible()
+    await expect(once).toHaveAttribute('aria-disabled', 'true')
+    await readAll(page)
+    await once.click()
+    await expect(card).toHaveCount(0)
   })
 }
 
