@@ -55,8 +55,12 @@ pub struct Harness {
 /// See [`Harness::only_from_the_start`].
 pub struct StartMode {
     pub mode: &'static str,
+    /// Words of the reason with which Flab holds a message back that is to go out in it.
+    pub refusal: &'static str,
     /// Has a session begin in it, with the person's settings below the folder of this test.
     pub begin: fn(&Path),
+    /// Has the settings of the project in this folder ask for that mode, or for another one.
+    pub begin_by_project: fn(&Path, &str),
 }
 
 impl Harness {
@@ -199,6 +203,8 @@ pub struct Chat<'a> {
     dir: TempDir,
     model: Model,
     turns: Cell<usize>,
+    /// How many messages were held back, as far as a check expected it.
+    held: Cell<usize>,
 }
 
 impl<'a> Chat<'a> {
@@ -221,6 +227,7 @@ impl<'a> Chat<'a> {
             dir,
             model: Model::new(script)?,
             turns: Cell::new(0),
+            held: Cell::new(0),
         };
         // Flab's server, which the engine gets, opens this as its data folder.
         let data = fs::DirBuilder::new().mode(0o700).create(chat.path("data"));
@@ -319,6 +326,49 @@ impl<'a> Chat<'a> {
             .or_else(|| said("turn.interrupted", "reason"))
     }
 
+    /// Waits until the next message is held back, and says why it is. One that goes out is an error.
+    pub fn hold(&self) -> Result<String, String> {
+        let sent = self.events("message.sending").len();
+        until("the message to be held", || {
+            if self.events("message.sending").len() > sent {
+                return Err("a message went out".to_owned());
+            }
+            Ok(self.events("messages.held").len() > self.held.get())
+        })?;
+        let held = self.events("messages.held");
+        self.held.set(held.len());
+        let reason = held.last().and_then(|one| one["reason"].as_str());
+        Ok(reason.unwrap_or_default().to_owned())
+    }
+
+    /// Has Flab start the engine through a file that keeps all that Flab sends to it.
+    pub fn tapped(self) -> Result<Self, String> {
+        let file = self.run_dir().join("conversation.json");
+        let about = fs::read(&file).map_err(|error| error.to_string())?;
+        let about = serde_json::from_slice::<Value>(&about);
+        let mut about = about.map_err(|error| error.to_string())?;
+        let engine = about["engine"]["command"].as_array().cloned();
+        let tap = [
+            "/bin/sh".to_owned(),
+            "-c".to_owned(),
+            r#"tee -a "$0" | "$@""#.to_owned(),
+            self.path("to-engine").display().to_string(),
+        ];
+        let command = tap.into_iter().map(Value::from);
+        let command = command.chain(engine.unwrap_or_default());
+        about["engine"]["command"] = command.collect();
+        fs::write(file, about.to_string()).map_err(|error| error.to_string())?;
+        Ok(self)
+    }
+
+    /// The methods of all that a tapped engine got, without the answers to its own requests.
+    pub fn sent(&self) -> Vec<String> {
+        let lines = fs::read_to_string(self.path("to-engine")).unwrap_or_default();
+        let messages = lines.lines().map(serde_json::from_str::<Value>);
+        let methods = messages.filter_map(|one| one.ok()?["method"].as_str().map(str::to_owned));
+        methods.collect()
+    }
+
     fn explain(&self, why: String) -> String {
         match self.trouble() {
             Some(said) => format!("the engine answered “{said}”"),
@@ -342,8 +392,8 @@ impl<'a> Chat<'a> {
             if condition()? {
                 return Ok(true);
             }
-            let stuck = ["messages.held", "turn.interrupted"];
-            if stuck.iter().any(|kind| !self.events(kind).is_empty()) {
+            let is_held = self.events("messages.held").len() > self.held.get();
+            if is_held || !self.events("turn.interrupted").is_empty() {
                 return Err(format!("nothing came of the wait for {what}"));
             }
             let ended = runner.0.try_wait().map_err(|error| error.to_string())?;

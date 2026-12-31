@@ -45,7 +45,8 @@ It comes from the command, the answer to `initialize` and the answer that opens 
 - **What it can do is done,** and the check sees that it happened. After a delete, for example, the engine itself no longer loads the session.
 - **What it can't do isn't asked of the engine,** and the refusal has the reason of the description.
 - **An operation without a check fails,** and so does a change between "can" and "can't" that the tests don't expect.
-- **An engine that holds the permission mode** waits for a yes before it writes, in a mode that asks.
+- **An engine that holds the permission mode** waits for a yes before it writes, in a mode that asks. Each mode that a session offers can be chosen. One that it doesn't offer holds the message with its reason, until another is chosen.
+- **What Flab asked is read from what the engine received,** not from Flab's own record: a question that got no answer isn't in that.
 
 Each thing that isn't as described is one line, with the engine, its version and the operation. The checks name no engine.
 

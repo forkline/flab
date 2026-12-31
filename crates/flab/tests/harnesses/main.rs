@@ -14,7 +14,7 @@ use std::thread;
 
 use flab_fake_model::{FakeModel, Reply, engines_are_required, not_installed};
 use flab_runner::Description;
-use flab_runner::harness::{CHOOSE_MODE, CHOOSE_MODEL, of_command};
+use flab_runner::harness::{CHOOSE_MODE, CHOOSE_MODEL, SAY_IF_WORKING, of_command};
 use serde_json::{Value, json};
 
 use bench::{Chat, Harness, StartMode};
@@ -86,12 +86,9 @@ const CLAUDE: Harness = Harness {
     // doesn't use.
     only_from_the_start: Some(StartMode {
         mode: "bypassPermissions",
-        begin: |dir| {
-            let settings = json!({"permissions": {"defaultMode": "bypassPermissions"}});
-            let folder = dir.join("home/claude");
-            fs::create_dir_all(&folder).expect("a folder for its settings");
-            fs::write(folder.join("settings.json"), settings.to_string()).expect("its settings");
-        },
+        refusal: "Claude Code asks nothing only in a session that began that way",
+        begin: |dir| begin_in(&dir.join("home/claude"), "bypassPermissions"),
+        begin_by_project: |files, mode| begin_in(&files.join(".claude"), mode),
     }),
     shell: |command| Reply::Tool {
         name: "Bash".into(),
@@ -106,6 +103,13 @@ const CLAUDE: Harness = Harness {
     denies: &["delete_session", "say_if_working"],
     tried_in: "TRIED in crates/flab-claude/src/adapter.rs",
 };
+
+/// Settings of Claude Code in this folder, which have a session begin in this mode.
+fn begin_in(folder: &Path, mode: &str) {
+    let settings = json!({"permissions": {"defaultMode": mode}});
+    fs::create_dir_all(folder).expect("a folder for its settings");
+    fs::write(folder.join("settings.json"), settings.to_string()).expect("its settings");
+}
 
 /// What a session of this harness says of itself, after one turn.
 fn describe(harness: &Harness) -> Result<Description, String> {
@@ -279,6 +283,62 @@ fn what_an_engine_doesnt_offer_is_refused_before_it_is_asked() {
         description.operations.retain(|name, _| name == operation);
         assert_eq!(about(&without, &description, operation), [""; 0]);
     }
+}
+
+#[test]
+fn a_question_that_a_description_rules_out_is_noticed_also_without_an_answer() {
+    let asked = Harness {
+        // Flab asks it whether it works, and gets an error.
+        command: |dir| {
+            let session = dir.join("session.json").display().to_string();
+            let turn: Value = json!([{"busy": false}, {"say": "refuses_to_say"}]);
+            let script = json!([turn, turn]).to_string();
+            vec![scripted().display().to_string(), session, script]
+        },
+        denies: &[SAY_IF_WORKING],
+        ..SCRIPTED
+    };
+    let mut description = only(&asked, SAY_IF_WORKING);
+    let denied = json!({"state": "cannot", "reason": "it can't"});
+    let denied = serde_json::from_value(denied).unwrap();
+    description
+        .operations
+        .insert(SAY_IF_WORKING.to_owned(), denied);
+    assert_eq!(
+        about(&asked, &description, SAY_IF_WORKING),
+        [
+            "Scripted 0 · say_if_working · denied (“it can't”), but: Flab asked the engine for it \
+             anyway, with `_session/steering`"
+        ]
+    );
+}
+
+#[test]
+fn a_mode_that_is_held_for_another_reason_is_noticed() {
+    let another = Harness {
+        only_from_the_start: Some(StartMode {
+            mode: "dance",
+            refusal: "only on Sundays",
+            begin: |_| {},
+            begin_by_project: |_, _| {},
+        }),
+        command: |dir| {
+            let session = dir.join("session.json").display().to_string();
+            let mut turns = vec![json!([{"run": "echo free > chosen.txt"}])];
+            turns.resize(8, json!([{"say": "Hello."}]));
+            let script = Value::from(turns).to_string();
+            vec![scripted().display().to_string(), session, script]
+        },
+        free_mode: "plan",
+        ..SCRIPTED
+    };
+    let description = only(&another, CHOOSE_MODE);
+    let line = about(&another, &description, CHOOSE_MODE).concat();
+    assert!(line.contains("only on Sundays"), "{line}");
+    assert!(
+        line.contains("this engine has no mode `dance`: it has build, plan"),
+        "{line}"
+    );
 }
 
 #[test]

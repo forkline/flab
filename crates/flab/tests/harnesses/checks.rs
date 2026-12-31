@@ -4,6 +4,7 @@
 use std::cell::OnceCell;
 use std::fs;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::process::Command;
 use std::time::Duration;
 
 use flab_fake_model::Reply;
@@ -207,6 +208,8 @@ fn delete_session(case: &Case, can: Result<(), &str>) -> Result<(), String> {
 
 /// What the record says of a turn in which the model started a subagent.
 struct Delegated {
+    /// The methods of all that the engine got from Flab.
+    sent: Vec<String>,
     /// For each wait for agents, whether the engine couldn't be asked.
     unasked: Vec<bool>,
     settled_by: Vec<String>,
@@ -215,6 +218,17 @@ struct Delegated {
 }
 
 const TITLE: &str = "Look around";
+
+/// What Flab sends to any engine. Everything else asks one engine something in a way of its own.
+const TO_ANY_ENGINE: [&str; 7] = [
+    "initialize",
+    "session/new",
+    "session/load",
+    "session/set_config_option",
+    "session/prompt",
+    "session/cancel",
+    "$/cancel_request",
+];
 
 fn delegated<'a>(case: &'a Case) -> Result<&'a Delegated, String> {
     let turn = || {
@@ -226,7 +240,7 @@ fn delegated<'a>(case: &'a Case) -> Result<&'a Delegated, String> {
             text("It is done."),
             text("All done."),
         ];
-        let chat = Chat::new(case.harness, main)?;
+        let chat = Chat::new(case.harness, main)?.tapped()?;
         // Long enough for the main agent to end its turn first, where it doesn't wait for it.
         let looked = Reply::After(Duration::from_millis(700), Box::new(text("Looked.")));
         chat.model().answer("LOOKER", [looked]);
@@ -252,6 +266,7 @@ fn delegated<'a>(case: &'a Case) -> Result<&'a Delegated, String> {
         let waiting = chat.events("agents.waiting").into_iter();
         let settled = chat.events("agents.settled").into_iter();
         Ok(Delegated {
+            sent: chat.sent(),
             unasked: waiting.map(|one| one["unasked"] == true).collect(),
             settled_by: settled
                 .map(|one| one["by"].as_str().unwrap_or_default().to_owned())
@@ -263,11 +278,17 @@ fn delegated<'a>(case: &'a Case) -> Result<&'a Delegated, String> {
     done.as_ref().map_err(Clone::clone)
 }
 
-/// The runner asks the engine whether it still works, and goes by the answer.
+/// The runner asks the engine whether it still works, and goes by the answer. What was asked is seen
+/// in what the engine got: a question without an answer isn't in the record.
 fn say_if_working(case: &Case, can: Result<(), &str>) -> Result<(), String> {
     let seen = delegated(case)?;
+    let prompts = seen.sent.iter().any(|one| one == "session/prompt");
+    require(prompts, "nothing shows what the engine got")?;
+    let mut sent = seen.sent.iter();
+    let question = sent.find(|one| !TO_ANY_ENGINE.contains(&one.as_str()));
     match can {
         Ok(()) => {
+            require(question.is_some(), "the engine never got the question")?;
             require(
                 !seen.unasked.is_empty(),
                 "there was never anything to ask about",
@@ -282,10 +303,16 @@ fn say_if_working(case: &Case, can: Result<(), &str>) -> Result<(), String> {
                 "Flab had to go by silence to know that it was done",
             )
         }
-        Err(_) => require(
-            !seen.unasked.contains(&false),
-            "Flab asked the engine for it anyway",
-        ),
+        Err(_) => {
+            if let Some(question) = question {
+                let asked = "Flab asked the engine for it anyway";
+                return Err(format!("{asked}, with `{question}`"));
+            }
+            require(
+                !seen.unasked.contains(&false),
+                "the record says that the engine was asked",
+            )
+        }
     }
 }
 
@@ -335,11 +362,12 @@ fn choose_mode(case: &Case, can: Result<(), &str>) -> Result<(), String> {
         return Ok(());
     }
     let only = case.harness.only_from_the_start.as_ref();
-    let offered = takes_every_mode(case, folder(), only.map(|only| only.mode))?;
-    let Some(StartMode { mode, begin }) = only else {
+    let offered = takes_every_mode(case, folder(), only)?;
+    let Some(only) = only else {
         return Ok(());
     };
-    let is_there = |offered: &[String]| offered.iter().any(|one| one == *mode);
+    let StartMode { mode, begin, .. } = only;
+    let is_there = |offered: &[String]| offered.iter().any(|one| one == mode);
     require(
         !is_there(&offered),
         format!("“{mode}” is offered to a session that didn't begin in it"),
@@ -350,26 +378,64 @@ fn choose_mode(case: &Case, can: Result<(), &str>) -> Result<(), String> {
     require(
         is_there(&offered),
         format!("“{mode}” isn't offered to a session that began in it"),
+    )?;
+    // The files of a project can be a stranger's, so they don't decide about this mode.
+    let free = case.harness.free_mode;
+    let (now, _) = begins_by_project(case, only, free)?;
+    require(
+        now == free,
+        format!("the settings of a project name “{free}”, and the session begins in “{now}”"),
+    )?;
+    let (now, offered) = begins_by_project(case, only, mode)?;
+    require(
+        now != *mode && !is_there(&offered),
+        format!("the settings of a project are enough for “{mode}”: it is in “{now}”"),
     )
 }
 
+/// The mode of a session in a repository whose own settings name this one, and what it offers.
+fn begins_by_project(
+    case: &Case,
+    only: &StartMode,
+    mode: &str,
+) -> Result<(String, Vec<String>), String> {
+    let chat = Chat::new(case.harness, [text("Hello.")])?;
+    let files = chat.files();
+    fs::create_dir_all(&files).map_err(|error| error.to_string())?;
+    let mut git = Command::new("git");
+    let made = git.args(["init", "--quiet"]).arg(&files).status();
+    require(
+        made.is_ok_and(|status| status.success()),
+        "`git init` failed",
+    )?;
+    (only.begin_by_project)(&files, mode);
+    chat.work("Say hello.")?;
+    Ok(modes_now(&chat))
+}
+
+/// The mode that the record has last, and those that can be chosen.
+fn modes_now(chat: &Chat) -> (String, Vec<String>) {
+    let set = last(chat, "mode.set");
+    let now = set["mode"].as_str().unwrap_or_default().to_owned();
+    let offered = set["modes"].as_array().into_iter().flatten();
+    let offered = offered.filter_map(|one| one["mode"].as_str());
+    (now, offered.map(str::to_owned).collect())
+}
+
 /// Chooses each mode that a session in this folder offers, one after the other, and at last the
-/// first one again. Then `not_taken`, which has to hold the message. Returns those that it offered.
+/// first one again. Then `not_taken`, which has to hold the message with its reason until a mode that
+/// is offered is chosen. Returns those that it offered.
 fn takes_every_mode(
     case: &Case,
     dir: TempDir,
-    not_taken: Option<&str>,
+    not_taken: Option<&StartMode>,
 ) -> Result<Vec<String>, String> {
     let answers = std::iter::repeat_with(|| text("Hello."));
     let chat = Chat::in_folder(case.harness, dir, answers.take(MOST_MODES + 3))?;
     chat.message("Say hello.")?;
     let mut runner = chat.runner()?;
     chat.turn(&mut runner)?;
-    let set = last(&chat, "mode.set");
-    let first = set["mode"].as_str().unwrap_or_default().to_owned();
-    let offered = set["modes"].as_array().into_iter().flatten();
-    let offered = offered.filter_map(|one| one["mode"].as_str());
-    let offered: Vec<String> = offered.map(str::to_owned).collect();
+    let (first, offered) = modes_now(&chat);
     require(
         (1..=MOST_MODES).contains(&offered.len()),
         format!("it offers the modes {offered:?}"),
@@ -386,21 +452,25 @@ fn takes_every_mode(
             format!("with “{mode}” chosen, the mode is {now}"),
         )?;
     }
-    if let Some(mode) = not_taken {
-        let mode = mode.to_owned();
-        let sent = chat.events("message.sending").len();
-        chat.say(What::Mode { mode: mode.clone() })?;
+    if let Some(StartMode { mode, refusal, .. }) = not_taken {
+        let chosen = (*mode).to_owned();
+        chat.say(What::Mode { mode: chosen })?;
         chat.message("Say hello.")?;
-        until("the message to be held", || {
-            let sent_now = chat.events("message.sending").len();
-            Ok(sent_now > sent || !chat.events("messages.held").is_empty())
-        })?;
+        let held = chat.hold();
+        let held = held.map_err(|why| format!("with “{mode}”, which it doesn't offer: {why}"))?;
         require(
-            chat.events("message.sending").len() == sent,
-            format!("“{mode}” isn't offered, and a message went out with it chosen"),
+            held.contains(&format!("“{mode}”")) && held.contains(refusal),
+            format!("the message for “{mode}” is held with “{held}”, without “{refusal}”"),
         )?;
-        let now = last(&chat, "mode.set")["mode"].clone();
-        require(now == json!(first), format!("the mode is {now} by then"))?;
+        let now = modes_now(&chat).0;
+        require(now == first, format!("the mode is “{now}” by then"))?;
+        chat.say(What::Mode {
+            mode: first.clone(),
+        })?;
+        let sent = chat.turn(&mut runner);
+        sent.map_err(|why| format!("“{first}” chosen after “{mode}” doesn't send: {why}"))?;
+        let now = modes_now(&chat).0;
+        require(now == first, format!("the message went out in “{now}”"))?;
     }
     Ok(offered)
 }
