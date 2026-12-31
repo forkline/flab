@@ -17,6 +17,9 @@ interface Props {
 const { services, talk, onClose }: Props = $props()
 const { talks, forms } = untrack(() => services)
 
+/** As many characters as a title has in Flab, counted as the core counts them. */
+const LONGEST = 200
+
 const me = Symbol('rename')
 forms.add(me)
 onDestroy(() => forms.delete(me))
@@ -27,6 +30,20 @@ const was = untrack(() => talk.title)
 let title = $state(was)
 let busy = $state(false)
 let problem = $state<string>()
+
+/** As `maxlength` does, which would count an emoji twice: what went in gives way. */
+function keepShort(event: Event & { currentTarget: HTMLInputElement }) {
+  const field = event.currentTarget
+  const over = [...field.value].length - LONGEST
+  // Words that are still being composed stay until they are done.
+  if (over > 0 && !(event instanceof InputEvent && event.isComposing)) {
+    const caret = field.selectionStart ?? field.value.length
+    const kept = [...field.value.slice(0, caret)].slice(0, -over).join('')
+    field.value = kept + field.value.slice(caret)
+    field.setSelectionRange(kept.length, kept.length)
+  }
+  title = field.value
+}
 
 async function save(event: Event) {
   event.preventDefault()
@@ -57,7 +74,9 @@ async function save(event: Event) {
       autofocus
       autocomplete="off"
       aria-describedby="rename-empty"
-      bind:value={title}
+      value={title}
+      oninput={keepShort}
+      oncompositionend={keepShort}
       onfocus={(event) => event.currentTarget.select()}
     >
     <p id="rename-empty" class="small quiet">

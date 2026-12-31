@@ -120,6 +120,9 @@ test('the engine’s title arrives by itself, and yours is set from the keyboard
   await page.setViewportSize({ width: 320, height: 640 })
   const form = page.getByRole('dialog', { name: 'Rename the conversation' })
   const field = form.getByRole('textbox', { name: 'Title' })
+  const opener = slot(page, 'Conversation').getByRole('button', {
+    name: 'More about this conversation',
+  })
   await more(page, 'Rename…')
   await expect(field).toBeFocused()
   await expect(field).toHaveValue('Round the totals')
@@ -128,15 +131,32 @@ test('the engine’s title arrives by itself, and yours is set from the keyboard
   await page.keyboard.type('Not this')
   await page.keyboard.press('Escape')
   await expect(form).toHaveCount(0)
+  await expect(opener).toBeFocused()
   await expect(bar('Round the totals')).toBeVisible()
 
   // What is there is selected, so typing takes its place.
   await more(page, 'Rename…')
   await expect(field).toBeFocused()
   await page.keyboard.type('A missing cent')
+  // A save that fails keeps the words and says why.
+  const change = '**/api/conversations/*/change'
+  await page.route(change, (route) =>
+    route.fulfill({ status: 500, json: { error: 'the disk is full' } }),
+  )
+  await page.keyboard.press('Enter')
+  await expect(form.getByRole('alert')).toHaveText('the disk is full')
+  await expect(field).toHaveValue('A missing cent')
+  await page.unroute(change)
   await page.keyboard.press('Enter')
   await expect(form).toHaveCount(0)
+  await expect(opener).toBeFocused()
   await expect(bar('A missing cent')).toBeVisible()
+
+  // The field holds as much as a title does, counted by characters and not by their parts.
+  await more(page, 'Rename…')
+  await field.fill('🧮'.repeat(250))
+  await expect(field).toHaveValue('🧮'.repeat(200))
+  await field.press('Escape')
 
   await more(page, 'Rename…')
   await field.fill('')
