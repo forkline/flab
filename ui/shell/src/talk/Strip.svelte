@@ -29,6 +29,7 @@ import NewTalk from './NewTalk.svelte'
 import NewWhere from './NewWhere.svelte'
 import NextStep from './NextStep.svelte'
 import Now from './Now.svelte'
+import RenameForm from './RenameForm.svelte'
 import ShownTools from './ShownTools.svelte'
 import type { TalkServices } from './services.ts'
 import { FLAB, type SetUp, titleOf, wordsFor } from './set-up.ts'
@@ -347,6 +348,9 @@ const hearsMenu = (element: HTMLElement) => {
     'flab:about': () => {
       showsAbout = true
     },
+    'flab:rename': () => {
+      renames = which
+    },
     'flab:next': () => {
       madeNow = ''
       nextFor = which
@@ -467,10 +471,13 @@ let nextFor = $state<string>()
 let madeNow = $state('')
 /** The conversation that the form for its work item is open for. */
 let choosesWorkFor = $state<string>()
+/** The same for the form for its title. */
+let renames = $state<string>()
 // In another conversation, the form doesn't come back by itself. What was written in it is kept.
 $effect(() => {
   if (nextFor !== which) nextFor = undefined
   if (choosesWorkFor !== which) choosesWorkFor = undefined
+  if (renames !== which) renames = undefined
 })
 
 // What is asked, and what can be kept
@@ -1677,6 +1684,16 @@ $effect(() => {
     onShow={onChoose}
     onClose={() => {
       finding = undefined
+    }}
+  />
+{/if}
+
+{#if talk && renames === talk.ref.id}
+  <RenameForm
+    {services}
+    {talk}
+    onClose={() => {
+      renames = undefined
     }}
   />
 {/if}

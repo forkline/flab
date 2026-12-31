@@ -1,9 +1,10 @@
 /** What a list says of a conversation, on the page and in a tool of your own. */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { command, tool } from '../flab.ts'
+import { command, slot, tool } from '../flab.ts'
 import { expect, test } from './base.ts'
-import { openTalk } from './talking.ts'
+import type { Step } from './bench.ts'
+import { more, openTalk, write } from './talking.ts'
 
 const peek = `kind: tool
 title: Peek
@@ -68,4 +69,48 @@ test('a message that can’t be sent is under “Needs you”, and a tool of you
   const why = expect.stringContaining('no-such-engine')
   expect(got.read).toEqual([missing, { title: 'Book the hall', held: why }])
   expect(got.held).toEqual(['no', 'yes'])
+})
+
+test('the engine’s title arrives by itself, and yours is set from the keyboard, also when narrow', async ({
+  page,
+  create,
+}) => {
+  const update = { sessionUpdate: 'session_info_update', title: 'Round the totals' }
+  const names: Step = { send: ['session/update', { sessionId: 's1', update }] }
+  const bench = await create({ talk: [[{ say: 'I look.' }, names, 'until_cancelled']] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Why is a cent missing?')
+  const bar = (name: string) =>
+    slot(page, 'Conversation').getByRole('heading', { name, exact: true })
+  await expect(bar('Round the totals')).toBeVisible()
+  const list = tool(page, 'Conversations')
+  await expect(list.getByRole('button', { name: /Round the totals/ })).toBeVisible()
+
+  await page.setViewportSize({ width: 320, height: 640 })
+  const form = page.getByRole('dialog', { name: 'Rename the conversation' })
+  const field = form.getByRole('textbox', { name: 'Title' })
+  await more(page, 'Rename…')
+  await expect(field).toBeFocused()
+  await expect(field).toHaveValue('Round the totals')
+  const box = await form.boundingBox()
+  expect(box && box.x >= 0 && box.x + box.width <= 320).toBe(true)
+  await page.keyboard.type('Not this')
+  await page.keyboard.press('Escape')
+  await expect(form).toHaveCount(0)
+  await expect(bar('Round the totals')).toBeVisible()
+
+  // What is there is selected, so typing takes its place.
+  await more(page, 'Rename…')
+  await expect(field).toBeFocused()
+  await page.keyboard.type('A missing cent')
+  await page.keyboard.press('Enter')
+  await expect(form).toHaveCount(0)
+  await expect(bar('A missing cent')).toBeVisible()
+
+  await more(page, 'Rename…')
+  await field.fill('')
+  await field.press('Enter')
+  await expect(form).toHaveCount(0)
+  await expect(bar('Round the totals')).toBeVisible()
 })

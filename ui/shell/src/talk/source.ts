@@ -329,7 +329,7 @@ export interface Talks {
   summary(id: string, message: string): Promise<Summary>
   /**
    * Takes back a message that waits, or something that was allowed. A `model` counts from the next
-   * message on, and `null` chooses none any more.
+   * message on, and `null` chooses none any more. An empty `title` is none of your own.
    */
   change(
     id: string,
@@ -338,7 +338,8 @@ export interface Talks {
       | { forget: string }
       | { works_on: string | null }
       | { model: string | null }
-      | { mode: string },
+      | { mode: string }
+      | { title: string },
   ): Promise<Talked>
   /** The person doesn’t want this tool, as its agent shows it now. */
   putAway(id: string, tool: string, revision: number): Promise<Talked>

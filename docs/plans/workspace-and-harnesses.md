@@ -127,7 +127,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
 | W1 | What a list says, and what you did with it: part 9 of making by talking | 400 | 0b, D6 | Merged |
-| W18 | A title that says something: the one that the engine gives, one that you give, otherwise a short form of the first message. OpenCode sends one already. | 200 | 0b | Open |
+| W18 | A title that says something: the one that the engine gives, one that you give, otherwise a short form of the first message. OpenCode sends one already. | 200 | 0b | Merged |
 | W20 | What the private copy holds stays in view. The line at the field counts all that nobody has kept, and not only what the last turn changed, with + and −. | 100 | 0b | Open |
 | W2 | The list beside the conversation shows new, failed, pinned, later and done, by product or repository, and you set them there. "New" is a group of its own. Each row names its engine and its product. "Done" offers to remove the private copy. "Done" and "Later" can be undone. | 2 parts, 700 | W1, W18 | Open |
 | W19 | [The arrangement of Work](#the-arrangement-of-work): the list on the left, the narrow bar, and room on the right for one tool. After "Arrange", one small button takes the place of the row "Arranged only on this computer". | 250 | With W2 | Open |
