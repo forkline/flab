@@ -35,7 +35,20 @@ So a model server that runs on the computer, such as Ollama on port 11434, is as
 | `echo … > file` in the folder, in `acceptEdits` | It ran without a question |
 | The same in `default` | It asked |
 
-**Flab's adapter offers "Asks nothing" for every session, and doesn't launch `claude` with that option.** So choosing it in a session that began in another mode holds the message, with the words above. Nothing was changed about this here.
+Then every mode was set from every other one, with `permissions.defaultMode` in the person's own settings, in those of the project, or in both, and again after `--resume`:
+
+| Mode | Taken |
+| --- | --- |
+| `default`, `acceptEdits`, `plan`, `dontAsk` | Always |
+| `bypassPermissions` | Only if the session began in it, by the person's own settings. Then also after any other mode, and after plan mode. |
+| `auto` | If the model has it. The list of models in the answer to `initialize` says so with `supportsAutoMode`. Without it: "auto mode unavailable for this model" |
+
+- **A project's settings can take `bypassPermissions` away and not give it.** If they name another mode, the session begins in that one or in `default`, and `bypassPermissions` is refused. If only they name it, the session begins in the person's mode, or in `default`.
+- **The settings can switch both off,** with `disableBypassPermissionsMode` (tried in the person's and in the project's) and `disableAutoMode` (tried in the person's). Nothing in the answer to `initialize` tells of the second: the models still say `supportsAutoMode`, and `auto` is refused when it is set ("auto mode disabled by settings").
+- **After `--resume`, a session begins in the mode of the settings,** whatever it was in before, except after a turn in plan mode: then it begins in plan mode. If the settings name `bypassPermissions` by then, that one is taken too.
+- **Changing from a model with `auto` to one without it** ends `auto`: Claude Code goes on in `default`, and says so before it answers.
+- **Leaving plan mode** with a `setMode` that names a mode which the session doesn't take leads to `default`, without an error. Nothing ran without a question that shouldn't.
+- **In `auto` and in plan mode, some commands were refused** with "Auto mode is unavailable: its safety check does not run for this session". That was with the scripted model. In `auto`, `echo`, `touch` and `rm` in the folder ran. With an account it may be different.
 
 ### Installing
 
@@ -44,11 +57,11 @@ Both packages put their program in place with a `postinstall` script. npm 12 run
 ## What follows
 
 - The tests for all harnesses run the real engines, on GitHub too, without a secret.
-- "Asks nothing" for Claude Code needs a decision: offer it only where it can be chosen, or launch `claude` so that it can.
+- Flab offers "Asks nothing" and "Auto" only where Claude Code takes them ([0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md)). The tests choose every mode that a session offers. Whether Flab should be able to launch `claude` so that "Asks nothing" can always be chosen is open.
 
 ## Not tested
 
-macOS. Other versions. Anything that an engine does without HTTP, such as a name asked from a server.
+macOS. Other versions. `auto` with an account, and settings that an organisation manages. Anything that an engine does without HTTP, such as a name asked from a server.
 
 ## Repeat it
 

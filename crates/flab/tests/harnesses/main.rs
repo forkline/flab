@@ -48,6 +48,7 @@ const OPENCODE: Harness = Harness {
     model: Some("mock/m"),
     other_model: ("mock/other-model", "other-model"),
     free_mode: "free",
+    only_from_the_start: None,
     shell: |command| Reply::Tool {
         name: "shell".into(),
         arguments: json!({"command": command, "description": "test"}),
@@ -81,6 +82,14 @@ const CLAUDE: Harness = Harness {
     model: None,
     other_model: ("haiku", "haiku"),
     free_mode: "acceptEdits",
+    // Claude Code refuses it in any other session, unless it is started with an option that Flab
+    // doesn't use.
+    only_from_the_start: Some(("bypassPermissions", |dir| {
+        let settings = json!({"permissions": {"defaultMode": "bypassPermissions"}});
+        let folder = dir.join("home/claude");
+        fs::create_dir_all(&folder).expect("a folder for its settings");
+        fs::write(folder.join("settings.json"), settings.to_string()).expect("its settings");
+    })),
     shell: |command| Reply::Tool {
         name: "Bash".into(),
         arguments: json!({"command": command, "description": "test"}),
@@ -189,6 +198,7 @@ const SCRIPTED: Harness = Harness {
     model: None,
     other_model: ("", ""),
     free_mode: "",
+    only_from_the_start: None,
     shell: |_| Reply::Text(String::new()),
     subagent: |_, _| Reply::Text(String::new()),
     denies: &[],

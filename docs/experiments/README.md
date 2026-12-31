@@ -101,7 +101,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 122 | [Why was there no folder after “Stop”?](0122-stop-before-anything-was-fetched.md) | The test pressed “Stop” before Flab had begun to fetch. It now waits until something is half fetched. |
 | 123 | [Does “Stop” in “Check it here” hold at every step?](0123-the-stop-that-was-forgotten.md) | It was forgotten while the form read which product the pull request is of, and so was closing the form. Nothing could start a command. |
 | 124 | [Why did “Add to the menu” go away before the press?](0124-the-button-that-went-before-the-press.md) | A look that the page had sent earlier brought the button, and the next one saw the file that the test wrote then. The test was at fault. It now writes the file while the press is on its way. |
-| 130 | [What do the real engines do when a test runs them without an account?](0130-the-real-engines-in-a-test.md) | Both work behind a proxy that leads nowhere. OpenCode asks for its list of models at each start. Claude Code refuses the mode that asks nothing unless the session began in it, although Flab offers it. |
+| 130 | [What do the real engines do when a test runs them without an account?](0130-the-real-engines-in-a-test.md) | Both work behind a proxy that leads nowhere. OpenCode asks for its list of models at each start. Claude Code takes the mode that asks nothing only in a session that began in it, and `auto` only with some models. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

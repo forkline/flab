@@ -40,6 +40,9 @@ pub struct Harness {
     pub other_model: (&'static str, &'static str),
     /// A mode in which it changes files without a question.
     pub free_mode: &'static str,
+    /// A mode that a session takes only if it began in it, and what makes that so in the person's
+    /// settings, below the folder of this test. All other modes that a session offers are taken.
+    pub only_from_the_start: Option<(&'static str, fn(&Path))>,
     /// The model calls its shell with this command.
     pub shell: fn(&str) -> Reply,
     /// The model starts a subagent, with a title and a task.
@@ -85,7 +88,7 @@ impl Harness {
 
 /// A folder for one test, outside the home folder: engines look for settings and skills in the
 /// folders above the one that they work in.
-fn folder() -> TempDir {
+pub fn folder() -> TempDir {
     let home = std::env::var_os("HOME");
     let temporary = std::env::temp_dir();
     let inside = home.is_some_and(|home| temporary.starts_with(home));
@@ -198,9 +201,18 @@ impl<'a> Chat<'a> {
         harness: &'a Harness,
         script: impl IntoIterator<Item = Reply>,
     ) -> Result<Self, String> {
+        Self::in_folder(harness, folder(), script)
+    }
+
+    /// The same in this folder, which can have more settings.
+    pub fn in_folder(
+        harness: &'a Harness,
+        dir: TempDir,
+        script: impl IntoIterator<Item = Reply>,
+    ) -> Result<Self, String> {
         let chat = Self {
             harness,
-            dir: folder(),
+            dir,
             model: Model::new(script)?,
             turns: Cell::new(0),
         };

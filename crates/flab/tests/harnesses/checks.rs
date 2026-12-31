@@ -14,8 +14,9 @@ use flab_runner::harness::{
 };
 use flab_runner::talk::{Choice, State, What};
 use serde_json::{Value, json};
+use tempfile::TempDir;
 
-use crate::bench::{Chat, Harness, until};
+use crate::bench::{Chat, Harness, folder, until};
 
 /// Gets what the description says: it can, or it can't for this reason.
 type Check = fn(&Case, Result<(), &str>) -> Result<(), String>;
@@ -29,6 +30,9 @@ const CHECKS: [(&str, Check); 6] = [
     (CHOOSE_MODEL, choose_model),
     (CHOOSE_MODE, choose_mode),
 ];
+
+/// More modes than an engine of the tests has.
+const MOST_MODES: usize = 20;
 
 struct Case<'a> {
     harness: &'a Harness,
@@ -323,9 +327,87 @@ fn choose_model(case: &Case, can: Result<(), &str>) -> Result<(), String> {
     }
 }
 
+/// The engine takes every mode that it offers, and changes a file without a question in the one that
+/// allows it.
+fn choose_mode(case: &Case, can: Result<(), &str>) -> Result<(), String> {
+    works_in_the_free_mode(case, can)?;
+    if can.is_err() {
+        return Ok(());
+    }
+    let only = case.harness.only_from_the_start;
+    let offered = takes_every_mode(case, folder(), only.map(|(mode, _)| mode))?;
+    let Some((mode, begin_in)) = only else {
+        return Ok(());
+    };
+    let is_there = |offered: &[String]| offered.iter().any(|one| one == mode);
+    require(
+        !is_there(&offered),
+        format!("“{mode}” is offered to a session that didn't begin in it"),
+    )?;
+    let dir = folder();
+    begin_in(dir.path());
+    let offered = takes_every_mode(case, dir, None)?;
+    require(
+        is_there(&offered),
+        format!("“{mode}” isn't offered to a session that began in it"),
+    )
+}
+
+/// Chooses each mode that a session in this folder offers, one after the other, and at last the
+/// first one again. Then `not_taken`, which has to hold the message. Returns those that it offered.
+fn takes_every_mode(
+    case: &Case,
+    dir: TempDir,
+    not_taken: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let answers = std::iter::repeat_with(|| text("Hello."));
+    let chat = Chat::in_folder(case.harness, dir, answers.take(MOST_MODES + 3))?;
+    chat.message("Say hello.")?;
+    let mut runner = chat.runner()?;
+    chat.turn(&mut runner)?;
+    let set = last(&chat, "mode.set");
+    let first = set["mode"].as_str().unwrap_or_default().to_owned();
+    let offered = set["modes"].as_array().into_iter().flatten();
+    let offered = offered.filter_map(|one| one["mode"].as_str());
+    let offered: Vec<String> = offered.map(str::to_owned).collect();
+    require(
+        (1..=MOST_MODES).contains(&offered.len()),
+        format!("it offers the modes {offered:?}"),
+    )?;
+    let others = offered.iter().filter(|one| **one != first);
+    for mode in others.chain([&first]) {
+        chat.say(What::Mode { mode: mode.clone() })?;
+        chat.message("Say hello.")?;
+        let taken = chat.turn(&mut runner);
+        taken.map_err(|why| format!("in the mode “{mode}”, which it offers: {why}"))?;
+        let now = last(&chat, "mode.set")["mode"].clone();
+        require(
+            now == json!(mode),
+            format!("with “{mode}” chosen, the mode is {now}"),
+        )?;
+    }
+    if let Some(mode) = not_taken {
+        let mode = mode.to_owned();
+        let sent = chat.events("message.sending").len();
+        chat.say(What::Mode { mode: mode.clone() })?;
+        chat.message("Say hello.")?;
+        until("the message to be held", || {
+            let sent_now = chat.events("message.sending").len();
+            Ok(sent_now > sent || !chat.events("messages.held").is_empty())
+        })?;
+        require(
+            chat.events("message.sending").len() == sent,
+            format!("“{mode}” isn't offered, and a message went out with it chosen"),
+        )?;
+        let now = last(&chat, "mode.set")["mode"].clone();
+        require(now == json!(first), format!("the mode is {now} by then"))?;
+    }
+    Ok(offered)
+}
+
 /// In the mode that was chosen, which asks nothing, a change is made without a question. That it
 /// asks otherwise is [`holds_the_mode`].
-fn choose_mode(case: &Case, can: Result<(), &str>) -> Result<(), String> {
+fn works_in_the_free_mode(case: &Case, can: Result<(), &str>) -> Result<(), String> {
     let mode = case.harness.free_mode.to_owned();
     let write = (case.harness.shell)("echo free > chosen.txt");
     let chat = Chat::new(case.harness, [write, text("Done.")])?;
