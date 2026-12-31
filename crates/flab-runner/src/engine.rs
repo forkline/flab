@@ -26,7 +26,7 @@ use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
 use crate::access::{self, Access};
 use crate::agents;
-use crate::harness::{self, Description, Harness};
+use crate::harness::{self, Can, Description, Harness};
 use crate::models;
 use crate::process::{self, Process};
 use crate::record::{Cost, Event, Mode, Recorder, Settled, Stopped, Tokens, Usage};
@@ -468,7 +468,17 @@ impl Session<'_> {
         self.options.lock().expect("no panic while locked")
     }
 
+    /// What the description denies isn't asked of the engine, and is refused with its reason.
+    fn refuse_denied(&self, operation: &str) -> acp::Result<()> {
+        let said = self.description.operations.get(operation);
+        match said.is_some_and(|said| said.state == Can::Cannot) {
+            true => self.description.require(operation).map_err(internal),
+            false => Ok(()),
+        }
+    }
+
     pub async fn set_mode(&self, wanted: &str) -> acp::Result<()> {
+        self.refuse_denied(harness::CHOOSE_MODE)?;
         let modes = available(self.options().as_deref(), "mode");
         if !modes.iter().any(|mode| mode == wanted) {
             let modes = match modes.as_slice() {
@@ -521,6 +531,7 @@ impl Session<'_> {
     }
 
     pub async fn set_model(&self, wanted: &str) -> acp::Result<()> {
+        self.refuse_denied(harness::CHOOSE_MODEL)?;
         self.record(Event::ModelSetting {
             model: wanted.to_owned(),
         })?;

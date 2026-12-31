@@ -26,7 +26,7 @@ So: the installed `claude` with the person's own sign-in is the clearer way. Whe
 - It gives `flab mcp` to `claude` over stdin, never as an argument, waits until it is connected, has it loaded at once, and allows its operations that only read. Two more change something, and it allows them [while a person's yes is there](#what-changes-something-in-flab).
 - It says which mode and model are really used.
 - In its answer that opens a session it says which Claude Code this is and the versions that it was tried with, for [the description of the harness](0007-acp-for-engines.md#a-harness-describes-itself).
-- Its tests use a scripted program that speaks like `claude`, never the real one.
+- Its tests use a scripted program that speaks like `claude`. Only [the tests that hold every harness to its description](0007-acp-for-engines.md#every-promise-and-denial-is-tested) use the real one, with a scripted model and without an account.
 
 The parts that it needs are [step 27](../plans/wave-4-the-working-day.md#step-27-claude-code).
 

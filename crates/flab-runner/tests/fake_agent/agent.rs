@@ -146,7 +146,10 @@ fn main() {
                     "options": values.collect::<Vec<_>>(),
                 })
             };
-            let mut all = vec![option("mode", &[&json!("build"), &json!("plan")])];
+            let mut all = Vec::new();
+            if !args[2].contains("no_modes") {
+                all.push(option("mode", &[&json!("build"), &json!("plan")]));
+            }
             match listed() {
                 None => all.push(option("model", &[&chosen["model"]])),
                 Some(Value::Null) => {}
@@ -236,6 +239,10 @@ fn main() {
                 take_in(lists.as_deref());
             }
             Some("session/delete") => {
+                if args[2].contains("refuses_to_delete") {
+                    refuse(id, "no room to delete it");
+                    continue;
+                }
                 let mut session = load(&file);
                 let wanted = params["sessionId"].as_str().unwrap().to_owned();
                 session.deleted.push(wanted);

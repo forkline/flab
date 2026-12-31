@@ -1,0 +1,415 @@
+//! A conversation of one harness with the scripted model, in folders of its own. The engine gets
+//! an environment that starts empty, so that it sees no sign-in, key or settings of the person, and
+//! a proxy that leads nowhere, so that nothing leaves the computer.
+
+use std::cell::Cell;
+use std::fs;
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::DirBuilderExt;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc;
+use std::thread::{self, sleep};
+use std::time::{Duration, Instant};
+
+use flab_fake_model::{FakeModel, Reply};
+use flab_runner::asker::Asker;
+use flab_runner::talk::{self, Conversation, Engine, Place, Report, State, What};
+use rustix::process::{Pid, Signal, kill_process};
+use serde_json::{Value, json};
+use tempfile::TempDir;
+use tokio::runtime::Runtime;
+
+/// No wait here is longer. An engine can take a while to start on a busy machine.
+const LIMIT: Duration = Duration::from_secs(60);
+/// A port that only the system could open, so nothing listens on it.
+const NOWHERE: &str = "http://127.0.0.1:1";
+
+/// How the tests talk to one harness. All that they know of an engine is here.
+pub struct Harness {
+    /// The id of its description, if it has one.
+    pub id: Option<&'static str>,
+    /// What starts it for a conversation. Gets the folder of this test.
+    pub command: fn(&Path) -> Vec<String>,
+    /// The program whose version is asked for, with `--version`.
+    pub program: fn() -> PathBuf,
+    /// Writes its settings for the scripted model below the folder of this test, and returns its
+    /// variables. With these, it asks before a change.
+    pub settings: fn(&Path, &FakeModel) -> Vec<(&'static str, String)>,
+    /// Its name for the scripted model, if it has to be said.
+    pub model: Option<&'static str>,
+    /// Another model that can be chosen, and what the requests to it name.
+    pub other_model: (&'static str, &'static str),
+    /// A mode in which it changes files without a question.
+    pub free_mode: &'static str,
+    /// The model calls its shell with this command.
+    pub shell: fn(&str) -> Reply,
+    /// The model starts a subagent, with a title and a task.
+    pub subagent: fn(&str, &str) -> Reply,
+    /// The operations that it is known to lack. A promise that turns into a "no" isn't missed.
+    pub denies: &'static [&'static str],
+    /// Where the versions that Flab was tried with are listed.
+    pub tried_in: &'static str,
+}
+
+impl Harness {
+    /// The version of the installed program, or nothing if there is none.
+    pub fn version(&self) -> Result<Option<String>, String> {
+        let dir = folder();
+        let model = Model::new([])?;
+        let mut command = Command::new((self.program)());
+        environment(&mut command, self, dir.path(), &model.model);
+        // A file, so that nothing that holds a pipe open can keep the test waiting.
+        let said = dir.path().join("version");
+        let out = fs::File::create(&said).map_err(|error| error.to_string())?;
+        command.arg("--version").stdout(out);
+        let child = command.stderr(Stdio::null()).stdin(Stdio::null()).spawn();
+        let child = match child {
+            Ok(child) => child,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(format!("`--version` didn't start: {error}")),
+        };
+        let mut running = Running(child);
+        let status = running.exit()?;
+        // What a wrapper says when there is nothing to start.
+        if status.code() == Some(127) {
+            return Ok(None);
+        }
+        let text = fs::read_to_string(said).map_err(|error| error.to_string())?;
+        let mut words = text
+            .split_whitespace()
+            .map(|one| one.trim_start_matches('v'));
+        let version = words.find(|one| one.starts_with(|c: char| c.is_ascii_digit()));
+        let version = version.ok_or(format!("`--version` said {text:?}"))?;
+        Ok(Some(version.to_owned()))
+    }
+}
+
+/// A folder for one test, outside the home folder: engines look for settings and skills in the
+/// folders above the one that they work in.
+fn folder() -> TempDir {
+    let home = std::env::var_os("HOME");
+    let temporary = std::env::temp_dir();
+    let inside = home.is_some_and(|home| temporary.starts_with(home));
+    let folder = match inside {
+        true => tempfile::tempdir_in("/tmp"),
+        false => tempfile::tempdir(),
+    };
+    folder.expect("a temporary folder")
+}
+
+/// All that the engine gets, and whatever starts it.
+fn environment(command: &mut Command, harness: &Harness, dir: &Path, model: &FakeModel) {
+    let home = dir.join("home");
+    let temporary = dir.join("tmp");
+    fs::create_dir_all(&temporary).expect("a folder for temporary files");
+    command.env_clear().current_dir(dir);
+    if let Some(path) = std::env::var_os("PATH") {
+        command.env("PATH", path);
+    }
+    command
+        .env("HOME", &home)
+        .env("TMPDIR", &temporary)
+        .env("SHELL", "/bin/bash")
+        .env("LANG", "C.UTF-8")
+        .env("FLAB_DATA_DIR", dir.join("data"));
+    for kind in ["DATA", "CONFIG", "CACHE", "STATE"] {
+        let name = kind.to_lowercase();
+        command.env(format!("XDG_{kind}_HOME"), home.join(name));
+    }
+    for name in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
+        command.env(name, NOWHERE);
+        command.env(name.to_lowercase(), NOWHERE);
+    }
+    command.env("NO_PROXY", "127.0.0.1,localhost");
+    command.env("no_proxy", "127.0.0.1,localhost");
+    command.envs((harness.settings)(dir, model));
+}
+
+/// The scripted model, with what serves it.
+struct Model {
+    model: FakeModel,
+    _runtime: Runtime,
+}
+
+impl Model {
+    fn new(script: impl IntoIterator<Item = Reply>) -> Result<Self, String> {
+        let runtime = Runtime::new().map_err(|error| error.to_string())?;
+        let model = runtime.block_on(FakeModel::start(script));
+        Ok(Self {
+            model: model.map_err(|error| error.to_string())?,
+            _runtime: runtime,
+        })
+    }
+}
+
+/// A process that the test started. It is ended through its handle, also when a check fails.
+pub struct Running(Child);
+
+impl Running {
+    /// Waits until it has ended by itself.
+    pub fn exit(&mut self) -> Result<ExitStatus, String> {
+        let mut status = None;
+        until("a process to end", || {
+            status = self.0.try_wait().map_err(|error| error.to_string())?;
+            Ok(status.is_some())
+        })?;
+        Ok(status.expect("it ended"))
+    }
+
+    /// Asks it to end, as a person's Ctrl+C would, and waits for that. A runner ends its engine.
+    pub fn stop(&mut self) {
+        if !matches!(self.0.try_wait(), Ok(None)) {
+            return;
+        }
+        // It wasn't waited for, so its number is still its own.
+        let _ = kill_process(Pid::from_child(&self.0), Signal::TERM);
+        if self.exit().is_err() {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+pub fn until(
+    what: &str,
+    mut condition: impl FnMut() -> Result<bool, String>,
+) -> Result<(), String> {
+    let start = Instant::now();
+    while !condition()? {
+        if start.elapsed() > LIMIT {
+            let seconds = LIMIT.as_secs();
+            return Err(format!("waited {seconds} s for {what}"));
+        }
+        sleep(Duration::from_millis(20));
+    }
+    Ok(())
+}
+
+pub struct Chat<'a> {
+    harness: &'a Harness,
+    dir: TempDir,
+    model: Model,
+    turns: Cell<usize>,
+}
+
+impl<'a> Chat<'a> {
+    /// A conversation in an empty folder, with these answers of the model.
+    pub fn new(
+        harness: &'a Harness,
+        script: impl IntoIterator<Item = Reply>,
+    ) -> Result<Self, String> {
+        let chat = Self {
+            harness,
+            dir: folder(),
+            model: Model::new(script)?,
+            turns: Cell::new(0),
+        };
+        // Flab's server, which the engine gets, opens this as its data folder.
+        let data = fs::DirBuilder::new().mode(0o700).create(chat.path("data"));
+        data.map_err(|error| error.to_string())?;
+        let about = Conversation {
+            id: "c1".into(),
+            at: "2026-12-24T10:00:00Z".parse().expect("it is a time"),
+            by: Some(Asker::page(None)),
+            product: None,
+            place: Place::Empty,
+            automation: None,
+            engine: Engine {
+                name: "harness".into(),
+                command: (harness.command)(chat.dir.path()),
+                model: harness.model.map(str::to_owned),
+                mode: None,
+            },
+        };
+        talk::create(&chat.run_dir(), &about).map_err(|error| error.to_string())?;
+        Ok(chat)
+    }
+
+    pub fn path(&self, name: &str) -> PathBuf {
+        let dir = self.dir.path().canonicalize();
+        dir.expect("the folder of the test").join(name)
+    }
+
+    pub fn model(&self) -> &FakeModel {
+        &self.model.model
+    }
+
+    fn run_dir(&self) -> PathBuf {
+        self.path("data/conversations/c1")
+    }
+
+    /// The folder in which the engine works.
+    pub fn files(&self) -> PathBuf {
+        self.run_dir().join("files")
+    }
+
+    pub fn say(&self, what: What) -> Result<(), String> {
+        let said = talk::say(&self.run_dir(), &Asker::page(None), None, vec![what]);
+        said.map(drop).map_err(|error| error.to_string())
+    }
+
+    pub fn message(&self, text: &str) -> Result<(), String> {
+        let along = Vec::new();
+        let text = text.to_owned();
+        self.say(What::Message { text, along })
+    }
+
+    pub fn look(&self) -> Result<Report, String> {
+        talk::inspect(&self.run_dir()).map_err(|error| error.to_string())
+    }
+
+    fn command(&self, program: &Path) -> Command {
+        let mut command = Command::new(program);
+        environment(&mut command, self.harness, self.dir.path(), self.model());
+        command
+    }
+
+    /// Starts a runner, which keeps its engine until it is stopped.
+    pub fn runner(&self) -> Result<Running, String> {
+        let log = fs::File::options()
+            .create(true)
+            .append(true)
+            .open(self.path("runner.log"));
+        let mut command = self.command(Path::new(env!("CARGO_BIN_EXE_flab")));
+        command
+            .args(["runner", "talk"])
+            .arg(self.run_dir())
+            .args(["--idle", "never"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(log.map_err(|error| error.to_string())?);
+        let child = command.spawn().map_err(|error| error.to_string())?;
+        Ok(Running(child))
+    }
+
+    pub fn events(&self, kind: &str) -> Vec<Value> {
+        let lines = fs::read_to_string(self.run_dir().join("events.jsonl")).unwrap_or_default();
+        let events = lines.lines().map(serde_json::from_str::<Value>);
+        let events = events.filter_map(Result::ok);
+        events.filter(|event| event["type"] == kind).collect()
+    }
+
+    /// Why something went wrong, as far as the record says: the engine's words, if it has any.
+    pub fn trouble(&self) -> Option<String> {
+        let said = |kind: &str, field: &str| {
+            let last = self.events(kind).pop()?;
+            last[field].as_str().map(str::to_owned)
+        };
+        said("turn.ended", "error")
+            .or_else(|| said("session.lost", "reason"))
+            .or_else(|| said("messages.held", "reason"))
+            .or_else(|| said("turn.interrupted", "reason"))
+    }
+
+    fn explain(&self, why: String) -> String {
+        match self.trouble() {
+            Some(said) => format!("the engine answered “{said}”"),
+            None => {
+                let log = fs::read_to_string(self.path("runner.log")).unwrap_or_default();
+                let last = log.lines().last().unwrap_or("nothing");
+                format!("{why}, and the runner said last: {last}")
+            }
+        }
+    }
+
+    /// Waits for this, with a runner that works. A runner that ends, or a message that can't be
+    /// sent, ends the wait.
+    pub fn wait(
+        &self,
+        runner: &mut Running,
+        what: &str,
+        mut condition: impl FnMut() -> Result<bool, String>,
+    ) -> Result<(), String> {
+        let waited = until(what, || {
+            if condition()? {
+                return Ok(true);
+            }
+            let stuck = ["messages.held", "turn.interrupted"];
+            if stuck.iter().any(|kind| !self.events(kind).is_empty()) {
+                return Err(format!("nothing came of the wait for {what}"));
+            }
+            let ended = runner.0.try_wait().map_err(|error| error.to_string())?;
+            match ended {
+                Some(status) => Err(format!("the runner ended with {status} before {what}")),
+                None => Ok(false),
+            }
+        });
+        waited.map_err(|why| self.explain(why))
+    }
+
+    /// Waits until the next turn has ended well, and nothing works any more.
+    pub fn turn(&self, runner: &mut Running) -> Result<(), String> {
+        let turn = self.turns.get() + 1;
+        self.wait(runner, "the turn to end", || {
+            let ended = self.events("turn.ended").len() >= turn;
+            Ok(ended && self.look()?.state == State::Ready)
+        })?;
+        self.turns.set(turn);
+        let end = self.events("turn.ended").pop().unwrap_or_default();
+        match end["stop_reason"].as_str() {
+            Some("end_turn") => Ok(()),
+            reason => Err(self.explain(format!("the turn ended with {reason:?}"))),
+        }
+    }
+
+    /// Sends this and waits for the turn, with an engine that is started for it and ended after.
+    pub fn work(&self, text: &str) -> Result<(), String> {
+        self.message(text)?;
+        let mut runner = self.runner()?;
+        self.turn(&mut runner)
+    }
+
+    /// Whether the engine, started anew, still loads this session. Spoken in ACP directly, because
+    /// Flab has no conversation left that would ask.
+    pub fn engine_loads(&self, session: &str) -> Result<bool, String> {
+        let command = (self.harness.command)(self.dir.path());
+        let mut engine = self.command(Path::new(&command[0]));
+        engine
+            .args(&command[1..])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null());
+        let mut engine = Running(engine.spawn().map_err(|error| error.to_string())?);
+        let mut input = engine.0.stdin.take().expect("it was piped");
+        let output = BufReader::new(engine.0.stdout.take().expect("it was piped"));
+        let (answers, answered) = mpsc::channel();
+        // It ends with the engine's output.
+        thread::spawn(move || {
+            let lines = output.lines().map_while(Result::ok);
+            for line in lines {
+                let answer: Value = serde_json::from_str(&line).unwrap_or_default();
+                if answers.send(answer).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut ask = |id: u32, method: &str, params: Value| {
+            let request = json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+            writeln!(input, "{request}").map_err(|error| error.to_string())?;
+            loop {
+                let answer = answered.recv_timeout(LIMIT);
+                let answer = answer.map_err(|_| format!("no answer to {method}"))?;
+                if answer["id"] == id && answer["method"].is_null() {
+                    return Ok::<Value, String>(answer);
+                }
+            }
+        };
+        ask(
+            1,
+            "initialize",
+            json!({"protocolVersion": 1, "clientCapabilities": {}}),
+        )?;
+        let load = json!({"sessionId": session, "cwd": self.files(), "mcpServers": []});
+        let loaded = ask(2, "session/load", load)?;
+        drop(input);
+        let _ = engine.exit();
+        Ok(loaded["error"].is_null())
+    }
+}
