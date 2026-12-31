@@ -14,6 +14,8 @@ const trustWords =
   'If your editor trusts your home folder, it trusts this copy too, and what the agent wrote can run.'
 const said = (page: Page) =>
   slot(page, 'Conversation').locator('.your-editor > .unseen[role=status]')
+/** What the button says to the eye. */
+const shown = (page: Page) => slot(page, 'Conversation').locator('.your-editor .says > .on')
 
 /** A conversation that has ended its turn, on the screen. */
 async function begin(page: Page, bench: Bench, product?: string) {
@@ -32,15 +34,18 @@ test('one press opens the folder, once, and says so', async ({ page, create }) =
   const button = opener(page)
   await expect(button).toHaveAccessibleName('Open in VS Code')
   await expect(button).toHaveAccessibleDescription('Opens the folder of this conversation.')
+  await expect(shown(page)).toHaveText('Open in VS Code')
   await expect(trust(page)).toHaveCount(0)
   await counts(button)
   const { width, x } = (await button.boundingBox()) ?? { width: 0, x: 0 }
   await button.dblclick()
   await expect(button).toHaveAccessibleName('Opening VS Code…')
+  await expect(shown(page)).toHaveText('Opening VS Code…')
   await expect(said(page)).toHaveText('Opening VS Code…')
   await button.click({ force: true })
   desk.go()
   await expect(button).toHaveAccessibleName('Opened in VS Code')
+  await expect(shown(page)).toHaveText('Opened in VS Code')
   await expect(said(page)).toHaveText('Opened in VS Code')
   // Nothing beside it moves, whatever it says.
   expect(await button.boundingBox()).toMatchObject({ width, x })
@@ -106,6 +111,7 @@ test('a private copy says what holds for it, before the press and on a phone', a
   const button = opener(page)
   const description = `Opens the folder of this conversation. ${trustWords}`
   await expect(button).toHaveAccessibleName('Open in VS Code')
+  await expect(shown(page)).toHaveText('VS Code')
   await expect(button).toHaveAccessibleDescription(description)
   // It is there to be read, and holds nobody up.
   await counts(button)

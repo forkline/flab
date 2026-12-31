@@ -36,10 +36,11 @@ const came = $derived(yours.came?.id === conversation ? yours.came : undefined)
 const says = $derived(
   yours.going === conversation ? 'opening' : came?.opened ? 'opened' : 'open',
 )
-/** All of it, also where the bar has room for less. */
-const full = $derived(
-  { open: `Open in ${name}`, opening: `Opening ${name}…`, opened: `Opened in ${name}` }[says],
-)
+const full = $derived({
+  open: `Open in ${name}`,
+  opening: `Opening ${name}…`,
+  opened: `Opened in ${name}`,
+})
 const problem = $derived(came?.problem)
 const tellsTrust = $derived(isCopy && !yours.knowsTrust && !problem)
 
@@ -59,6 +60,8 @@ $effect(() => {
 })
 
 let isNarrow = $state(false)
+/** In a narrow bar the title needs the room. A screen reader still says all of it. */
+const words = $derived(isNarrow ? { open: name, opening: 'Opening…', opened: 'Opened' } : full)
 $effect(() => {
   const bar = root?.parentElement
   if (!bar) return
@@ -115,7 +118,7 @@ function press(event: MouseEvent) {
       bind:this={button}
       type="button"
       class={['opens', isNarrow && 'narrow']}
-      aria-label={full}
+      aria-label={full[says]}
       aria-describedby="{id}-about"
       aria-disabled={says !== 'open' || yours.going !== undefined || !opens.ready}
       title={isCopy ? `Opens the folder of this conversation. ${trustWords}` : 'Opens the folder of this conversation.'}
@@ -128,9 +131,9 @@ function press(event: MouseEvent) {
       <Icon path={picture} size={16} />
       <!-- All of them take their room, so that nothing moves when it says something else. -->
       <span class="says">
-        <span class={{ on: says === 'open' }}><span class="more">Open in </span>{name}</span>
-        <span class={{ on: says === 'opening' }}>Opening<span class="more"> {name}</span>…</span>
-        <span class={{ on: says === 'opened' }}>Opened<span class="more"> in {name}</span></span>
+        <span class={{ on: says === 'open' }}>{words.open}</span>
+        <span class={{ on: says === 'opening' }}>{words.opening}</span>
+        <span class={{ on: says === 'opened' }}>{words.opened}</span>
       </span>
     </button>
     <p id="{id}-about" class="unseen">
@@ -199,6 +202,11 @@ function press(event: MouseEvent) {
     margin-left: auto;
   }
 
+  /* As thin as the one in the button: the strokes of `Popped` are for three dots. */
+  .your-editor :global(.icon > svg) {
+    stroke-width: 1.8;
+  }
+
   button {
     background: none;
     color: var(--flab-text-quiet);
@@ -246,11 +254,6 @@ function press(event: MouseEvent) {
     max-width: 92px;
   }
 
-  /* In a narrow bar the title needs the room. */
-  .narrow .more {
-    display: none;
-  }
-
   .unseen {
     position: absolute;
     overflow: hidden;
@@ -291,8 +294,10 @@ function press(event: MouseEvent) {
     font-size: 13px;
   }
 
+  /* The fill lets through what is below it, which here is the tool. */
   .attention {
-    background: var(--flab-attention-fill);
+    background:
+      linear-gradient(var(--flab-attention-fill), var(--flab-attention-fill)), var(--flab-panel);
     color: var(--flab-attention-text);
   }
 

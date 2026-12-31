@@ -59,7 +59,8 @@ $effect(() => {
   </Setting>
   {#if yours.here?.problem}
     <p id="editor-problem" class={['small', isGone ? 'note' : 'quiet']}>
-      <Words text={sentence(yours.here.problem)} />
+      <!-- One child, because a note lays out its children below each other. -->
+      <span><Words text={sentence(yours.here.problem)} /></span>
     </p>
   {/if}
 </div>
