@@ -21,6 +21,12 @@ const commands = offers([
   },
   { name: 'init', description: 'Writes a file with what an agent should know of this repository' },
   { name: 'release' },
+  { name: 'compact', description: 'Sums up what was said so far' },
+  { name: 'goal', description: 'Goes on until what you name is reached' },
+  { name: 'test', description: 'Runs the tests that belong to the changed files' },
+  { name: 'explain', description: 'Says in plain words what a file is for' },
+  { name: 'tidy', description: 'Sorts what is imported, and takes out what nothing uses' },
+  { name: 'notes', description: 'Writes what changed since the last version' },
 ])
 
 const states: Record<string, Step[]> = {
