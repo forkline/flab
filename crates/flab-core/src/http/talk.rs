@@ -17,6 +17,8 @@
 //! | `POST /api/conversations/{id}/delete` | The same for all of the conversation |
 //! | `POST /api/conversations` | Makes one with its first message, from [`NewConversation`]. It needs a `key`. `works_on` is only for a person on Flab's page |
 //! | `GET /api/conversations/{id}` | Everything about one but its entries: [`crate::Conversation`] |
+//! | `GET /api/attention` | What you did with each conversation: [`crate::Attention`]. Only for Flab's page |
+//! | `POST /api/conversations/{id}/attention` | Writes one [`crate::Fact`] about one, and returns its [`crate::Attended`]. Only for Flab's page |
 //! | `GET /api/conversations/{id}/entries?before=&limit=&agent=` | A page of entries: [`crate::Page`] |
 //! | `GET /api/conversations/{id}/entries?since=&agent=` | What is new since the `end` of an earlier answer: [`crate::News`] |
 //! | `POST /api/along` | A card with the exact text for each thing of [`NewAlong`]. Changes nothing |
@@ -44,7 +46,7 @@ use serde_json::json;
 use super::{Json, Query, Reply as Answer, reading, reply};
 use crate::tools::{InTalk, Tools};
 use crate::{
-    ChangeConversation, ConversationFilter, Core, EntryFilter, Error, NewAlong, NewBranch,
+    ChangeConversation, ConversationFilter, Core, EntryFilter, Error, Fact, NewAlong, NewBranch,
     NewConversation, NewMessage, NewNext, NewSummary, Reply, Result, SearchFilter, Stop, Sure,
     cards, may_talk,
 };
@@ -69,6 +71,8 @@ pub fn routes() -> Router<Core> {
         )
         .route("/api/conversations/search", get(search))
         .route("/api/conversations/{id}", get(read))
+        .route("/api/attention", get(attention))
+        .route("/api/conversations/{id}/attention", post(attend))
         .route("/api/conversations/{id}/remove-copy", post(remove_copy))
         .route("/api/conversations/{id}/delete", post(delete))
         .route("/api/conversations/{id}/entries", get(entries))
@@ -195,6 +199,19 @@ async fn delete(
 
 async fn read(State(core): State<Core>, Path(id): Path<String>) -> Answer {
     reply(reading(core, move |core| core.conversation(&id)).await?)
+}
+
+async fn attention(State(core): State<Core>, Extension(by): Extension<Asker>) -> Answer {
+    reply(reading(core, move |core| core.attention(&by)).await?)
+}
+
+async fn attend(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(fact): Json<Fact>,
+) -> Answer {
+    reply(reading(core, move |core| core.attend(&id, fact, &by)).await?)
 }
 
 async fn entries(
