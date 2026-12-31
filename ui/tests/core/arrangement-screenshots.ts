@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { chromium, expect, type Page } from '@playwright/test'
 import { command, resize, slot } from '../flab.ts'
 import { Bench } from './bench.ts'
-import { openTalk, talk } from './talking.ts'
+import { openList, openTalk, talk } from './talking.ts'
 import { yours, yoursMenu } from './yours.ts'
 
 const folder = join(
@@ -67,6 +67,8 @@ try {
   await page.getByRole('button', { name: 'Keep', exact: true }).click()
   await expect(yours(page)).toBeVisible()
   await each(async (page, theme, width) => {
+    // On a phone, the button stands above the list.
+    await openList(page)
     await shot('yours', theme, width)
     await yours(page).click()
     await expect(yoursMenu(page)).toBeVisible()

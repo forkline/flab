@@ -1114,6 +1114,11 @@ $effect(() => {
     min-width: 0;
   }
 
+  /* As wide as the panels above and below it. */
+  .after > :global(section) {
+    max-width: none;
+  }
+
   /* Nothing, so also no gap. */
   .after:not(:has(*)) {
     display: none;

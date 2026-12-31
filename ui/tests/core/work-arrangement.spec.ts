@@ -6,7 +6,8 @@ import { field, openTalk } from './talking.ts'
 import { doYours, yours, yoursMenu } from './yours.ts'
 
 const list = (page: Page) => slot(page, 'Conversations')
-const tabs = (page: Page) => page.locator('main .workspace:visible').getByRole('tab')
+const tabs = (page: Page) =>
+  page.getByRole('group', { name: 'Panels here', exact: true }).getByRole('button')
 const nav = (page: Page) => page.getByRole('navigation', { name: 'Workspaces' })
 
 async function box(page: Page, name: string) {
@@ -166,10 +167,13 @@ for (const width of [1440, 390]) {
     const steps = page.getByRole('region', { name: 'First steps', exact: true })
     await expect(steps).toBeVisible()
     const needs = await box(page, 'Needs you')
-    const [below, now] = [await steps.boundingBox(), await box(page, 'Now')]
+    // On a phone, the panels of the other column come first.
+    const next = width < 500 ? 'Agenda' : 'Now'
+    const [below, after] = [await steps.boundingBox(), await box(page, next)]
     expect(below?.y).toBeGreaterThan(needs.top)
-    expect(now.top).toBeGreaterThanOrEqual((below?.y ?? 0) + (below?.height ?? 0))
+    expect(after.top).toBeGreaterThanOrEqual((below?.y ?? 0) + (below?.height ?? 0))
     expect(below?.x).toBeCloseTo(needs.left, 0)
+    expect(below?.width).toBeCloseTo(needs.width, 0)
 
     // Closing them leaves no hole.
     await steps.getByRole('button', { name: 'Don’t show this again' }).click()
@@ -177,7 +181,7 @@ for (const width of [1440, 390]) {
     await expect
       .poll(async () => {
         const one = await slot(page, 'Needs you').boundingBox()
-        return (await box(page, 'Now')).top - ((one?.y ?? 0) + (one?.height ?? 0))
+        return (await box(page, next)).top - ((one?.y ?? 0) + (one?.height ?? 0))
       })
       .toBeLessThan(40)
   })
