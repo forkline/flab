@@ -79,6 +79,8 @@ function jpegSize(view: DataView): Size | undefined {
     const mark = view.getUint8(at + 1)
     // There can be more of these before a mark.
     if (mark === 0xff) at += 1
+    // No mark. A browser reads on right after it, so its size could be another one.
+    else if (mark === 0) return undefined
     // Marks without anything behind them.
     else if (mark === 0x01 || (mark >= 0xd0 && mark <= 0xd7)) at += 2
     else if (mark >= 0xc0 && mark <= 0xcf && ![0xc4, 0xc8, 0xcc].includes(mark))

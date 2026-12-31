@@ -84,6 +84,11 @@ test('a picture says how large it is before anybody opens it', () => {
   expect(sizeIn(Buffer.concat([start, before, frame]))).toEqual(size(4000, 3000))
   expect(sizeIn(Buffer.concat([start, Buffer.of(0xff, 0xda, 0, 2), frame]))).toBeUndefined()
 
+  // No mark, though what follows it looks like a part to jump over. A browser finds the frame in it.
+  const hidden = Buffer.concat([Buffer.of(0xff, 0, 0, 2 + frame.length + 1, 0xff), frame])
+  const small = Buffer.concat([Buffer.of(0xff, 0xc0, 0, 17, 8), bytes(2, 10, 10)])
+  expect(sizeIn(Buffer.concat([start, hidden, small]))).toBeUndefined()
+
   const webpOf = (type: string, body: Buffer) =>
     Buffer.concat([latin(`RIFF....WEBP${type}....`), body])
   const canvas = Buffer.concat([Buffer.alloc(4), turned(3, 15_999, 299)])
