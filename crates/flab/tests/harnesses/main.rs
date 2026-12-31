@@ -47,6 +47,7 @@ const OPENCODE: Harness = Harness {
     },
     model: Some("mock/m"),
     other_model: ("mock/other-model", "other-model"),
+    window: Some(100_000),
     free_mode: "free",
     only_from_the_start: None,
     shell: |command| Reply::Tool {
@@ -81,6 +82,7 @@ const CLAUDE: Harness = Harness {
     },
     model: None,
     other_model: ("haiku", "haiku"),
+    window: None,
     free_mode: "acceptEdits",
     // Claude Code refuses it in any other session, unless it is started with an option that Flab
     // doesn't use.
@@ -163,6 +165,44 @@ fn hold_to(harness: &Harness) -> Vec<String> {
         ));
     }
     lines.extend(verdict(harness, &engine, &description));
+    lines.extend(tells(harness, &engine));
+    lines
+}
+
+/// What every engine of these tests says beside its answers: how full its context is, and what its
+/// commands do.
+fn tells(harness: &Harness, engine: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    let done = attempt(|| {
+        let chat = Chat::new(harness, [Reply::Text("Hello.".into())])?;
+        chat.message("Say hello.")?;
+        let mut runner = chat.runner()?;
+        chat.turn(&mut runner)?;
+        // It can come after the turn.
+        let context = chat.wait(&mut runner, "how full the context is", || {
+            Ok(chat.look()?.usage.context.is_some())
+        });
+        match context.and_then(|()| chat.look()) {
+            Ok(report) => {
+                let said = report.usage.context.expect("it was waited for");
+                let size = harness.window.unwrap_or(said.size);
+                if said.size != size || said.used == 0 || said.used > said.size {
+                    lines.push(format!("{engine} · context · it says {said:?}"));
+                }
+            }
+            Err(what) => lines.push(format!("{engine} · context · {what}")),
+        }
+        let commands = chat.wait(&mut runner, "a command and what it does", || {
+            Ok(!chat.look()?.command_descriptions.is_empty())
+        });
+        if let Err(what) = commands {
+            lines.push(format!("{engine} · commands · {what}"));
+        }
+        Ok(())
+    });
+    if let Err(what) = done {
+        lines.push(format!("{engine} · context and commands · {what}"));
+    }
     lines
 }
 
@@ -204,6 +244,7 @@ const SCRIPTED: Harness = Harness {
     settings: |_, _: &FakeModel| Vec::new(),
     model: None,
     other_model: ("", ""),
+    window: None,
     free_mode: "",
     only_from_the_start: None,
     shell: |_| Reply::Text(String::new()),

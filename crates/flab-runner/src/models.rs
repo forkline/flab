@@ -30,7 +30,7 @@ const MOST_MODELS: usize = 2_000;
 pub const LONGEST_MODEL: usize = 200;
 const LONGEST_NAME: usize = 200;
 const LONGEST_GROUP: usize = 100;
-const LONGEST_DESCRIPTION: usize = 500;
+pub(crate) const LONGEST_DESCRIPTION: usize = 500;
 
 /// Whether this can be written as a model: one line of reasonable length, without space around it.
 pub fn is_model(text: &str) -> bool {

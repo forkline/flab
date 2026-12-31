@@ -19,6 +19,8 @@ pub(crate) const CHILD_MARK: &str = "opencode/child-session";
 pub(crate) const SCRIPT: &str = "execute";
 /// What a client says to hear from OpenCode what its subagents do.
 const CHILD_UPDATES: &str = "opencode/child-session-updates";
+/// Its mark in `_meta` for a summary that takes the place of the conversation's history.
+const COMPACTION: &str = "opencode/compaction";
 /// The versions that Flab was tried with. See experiment 96.
 const TRIED: [&str; 1] = ["2.6.6"];
 /// How long a session waits for its engine to list Flab's operations. OpenCode 2.6.6 took 6.4 s to
@@ -33,6 +35,14 @@ pub(crate) fn running_child(update: &Value) -> Option<&str> {
     let about = &update["rawOutput"]["metadata"];
     let id = about["sessionID"].as_str()?;
     (about["status"].as_str() == Some("running")).then_some(id)
+}
+
+/// Whether this update says that a summary took the place of the history. No `usage_update` follows
+/// one before the next turn, so what was said of the context is too much by then. A client that
+/// announces ACP's `session.compaction`, as Flab doesn't, would be told in another way. See
+/// `docs/experiments/0133-how-full-an-engine-says-its-context-is.md`.
+pub(crate) fn summarized(update: &Value) -> bool {
+    update["_meta"][COMPACTION]["status"] == "completed"
 }
 
 pub(super) struct OpenCode;

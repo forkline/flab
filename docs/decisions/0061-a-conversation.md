@@ -114,6 +114,10 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 
 **No limits** for time, turns or cost. Tokens and cost are shown if the engine reports them. OpenCode leaves out what the agents below used, so the screen says "without its 3 agents".
 
+**How full the context is** comes with them, if the engine says it: how many tokens of the main agent's context are used, and how many there is room for, as it said last. Flab works out neither number. It's missing where the engine says nothing, and after another model or a new session until the engine says it again. An engine can guess, and Flab can't tell ([experiment 133](../experiments/0133-how-full-an-engine-says-its-context-is.md)).
+
+**What a command does** comes with its name, in the engine's words, cut and cleaned like other text of a stranger.
+
 **Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers. The title is the first line of your first message until you change it.
 
 **They stay until you delete them.** Nothing is deleted for its age or size. The list shows how much space each takes. There are two steps:

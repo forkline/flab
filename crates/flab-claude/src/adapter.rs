@@ -22,6 +22,10 @@ pub const TRIED: [&str; 1] = ["2.1.358"];
 const CALLS: usize = 1000;
 /// How many kinds of things that were skipped are named.
 const KINDS: usize = 50;
+/// How many commands that a message can begin with are passed on, and how much of each text.
+const COMMANDS: usize = 500;
+const COMMAND: usize = 200;
+const COMMAND_SAYS: usize = 500;
 /// The code of the answer to a prompt when `claude` can't be used any more. The runner sends
 /// nothing more to an adapter that says so.
 const ENDED: i32 = -32050;
@@ -126,8 +130,8 @@ pub struct Adapter {
     setting: Option<Setting>,
     /// The model of the latest answer. Plan mode can use another than the one that was set.
     answering: String,
-    /// The tokens in the latest request to the model.
-    context: u64,
+    /// What the session cost so far, as of the latest turn.
+    cost: f64,
     skipped: BTreeMap<String, u64>,
     pub version: Option<String>,
     writing: Writing,
@@ -156,6 +160,8 @@ const HELLO: &str = "flab-initialize";
 const SETTINGS: &str = "flab-settings";
 /// The id of the request that sets something.
 const SET: &str = "flab-set";
+/// The id of the request that asks how full the context is.
+const CONTEXT: &str = "flab-context";
 /// The ids of the requests about MCP servers.
 const SERVERS: &str = "flab-servers";
 const STATUS: &str = "flab-status";
@@ -461,14 +467,6 @@ impl Adapter {
                 if let Some(model) = message["model"].as_str() {
                     self.answered_by(tools::cut(model, 200));
                 }
-                let usage = &message["usage"];
-                let counts = [
-                    "input_tokens",
-                    "cache_read_input_tokens",
-                    "cache_creation_input_tokens",
-                ];
-                let counts = counts.iter().filter_map(|name| usage[*name].as_u64());
-                self.context = counts.fold(0, u64::saturating_add);
             }
             Some("content_block_delta") => {
                 let delta = &event["delta"];
@@ -820,6 +818,7 @@ impl Adapter {
                 }
             }
             Some(SET) if self.setting.is_some() => self.was_set(response),
+            Some(CONTEXT) => self.said_context(response),
             Some(HELLO) if self.is_opening() => self.said_hello(response, outcome),
             Some(SETTINGS) if self.is_opening() => self.said_settings(response),
             Some(SERVERS) if self.is_opening() => self.servers_added(response),
@@ -846,11 +845,12 @@ impl Adapter {
         let known = names.clone().filter_map(|one| one["name"].as_str());
         self.commands_known = known.map(str::to_lowercase).collect();
         let names = names.filter_map(|one| {
-            let text = |name: &str| tools::cut(one[name].as_str().unwrap_or_default(), 200);
-            let name = text("name");
-            (!name.is_empty()).then(|| json!({"name": name, "description": text("description")}))
+            let text = |of: &str, most| tools::cut(one[of].as_str().unwrap_or_default(), most);
+            let name = text("name", COMMAND);
+            let description = text("description", COMMAND_SAYS);
+            (!name.is_empty()).then(|| json!({"name": name, "description": description}))
         });
-        self.names = names.take(500).collect();
+        self.names = names.take(COMMANDS).collect();
         let models = response["models"].as_array();
         session.options.models = models.cloned().unwrap_or_default();
         let mode = response["current_permission_mode"].as_str();
@@ -967,13 +967,12 @@ impl Adapter {
             return;
         };
         let (tokens, cost) = session.tally.add(result);
-        let size = result["modelUsage"].as_object().into_iter().flatten();
-        let size = size.filter_map(|(_, model)| model["contextWindow"].as_u64());
-        let size = size.max().unwrap_or(0);
-        self.update(json!({
-            "sessionUpdate": "usage_update", "used": self.context, "size": size,
-            "cost": {"amount": cost, "currency": "USD"},
-        }));
+        self.cost = cost;
+        // Not from the result: the window that it names can be larger than the session's.
+        self.usage(0, 0);
+        // Once for each result, so it repeats no more than turns do. Its answer isn't waited for.
+        let context = json!({"subtype": "get_context_usage", "detail": "summary"});
+        self.control(CONTEXT, context);
         // A turn that Claude Code began itself, after an agent in the background ended.
         let own = result["origin"]["kind"] == "task-notification"
             || result["origin"] == "task-notification";
@@ -1014,6 +1013,25 @@ impl Adapter {
             self.held = Some(held);
         } else {
             self.finish(held);
+        }
+    }
+
+    /// The cost so far, and how full the context is. A size of 0 says that this isn't known.
+    fn usage(&mut self, used: u64, size: u64) {
+        let cost = json!({"amount": self.cost, "currency": "USD"});
+        self.update(
+            json!({"sessionUpdate": "usage_update", "used": used, "size": size, "cost": cost}),
+        );
+    }
+
+    /// The answer to `get_context_usage`. A `claude` that can't say it leaves it unknown.
+    fn said_context(&mut self, response: &Value) {
+        let said = &response["response"];
+        let numbers = (said["totalTokens"].as_u64(), said["maxTokens"].as_u64());
+        if let (true, (Some(used), Some(size @ 1..))) = (response["subtype"] == "success", numbers)
+        {
+            self.speaker = None;
+            self.usage(used, size);
         }
     }
 
@@ -1204,6 +1222,24 @@ mod tests {
         answers(a, &id, "success", said);
         assert_eq!(usages(a), [(32_500, 400_000, 0.5)]);
         assert!(a.to_claude.is_empty());
+    }
+
+    #[test]
+    fn a_context_that_claude_doesnt_say_stays_unknown() {
+        for (subtype, said) in [
+            ("error", json!({"totalTokens": 1, "maxTokens": 2})),
+            ("success", json!({"totalTokens": 1})),
+            ("success", json!({"totalTokens": 1, "maxTokens": 0})),
+            ("success", json!({"maxTokens": 2})),
+        ] {
+            let mut adapter = open();
+            result(&mut adapter);
+            adapter.to_claude.clear();
+            adapter.to_client.clear();
+            answers(&mut adapter, CONTEXT, subtype, said);
+            assert!(usages(&mut adapter).is_empty());
+            assert!(adapter.to_claude.is_empty());
+        }
     }
 
     const STATES: [&str; 10] = [
@@ -1401,87 +1437,87 @@ mod tests {
     const TABLE: &str = "\
 nothing | prompt | send
 nothing | stop | 
-nothing | turn ends | 
+nothing | turn ends | get_context_usage
 nothing | command ends | 
 nothing | engine dies | 
 own turn | prompt | 4 refused
 own turn | stop | interrupt
-own turn | turn ends | 2 end_turn
+own turn | turn ends | get_context_usage; 2 end_turn
 own turn | command ends | 
 own turn | engine dies | 2 refused
 own turn, asks | prompt | 4 refused
 own turn, asks | stop | interrupt
-own turn, asks | turn ends | 2 end_turn
+own turn, asks | turn ends | get_context_usage; 2 end_turn
 own turn, asks | command ends | 
 own turn, asks | engine dies | 2 refused
 own turn, waits for a yes | prompt | 4 refused
 own turn, waits for a yes | stop | interrupt
-own turn, waits for a yes | turn ends | 2 end_turn
+own turn, waits for a yes | turn ends | get_context_usage; 2 end_turn
 own turn, waits for a yes | command ends | 
 own turn, waits for a yes | engine dies | 2 refused
 own turn, interrupt sent | prompt | 4 refused
 own turn, interrupt sent | stop | 
-own turn, interrupt sent | turn ends | 2 cancelled
+own turn, interrupt sent | turn ends | get_context_usage; 2 cancelled
 own turn, interrupt sent | command ends | 
 own turn, interrupt sent | engine dies | 2 refused
 own turn, interrupt sent, asks | prompt | 4 refused
 own turn, interrupt sent, asks | stop | 
-own turn, interrupt sent, asks | turn ends | 2 cancelled
+own turn, interrupt sent, asks | turn ends | get_context_usage; 2 cancelled
 own turn, interrupt sent, asks | command ends | 
 own turn, interrupt sent, asks | engine dies | 2 refused
 own turn, held by agents | prompt | 4 refused
 own turn, held by agents | stop | interrupt
-own turn, held by agents | turn ends | 2 end_turn
+own turn, held by agents | turn ends | get_context_usage; 2 end_turn
 own turn, held by agents | command ends | 
 own turn, held by agents | engine dies | 2 refused
 own turn, held by agents, asks | prompt | 4 refused
 own turn, held by agents, asks | stop | interrupt
-own turn, held by agents, asks | turn ends | 2 end_turn
+own turn, held by agents, asks | turn ends | get_context_usage; 2 end_turn
 own turn, held by agents, asks | command ends | 
 own turn, held by agents, asks | engine dies | 2 refused
 command | prompt | send
 command | stop | 
-command | turn ends | 
+command | turn ends | get_context_usage
 command | command ends | runs: 0
 command | engine dies | 
 by itself | prompt | waits here; runs: 0
 by itself | stop | 
-by itself | turn ends | runs: 0
+by itself | turn ends | get_context_usage; runs: 0
 by itself | command ends | 
 by itself | engine dies | 
 by itself, asks | prompt | waits here; runs: 0
 by itself, asks | stop | 
-by itself, asks | turn ends | runs: 0
+by itself, asks | turn ends | get_context_usage; runs: 0
 by itself, asks | command ends | 
 by itself, asks | engine dies | 
 both | prompt | waits here; runs: 1
 both | stop | 
-both | turn ends | runs: 1
+both | turn ends | get_context_usage; runs: 1
 both | command ends | runs: by itself, 0
 both | engine dies | 
 both, asks | prompt | waits here; runs: 1
 both, asks | stop | 
-both, asks | turn ends | runs: 1
+both, asks | turn ends | get_context_usage; runs: 1
 both, asks | command ends | runs: by itself, 0
 both, asks | engine dies | 
 waits, by itself | prompt | 4 refused
 waits, by itself | stop | runs: by itself, 0; 3 not sent
-waits, by itself | turn ends | send; waits no more
+waits, by itself | turn ends | get_context_usage; send; waits no more
 waits, by itself | command ends | 
 waits, by itself | engine dies | 3 not sent
 waits, by itself, asks | prompt | 4 refused
 waits, by itself, asks | stop | runs: by itself, 0; 3 not sent
-waits, by itself, asks | turn ends | send; waits no more
+waits, by itself, asks | turn ends | get_context_usage; send; waits no more
 waits, by itself, asks | command ends | 
 waits, by itself, asks | engine dies | 3 not sent
 waits, both | prompt | 4 refused
 waits, both | stop | runs: by itself, 1; 3 not sent
-waits, both | turn ends | send; waits no more
+waits, both | turn ends | get_context_usage; send; waits no more
 waits, both | command ends | runs: 0
 waits, both | engine dies | 3 not sent
 waits, both, asks | prompt | 4 refused
 waits, both, asks | stop | runs: by itself, 1; 3 not sent
-waits, both, asks | turn ends | send; waits no more
+waits, both, asks | turn ends | get_context_usage; send; waits no more
 waits, both, asks | command ends | runs: 0
 waits, both, asks | engine dies | 3 not sent
 ";
