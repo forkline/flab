@@ -396,6 +396,9 @@ test('a message that waits shows its picture, and it comes back with it', async 
   const open = waiting.getByRole('button', { name: 'Open “waits.png” large' })
   const large = page.getByRole('dialog', { name: 'waits.png' })
   await isDrawn(open.locator('img'))
+  // It fills its place, although the other buttons there have room at their sides.
+  const [place, image] = [await open.boundingBox(), await open.locator('img').boundingBox()]
+  expect(image?.width).toBeCloseTo((place?.width ?? 0) - 2, 0)
   await page.reload()
   await isDrawn(open.locator('img'))
   await open.click()
@@ -471,6 +474,9 @@ test('several stand in their message, and no address of one is kept', async ({ p
   const images = said(page).locator('img')
   await expect(images).toHaveCount(2)
   for (const image of await images.all()) await isDrawn(image)
+  // All of the wide one is seen, although the one beside it is higher.
+  const wide = await images.first().boundingBox()
+  expect((wide?.width ?? 0) / (wide?.height ?? 1)).toBeCloseTo(300 / 200, 1)
   await said(page)
     .getByRole('button', { name: /^Picture “two.png”/ })
     .click()

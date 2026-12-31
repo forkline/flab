@@ -173,9 +173,11 @@ main > div > .box:nth-last-child(-n + 2) > article,
   container-type: normal;
 }
 
+/* None is stretched to the height of the one beside it, which would cut its sides. */
 .pictures {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-start;
   gap: 6px;
   margin: 2px 0 6px;
 }
@@ -244,6 +246,7 @@ main > div > .box:nth-last-child(-n + 2) > article,
   justify-content: space-between;
   gap: 12px;
   margin-bottom: 8px;
+  padding: 0;
 }
 
 .large h2 {
@@ -265,6 +268,7 @@ main > div > .box:nth-last-child(-n + 2) > article,
   max-width: 100%;
   max-height: calc(100dvh - 90px);
   margin: auto;
+  border-radius: 6px;
   object-fit: contain;
 }
 

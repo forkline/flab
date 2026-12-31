@@ -2094,7 +2094,7 @@ $effect(() => {
     font-weight: 600;
   }
 
-  .strip :global(.one button) {
+  .strip :global(.one button:not(.thumb)) {
     flex: none;
     min-height: 36px;
     padding: 0 14px;
