@@ -32,11 +32,11 @@ The description of a session says:
 
 **Flab asks an engine to continue a session, to delete one, or whether it works only if the description says that it can.** Otherwise it is refused with the reason, also if that isn't known.
 
-It comes from the command, the answer to `initialize` and the answer that opens a session. A new event, `session.described`, keeps it in the record right after `session.opened`. Older records don't have it. The API gives it for the latest session of a conversation, and for each engine: from the latest conversation with it, and otherwise as far as the command says.
+It comes from the command, the answer to `initialize` and the answer that opens a session. A new event, `session.described`, keeps it in the record right after `session.opened`. Older records don't have it. The API gives it for the latest session of a conversation, and for each engine: from the latest conversation that had the command which the engine has now, and otherwise as far as that command says.
 
-**It survives a newer Flab.** Fields, operations and values that a version doesn't know are kept when it reads and writes them again, and they never make a line of the record unreadable.
+**It survives a newer Flab.** Fields, operations and values that a version doesn't know are kept when it reads and writes them again. A field or an operation whose value has another type than the version expects counts as unknown, and isn't written again. The rest stays. Neither makes a line of the record unreadable. If what is there isn't a description at all, only the description is left out.
 
-**The text in it is a stranger's,** so it is cut and cleaned. What an engine says about itself never widens what it may do.
+**The text in it is a stranger's,** so it is cut and cleaned. What an engine says about itself never widens what it may do. **`id`, `name` and `tried` are what the engine says about itself,** so they are for showing and wording only: any engine can claim to be another. Whatever protects somebody goes by the command.
 
 ### Isolation belongs to the engine, not to Flab
 

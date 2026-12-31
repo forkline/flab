@@ -104,6 +104,16 @@ fn the_api_says_what_an_engine_is_and_can_do() {
     });
     let about = server.get("/api/engines")["about"].take();
     assert_eq!(about["opencode"]["harness"], harness);
+
+    // Under another command, the name is another engine, of which only that command speaks.
+    let command = |words: &[&str]| {
+        bench.change_settings(|settings| settings["engines"]["opencode"] = json!(words));
+        server.get("/api/engines")["about"]["opencode"].take()
+    };
+    let other = command(&["/nowhere/opencode", "acp"]);
+    assert_eq!(other["harness"], *unused, "{other:#}");
+    let unknown = command(&["flab-no-such-program"]);
+    assert_eq!(unknown.get("harness"), None, "{unknown:#}");
 }
 
 /// Every call that changes something, for a conversation that asks for something.

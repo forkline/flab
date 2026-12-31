@@ -19,6 +19,7 @@ use agent_client_protocol as acp;
 use agent_client_protocol::v1::schema::{
     InitializeResponse, Meta, SessionConfigKind, SessionConfigOption,
 };
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
@@ -39,6 +40,7 @@ pub const CHOOSE_MODE: &str = "choose_mode";
 const CANT_CONTINUE: &str = "this engine can't continue a session";
 const CANT_DELETE: &str = "this engine doesn't offer to delete a session";
 const NOT_KNOWN: &str = "Flab doesn't know whether this engine can do that";
+const CANNOT: &str = "this engine can't do that";
 
 /// The code under which an adapter of Flab's answers a prompt when its engine is gone.
 pub(crate) const ENGINE_ENDED: i32 = -32050;
@@ -46,22 +48,38 @@ pub(crate) const ENGINE_ENDED: i32 = -32050;
 const LONGEST_NAME: usize = 100;
 const LONGEST_VERSION: usize = 40;
 
-/// What an engine is and what it can do, as far as Flab knows. It is kept in the record, so what a
-/// newer Flab wrote there is kept too.
+/// What an engine is and what it can do, as far as Flab knows.
+///
+/// `id`, `name` and `tried` are what the engine says about itself, or before it was started what its
+/// command looks like. They are for showing and wording only. Whatever protects somebody goes by the
+/// command.
+///
+/// It is kept in the record, so fields, operations and values that a newer Flab wrote there are kept
+/// too. A field or an operation whose value has another type than expected here counts as unknown.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Description {
     /// `claude` or `opencode`. Missing for an engine that Flab doesn't know.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        deserialize_with = "or_unknown",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub id: Option<String>,
     /// To show to a person.
+    #[serde(deserialize_with = "or_unknown")]
     pub name: String,
     /// Of the engine itself, not of an adapter of Flab's before it.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        deserialize_with = "or_unknown",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub version: Option<String>,
+    #[serde(deserialize_with = "or_unknown")]
     pub tried: Tried,
+    #[serde(deserialize_with = "or_unknown")]
     pub mode_holder: Holder,
     /// By the name of the operation. One that isn't here isn't known, which is neither yes nor no.
+    #[serde(deserialize_with = "readable_operations")]
     pub operations: BTreeMap<String, Operation>,
     #[serde(flatten)]
     pub more: BTreeMap<String, Value>,
@@ -71,8 +89,10 @@ pub struct Description {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Tried {
+    #[serde(deserialize_with = "or_unknown")]
     pub state: Trial,
     /// Those that Flab was tried with.
+    #[serde(deserialize_with = "or_unknown")]
     pub versions: Vec<String>,
     #[serde(flatten)]
     pub more: BTreeMap<String, Value>,
@@ -105,9 +125,13 @@ pub enum Holder {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Operation {
+    #[serde(deserialize_with = "or_unknown")]
     pub state: Can,
     /// Why it can't, in a plain sentence.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(
+        deserialize_with = "or_unknown",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub reason: Option<String>,
     #[serde(flatten)]
     pub more: BTreeMap<String, Value>,
@@ -136,7 +160,7 @@ impl Description {
                 state: Can::Cannot,
                 reason,
                 ..
-            }) => Err(reason.as_deref().unwrap_or(NOT_KNOWN)),
+            }) => Err(reason.as_deref().unwrap_or(CANNOT)),
             _ => Err(NOT_KNOWN),
         }
     }
@@ -161,8 +185,27 @@ impl Description {
     }
 }
 
-/// A description in a record, if this version of Flab can read it. The line stays readable either
-/// way.
+/// A value of another type than expected counts as not said.
+fn or_unknown<'de, D: Deserializer<'de>, T: DeserializeOwned + Default>(
+    deserializer: D,
+) -> Result<T, D::Error> {
+    let value = Value::deserialize(deserializer)?;
+    Ok(T::deserialize(value).unwrap_or_default())
+}
+
+/// Each operation by itself, so that one of another shape doesn't take the others along.
+fn readable_operations<'de, D: Deserializer<'de>>(
+    deserializer: D,
+) -> Result<BTreeMap<String, Operation>, D::Error> {
+    let all: BTreeMap<String, Value> = or_unknown(deserializer)?;
+    let readable = all.into_iter();
+    let readable =
+        readable.filter_map(|(name, one)| Some((name, Operation::deserialize(one).ok()?)));
+    Ok(readable.collect())
+}
+
+/// A description in a record. Nothing if what is there isn't one at all. The line stays readable
+/// either way.
 pub(crate) fn if_readable<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<Description>, D::Error> {
@@ -324,13 +367,19 @@ pub(crate) fn client_options() -> Map<String, Value> {
     options.map(|name| (name.to_owned(), true.into())).collect()
 }
 
-/// The server, if `name` names its tool `tool`. The way of naming that fits the start of the name
-/// best counts.
+/// The server, if `name` names its tool `tool`.
 pub(crate) fn server_of<'a>(name: &'a str, tool: &str) -> Option<&'a str> {
-    let ways = ALL.iter().filter_map(|one| one.tool_names());
-    let fitting = ways.filter(|(before, _)| name.starts_with(before));
-    let (before, between) = fitting.max_by_key(|(before, _)| before.len())?;
-    server_in(&name[before.len()..], between, tool)
+    let ways: Vec<_> = ALL.iter().filter_map(|one| one.tool_names()).collect();
+    server_by(&ways, name, tool)
+}
+
+/// The same by these ways of naming. Those whose beginning fits the name the longest are tried, one
+/// after the other. A shorter one would read a part of that beginning as the server's name.
+fn server_by<'a>(ways: &[(&str, &str)], name: &'a str, tool: &str) -> Option<&'a str> {
+    let fitting = ways.iter().filter(|(before, _)| name.starts_with(before));
+    let longest = fitting.clone().map(|(before, _)| before.len()).max()?;
+    let mut best = fitting.filter(|(before, _)| before.len() == longest);
+    best.find_map(|(before, between)| server_in(&name[before.len()..], between, tool))
 }
 
 fn server_in<'a>(name: &'a str, between: &str, tool: &str) -> Option<&'a str> {
@@ -372,7 +421,10 @@ mod tests {
     fn opencode(version: &str, steering: bool) -> InitializeResponse {
         about(json!({
             "protocolVersion": 1,
-            "agentCapabilities": {"loadSession": true, "sessionCapabilities": {"delete": {}}},
+            "agentCapabilities": {
+                "loadSession": true, "sessionCapabilities": {"delete": {}},
+                "_meta": {"opencode/child-session-updates": true},
+            },
             "agentInfo": {"name": "OpenCode", "version": version},
             "_meta": {"steering": {"supported": steering}},
         }))
@@ -414,6 +466,19 @@ mod tests {
         assert!(why.contains("asked"), "{why}");
         let (_, unsaid) = describe(&opencode(" ", true));
         assert_eq!((unsaid.version, unsaid.tried.state), (None, Trial::Unknown));
+    }
+
+    #[test]
+    fn only_an_opencode_that_announces_its_subagents_promises_to_show_them() {
+        for said in [json!({}), json!({"opencode/child-session-updates": false})] {
+            let (_, description) = describe(&about(json!({
+                "protocolVersion": 1,
+                "agentCapabilities": {"_meta": said},
+                "agentInfo": {"name": "OpenCode", "version": "2.6.6"},
+            })));
+            let why = description.require(SHOW_AGENTS).unwrap_err();
+            assert!(why.contains("subagents"), "{why}");
+        }
     }
 
     #[test]
@@ -478,6 +543,43 @@ mod tests {
         assert_eq!(read.require("steer"), Ok(()));
         assert_eq!(read.require("fork"), Err(NOT_KNOWN));
         assert_eq!(read.require("revert"), Err(NOT_KNOWN));
+    }
+
+    #[test]
+    fn what_has_another_type_is_unknown_and_the_rest_stays() {
+        let read: Description = serde_json::from_value(json!({
+            "id": 7, "name": "Later", "version": ["2"], "mode_holder": {"who": "engine"},
+            "tried": {"state": 1, "versions": ["1"]},
+            "operations": {"fly": true, "steer": {"state": "can"}, "fork": {"state": false}},
+            "new": 1,
+        }))
+        .unwrap();
+        assert_eq!((read.id.as_deref(), read.version.as_deref()), (None, None));
+        assert_eq!(read.name, "Later");
+        assert_eq!(read.mode_holder, Holder::Unknown);
+        assert_eq!(read.tried.state, Trial::Unknown);
+        assert_eq!(read.tried.versions, ["1"]);
+        assert_eq!(read.more["new"], 1);
+        assert_eq!(read.require("steer"), Ok(()));
+        assert_eq!(read.require("fly"), Err(NOT_KNOWN));
+        assert_eq!(read.require("fork"), Err(NOT_KNOWN));
+        assert!(!read.operations.contains_key("fly"));
+
+        let written = json!({"name": [], "tried": "well", "operations": 5});
+        let read: Description = serde_json::from_value(written).unwrap();
+        assert_eq!(read, Description::default());
+    }
+
+    #[test]
+    fn a_no_without_a_reason_is_still_a_no() {
+        for operation in [
+            json!({"state": "cannot"}),
+            json!({"state": "cannot", "reason": 5}),
+        ] {
+            let written = json!({"operations": {"fly": operation}});
+            let read: Description = serde_json::from_value(written).unwrap();
+            assert_eq!(read.require("fly"), Err(CANNOT));
+        }
     }
 
     #[test]
@@ -551,5 +653,16 @@ mod tests {
         assert_eq!(tool_of("mcp__flab__show_tool", "flab"), Some("show_tool"));
         assert_eq!(tool_of("flab_show_tool", "flab"), Some("show_tool"));
         assert_eq!(tool_of("mcp__other__show_tool", "flab"), None);
+    }
+
+    #[test]
+    fn a_further_way_of_naming_leaves_the_others_names_alone() {
+        let ways = [("mcp__", "__"), ("", "_"), ("", ".")];
+        let server = |name| server_by(&ways, name, "start_task");
+        assert_eq!(server("forkline_start_task"), Some("forkline"));
+        assert_eq!(server("forkline.start_task"), Some("forkline"));
+        assert_eq!(server("mcp__forkline__start_task"), Some("forkline"));
+        // It begins as one way does, so the others don't take that beginning for a server.
+        assert_eq!(server("mcp____start_task"), None);
     }
 }

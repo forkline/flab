@@ -958,9 +958,10 @@ mod tests {
             };
             harness
         };
-        for unreadable in ["5", r#"{"name":[]}"#, "null"] {
+        for unreadable in ["5", r#""x""#, "null"] {
             assert_eq!(line(unreadable), None, "{unreadable}");
         }
+        assert_eq!(line(r#"{"name":[]}"#), Some(Description::default()));
         let newer = r#"{"name":"A","operations":{"fly":{"state":"soon"}},"wings":2}"#;
         let written = serde_json::to_value(line(newer).unwrap()).unwrap();
         assert_eq!(written["operations"]["fly"]["state"], "soon");

@@ -430,8 +430,8 @@ pub struct EngineAbout {
     /// before anything is written. An engine that is here can still fail to start or to sign in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub missing: Option<String>,
-    /// What it is and can do, as the latest conversation with it found it, or else as far as the
-    /// command says. Nothing for an engine that Flab doesn't know and hasn't talked to.
+    /// What it is and can do, as the latest conversation with its command of today found it, or else
+    /// as far as that command says. Nothing for a command that Flab doesn't know and hasn't talked to.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub harness: Option<flab_runner::Description>,
 }
@@ -586,7 +586,7 @@ impl Core {
                 about.modes = opened.modes;
             }
         }
-        self.add_harnesses(&mut about)?;
+        self.add_harnesses(&settings.engines, &mut about)?;
         let default = self.engine_for(&settings, &settings.conversation)?;
         Ok(Engines {
             engines: about.keys().cloned().collect(),
@@ -596,16 +596,34 @@ impl Core {
     }
 
     /// Puts what the latest conversation with each engine found in place of what its command says.
-    fn add_harnesses(&self, about: &mut BTreeMap<String, EngineAbout>) -> Result<()> {
+    /// Only one that had the command which the engine has now counts: another one can be another
+    /// program under the same name.
+    fn add_harnesses(
+        &self,
+        commands: &BTreeMap<String, Vec<String>>,
+        about: &mut BTreeMap<String, EngineAbout>,
+    ) -> Result<()> {
         let mut all = self.index()?.conversations()?;
         all.sort_by_key(|one| {
             let opened = one.opened.as_ref().map(|opened| opened.at);
             opened.or(one.changed)
         });
-        for one in all {
-            let about = one.engine.and_then(|name| about.get_mut(&name));
-            if let (Some(about), Some(harness)) = (about, one.harness) {
+        let mut found = HashSet::new();
+        for one in all.into_iter().rev() {
+            let (Some(name), Some(harness)) = (one.engine, one.harness) else {
+                continue;
+            };
+            let (Some(command), Some(about)) = (commands.get(&name), about.get_mut(&name)) else {
+                continue;
+            };
+            if found.contains(&name) {
+                continue;
+            }
+            let folder = self.conversations_dir().join(&one.reference.id);
+            let had = talk::Conversation::load(&folder);
+            if had.is_ok_and(|had| had.engine.command == *command) {
                 about.harness = Some(harness);
+                found.insert(name);
             }
         }
         Ok(())

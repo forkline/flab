@@ -68,7 +68,11 @@ impl Harness for OpenCode {
         let info = about.agent_info.as_ref();
         description.version = info.and_then(|info| shown(&info.version, LONGEST_VERSION));
         description.tried_with(TRIED.map(str::to_owned).to_vec());
-        description.set(SHOW_AGENTS, Ok(()));
+        let meta = about.agent_capabilities.meta.as_ref();
+        let tells = meta.and_then(|meta| meta.get(CHILD_UPDATES));
+        let tells = tells.is_some_and(|tells| tells == true);
+        let why = "this OpenCode doesn't announce that it tells what its subagents do";
+        description.set(SHOW_AGENTS, tells.then_some(()).ok_or(why));
         // It isn't part of ACP, and what [`Self::question`] sends could mean something else to
         // another engine.
         let steering = about.meta.as_ref().and_then(|meta| meta.get("steering"));
