@@ -5,11 +5,11 @@ import { engineTitle } from '../setup/todos.ts'
 import { Saving } from './saving.svelte.ts'
 
 /** What else a change did, with the model or the engine that goes with it. */
-function besides({ name, old, also }: SettingChange): string | undefined {
+function besides({ name, old, also }: SettingChange, now: ReadyNow['now']): string | undefined {
   if (!also) return
   if (name.endsWith('.engine'))
-    return `The model “${String(also.old.value)}” is cleared: it was written for ${engineTitle(String(old.value))}.`
-  return `${engineTitle(String(also.new.value))} is written as its engine, which the model is written for.`
+    return `The model “${String(also.old.value)}” is cleared: it was written for ${engineTitle(now, String(old.value))}.`
+  return `${engineTitle(now, String(also.new.value))} is written as its engine, which the model is written for.`
 }
 
 export class Values {
@@ -57,7 +57,7 @@ export class Values {
     return saving.save(async () => {
       const usual = value === undefined || value === ready.now?.settings.values[name]?.usual
       const change = await ready.ready.set(usual ? { name, usual: true } : { name, value })
-      saving.note = besides(change)
+      saving.note = besides(change, ready.now)
       await ready.read()
       return async () => {
         // Only if it still is what was saved here. Either way, what is there now is shown.

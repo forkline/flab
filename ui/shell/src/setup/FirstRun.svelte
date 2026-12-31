@@ -68,14 +68,14 @@ function start(event: Event) {
     <FormField id="{id}-engine" label="Engine">
       <select id="{id}-engine" bind:value={engine}>
         {#each engines as one (one.name)}
-          <option value={one.name}>{visibly(engineTitle(one.name))}</option>
+          <option value={one.name}>{visibly(one.title)}</option>
         {/each}
       </select>
     </FormField>
   {/if}
   <ModelField
     id="{id}-model"
-    engine={engineTitle(engine)}
+    engine={engineTitle(now, engine)}
     {known}
     value={model}
     {usual}

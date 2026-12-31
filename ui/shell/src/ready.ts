@@ -3,6 +3,12 @@ import type { Program } from './connections.ts'
 
 export interface ReadyEngine {
   name: string
+  /** As people know it. */
+  title: string
+  /** Of those that Flab offers by itself, the one with the smallest is begun with. */
+  rank?: number
+  /** Where its documentation says how to change what it asks first. */
+  asks_link?: string
   command: string[]
   /** The program that it needs, by its name. */
   program: string | null

@@ -8,6 +8,7 @@ import { untrack } from 'svelte'
 import type { EndOfDay, FlabApi, OwnPlace, Weekday } from './api.ts'
 import Starts from './talk/Starts.svelte'
 import type { EngineAbout, Where } from './talk/source.ts'
+import { startsOf } from './talk/starts.ts'
 import { lastModeOf } from './talk/words.ts'
 import { visibly } from './visibly.ts'
 
@@ -107,9 +108,7 @@ const unlisted = $derived.by(() => {
   const name = /^\/([^\s/]+)(\s|$)/.exec(message)?.[1]
   return name !== undefined && known !== null && !known.includes(name) ? name : undefined
 })
-const starts = $derived(
-  about[engine]?.kind === 'claude' && chosen !== 'empty' ? (where?.claude_starts ?? []) : [],
-)
+const starts = $derived(chosen === 'empty' ? undefined : startsOf(where, about[engine]))
 /** How much it asked the last time, as where a conversation is begun by hand. */
 const lastMode = $derived(about[engine]?.last_mode)
 const included = $derived(chosen === 'copy' ? (where?.included ?? []) : [])
@@ -137,7 +136,7 @@ async function save(event: Event) {
       ...(product && { product }),
       ...(chosen !== 'empty' && where && { repository: where.repository }),
       included: included.map(({ path }) => path),
-      starts,
+      starts: starts?.starts ?? [],
       ...(at && { time: { at, days: sets[days]?.days ?? [], timezone } }),
     })
     dialog?.close()
@@ -267,7 +266,7 @@ const places: { type: OwnPlace; title: string }[] = [
           {included.map(({ path }) => visibly(path)).join(', ')}.
         </p>
       {/if}
-      <Starts {starts} who="Claude Code" />
+      <Starts found={starts} />
       <details class="time" open={timed}>
         <summary>Also start it by itself at a time</summary>
         <p class="small quiet">It only works while the computer is awake and Flab runs.</p>

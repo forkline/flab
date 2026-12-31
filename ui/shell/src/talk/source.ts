@@ -36,11 +36,19 @@ export interface Where {
   no_copy?: string
   /** The conversations that work in the folder itself. */
   in_folder: ConversationSummary[]
-  /** What Claude Code would start or use from this repository without asking. */
-  claude_starts?: ClaudeStarts[]
+  /** One entry for each harness that would start or use something from it without asking. */
+  starts?: RepositoryStarts[]
 }
 
-export interface ClaudeStarts {
+export interface RepositoryStarts {
+  /** As the `kind` of an engine. */
+  kind: string
+  /** The harness, as people know it. */
+  name: string
+  starts: RepositoryStart[]
+}
+
+export interface RepositoryStart {
   file: string
   /** `unknown` is a file of which Flab can’t say all that is in it. */
   kind: 'hook' | 'server' | 'helper' | 'variable' | 'plugin' | 'unknown'
@@ -281,18 +289,33 @@ export interface Engines {
 }
 
 export interface EngineAbout {
-  /** Missing if Flab doesn't know what the command starts. */
-  kind?: 'claude' | 'opencode'
+  /** As people know it. */
+  title: string
+  /** The harness that the command starts. Missing if Flab doesn't know it. */
+  kind?: string
+  /** Whether Flab can look for what a repository starts by itself with it. */
+  looks_in_repository: boolean
   /** The mode that it had when it last opened a session on this computer. */
   last_mode?: Conversation['mode']
   /** What could be chosen then. */
   modes?: Mode[]
   /** The program that it needs, if that isn't on the computer of Flab. */
   missing?: string
+  harness?: Described
 }
 
-/** An installed Claude Code, as it answers for itself. */
+/** What an engine says of itself, so it is only for showing. Nothing may depend on it. */
+export interface Described {
+  /** By its name, which can be one that this page doesn't know. */
+  operations?: Record<string, { state?: string; reason?: string }>
+}
+
+/** An installed engine, as it answers for itself. */
 export interface EngineCheck {
+  /** As people know it. */
+  name: string
+  /** The program in which a person signs in. */
+  sign_in_with: string
   version: string | null
   tried: string[]
   signed_in: boolean | null
@@ -307,7 +330,7 @@ export interface Talks {
   /** Without `sure`, it only says what would be lost. */
   remove(id: string, how: How, sure?: string): Promise<Outcome<Removal>>
   engines(): Promise<Engines>
-  /** Nothing for an engine that isn't Claude Code. */
+  /** Nothing for an engine that Flab can't ask. */
   engine(name: string): Promise<EngineCheck | null>
   where(product: string, repository?: string): Promise<Where>
   /** The same for your Flab repository, for a conversation without a product. */
@@ -489,7 +512,11 @@ export type Pressing =
 
 /** For the sample data. */
 export const noTalks: Talks = {
-  engines: async () => ({ engines: ['opencode'], default: 'opencode' }),
+  engines: async () => ({
+    engines: ['opencode'],
+    default: 'opencode',
+    about: { opencode: { title: 'OpenCode', looks_in_repository: false } },
+  }),
   engine: async () => null,
   where: async (_, repository = 'example.com/receipts') => ({
     repositories: [repository],

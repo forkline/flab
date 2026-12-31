@@ -1,0 +1,51 @@
+/** What the popup in the field says of an engine beside its models. */
+import type { Described, EngineAbout, EngineCheck } from './source.ts'
+
+export interface EngineShown {
+  /** By its name in `settings.json`. */
+  name: string
+  /** As people know it. */
+  title: string
+  /** Its program, if that isn't on this computer. */
+  missing?: string | undefined
+  /** The program in which a person signs in, if nobody is. */
+  signIn?: string | undefined
+  denied: Denied[]
+}
+
+export interface Denied {
+  what: string
+  why: string
+}
+
+/** What a harness can say of itself, in the words of a person. */
+const OPERATIONS = {
+  continue_session: 'Take up an earlier conversation again',
+  delete_session: 'Delete its own copy of a conversation',
+  say_if_working: 'Say whether it still works',
+  show_agents: 'Show what its agents do',
+  choose_model: 'Let you choose the model',
+  choose_mode: 'Let you choose the mode',
+}
+
+/** What it says that it can't do. One that this page has no words for is left out. */
+function deniedBy(harness: Described | undefined): Denied[] {
+  return Object.entries(OPERATIONS).flatMap(([name, what]) => {
+    const { state, reason = '' } = harness?.operations?.[name] ?? {}
+    return state === 'cannot' ? [{ what, why: reason }] : []
+  })
+}
+
+/** `harness` is what the session of a conversation says, which can be older than the engine. */
+export const shownAs = (
+  name: string,
+  about: EngineAbout | undefined,
+  check: EngineCheck | undefined,
+  harness = about?.harness,
+): EngineShown => ({
+  name,
+  title: about?.title ?? name,
+  missing: about?.missing,
+  signIn: check?.signed_in === false ? check.sign_in_with : undefined,
+  denied: deniedBy(harness),
+})

@@ -23,7 +23,7 @@ An engine can end a turn while agents that it started still work. When they are 
 
 A harness is an engine such as OpenCode or Claude Code. What Flab knows about each is in one file of `crates/flab-runner/src/harness/`: how to recognise it, what it does beyond ACP, and its description. `engine.rs` stays the only code that sends ACP. A harness says what to send and what an answer means. Another harness needs only its adapter and one new file there, which may use the adapter's own code.
 
-**The core and the terminal ask for no name either.** What depends on the engine, they ask the harness that the command starts:
+**The core, the terminal and the page ask for no name either.** The page gets what depends on the engine from the core, with the words that name it. The core and the terminal ask the harness that the command starts:
 
 - which program has to be there, and whether it is,
 - what a person reads about what it may do, how to change what it asks first, and how to get it,
