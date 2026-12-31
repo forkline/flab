@@ -32,7 +32,8 @@ const bench = await Bench.create()
 try {
   for (const [at, [title, turn, state]] of all.entries()) {
     bench.changeSettings({ engines: { opencode: bench.engine(`talk-${at}`, [turn]) } })
-    const id = await bench.talk(title)
+    // One without a product has no private copy.
+    const id = await bench.talk(title, title.startsWith('Look at') ? undefined : 'shop')
     await expect
       .poll(
         async () =>
