@@ -196,9 +196,9 @@ Each step can be merged alone:
 
 **Steps B to D**
 
-- **Core, built:** the agent reads the workspace and hands over all of it as a file, as it does with a tool, and Flab says what is different. The draft is in the folder of the conversation, with its steps. Nothing of yours is written before "Keep", which is one request for all of it.
+- **Core, built:** the agent reads the workspace and hands over all of it as a file, as it does with a tool, and Flab says what is different. The draft is in the folder of the conversation, with its steps. Nothing of yours is written before "Keep", which is one request for all of it and names the revision of each tool that the page showed.
 - **Page:** the draft is on the same board as what you arrange, so a panel that stays keeps its frame, and the others glide. A preview stands at its place. What was taken out stays loaded until you keep the draft.
-- **Tests:** no frame loads again when the conversation opens or closes, when a second panel comes, or when something moves. 30 random steps of two sides and as many undos give the first layout, letter by letter. Nothing in the data folder of the workspace changes before "Keep". A step under a drag waits. A title with an instruction arrives between marks.
+- **Tests:** no frame loads again when the conversation opens or closes, when a second panel comes, or when something moves. 30 random steps of two sides and as many undos give the first layout, letter by letter. Nothing in the data folder of the workspace changes before "Keep". A tool or an arrangement that is another one by then is not kept, or replaced, unseen. A step under a drag waits. A title with an instruction arrives between marks.
 
 ### 5. Being made
 

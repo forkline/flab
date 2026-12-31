@@ -1,14 +1,11 @@
 //! "Take it back" after "Keep": the tools and the workspace together, or nothing.
 
-use std::fs;
-
 use flab_runner::asker::Asker;
 use serde::Deserialize;
 use serde_json::Value;
 
 use super::keep::{commit, marks};
 use super::{About, Actor, Before, Did, Draft, Step, known, last_entry, write_drafted};
-use crate::error::at;
 use crate::interface::Interface;
 use crate::repository::{Files, Repository};
 use crate::tools::edit::{Planned, may_edit, plan};
@@ -84,34 +81,27 @@ impl Tools {
             ))
         };
 
-        // What the workspace goes back to, if "Keep" wrote it.
-        let kept_file = self.kept_file(&kept.name);
-        let current = fs::read(&kept_file).ok();
-        let next = match &written {
-            None => None,
-            Some(written) => {
-                let mut now: Kept = read_kept(core.data(), &kept.name).unwrap_or_default();
-                if marks(&now) != *written {
-                    return Err(changed(format!("the workspace {}", kept.name)));
-                }
-                match name {
-                    // It didn't exist before.
-                    None => Some(None),
-                    Some(_) => {
-                        let old = file
-                            .as_deref()
-                            .and_then(|one| serde_json::from_str::<Kept>(one).ok());
-                        let old = old.unwrap_or_default();
-                        now.yours = old.yours;
-                        now.before = old.before;
-                        now.made = old.made;
-                        now.own = old.own;
-                        now.settings = old.settings;
-                        now.turn += 1;
-                        Some(Some(now))
-                    }
-                }
-            }
+        // If "Keep" wrote the workspace, it goes back too.
+        let arranged = || changed(format!("the workspace {}", kept.name));
+        if let Some(written) = &written
+            && marks(&read_kept(core.data(), &kept.name).unwrap_or_default()) != *written
+        {
+            return Err(arranged());
+        }
+        let before = |mut now: Kept| {
+            // It didn't exist before.
+            name.as_ref()?;
+            let old = file
+                .as_deref()
+                .and_then(|one| serde_json::from_str::<Kept>(one).ok());
+            let old = old.unwrap_or_default();
+            now.yours = old.yours;
+            now.before = old.before;
+            now.made = old.made;
+            now.own = old.own;
+            now.settings = old.settings;
+            now.turn += 1;
+            Some(now)
         };
 
         // And the tools.
@@ -145,24 +135,21 @@ impl Tools {
             }
         }
 
-        if let Some(next) = &next {
-            let _one = lock(&self.shared.opening);
-            match next {
-                Some(next) => self.keep_workspace(&kept.name, next)?,
-                None => fs::remove_file(&kept_file).map_err(at(&kept_file))?,
+        let swapped = match &written {
+            Some(written) => {
+                let swapped = self.swap_kept(&kept.name, written, |now| Ok(before(now)))?;
+                Some(swapped.ok_or_else(arranged)?)
             }
-        }
+            None => None,
+        };
         if let Some((_, whole, held)) = &repository
             && !planned.is_empty()
         {
             let names = committed.join(", ");
             let message = format!("Take back the tools {names} of the workspace {}", kept.name);
             if let Err(error) = commit(whole, held, &kept.name, &planned, Some(message)) {
-                if next.is_some()
-                    && let Some(current) = &current
-                {
-                    let _one = lock(&self.shared.opening);
-                    fs::write(&kept_file, current).map_err(at(&kept_file))?;
+                if let Some(swapped) = &swapped {
+                    self.swap_back(&kept.name, swapped)?;
                 }
                 return Err(error);
             }

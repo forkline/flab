@@ -6,7 +6,7 @@
 import type { Drafting } from './drafting.svelte.ts'
 import KeepBar from './KeepBar.svelte'
 import { Steady } from './talk/steady.svelte.ts'
-import { visibly } from './visibly.ts'
+import { quoted, visibly } from './visibly.ts'
 
 interface Props {
   drafting: Drafting
@@ -23,6 +23,20 @@ const also = $derived.by(() => {
   const count = kept?.tools.length ?? 0
   return count === 0 ? '' : count === 1 ? ', and a tool' : `, and ${count} tools`
 })
+const list = new Intl.ListFormat('en', { type: 'conjunction' })
+/** What “Keep” does beside the panels that are on the screen. */
+const does = $derived.by(() => {
+  if (drafting.isBehind) return '“Keep” waits until the newest version of each tool is shown here.'
+  const [added, changed] = [true, false].map((isNew) =>
+    drafting.tools.filter((tool) => tool.isNew === isNew).map(({ title }) => quoted(title)),
+  ) as [string[], string[]]
+  const says = [
+    added.length > 0 && `adds ${list.format(added)} to your tools`,
+    changed.length > 0 && `changes your ${changed.length > 1 ? 'tools' : 'tool'} ${list.format(changed)}`,
+  ]
+  const words = says.filter(Boolean).join(', and ')
+  return words && `“Keep” ${words}.`
+})
 let low = $state<HTMLElement>()
 // The bar comes and changes by itself, so no press that was meant for something else counts.
 const steady = new Steady(
@@ -33,7 +47,7 @@ const steady = new Steady(
   () => false,
 )
 $effect(() => {
-  void [low, drafting.isKept, drafting.canKeep, draft?.turn]
+  void [low, drafting.canKeep, drafting.version]
   steady.touch()
 })
 const press = (can: boolean | undefined, what: () => void) => (event: Event) => {
@@ -47,6 +61,14 @@ const isOff = (can: boolean | undefined) => !can || drafting.busy || !steady.rea
     <p>{visibly(drafting.failed)}</p>
     <button onclick={() => (drafting.failed = undefined)}>Hide</button>
   </div>
+{/if}
+{#if draft && !kept}
+  {#if draft.changed && draft.name}
+    <p class="failed" role="status">
+      This workspace was changed outside of this draft. “Keep” puts the draft in its place.
+    </p>
+  {/if}
+  {#if does}<p class="does">{does}</p>{/if}
 {/if}
 <KeepBar bind:element={low} onMoved={() => steady.look()}>
   {#if kept}
@@ -88,6 +110,14 @@ const isOff = (can: boolean | undefined) => !can || drafting.busy || !steady.rea
 
   .failed p {
     flex: 1;
+  }
+
+  .does {
+    flex: none;
+    padding-left: 4px;
+    color: var(--flab-text-quiet);
+    font-size: 13.5px;
+    overflow-wrap: anywhere;
   }
 
   /* There is no room for it beside two buttons, and it is right above. */

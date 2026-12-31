@@ -32,7 +32,9 @@ export interface MadeOf {
 export class Made {
   readonly #of: MadeOf
   #built = $state.raw<{ revision: number; made: Preview }>()
-  #tool = $state.raw<LocalTool>()
+  /** The one to look at. An older one stays on the screen while there is none of the newest. */
+  look = $state.raw<{ tool: LocalTool; revision: number }>()
+  readonly #tool = $derived(this.look?.tool)
   /** Why there is no preview of the newest one. */
   problem = $state<string>()
   busy = $state(false)
@@ -87,7 +89,7 @@ export class Made {
           if (!isOpen) return
           this.problem = undefined
           this.#built = { revision, made }
-          if (made.tool) this.#tool = made.tool
+          if (made.tool) this.look = { tool: made.tool, revision }
         },
         (error) => {
           if (isOpen) this.problem = String(error)
@@ -99,7 +101,6 @@ export class Made {
     })
   }
 
-  /** The one to look at. An older one stays on the screen while there is none of the newest. */
   get tool() {
     return this.#tool
   }

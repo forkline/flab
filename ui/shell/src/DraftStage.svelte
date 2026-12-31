@@ -151,6 +151,15 @@ $effect(() => {
   untrack(show)
 })
 
+// What the workspace is now, so that “Keep” says whether it takes the place of something else.
+const mineNow = $derived.by(() => {
+  const mine = draft?.name ? boards.find(draft.name) : undefined
+  return mine && `${mine.base?.revision} ${mine.yours?.turn}`
+})
+$effect(() => {
+  if (mineNow) untrack(() => void drafting?.read())
+})
+
 /** The person's own words for it count before the agent's. */
 let ownTitle = $state<string>()
 const usualTitle = $derived(
@@ -203,7 +212,7 @@ const isMade = (slot: Opened) =>
     {onChoose}
     {onKept}
     revision={drafting?.revisionOf(`local/${tool}`)}
-    onBuilt={(built) => drafting?.took(built)}
+    onBuilt={(built, revision) => drafting?.took(built, revision)}
     panel={slot && wired && !alone
       ? { id: slot.id, mark: drafting?.markOf(slot.panel?.id), wired, onMenu: () => boards.onMenu(board, slot) }
       : undefined}

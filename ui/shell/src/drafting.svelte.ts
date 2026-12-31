@@ -34,6 +34,10 @@ export class Drafting {
   busy = $state(false)
   /** What was built of the tools that only the conversation has. */
   #built = $state.raw<Record<string, LocalTool>>({})
+  /** The revision of each tool that is on the screen, by the name of the tool. */
+  #looked = $state.raw<Record<string, number>>({})
+  /** The tools of the conversation when the draft was read. */
+  #toolsRead = ''
   /** The revisions of the tools when they were kept, by the name of the tool. */
   #kept = $state.raw<Record<string, number>>({})
   readonly arranger: Arranger
@@ -42,9 +46,33 @@ export class Drafting {
   /** Of a press that nobody knows the end of, so that the next one means the same. */
   #key: string | undefined
   readonly #panels = $derived(panelsIn(this.draft?.columns ?? []))
-  /** Nothing is new since it was kept. */
+  /** Nothing is new since it was kept. A newer version of a tool alone is no turn of the draft. */
   readonly isKept = $derived(
-    this.draft?.kept !== undefined && this.draft.kept.turn === this.draft.turn,
+    this.draft?.kept !== undefined &&
+      this.draft.kept.turn === this.draft.turn &&
+      !this.#panels.some(({ shown }) => shown),
+  )
+  /** The tools that “Keep” puts into yours, or changes there. */
+  readonly tools = $derived.by(() => {
+    const names = new Set(this.#panels.flatMap(({ shown }) => (shown ? [shown.tool] : [])))
+    const all = this.#of.talk()?.tools ?? []
+    return [...names].map((name) => {
+      const tool = all.find((one) => one.name === name)
+      return { name, title: tool?.title ?? name, isNew: tool?.new === true }
+    })
+  })
+  /** A tool isn't on the screen yet as “Keep” would take it. */
+  readonly isBehind = $derived(
+    this.#panels.some(({ tool, shown }) => shown && this.#looked[tool ?? ''] !== shown.revision),
+  )
+  /** Another one means that “Keep” does something else. */
+  readonly version = $derived(
+    JSON.stringify([
+      this.draft?.turn,
+      this.draft?.changed,
+      this.isKept,
+      this.#panels.map(({ shown }) => shown),
+    ]),
   )
   /** Something isn't as it was. */
   readonly #isChanged = $derived(
@@ -59,7 +87,10 @@ export class Drafting {
   /** The panels that the last step changed. */
   touched = $state.raw<string[]>([])
   readonly canKeep = $derived(
-    this.draft !== undefined && !this.isKept && (this.#isChanged || this.draft.can_undo),
+    this.draft !== undefined &&
+      !this.isKept &&
+      !this.isBehind &&
+      (this.#isChanged || this.draft.can_undo),
   )
 
   /** Has to be made while a component is. */
@@ -77,16 +108,25 @@ export class Drafting {
     )
     $effect(() => {
       const { turn } = this.#of.talk()?.workspace ?? {}
+      const tools = this.#toolsNow()
       if (this.#of.talk() && turn === undefined) this.#beganHere = true
-      if (turn === undefined || turn === untrack(() => this.draft?.turn)) return
+      if (turn === undefined) return
+      if (turn === untrack(() => this.draft?.turn) && tools === this.#toolsRead) return
       untrack(() => void this.read())
     })
   }
 
+  readonly #toolsNow = () =>
+    JSON.stringify(
+      this.#of.talk()?.tools?.map(({ name, revision, decided }) => [name, revision, decided]),
+    ) ?? ''
+
   async read() {
     const { api, id } = this.#of
+    const tools = this.#toolsNow()
     try {
       this.#take(await api.talks.draft(id))
+      this.#toolsRead = tools
     } catch (error) {
       this.failed = wordsOf(error)
     }
@@ -95,19 +135,27 @@ export class Drafting {
   /** An answer can be older than one that is there already. */
   #take(draft: DraftWorkspace) {
     const { turn = this.#beganHere ? -1 : draft.turn } = this.draft ?? {}
-    if (draft.turn < turn) return
+    const panels = panelsIn(draft.columns)
+    const before = new Map(this.#panels.map(({ shown }) => [shown?.tool, shown?.revision ?? 0]))
+    const isOlder = panels.some(
+      ({ shown }) => shown && shown.revision < (before.get(shown.tool) ?? 0),
+    )
+    if (draft.turn < turn || (draft.turn === turn && isOlder)) return
     this.draft = draft
-    if (draft.turn > turn) {
-      const steps = draft.steps.filter((step) => step.turn > turn)
-      // What the person connects differently is their own yes, and what the agent does isn't.
-      const isTheirs = steps.every(({ did }) => theirs.has(did))
-      const left = panelsIn(draft.columns).filter(({ id, key }) => {
-        const was = this.#opened[id]
-        return was !== undefined && (isTheirs || was === key)
-      })
-      this.#opened = Object.fromEntries(left.map(({ id, key }) => [id, key]))
+    const steps = draft.steps.filter((step) => step.turn > turn)
+    // What the person connects differently is their own yes. What the agent does isn't, and neither
+    // is what came from outside of the draft, which is a turn without a step.
+    const isTheirs =
+      steps.length > 0 &&
+      steps.length === draft.turn - turn &&
+      steps.every(({ did }) => theirs.has(did))
+    const left = panels.filter(({ id, key }) => {
+      const was = this.#opened[id]
+      return was !== undefined && (isTheirs || was === key)
+    })
+    this.#opened = Object.fromEntries(left.map(({ id, key }) => [id, key]))
+    if (draft.turn > turn)
       this.touched = steps.flatMap(({ changes }) => changes.map(({ panel }) => panel))
-    }
     this.#of.show()
   }
 
@@ -172,8 +220,12 @@ export class Drafting {
       const { turn, seen } = this.draft
       const { opened } = this
       const { api, id } = this.#of
-      await api.talks.keepDraft(id, { turn, seen, base, title, opened, key })
-      const kept = this.#panels.flatMap(({ tool, shown }) =>
+      const panels = this.#panels
+      const tools = Object.fromEntries(
+        panels.flatMap(({ shown }) => (shown ? [[shown.tool, shown.revision]] : [])),
+      )
+      await api.talks.keepDraft(id, { turn, seen, base, title, opened, tools, key })
+      const kept = panels.flatMap(({ tool, shown }) =>
         tool && shown ? [[tool, shown.revision] as const] : [],
       )
       this.#kept = { ...this.#kept, ...Object.fromEntries(kept) }
@@ -189,8 +241,9 @@ export class Drafting {
     })
   }
 
-  /** The panel of this tool has what it is built of, so the others can be connected with it. */
-  took(tool: LocalTool) {
+  /** The panel of this tool shows this revision, and has what the others can be connected with. */
+  took(tool: LocalTool, revision: number) {
+    this.#looked = { ...this.#looked, [tool.name]: revision }
     if (JSON.stringify(this.#built[tool.name]) === JSON.stringify(tool)) return
     this.#built = { ...this.#built, [tool.name]: tool }
     this.#of.show()

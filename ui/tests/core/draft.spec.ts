@@ -2,6 +2,7 @@
  * One conversation for a tool and for the workspace that it is in: a draft on the page, one “Undo”
  * and one “Keep”. The agent follows a script, and the rest is the real core.
  */
+import { existsSync, readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { untilItCounts } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
@@ -32,6 +33,17 @@ const three = (title = 'Costs') => workspace(title, ['3', runs], ['7', count, wa
 const arranges = (content: string, turn: number, name?: string): Step => ({
   flab_quietly: ['show_workspace', { content, turn, ...(name && { name }) }],
 })
+
+/** A tool of the person's own, which runs a command and has a value to choose. */
+const says = `kind: tool
+title: Says
+commands: { say: echo one }
+settings:
+  word: { title: Word, choices: [one, two, three] }
+query: { from: say, where: { name: "{word}" } }
+show: { list: { title: name } }
+`
+const withWord = (word: string) => `id: says, tool: local/says, settings: { word: ${word} }`
 
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 760
 
@@ -268,29 +280,14 @@ test('a tool of yours that runs commands waits again when the agent gives it ano
   page,
   create,
 }) => {
-  const says = (word: string) =>
-    workspace(
-      'Costs',
-      ['3', `id: says, tool: local/says, settings: { word: ${word} }`],
-      ['7', count],
-    )
+  const costs = (word: string) => workspace('Costs', ['3', withWord(word)], ['7', count])
   const { bench, id } = await begin(
     page,
     create,
-    [arranges(says('one'), 0), { say: 'It is at its left.' }],
-    [arranges(says('two'), 1), { say: 'It says something else.' }],
+    [arranges(costs('one'), 0), { say: 'It is at its left.' }],
+    [arranges(costs('two'), 1), { say: 'It says something else.' }],
   )
-  bench.write(
-    'flab/tools/says/extension.yaml',
-    `kind: tool
-title: Says
-commands: { say: echo one }
-settings:
-  word: { title: Word, choices: [one, two, three] }
-query: { from: say, where: { name: "{word}" } }
-show: { list: { title: name } }
-`,
-  )
+  bench.write('flab/tools/says/extension.yaml', says)
   await send(page, 'Put what it says beside it')
   const open = panel(page, 'Says').getByRole('button', { name: 'Open it' })
   await expect(open).toBeVisible()
@@ -304,6 +301,127 @@ show: { list: { title: name } }
   await expect(open).toBeVisible()
   await expect(panel(page, 'Says').locator('iframe')).toHaveCount(0)
   await endedTurns(bench, id, 3)
+})
+
+test('“Keep” keeps the version of a tool that is on the page', async ({ page, create }) => {
+  await page.setViewportSize({ width: 1360, height: 820 })
+  const version = (word: string) => ({
+    ...counter,
+    'main.ts': counter['main.ts'].replaceAll('Pressed', word),
+  })
+  const { bench, pressed, id } = await begin(
+    page,
+    create,
+    [arranges(beside(), 0), { say: 'Your runs are at its left.' }],
+    [shows('counter', version('Second')), { say: 'It has another word.' }],
+    [shows('counter', version('Third')), { say: 'And one more.' }],
+  )
+  const inside = panel(page, 'Counter').frameLocator('iframe[title="Counter"]')
+  const kept = () => readFileSync(bench.path('flab/tools/counter/main.ts'), 'utf8')
+  await send(page, 'Put my runs at its left')
+  await expect(panel(page, 'Runs')).toBeVisible()
+  await expect(stage(page)).toContainText('“Keep” adds “Counter” to your tools.')
+  await endedTurns(bench, id, 2)
+  // Only the tool is another one, which is no step of the draft.
+  let build = () => {}
+  const mayBuild = new Promise<void>((done) => {
+    build = done
+  })
+  await page.route('**/api/tools/counter/preview', async (route) => {
+    await mayBuild
+    await route.continue()
+  })
+  await send(page, 'Another word')
+  await expect(stage(page)).toContainText('“Keep” waits until the newest version')
+  await expect(inBar(page, 'Keep')).toHaveAttribute('aria-disabled', 'true')
+  await expect(pressed).toHaveText('Pressed 1 times')
+  build()
+  await expect(inside.getByText('Second 0 times')).toBeVisible()
+  await endedTurns(bench, id, 3)
+
+  // As a page that hasn't heard of the newest one.
+  await page.route('**/workspace/keep', async (route) => {
+    const wish = route.request().postDataJSON()
+    expect(wish.tools).toEqual({ counter: 2 })
+    await route.continue({ postData: { ...wish, tools: { counter: 1 } } })
+  })
+  await press(page, 'Keep')
+  await expect(stage(page).getByRole('alert')).toContainText('so nothing was kept')
+  await expect(bar(page)).toContainText('Not kept yet')
+  expect(existsSync(bench.path('flab/tools/counter'))).toBe(false)
+  await page.unroute('**/workspace/keep')
+  await press(page, 'Keep')
+  await expect(bar(page)).toContainText('Kept.')
+  await expect(stage(page).getByRole('alert')).toHaveCount(0)
+  expect(kept()).toContain('Second')
+
+  // One that comes after it can be kept too.
+  await send(page, 'One more')
+  await expect(inside.getByText('Third 0 times')).toBeVisible()
+  await expect(bar(page)).toContainText('Not kept yet')
+  await endedTurns(bench, id, 4)
+  await expect(stage(page)).toContainText('“Keep” changes your tool “Counter”.')
+  await press(page, 'Keep')
+  await expect(bar(page)).toContainText('Kept.')
+  expect(kept()).toContain('Third')
+})
+
+test('before “Keep” it says which tools change, and what it takes the place of', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 1360, height: 820 })
+  const mine = (...panels: string[]) => workspace('Mine', ['1', ...panels])
+  const { bench, id } = await begin(page, create, [
+    { flab_quietly: ['read_workspace', { name: 'mine' }] },
+    shows('says', { 'extension.yaml': says.replace('echo one', 'echo two') }),
+    arranges(mine(withWord('one'), count), 0, 'mine'),
+  ])
+  bench.write('flab/tools/says/extension.yaml', says)
+  bench.write('flab/workspaces/mine.yaml', mine(withWord('one')))
+  await expect(page.getByRole('link', { name: 'Mine' })).toBeVisible()
+  await send(page, 'Put it into Mine')
+  await expect(panel(page, 'Says').getByText('Changed', { exact: true })).toBeVisible()
+  await expect(panel(page, 'Counter').getByText('New', { exact: true })).toBeVisible()
+  await expect(stage(page)).toContainText(
+    '“Keep” adds “Counter” to your tools, and changes your tool “Says”.',
+  )
+  await endedTurns(bench, id, 2)
+  const elsewhere = stage(page).getByText('This workspace was changed outside of this draft.')
+  await expect(elsewhere).toHaveCount(0)
+  bench.write('flab/workspaces/mine.yaml', mine(withWord('one'), waits))
+  await expect(elsewhere).toBeVisible()
+  await press(page, 'Keep')
+  await expect(bar(page)).toContainText('Kept.')
+  await expect(elsewhere).toHaveCount(0)
+})
+
+test('a tool that you opened waits again when its value changes outside of the draft', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 1360, height: 820 })
+  const mine = (word: string, ...more: string[]) =>
+    workspace('Mine', ['1', withWord(word), ...more])
+  const { bench, id } = await begin(page, create, [
+    { flab_quietly: ['read_workspace', { name: 'mine' }] },
+    arranges(mine('one', runs), 0, 'mine'),
+  ])
+  bench.write('flab/tools/says/extension.yaml', says)
+  bench.write('flab/workspaces/mine.yaml', mine('one'))
+  await expect(page.getByRole('link', { name: 'Mine' })).toBeVisible()
+  await send(page, 'Put my runs into Mine')
+  const open = panel(page, 'Says').getByRole('button', { name: 'Open it' })
+  await expect(open).toBeVisible()
+  await endedTurns(bench, id, 2)
+  await press(page, 'Undo')
+  await expect(panel(page, 'Runs')).toHaveCount(0)
+  await untilItCounts(open)
+  await open.click()
+  await expect(open).toHaveCount(0)
+  bench.write('flab/workspaces/mine.yaml', mine('two'))
+  await expect(open).toBeVisible()
+  await expect(panel(page, 'Says').locator('iframe')).toHaveCount(0)
 })
 
 for (const theme of ['paper', 'night'])

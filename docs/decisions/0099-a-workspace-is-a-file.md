@@ -142,6 +142,7 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 - **A panel that a step changed has a soft ring for a moment,** also for those who want less motion. On a phone, the button with its name says that it has something new.
 - **In a workspace that you had, "New" and "Changed" stand at the panel's title.** In a new workspace all of it is new, so nothing says so. An earlier prototype had a dashed outline around each new panel. With three of them it was the loudest thing on the screen, and said nothing.
 - **"Not kept yet", with "Undo" and "Keep", is below the workspace.** It has no number of changes: nobody needs it, and panels and steps give different ones. The bar is the same for a single tool and at the same place, so "Keep" doesn't move when a tool becomes a workspace.
+- **A line above the bar names the tools** that "Keep" adds to yours or changes there. A panel says "Changed" also when only its tool is another one.
 - "Show mine" on a changed panel shows yours in its place while you want it.
 
 **Nothing of yours is lost, or loaded again.** A panel that the agent moves is moved by CSS, as in arranging. One that it takes out or changes stays loaded behind until you keep the draft. One that has something you typed says so before it goes.
@@ -155,6 +156,7 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 
 **"Keep" is for all of it,** in one press and without a further question: the arrangement becomes yours, or it becomes a new workspace, and the tools that the conversation made and that are in it go into the Flab repository. All of it or nothing, and a press that is sent twice does it once.
 
+- **It keeps what you saw.** The page sends the revision of each tool that it shows, as with a single tool. If there is another one by then, nothing is kept, the page says why and shows the newer one. Until each tool is there in its newest version, "Keep" waits and says so.
 - **The tools are one commit together,** not [one each](0015-three-ways-to-make-a-tool.md#keep-with-one-press), so that a failure can't leave half of them.
 - **A panel without code and without commands goes into the workspace itself.** Settings that the agent gave become yours.
 - **"Take it back" takes back both,** the tools with a commit and the arrangement, unless something of it was changed since. The draft is there again.
@@ -166,7 +168,7 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 - **A tool that this conversation made goes by its yes,** as a preview anywhere: one for all commands of all tools that the conversation makes.
 - **"Keep" of a workspace is no yes to commands,** because it doesn't name them. A tool that is new asks once, with its first command. One that you allowed before stays allowed, as with any change by your agent.
 - **Nothing moves under your hand.** A step waits while you drag, press or type in a panel, for two seconds at most, then it says that it waits. For half a second after something moved, no press counts there.
-- **If the file or yours changes meanwhile,** the draft goes on, with the line that arranging has for this. "Keep" then asks you to look again. Two conversations about one workspace have a draft each, and meet each other in the same way.
+- **If the file or yours changes meanwhile,** the draft goes on, and a line says that "Keep" puts it in the place of what is there now. If it changes in the moment of "Keep", what is there stays, and you are asked to look again. A tool that you opened in a workspace waits again if a change from outside gives it something else. Two conversations about one workspace have a draft each, and meet each other in the same way.
 - **It has an end:** 30 steps for one message of yours, 60 tries in an hour with those that are refused, 12 panels that are new, and 100 KB.
 - **On a phone,** "Talk" and "Look" are one after the other, "Look" says how many changes are new, and it never switches by itself. "Undo" and "Keep" are above the field. In a window as low as 568 pixels there is no room for both: what is made gets it then, and the field is only under "Talk". Whoever is writing keeps the field.
 

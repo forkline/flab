@@ -18,10 +18,11 @@ use super::{
     About, Actor, Before, Did, Draft, Keeping, KeptMark, Step, check, drafted_of, hash_of, known,
     last_entry, live, read, write_drafted,
 };
+use crate::error::at;
 use crate::interface::Interface;
 use crate::repository::{Edits, Now, Repository};
 use crate::tools::edit::{Edit, Planned, Wanted, may_edit, plan};
-use crate::tools::shown::{self, InTalk};
+use crate::tools::shown::{self, Decided, InTalk, ShownTool};
 use crate::tools::workspaces::made::{Made, keep_panels, slug};
 use crate::tools::workspaces::{
     Arrangement, Kept, LARGEST_ARRANGED, MOST_ARRANGED_PANELS, MOST_SET_PANELS, SharedSettings,
@@ -51,6 +52,9 @@ pub struct KeepDraft {
     /// The ids of panels whose tools the person had opened.
     #[serde(default)]
     pub opened: Vec<String>,
+    /// The tools of the conversation in it, by folder, each with the revision that they saw.
+    #[serde(default)]
+    pub tools: BTreeMap<String, u64>,
     /// New for each press, and the same when it's sent again.
     pub key: String,
 }
@@ -173,7 +177,8 @@ impl Tools {
         let base = read(&draft.content(draft.meta.base_turn)?, &stem);
         let kept = read_kept(core.data(), &name).unwrap_or_default();
 
-        let tools = self.tools_to_keep(id, &draft, &workspace, now_shown.as_ref(), flab)?;
+        let live_now = now_shown.as_ref();
+        let tools = self.tools_to_keep(id, &draft, &workspace, live_now, &wanted.tools, flab)?;
         if !is_new && draft.is_clean() && tools.all.is_empty() {
             let message = "there is nothing to keep in this draft";
             return Err(Error::Conflict(message.to_owned()));
@@ -189,27 +194,23 @@ impl Tools {
                 panel.tool = Some(format!("local/{name}.{}", panel.id));
             }
         });
-        let next = changes_workspace
-            .then(|| {
-                let next = NextKept {
-                    name: &name,
-                    title: &title,
-                    is_titled: workspace.title.is_some(),
-                    workspace: &workspace,
-                    base: &base,
-                    file: file.as_deref().map(|text| read(text, &stem)),
-                    own,
-                    is_new,
-                };
-                next.of(kept, wanted)
-            })
-            .transpose()?;
-        if let Some((_, turn_before)) = &next
-            && wanted.seen != *turn_before
-        {
-            let message = "the workspace was arranged meanwhile, outside of this draft. Look at it \
-                           again, and keep it if the draft is still what you want";
-            return Err(Error::Conflict(message.to_owned()));
+        let next = changes_workspace.then(|| NextKept {
+            name: &name,
+            title: &title,
+            is_titled: workspace.title.is_some(),
+            workspace: &workspace,
+            base: &base,
+            file: file.as_deref().map(|text| read(text, &stem)),
+            own,
+            is_new,
+        });
+        let seen = marks(&kept);
+        if let Some(next) = &next {
+            if wanted.seen != kept.turn {
+                return Err(arranged_meanwhile());
+            }
+            // Whether it can be kept at all, before anything is written.
+            next.of(kept, wanted)?;
         }
 
         // Before anything is written, so that another Git command stops it early.
@@ -230,20 +231,26 @@ impl Tools {
             name: name.clone(),
         });
         draft.save()?;
-        let kept_file = self.kept_file(&name);
-        let before = fs::read(&kept_file).ok();
-        if let Some((next, _)) = &next {
-            let _one = lock(&self.shared.opening);
-            self.keep_workspace(&name, next)?;
-        }
+        let swapped = match &next {
+            Some(next) => {
+                let to = |kept| next.of(kept, wanted).map(Some);
+                let Some(swapped) = self.swap_kept(&name, &seen, to)? else {
+                    draft.meta.keeping = None;
+                    draft.save()?;
+                    return Err(arranged_meanwhile());
+                };
+                Some(swapped)
+            }
+            None => None,
+        };
         let was = Before {
             name: bound.clone(),
             base_turn: draft.meta.base_turn,
             base_hash: draft.meta.base_hash.clone(),
-            file: before
-                .clone()
-                .and_then(|bytes| String::from_utf8(bytes).ok()),
-            marks: next.as_ref().map(|(next, _)| marks(next)),
+            file: swapped
+                .as_ref()
+                .and_then(|swapped| String::from_utf8(swapped.before.clone()?).ok()),
+            marks: swapped.as_ref().map(|swapped| swapped.marks.clone()),
             committed: tools.planned.iter().map(|(tool, _)| tool.clone()).collect(),
         };
         let commit = match repository {
@@ -258,13 +265,8 @@ impl Tools {
                     Ok(commit) => Some(commit),
                     Err(error) => {
                         // Nothing was committed, so the workspace goes back too.
-                        if next.is_some() {
-                            let _one = lock(&self.shared.opening);
-                            let put_back = match &before {
-                                Some(before) => fs::write(&kept_file, before),
-                                None => fs::remove_file(&kept_file),
-                            };
-                            put_back.map_err(crate::error::at(&kept_file))?;
+                        if let Some(swapped) = &swapped {
+                            self.swap_back(&name, swapped)?;
                         }
                         draft.meta.keeping = None;
                         draft.save()?;
@@ -329,14 +331,54 @@ impl Tools {
         })
     }
 
+    /// Writes what the data folder has of a workspace, unless somebody arranged it since `seen`,
+    /// which are the marks of what they looked at. Nothing is written then, and there is no answer.
+    /// `to` gets what is there now, and gives nothing if the file has to go.
+    pub(super) fn swap_kept(
+        &self,
+        name: &str,
+        seen: &str,
+        to: impl FnOnce(Kept) -> Result<Option<Kept>>,
+    ) -> Result<Option<Swapped>> {
+        let _one = lock(&self.shared.opening);
+        let file = self.kept_file(name);
+        let before = fs::read(&file).ok();
+        let now = self.kept(name);
+        if marks(&now) != seen {
+            return Ok(None);
+        }
+        let next = to(now)?;
+        match &next {
+            Some(next) => self.keep_workspace(name, next)?,
+            None => fs::remove_file(&file).map_err(at(&file))?,
+        }
+        let marks = marks(&next.unwrap_or_default());
+        Ok(Some(Swapped { before, marks }))
+    }
+
+    /// Puts back what was there, unless somebody arranged the workspace since.
+    pub(super) fn swap_back(&self, name: &str, swapped: &Swapped) -> Result<()> {
+        let _one = lock(&self.shared.opening);
+        if marks(&self.kept(name)) != swapped.marks {
+            return Ok(());
+        }
+        let file = self.kept_file(name);
+        let put_back = match &swapped.before {
+            Some(before) => fs::write(&file, before),
+            None => fs::remove_file(&file),
+        };
+        put_back.map_err(at(&file))
+    }
+
     /// What is in the draft and only in the conversation, and how it goes into the Flab repository.
-    /// Fails if a tool of the draft isn't there, or was changed meanwhile.
+    /// Fails if a tool of the draft isn't there, or isn't the one that the person saw.
     fn tools_to_keep(
         &self,
         id: &str,
         draft: &Draft,
         workspace: &Workspace,
         live: Option<&Workspace>,
+        seen: &BTreeMap<String, u64>,
         flab: &Interface,
     ) -> Result<ToolsToKeep> {
         let core = self.core();
@@ -362,6 +404,7 @@ impl Tools {
                 )));
             }
         }
+        as_seen(&wanted, seen, &shown::read(&draft.dir))?;
         let mut planned = Vec::new();
         let repository = (!wanted.is_empty())
             .then(|| self.repository())
@@ -402,6 +445,48 @@ impl Tools {
             planned,
         })
     }
+}
+
+fn arranged_meanwhile() -> Error {
+    let message = "the workspace was arranged meanwhile, outside of this draft. Look at it again, \
+                   and keep it if the draft is still what you want";
+    Error::Conflict(message.to_owned())
+}
+
+/// The person keeps what they saw, so each of these tools has to be the one that they looked at. One
+/// that was kept already, as they saw it, is no difference.
+fn as_seen(
+    wanted: &BTreeMap<String, u64>,
+    seen: &BTreeMap<String, u64>,
+    shown: &[ShownTool],
+) -> Result<()> {
+    let is_kept = |(name, revision): &(&String, &u64)| {
+        shown.iter().any(|one| {
+            one.name == **name && one.revision == **revision && one.decided == Some(Decided::Kept)
+        })
+    };
+    let newer = wanted
+        .iter()
+        .find(|(name, now)| seen.get(*name) != Some(now));
+    let gone = || {
+        let mut others = seen.iter().filter(|(name, _)| !wanted.contains_key(*name));
+        others.find(|one| !is_kept(one))
+    };
+    match newer.or_else(gone) {
+        Some((name, _)) => Err(Error::Conflict(format!(
+            "the tool {name} isn't the one that you saw any more, so nothing was kept. Look at it \
+             again"
+        ))),
+        None => Ok(()),
+    }
+}
+
+/// What the data folder had of a workspace before something else was written.
+pub(super) struct Swapped {
+    /// The file. Missing if there was none.
+    before: Option<Vec<u8>>,
+    /// Of what was written.
+    marks: String,
 }
 
 /// What of a workspace's file in the data folder "Keep" writes.
@@ -449,9 +534,7 @@ struct NextKept<'a> {
 }
 
 impl NextKept<'_> {
-    /// With the `turn` that it had before.
-    fn of(self, mut kept: Kept, wanted: &KeepDraft) -> Result<(Kept, u64)> {
-        let turn_before = kept.turn;
+    fn of(&self, mut kept: Kept, wanted: &KeepDraft) -> Result<Kept> {
         let mut columns = self.workspace.columns.clone();
         let mut ids = Vec::new();
         each_panel(&mut columns, &mut |panel| {
@@ -523,7 +606,7 @@ impl NextKept<'_> {
         if was.is_some() {
             kept.before = was;
         }
-        Ok((kept, turn_before))
+        Ok(kept)
     }
 
     /// The settings that the agent gave become the person's own. Says in which panels.
@@ -568,5 +651,70 @@ impl NextKept<'_> {
             }
         }
         Ok(changed)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Core;
+
+    /// The data folder of a workspace called `mine`, which somebody arranged once.
+    fn arranged(dir: &std::path::Path) -> (Tools, Kept) {
+        let core = Core::open(&dir.join("flab"), vec!["unused".into()]).unwrap();
+        let builder = flab_build::Builder::new(vec!["unused".into()]);
+        let host = flab_extension::Host::new(Vec::new());
+        let token = "token".to_owned();
+        let tools = Tools::new(core, builder, host, String::new(), Vec::new(), token, false);
+        let tools = tools.unwrap();
+        let kept = Kept {
+            turn: 1,
+            ..Kept::default()
+        };
+        tools.keep_workspace("mine", &kept).unwrap();
+        (tools, kept)
+    }
+
+    fn next(mut kept: Kept) -> Result<Option<Kept>> {
+        kept.turn += 1;
+        Ok(Some(kept))
+    }
+
+    #[tokio::test]
+    async fn an_arrangement_made_while_a_draft_is_kept_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tools, looked) = arranged(dir.path());
+        let seen = marks(&looked);
+        let meanwhile = Kept { turn: 7, ..looked };
+        tools.keep_workspace("mine", &meanwhile).unwrap();
+        assert!(tools.swap_kept("mine", &seen, next).unwrap().is_none());
+        assert_eq!(tools.kept("mine").turn, 7);
+
+        // Also one that comes before a commit fails.
+        let seen = marks(&meanwhile);
+        let swapped = tools.swap_kept("mine", &seen, next).unwrap().unwrap();
+        assert_eq!(tools.kept("mine").turn, 8);
+        let later = Kept {
+            turn: 9,
+            ..meanwhile
+        };
+        tools.keep_workspace("mine", &later).unwrap();
+        tools.swap_back("mine", &swapped).unwrap();
+        assert_eq!(tools.kept("mine").turn, 9);
+    }
+
+    #[tokio::test]
+    async fn what_a_kept_draft_wrote_goes_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let (tools, looked) = arranged(dir.path());
+        let swapped = tools.swap_kept("mine", &marks(&looked), next).unwrap();
+        tools.swap_back("mine", &swapped.unwrap()).unwrap();
+        assert_eq!(tools.kept("mine").turn, 1);
+
+        let none = marks(&Kept::default());
+        let swapped = tools.swap_kept("new", &none, next).unwrap();
+        assert!(tools.kept_file("new").exists());
+        tools.swap_back("new", &swapped.unwrap()).unwrap();
+        assert!(!tools.kept_file("new").exists());
     }
 }

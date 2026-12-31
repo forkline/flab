@@ -1184,6 +1184,10 @@ impl Tools {
                     && let Some(revision) = known.get(tool)
                 {
                     about["shown"] = json!({"tool": tool, "revision": revision});
+                    // Its panel can be as it was, and "Keep" changes the tool all the same.
+                    if about["draft"].is_null() {
+                        about["draft"] = json!("changed");
+                    }
                 }
                 let was = base.iter().find(|one| one.id == panel_id);
                 let set: BTreeMap<_, _> = about["settings"]

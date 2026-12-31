@@ -63,7 +63,7 @@ interface Props {
   /** The one that the workspace has, if that isn't the newest. */
   revision?: number | undefined
   /** There is something to look at, which says what it reads and gives. */
-  onBuilt?: ((tool: LocalTool) => void) | undefined
+  onBuilt?: ((tool: LocalTool, revision: number) => void) | undefined
 }
 
 let {
@@ -109,7 +109,8 @@ const shown = $derived(made?.shown)
 const tool = $derived(made?.tool)
 const others = $derived(panel ? [] : (talk?.tools ?? []))
 $effect(() => {
-  if (tool) untrack(() => onBuilt?.(tool))
+  const look = made?.look
+  if (look) untrack(() => onBuilt?.(look.tool, look.revision))
 })
 
 type View = 'look' | 'files' | 'may'

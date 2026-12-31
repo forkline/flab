@@ -143,8 +143,9 @@ fn with_column(yaml: &str, panel: &str) -> String {
     changed
 }
 
+/// Keeps a draft with the first revision of `cost`.
 fn keep(turn: u64, key: &str) -> Value {
-    json!({"turn": turn, "key": key})
+    json!({"turn": turn, "tools": {"cost": 1}, "key": key})
 }
 
 #[test]
@@ -326,7 +327,7 @@ fn a_panel_without_code_is_built_for_the_draft_and_goes_into_the_workspace() {
         name.starts_with("local/draft-") && name.ends_with(".spent"),
         "{name}"
     );
-    talk.done("/keep", &keep(1, "press"));
+    talk.done("/keep", &json!({"turn": 1, "key": "press"}));
     let all = talk.flab.server.get("/api/workspaces");
     let yours = all["yours"].as_array().unwrap().iter();
     let yours = yours.clone().find(|one| one["name"] == "plain").unwrap();
@@ -655,4 +656,90 @@ fn an_agent_that_goes_on_and_on_comes_to_an_end() {
     fs::write(&file, format!("{done}{}", format!("{failed}\n").repeat(29))).unwrap();
     let said = talk.workspace(&new(31), 30).unwrap_err();
     assert!(said.contains("60 times in an hour"), "{said}");
+}
+
+#[test]
+fn a_person_keeps_the_tools_that_they_saw() {
+    let talk = Talk::begin(&[]);
+    let titled = |title: &str| {
+        let is_there = |tool: &Value| tool["title"] == title && tool["version"].is_string();
+        wait_for(&talk.flab.server, "cost", title, is_there)
+    };
+    talk.show("cost", &saying("one")).unwrap();
+    talk.workspace(COSTS, 0).unwrap();
+    talk.done("/keep", &keep(1, "press"));
+    titled("Says one");
+    let asked = talk.run("cost", None);
+    assert_eq!(talk.allow("cost", &Value::Null, &asked, None), 200);
+
+    // They look at another one, and the agent shows one more, which is no turn of the draft.
+    talk.show("cost", &saying("two")).unwrap();
+    let read = talk.read(None);
+    let more = with_column(&read.yaml(), "{ id: more, tool: flab/work-list }");
+    talk.workspace(&more, read.turn).unwrap();
+    let looked = talk.draft();
+    talk.show("cost", &saying("three")).unwrap();
+    assert_eq!(talk.draft()["turn"], looked["turn"]);
+
+    let commits = talk.flab.log().len();
+    let mut wanted =
+        json!({"turn": looked["turn"], "seen": looked["seen"], "base": "b", "key": "later"});
+    for seen in [
+        Value::Null,
+        json!({}),
+        json!({"cost": 2}),
+        json!({"cost": 3, "other": 1}),
+    ] {
+        wanted.as_object_mut().unwrap().remove("tools");
+        if !seen.is_null() {
+            wanted["tools"] = seen;
+        }
+        let (status, answer) = talk.person("/keep", &wanted);
+        assert_eq!(status, 409, "{wanted}: {answer}");
+        let said = answer.to_string();
+        assert!(
+            said.contains("isn't the one that you saw any more, so nothing was kept"),
+            "{said}"
+        );
+    }
+    assert!(talk.kept("cost").contains("echo one"));
+    assert_eq!(talk.flab.log().len(), commits);
+    assert_eq!(talk.run("cost", None)["output"], "one\n");
+
+    wanted["tools"] = json!({"cost": 3});
+    talk.done("/keep", &wanted);
+    assert!(talk.kept("cost").contains("echo three"));
+}
+
+#[test]
+fn a_panel_whose_tool_alone_changes_has_a_mark() {
+    let mine = COSTS.replace("title: Costs", "title: Mine");
+    let talk = Talk::begin(&[
+        ("tools/cost/extension.yaml", &saying("one")),
+        ("workspaces/mine.yaml", &mine),
+    ]);
+    talk.read(Some("mine"));
+    let more = mine.replace(
+        "local/cost }",
+        "local/cost }\n        - { id: more, tool: flab/work-list }",
+    );
+    let show = json!({"content": more, "turn": 0, "name": "mine"});
+    talk.call("show_workspace", show).unwrap();
+    let marks = || {
+        let view = talk.draft();
+        let columns = view["columns"].as_array().unwrap().iter();
+        let panels = columns.flat_map(|column| column["panels"].as_array().unwrap());
+        let marks = panels.map(|panel| (panel["id"].clone(), panel["draft"].clone()));
+        marks.collect::<Vec<_>>()
+    };
+    let with_cost = |mark: Value| {
+        [
+            (json!("runs"), Value::Null),
+            (json!("cost"), mark),
+            (json!("more"), json!("new")),
+        ]
+    };
+    assert_eq!(marks(), with_cost(Value::Null));
+    talk.show("cost", &saying("two")).unwrap();
+    assert_eq!(marks(), with_cost(json!("changed")));
 }
