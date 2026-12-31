@@ -187,8 +187,10 @@ const MIGRATIONS: [&str; 14] = [
     ) STRICT;
     UPDATE conversation SET stamp = '{"length":0,"record":"","others":""}';
 "#,
-    // A title can be the engine's, so each one is read again.
+    // A title can be the engine's, so each one is read again. A list still finds it by the
+    // beginning of its first message.
     r#"
+    ALTER TABLE conversation_words ADD COLUMN beginning TEXT;
     UPDATE conversation SET stamp = '{"length":0,"record":"","others":""}';
 "#,
 ];
@@ -494,6 +496,14 @@ impl Index {
             (one.wanted, one.came) = found.unwrap_or_default();
         }
         Ok(())
+    }
+
+    /// The beginning of each one's first message, by its id, for a list that looks for words.
+    pub fn beginnings(&self) -> Result<HashMap<String, String>> {
+        let query = "SELECT id, beginning FROM conversation_words WHERE beginning IS NOT NULL";
+        let mut query = self.db.prepare_cached(query)?;
+        let all = query.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+        Ok(all.collect::<rusqlite::Result<_>>()?)
     }
 
     /// The conversation that was made with this key.
@@ -1026,8 +1036,8 @@ fn update_conversation(
     )?;
     let words = &conversation.summary;
     index.execute(
-        "INSERT OR REPLACE INTO conversation_words (id, wanted, came) VALUES (?, ?, ?)",
-        params![id, words.wanted, words.came],
+        "INSERT OR REPLACE INTO conversation_words (id, wanted, came, beginning) VALUES (?, ?, ?, ?)",
+        params![id, words.wanted, words.came, words.beginning],
     )?;
     match before {
         None => announce(index, "conversation.created", &reference),

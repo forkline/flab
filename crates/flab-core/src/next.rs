@@ -189,9 +189,8 @@ impl Core {
                 Err(error) => (None, Some(error.to_string())),
             },
         };
-        let title = conversation.summary.title;
         Ok(NextLook {
-            title: title.chars().take(LONGEST_TITLE).collect(),
+            title: talk::proposal(&dir)?,
             text: parts.collect::<Vec<_>>().join("\n\n"),
             answer: alone.unwrap_or_default(),
             copy,

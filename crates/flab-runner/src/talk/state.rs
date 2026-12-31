@@ -15,7 +15,7 @@ use super::form;
 use super::said::{Card, Choice, Conversation, Place, SAID, Said, Tail, What};
 use super::same::{Covers, Same};
 use super::started::{Started, Starts};
-use super::title::short;
+use super::title::{first_line, of_message, short};
 use super::wide::Wide;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
 use crate::engine;
@@ -512,6 +512,8 @@ pub struct Look {
     /// The messages that weren't sent yet.
     pub waiting: Vec<Said>,
     pub report: Report,
+    /// The first line of the first message, and the title that this message would give.
+    pub beginning: Option<String>,
 }
 
 /// Looks at one conversation again and again, and reads only what is new.
@@ -545,11 +547,13 @@ impl Watch {
         let key = talk.said().next().and_then(|said| said.key.clone());
         let waiting = talk.waiting().cloned().collect();
         let report = talk.report(alive);
+        let beginning = talk.beginning();
         Ok(Look {
             about: talk.about,
             key,
             waiting,
             report,
+            beginning,
         })
     }
 }
@@ -1347,7 +1351,7 @@ impl Talk {
         }
         let (_, name, tree) = self.asked_branches().nth(self.branches.len())?;
         Some((
-            name.map_or_else(|| self.title(), str::to_owned),
+            name.map_or_else(|| self.proposal(), str::to_owned),
             tree,
             self.planned.as_ref(),
         ))
@@ -1492,25 +1496,46 @@ impl Talk {
         }
     }
 
-    /// The one that a person gave last, unless they emptied it since. Else the engine's, else the
-    /// beginning of the first message.
-    fn title(&self) -> String {
+    /// The one that a person gave last, unless they emptied it since. Else the engine's, else what
+    /// `form` makes of the first message.
+    fn titled(&self, form: fn(&str) -> Option<String>) -> String {
         let mut lines = self.said().rev();
         let own = lines.find_map(|said| match &said.what {
             What::Title { title } => Some(title),
             _ => None,
         });
-        let first = || {
-            let mut said = self.said();
-            said.find_map(|said| match &said.what {
-                What::Message { text, .. } => short(text),
-                _ => None,
-            })
-        };
         let own = own.and_then(|title| short(title));
         own.or_else(|| self.named.clone())
-            .or_else(first)
+            .or_else(|| self.first_message(form))
             .unwrap_or_default()
+    }
+
+    fn first_message(&self, form: fn(&str) -> Option<String>) -> Option<String> {
+        self.said().find_map(|said| match &said.what {
+            What::Message { text, .. } => form(text),
+            _ => None,
+        })
+    }
+
+    fn title(&self) -> String {
+        self.titled(of_message)
+    }
+
+    /// What to name after the conversation, such as a branch: its title, but only the first line
+    /// of the first message where the title would be made of that message.
+    pub(super) fn proposal(&self) -> String {
+        self.titled(first_line)
+    }
+
+    /// Words by which a list finds it also under another title. See [`Look::beginning`].
+    fn beginning(&self) -> Option<String> {
+        self.said().find_map(|said| match &said.what {
+            What::Message { text, .. } => {
+                let title = of_message(text)?;
+                Some(format!("{}\n{title}", crate::run::title(text)))
+            }
+            _ => None,
+        })
     }
 
     /// How long a person was asked. Nothing for what something said earlier decided, and for what
@@ -2169,6 +2194,8 @@ mod tests {
         let mut events = vec![opened("s1"), sending(1, 1)];
         let title = |events: &[Value]| title_of(&said, events);
         assert_eq!(title(&events), "Please round the totals");
+        // What is named after it takes the first line only.
+        assert_eq!(read(&said, &events).proposal(), "Please round");
 
         // What it calls a session that has no title yet says nothing.
         for placeholder in [
@@ -2180,6 +2207,7 @@ mod tests {
         }
         events.push(named("s1", &json!("Round the totals")));
         assert_eq!(title(&events), "Round the totals");
+        assert_eq!(read(&said, &events).proposal(), "Round the totals");
         // An update about something else, and one with a title that is none, leave it.
         events.push(update_of(
             "s1",

@@ -538,11 +538,20 @@ fn the_engines_title_is_the_one_of_the_list_and_changes_no_order() {
             .collect::<Vec<_>>()
     };
     assert_eq!(order(&server), ["Another", "Round the totals"]);
-    // Words of the first message find it still, and words of the title do too.
-    for words in ["missing", "totals"] {
-        let found = server.get(&format!("/api/conversations/search?text={words}"));
-        assert_eq!(found["conversations"][0]["ref"]["id"], first, "{found}");
-    }
+    // Words of the first message find it still, and words of the title do too, in the search and
+    // in a list that looks for them.
+    let found_by = |words: &str| {
+        for path in ["conversations/search", "conversations"] {
+            let found = server.get(&format!("/api/{path}?text={words}"));
+            let all = found["conversations"].as_array().unwrap();
+            assert_eq!(all.len(), 1, "{path} {words}: {found}");
+            assert_eq!(all[0]["ref"]["id"], first, "{found}");
+        }
+    };
+    found_by("missing");
+    found_by("totals");
+    // Nobody is shown the words that it is also found by.
+    assert_eq!(listed(&server, &first)["beginning"], Value::Null);
 
     let change = format!("/api/conversations/{first}/change");
     let mine = server.post(&change, &json!({"title": "Mine"}));

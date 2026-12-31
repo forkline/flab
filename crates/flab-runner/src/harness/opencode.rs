@@ -28,8 +28,8 @@ const TOOLS_LIMIT: Duration = Duration::from_secs(15);
 /// After a wait, the engine still has to read what it was told.
 const TOOLS_READ: Duration = Duration::from_millis(500);
 
-/// The title that it gives a session before it has one of its own, such as `New session - ` and
-/// when that was. It says nothing.
+/// What it puts where a session has no title, such as `New session - ` and when it began. It says
+/// nothing. See `docs/research/opencode.md`.
 pub(crate) fn is_placeholder_title(title: &str) -> bool {
     let date = title.strip_prefix("New session - ");
     let date = date.or_else(|| title.strip_prefix("Child session - "));

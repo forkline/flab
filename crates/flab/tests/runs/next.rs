@@ -73,7 +73,7 @@ fn all_of_it_works_without_an_engine() {
     let own = talk(&server, "Round once\nat the total", copy_of(&["notes.txt"]));
 
     let shown = look(&server, &own);
-    assert_eq!(shown["title"], "Round once at the total");
+    assert_eq!(shown["title"], "Round once");
     assert_eq!(
         shown["text"],
         "## Your first message\n\nRound once\nat the total"
