@@ -186,7 +186,11 @@ Each step can be merged alone:
 | C | "Change with an agent" at the side of any workspace: next to "Arrange", in the commands and in `⋯` of a panel. "Point" for a panel. |
 | D, **begun** | You arrange by hand in the draft, which is a step like any other. Beside "Ask an agent" this works already. At the side of any workspace it comes with C. |
 
-**Open after A and B:** all of C, and D there. Of what [0099](../decisions/0099-a-workspace-is-a-file.md#with-an-agent) says about the page, also "Back to before" at a step in the conversation, "Show mine" on a changed panel, and that a step waits while you drag, press or type in a panel.
+**Open after A and B:** all of C, and D there. Of what [0099](../decisions/0099-a-workspace-is-a-file.md#with-an-agent) says about the page, also "Back to before" at a step in the conversation, "Show mine" on a changed panel, and that a step waits while you drag, press or type in a panel. Three small things too:
+
+- "Keep it" in the plan of a tool doesn't wait half a second yet, as "Allow" [does](../decisions/0016-named-commands.md#the-question-belongs-to-flab).
+- The line before "Keep" of a workspace says which tools ask for their commands afterwards. It leaves out a tool of your own that the agent only placed, if you haven't allowed its commands yet.
+- "Take it back" of a workspace has a limit that neither [0099](../decisions/0099-a-workspace-is-a-file.md) nor [0015](../decisions/0015-three-ways-to-make-a-tool.md) names: if Flab ends right after it committed the tools, only the workspace goes back, and the tools stay.
 
 **Step A**
 
