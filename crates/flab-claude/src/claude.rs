@@ -12,6 +12,7 @@ use tokio::process::{Child, ChildStdout, Command};
 use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
 
 use crate::lines::Lines;
+use crate::program::ask_about_itself;
 
 /// The longest line that is read. A tool result carries a whole file, and twice for an edit.
 const LINE: usize = 16 << 20;
@@ -19,8 +20,10 @@ const LINE: usize = 16 << 20;
 /// gives the adapter 3 s.
 const EOF: Duration = Duration::from_secs(1);
 const TERM: Duration = Duration::from_millis(1500);
-/// How long `claude --version` may take.
-const VERSION: Duration = Duration::from_secs(2);
+/// How long `claude` may take to say something about itself, such as its version.
+const ASK: Duration = Duration::from_secs(2);
+/// As much of its answer to `--version` is read.
+const VERSION: usize = 4 << 10;
 /// For the log, when `claude` can't have tidied up.
 pub const LEFT: &str = "Commands and servers that it started may still run.";
 
@@ -146,13 +149,15 @@ async fn gone(
     tokio::time::timeout(within, ended).await.ok()?.ok()
 }
 
-/// What `claude --version` says, for a message about a `claude` that doesn't work.
+/// What `claude --version` says.
 pub async fn version(program: &OsStr, folder: &Path) -> Option<String> {
     let mut command = command(program, folder);
-    command.arg("--version").stdin(Stdio::null());
-    let output = tokio::time::timeout(VERSION, command.output()).await;
-    let output = output.ok()?.ok()?;
-    let text = String::from_utf8_lossy(&output.stdout);
+    command.arg("--version");
+    let said = ask_about_itself(command, folder, ASK, VERSION).await?;
+    if !said.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&said.out);
     let version = text.split_whitespace().next()?;
     Some(version.chars().take(40).collect())
 }
@@ -162,12 +167,8 @@ pub async fn version(program: &OsStr, folder: &Path) -> Option<String> {
 pub async fn signed_in(program: &OsStr, folder: &Path) -> Option<bool> {
     let mut command = command(program, folder);
     command.args(["auth", "status"]);
-    command
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let status = tokio::time::timeout(VERSION, command.status()).await;
-    match status.ok()?.ok()?.code()? {
+    let said = ask_about_itself(command, folder, ASK, 0).await?;
+    match said.status.code()? {
         0 => Some(true),
         1 => Some(false),
         _ => None,

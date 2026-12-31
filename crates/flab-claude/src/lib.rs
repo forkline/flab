@@ -10,6 +10,7 @@ mod claude;
 mod lines;
 mod mcp;
 mod options;
+mod program;
 mod repository;
 mod tally;
 mod tools;
@@ -28,6 +29,7 @@ use adapter::{Adapter, Start, TRIED};
 use claude::{Claude, LEFT};
 use lines::{Line, Lines};
 pub use mcp::Writing;
+pub use program::{Said, ask_about_itself};
 pub use repository::{FILES as REPOSITORY_FILES, Kind, Starts, starts, starts_in};
 
 /// The longest line that the runner sends. A message can carry cards.
