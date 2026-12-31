@@ -805,6 +805,38 @@ fn a_chosen_model_counts_from_the_next_message() {
 }
 
 #[test]
+fn a_model_that_the_engine_denies_is_not_asked_of_it_and_the_refusal_has_the_reason() {
+    let bench = Bench::new();
+    let models = bench.path("models.json");
+    fs::write(&models, "null").unwrap();
+    let mut command = bench.engine(&json!([says("one")]));
+    command.push(format!("models={}", models.display()));
+    let chat = Chat::with(bench, command, Some("fake/large"), Place::Empty);
+    chat.say("First");
+    let report = chat.work();
+    // The message waits, with the reason of the description.
+    let held = report["held"].as_str().unwrap_or_default();
+    assert!(
+        held.contains("this engine doesn't offer a choice of models"),
+        "{report:#}"
+    );
+    assert_eq!(chat.bench.events_of("model.setting").len(), 0);
+    assert_eq!(chat.bench.events_of("message.sending").len(), 0);
+}
+
+/// An engine that leaves all settings out when it opens a session denies nothing.
+#[test]
+fn a_model_is_still_asked_of_an_engine_that_says_nothing_about_models() {
+    let bench = Bench::new();
+    let command = bench.engine(&json!([[{"say": "one"}, {"run": ": no_settings"}]]));
+    let chat = Chat::with(bench, command, Some("fake/large"), Place::Empty);
+    chat.say("First");
+    let report = chat.work();
+    assert_eq!(report["model"], "fake/large", "{report:#}");
+    assert_eq!(chat.bench.events_of("model.setting").len(), 1);
+}
+
+#[test]
 fn a_line_from_a_newer_flab_is_ignored_and_the_same_key_counts_once() {
     let chat = Chat::new(&json!([says("one"), says("two")]));
     let say = || {

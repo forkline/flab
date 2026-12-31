@@ -160,6 +160,11 @@ fn main() {
             }
             Value::from(all)
         };
+        // With this word in the script, opening a session says nothing about settings.
+        let opened = |chosen: &Value| match args[2].contains("no_settings") {
+            true => Value::Null,
+            false => options(chosen),
+        };
         if let Some(servers) = params.get("mcpServers") {
             SERVERS
                 .set(servers.clone())
@@ -218,7 +223,7 @@ fn main() {
                 SESSION.set(session.clone()).unwrap();
                 reply(
                     id,
-                    json!({"sessionId": session, "configOptions": options(&chosen)}),
+                    json!({"sessionId": session, "configOptions": opened(&chosen)}),
                 );
                 take_in(lists.as_deref());
             }
@@ -235,7 +240,7 @@ fn main() {
                 for call in session.calls {
                     update(call);
                 }
-                reply(id, json!({"configOptions": options(&chosen)}));
+                reply(id, json!({"configOptions": opened(&chosen)}));
                 take_in(lists.as_deref());
             }
             Some("session/delete") => {
