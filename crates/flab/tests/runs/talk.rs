@@ -76,6 +76,36 @@ fn a_person_can_choose_an_engine_and_sees_no_commands() {
     assert!(!text.contains("talk.json"), "{answer}");
 }
 
+/// The description of an engine is that of the latest conversation with it, and without one what its
+/// command says.
+#[test]
+fn the_api_says_what_an_engine_is_and_can_do() {
+    let bench = Bench::talking(&json!([[{"say": "done"}]]));
+    bench.change_settings(|settings| {
+        settings["engines"]["unused"] = json!(["/nowhere/opencode", "acp"]);
+    });
+    let server = bench.serve();
+    let about = server.get("/api/engines")["about"].take();
+    let unused = &about["unused"]["harness"];
+    assert_eq!(unused["id"], "opencode", "{about:#}");
+    assert_eq!(unused.get("version"), None);
+    assert_eq!(unused["operations"], json!({}));
+    assert_eq!(about["opencode"].get("harness"), None);
+
+    let own = start(&server, "First");
+    let harness = wait_for(&server, &own, "ready")["harness"].take();
+    // The bench's engine is a script that doesn't say who it is.
+    assert_eq!(harness.get("id"), None, "{harness:#}");
+    assert_eq!(harness["name"], "Unknown engine");
+    assert_eq!(harness["mode_holder"], "unknown");
+    assert_eq!(harness["operations"]["continue_session"]["state"], "can");
+    wait_until("the list to have it", || {
+        server.get("/api/conversations")["conversations"][0]["harness"] == harness
+    });
+    let about = server.get("/api/engines")["about"].take();
+    assert_eq!(about["opencode"]["harness"], harness);
+}
+
 /// Every call that changes something, for a conversation that asks for something.
 fn changing(conversation: &str) -> Vec<(String, Value)> {
     let own = format!("/api/conversations/{conversation}");

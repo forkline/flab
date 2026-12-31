@@ -58,6 +58,9 @@ pub struct ConversationSummary {
     /// The mode that the engine says it uses.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<flab_runner::Mode>,
+    /// What the engine of its latest session is, and what it can do.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub harness: Option<flab_runner::Description>,
     /// The mode that its latest session was opened with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opened: Option<flab_runner::Opened>,
@@ -427,6 +430,10 @@ pub struct EngineAbout {
     /// before anything is written. An engine that is here can still fail to start or to sign in.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub missing: Option<String>,
+    /// What it is and can do, as the latest conversation with it found it, or else as far as the
+    /// command says. Nothing for an engine that Flab doesn't know and hasn't talked to.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub harness: Option<flab_runner::Description>,
 }
 
 /// What Claude Code would start or use from a repository by itself, by its files as they are now and
@@ -473,14 +480,7 @@ async fn committed_starts(repository: &Path, commit: &str) -> Vec<flab_claude::S
 
 /// What a command starts, as far as Flab can tell.
 pub(crate) fn kind_of(command: &[String]) -> Option<&'static str> {
-    let is_ours = command
-        .first()
-        .is_some_and(|one| one == flab_runner::CLAUDE);
-    if is_ours || command.get(1).is_some_and(|one| one == "claude-acp") {
-        return Some("claude");
-    }
-    let program = command.first().map(Path::new)?.file_name()?;
-    (program == "opencode").then_some("opencode")
+    flab_runner::harness::id_of(command)
 }
 
 /// The program that has to be there for an engine to start.
@@ -568,6 +568,7 @@ impl Core {
                     last_mode: None,
                     modes: Vec::new(),
                     missing: missing_of(command),
+                    harness: flab_runner::harness::of_command(command),
                 };
                 (name.clone(), about)
             })
@@ -585,12 +586,29 @@ impl Core {
                 about.modes = opened.modes;
             }
         }
+        self.add_harnesses(&mut about)?;
         let default = self.engine_for(&settings, &settings.conversation)?;
         Ok(Engines {
             engines: about.keys().cloned().collect(),
             default,
             about,
         })
+    }
+
+    /// Puts what the latest conversation with each engine found in place of what its command says.
+    fn add_harnesses(&self, about: &mut BTreeMap<String, EngineAbout>) -> Result<()> {
+        let mut all = self.index()?.conversations()?;
+        all.sort_by_key(|one| {
+            let opened = one.opened.as_ref().map(|opened| opened.at);
+            opened.or(one.changed)
+        });
+        for one in all {
+            let about = one.engine.and_then(|name| about.get_mut(&name));
+            if let (Some(about), Some(harness)) = (about, one.harness) {
+                about.harness = Some(harness);
+            }
+        }
+        Ok(())
     }
 
     /// The version of an installed `claude` and whether it is signed in. Nothing for other engines.
@@ -1304,6 +1322,7 @@ pub(crate) fn read(
                 engine: None,
                 model: None,
                 mode: None,
+                harness: None,
                 opened: None,
                 started: None,
                 started_by: None,
@@ -1367,6 +1386,7 @@ pub(crate) fn read(
         engine: Some(about.engine.name),
         model: report.model.or(about.engine.model),
         mode: report.mode,
+        harness: report.harness,
         opened: report.opened,
         started: Some(about.at),
         started_by: about.by,
