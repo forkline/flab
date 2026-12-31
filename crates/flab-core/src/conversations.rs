@@ -200,6 +200,10 @@ pub struct Details {
     /// What a message can begin with after a `/`, as its engine last listed it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<String>,
+    /// What the engine says that each of these does, by its name. One that it says nothing about
+    /// isn't in here. The text is the engine's, cut and cleaned.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub command_descriptions: BTreeMap<String, String>,
     /// Working copies that the engine made beside Flab's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elsewhere: Vec<flab_runner::talk::Elsewhere>,
@@ -1530,6 +1534,7 @@ pub(crate) fn read(
         runs_on: report.runs_on,
         unasked: report.unasked,
         commands: report.commands,
+        command_descriptions: report.command_descriptions,
         elsewhere: flab_runner::talk::elsewhere(dir),
         copy_removed: removal::copy_removed(dir),
         kept_diff: removal::kept_diff(dir, id),

@@ -212,8 +212,8 @@ fn is_talk(event: &Event) -> bool {
 }
 
 /// What the engine says beside its words, and a conversation shows outside of its entries: what
-/// runs after a turn, the tokens of a turn that it began by itself, its mode, its commands and its
-/// title.
+/// runs after a turn, the tokens of a turn that it began by itself, its mode, its commands, its
+/// title and how full its context is, which can come after the turn.
 fn is_about_the_summary(params: &serde_json::Value) -> bool {
     let update = &params["update"];
     let meta = &update["_meta"];
@@ -222,7 +222,7 @@ fn is_about_the_summary(params: &serde_json::Value) -> bool {
         || !meta["flab/tokens"].is_null()
         || matches!(
             kind,
-            Some("config_option_update" | "available_commands_update")
+            Some("config_option_update" | "available_commands_update" | "usage_update")
         )
         // Also with `null`, which takes the title away.
         || kind == Some("session_info_update") && update.get("title").is_some()
@@ -1385,6 +1385,7 @@ mod tests {
             r#"{"sessionUpdate":"usage_update","_meta":{"flab/tokens":{"input":1,"output":1,"total":2}}}"#,
             r#"{"sessionUpdate":"config_option_update","configOptions":[]}"#,
             r#"{"sessionUpdate":"available_commands_update","availableCommands":[]}"#,
+            r#"{"sessionUpdate":"usage_update","used":1,"size":2}"#,
             r#"{"sessionUpdate":"session_info_update","title":"Round the totals"}"#,
             r#"{"sessionUpdate":"session_info_update","title":null}"#,
         ] {

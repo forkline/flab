@@ -28,6 +28,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use crate::models::shown;
+use crate::talk::ContextUse;
 
 /// One thing that an engine starts or uses of a repository without asking.
 pub use flab_claude::{Kind as StartKind, Starts};
@@ -361,6 +362,13 @@ pub(crate) trait Harness: Sync {
         None
     }
 
+    /// What an update of a main agent says of how full its context is: `None` if nothing, and
+    /// `Some(None)` that it isn't known any more. ACP's own way is `usage_update`, where a size of 0
+    /// stands for one that isn't known.
+    fn context_in(&self, update: &Value) -> Option<Option<ContextUse>> {
+        (update["sessionUpdate"] == "usage_update").then(|| ContextUse::said(update))
+    }
+
     /// How it names a tool of an MCP server: what comes before the server's name, and what between
     /// that and the tool's.
     fn tool_names(&self) -> Option<(&'static str, &'static str)> {
@@ -484,6 +492,14 @@ pub(crate) fn opened(
         description.set(CHOOSE_MODE, mode);
     }
     harness.opened(meta, description);
+}
+
+/// The harness whose words a record has: the one that its description names, and for a record from
+/// before descriptions, the one that the command starts. Only for showing what an engine said.
+pub(crate) fn of_record(said: Option<&Description>, command: &[String]) -> &'static dyn Harness {
+    let id = said.and_then(|said| said.id.as_deref());
+    let found = ALL.into_iter().find(|one| id.is_some() && one.id() == id);
+    found.unwrap_or(by_command(command).harness)
 }
 
 /// A command of an engine, with the harness that answers for what it starts.
