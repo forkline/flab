@@ -206,9 +206,9 @@ fn scan(bytes: &[u8], at: usize) -> usize {
 }
 
 fn png(bytes: &[u8]) -> Read {
-    const KEPT: [&[u8; 4]; 18] = [
+    const KEPT: [&[u8; 4]; 17] = [
         b"IHDR", b"PLTE", b"IDAT", b"IEND", b"tRNS", b"gAMA", b"cHRM", b"sRGB", b"iCCP", b"sBIT",
-        b"bKGD", b"pHYs", b"sPLT", b"hIST", b"cICP", b"acTL", b"fcTL", b"fdAT",
+        b"bKGD", b"pHYs", b"hIST", b"cICP", b"acTL", b"fcTL", b"fdAT",
     ];
     let mut out = bytes.get(..8)?.to_vec();
     let mut size = None;
@@ -225,6 +225,18 @@ fn png(bytes: &[u8]) -> Read {
                 return None;
             }
             size = Some((be32(body, 0)?, be32(body, 4)?));
+        } else if name == b"IHDR" {
+            return None;
+        }
+        // A frame of one that moves lies inside of it.
+        if name == b"fcTL" {
+            let (width, height) = size?;
+            let fits = |at, from, side: u32| {
+                let length = u64::from(be32(body, at)?) + u64::from(be32(body, from)?);
+                (length <= u64::from(side)).then_some(())
+            };
+            fits(4, 12, width)?;
+            fits(8, 16, height)?;
         }
         if name == b"eXIf" {
             way = way.or_else(|| turned(body));
@@ -279,6 +291,9 @@ fn gif(bytes: &[u8]) -> Read {
             }
         }
     };
+    // Only one of each is kept, and of each only what it needs, so that nothing else stays in them.
+    let mut control = None;
+    let mut plays_said = false;
     loop {
         match bytes.get(at) {
             None | Some(0x3b) => break,
@@ -288,6 +303,7 @@ fn gif(bytes: &[u8]) -> Read {
                 let flags = *bytes.get(at + 9)?;
                 // The descriptor, its colours and the size of the codes.
                 let end = parts(at + 10 + colours(flags) + 1)?;
+                out.extend(control.take().into_iter().flatten());
                 out.extend_from_slice(bytes.get(at..end)?);
                 at = end;
             }
@@ -295,12 +311,20 @@ fn gif(bytes: &[u8]) -> Read {
                 let label = *bytes.get(at + 1)?;
                 let end = parts(at + 2)?;
                 let block = bytes.get(at..end)?;
-                // How long a frame stays, and how often it all plays.
-                let plays = block.get(3..14).is_some_and(|name| {
-                    name == b"NETSCAPE2.0".as_slice() || name == b"ANIMEXTS1.0".as_slice()
+                // How long the next frame stays, and what is see-through in it.
+                if label == 0xf9 && block.get(2) == Some(&4) {
+                    let mut own = [0x21, 0xf9, 4, 0, 0, 0, 0, 0];
+                    own[3..7].copy_from_slice(block.get(3..7)?);
+                    control = Some(own);
+                }
+                // How often it all plays.
+                let plays = block.get(2..14).is_some_and(|name| {
+                    name == b"\x0bNETSCAPE2.0".as_slice() || name == b"\x0bANIMEXTS1.0".as_slice()
                 });
-                if label == 0xf9 || (label == 0xff && plays) {
-                    out.extend_from_slice(block);
+                if label == 0xff && plays && !plays_said && block.get(14..16) == Some(&[3, 1]) {
+                    out.extend_from_slice(block.get(..18)?);
+                    out.push(0);
+                    plays_said = true;
                 }
                 at = end;
             }
@@ -319,46 +343,41 @@ fn webp(bytes: &[u8]) -> Read {
     let end = usize::try_from(le32(bytes, 4)?).ok()?.checked_add(8)?;
     let bytes = bytes.get(..end.min(bytes.len()))?;
     let mut out = b"RIFF\0\0\0\0WEBP".to_vec();
+    // How large it says to be, in the long form at its beginning, and otherwise its one picture.
     let mut size = None;
     let mut way = None;
     // Where the flags of the long form are in `out`.
     let mut flags = None;
     let mut at = 12;
     while at < bytes.len() {
-        let name = bytes.get(at..at + 4)?;
-        let length = usize::try_from(le32(bytes, at + 4)?).ok()?;
-        let body = bytes.get(at + 8..(at + 8).checked_add(length)?)?;
+        let (name, body, next) = webp_part(bytes, at)?;
         match name {
             b"VP8X" => {
+                if at != 12 {
+                    return None;
+                }
                 size = Some((le24(body, 4)? + 1, le24(body, 7)? + 1));
                 flags = Some(out.len() + 8);
+                webp_chunk(&mut out, name, body.get(..10)?);
             }
-            b"VP8 " => {
-                if body.get(3..6)? != [0x9d, 0x01, 0x2a] {
+            b"VP8 " | b"VP8L" => {
+                // A larger picture inside would get past what is said about the size.
+                let own = webp_size(name, body)?;
+                if *size.get_or_insert(own) != own {
                     return None;
                 }
-                let side = |at| Some(u32::from(le16(body, at)? & 0x3fff));
-                size = size.or(Some((side(6)?, side(8)?)));
+                webp_chunk(&mut out, name, body);
             }
-            b"VP8L" => {
-                if body.first() != Some(&0x2f) {
-                    return None;
-                }
-                let both = le32(body, 1)?;
-                size = size.or(Some(((both & 0x3fff) + 1, ((both >> 14) & 0x3fff) + 1)));
-            }
+            b"ANMF" => webp_chunk(&mut out, name, &webp_frame(body, size?)?),
+            // The background and how often it all plays.
+            b"ANIM" => webp_chunk(&mut out, name, body.get(..6)?),
+            b"ALPH" | b"ICCP" => webp_chunk(&mut out, name, body),
             b"EXIF" => {
                 way = way.or_else(|| turned(body.strip_prefix(EXIF).unwrap_or(body)));
             }
             _ => {}
         }
-        if matches!(
-            name,
-            b"VP8X" | b"VP8 " | b"VP8L" | b"ALPH" | b"ANIM" | b"ANMF" | b"ICCP"
-        ) {
-            webp_chunk(&mut out, name, body);
-        }
-        at += 8 + length + length % 2;
+        at = next;
     }
     if let Some(at) = flags {
         out[at] &= !(WEBP_EXIF | WEBP_XMP);
@@ -371,6 +390,58 @@ fn webp(bytes: &[u8]) -> Read {
     out[4..8].copy_from_slice(&length.to_le_bytes());
     let (width, height) = size?;
     Some((out, width, height))
+}
+
+/// The name and the content of the part that begins at `at`, and where the next one begins.
+fn webp_part(bytes: &[u8], at: usize) -> Option<(&[u8], &[u8], usize)> {
+    let name = bytes.get(at..at + 4)?;
+    let length = usize::try_from(le32(bytes, at + 4)?).ok()?;
+    let body = bytes.get(at + 8..(at + 8).checked_add(length)?)?;
+    Some((name, body, at + 8 + length + length % 2))
+}
+
+/// The size in pixels that packed pixels say about themselves.
+fn webp_size(name: &[u8], body: &[u8]) -> Option<(u32, u32)> {
+    if name == b"VP8 " {
+        if body.get(3..6)? != [0x9d, 0x01, 0x2a] {
+            return None;
+        }
+        let side = |at| Some(u32::from(le16(body, at)? & 0x3fff));
+        Some((side(6)?, side(8)?))
+    } else {
+        if body.first() != Some(&0x2f) {
+            return None;
+        }
+        let both = le32(body, 1)?;
+        Some(((both & 0x3fff) + 1, ((both >> 14) & 0x3fff) + 1))
+    }
+}
+
+/// A frame of one that moves, with nothing but its pixels. It lies inside of the whole, and its
+/// pixels are as large as it says.
+fn webp_frame(body: &[u8], whole: (u32, u32)) -> Option<Vec<u8>> {
+    let size = (le24(body, 6)? + 1, le24(body, 9)? + 1);
+    let (left, top) = (le24(body, 0)? * 2, le24(body, 3)? * 2);
+    if left + size.0 > whole.0 || top + size.1 > whole.1 {
+        return None;
+    }
+    let mut out = body.get(..16)?.to_vec();
+    let mut pixels = false;
+    let mut at = 16;
+    while at < body.len() {
+        let (name, part, next) = webp_part(body, at)?;
+        match name {
+            b"VP8 " | b"VP8L" if webp_size(name, part)? == size => {
+                pixels = true;
+                webp_chunk(&mut out, name, part);
+            }
+            b"VP8 " | b"VP8L" => return None,
+            b"ALPH" => webp_chunk(&mut out, name, part),
+            _ => {}
+        }
+        at = next;
+    }
+    pixels.then_some(out)
 }
 
 fn webp_chunk(out: &mut Vec<u8>, name: &[u8], body: &[u8]) {
@@ -561,6 +632,123 @@ mod tests {
         let lossless = chunk(b"VP8L", &[&[0x2f], &packed[..]].concat());
         let lossless = read(&file(lossless));
         assert_eq!((lossless.width, lossless.height), (640, 480));
+    }
+
+    fn riff(chunks: &[u8]) -> Vec<u8> {
+        let length = u32::try_from(chunks.len() + 4).unwrap().to_le_bytes();
+        [b"RIFF".as_slice(), &length, b"WEBP", chunks].concat()
+    }
+
+    fn riff_chunk(name: &[u8], body: &[u8]) -> Vec<u8> {
+        let mut all = Vec::new();
+        webp_chunk(&mut all, name, body);
+        all
+    }
+
+    /// Packed pixels that say this size, of the two kinds.
+    fn packed(width: u16, height: u16) -> [Vec<u8>; 2] {
+        let sides = [width.to_le_bytes(), height.to_le_bytes()].concat();
+        let lossy = [b"\0\0\0\x9d\x01\x2a".as_slice(), &sides].concat();
+        let both = u32::from(width - 1) | (u32::from(height - 1) << 14);
+        let lossless = [&[0x2f], &both.to_le_bytes()[..]].concat();
+        [riff_chunk(b"VP8 ", &lossy), riff_chunk(b"VP8L", &lossless)]
+    }
+
+    /// The beginning of the long form, for this size.
+    fn extended(width: u32, height: u32) -> Vec<u8> {
+        let side = |side: u32| (side - 1).to_le_bytes()[..3].to_vec();
+        let body = [vec![0; 4], side(width), side(height)].concat();
+        riff_chunk(b"VP8X", &body)
+    }
+
+    /// A frame of one that moves, at `left` times two.
+    fn moving(left: u32, width: u32, height: u32, inside: &[u8]) -> Vec<u8> {
+        let number = |number: u32| number.to_le_bytes()[..3].to_vec();
+        let head = [
+            number(left),
+            number(0),
+            number(width - 1),
+            number(height - 1),
+            number(100),
+            vec![0],
+        ];
+        riff_chunk(b"ANMF", &[head.concat(), inside.to_vec()].concat())
+    }
+
+    #[test]
+    fn no_picture_inside_a_webp_is_larger_than_what_it_says() {
+        let readable = |chunks: &[Vec<u8>]| clean(Kind::Webp, &riff(&chunks.concat())).is_some();
+        let small = packed(64, 48);
+        let large = packed(4000, 48);
+        for (small, large) in small.iter().zip(&large) {
+            assert!(readable(&[extended(64, 48), small.clone()]));
+            assert!(!readable(&[extended(64, 48), large.clone()]));
+            // Also without the long form, and in what follows the first one.
+            assert!(!readable(&[small.clone(), large.clone()]));
+            assert!(!readable(&[extended(64, 48), small.clone(), large.clone()]));
+            // A header that says so after the pixels doesn't count.
+            assert!(!readable(&[large.clone(), extended(64, 48)]));
+
+            let whole = extended(64, 48);
+            assert!(readable(&[whole.clone(), moving(0, 64, 48, small)]));
+            // Pixels that are larger than their frame says, and a frame that reaches outside.
+            assert!(!readable(&[whole.clone(), moving(0, 64, 48, large)]));
+            assert!(!readable(&[whole.clone(), moving(0, 4000, 48, large)]));
+            assert!(!readable(&[whole.clone(), moving(1, 64, 48, small)]));
+            let both = [small.clone(), large.clone()].concat();
+            assert!(!readable(&[whole.clone(), moving(0, 64, 48, &both)]));
+            // Without a whole, and without pixels.
+            assert!(!readable(&[moving(0, 64, 48, small)]));
+            assert!(!readable(&[whole, moving(0, 64, 48, b"")]));
+        }
+    }
+
+    #[test]
+    fn a_frame_and_a_loop_keep_nothing_that_they_dont_need() {
+        let [pixels, _] = packed(64, 48);
+        let notes = riff_chunk(b"XMP ", PLACE);
+        let whole = extended(64, 48);
+        let with = [pixels.clone(), notes].concat();
+        let animation = riff_chunk(b"ANIM", &[[0; 6].as_slice(), PLACE].concat());
+        let cleaned = read(&riff(
+            &[whole.clone(), animation, moving(0, 64, 48, &with)].concat(),
+        ));
+        let animation = riff_chunk(b"ANIM", &[0; 6]);
+        let wanted = [whole, animation, moving(0, 64, 48, &pixels)].concat();
+        assert_eq!(cleaned.bytes, riff(&wanted));
+
+        // Room for more in the block that says how often it plays, and a second such block.
+        let head = b"GIF89a\x01\0\x01\0\0\0\0".to_vec();
+        let plays = b"\x21\xff\x0bNETSCAPE2.0\x03\x01\0\0".to_vec();
+        let more = [plays.as_slice(), b"\x10", PLACE, b"\0"].concat();
+        let again = [plays.as_slice(), b"\0"].concat();
+        let delay = [b"\x21\xf9\x04\0\x0a\0\0\x10".as_slice(), PLACE, b"\0"].concat();
+        let frame = b"\x2c\0\0\0\0\x01\0\x01\0\0\x02\x02\x4c\x01\0\x3b".to_vec();
+        let picture = [head.clone(), more, again.clone(), delay, frame.clone()].concat();
+        let delay = b"\x21\xf9\x04\0\x0a\0\0\0".to_vec();
+        assert_eq!(read(&picture).bytes, [head, again, delay, frame].concat());
+    }
+
+    #[test]
+    fn a_png_with_a_second_header_or_a_frame_that_reaches_outside_is_not_read() {
+        let header = [
+            &64_u32.to_be_bytes()[..],
+            &48_u32.to_be_bytes(),
+            &[8, 2, 0, 0, 0],
+        ];
+        let header = png_chunk(b"IHDR", &header.concat());
+        let start = [b"\x89PNG\r\n\x1a\n".to_vec(), header.clone()].concat();
+        let end = png_chunk(b"IEND", b"");
+        let frame = |width: u32, left: u32| {
+            let numbers = [0, width, 48, left, 0].map(u32::to_be_bytes);
+            png_chunk(b"fcTL", &[numbers.concat(), vec![0; 6]].concat())
+        };
+        let readable =
+            |chunk: Vec<u8>| clean(Kind::Png, &[&start[..], &chunk, &end].concat()).is_some();
+        assert!(readable(frame(64, 0)));
+        assert!(!readable(frame(4000, 0)));
+        assert!(!readable(frame(64, 1)));
+        assert!(!readable(header));
     }
 
     #[test]

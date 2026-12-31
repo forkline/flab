@@ -5,20 +5,25 @@
 //! waits in `pictures/` in the data folder, for a day at most. With the message it moves into the
 //! folder of the conversation.
 
-use std::fs;
+use std::fs::{self, File};
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use flab_runner::asker::Asker;
-use flab_runner::talk::{self, MOST_IN_A_MESSAGE, PICTURES, Picture, PictureKind, What, WithBytes};
+use flab_runner::talk::{
+    self, MOST_IN_A_MESSAGE, PICTURES, Picture, PictureKind, What, WithBytes, megabytes,
+};
 
 use crate::error::at;
-use crate::{Core, Error, Result, may_talk, new_id};
+use crate::{Core, Error, Result, lines, may_talk, new_id};
 
 /// How long one waits for a message that names it.
 const KEPT_FOR: Duration = Duration::from_secs(24 * 60 * 60);
 /// As many bytes of them wait at once.
 const MOST_WAITING: u64 = 100_000_000;
+/// The file in the data folder that one upload at a time holds.
+const ONE_AT_A_TIME: &str = "pictures.lock";
 
 impl Core {
     fn waiting_pictures(&self) -> PathBuf {
@@ -31,13 +36,22 @@ impl Core {
         let picture = talk::accept_picture(&new_id()?, name, bytes)?;
         self.forget_old_pictures();
         let folder = self.waiting_pictures();
-        if size(&folder)?.saturating_add(picture.about.bytes) > MOST_WAITING {
-            return Err(Error::Conflict(format!(
-                "pictures that no message names yet take {MOST_WAITING} bytes at most: send them or \
-                 take them out, or wait until they are a day old"
-            )));
-        }
-        talk::put_picture(&folder, &picture)?;
+        let lock = self.data().join(ONE_AT_A_TIME);
+        let mut file = File::options();
+        file.create(true).append(true).mode(0o600);
+        file.open(&lock).map_err(at(&lock))?;
+        // Looking how much waits and adding to it is one step, or uploads at the same time would
+        // each find room.
+        lines::locked(&lock, |_| {
+            if size(&folder)?.saturating_add(picture.about.bytes) > MOST_WAITING {
+                return Err(Error::Conflict(format!(
+                    "pictures that no message names yet take {} at most: send them or take them \
+                     out, or wait until they are a day old",
+                    megabytes(MOST_WAITING)
+                )));
+            }
+            Ok(talk::put_picture(&folder, &picture)?)
+        })?;
         Ok(picture.about)
     }
 
@@ -85,14 +99,26 @@ impl Core {
             if let (None, Some(own)) = (&found, &own) {
                 found = talk::get_picture(own, id)?;
             }
-            found.ok_or_else(|| {
-                Error::Conflict(format!(
-                    "there is no picture {id:?} any more, so add it again: one that no message \
-                     names is kept for a day"
-                ))
-            })
+            found.ok_or_else(|| self.no_picture(id))
         };
         ids.iter().map(find).collect()
+    }
+
+    /// Why there is no picture of this id for a message.
+    fn no_picture(&self, id: &str) -> Error {
+        let all = fs::read_dir(self.conversations_dir());
+        let elsewhere = all.into_iter().flatten().flatten().any(|one| {
+            let folder = one.path().join(PICTURES);
+            talk::get_picture(&folder, id).is_ok_and(|found| found.is_some())
+        });
+        Error::Conflict(if elsewhere {
+            format!("the picture {id:?} is in another conversation: add it again to send it here")
+        } else {
+            format!(
+                "there is no picture {id:?} any more, so add it again: one that no message names \
+                 is kept for a day"
+            )
+        })
     }
 
     /// After a message has them. They are in its conversation then.

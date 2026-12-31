@@ -50,7 +50,7 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Extension, Router};
 use flab_runner::asker::Asker;
-use flab_runner::talk::LARGEST_PICTURE;
+use flab_runner::talk::{LARGEST_PICTURE, megabytes};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -312,7 +312,8 @@ async fn add_picture(
     may_talk(&by)?;
     let body = body.map_err(|rejection| {
         Error::Invalid(if rejection.status() == StatusCode::PAYLOAD_TOO_LARGE {
-            format!("a picture can have {LARGEST_PICTURE} bytes: make it smaller first")
+            let most = megabytes(LARGEST_PICTURE as u64);
+            format!("a picture can have {most}: make it smaller first")
         } else {
             rejection.body_text()
         })
