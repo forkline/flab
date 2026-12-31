@@ -101,6 +101,7 @@ flab.watch('conversation', async (conversation, view) => {
 - **Nothing piles up.** While `show` works, what is new is put together. If it gives back a promise, Flab waits for that too.
 - **Older entries** come with `{ before: entries[0].n }`, as long as `more` is true.
 - **A step that is one of Flab's own operations** has `operation`, such as `show_tool`, and `about`, such as the name of the tool. The engine's name for it is for the agent, so `sayOperation` gives the words for people. `path`, `command`, `new` and `bytes` are there if the engine says them.
+- **A message can have `pictures`,** each with `name`, `mime`, `bytes`, `width` and `height`. `view.picture(conversation, id)` gives its bytes, for now only to Flab’s own tool. Any other shows the name.
 - **Other agents** are one entry each. `{ agent: id }` gives the entries of that one, and `{ agent: 'all' }` those of all.
 - **All texts come from a person, a model or a program.** Show them as text, and never as HTML.
 

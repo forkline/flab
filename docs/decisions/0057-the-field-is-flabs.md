@@ -1,6 +1,6 @@
 # 0057. In a conversation only you send, you see what goes along, and it becomes work through a summary that you edit
 
-**Accepted** on 24 December 2026. Notes of a product are a card and a next step ([0106](0106-notes-of-a-product.md)). **Proposed** on 28 December 2026, and not built: [Staying, or one after the other](#staying-or-one-after-the-other). **Changed** on 29 December 2026: [how the conversation looks](../plans/conversation-window.md), with one question at a time, and with nothing that warns of what you chose.
+**Accepted** on 24 December 2026. Notes of a product are a card and a next step ([0106](0106-notes-of-a-product.md)). **Proposed** on 28 December 2026, and not built: [Staying, or one after the other](#staying-or-one-after-the-other). **Changed** on 29 December 2026: [how the conversation looks](../plans/conversation-window.md), with one question at a time, and with nothing that warns of what you chose. **Changed** on 31 December 2026: [pictures at the field](#pictures).
 
 ## Context
 
@@ -153,7 +153,7 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 
 **Nothing goes on a card without a press on "Add what is selected",** also not in a new conversation, except the cards of a goal ([0104](0104-a-goal-and-its-notes.md)) and the one with the [notes of the product](0106-notes-of-a-product.md#which-notes-reach-an-agent). Flab makes these, you see them before you send, and you can take them off. The form for a new one is always there, so there is no moment of opening, and a tool selects things by itself, also the moment it opens.
 
-- **Pictures go along too, as pictures and not as cards.** They are added on their own and the message names them ([0061](0061-a-conversation.md#pictures-in-a-message)).
+- **Pictures go along too, as pictures and not as cards.** They are added on their own and the message names them ([0061](0061-a-conversation.md#pictures-in-a-message)). How they get to the field is [below](#pictures).
 - **"Selected" is what the panels of this workspace have selected,** without the conversation itself. A tool can change that at any time, so the card says what Flab read about the thing, under Flab's own title that begins with its kind. A tool has no part in a card's words.
 - **The button says what it adds,** with the titles that Flab would put on the cards, and more than 10 it refuses before the press. It waits again when what it says changes. "Remove" waits on its own, so a tool can't hold it back. A card of evidence has its run or conversation in its title, because every run has a diff. How many cards go along is a line of its own above the field, which nothing covers or shrinks.
 - **A card shows what draws nothing:** invisible and blank characters by their number, long runs of empty lines and spaces as a count, and how much there is, also while it is closed.
@@ -167,6 +167,38 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 - **What fits on neither is counted** (`lost`), and the strip says it outside of the text, so that a line in a stranger's text can't pass for Flab's.
 - **What was sent is recorded word for word** with the message, and so is what was cut off. So the conversation still shows it when the run or the file has changed, and a restart loses nothing.
 - A conversation names the cards of a waiting message by title only. A tool that may read conversations gets that answer too. All of a card comes back to whoever takes the message back.
+
+### Pictures
+
+**Paste one, drop one on the field, or choose one with "Add a picture".** The button opens the chooser of the computer or the phone, which also works with the keyboard alone. A message can also be only pictures.
+
+- **Pasted text stays text.** Many programs put a picture of the text beside it, such as a table from a spreadsheet. Then only the text goes in. A copied file has its name as text, and there the picture counts.
+- **A drop beside the field does nothing,** because the browser would open the file in place of Flab.
+- **What isn't a picture is said and not added.** More than 10 don't go into one message, and Flab says how many it left out.
+
+**Each one has a small picture above the field at once,** with its name, how large it is and a button to take it out. The name is a stranger's text, so invisible characters are shown.
+
+- **While it is on its way, it says so.** A press on "Send" is kept, and the message goes when all of them are there. It doesn't go by itself if one was refused, or if anything of the message changed since the press.
+- **One that is refused stays with its reason,** in the core's own words, and holds the message until you take it out or try again. The text and the other pictures stay as they are.
+- **One that no message names lasts a day** at the core. After that it says so in its place, and has to be added again.
+
+**The page makes a picture smaller before it goes.** Every later turn sends it again, and a model makes a large one smaller anyway, so that text in it gets worse in a way that nobody sees.
+
+- **What has at most 2,000 pixels a side and 500 KB goes as it is.** A larger one gets 2,000 pixels for its longer side. A long narrow one, such as a whole page or the screen of a phone, keeps up to 3,000 pixels, or its text couldn't be read.
+- **It stays without loss if it is small enough that way.** Otherwise it becomes WebP, or JPEG where the browser can't write WebP, in a quality at which small text stays sharp.
+- **It says from what size it was made smaller.** Below half of it, it also says that small text may be hard to read. The small picture opens large, so you can look.
+- **What moves is never made smaller,** because only its first picture would be left. It goes as it is up to the limits of the core. Above them it is refused, with that reason.
+- **A kind that the core doesn't take,** such as AVIF or HEIC, becomes one that it takes if the browser can read it.
+
+**A draft keeps its pictures** through another conversation, another tab and a reload: their ids, names, sizes and a preview of at most 160 pixels, in the storage of the browser. One that hadn't arrived before a reload is gone, so the browser asks before it leaves. The ids of a message that you take back are only good in its own conversation, and a draft never leaves that.
+
+**If the engine takes no pictures, the button says so,** with the reason from [its description](0007-acp-for-engines.md#a-harness-describes-itself). If nobody knows yet, the button works and Flab claims nothing. That a model can't look at pictures, no engine says, so the page doesn't say it either.
+
+**In the conversation a picture stands in its message,** as large as fits, and in the list of waiting messages as a small one. A press opens it large, and `Esc` closes it.
+
+- **Flab's own tool gets it through the page,** with one request that names a conversation, a message's picture and nothing else: `view.picture`. Its frame still has no network. The right is `flab/conversation`, for a conversation of this computer.
+- **A tool that isn't Flab's own gets only the name, kind and size.** A screenshot can show more than anybody meant to say, and a person who lets a tool read conversations thinks of words. Your copy of our tool shows the name instead. That can be opened later without a new form.
+- **It is made into an address of the page itself (`blob:`),** and given back when the conversation or the large view closes.
 
 ### What the engine gets
 
@@ -240,6 +272,11 @@ How this is done is in [the plan](../plans/wave-4-the-working-day.md#9-next-step
 | The core keeps each card until it is sent | Looking would change something, and a restart would lose it |
 | `read_along` reads the thing as it is at that moment | A stranger could change a ticket after you looked, and the engine would get what nobody saw |
 | Read the rest again when the message is written | It is another text if the thing changed, and then there is none |
+| Send a picture as it is, and let the core refuse it | A screenshot of a large screen is often above the limit, and every person would have to make it smaller by hand |
+| Make a moving picture stand still | The movement is what somebody wanted to show, and the engine would get another picture than they chose |
+| Keep the picture itself in the browser's storage | It holds about 5 MB for everything, and two screenshots would fill it |
+| Upload only when the message is sent | A refusal would come after the press, and a slow line would hold the message |
+| Give each tool a web address for a picture | The frames have no network, and an address could carry something out |
 | **From a conversation to work** | |
 | The engine always writes the summary | It costs time and money, needs an engine that still works, and can be wrong in a way that sounds right |
 | A second session writes it, so that the first stays clean | It would have to read all of it again. ACP has no stable way to split a session. |
