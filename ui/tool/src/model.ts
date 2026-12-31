@@ -954,11 +954,11 @@ export interface ConversationSummary {
    * end of it. Missing if its folder can’t be read.
    */
   since?: string
-  /** The first 300 characters of your last message. Only for Flab’s own tools. */
+  /** The first 300 characters of your last message. Only for Flab’s own tools, not in a search. */
   wanted?: string
   /**
    * The open question, or the end of the latest answer, in at most 1,000 characters. Missing while
-   * it works. Only for Flab’s own tools.
+   * it works. Only for Flab’s own tools, not in a search.
    */
   came?: string
   /**

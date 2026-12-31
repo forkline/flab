@@ -717,6 +717,7 @@ impl Core {
         let left = self.left_over(&all)?;
         all.truncate(limit);
         self.place_conversations(&mut all)?;
+        self.unsynced_index().add_words(&mut all)?;
         if filter.sizes {
             for one in &mut all {
                 let id = &one.reference.id;

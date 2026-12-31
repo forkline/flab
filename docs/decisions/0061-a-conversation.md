@@ -97,6 +97,7 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 - **`held` and `failed` are two facts.** A message that is held was never sent, and still waits for you. A turn that failed was sent.
 - **`came` is missing while it works.** An answer arrives piece by piece, and the list doesn't read the record again for each one, so it would be old.
 - **The words are for Flab's own tools.** A tool of your own gets neither `wanted` nor `came`, and a list tells it only that something failed or is held. A query has only `held`, as `yes`.
+- **`wanted` and `came` are in the list and with `read`,** not in search results. A list takes them for the rows that it gives, [so that 1,000 conversations are listed about as fast as before](../experiments/0150-a-list-that-says-more.md).
 
 **What you did with it isn't in the conversation:** that you dealt with an answer, put it off or pinned it is about your attention, and no agent and no other reader has to know. It is in one small file in the data folder, `attention.json`, with an entry for each conversation. Losing it shows everything once more. Runs have no entry yet.
 

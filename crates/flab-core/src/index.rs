@@ -473,6 +473,19 @@ impl Index {
         Ok(conversations.collect::<rusqlite::Result<_>>()?)
     }
 
+    /// Puts `wanted` and `came` into these, which `conversations` leaves out.
+    pub fn add_words(&self, some: &mut [ConversationSummary]) -> Result<()> {
+        let query = "SELECT json_extract(json, '$.wanted'), json_extract(json, '$.came')
+                     FROM conversation WHERE id = ?";
+        let mut query = self.db.prepare_cached(query)?;
+        for one in some {
+            let words = |row: &Row<'_>| Ok((row.get(0)?, row.get(1)?));
+            let found = query.query_row([&one.reference.id], words).optional()?;
+            (one.wanted, one.came) = found.unwrap_or_default();
+        }
+        Ok(())
+    }
+
     /// The conversation that was made with this key.
     pub fn conversation_of(&self, key: &str) -> Result<Option<String>> {
         conversation_of(&self.db, key)
@@ -982,6 +995,10 @@ fn update_conversation(
     let dir = all.join(id);
     let (conversation, key) = conversations::read(watches.look(&dir, id), &dir, id);
     let now = to_json(&conversation);
+    // A list reads the summary of every conversation to give some of them, so the long words are
+    // only in `json`. See `Index::add_words`.
+    let mut summary = conversation.summary.clone();
+    (summary.wanted, summary.came) = (None, None);
     let query = "SELECT json FROM conversation WHERE id = ?";
     let before: Option<String> = index.query_row(query, [id], |row| row.get(0)).optional()?;
     index.execute(
@@ -992,7 +1009,7 @@ fn update_conversation(
             key,
             conversation.summary.started.map(sortable),
             to_json(stamp),
-            to_json(&conversation.summary),
+            to_json(&summary),
             now,
         ],
     )?;
