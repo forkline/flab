@@ -221,7 +221,7 @@ test('the line gives way to an approval, whose buttons stay in view', async ({ p
     await resize(page, { width, height })
     await expect(line(page)).toHaveCount(0)
     await expect(allow).toBeInViewport({ ratio: 1 })
-    await expect(press(page, 'Deny')).toBeInViewport({ ratio: 1 })
+    await expect(press(page, 'No')).toBeInViewport({ ratio: 1 })
   }
   await click(page, 'Allow once')
   await expect(line(page)).toBeVisible()
