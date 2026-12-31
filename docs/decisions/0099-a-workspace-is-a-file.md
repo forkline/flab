@@ -56,7 +56,7 @@ A workspace is `workspaces/<name>.yaml` in the Flab repository: a title and a tr
 
 **In Flab's own Work there is one place for all of it,** at the right of the conversation, whether it comes from a list, a conversation or the commands. More than one are tabs there. So the conversation never gets narrower with the second thing that you open, and it's always clear where to look. With one of its lists and something at the right, "Keep" writes 20, 40 and 40 of 100 as widths, which is what you saw. Work that you arranged yourself, and a file of that name, go by the rule above as before.
 
-**Below 1200 pixels the lists of Flab's own Work give way** while something is at the right, because three columns would leave the conversation about 300. Closing it brings them back, and so does going to a list by its name. They stay loaded meanwhile. The keyboard goes from the list to what came. While you arrange, all panels are there.
+**Below 1200 pixels the lists of Flab's own Work give way** while something is at the right, because three columns would leave the conversation about 300. Closing it brings them back, and so does going to a list by its name. They stay loaded meanwhile. The keyboard goes from the list to what came. What comes to the right without you, such as the first work item, which its list selects, takes no list away: until you open it, it is what gives way. While you arrange, all panels are there.
 
 **Opening what is open goes to it,** as what you opened now stays: with "Open" from the commands or in Tools, and for a thing that a panel of that tool already shows. It comes to the front and gets the keyboard. A second panel of a tool is made only if you ask for it, with "Another …" in the commands, which is there while one is open.
 

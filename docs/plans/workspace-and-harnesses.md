@@ -67,7 +67,7 @@ The list is on the left, the conversation in the middle, and what one looks at b
 
 - **The navigation is the narrow bar** in Work, so that there is room for three columns. At 1440 pixels the bar has 84, the list about 260, and the conversation and the change share the rest.
 - **The change is there only when you open it.** Without it, the conversation has the room. It is a tool like any other, and the same place takes another one.
-- **In a narrow window the list gives way.** Below about 1200 pixels, so also at 1024, the change takes the place of the list, and closing it brings the list back. Without the change, all stays as it is.
+- **In a narrow window the list gives way.** Below about 1200 pixels, so also at 1024, the change takes the place of the list, and closing it brings the list back. Only what a person opened does that. Without the change, all stays as it is.
 - **Whoever has arranged Work keeps their own arrangement.** "Arrange" can change this one like any other.
 
 T3 Code also has a card with the folder, the branch and the numbers of the change. Flab needs none: the line at the field says how much changed, and the one below it where the conversation works.

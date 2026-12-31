@@ -57,7 +57,11 @@ try {
   await resize(page, { width: 1440, height: 900 })
   await row.click()
   await expect(slot(page, 'Work item')).toBeVisible()
-  await each((_, theme, width) => shot('item', theme, width))
+  await each(async (page, theme, width) => {
+    // After a reload, a narrow window has the list again until somebody asks for the item.
+    await command(page, 'Open Work item')
+    await shot('item', theme, width)
+  })
   await resize(page, { width: 1440, height: 900 })
   await command(page, 'Open Runs')
   await expect(slot(page, 'Runs')).toBeVisible()

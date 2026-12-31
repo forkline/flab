@@ -313,27 +313,37 @@ const leaves = (cell: Cell): Extract<Cell, { ids: number[] }>[] =>
 
 /** In a window as narrow as this, the lists of Work give way to what one looks at. */
 const cramped = new MediaQuery('width < 1200px')
-/** The lists that aren't seen now. They stay in the page, and come back when nothing is beside. */
+/**
+ * What isn't seen now: the lists, once somebody opened something beside the conversation, and until
+ * then what came there by itself, such as the first work item, which its list selects. It stays in
+ * the page.
+ */
 const givesWay = $derived.by(() => {
   const sides = board.sides()
-  if (!sides || phone || isArranging || !cramped.current || sides.beside.length === 0) return []
+  if (!sides || phone || isArranging || !cramped.current) return []
+  if (sides.lists.length === 0 || sides.beside.length === 0) return []
+  if (!sides.beside.some(({ id, panel }) => !panel || raised.includes(id))) return sides.beside
   // One that somebody goes to by name is there again.
   const isWanted = sides.lists.some(({ id }) => id === raised.at(-1))
   return isWanted ? [] : sides.lists
 })
 
-// Who chose something in a list that gives way goes on in what came instead.
-let wasInList = false
+// Whoever was in what gives way goes on in what came instead, or in the conversation.
+let wasInIt = false
 $effect.pre(() => {
-  wasInList = givesWay.some(({ id }) =>
+  wasInIt = givesWay.some(({ id }) =>
     document.getElementById(`slot-${id}`)?.contains(document.activeElement),
   )
 })
 $effect(() => {
-  if (givesWay.length === 0 || !wasInList) return
-  wasInList = false
-  const front = untrack(() => frontOf(board.sides()?.beside.map(({ id }) => id) ?? []))
-  document.getElementById(`slot-${front}`)?.focus({ preventScroll: true })
+  if (givesWay.length === 0 || !wasInIt) return
+  wasInIt = false
+  const next = untrack(() => {
+    const sides = board.sides()
+    const beside = sides?.beside.filter((slot) => !givesWay.includes(slot)) ?? []
+    return frontOf(beside.map(({ id }) => id)) ?? sides?.talks?.id
+  })
+  document.getElementById(`slot-${next}`)?.focus({ preventScroll: true })
 })
 
 const grid = $derived.by(() => {
@@ -343,8 +353,9 @@ const grid = $derived.by(() => {
   if (sides) {
     const at = (id: string) => sides.ids.lists.includes(id)
     const lists = layout.columns.filter((column) => panelsIn([column]).some(({ id }) => at(id)))
-    const { columns, column } = columnsOf(givesWay.length > 0 ? [] : lists)
-    const ids = sides.beside.map(({ id }) => id)
+    const areListsSeen = !sides.lists.some((slot) => givesWay.includes(slot))
+    const { columns, column } = columnsOf(areListsSeen ? lists : [])
+    const ids = sides.beside.filter((slot) => !givesWay.includes(slot)).map(({ id }) => id)
     if (sides.talks) columns.push(column(undefined, [{ height: 1, ids: [sides.talks.id] }]))
     if (ids.length > 0) columns.push({ needs: 'beside', cells: [{ height: 1, ids }] })
     return place(columns)

@@ -168,7 +168,7 @@ Where the navigation sits is a setting of its own: as it fits, side, top, narrow
 | Width | What changes |
 | --- | --- |
 | 1200 px or more | Nothing |
-| 1000 to 1199 px | In Work, the lists give way while something is open at the right of the conversation |
+| 1000 to 1199 px | In Work, the lists give way while something that you opened is at the right of the conversation |
 | 760 to 999 px | The same, and the side navigation becomes the narrow bar |
 | Below 760 px | Navigation at the bottom with Today, Work and Runs. One tool at a time. Selecting something opens the tool that shows it. Factories, Tools, Setup and Settings are in the commands. Today has a link to Setup while something is left there, and then to Settings, where one part is a page. |
 

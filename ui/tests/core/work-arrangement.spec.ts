@@ -104,6 +104,11 @@ test('the keyboard goes on in what came instead of the list', async ({ page, cre
   const item = page
     .frameLocator('iframe[title="Work items"]')
     .getByRole('button', { name: /^Move billing/ })
+  // Its list selects the first one by itself, and that takes nothing away.
+  await expect(item).toHaveAttribute('aria-current', 'true')
+  await page.waitForTimeout(500)
+  await expect(list(page)).toBeVisible()
+  await expect(slot(page, 'Work item')).toBeHidden()
   await item.focus()
   await item.press('Enter')
   await expect(slot(page, 'Work item')).toBeVisible()
@@ -166,14 +171,20 @@ for (const width of [1440, 390]) {
     await bench.openToday(page)
     const steps = page.getByRole('region', { name: 'First steps', exact: true })
     await expect(steps).toBeVisible()
-    const needs = await box(page, 'Needs you')
     // On a phone, the panels of the other column come first.
     const next = width < 500 ? 'Agenda' : 'Now'
-    const [below, after] = [await steps.boundingBox(), await box(page, next)]
-    expect(below?.y).toBeGreaterThan(needs.top)
-    expect(after.top).toBeGreaterThanOrEqual((below?.y ?? 0) + (below?.height ?? 0))
-    expect(below?.x).toBeCloseTo(needs.left, 0)
-    expect(below?.width).toBeCloseTo(needs.width, 0)
+    // The page may still be getting its height from what the panels say.
+    await expect(async () => {
+      const [needs, below, after] = [
+        await box(page, 'Needs you'),
+        await steps.boundingBox(),
+        await box(page, next),
+      ]
+      expect(below?.y).toBeGreaterThan(needs.top)
+      expect(after.top).toBeGreaterThanOrEqual((below?.y ?? 0) + (below?.height ?? 0))
+      expect(below?.x).toBeCloseTo(needs.left, 0)
+      expect(below?.width).toBeCloseTo(needs.width, 0)
+    }).toPass({ timeout: 10_000 })
 
     // Closing them leaves no hole.
     await steps.getByRole('button', { name: 'Don’t show this again' }).click()
