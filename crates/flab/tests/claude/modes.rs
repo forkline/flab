@@ -6,7 +6,7 @@ use flab_runner::Mode;
 use flab_runner::talk::What;
 use serde_json::{Value, json};
 
-use crate::bench::{Chat, say};
+use crate::bench::{Chat, say, wait_until};
 
 /// The mode changes without Flab, as when plan mode is left.
 fn switches_to(mode: &str) -> Value {
@@ -414,4 +414,25 @@ fn a_mode_that_cannot_be_set_again_stays_the_one_of_the_conversation() {
     let recorded: Vec<Value> = recorded.map(|one| one["mode"].clone()).collect();
     // The second is the list of the session that didn't take it.
     assert_eq!(recorded, ["nope", "nope", "plan"]);
+}
+
+#[test]
+fn a_mode_that_claude_left_by_itself_is_set_when_a_person_chooses_it_again() {
+    // As when a plan is approved: Claude goes on in a mode that asks less.
+    let turns = json!([[switches_to("acceptEdits"), {"say": "One."}], say("Two.")]);
+    let chat = Chat::new(&json!({"turns": turns}));
+    chat.choose_mode("plan");
+    chat.say("First");
+    let mut runner = chat.runner("3");
+    wait_until("the first turn to end", || {
+        chat.events_of("turn.ended").len() == 1
+    });
+    assert_eq!(now(&chat).0, "acceptEdits");
+    chat.choose_mode("plan");
+    chat.say("Second");
+    assert!(runner.wait().unwrap().success());
+    assert_eq!(chat.words(), "One.Two.");
+    assert_eq!(chat.starts().len(), 1, "it has to be the same process");
+    assert_eq!(set_in_claude(&chat), ["plan", "plan"]);
+    assert_eq!(now(&chat), ("plan".to_owned(), None));
 }

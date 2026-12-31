@@ -697,9 +697,15 @@ impl Talk {
                     Speaker::Nobody => {}
                 }
                 if speaker == Speaker::Main
-                    && let Some(mode) = engine::mode_in(&params["update"])
+                    && let Some(now) = engine::settings_in(&params["update"])
                 {
-                    self.mode = Some(mode);
+                    if now.mode.is_some() {
+                        self.mode = now.mode;
+                        if let Some(opened) = &mut self.opened {
+                            opened.modes = now.modes;
+                        }
+                    }
+                    self.model = now.model.or(self.model.take());
                 }
                 let meta = &params["update"]["_meta"];
                 if let Ok(mut runs_on) =
