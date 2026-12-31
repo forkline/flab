@@ -38,12 +38,12 @@
 
 **The command palette finds conversations too.** `Ctrl+K`, a word and Enter open one, also an old one that the list doesn't show. It asks the same search as the list of all conversations.
 
-- **Commands come first, and nothing moves them.** The conversations stand below them, under a heading of their own, because their titles are words from outside and could look like a command. A command that a tool adds after that goes below the conversations, so Enter and a press do what they did.
-- **A conversation counts after half a second at its place,** like every button that has just appeared ([0057](0057-the-field-is-flabs.md)), and is pale until then. Enter before that does nothing and isn't kept for later. A command counts at once, as before.
+- **Commands come first, and nothing moves them.** The conversations stand below them, under a heading of their own, because their titles are words from outside and could look like a command. A command that a tool adds after that goes below the conversations, under a heading as well, so Enter and a press do what they did.
+- **A conversation counts after half a second at its place,** like every button that has just appeared ([0057](0057-the-field-is-flabs.md)), and is pale until then, also the chosen one. Enter before that does nothing and isn't kept for later. A command counts at once, as before.
 - **The line below the list says how far the search is,** and nothing in it can be pressed: that Flab still looks, how many it found, that it found none, or why it couldn't look. "None" is said only after an answer. What was found for other words goes with the first new letter.
 - **Five are shown, the newest first.** If there are more, the last row leads to the list of all conversations with the same words in its search. "Find or delete conversations" is a command as well.
-- **One that is found by its title opens where it is.** Otherwise its row quotes the newest place with the words and says who wrote it, and it opens at that place.
-- **Deleting stays in the list of all conversations.** A palette is for quick presses.
+- **One that is found by its title opens where it is,** however often the words come later: the search always says that the title has them, beside the last three places. Otherwise its row quotes the newest place with the words and says who wrote it, and it opens at that place.
+- **Deleting stays in the list of all conversations.** A palette is for quick presses. One that was deleted while the palette was open says that it isn't there any more when you open it.
 - **No tool learns what you type there or what is found.** The palette is Flab's own dialog, and the search is a request of Flab's page. The conversation that you open reaches tools as any other that you open does.
 
 **All of this is in Flab's own part of the page.** A tool can't delete, and neither can an agent or a connector: the same rule as for sending a message. A program that has Flab's token can delete, as it can send messages.

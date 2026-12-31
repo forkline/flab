@@ -1,10 +1,10 @@
 /** Conversations in the palette: below the commands, found by their words, and never in the way. */
 import type { Page } from '@playwright/test'
-import { command, slot, tool } from '../flab.ts'
+import { command, slot } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut, unseen } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench, Turns } from './bench.ts'
-import { more, openTalk, status, talk, write } from './talking.ts'
+import { more, openTalk, rowOf, status, strip, talk, write } from './talking.ts'
 
 const palette = (page: Page) => page.getByRole('dialog', { name: 'Commands' })
 const option = (page: Page, name: string | RegExp) => palette(page).getByRole('option', { name })
@@ -50,7 +50,7 @@ test('the keyboard opens an old conversation by a word that is only in its first
   page,
   create,
 }) => {
-  const bench = await create({ talk: done(2) })
+  const bench = await create({ talk: done(5) })
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Count the walruses')
@@ -72,9 +72,8 @@ test('the keyboard opens an old conversation by a word that is only in its first
   )
   await page.reload()
   await command(page, 'New conversation')
-  const list = tool(page, 'Conversations')
-  await expect(list.getByRole('button', { name: /Feed the lions/ })).toBeVisible()
-  await expect(list.getByRole('button', { name: /A day at the zoo/ })).toHaveCount(0)
+  await expect(rowOf(page, /Feed the lions/)).toBeVisible()
+  await expect(rowOf(page, /A day at the zoo/)).toHaveCount(0)
 
   await type(page, 'walrus')
   await expect(talks(page)).toHaveCount(1)
@@ -89,12 +88,18 @@ test('the keyboard opens an old conversation by a word that is only in its first
   await expect(heading(page, 'A day at the zoo')).toBeVisible()
   await expect(talk(page).locator('article.sought')).toContainText('Count the walruses')
 
-  // By its title it opens where it is, with no place that was looked for.
+  // By its title it opens where it is, however often the word comes later.
+  const [lions] = (await bench.flab('conversations')).conversations
+  expect(lions.title).toBe('Feed the lions')
+  for (const what of ['meat', 'fish', 'cake'])
+    await bench.flab('talk', lions.ref.id, `Give the lions ${what}`)
   await type(page, 'lions')
   await expect(talks(page)).toHaveAttribute('aria-disabled', 'false')
   await expect(talks(page).locator('mark')).toHaveCount(0)
   await page.keyboard.press('Enter')
   await expect(heading(page, 'Feed the lions')).toBeVisible()
+  await expect(talk(page).getByText('Give the lions cake')).toBeVisible()
+  await expect(talk(page).locator('article.sought')).toHaveCount(0)
 })
 
 for (const width of [320, 390, 1360]) {
@@ -175,6 +180,7 @@ test('what comes late moves no command, and counts only once it was there for a 
       const row = dialog.querySelector<HTMLElement>('[role=group] [role=option]')
       if (!row) return
       early.disconnect()
+      dialog.setAttribute('data-color', getComputedStyle(row).color)
       const enter = { key: 'Enter', bubbles: true, cancelable: true }
       dialog.querySelector('input')?.dispatchEvent(new KeyboardEvent('keydown', enter))
       row.click()
@@ -184,7 +190,12 @@ test('what comes late moves no command, and counts only once it was there for a 
   })
   letWalrus()
   await expect(palette(page)).toHaveAttribute('data-early', 'pressed')
+  // It is the chosen one, and looks as pale as it is until it counts.
+  const pale = (await palette(page).getAttribute('data-color')) ?? ''
+  await expect(says(page)).toHaveCSS('color', pale)
+  await expect(talks(page)).toHaveAttribute('aria-selected', 'true')
   await expect(talks(page)).toHaveAttribute('aria-disabled', 'false')
+  await expect(talks(page)).not.toHaveCSS('color', pale)
   // What was found for the words before says nothing about these.
   const answered = page.waitForResponse((response) => response.url().endsWith('text=lions'))
   letLions()
@@ -196,11 +207,42 @@ test('what comes late moves no command, and counts only once it was there for a 
   const place = await talks(page).boundingBox()
   bench.write('flab/tools/walrus/extension.yaml', 'kind: tool\ntitle: Walrus\n')
   bench.write('flab/tools/walrus/main.ts', 'document.body.textContent = "A walrus"\n')
-  await expect(option(page, 'Open Walrus')).toBeVisible()
+  const added = palette(page).getByRole('group', { name: 'More commands' })
+  await expect(added.getByRole('option')).toHaveCount(1)
+  await expect(added.getByRole('option', { name: 'Open Walrus' })).toBeVisible()
   expect(await talks(page).boundingBox()).toEqual(place)
   await expect(talks(page)).toHaveAttribute('aria-selected', 'true')
   await page.keyboard.press('Enter')
   await expect(heading(page, 'Go to Today with a walrus')).toBeVisible()
+})
+
+test('one that was deleted while the palette is open is said to be gone', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: done(1) })
+  await bench.serve()
+  await begin(bench, 'Feed the lions')
+  await bench.open(page)
+  await type(page, 'lions')
+  await expect(talks(page)).toHaveAttribute('aria-disabled', 'false')
+
+  const other = await page.context().newPage()
+  await bench.open(other)
+  await command(other, 'Find or delete conversations')
+  await other.getByRole('button', { name: 'Delete “Feed the lions”' }).click()
+  const sure = other.getByRole('button', { name: 'Delete for good' })
+  await expect(sure).not.toHaveAttribute('aria-disabled', 'true')
+  await sure.click()
+  await expect(other.getByRole('dialog', { name: 'All conversations' })).toContainText(
+    'The conversation is deleted.',
+  )
+  await other.close()
+
+  await talks(page).click()
+  await expect(palette(page)).toHaveCount(0)
+  await expect(strip(page)).toContainText('This conversation isn’t there any more.')
+  await expect(strip(page).getByRole('button', { name: 'See all of them' })).toBeVisible()
 })
 
 test('a search that fails says so, and the commands are as before', async ({ page, create }) => {

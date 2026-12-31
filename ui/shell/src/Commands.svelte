@@ -271,9 +271,16 @@ function onkeydown(event: KeyboardEvent) {
         {#each talks as row, index (row.key)}{@render option(row, first.length + index)}{/each}
       </div>
     {/if}
-    {#each late as row, index (row.key)}
-      {@render option(row, first.length + talks.length + index)}
-    {/each}
+    {#if late.length > 0}
+      <!-- Without a heading, they would look like conversations. -->
+      <!-- biome-ignore lint/a11y/useSemanticElements: a listbox has no fieldset in it -->
+      <div role="group" aria-labelledby="commands-late">
+        <div id="commands-late" class="heading quiet">More commands</div>
+        {#each late as row, index (row.key)}
+          {@render option(row, first.length + talks.length + index)}
+        {/each}
+      </div>
+    {/if}
   </div>
   <p class="quiet" role="status">{says}</p>
 </dialog>
@@ -388,11 +395,6 @@ function onkeydown(event: KeyboardEvent) {
     }
   }
 
-  /* It counts in a moment. */
-  [aria-disabled='true'] {
-    color: var(--flab-text-quiet);
-  }
-
   [role='option']:hover {
     background: var(--flab-quiet);
   }
@@ -401,6 +403,11 @@ function onkeydown(event: KeyboardEvent) {
   [aria-selected='true']:hover {
     background: var(--flab-selected-fill);
     color: var(--flab-selected-text);
+  }
+
+  /* It counts in a moment, also the chosen one. */
+  [role='option'][aria-disabled='true'] {
+    color: var(--flab-text-quiet);
   }
 
   p {
