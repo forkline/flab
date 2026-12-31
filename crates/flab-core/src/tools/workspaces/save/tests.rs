@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use flab_factory::{read_draft, read_workspace, write_yaml};
@@ -132,6 +133,75 @@ fn a_panel_without_code_stays_what_the_file_says() {
     assert_eq!(out.len(), 1, "{out:?}");
     let (_, problems) = read_workspace(&text, Path::new("workspaces/x.yaml"));
     assert!(problems.is_empty(), "{problems:?}");
+}
+
+/// A panel that was made in the page says its title in its own part. What was arranged says none.
+#[test]
+fn a_panel_without_code_keeps_its_title() {
+    let made = |title: Option<&str>| {
+        let mut entry = json!({"id": "asked", "query": {"from": "flab/work"}, "show": "list"});
+        if let Some(title) = title {
+            entry["title"] = json!(title);
+        }
+        BTreeMap::from([("asked".to_owned(), entry)])
+    };
+    let columns = json!([{"panels": [panel("asked", "local/x.asked", json!({}))]}]);
+    let columns = arranged(columns, &["asked"]);
+    let written = |before: &str, own| {
+        let mut out = Vec::new();
+        let draft = read_draft(before).unwrap();
+        let wanted = merged(draft, &columns, ("x", &own), &|_, _| false, &mut out);
+        assert!(out.is_empty(), "{out:?}");
+        write_yaml(Some(before), &wanted).unwrap().text
+    };
+    let empty = "title: X\nlayout:\n  columns: []\n";
+    let text = written(empty, made(Some("Asked for")));
+    assert!(text.contains("title: Asked for"), "{text}");
+    let text = written(empty, made(None));
+    assert_eq!(text.matches("title:").count(), 1, "{text}");
+
+    // Once the file has the panel, what it says counts: a new title, or none any more.
+    let said = "title: X\nlayout:\n  columns:\n    - panels:\n        - id: asked\n          \
+                query: { from: flab/work }\n          show: list\n";
+    let titled = format!("{said}          title: Ours\n");
+    let text = written(&titled, made(Some("Asked for")));
+    assert_eq!(text, titled);
+    let text = written(said, made(Some("Asked for")));
+    assert_eq!(text, said);
+}
+
+/// The rest of its part goes into the file as it is.
+#[test]
+fn all_that_a_panel_made_here_says_goes_into_the_file() {
+    let entry = json!({
+        "id": "asked",
+        "title": "Asked for",
+        "inputs": {"product": {"kind": "flab/product", "follow": "workspace.product"}},
+        "selects": {"ticket": "flab/ticket"},
+        "reads": ["flab/work"],
+        "settings": {"label": {"title": "Label", "value": "bug"}},
+        "query": {"from": "flab/ticket"},
+        "show": "list",
+    });
+    let mut asked = panel("asked", "local/x.asked", json!({}));
+    asked["height"] = json!(2);
+    asked["hidden_when_empty"] = json!(true);
+    let columns = arranged(json!([{"panels": [asked]}]), &["asked"]);
+    let own = BTreeMap::from([("asked".to_owned(), entry.clone())]);
+    let empty = json!({"title": "X", "layout": {"columns": []}});
+    let wanted = merged(empty, &columns, ("x", &own), &|_, _| false, &mut Vec::new());
+    let mut said = entry;
+    said["height"] = json!("2");
+    said["when_empty"] = json!("hidden");
+    assert_eq!(wanted["layout"]["columns"][0]["panels"][0], said);
+}
+
+/// The title of a tool with a folder is its own, so one that was taken away stays away.
+#[test]
+fn a_title_that_was_taken_from_a_tool_leaves_the_file() {
+    let before = BEFORE.replace("- id: run\n", "- id: run\n          title: What it did\n");
+    let (text, _) = write(&before, &arranged(same_again(), &["list", "run", "pods"]));
+    assert_eq!(text, BEFORE);
 }
 
 #[test]

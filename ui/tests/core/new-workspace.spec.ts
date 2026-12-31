@@ -203,6 +203,9 @@ test('from "New workspace" to the dashboard of the case, with the page alone', a
 
   const file = readFileSync(bench.path('flab/workspaces/requests.yaml'), 'utf8')
   expect(file).toContain('title: Requests')
+  // The panel was made in the page. After the reload below, Flab may still show the tool as it built
+  // it before this file, so what the file says is read here.
+  expect(file).toContain('title: External requests')
   expect([...file.matchAll(/\{ title: ([^,}]+?)(?=,| \})/g)].map(([, name]) => name)).toEqual(
     titles,
   )
@@ -221,6 +224,36 @@ test('from "New workspace" to the dashboard of the case, with the page alone', a
   await expect(main(page)).not.toContainText('Only on this computer')
   await expect(slot(page, 'External requests')).toBeVisible()
   await expect(slot(page, 'Agents')).toBeVisible()
+})
+
+test('the file calls a panel made here what the page does, also in a copy', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await open(page, bench)
+  await make(page, 'Mine')
+  await button(main(page), 'Add a panel').click()
+  await button(dialog(page), 'Make a panel').click()
+  await form(page).getByLabel('Title', { exact: true }).fill('External requests')
+  await form(page).getByLabel('Show', { exact: true }).selectOption('flab/ticket')
+  await button(form(page), 'Put it into the workspace').click()
+  await button(main(page), 'Done').click()
+  await command(page, 'New workspace')
+  await dialog(page).getByLabel('Name', { exact: true }).fill('Theirs')
+  await dialog(page).getByLabel('Start from').selectOption({ label: 'A copy of Mine' })
+  await button(dialog(page), 'Make it').click()
+
+  for (const name of ['Theirs', 'Mine']) {
+    await command(page, `Go to ${name}`)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText(name)
+    await expect(slot(page, 'External requests')).toBeVisible()
+    await button(main(page), 'Save to the file').click()
+    await button(dialog(page), 'Save to the file').click()
+    await expect(dialog(page)).toHaveCount(0)
+    const file = bench.path(`flab/workspaces/${name.toLowerCase()}.yaml`)
+    expect(readFileSync(file, 'utf8')).toContain('title: External requests')
+  }
 })
 
 test('a copy is yours alone, ordered, hidden, removed and brought back', async ({
