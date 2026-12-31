@@ -523,7 +523,7 @@ pub fn what_now(conversation: &Conversation) -> String {
             more.unread
         );
     }
-    if let Some(reason) = &more.held {
+    if let Some(reason) = &conversation.summary.held {
         text += &format!(
             "Your message waits, because it can't be sent: {}\n",
             plain(reason)

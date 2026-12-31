@@ -517,10 +517,13 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       return run
     }
     if (kind === 'flab/conversation') {
-      const { there } = value as Conversation
-      if (!there) return value
+      if (Array.isArray(value)) return isOwn ? value : value.map((one) => quiet(one, ''))
+      // `read` has always had why a message can't be sent.
+      const one = isOwn ? (value as Conversation) : quiet(value as Conversation)
+      const { there } = one
+      if (!there) return one
       const { service, container, seen, word, can } = there
-      return { ...(value as Conversation), there: { service, container, seen, word, can } }
+      return { ...one, there: { service, container, seen, word, can } }
     }
     if (kind !== 'flab/connection' || isOwn) return value
     const plain = ({
@@ -1055,6 +1058,18 @@ const plainAutomations = ({
     starts: starts?.map(({ why, url, left, conversation, ...start }) => start),
   })),
 })
+
+/**
+ * A conversation without the words that only a list has of it, for a tool that isn't Flab's own:
+ * that something failed or is held stays, and why only if `held` is given.
+ */
+function quiet({ wanted, came, ...one }: Conversation, held?: string): Conversation {
+  return {
+    ...one,
+    ...(one.failed !== undefined && { failed: '' }),
+    ...(one.held !== undefined && held !== undefined && { held }),
+  }
+}
 
 /** The web addresses that are all of a text in this, as the browser writes them. */
 function addressesIn(value: unknown): string[] {

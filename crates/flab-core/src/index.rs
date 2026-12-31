@@ -32,7 +32,7 @@ use crate::{Error, Result, journal, new_id, notes, query, records, work};
 
 /// Each one brings a database from the version before to its own. Never change one that was
 /// released: add another.
-const MIGRATIONS: [&str; 12] = [
+const MIGRATIONS: [&str; 13] = [
     "
     -- Tells the cursors of this database from those of an earlier one.
     CREATE TABLE flab (epoch TEXT NOT NULL) STRICT;
@@ -174,6 +174,10 @@ const MIGRATIONS: [&str; 12] = [
     UPDATE conversation SET stamp = '{"length":0,"record":"","others":""}';
 "#,
     // A list says what conversations make, so each one is read again.
+    r#"
+    UPDATE conversation SET stamp = '{"length":0,"record":"","others":""}';
+"#,
+    // A list says more of each conversation, such as since when it is in its state.
     r#"
     UPDATE conversation SET stamp = '{"length":0,"record":"","others":""}';
 "#,
@@ -1272,6 +1276,39 @@ mod tests {
             })
             .unwrap();
         assert_ne!(fields, "old");
+    }
+
+    #[test]
+    fn the_conversations_of_an_older_index_are_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("conversations/c");
+        fs::create_dir_all(&folder).unwrap();
+        fs::write(folder.join("conversation.json"), "{}").unwrap();
+        let path = dir.path().join("flab.db");
+        let db = Connection::open(&path).unwrap();
+        for migration in &MIGRATIONS[..12] {
+            db.execute_batch(migration).unwrap();
+        }
+        db.execute("INSERT INTO flab VALUES ('old')", []).unwrap();
+        db.execute(
+            "INSERT INTO conversation (id, stamp, summary, json) VALUES ('c', ?, 'old', '{}')",
+            [to_json(&folder::talk_stamp(&folder))],
+        )
+        .unwrap();
+        db.pragma_update(None, "user_version", 12).unwrap();
+        drop(db);
+
+        let mut index = Index::open(&path).unwrap();
+        index.sync().unwrap();
+        let summary: String = index
+            .db
+            .query_row(
+                "SELECT summary FROM conversation WHERE id = 'c'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_ne!(summary, "old");
     }
 
     #[test]

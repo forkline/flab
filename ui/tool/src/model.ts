@@ -949,6 +949,28 @@ export interface ConversationSummary {
   started_by?: Asker
   /** When something was last said or happened. */
   changed?: string
+  /**
+   * Since when it is in this state: the oldest open question, the start of the work, or else the
+   * end of it. Missing if its folder can’t be read.
+   */
+  since?: string
+  /** The first 300 characters of your last message. Only for Flab’s own tools. */
+  wanted?: string
+  /**
+   * The open question, or the end of the latest answer, in at most 1,000 characters. Missing while
+   * it works. Only for Flab’s own tools.
+   */
+  came?: string
+  /**
+   * The latest turn ended without an answer, and why. Not if you stopped it. A tool that isn’t
+   * Flab’s own gets no words of it.
+   */
+  failed?: string
+  /**
+   * A message of yours waits and can’t be sent, and why. With a list, a tool that isn’t Flab’s own
+   * gets no words of it.
+   */
+  held?: string
   /** When the latest turn ended with an answer. */
   answered?: string
   /** How many files that turn edited, as far as its engine showed it. */
@@ -1047,8 +1069,6 @@ export interface ConversationDetails {
     text: string
     along?: Pick<Card, 'about' | 'title'>[]
   }[]
-  /** Why they can't be sent. */
-  held: string
   /** What an agent asks for. Only the person can answer, in Flab's own part of the page. */
   open: OpenRequest[]
   /** What it may do again without asking. */
