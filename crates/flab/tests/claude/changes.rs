@@ -68,6 +68,7 @@ fn an_edit_shows_the_whole_file_before_and_after() {
             fs::write(files.join("a.txt"), "one\ntwo\nthree\ntwo\n").unwrap();
             fs::write(files.join("end"), "one\ntwo").unwrap();
             fs::write(files.join("empty"), "").unwrap();
+            fs::write(files.join("ends"), "one\r\ntwo\nthree\r\n").unwrap();
         },
         &[
             edit("a.txt", "three", "3"),
@@ -77,6 +78,7 @@ fn an_edit_shows_the_whole_file_before_and_after() {
             edit("a.txt", "three\n", ""),
             edit("new", "", "all of it"),
             edit("empty", "", "all of it"),
+            edit("ends", "two", "2"),
         ],
     );
     let before = Some("one\ntwo\nthree\ntwo\n");
@@ -90,6 +92,8 @@ fn an_edit_shows_the_whole_file_before_and_after() {
         (false, before, "one\ntwo\ntwo\n"),
         (false, None, "all of it"),
         (false, Some(""), "all of it"),
+        // The other lines keep their ends.
+        (false, Some("one\r\ntwo\nthree\r\n"), "one\r\n2\nthree\r\n"),
     ];
     for (one, expected) in shown.iter().zip(expected) {
         assert_eq!(sides(one), expected);
@@ -110,6 +114,7 @@ fn an_edit_whose_file_is_not_known_is_a_part_and_says_so() {
             fs::write(files.join("big"), format!("two{}", "x".repeat(400_000))).unwrap();
             fs::write(files.join("grows"), "two".repeat(1_000)).unwrap();
             fs::write(files.join("ends"), "one\r\ntwo\r\n").unwrap();
+            fs::write(files.join("mixed"), "one\ntwo\none\r\ntwo\r\n").unwrap();
             symlink(&secret, files.join("link")).unwrap();
             symlink(outside.path(), files.join("way")).unwrap();
         },
@@ -122,7 +127,11 @@ fn an_edit_whose_file_is_not_known_is_a_part_and_says_so() {
             edit("missing", "two", "2"),
             edit("big", "two", "2"),
             edit_all("grows", "two", &"2".repeat(1_000)),
+            // Claude Code chooses the ends of the lines itself there.
             edit("ends", "two", "2\n3"),
+            edit("ends", "two", ""),
+            edit("ends", "one\ntwo", "1"),
+            edit_all("mixed", "one\ntwo", "1"),
         ],
     );
     for one in &shown {

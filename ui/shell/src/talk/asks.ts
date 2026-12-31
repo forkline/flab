@@ -33,8 +33,8 @@ export interface Asked {
   changes: Change[]
   /** What the settings of the tool mean. */
   notes?: string[]
-  /** What the engine sends and Flab doesn't know. The rest of the card says what it would do. */
-  more?: { count: number; text: string }
+  /** Fields that change nothing about what happens. Everything else is in sight. */
+  more?: string
   /** How the engine calls it. A model can have written that. */
   says: string[]
   /** On the button that allows it for the whole conversation, and what that means. */
@@ -60,6 +60,13 @@ export const agentIn = (agents: readonly Agent[] | undefined, id: string, engine
 
 const isPath = (name: string) => /path|file/i.test(name)
 const folders = ['cwd', 'workdir', 'directory']
+/**
+ * The fields that Flab knows and that change nothing about what happens, so that they can stand
+ * behind a press. `description` holds a model's words about its own call, for whoever reads them: no
+ * tool of an engine acts on it, and what a yes counts for leaves it out too (`same.rs`). Any other
+ * name can mean anything, so it stays in sight.
+ */
+const idle = ['description']
 
 /** A path as a person reads it. Only what surely is in the folder of the conversation is short. */
 function placeOf({ path, short, outside, leads_to, unsure }: Named) {
@@ -109,7 +116,7 @@ export function askedOf(
     return known ? placeOf(known) : { text: exactly(path) }
   }
   let does: string
-  /** The card shows what it would do, so what else the engine sends can stand behind a press. */
+  /** The card shows what it would do, so what changes nothing about it can stand behind a press. */
   let isClear = false
   if (call.kind === 'execute' && isText(input.command)) {
     does = 'run this command'
@@ -121,8 +128,11 @@ export function askedOf(
     const where = named ? String(input[named]) : undefined
     if (named) delete rest[named]
     if (shows?.folder?.short === '') parts.push({ label: 'In the folder of this conversation' })
-    else if (shows?.folder) parts.push({ label: 'In the folder', ...placeOf(shows.folder) })
-    else if (where || folder)
+    else if (shows?.folder) {
+      const notes = ['Flab doesn’t know in which folder it runs.']
+      const place = placeOf(shows.folder)
+      parts.push({ label: 'In the folder', ...place, ...(shows.folder.unsure && { notes }) })
+    } else if (where || folder)
       parts.push({ label: 'In the folder', text: exactly(where ?? folder ?? '') })
     const beside = paths.filter((path) => path !== where)
     if (shows) {
@@ -154,8 +164,9 @@ export function askedOf(
         texts.includes(name) &&
         (shown.names.has(name) || shown.lines.some((one) => one.includes(text)))
       for (const [name, value] of Object.entries(rest)) {
-        const isKnown = isPath(name) && paths.includes(String(value))
-        if (isKnown || isDrawn(name, String(value))) delete rest[name]
+        if (typeof value !== 'string') continue
+        const isKnown = isPath(name) && paths.includes(value)
+        if (isKnown || isDrawn(name, value)) delete rest[name]
       }
     }
     if (!isText(verb) || !files.length) {
@@ -172,16 +183,17 @@ export function askedOf(
   const says = titles.filter(
     (title) => !whole.includes(title) && !(files.length && isOnlyName(title, tool, names)),
   )
-  const left = Object.keys(rest)
-  let more: Asked['more']
+  let more: string | undefined
   // Input that is no object, such as one text, has no names to leave out.
   if (input !== rawInput && rawInput !== undefined && rawInput !== null)
     parts.push({ label: 'With', text: textOf(rawInput) })
-  else if (left.length) {
-    // Another file or another text can say what it would do, so nobody has to look for it.
-    const isBeside = left.every((name) => !isPath(name) && !texts.includes(name))
-    if (shows && isClear && isBeside) more = { count: left.length, text: textOf(rest) }
-    else parts.push({ label: 'With', text: textOf(rest) })
+  else {
+    const isIdle = ([name, value]: [string, unknown]) =>
+      shows !== undefined && isClear && idle.includes(name) && typeof value === 'string'
+    const left = Object.entries(rest)
+    const [behind, inSight] = [left.filter(isIdle), left.filter((one) => !isIdle(one))]
+    if (inSight.length) parts.push({ label: 'With', text: textOf(Object.fromEntries(inSight)) })
+    if (behind.length) more = textOf(Object.fromEntries(behind))
   }
   parts.push(...others)
   if (parts.length === 0 && changes.length === 0) {
@@ -199,14 +211,12 @@ export function askedOf(
   }
 }
 
-/** The files of a request, each once. One that another one leads to is said there. */
-function filesOf(paths: string[], shows: Shows | undefined): Named[] {
-  if (!shows) return paths.map((path) => ({ path }))
-  const files = paths.map((path) => shows.files?.find((one) => one.path === path) ?? { path })
-  const isTold = ({ path, short }: Named) =>
-    files.some((other) => other.path !== path && [path, short].includes(other.leads_to ?? ''))
-  return files.filter((one) => !isTold(one))
-}
+/**
+ * The files of a request, each once. A link and the file that it leads to are two things, for example
+ * when both are deleted, so both are there.
+ */
+const filesOf = (paths: string[], shows: Shows | undefined): Named[] =>
+  paths.map((path) => shows?.files?.find((one) => one.path === path) ?? { path })
 
 /** What a tool call brings besides its input: changes, which are drawn, and all else. */
 function contentOf(content: unknown, input: Fields) {

@@ -157,13 +157,10 @@ function show(place: HTMLElement, { path, patch }: Change) {
     {/if}
   {/each}
   {#if asked.more}
-    {const { count, text } = $derived(asked.more)}
     <!-- What is below it moves, so no press counts that was meant for what was there. -->
     <details ontoggle={() => steady.touch()}>
-      <summary>
-        {count === 1 ? 'One more thing' : `${count} more things`} that the engine sends and Flab doesn’t know
-      </summary>
-      <pre>{text}</pre>
+      <summary>More words of the engine, which change nothing</summary>
+      <pre>{asked.more}</pre>
     </details>
   {/if}
   {#if asked.hidden}
@@ -277,6 +274,10 @@ function show(place: HTMLElement, { path, patch }: Change) {
     font-weight: 600;
   }
 
+  p {
+    overflow-wrap: anywhere;
+  }
+
   /* Its name, and then what it is. */
   .part {
     display: grid;
@@ -314,17 +315,13 @@ function show(place: HTMLElement, { path, patch }: Change) {
     column-gap: 10px;
   }
 
-  .beside .note {
-    grid-column: 1 / -1;
-  }
-
-  p {
-    overflow-wrap: anywhere;
-  }
-
   .note {
     color: var(--flab-attention-text);
     font-weight: 600;
+  }
+
+  .beside .note {
+    grid-column: 1 / -1;
   }
 
   summary {

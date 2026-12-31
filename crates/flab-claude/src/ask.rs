@@ -294,21 +294,16 @@ fn replaced(there: There, old: &str, new: &str, all: bool) -> Option<(Option<Str
     if times == 0 || times > 1 && !all {
         return None;
     }
-    // Claude Code writes new lines, and takes some away, with the ends that the file has, which can be
-    // mixed.
-    if before.contains('\r') && (new.is_empty() || new.contains('\n')) {
+    // Claude Code reads the ends of all lines as `\n`, and writes new ones as most of the file has
+    // them. Where they are mixed, only a change within a line is sure.
+    let has_end = |text: &str| text.contains(['\n', '\r']);
+    let is_within = !new.is_empty() && !has_end(old) && !has_end(new);
+    if before.contains('\r') && !is_within {
         return None;
     }
-    // Claude Code takes the end of the line away too when it takes away its text.
-    let line = format!("{old}\n");
-    let takes_line = new.is_empty() && !old.ends_with('\n') && before.contains(&line);
-    let old = if takes_line { &line } else { old };
-    // Not to build a text that is far too long first.
-    if times.saturating_mul(new.len()) > tools::TEXT {
-        return None;
-    }
-    let after = before.replace(old, new);
-    (after.len() <= tools::TEXT).then_some((Some(before), after))
+    let after =
+        tools::replaced(&before, old, new, all).filter(|after| after.len() <= tools::TEXT)?;
+    Some((Some(before), after))
 }
 
 /// The questions as fields of a form: a list to choose from, and a field for other words.

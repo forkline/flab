@@ -111,30 +111,70 @@ test('a file that is outside or behind a link keeps its whole path, and it is sa
   expect(ask({ files: [{ path: '/other', short: 'other' }] })?.text).toBe(path)
 })
 
-test('what Flab doesn’t know is counted, and never left out', () => {
+test('what Flab doesn’t know is in sight, and only what changes nothing is behind a press', () => {
   const change = [file, file.replace('line 41', 'x')] as const
-  const input = { old_string: 'line 41', new_string: 'x', preserve: true, encoding: { name: 'a' } }
-  const asked = edit(...change, input, inFile, whole)
-  expect(asked.more?.count).toBe(2)
-  expect(JSON.parse(asked.more?.text ?? '')).toEqual({ preserve: true, encoding: { name: 'a' } })
-  expect(asked.parts).toHaveLength(1)
-  // Another file or another text could be what it is really about, so these stay in sight.
-  for (const beside of [{ other_file: '/etc/hosts' }, { content: 'rm -r' }]) {
+  const input = { old_string: 'line 41', new_string: 'x' }
+  for (const beside of [
+    { preserve: true },
+    { encoding: { name: 'a' } },
+    { args: ['--force'] },
+    { env: { PATH: '/x' } },
+    { edits: [{ old_string: 'a', new_string: 'b' }] },
+    { other_file: '/etc/hosts' },
+    // One that is known, in a form that isn't.
+    { file_paths: [path] },
+    { content: ['x'] },
+    { description: { run: 'rm' } },
+  ]) {
     const { more, parts } = edit(...change, { ...input, ...beside }, inFile, whole)
     expect(more).toBeUndefined()
-    expect(parts.at(-1)?.label).toBe('With')
-    expect(parts.at(-1)?.text).toContain(Object.values(beside)[0])
+    expect(parts).toHaveLength(2)
+    expect(parts[1]?.label).toBe('With')
+    expect(JSON.parse(parts[1]?.text ?? '')).toEqual(beside)
   }
-  // Without a change to look at, all that it was given is in sight.
-  const bare = askedOf(
-    { toolCall: { kind: 'edit', locations: [{ path }], rawInput: { file_path: path, odd: 1 } } },
-    undefined,
-    undefined,
-    undefined,
-    inFile,
-  )
-  expect(bare.more).toBeUndefined()
-  expect(bare.parts.at(-1)).toEqual({ label: 'With', text: '{\n  "odd": 1\n}' })
+  // Words of a model about it, which no tool acts on.
+  const worded = { ...input, description: 'Round it', odd: 1 }
+  const asked = edit(...change, worded, inFile, whole)
+  expect(JSON.parse(asked.more ?? '')).toEqual({ description: 'Round it' })
+  expect(asked.parts.at(-1)).toEqual({ label: 'With', text: '{\n  "odd": 1\n}' })
+  // Without a change to look at, or with a record from before, they are in sight too.
+  const call = { kind: 'edit', locations: [{ path }] }
+  const bare = { file_path: path, description: 'Round it' }
+  const parts = [
+    ...askedOf({ toolCall: { ...call, rawInput: bare } }, undefined, '/', undefined, inFile).parts,
+    ...edit(...change, worded).parts,
+  ]
+  const others = parts.filter(({ label }) => label === 'With')
+  expect(others).toHaveLength(2)
+  for (const { text } of others) expect(text).toContain('Round it')
+})
+
+test('every file that a request names is there, also the folder itself and both ends of a link', () => {
+  const remove = (files: Shows['files'] = []) =>
+    askedOf(
+      { toolCall: { name: 'remove', kind: 'delete', title: 'remove', locations: files } },
+      undefined,
+      '/w',
+      undefined,
+      { files },
+    )
+  const all = remove([
+    { path: '/w', short: '' },
+    { path: '/w/a.rs', short: 'a.rs' },
+  ])
+  expect(all.does).toBe('delete these files')
+  expect(all.parts).toEqual([
+    { label: 'File', text: '/w', notes: ['It is the folder of this conversation.'] },
+    { label: 'File', text: 'a.rs' },
+  ])
+  const link = remove([
+    { path: '/w/link', short: 'link', leads_to: 'a.rs' },
+    { path: '/w/a.rs', short: 'a.rs' },
+  ])
+  expect(link.parts).toEqual([
+    { label: 'File', text: 'link', notes: ['It leads to a.rs'] },
+    { label: 'File', text: 'a.rs' },
+  ])
 })
 
 test('strange characters in a path can be seen, and none ends its line', () => {
@@ -168,7 +208,7 @@ test('a command says where it runs in a few words, and what its settings mean', 
       undefined,
       shows,
     )
-  const input = { command: 'make', cwd: '/w', timeout: 120_000, odd: 1 }
+  const input = { command: 'make', cwd: '/w', timeout: 120_000, args: ['x'], env: { A: 'b' } }
   const notes = ['It ends after 2 minutes.']
   const here = ask(input, {
     folder: { path: '/w', short: '' },
@@ -178,9 +218,11 @@ test('a command says where it runs in a few words, and what its settings mean', 
   expect(here.parts).toEqual([
     { label: 'Command', text: 'make' },
     { label: 'In the folder of this conversation' },
+    { label: 'With', text: expect.any(String) },
   ])
+  expect(JSON.parse(here.parts[2]?.text ?? '')).toEqual({ args: ['x'], env: { A: 'b' } })
   expect(here.notes).toEqual(notes)
-  expect(here.more).toEqual({ count: 1, text: '{\n  "odd": 1\n}' })
+  expect(here.more).toBeUndefined()
   const there = ask(
     { command: 'make', cwd: '/etc' },
     {
@@ -195,6 +237,16 @@ test('a command says where it runs in a few words, and what its settings mean', 
     ['It also names', '/x'],
   ])
   for (const part of there.parts.slice(1)) expect(part.notes?.[0]).toContain('outside')
+  // As the adapter for Claude Code says it for an agent below the main one.
+  const nowhere = ask(
+    { command: 'make', cwd: 'unknown' },
+    { folder: { path: 'unknown', unsure: true }, said: ['cwd'] },
+  )
+  expect(nowhere.parts[1]).toEqual({
+    label: 'In the folder',
+    text: 'unknown',
+    notes: ['Flab doesn’t know in which folder it runs.'],
+  })
 })
 
 test('in a very long file, only the lines that change are drawn as changes', () => {

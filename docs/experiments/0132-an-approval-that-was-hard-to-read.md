@@ -25,17 +25,34 @@ OpenCode sends the whole file before and after by itself, so its numbers were ri
 
 ## Does the file then say what was shown?
 
-A new test lets the real engines change a file, for five changes each: some words in the middle, a text at two places, a line that goes away, the last line, and a text with spaces at its end. It compares the change on the card with the file after the yes. It was the same in all ten cases. When Claude Code takes the text of a line away, it takes the end of the line too, and the adapter knows that.
+A new test lets the real engines change a file, for five changes each: some words in the middle, a text at two places, a line that goes away, the last line, and a text with spaces at its end. It compares the change on the card with the file after the yes. It was the same in all ten cases.
+
+Later, both engines changed files with other line ends and other places, 26 edits and 2 whole files of Claude Code and 3 edits of OpenCode, to see where a rule of the adapter could be wrong:
+
+| What Claude Code does | What Flab shows |
+| --- | --- |
+| It takes the end of the line away too when it takes away what stands before it. With a text at several places, it does so only where a line ends there: `x y`, `y z` without `y` becomes `x y z`. | The same before the yes. **The finished step was wrong:** it showed an empty line that wasn't in the file. Both now use one rule. |
+| It keeps the ends of all lines that it doesn't touch, also where they are mixed | A change within a line has the whole file, also with line ends of Windows |
+| It writes new lines with the end that most lines of the file have | Only the two texts, without numbers. The same for a text that goes over several lines, or that goes away, in a file with `\r`. |
+| It says what it did with `\n` for all ends | The finished step has `\n` too, on both sides |
+
+OpenCode sends the file as it is, with all ends, before and after.
+
+## What a time limit means
+
+The card first said "It ends after 2 minutes" for `timeout`. That was wrong. With a limit of 2 s, a command that takes longer was moved to the background by both engines, and went on. So the card now says "The agent waits at most 2 minutes for it. It can go on after that." Both count in milliseconds: OpenCode called a limit of 2 "0.002 seconds". Another engine can count in seconds, so its number stands on the card as it came.
 
 ## What was considered
 
 - **Only the number, without the file:** ACP has a `line` for each location. It fits one place and not several, and it says nothing about the end of the file.
 - **The page reads the file:** it would read it at another moment than the engine asked, and again each time that the card is drawn.
-- **Hide what Flab doesn't know:** then somebody could allow what they never saw. It is one press away, and the card says how many there are. A field that could be another file or another text stays in sight.
+- **Put what Flab doesn't know behind a press:** a line that says "2 more things" is there, but nobody can tell from it whether they matter. So it is in sight, and only words that change nothing are behind a press.
 - **A height in pixels:** what is little on a laptop is all of a phone. Half of the window leaves room for what was said before.
 
 ## Repeat it
 
 `cargo test -p flab --test harnesses approval` with both engines installed, `cargo test -p flab --test claude changes`, and in `ui/`, after `pnpm build:tests`: `pnpm exec playwright test tests/core/approval.spec.ts --project=core`.
 
-**Not tested:** a file with line ends of Windows in the real Claude Code. In such a file, Flab shows a part if the new text has several lines or is empty. Firefox.
+Four of these edits are now in the test with both engines, which also compares the finished step with the file.
+
+**Not tested:** Firefox, and an engine that ends a command at its limit.

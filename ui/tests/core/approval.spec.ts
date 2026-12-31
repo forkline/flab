@@ -128,7 +128,7 @@ test('a part of a file has no numbers, and the card says that nobody knows where
   expect(await numbers(card)).toEqual([])
 })
 
-test('what Flab doesn’t know is one press away, and that press allows nothing', async ({
+test('what Flab doesn’t know is in sight, and what changes nothing is one press away', async ({
   page,
   create,
 }) => {
@@ -137,20 +137,38 @@ test('what Flab doesn’t know is one press away, and that press allows nothing'
       old_string: 'line 41',
       new_string: 'x',
       preserve_mtime: true,
+      description: 'A shorter line',
     }),
   )
-  const more = card.getByText('One more thing that the engine sends and Flab doesn’t know')
+  await expect(card.getByText('"preserve_mtime": true')).toBeVisible()
+  const words = card.getByText('"description": "A shorter line"')
+  await expect(words).toBeHidden()
+  const more = card.getByText('More words of the engine, which change nothing')
   await more.scrollIntoViewIfNeeded()
   await expect(more).toBeInViewport({ ratio: 1 })
-  await expect(card.getByText('preserve_mtime')).toBeHidden()
   await more.click()
-  await expect(card.getByText('preserve_mtime')).toBeVisible()
+  await expect(words).toBeVisible()
   const once = card.getByRole('button', { name: 'Allow once' })
   // What is below it moved, so the buttons wait for a moment.
   await expect(once).toHaveAttribute('aria-disabled', 'true')
   await readAll(page)
   await once.click()
   await expect(card).toHaveCount(0)
+})
+
+test('a folder and a file in it that are deleted together are both named', async ({
+  page,
+  create,
+}) => {
+  const { bench, card } = await ask(page, create, (bench) => {
+    const locations = ['shop', 'shop/src/receipt.ts'].map((name) => ({ path: bench.path(name) }))
+    return {
+      request: { toolCallId: '1', name: 'remove', kind: 'delete', title: 'remove', locations },
+    }
+  })
+  await expect(card).toContainText('delete these files?')
+  await expect(card.locator('pre')).toHaveText([bench.path('shop'), 'src/receipt.ts'])
+  await expect(card).toContainText('It is the folder of this conversation.')
 })
 
 const name = `${'a-folder-with-a-long-name/'.repeat(8)}receipts.ts`
@@ -217,4 +235,10 @@ test('a command in the folder of the conversation doesn’t repeat its path', as
   await expect(card).toContainText('In the folder of this conversation')
   await expect(card).not.toContainText(bench.path('shop'))
   await expect(card.locator('pre')).toHaveText(['pnpm test'])
+})
+
+test('a command whose folder nobody knows says so', async ({ page, create }) => {
+  const { card } = await ask(page, create, () => asks('pnpm test', 'unknown'))
+  await expect(card).toContainText('Flab doesn’t know in which folder it runs.')
+  await expect(card).not.toContainText('In the folder of this conversation')
 })

@@ -373,6 +373,12 @@ pub(crate) trait Harness: Sync {
         None
     }
 
+    /// What a number in the input of one of its own tools means, as a sentence for whoever has to
+    /// allow the call. Nothing for one whose unit Flab doesn't know, so that it is shown as it came.
+    fn number(&self, _tool: &str, _field: &str, _value: u64) -> Option<String> {
+        None
+    }
+
     /// The program that has to be there for this command to start.
     fn program(&self, command: &[String]) -> Option<String> {
         command.first().cloned()
@@ -434,6 +440,33 @@ fn is_there(program: &str) -> bool {
     }
     std::env::var_os("PATH")
         .is_some_and(|all| std::env::split_paths(&all).any(|folder| folder.join(path).is_file()))
+}
+
+/// The time limit of a shell, in words. At its end the command goes on, and only the agent stops
+/// waiting. See `docs/experiments/0132-an-approval-that-was-hard-to-read.md`.
+fn waits(milliseconds: u64) -> Option<String> {
+    let (number, unit) = match milliseconds {
+        // An engine can take it for no limit, or for its own.
+        0 => return None,
+        all if all % 60_000 == 0 => (all / 60_000, "minute"),
+        all if all % 1_000 == 0 => (all / 1_000, "second"),
+        all => (all, "millisecond"),
+    };
+    let more = if number == 1 { "" } else { "s" };
+    Some(format!(
+        "The agent waits at most {number} {unit}{more} for it. It can go on after that."
+    ))
+}
+
+/// Which lines of a file a tool reads, in words.
+fn reads(field: &str, value: u64) -> Option<String> {
+    match (field, value) {
+        (_, 0) => None,
+        ("offset", line) => Some(format!("It reads from line {line} on.")),
+        ("limit", 1) => Some("It reads one line.".to_owned()),
+        ("limit", lines) => Some(format!("It reads at most {lines} lines.")),
+        _ => None,
+    }
 }
 
 struct Unknown;
@@ -508,6 +541,11 @@ impl ByCommand<'_> {
     /// See [`Harness::missing`].
     pub fn missing(&self) -> Option<String> {
         self.harness.missing(self.command)
+    }
+
+    /// See [`Harness::number`].
+    pub(crate) fn number(&self, tool: &str, field: &str, value: u64) -> Option<String> {
+        self.harness.number(tool, field, value)
     }
 
     /// See [`Harness::may_do`].

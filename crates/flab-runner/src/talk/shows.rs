@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::same::is_path;
+use crate::harness::ByCommand;
 
 /// The fields that name the folder of a command, the first one that is there.
 const FOLDERS: [&str; 3] = ["cwd", "workdir", "directory"];
@@ -57,8 +58,8 @@ pub struct Named {
 
 impl Shows {
     /// It looks at the disk. So the runner asks once, as the request comes, and writes it down.
-    /// `folder` is where the conversation works.
-    pub fn of(request: &Value, folder: &Path) -> Self {
+    /// `folder` is where the conversation works, and `engine` says what only it can know.
+    pub fn of(request: &Value, folder: &Path, engine: ByCommand<'_>) -> Self {
         let call = &request["toolCall"];
         let none = Map::new();
         let input = call["rawInput"].as_object().unwrap_or(&none);
@@ -68,16 +69,26 @@ impl Shows {
             let path = input.get(name)?.as_str().filter(|path| !path.is_empty())?;
             Some((name, path))
         });
+        // Flab's adapter for Claude Code says so for an agent below the main one. It is no folder.
+        let is_unknown = given == Some(("cwd", "unknown"));
         // A relative path starts where the engine is.
         let base = match given {
+            _ if is_unknown => None,
             Some((_, path)) if Path::new(path).is_absolute() => Some(PathBuf::from(path)),
-            // Flab's adapter for Claude Code says so for an agent below the main one.
-            Some((_, "unknown")) => None,
             Some((_, path)) => Some(folder.join(path)),
             None => Some(folder.to_owned()),
         };
+        let tool = call["name"].as_str().unwrap_or_default();
+        for (name, value) in input {
+            let words = value.as_u64();
+            let words = words.and_then(|value| engine.number(tool, name, value));
+            if words.is_some() {
+                shows.say(name, words);
+            }
+        }
         if is_command {
-            shows.folder = given.map(|(_, path)| Named::of(path, folder, Some(folder)));
+            let base = Some(folder).filter(|_| !is_unknown);
+            shows.folder = given.map(|(_, path)| Named::of(path, folder, base));
             shows.said.extend(given.map(|(name, _)| name.to_owned()));
             shows.explain_command(call, input);
         }
@@ -100,9 +111,6 @@ impl Shows {
             .is_some_and(|name| SHELLS.contains(&name))
         {
             return;
-        }
-        if let Some(limit) = input.get("timeout").and_then(Value::as_u64) {
-            self.say("timeout", Some(format!("It ends after {}.", time(limit))));
         }
         for (name, words) in [
             (
@@ -260,22 +268,21 @@ fn named(call: &Value) -> impl Iterator<Item = &str> {
         .filter(|path| !path.is_empty())
 }
 
-fn time(milliseconds: u64) -> String {
-    let (number, unit) = match milliseconds {
-        all if all > 0 && all % 60_000 == 0 => (all / 60_000, "minute"),
-        all if all > 0 && all % 1_000 == 0 => (all / 1_000, "second"),
-        all => (all, "millisecond"),
-    };
-    let more = if number == 1 { "" } else { "s" };
-    format!("{number} {unit}{more}")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::harness::by_command;
     use serde_json::json;
     use std::fs;
     use std::os::unix::fs::symlink;
+
+    /// What the runner writes down for an engine that this command starts.
+    fn shows_with(command: &[&str], request: &Value, folder: &Path) -> Shows {
+        let command: Vec<_> = command.iter().map(|&word| word.to_owned()).collect();
+        Shows::of(request, folder, by_command(&command))
+    }
+
+    const CLAUDE: [&str; 2] = ["flab", "claude-acp"];
 
     fn edit(path: &str, input: Value) -> Value {
         let mut input = input;
@@ -360,7 +367,10 @@ mod tests {
     #[test]
     fn a_relative_path_starts_where_the_engine_is() {
         let (_dir, work) = place();
-        let of = |input: Value| Shows::of(&edit("a.rs", input), &work).files.remove(0);
+        let of = |input: Value| {
+            let mut shows = shows_with(&CLAUDE, &edit("a.rs", input), &work);
+            shows.files.remove(0)
+        };
         assert_eq!(of(json!({})).short.as_deref(), Some("a.rs"));
         let below = of(json!({"cwd": work.join("src")}));
         assert_eq!(below.short.as_deref(), Some("src/a.rs"));
@@ -378,7 +388,7 @@ mod tests {
         let (_dir, work) = place();
         let path = work.join("src/a.rs");
         let path = path.to_str().unwrap();
-        let shows = |input: Value| Shows::of(&edit(path, input), &work);
+        let shows = |input: Value| shows_with(&CLAUDE, &edit(path, input), &work);
         let every = shows(json!({"replace_all": true, "cwd": work, "then": "sh"}));
         assert!(every.notes[0].starts_with("Every place"));
         let said: Vec<_> = every.said.iter().map(String::as_str).collect();
@@ -408,7 +418,7 @@ mod tests {
             let call = json!({
                 "name": name, "kind": "execute", "rawInput": input, "locations": locations,
             });
-            Shows::of(&json!({"toolCall": call}), &work)
+            shows_with(&CLAUDE, &json!({"toolCall": call}), &work)
         };
         let input = json!({
             "command": "x", "cwd": work, "timeout": 120_000, "run_in_background": true,
@@ -419,12 +429,68 @@ mod tests {
         assert_eq!(one.files.len(), 1);
         assert!(one.files[0].outside);
         assert_eq!(one.notes.len(), 2, "{:?}", one.notes);
-        assert_eq!(one.notes[0], "It ends after 2 minutes.");
+        assert_eq!(
+            one.notes[0],
+            "The agent waits at most 2 minutes for it. It can go on after that."
+        );
         assert_eq!(one.said.len(), 4);
         // Another tool can mean something else with it.
         let other = shows("run", input);
         assert!(other.notes.is_empty() && !other.said.contains("timeout"));
         let outside = shows("shell", json!({"command": "x", "workdir": "/etc"}));
         assert!(outside.folder.unwrap().outside);
+    }
+
+    #[test]
+    fn a_folder_that_nobody_knows_is_no_folder_of_that_name() {
+        let (_dir, work) = place();
+        let folder = |field: &str| {
+            let call = json!({
+                "name": "Bash", "kind": "execute", "rawInput": {"command": "x", field: "unknown"},
+            });
+            let shows = shows_with(&CLAUDE, &json!({"toolCall": call}), &work);
+            shows.folder.unwrap()
+        };
+        let named = folder("cwd");
+        assert!(named.unsure && named.short.is_none() && !named.outside);
+        // Only the adapter's own field says that. Another one names a folder.
+        assert_eq!(folder("workdir").short.as_deref(), Some("unknown"));
+    }
+
+    #[test]
+    fn a_number_is_said_in_words_only_for_an_engine_whose_unit_is_known() {
+        let (_dir, work) = place();
+        let shows = |engine: &[&str], tool: &str, kind: &str, input: Value| {
+            let call = json!({"name": tool, "kind": kind, "rawInput": input});
+            let shows = shows_with(engine, &json!({"toolCall": call}), &work);
+            (shows.notes, shows.said.into_iter().collect::<Vec<_>>())
+        };
+        let opencode = ["opencode", "acp"];
+        let run = json!({"command": "x", "timeout": 1_000});
+        let waits = "The agent waits at most 1 second for it. It can go on after that.";
+        for (engine, tool) in [(CLAUDE, "Bash"), (opencode, "shell")] {
+            let (notes, said) = shows(&engine, tool, "execute", run.clone());
+            assert_eq!((notes, said), (vec![waits.into()], vec!["timeout".into()]));
+        }
+        let lines = json!({"offset": 20, "limit": 5});
+        for (engine, tool) in [(CLAUDE, "Read"), (opencode, "read")] {
+            let (notes, said) = shows(&engine, tool, "read", lines.clone());
+            assert_eq!(
+                notes,
+                ["It reads at most 5 lines.", "It reads from line 20 on."]
+            );
+            assert_eq!(said, ["limit", "offset"]);
+        }
+        // It stays in sight as it came, so nothing says that it was said.
+        for (engine, tool, input) in [
+            (&["other"][..], "shell", &run),
+            (&["other"], "Read", &lines),
+            (&CLAUDE, "mcp__s__run", &run),
+            (&CLAUDE, "Bash", &json!({"command": "x", "timeout": "1000"})),
+            (&CLAUDE, "Bash", &json!({"command": "x", "timeout": 0})),
+        ] {
+            let nothing = (Vec::new(), Vec::new());
+            assert_eq!(shows(engine, tool, "execute", input.clone()), nothing);
+        }
     }
 }
