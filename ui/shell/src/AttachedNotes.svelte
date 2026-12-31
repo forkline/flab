@@ -34,7 +34,7 @@ let changed = false
 /** All notes of all products. Missing until Flab has said it. */
 let all = $state.raw<ProductNoteSummary[]>()
 
-const reader = untrack(() => api.reader(() => {}))
+const reader = untrack(() => api.reader('flab', () => {}))
 void reader.list('flab/note', null).then(
   (notes) => (all = notes as ProductNoteSummary[]),
   (error) => (problem = visibly(String(error))),

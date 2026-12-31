@@ -74,7 +74,7 @@
 //! | `POST /api/runs/{id}/answer` | Answers its question with [`NewAnswer`] |
 //! | `POST /api/runs/{id}/cancel` | Cancels it and waits until it stopped |
 //! | `POST /api/runs/{id}/resume` | Continues it if its runner is gone |
-//! | `GET /api/runs/{id}/evidence/{attempt}/{name}?offset=&limit=` | A diff or a log, or a part of it |
+//! | `GET /api/runs/{id}/evidence/{attempt}/{name}?offset=&limit=&of=` | A diff or a log, or a part of it. The id can also be that of a conversation, but not with `of=run` |
 //! | `GET /api/day/{id}?time_zone=` | What Flab understands of your file for `today`, without where it is |
 //! | `GET /api/day-file?time_zone=` | Where that file is, and what is wrong with it. Not for tools |
 //! | Conversations, their engines and the models of each engine | See [`talk`] |
@@ -783,6 +783,14 @@ struct Part {
     #[serde(default)]
     offset: u64,
     limit: Option<u64>,
+    of: Option<Only>,
+}
+
+/// What the evidence has to be of.
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum Only {
+    Run,
 }
 
 async fn evidence(
@@ -792,7 +800,11 @@ async fn evidence(
 ) -> Reply {
     let id = format!("{run}/{attempt}/{name}");
     let limit = part.limit.unwrap_or(PART).clamp(1, LARGEST_PART);
-    reply(reading(core, move |core| core.evidence(&id, part.offset, limit)).await?)
+    let read = move |core: &Core| match part.of {
+        Some(Only::Run) => core.evidence_of_run(&id, part.offset, limit),
+        None => core.evidence(&id, part.offset, limit),
+    };
+    reply(reading(core, read).await?)
 }
 
 #[derive(Deserialize)]

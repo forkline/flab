@@ -342,10 +342,10 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     // The tool only hears that something it has read is different now, and not what.
     readers[name] = limited(
       api.reader(
+        manifest.reads,
         () => bind(name, inputs[name]?.ref ?? null),
         // Another workspace takes the frame off the screen.
         () => frame.checkVisibility(),
-        true,
       ),
     )
     const bound = { binding: ++bindings, ref }
@@ -643,6 +643,9 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         }
       case 'list':
         declared(manifest.reads.includes(request.kind), 'reads', request.kind)
+        // What belongs to a conversation is a part of it.
+        if (request.of?.kind === 'flab/conversation')
+          declared(manifest.reads.includes(request.of.kind), 'reads', request.of.kind)
         return told(request.kind, await readerOf(request.binding)?.list(request.kind, request.of))
       case 'history':
         declared(manifest.reads.includes(request.ref.kind), 'reads', request.ref.kind)

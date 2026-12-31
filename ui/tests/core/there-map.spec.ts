@@ -1,9 +1,12 @@
 /** What a conversation started on a fake Forkline on this computer, on the map. */
 import { join } from 'node:path'
+import type { Ref } from '@forkline/flab-tool'
 import type { Page } from '@playwright/test'
 import { command, slot, tool } from '../flab.ts'
+import { frameOf } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench as Options, Step } from './bench.ts'
+import { askCore } from './following.ts'
 import { chooseEngine, openTalk, talk, write } from './talking.ts'
 import { ago, allow, asking, connect, Forkline, run, startCall, there } from './there.ts'
 
@@ -258,6 +261,66 @@ flab.watch(async (_, view) => {
   await expect(page.getByRole('region', { name: 'Your tools' })).toContainText(
     'See the titles and questions of your agents on Forkline',
   )
+})
+
+/** A tool that puts its view on the window, for the test to list with. */
+const lists = `import { connect } from '@forkline/flab-tool'
+const flab = await connect()
+flab.watch(async (_, view) => {
+  Object.assign(window, { view })
+  document.body.textContent = 'ready'
+})
+`
+interface Lists extends Window {
+  view?: { list(kind: string, of: Ref): Promise<unknown[]> }
+}
+
+test('the agents that a conversation started need both rights', async ({ page, create }) => {
+  const { bench } = await open(page, create, startCall('f1', 't1'))
+  await expect(line(page)).toHaveText(/1 asks you on Forkline/)
+  const { origin } = new URL(page.url())
+  const { id } = (await askCore(bench, origin, 'conversations')).conversations[0].ref
+  const state = async () => (await askCore(bench, origin, `conversations/${id}`)).state
+  await expect.poll(state, { timeout: 30_000 }).toBe('ready')
+  const tools = {
+    Alone: 'reads: [flab/connection]',
+    Both: 'reads: [flab/connection, flab/conversation]',
+    Follows: 'reads: [flab/connection]\ninputs: { conversation: flab/conversation }',
+  }
+  for (const [title, yaml] of Object.entries(tools)) {
+    const folder = `flab/tools/${title.toLowerCase()}`
+    bench.write(`${folder}/extension.yaml`, `kind: tool\ntitle: ${title}\n${yaml}\n`)
+    bench.write(`${folder}/main.ts`, lists)
+  }
+  /** The agents that the tool gets for a conversation, or why not. */
+  const listed = async (title: string, id: string) => {
+    const frame = await frameOf(page, title)
+    return frame.evaluate(async (id) => {
+      const of = { connection: 'local', kind: 'flab/conversation', id }
+      try {
+        return JSON.stringify(await (window as Lists).view?.list('flab/connection', of))
+      } catch (error) {
+        return (error as Error).message
+      }
+    }, id)
+  }
+  const refused = 'Refused: “reads” in extension.yaml doesn’t have flab/conversation.'
+
+  await reads(page)
+  for (const title of Object.keys(tools)) {
+    await command(page, `Open ${title}`)
+    await expect(tool(page, title).locator('body')).toHaveText('ready')
+  }
+  for (const title of ['Both', 'Follows'])
+    expect(await listed(title, id)).toContain('Make the receipts add up')
+  const alone = [await listed('Alone', id), await listed('Alone', 'nothing-has-this-id')]
+
+  const { sure } = await askCore(bench, origin, `conversations/${id}/delete`, {})
+  await askCore(bench, origin, `conversations/${id}/delete`, { sure })
+  await expect(askCore(bench, origin, `conversations/${id}`)).rejects.toThrow('404')
+  alone.push(await listed('Alone', id))
+  // The same words, whether it is there or not.
+  expect(alone).toEqual([refused, refused, refused])
 })
 
 test('a connection that wants to be left alone says so, on the map of the conversation too', async ({
