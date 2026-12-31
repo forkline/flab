@@ -256,7 +256,9 @@ fn a_record_from_before_is_still_shown() {
     wait_for(&chat, "r1");
     let file = chat.dir().join("events.jsonl");
     let written = fs::read_to_string(&file).unwrap();
-    let before = written.lines().map(|line| {
+    // Each part begins with an empty line, so that a torn one ends.
+    let lines = written.lines().filter(|line| !line.is_empty());
+    let before = lines.map(|line| {
         let mut event: Value = serde_json::from_str(line).unwrap();
         if event["type"] == "permission.waiting" {
             let shows = event.as_object_mut().unwrap().remove("shows");

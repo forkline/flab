@@ -62,7 +62,7 @@ impl Shows {
         let call = &request["toolCall"];
         let none = Map::new();
         let input = call["rawInput"].as_object().unwrap_or(&none);
-        let is_command = call["kind"] == "execute" && input["command"].is_string();
+        let is_command = call["kind"] == "execute" && call["rawInput"]["command"].is_string();
         let mut shows = Self::default();
         let given = FOLDERS.into_iter().find_map(|name| {
             let path = input.get(name)?.as_str().filter(|path| !path.is_empty())?;
