@@ -219,6 +219,8 @@ fn conversation_fields(one: &ConversationSummary) -> Value {
         ("started", json!(one.started)),
         ("changed", json!(one.changed)),
         ("answered", json!(one.answered)),
+        // That a message can't be sent, and no words of why.
+        ("held", json!(one.held.as_ref().map(|_| "yes"))),
         ("files", json!(Some(one.files).filter(|files| *files > 0))),
         ("work", json!(one.work.as_ref().map(|work| &work.id))),
         ("turns", json!(one.turns)),
@@ -862,6 +864,7 @@ mod tests {
                 "engine": "opencode", "model": "m", "started": "2026-12-23T10:00:00Z",
                 "changed": "2026-12-23T11:00:00Z", "turns": 1, "runner": false, "problems": [],
             "answered": "2026-12-23T11:00:00Z", "files": 2,
+            "held": "no engine", "wanted": "Why?", "came": "Because.", "failed": "no model",
             "work": Ref::work("w1"),
                 "usage": {
                     "tokens": {"input": 1, "output": 2, "total": 3},
@@ -871,6 +874,12 @@ mod tests {
             .unwrap(),
         );
         assert_eq!(names(&conversation), listed("flab/conversation"));
+        // A query says that a message is held, and has no words of the conversation.
+        assert_eq!(conversation["held"], "yes");
+        let text = conversation.to_string();
+        for words in ["no engine", "Because.", "no model"] {
+            assert!(!text.contains(words), "{text}");
+        }
 
         let product = product_fields(&Product {
             reference: Ref::product("shop"),

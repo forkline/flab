@@ -95,7 +95,7 @@ const RUN: [Field; 19] = [
     ("of_commit", Text),
     ("checked_here", OneOf(&["passed", "failed", "unknown"])),
 ];
-const CONVERSATION: [Field; 16] = [
+const CONVERSATION: [Field; 17] = [
     ("repository", Texts),
     ("id", Thing("flab/conversation")),
     ("title", Text),
@@ -106,6 +106,8 @@ const CONVERSATION: [Field; 16] = [
     ("started", Time),
     ("changed", Time),
     ("answered", Time),
+    // Missing unless a message that waits can't be sent.
+    ("held", OneOf(&["yes"])),
     ("files", Number),
     ("work", Thing("flab/work")),
     ("turns", Number),

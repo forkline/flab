@@ -897,6 +897,10 @@ impl Core {
         // something else stays. What doesn't go here is said below.
         remove_text(&all, &name);
         forget_draft(self, id);
+        // It has no text, so a deletion doesn't wait for it.
+        if let Err(error) = self.forget_attention(id) {
+            eprintln!("flab: what you did with conversation {id} isn't forgotten: {error}");
+        }
         let left = remove::folder(&all, &name)?;
         if !left.is_empty() {
             let stayed = Stayed {

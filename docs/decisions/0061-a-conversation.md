@@ -1,6 +1,6 @@
 # 0061. A conversation is a thing of its own, and a runner holds its engine
 
-**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) is proposed, with the queue.
+**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built.
 
 ## Context
 
@@ -84,16 +84,29 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 
 ### What a list says of each one
 
-**Proposed on 28 December 2026 with the queue, not built.** [The queue](0019-today.md#the-queue-one-after-the-other) needs a little more than the four states:
+**Proposed on 28 December 2026, agreed on 30 December 2026 and built.** [The queue](0019-today.md#the-queue-one-after-the-other) needs a little more than the four states, for every conversation in the list and without opening its record again:
 
 | New | What it is | Where it comes from |
 | --- | --- | --- |
-| `since` | Since when it is in this state | `events.jsonl`: the request, the end of the turn, the start of the work |
+| `since` | Since when it is in this state: the oldest open question, the start of the work, or else the end of the turn or the interruption | `events.jsonl`, and `said.jsonl` before the first turn |
 | `wanted` | The first 300 characters of your last message, as you wrote them | `said.jsonl` |
-| `came` | The end of the last answer, or the question, up to 1,000 characters | `events.jsonl` |
-| `failed` | The last turn ended without an answer, and why. Today only `messages.held` says some of it. | The runner writes it already |
+| `came` | The oldest open question, or else the end of what the main agent said last in the latest turn, up to 1,000 characters | `events.jsonl` |
+| `failed` | The latest turn ended without an answer, and why. Not if you stopped it. | `events.jsonl` |
+| `held` | Why a message of yours that waits can't be sent | `events.jsonl` and `said.jsonl` |
+| `mark` | A number that only grows: how far the record was when something last came for you | `events.jsonl`, by its lines |
 
-**What you did with it isn't in the conversation:** that you dealt with an answer, put it off or pinned it is about your attention, and no agent and no other reader has to know. It is in one small file in the data folder, with a line for each conversation or run, and only Flab's page writes it. Losing it shows everything once more.
+- **`held` and `failed` are two facts.** A message that is held was never sent, and still waits for you. A turn that failed was sent.
+- **`came` is missing while it works.** An answer arrives piece by piece, and the list doesn't read the record again for each one, so it would be old.
+- **What comes for you** is an answer, words that the engine says by itself after a turn, a question, an interruption and a message that is held. A second question counts while the first is open. A question that what you allowed before answers doesn't, and neither does the end of what you stopped. An interruption counts once, also when its line is written much later. `mark` is a line of the record and no time. What you pressed counts for a line only if you pressed it by then, so a later press changes nothing that was counted.
+- **In a list and a query, a tool of your own gets no `wanted` and no `came`,** and only `yes` for `failed` and `held`. A query has only `held`.
+- **`wanted` and `came` are in the list and with `read`,** not in search results. A list takes them for the rows that it gives, [so that 1,000 conversations are listed about as fast as before](../experiments/0150-a-list-that-says-more.md).
+
+**What you did with it isn't in the conversation:** that you dealt with an answer, put it off or pinned it is about your attention, and no agent and no other reader has to know. It is in one small file in the data folder, `attention.json`, with an entry for each conversation. Losing it shows everything once more. Runs have no entry yet.
+
+- **Only Flab's page reads and writes it.** A tool, an agent and the command line are refused, and no list and no query has it.
+- **One fact at a time,** so two tabs lose nothing of each other: `GET /api/attention`, and `POST /api/conversations/{id}/attention` with one of `done`, `later` or `pinned`. Other open pages hear `attention.changed` with the conversation, and nobody else does: a program with the token doesn't get this event.
+- **"Done" and "Later" keep the `mark` that you saw.** A larger one is new, so what came meanwhile stays new, and anything new brings back what you put off, with or without a time. A tab that saw less takes nothing back, and taking "Done" back is its own act. Nothing is done with while it still works.
+- **A file that can't be read is put aside** under another name, and everything is shown again. Deleting a conversation removes its entry.
 
 **If the engine can't load the session,** the conversation says so and stays readable. Flab offers a new one with a summary ([0057](0057-the-field-is-flabs.md#next-step-makes-work)). It never shows a new session as if it were the old one.
 

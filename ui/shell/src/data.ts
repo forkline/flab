@@ -331,6 +331,8 @@ export function createData(source: Source): FlabApi {
     changed(event, ref) {
       const [, what] = event.split('.')
       if (event === 'event.published') return delivery.look()
+      // Nothing that is read here has what you did with a conversation, so no tool learns that you did.
+      if (event === 'attention.changed') return
       if (ref.kind === 'flab/connection') {
         for (const entry of entries.values())
           if (entry.kind === 'flab/connection' || entry.kind === 'flab/repository') outdated(entry)

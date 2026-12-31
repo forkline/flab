@@ -79,6 +79,28 @@ pub struct ConversationSummary {
     /// When something was last said or happened.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changed: Option<Timestamp>,
+    /// Since when it is in this state: the oldest open question, the start of the work, or else
+    /// the end of it. Missing if its folder can't be read, as are the next four.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<Timestamp>,
+    /// The first 300 characters of the person's last message.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wanted: Option<String>,
+    /// The open question, or the end of the latest answer, in at most 1,000 characters. Missing
+    /// while it works.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub came: Option<String>,
+    /// The latest turn ended without an answer, and why. Not if the person stopped it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failed: Option<String>,
+    /// Why a message that waits can't be sent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held: Option<String>,
+    /// How far the record was when something last came for the person: an answer, a question, an
+    /// interruption or a message that is held. It only grows, so what has a larger one than the
+    /// person dealt with is new. Zero before the first, and if the folder can't be read.
+    #[serde(default)]
+    pub mark: u64,
     /// When the latest turn ended with an answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered: Option<Timestamp>,
@@ -143,9 +165,6 @@ pub struct Details {
     pub chosen_mode: Option<String>,
     /// The messages that weren't sent yet. They aren't entries before they are.
     pub waiting: Vec<Waiting<Named>>,
-    /// Why they can't be sent.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub held: Option<String>,
     pub open: Vec<Open>,
     pub allowed: Vec<Allowed>,
     pub place: Place,
@@ -696,6 +715,7 @@ impl Core {
         let left = self.left_over(&all)?;
         all.truncate(limit);
         self.place_conversations(&mut all)?;
+        self.unsynced_index().add_words(&mut all)?;
         if filter.sizes {
             for one in &mut all {
                 let id = &one.reference.id;
@@ -1375,6 +1395,12 @@ pub(crate) fn read(
                 started_by: None,
                 automation: None,
                 changed: None,
+                since: None,
+                wanted: None,
+                came: None,
+                failed: None,
+                held: None,
+                mark: 0,
                 answered: None,
                 files: 0,
                 turns: 0,
@@ -1442,6 +1468,12 @@ pub(crate) fn read(
         started_by: about.by,
         automation: about.automation,
         changed: Some(report.last),
+        since: Some(report.since),
+        wanted: report.wanted,
+        came: report.came,
+        failed: report.failed,
+        held: report.held,
+        mark: report.mark,
         answered: report.answered,
         files: report.files,
         turns: report.turn,
@@ -1464,7 +1496,6 @@ pub(crate) fn read(
         chosen_model: report.chosen_model,
         chosen_mode: report.chosen_mode,
         waiting: waiting.collect(),
-        held: report.held,
         open: report.open,
         allowed: report.allowed,
         place: report.place,

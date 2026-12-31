@@ -107,7 +107,7 @@ function rowOf(need: Need): Row {
     key,
     title: whole(title),
     note: whole(`${why}${question ? `: ${cut(question)}` : ''}${also}`),
-    state: states[reason],
+    state: need.unsent ? 'Not sent' : states[reason],
     need,
   }
 }
