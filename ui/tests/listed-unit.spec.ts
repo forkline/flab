@@ -105,6 +105,10 @@ test('what is put off comes back at its time, or when something new comes', () =
     'Put off until 16:00 · Claude Code',
   )
   expect(nextBack(known, then)).toBeUndefined()
+  // It is above what came before that time, and below what came after it.
+  const three = [one('a'), one('b', { since: iso(-59) }), one('c', { since: iso(-61) })]
+  const order = at(three, known, { opened }, then + minute).get('New')
+  expect(order?.map((row) => row.one.title)).toEqual(['c', 'a', 'b'])
   // Once somebody looked at it, it is like the others.
   const looked = { opened: { a: new Date(then - 1).toISOString() } }
   expect(groupOf([one('a')], known, looked, then)).toBe('Earlier')
@@ -126,8 +130,12 @@ test('a pin takes one out of its group, except out of “Later” and “Done”
 })
 
 test('a row says its state, its engine and its product, with what matters first', () => {
-  const line = (more: Partial<ConversationSummary>, known: Attended = {} as Attended) => {
-    const [row] = [...at([one('a', more)], { a: known }).values()].flat()
+  const line = (
+    more: Partial<ConversationSummary>,
+    known: Attended = {} as Attended,
+    looked: Partial<Looked> = {},
+  ) => {
+    const [row] = [...at([one('a', more)], { a: known }, looked).values()].flat()
     return row && lineOf(row, () => 'Claude Code', now)
   }
   expect(line({ state: 'asking', product: 'shop' })).toBe('Asks you · Claude Code · shop')
@@ -136,7 +144,9 @@ test('a row says its state, its engine and its product, with what matters first'
   expect(line({ repository: ['example.com/acme/shop'] })).toBe('New · Claude Code · acme/shop')
   expect(line({ product: 'shop\u202e' })).toBe('New · Claude Code · shop⟨202E⟩')
   const later = { later: { seen: 5, until: iso(-60) } } as Attended
-  expect(line({}, later)).toBe('Until 16:00 · Claude Code')
+  expect(line({}, later, { opened: { a: iso(1) } })).toBe('Until 16:00 · Claude Code')
+  // One that was put off unread is still new, which its mark says too.
+  expect(line({}, later)).toBe('Until 16:00 · New · Claude Code')
 })
 
 const day = (date: number, hour: number) => new Date(2026, 11, date, hour).getTime()
