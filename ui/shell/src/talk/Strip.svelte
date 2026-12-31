@@ -18,7 +18,6 @@ import AskForm from './AskForm.svelte'
 import { agentIn, askedOf } from './asks.ts'
 import { mostCards, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
-import { shownAs } from './engines.ts'
 import Finder from './Finder.svelte'
 import { formOf, withOwn } from './form.ts'
 import { createGuard } from './guard.svelte.ts'
@@ -240,9 +239,9 @@ const isShown = $derived(
 )
 /** The engine and the model are in the field, so a message can go to them. */
 const isKnown = $derived(conversation ? talk !== undefined && !choosing : isShown)
-// When Flab is back, it is asked again.
+// When Flab is back, it is asked again, and in a conversation until it is known.
 $effect(() => {
-  if (!conversation && live) untrack(() => wish.learn())
+  if (live && (!conversation || !wish.learned)) untrack(() => wish.learn())
 })
 
 // “Look at this repository with me”
@@ -1646,10 +1645,10 @@ $effect(() => {
             <EngineModel
               bind:this={chooser}
               id="{id}-engine"
-              engine={shownAs(engine, wish.about[engine], wish.checks[engine], talk?.harness)}
+              engine={wish.shown(engine, talk?.harness)}
               engines={conversation
                 ? undefined
-                : wish.engines.map((name) => shownAs(name, wish.about[name], wish.checks[name]))}
+                : wish.engines.map((name) => wish.shown(name))}
               {known}
               chosen={conversation ? talk?.chosen_model : wish.model || undefined}
               conversation={conversation ? { model: talk?.model } : undefined}
@@ -1667,6 +1666,7 @@ $effect(() => {
               onMode={chooseMode}
               onOpen={() => {
                 void models?.read()
+                wish.learn()
                 for (const name of conversation ? [engine] : wish.engines)
                   if (!wish.about[name]?.missing) wish.check(name)
               }}
