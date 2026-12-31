@@ -118,7 +118,7 @@ pub use conversations::{
 };
 pub use day::{Day, DayFile};
 pub use definition_guide::DEFINITIONS;
-pub use editor::{EditorHere, Editors, Opened};
+pub use editor::{Editor, Editors, Opened};
 pub use end_of_day::{
     EndOfDay, Finish, FinishState, Own, OwnDay, OwnPlace, OwnTime, Press, SetOwn, Start,
 };

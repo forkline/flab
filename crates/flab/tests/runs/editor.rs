@@ -18,7 +18,8 @@ use crate::program;
 const NOTES: &str = r#"here=$(dirname "$0")
 cat /proc/$$/environ > "$here/env"
 pwd > "$here/folder"
-printf '%s\0' "$@" > "$here/args""#;
+printf '%s\0' "$@" > "$here/args.part"
+mv "$here/args.part" "$here/args""#;
 
 /// A bench whose Flab has a desktop and only the programs of the test on its `PATH`. So no real editor
 /// is ever found.
@@ -34,7 +35,7 @@ impl Desk {
         };
         let path = std::env::var_os("PATH").unwrap();
         fs::create_dir(desk.bench.path("programs")).unwrap();
-        for name in ["git", "sh", "cat", "dirname", "seq", "sleep"] {
+        for name in ["git", "sh", "cat", "dirname", "mv", "seq", "sleep"] {
             let mut found = std::env::split_paths(&path).map(|folder| folder.join(name));
             let found = found.find(|program| program.is_file()).unwrap();
             symlink(found, desk.bench.path(&format!("programs/{name}"))).unwrap();
@@ -73,12 +74,18 @@ impl Desk {
         self.bench.serve_as(self.command())
     }
 
-    /// The arguments of the last start, which are forgotten then. None without a start.
-    fn args(&self) -> Option<Vec<String>> {
+    /// The arguments of the last start, which are forgotten then. A slow computer answers before the
+    /// stand-in has written them.
+    fn args(&self) -> Vec<String> {
         let file = self.bench.path("programs/args");
-        let args = fs::read_to_string(&file).ok()?;
+        wait_until("the start of the editor", || file.exists());
+        let args = fs::read_to_string(&file).unwrap();
         fs::remove_file(file).unwrap();
-        Some(args.split_terminator('\0').map(str::to_owned).collect())
+        args.split_terminator('\0').map(str::to_owned).collect()
+    }
+
+    fn started_none(&self) -> bool {
+        !self.bench.path("programs/args").exists()
     }
 
     /// A conversation that was answered once and whose engine has ended.
@@ -115,9 +122,9 @@ fn refused(answer: &(u16, Value), status: u16, words: &str) {
     assert!(said.contains(words), "{said}");
 }
 
-fn texts(paths: &[&Path]) -> Option<Vec<String>> {
+fn texts(paths: &[&Path]) -> Vec<String> {
     let texts = paths.iter().map(|path| path.to_str().unwrap().to_owned());
-    Some(texts.collect())
+    texts.collect()
 }
 
 #[test]
@@ -148,7 +155,7 @@ fn a_press_opens_the_folder_or_a_file_in_it() {
     let code = json!({"id": "vscode", "name": "VS Code"});
     let expected = json!({"editors": [code], "usual": "vscode", "problem": null});
     assert_eq!(listed, (200, expected));
-    assert_eq!(desk.args(), None);
+    assert!(desk.started_none());
 
     let opened = page.post(&path_of(&own), None, &json!({}));
     assert_eq!(opened, (200, json!({"editor": "VS Code", "file": null})));
@@ -187,12 +194,14 @@ fn a_press_opens_the_folder_or_a_file_in_it() {
 
     symlink(bench.path("home"), shop.join("out")).unwrap();
     bench.write("home/own.txt", "");
+    bench.write("shop/all.code-workspace", r#"{"folders": [{"path": "/"}]}"#);
     let full = shop.join("src/a.rs");
     for (name, status, words) in [
         ("../home/own.txt", 400, "inside the folder"),
         (full.to_str().unwrap(), 400, "inside the folder"),
         ("out/own.txt", 400, "leads out"),
         ("src", 400, "isn't a file"),
+        ("all.code-workspace", 400, "folders that this file names"),
         ("gone.rs", 404, "there is no file"),
         ("odd\u{fffd}", 400, "UTF-8"),
     ] {
@@ -209,7 +218,7 @@ fn a_press_opens_the_folder_or_a_file_in_it() {
     }
     let answer = page.post(&path_of("nobody"), None, &json!({}));
     refused(&answer, 404, "there is no conversation");
-    assert_eq!(desk.args(), None);
+    assert!(desk.started_none());
 }
 
 /// Whoever could do this could have an editor open what an agent wrote.
@@ -242,7 +251,7 @@ fn nobody_but_the_person_on_flabs_page_opens_an_editor() {
     let answer = server.send("POST", &path, &host, Some(&json!({})));
     assert!(matches!(answer.0, 401 | 403), "{answer:?}");
 
-    assert_eq!(desk.args(), None);
+    assert!(desk.started_none());
     // And it was only for that.
     assert_eq!(page.post(&path, None, &json!({})).0, 200);
     assert_eq!(desk.args(), texts(&[&desk.bench.path("shop")]));
@@ -292,7 +301,7 @@ fn a_private_copy_opens_until_it_is_gone() {
     let own = desk.in_shop(&server);
     fs::rename(bench.path("shop"), bench.path("moved")).unwrap();
     refused(&press(&own), 404, "there is no folder");
-    assert_eq!(desk.args(), None);
+    assert!(desk.started_none());
 }
 
 #[test]
@@ -317,20 +326,21 @@ fn the_person_chooses_among_the_editors_that_flab_knows() {
     );
     assert!(listed["problem"].as_str().unwrap().contains(none));
 
-    // It is looked for at each press. The service of ZFS isn't one.
-    desk.editor("programs/zed", NOTES);
-    refused(&press(), 409, none);
+    // It is looked for at each press.
     desk.editor("programs/codium", NOTES);
-    desk.editor("programs/zeditor", NOTES);
     assert_eq!(press().1["editor"], "VSCodium");
-    let changed = set("zed", None);
+    desk.args();
+    desk.editor("programs/code-insiders", NOTES);
+    assert_eq!(press().1["editor"], "VS Code Insiders");
+    desk.args();
+    let changed = set("vscodium", None);
     assert_eq!(changed.0, 200, "{changed:?}");
     assert_eq!(changed.1["old"]["set"], false);
-    assert_eq!(press().1["editor"], "Zed");
-    assert_eq!(page.get("/api/editors", None).1["usual"], "zed");
-    assert!(desk.args().is_some());
+    assert_eq!(press().1["editor"], "VSCodium");
+    desk.args();
+    assert_eq!(page.get("/api/editors", None).1["usual"], "vscodium");
 
-    assert_eq!(set("vscodium", Some("local/x")).0, 403);
+    assert_eq!(set("vscode-insiders", Some("local/x")).0, 403);
     for unknown in ["cursor", "/bin/sh", "codium --wait", ""] {
         refused(&set(unknown, None), 400, "there is no editor");
     }
@@ -343,7 +353,7 @@ fn the_person_chooses_among_the_editors_that_flab_knows() {
     refused(&press(), 409, "there is no editor");
     let (_, listed) = page.get("/api/editors", None);
     assert_eq!(listed["usual"], Value::Null, "{listed}");
-    assert_eq!(desk.args(), None);
+    assert!(desk.started_none());
 }
 
 #[test]
@@ -375,16 +385,18 @@ fn an_editor_that_fails_is_told_and_without_a_desktop_none_starts() {
         let (_, listed) = page.get("/api/editors", None);
         assert!(listed["problem"].as_str().unwrap().contains("no desktop"));
     }
-    assert_eq!(desk.args(), None);
+    assert!(desk.started_none());
 }
 
 #[test]
-fn an_editor_stays_when_flab_ends() {
+fn an_editor_leads_its_own_group_and_stays_when_flab_ends() {
     let desk = Desk::new();
     // It ends by itself, so nothing is left behind if the test fails.
     desk.editor(
         "programs/code",
         r#"here=$(dirname "$0")
+cat /proc/$$/stat > "$here/stat.part"
+mv "$here/stat.part" "$here/stat"
 for i in $(seq 1500); do
   if [ -e "$here/close" ]; then
     printf 'by itself' > "$here/ended"
@@ -398,6 +410,14 @@ done"#,
     let own = desk.in_shop(&server);
     let opened = page.post(&path_of(&own), None, &json!({}));
     assert_eq!(opened.0, 200, "{opened:?}");
+    // Otherwise Ctrl-C and closing the terminal of Flab would end it too.
+    let stat = desk.bench.path("programs/stat");
+    wait_until("the start of the editor", || stat.exists());
+    let stat = fs::read_to_string(stat).unwrap();
+    let (process, _) = stat.split_once(' ').unwrap();
+    // After the name: its state, its parent and its group.
+    let (_, rest) = stat.rsplit_once(") ").unwrap();
+    assert_eq!(rest.split(' ').nth(2), Some(process), "{stat}");
     server.stop();
 
     let ended = desk.bench.path("programs/ended");

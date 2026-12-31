@@ -38,7 +38,7 @@
 - **An update of an extension** can bring other scripts under the same commands. Flab says so after your press on "Update", with the way back.
 - **A tool does with your press what it wants,** within its file. A button "Refresh" could answer a run. If a message for the agent goes with the answer, Flab shows it first. Flab says what was done, and it is two things in three seconds at most.
 - **A link in what an agent or a stranger wrote** opens with your press, as in a browser, when one of Flab's own tools shows it. Its address could carry out what the agent has read.
-- **Your editor trusts a folder for good.** Flab opens only editors that ask before a folder runs something, and only with your press ([0109](decisions/0109-open-in-your-editor.md)). If you trust the folder of a conversation there, that also covers what an agent writes in it later.
+- **Your editor trusts a folder for good.** Flab opens only editors that run nothing from a folder before you trust it, and only with your press ([0109](decisions/0109-open-in-your-editor.md)). If you trust the folder of a conversation there, that also covers what an agent writes in it later. If you trust your home folder, that usually covers every private copy ([why](decisions/0109-open-in-your-editor.md#which-editors)).
 - **A preview runs its commands by itself** after your yes for the conversation, also of tools that the agent makes later in it.
 
 ## The walls

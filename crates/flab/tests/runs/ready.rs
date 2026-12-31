@@ -737,14 +737,14 @@ fn one_setting_is_written_in_one_step_and_can_be_undone() {
         json!({"name": "tool_maker.engine", "value": "reviewer"}),
         json!({"name": "tool_maker.model", "value": "fake/n"}),
         json!({"name": "daily_file", "value": "~/notes/{year}/{day}.md"}),
-        json!({"name": "editor", "value": "zed"}),
+        json!({"name": "editor", "value": "vscodium"}),
     ] {
         done(&page, &body);
     }
     let now = ready(&page)["settings"]["values"].clone();
     assert_eq!(now["conversation.model"]["value"], "fake/m");
     assert_eq!(now["daily_file"]["set"], true);
-    assert_eq!(now["editor"]["value"], "zed");
+    assert_eq!(now["editor"]["value"], "vscodium");
     for name in [
         "conversation.engine",
         "conversation.model",

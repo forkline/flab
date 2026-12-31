@@ -121,6 +121,12 @@ impl Settings {
         self.flab_repository().ok().map(Path::to_owned)
     }
 
+    /// The folders of all the repositories that are named here, and of the Flab repository.
+    pub(crate) fn folders(&self) -> impl Iterator<Item = &Path> {
+        let all = self.repositories.values().chain(&self.flab_repository);
+        all.map(PathBuf::as_path).filter(|path| path.is_absolute())
+    }
+
     /// The names of the products, in order.
     pub fn products(&self) -> Result<Vec<String>> {
         let folder = self.flab_repository()?.join("products");
