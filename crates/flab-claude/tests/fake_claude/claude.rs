@@ -255,9 +255,17 @@ fn refuse(id: &Value, why: &str) {
     }));
 }
 
-/// The model `other` is like an older one, which has no such mode.
+/// Older models have no such mode: Haiku 4.5 and Sonnet 4.5, and `other`, which is like them. The
+/// one that `haiku` stands for has it.
 fn has_auto(model: &Value) -> bool {
-    !matches!(model.as_str(), Some("other" | "claude-other"))
+    let model = model.as_str().unwrap_or_default();
+    let older = [
+        "other",
+        "claude-other",
+        "claude-haiku-4-5",
+        "claude-sonnet-4-5",
+    ];
+    !older.iter().any(|one| model.starts_with(one))
 }
 
 impl Fake {

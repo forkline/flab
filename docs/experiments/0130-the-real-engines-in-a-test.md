@@ -41,7 +41,7 @@ Then every mode was set from every other one, with `permissions.defaultMode` in 
 | --- | --- |
 | `default`, `acceptEdits`, `plan`, `dontAsk` | Always |
 | `bypassPermissions` | Only if the session began in it, by the person's own settings. Then also after any other mode, and after plan mode. |
-| `auto` | If the model has it. The list of models in the answer to `initialize` says so with `supportsAutoMode`. Without it: "auto mode unavailable for this model" |
+| `auto` | If the model has it. The list of models in the answer to `initialize` says so with `supportsAutoMode`. Without it: "auto mode unavailable for this model". All that were listed have it, `haiku` (Haiku 5.5) too. Haiku 4.5 and Sonnet 4.5 don't have it. They aren't listed, and are taken by their full names, so only the refusal says it. |
 
 - **A project's settings can take `bypassPermissions` away and not give it.** If they name another mode, the session begins in that one or in `default`, and `bypassPermissions` is refused. If only they name it, the session begins in the person's mode, or in `default`.
 - **The settings can switch both off,** with `disableBypassPermissionsMode` (tried in the person's and in the project's) and `disableAutoMode` (tried in the person's). Nothing in the answer to `initialize` tells of the second: the models still say `supportsAutoMode`, and `auto` is refused when it is set ("auto mode disabled by settings").

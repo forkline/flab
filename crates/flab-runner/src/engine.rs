@@ -541,6 +541,40 @@ impl Session<'_> {
         self.set("model", wanted).await
     }
 
+    /// Sets the mode and the model that a stage names. Both are in force then, or this says why
+    /// not.
+    ///
+    /// The mode goes first, because it can come with a model of its own. An engine can also have a
+    /// mode only with some models. So one that it refuses is tried again with the model, and one
+    /// that is gone by then is set again, which says the reason.
+    async fn set_up(&self, mode: Option<&str>, model: Option<&str>) -> acp::Result<()> {
+        if let Some(mode) = mode {
+            let set = self.set_mode(mode).await;
+            if model.is_none() || self.is_closed() {
+                return set;
+            }
+        }
+        if let Some(model) = model {
+            self.set_model(model).await?;
+        }
+        if let Some(mode) = mode
+            && !self.is_in(mode)
+        {
+            self.set_mode(mode).await?;
+            if model.is_some() && self.model().as_deref() != model {
+                let model = model.unwrap_or_default();
+                let why = format!("this engine has no mode `{mode}` with the model `{model}`");
+                return Err(internal(why));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the engine says that it is in this mode.
+    pub fn is_in(&self, mode: &str) -> bool {
+        self.mode().is_some_and(|now| now.mode == mode)
+    }
+
     /// The model the engine says it uses.
     pub fn model(&self) -> Option<String> {
         current(self.options().as_deref(), "model")
@@ -713,22 +747,29 @@ impl Turn<'_> {
     ) -> acp::Result<StopReason> {
         let record = |event| self.recorder.record(event).map_err(internal);
         let mut session = engine.open(self.session, self.access).await?;
-        // Before the model, because a mode can come with a model of its own. Nobody is there to say
-        // yes, so an engine that names a mode in which it writes files without asking gets that. If
-        // the person has set up one that asks even less, it stays.
-        let keeps = self.stage.own_mode && session.works_alone();
-        let usual = || session.mode_that_asks("files").filter(|_| !keeps);
-        if let Some(mode) = self.stage.mode.clone().or_else(usual) {
-            session.set_mode(&mode).await?;
+        // Nobody is there to say yes, so an engine that names a mode in which it writes files
+        // without asking gets that. If the person has set up one that asks even less, it stays.
+        let model = self.stage.model.as_deref();
+        let usual = || session.mode_that_asks("files");
+        let keeps = self.stage.mode.is_none() && self.stage.own_mode && session.works_alone();
+        if keeps {
+            let own = session.mode().map(|own| own.mode);
+            session.set_up(None, model).await?;
+            // An engine can have a mode only with some models, and leaves it for another one.
+            if !own.is_some_and(|own| session.is_in(&own))
+                && let Some(usual) = usual()
+            {
+                session.set_up(Some(&usual), model).await?;
+            }
+        } else {
+            let mode = self.stage.mode.clone().or_else(usual);
+            session.set_up(mode.as_deref(), model).await?;
         }
         record(Event::ModeSet {
             mode: session.mode(),
             modes: Vec::new(),
             chosen: None,
         })?;
-        if let Some(model) = &self.stage.model {
-            session.set_model(model).await?;
-        }
         record(Event::ModelSet {
             model: session.model(),
         })?;
