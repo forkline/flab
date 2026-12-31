@@ -143,7 +143,7 @@ One title, worked out from the two files each time, so that the list, the bar ab
 | Earlier | All others | The latest first |
 
 - **On the page they stand in another order:** Pinned, Needs you, New, At work, Earlier, Later, Done. "Pinned" is first, as in [the queue](0019-today.md#the-queue-one-after-the-other), and takes a pinned one out of its group, except out of "Later" and "Done". Its second line still says what it needs. The pin stays for when something comes.
-- **The latest is what last came to this state,** `since`, and not what last wrote something. Otherwise the rows of those that work would change places all the time. A title moves no row.
+- **The latest is what last came to this state,** `since`, and not what last wrote something. Otherwise the rows of those that work would change places all the time. A title moves no row. One that you put off counts from the time at which it comes back, so that what you asked for at nine isn't below all that came in the night.
 - **What you open stays where it is until you leave it.** Otherwise the row would go from "New" to "Earlier" under the pointer. An answer that comes while you look at the conversation isn't new.
 - **A failure has a red mark and the word "Failed", also under "Earlier".** It isn't under "Needs you", because nothing waits for your answer there, and Today has the same rule.
 - **By product or repository:** the list follows the product that is chosen at the top of the page. Where its conversations work in more than one repository, the list has a choice of its own for one of them. One of another product or repository is there only while it asks.

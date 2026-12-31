@@ -105,6 +105,10 @@ test('what is put off comes back at its time, or when something new comes', () =
     'Put off until 16:00 · Claude Code',
   )
   expect(nextBack(known, then)).toBeUndefined()
+  // It is above what came before that time, and below what came after it.
+  const three = [one('a'), one('b', { since: iso(-59) }), one('c', { since: iso(-61) })]
+  const order = at(three, known, { opened }, then + minute).get('New')
+  expect(order?.map((row) => row.one.title)).toEqual(['c', 'a', 'b'])
   // Once somebody looked at it, it is like the others.
   const looked = { opened: { a: new Date(then - 1).toISOString() } }
   expect(groupOf([one('a')], known, looked, then)).toBe('Earlier')

@@ -49,9 +49,12 @@ function place() {
   menu.style.bottom = isBelow ? 'auto' : `${innerHeight - top + 4}px`
 }
 
-function close() {
+/** Once it is closed there is no row any more, so what is needed after that is read before. */
+function close(does?: () => void) {
+  const button = opener
   onClose()
-  opener.focus({ preventScroll: true })
+  button.focus({ preventScroll: true })
+  does?.()
 }
 
 const items = () => [...menu.querySelectorAll<HTMLElement>('[role=menuitem]')]
@@ -111,8 +114,8 @@ onMount(() => {
           role="menuitem"
           tabindex="-1"
           onclick={(event) => {
-            close()
-            does(event)
+            const now = does
+            close(() => now(event))
           }}
         >
           <span>{words}</span>

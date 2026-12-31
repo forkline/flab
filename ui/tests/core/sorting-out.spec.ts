@@ -85,6 +85,8 @@ test('five states can be told apart, and each is done, put off or pinned, and ta
   await expect(titles(page, 'New')).toHaveText(['A failure'])
   await expect(titles(page, 'Earlier')).toHaveText(['An answer'])
 
+  // It just moved there, and a row that did takes no press.
+  await settled(page)
   await rowOf(page, /^An answer/).hover()
   await list(page).getByRole('button', { name: 'Done with “An answer”' }).click()
   await expect(said(page)).toContainText('“An answer” is done.')
@@ -276,7 +278,7 @@ test('a list that comes back takes a press on a row that stayed where it was', a
   await expect(list(page)).toBeHidden()
   await rowOf(other, /^One/).hover()
   await list(other).getByRole('button', { name: 'Done with “One”' }).click()
-  await expect(list(page).locator('.fold')).toHaveCount(1)
+  await expect(page.locator('.listed .fold')).toHaveCount(1)
   await openList(page)
   await expect(titles(page, 'New')).toHaveText(['Three', 'Two'])
   await settled(page)

@@ -22,7 +22,7 @@ export interface Listed {
   /** Until when it was put off, if that has passed and nobody looked since. */
   cameBack?: number | undefined
   attended: Attended
-  /** Since when it is in its state. 0 if nobody knows. */
+  /** Since when it is in its state, or back in the list. 0 if nobody knows. */
   since: number
 }
 
@@ -75,7 +75,7 @@ function placeOf(
   }
   const own = group()
   const isPinned = attended.pinned !== undefined && own !== 'Later' && own !== 'Done'
-  return { one, group: isPinned ? 'Pinned' : own, isNew, cameBack, attended, since }
+  return { one, group: isPinned ? 'Pinned' : own, isNew, cameBack, attended, since: cameBack ?? since }
 }
 
 /** All of them, by group and in the order of each. */
