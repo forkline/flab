@@ -442,11 +442,12 @@ const noPictures = $derived(noPicturesWith(talk?.harness ?? wish.about[engine]?.
 const pictures = createFieldPictures({
   pictures: untrack(() => services.pictures),
   draft: () => draftId,
-  sign: () => JSON.stringify([text, sendSign, instead]),
+  sign: () => JSON.stringify([text, sendSign, instead, choosing]),
   denied: () => noPictures,
   isFree: () => outgoing === undefined,
   tell: (words) => (goesNow = words),
-  report: (words) => report(draftId, words),
+  report: (words, id = draftId) => report(id, words),
+  isBusy: () => isBusy,
   send: () => go(),
 })
 /** The name after a `/` that the engine didn't list. A path has more than one `/`. */
@@ -867,7 +868,7 @@ function send(event: Event) {
 
 /** What was pressed for goes now, or once its pictures are there. */
 function go() {
-  if (!draft || phase === 'sending' || adding || isAnswering || !isKnown) return
+  if (!draft || isBusy) return
   const { text, key, along = [] } = draft
   const shown = pictures.kept.map(({ id }) => id)
   const ids = shown.length > 0 ? shown : undefined
@@ -920,12 +921,13 @@ function go() {
   void deliver()
 }
 
-/** The person still sees it here, as it was sent. */
+/** The person still sees it here, as it was sent. A picture that Flab doesn’t have yet is one more. */
 const isStill = ({ id, text, along, shown }: NonNullable<typeof outgoing>) =>
   id === draftId &&
   drafts.of(id)?.text === text &&
   JSON.stringify(drafts.of(id)?.along ?? []) === JSON.stringify(along) &&
-  (drafts.of(id)?.pictures ?? []).map(({ id }) => id).join() === shown.join()
+  pictures.kept.map(({ id }) => id).join() === shown.join() &&
+  pictures.list.length === shown.length
 
 // What the person replaced is never sent after them.
 $effect(() => {
@@ -1113,6 +1115,8 @@ const ownForm = $derived.by(() => {
 /** The conversations whose words are on their way with an answer. Nobody sends them twice. */
 let onTheirWay = $state.raw<ReadonlySet<string>>(new Set())
 const isAnswering = $derived(Boolean(conversation && onTheirWay.has(conversation.id)))
+/** No message can go right now, and this passes by itself. */
+const isBusy = $derived(phase === 'sending' || adding || isAnswering || !isKnown)
 $effect(() => {
   const takesWords = asking?.kind === 'permission' || ownForm !== undefined
   const id = asking && takesWords && !answered.has(keyOf(asking.id)) ? asking.id : undefined

@@ -20,8 +20,10 @@ interface About {
   isFree(): boolean
   /** For a screen reader. */
   tell(text: string): void
-  /** For everybody, at the field. */
-  report(text?: string): void
+  /** For everybody, at the field, or at another draft. */
+  report(text?: string, draft?: string): void
+  /** No message can go right now, and this passes by itself. */
+  isBusy(): boolean
   /** Sends what “Send” was pressed for. */
   send(): void
 }
@@ -46,7 +48,7 @@ export function createFieldPictures(about: About) {
   const list = $derived(pictures.of(about.draft()))
   const kept = $derived(pictures.kept(about.draft()))
   /** What “Send” was pressed for, while a picture was on its way. */
-  let wanted = $state.raw<string>()
+  let wanted = $state.raw<{ draft: string; sign: string }>()
   /** Something is held over the field. */
   let isOver = $state(false)
   /** The one that is open large. */
@@ -62,7 +64,9 @@ export function createFieldPictures(about: About) {
     const which = refused.length === 1 ? `“${exactly(refused[0]?.name ?? '')}”` : 'Some pictures'
     return `Not sent: ${which} can’t go. Above the field it says why.`
   })
-  const signNow = () => JSON.stringify([about.draft(), about.sign(), list.map(({ key }) => key)])
+  const signNow = () => JSON.stringify([about.sign(), list.map(({ key }) => key)])
+  const changed =
+    'Not sent yet, because something changed after you pressed “Send”. Press it again.'
 
   $effect(() => {
     void kept
@@ -70,11 +74,12 @@ export function createFieldPictures(about: About) {
   })
   $effect(() => {
     if (wanted === undefined) return
-    if (wanted !== signNow() || holds) wanted = undefined
-    else if (!comes) {
-      wanted = undefined
-      untrack(() => about.send())
-    }
+    const { draft, sign } = wanted
+    // A press never ends without a word, or somebody waits for an answer to nothing.
+    const why = draft !== about.draft() || sign !== signNow() ? changed : holds
+    if (!why && (comes || about.isBusy())) return
+    wanted = undefined
+    untrack(() => (why ? about.report(why, draft) : about.send()))
   })
 
   function add(given: readonly File[]) {
@@ -85,7 +90,10 @@ export function createFieldPictures(about: About) {
     const count = pictures.add(about.draft(), files)
     const others = given.filter((file) => !isPicture(file))
     const left = files.length - count
+    const isChanged = wanted !== undefined && count > 0
+    if (isChanged) wanted = undefined
     const why = [
+      isChanged && changed,
       others.length === 1 &&
         `“${exactly(others[0]?.name ?? '')}” is no picture, so it isn’t added.`,
       others.length > 1 && `${others.length} files are no pictures, so they aren’t added.`,
@@ -182,7 +190,7 @@ export function createFieldPictures(about: About) {
       pictures.look()
       if (holds) about.report(holds)
       else if (comes) {
-        wanted = signNow()
+        wanted = { draft: about.draft(), sign: signNow() }
         about.tell('It goes when the pictures are there.')
       }
       return holds !== '' || comes

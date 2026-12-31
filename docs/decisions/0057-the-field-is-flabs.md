@@ -178,8 +178,9 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 
 **Each one has a small picture above the field at once,** with its name, how large it is and a button to take it out. The name is a stranger's text, so invisible characters are shown. Once the core has the picture, it has the name that the core keeps, which is without them, so it is the same at the field and in the message. One without a name is called "Picture without a name".
 
-- **While it is on its way, it says so.** A press on "Send" is kept, and the message goes when all of them are there. It doesn't go by itself if one was refused, or if anything of the message changed since the press.
+- **While it is on its way, it says so.** A press on "Send" is kept, and the message goes when all of them are there. It doesn't go by itself if one was refused, or if anything of the message or the model changed since the press. Then the field says so, and "Send" is pressed again.
 - **One that is refused stays with its reason,** in the core's own words, and holds the message until you take it out or try again. The text and the other pictures stay as they are.
+- **After a message that got no answer,** a picture that is added makes another message of it, also while it is on its way. The page doesn't send the old one again by itself then, as when its words are changed.
 - **One that no message names lasts a day** at the core. After that it says so in its place, and has to be added again.
 
 **The page makes a picture smaller before it goes.** Every later turn sends it again, and a model makes a large one smaller anyway, so that text in it gets worse in a way that nobody sees.
@@ -187,6 +188,7 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 - **What has at most 2,000 pixels a side and 500 KB goes as it is.** A larger one gets 2,000 pixels for its longer side. A long narrow one, such as a whole page or the screen of a phone, keeps up to 3,000 pixels, or its text couldn't be read.
 - **It stays without loss if it is small enough that way.** Otherwise it becomes WebP, or JPEG where the browser can't write WebP, in a quality at which small text stays sharp.
 - **It says from what size it was made smaller.** Below half of it, it also says that small text may be hard to read. The small picture opens large, so you can look, as long as the page wasn't loaded again.
+- **It looks at the size before it opens one.** A file of a few kilobytes can be a picture that fills the memory of the page. Above 64 million pixels or 100 MB it is refused with that reason, and so is one whose size the page can't read. The photos of most phones have up to 50 million.
 - **What moves is never made smaller,** because only its first picture would be left. It goes as it is up to the limits of the core. Above them it is refused, with that reason.
 - **A kind that the core doesn't take,** such as AVIF or HEIC, becomes one that it takes if the browser can read it.
 

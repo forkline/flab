@@ -4,8 +4,22 @@ import type { Locator, Page } from '@playwright/test'
 import { allowClipboard, command, counts } from '../flab.ts'
 import { errorsOf, expect, saved, test } from './base.ts'
 import { Bench, type Turns } from './bench.ts'
-import { choosePictures, type Given, gif, give, png } from './making-pictures.ts'
-import { choose, click, ended, field, openTalk, press, strip, talk, write } from './talking.ts'
+import { choosePictures, type Given, gif, give, png, vastPng } from './making-pictures.ts'
+import { withModels } from './setup-states.ts'
+import {
+  choice,
+  choose,
+  click,
+  ended,
+  field,
+  menu,
+  openChoice,
+  openTalk,
+  press,
+  strip,
+  talk,
+  write,
+} from './talking.ts'
 
 /** With this word in what it does, the engine says that it takes pictures. */
 const takes: Turns = [[{ say: 'takes_pictures' }], [{ say: 'two' }], [{ say: 'three' }]]
@@ -213,6 +227,8 @@ test('the words of Flab’s core are shown, and one that can work later is tried
   await isTaken(page, 'later.png')
 })
 
+const changed = 'Not sent yet, because something changed after you pressed “Send”. Press it again.'
+
 test('“Send” waits for a picture on its way, and sends nothing that was changed since', async ({
   page,
   create,
@@ -228,11 +244,13 @@ test('“Send” waits for a picture on its way, and sends nothing that was chan
   // Another message now, so the press doesn't stand for it.
   await field(page).fill('Second')
   await expect(press(page, 'Send')).not.toHaveAttribute('aria-disabled', 'true')
+  await expect(strip(page).getByRole('alert')).toHaveText(changed)
   arrive()
   await isTaken(page, 'slow.png')
   await expect(field(page)).toHaveValue('Second')
   expect((await bench.flab('conversations')).conversations).toEqual([])
 
+  // The next press takes that line away.
   const next = await hold(page)
   await choosePictures(page, [png('slower.png', 90, 40)])
   await expect(row(page, 'slower.png')).toContainText('On its way…')
@@ -246,6 +264,123 @@ test('“Send” waits for a picture on its way, and sends nothing that was chan
   expect(prompts(bench)).toHaveLength(1)
   expect(prompts(bench)[0]).toContain('Second')
 })
+
+test('a kept “Send” ends with a line when the model changes', async ({ page, create }) => {
+  const bench = await create()
+  bench.changeSettings({
+    engines: { opencode: withModels(bench, 'opencode', takes) },
+    tool_maker: undefined,
+  })
+  await bench.serve(undefined, [])
+  await openTalk(page, bench)
+  await write(page, 'First')
+  await ended(bench, 1)
+  const arrive = await hold(page)
+  const change = Promise.withResolvers<void>()
+  await page.route(/\/api\/conversations\/[^/]+\/change$/, async (route) => {
+    await change.promise
+    await route.fallback()
+  })
+  await field(page).fill('Second')
+  await choosePictures(page, [png('slow.png', 80, 40)])
+  await expect(row(page, 'slow.png')).toContainText('On its way…')
+  await click(page, 'Send')
+  await openChoice(page)
+  await menu(page)
+    .getByRole('option', { name: /^Anthropic Large/ })
+    .click()
+  await expect(strip(page).getByText(changed)).toBeVisible()
+  // The picture is there before the model is.
+  arrive()
+  await isTaken(page, 'slow.png')
+  change.resolve()
+  await expect(choice(page)).toHaveText(/Anthropic Large$/)
+  await expect(strip(page).getByText(changed)).toBeVisible()
+  await expect(field(page)).toHaveValue('Second')
+  await click(page, 'Send')
+  await ended(bench, 2)
+  await expect(rows(page)).toHaveCount(0)
+})
+
+test('a kept “Send” of another conversation says there why nothing went', async ({
+  page,
+  create,
+}) => {
+  const bench = await begin(page, create)
+  await write(page, 'First')
+  await ended(bench, 1)
+  const arrive = await hold(page)
+  await field(page).fill('Look')
+  await choosePictures(page, [png('slow.png', 80, 40)])
+  await expect(row(page, 'slow.png')).toContainText('On its way…')
+  await click(page, 'Send')
+  await command(page, 'New conversation')
+  await expect(field(page)).toHaveValue('')
+  await expect(strip(page).getByText(changed)).toHaveCount(0)
+  arrive()
+  await choose(page, 'First')
+  await isTaken(page, 'slow.png')
+  await expect(strip(page).getByText(changed)).toBeVisible()
+  await expect(field(page)).toHaveValue('Look')
+  expect(prompts(bench)).toHaveLength(1)
+})
+
+for (const what of ['is on its way', 'was refused'] as const)
+  test(`after a message without an answer, a picture that ${what} never stays behind`, async ({
+    page,
+    create,
+  }) => {
+    const bench = await begin(page, create)
+    await write(page, 'First')
+    await ended(bench, 1)
+    const messages = /\/api\/conversations\/[^/]+\/messages$/
+    let tries = 0
+    await page.route(messages, (route) => {
+      tries += 1
+      return route.abort()
+    })
+    await write(page, 'Second')
+    await expect(strip(page)).toContainText('Flab didn’t answer, so your message may have arrived')
+    // By itself, the page asks once more.
+    await expect.poll(() => tries).toBe(2)
+    await expect(press(page, 'Send')).not.toHaveAttribute('aria-disabled', 'true')
+
+    const arrive = await hold(page)
+    const broken = { name: 'late.png', mimeType: 'image/png', buffer: Buffer.from('nothing') }
+    await choosePictures(page, [what === 'was refused' ? broken : png('late.png', 80, 40)])
+    await expect(row(page, 'late.png')).toContainText(
+      what === 'was refused' ? 'can’t read it' : 'On its way…',
+    )
+    await expect(strip(page)).toContainText('Look above before you send this one.')
+    await page.unroute(messages)
+    let sent = 0
+    page.on('request', (request) => {
+      if (messages.test(new URL(request.url()).pathname)) sent += 1
+    })
+    await click(page, 'Send')
+    if (what === 'was refused') {
+      await expect(strip(page)).toContainText('Not sent: “late.png” can’t go.')
+      expect(sent).toBe(0)
+      await expect(field(page)).toHaveValue('Second')
+      await click(page, 'Remove “late.png”')
+      await choosePictures(page, [png('late.png', 80, 40)])
+    } else {
+      await expect(
+        strip(page).getByText('It goes when the pictures are there.').first(),
+      ).toBeVisible()
+      expect(sent).toBe(0)
+    }
+    arrive()
+    if (what === 'was refused') {
+      await isTaken(page, 'late.png')
+      await click(page, 'Send')
+    }
+    await ended(bench, 2)
+    expect(sent).toBe(1)
+    expect(prompts(bench)).toHaveLength(2)
+    expect(got(bench)).toHaveLength(1)
+    await expect(rows(page)).toHaveCount(0)
+  })
 
 test('a large one is made smaller and says so, and one that moves never is', async ({
   page,
@@ -274,6 +409,28 @@ test('a large one is made smaller and says so, and one that moves never is', asy
   const [large, same] = got(bench)
   expect(sizeOf(large?.data ?? '')).toEqual([2000, 1000])
   expect(same?.data).toBe(moving.buffer.toString('base64'))
+})
+
+test('one that would fill the memory is refused before it is opened', async ({ page, create }) => {
+  await page.addInitScript(() => {
+    const opened: number[] = []
+    const open = window.createImageBitmap.bind(window) as (what: Blob) => Promise<ImageBitmap>
+    const counted = (what: Blob) => {
+      opened.push(what.size)
+      return open(what)
+    }
+    Object.assign(window, { opened, createImageBitmap: counted })
+  })
+  await begin(page, create)
+  const vast = vastPng('vast.png', 12_000, 12_000)
+  await choosePictures(page, [vast, png('good.png', 80, 40)])
+  await expect(row(page, 'vast.png').getByRole('alert')).toHaveText(
+    'It has 12,000 × 12,000 pixels, and this page opens up to 64 million. Make it smaller, and add it again.',
+  )
+  await isTaken(page, 'good.png')
+  const opened = await page.evaluate(() => (window as unknown as { opened: number[] }).opened)
+  expect(opened).toHaveLength(1)
+  expect(opened).not.toContain(vast.buffer.length)
 })
 
 test('ten go with a message, and the others are counted', async ({ page, create }) => {
