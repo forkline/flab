@@ -13,6 +13,7 @@ use std::sync::MutexGuard;
 use std::time::Duration;
 
 use flab_runner::asker::{self, Asker};
+use flab_runner::harness;
 use flab_runner::remove::{self, Left};
 use flab_runner::talk::{self, Closing, Place, What};
 use jiff::Timestamp;
@@ -322,9 +323,8 @@ fn is_flabs(dir: &Path, sessions: &[String], name: &str, about: &Metadata) -> bo
     let Ok(content) = fs::read(dir.join(name)) else {
         return false;
     };
-    let is_of_session = |session: &String| name == flab_claude::tally_file(session);
     talk::is_note(dir, name, &content)
-        || sessions.iter().any(is_of_session) && flab_claude::is_tally(&content)
+        || harness::wrote(name, &content, sessions)
         || name == works_on::FILE && works_on::is_record(&content)
         || name == SHOWN_FILE && is_shown_record(&content)
 }
