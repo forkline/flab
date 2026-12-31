@@ -24,6 +24,14 @@ const also = $derived.by(() => {
   return count === 0 ? '' : count === 1 ? ', and a tool' : `, and ${count} tools`
 })
 const list = new Intl.ListFormat('en', { type: 'conjunction' })
+/** “Keep” is no yes to commands, so it says who will ask for one. */
+const asks = $derived.by(() => {
+  const names = drafting.tools.filter((tool) => tool.asks).map(({ title }) => quoted(title))
+  if (names.length === 0) return ''
+  return names.length === 1
+    ? ` ${names[0]} runs commands, and asks you at its first one.`
+    : ` ${list.format(names)} run commands, and each asks you at its first one.`
+})
 /** What “Keep” does beside the panels that are on the screen. */
 const does = $derived.by(() => {
   if (drafting.isBehind) return '“Keep” waits until the newest version of each tool is shown here.'
@@ -35,7 +43,7 @@ const does = $derived.by(() => {
     changed.length > 0 && `changes your ${changed.length > 1 ? 'tools' : 'tool'} ${list.format(changed)}`,
   ]
   const words = says.filter(Boolean).join(', and ')
-  return words && `“Keep” ${words}.`
+  return words && `“Keep” ${words}.${asks}`
 })
 let low = $state<HTMLElement>()
 // The bar comes and changes by itself, so no press that was meant for something else counts.

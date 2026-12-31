@@ -447,17 +447,19 @@ test('before “Keep” it says which tools change, and what it takes the place 
   const mine = (...panels: string[]) => workspace('Mine', ['1', ...panels])
   const { bench, id } = await begin(page, create, [
     { flab_quietly: ['read_workspace', { name: 'mine' }] },
-    shows('says', { 'extension.yaml': says.replace('echo one', 'echo two') }),
+    shows('says', {
+      'extension.yaml': says.replace('echo one', 'echo two').replace('Says', 'Tells'),
+    }),
     arranges(mine(withWord('one'), count), 0, 'mine'),
   ])
   bench.write('flab/tools/says/extension.yaml', says)
   bench.write('flab/workspaces/mine.yaml', mine(withWord('one')))
   await expect(page.getByRole('link', { name: 'Mine' })).toBeVisible()
   await send(page, 'Put it into Mine')
-  await expect(panel(page, 'Says').getByText('Changed', { exact: true })).toBeVisible()
+  await expect(panel(page, 'Tells').getByText('Changed', { exact: true })).toBeVisible()
   await expect(panel(page, 'Counter').getByText('New', { exact: true })).toBeVisible()
   await expect(stage(page)).toContainText(
-    '“Keep” adds “Counter” to your tools, and changes your tool “Says”.',
+    '“Keep” adds “Counter” to your tools, and changes your tool “Says”. “Says” runs commands, and asks you at its first one.',
   )
   await endedTurns(bench, id, 2)
   const elsewhere = stage(page).getByText('This workspace was changed outside of this draft.')

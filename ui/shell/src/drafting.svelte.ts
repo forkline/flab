@@ -22,6 +22,8 @@ export interface DraftOf {
   /** The id of the conversation. */
   id: string
   talk(): Conversation | undefined
+  /** All that the person has now, under the names that they know. */
+  tools(): readonly Tool[]
   /** Puts what this has into the place that shows it. */
   show(): void
 }
@@ -54,7 +56,15 @@ export class Drafting {
     const all = this.#of.talk()?.tools ?? []
     return [...names].map((name) => {
       const tool = all.find((one) => one.name === name)
-      return { name, title: tool?.title ?? name, isNew: tool?.new === true }
+      const own = this.#of.tools().find((one) => one.name === `local/${name}`)
+      const runs = Object.keys(this.#built[`local/${name}`]?.commands ?? {}).length > 0
+      return {
+        name,
+        title: (tool?.new ? undefined : own?.title) ?? tool?.title ?? name,
+        isNew: tool?.new === true,
+        // A yes from before goes on, and one in the conversation doesn't.
+        asks: runs && !isAllowed(own),
+      }
     })
   })
   /** A tool isn't on the screen yet as “Keep” would take it. */
@@ -286,5 +296,13 @@ export class Drafting {
 
 /** What only the person does, and that brings back nothing of the agent's. */
 const theirs = new Set<DraftStep['did']>(['arrange', 'kept', 'taken_back'])
+
+/** They said yes to its commands. */
+function isAllowed(tool: Tool | undefined) {
+  const allowed = (tool && 'allowed' in tool && tool.allowed) || []
+  return (
+    allowed.length > 0 && Object.keys(tool?.commands ?? {}).every((name) => allowed.includes(name))
+  )
+}
 
 const wordsOf = (error: unknown) => (error instanceof Error ? error.message : String(error))

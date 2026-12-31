@@ -75,7 +75,7 @@ const board = new Board([])
 /** In the page. It is no address, and nothing is kept under it. */
 const key = untrack(() => `in the making ${id}`)
 const drafting = untrack(() =>
-  id ? new Drafting({ api, id, talk: () => talk, show }) : undefined,
+  id ? new Drafting({ api, id, talk: () => talk, tools: () => boards.tools, show }) : undefined,
 )
 const draft = $derived(drafting?.draft)
 const panels = $derived(panelsIn(draft?.columns ?? []))
