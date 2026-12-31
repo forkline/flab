@@ -146,7 +146,7 @@ async function third(page: Page, bench: Bench, turns: Turns) {
         name: 'Third Engine',
         sign_in_with: 'third login',
         version: '3.0.0',
-        tried: true,
+        tried: { state: 'tried', versions: ['3.0.0'] },
         signed_in: signedIn,
       },
     })

@@ -317,7 +317,8 @@ export interface EngineCheck {
   /** The program in which a person signs in. */
   sign_in_with: string
   version: string | null
-  tried: string[]
+  /** `state` is `tried`, `other` or `unknown`, and a newer Flab can know more. */
+  tried: { state: string; versions: string[] }
   signed_in: boolean | null
 }
 

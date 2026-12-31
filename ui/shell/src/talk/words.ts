@@ -25,7 +25,8 @@ export function checkOf({ name, version, tried, signed_in }: EngineCheck) {
   const parts = [`${visibly(name)} ${visibly(version)}`]
   if (signed_in === false) parts.push('not signed in')
   else parts.push(signed_in ? 'signed in' : 'Flab couldn’t tell whether it is signed in')
-  if (!tried.includes(version)) parts.push(`Flab was tried with ${tried.join(', ')}`)
+  if (tried.state === 'other' && tried.versions.length > 0)
+    parts.push(`Flab was tried with ${tried.versions.join(', ')}`)
   return parts.join(' · ')
 }
 
