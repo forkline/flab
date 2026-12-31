@@ -8,7 +8,6 @@ import { onDestroy, tick, untrack } from 'svelte'
 import { type FlabApi, Refusal } from '../api.ts'
 import { type KnownModels, ModelsOf, nameOfModel } from '../form/models.svelte.ts'
 import Icon from '../Icon.svelte'
-import { engineTitle } from '../setup/todos.ts'
 import { exactly, untitled, visibly } from '../visibly.ts'
 import { type Watched, watched } from '../watched.svelte.ts'
 import About from './About.svelte'
@@ -19,6 +18,7 @@ import AskForm from './AskForm.svelte'
 import { agentIn, askedOf } from './asks.ts'
 import { mostCards, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
+import { shownAs } from './engines.ts'
 import Finder from './Finder.svelte'
 import { formOf, withOwn } from './form.ts'
 import { createGuard } from './guard.svelte.ts'
@@ -512,7 +512,7 @@ function turn(event: MouseEvent, by: number) {
 }
 
 /** The engine, as a person calls it. */
-const engineName = $derived(visibly(engineTitle(engine)))
+const engineName = $derived(visibly(wish.about[engine]?.title ?? engine))
 
 // What the private copy holds that no branch has
 
@@ -1646,14 +1646,14 @@ $effect(() => {
             <EngineModel
               bind:this={chooser}
               id="{id}-engine"
-              {engine}
+              engine={shownAs(engine, wish.about[engine], wish.checks[engine], talk?.harness)}
               engines={conversation
                 ? undefined
-                : wish.engines.map((name) => ({ name, missing: wish.about[name]?.missing }))}
+                : wish.engines.map((name) => shownAs(name, wish.about[name], wish.checks[name]))}
               {known}
               chosen={conversation ? talk?.chosen_model : wish.model || undefined}
               conversation={conversation ? { model: talk?.model } : undefined}
-              loading={conversation ? talk === undefined : !hasEngine}
+              loading={conversation ? !talk || !(wish.learned || wish.unlearned) : !hasEngine}
               {refused}
               closeOn={`${draftId} ${questions}`}
               refuses={guard.refuses}
@@ -1665,7 +1665,11 @@ $effect(() => {
               mode={conversation ? talk?.mode : undefined}
               chosenMode={(conversation ? talk?.chosen_mode : wish.mode) || undefined}
               onMode={chooseMode}
-              onOpen={() => void models?.read()}
+              onOpen={() => {
+                void models?.read()
+                for (const name of conversation ? [engine] : wish.engines)
+                  if (!wish.about[name]?.missing) wish.check(name)
+              }}
               onAsk={models && !(conversation ? undefined : wish.missing)
                 ? () => void models.ask(engine)
                 : undefined}

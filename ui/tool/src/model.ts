@@ -946,6 +946,8 @@ export interface ConversationSummary {
     /** It uses an API key, so the person pays for what is used. */
     paid?: boolean
   }
+  /** What the engine of its latest session said that it can do. Only for showing. */
+  harness?: { operations?: Record<string, { state?: string; reason?: string }> }
   started?: string
   started_by?: Asker
   /** When something was last said or happened. */

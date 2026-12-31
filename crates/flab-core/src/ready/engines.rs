@@ -3,23 +3,23 @@
 use std::env;
 use std::path::{Path, PathBuf};
 
+use flab_runner::harness::by_command;
 use flab_runner::{Unanswered, Why};
-
-use crate::conversations::{kind_of, missing_of, program_of};
 
 /// The program that an engine needs, by its name.
 pub(super) fn program(command: &[String]) -> Option<String> {
-    let program = program_of(command)?;
+    let program = by_command(command).program()?;
     let name = Path::new(&program).file_name()?.to_str()?;
     Some(name.to_owned())
 }
 
 /// Where that program is, if Flab finds it.
 pub(super) fn path(command: &[String]) -> Option<PathBuf> {
-    if missing_of(command).is_some() {
+    let engine = by_command(command);
+    if engine.missing().is_some() {
         return None;
     }
-    let program = PathBuf::from(program_of(command)?);
+    let program = PathBuf::from(engine.program()?);
     if program.is_absolute() {
         return Some(program);
     }
@@ -34,15 +34,14 @@ pub(super) fn path(command: &[String]) -> Option<PathBuf> {
 
 /// How to get what is missing.
 pub(super) fn install(command: &[String]) -> Option<String> {
-    let missing = missing_of(command)?;
-    Some(match kind_of(command) {
-        Some("claude") => {
-            "Install it from https://claude.com/product/claude-code and sign in, then look again."
-                .to_owned()
-        }
-        Some("opencode") => "Install it from https://opencode.ai, then look again.".to_owned(),
-        _ => format!("Install “{missing}”, or change its command in settings.json."),
-    })
+    let engine = by_command(command);
+    let missing = engine.missing()?;
+    let own = engine.install().map(str::to_owned);
+    Some(
+        own.unwrap_or_else(|| {
+            format!("Install “{missing}”, or change its command in settings.json.")
+        }),
+    )
 }
 
 /// Words that engines and their adapters say when there is no sign-in, or it has run out.
@@ -63,7 +62,7 @@ const SIGNED_OUT: [&str; 10] = [
 pub(super) fn reason(command: &[String], unanswered: &Unanswered) -> String {
     let said = unanswered.details.to_lowercase();
     match &unanswered.why {
-        Why::NotStarted => match missing_of(command).and_then(|_| program(command)) {
+        Why::NotStarted => match by_command(command).missing().and_then(|_| program(command)) {
             Some(program) => format!("“{program}” isn’t installed."),
             None => "Flab couldn’t start it.".to_owned(),
         },

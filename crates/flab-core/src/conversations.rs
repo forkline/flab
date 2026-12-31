@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 
 use flab_runner::asker::{self, Asker, Who};
 use flab_runner::git;
+use flab_runner::harness::{self, Check, InRepository, RepositoryFiles, Starts};
 use flab_runner::talk::{
     self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Long, Look, Makes, Open, Place,
     Said, Started, State, Usage, What,
@@ -364,10 +365,29 @@ pub struct Where {
     pub no_copy: Option<String>,
     /// The conversations that work in the folder itself, or can at any moment.
     pub in_folder: Vec<ConversationSummary>,
-    /// What Claude Code would start or use from this repository without asking, by its files as they
-    /// are now and as they were committed. A copy can have either.
+    /// What a harness would start or use from this repository without asking, by its files as they
+    /// are now and as they were committed. A copy can have either. One entry for each harness that
+    /// has something.
     #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub claude_starts: Vec<flab_claude::Starts>,
+    pub starts: Vec<RepositoryStarts>,
+}
+
+impl Where {
+    /// What the harness of this id would start.
+    pub(crate) fn starts_of(&self, kind: &str) -> &[Starts] {
+        let found = self.starts.iter().find(|one| one.kind == kind);
+        found.map_or(&[], |one| &one.starts)
+    }
+}
+
+/// What one harness would start or use from a repository without asking.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RepositoryStarts {
+    /// The [`EngineAbout::kind`] of an engine that would.
+    pub kind: &'static str,
+    /// To show to a person.
+    pub name: String,
+    pub starts: Vec<Starts>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
@@ -457,9 +477,14 @@ pub struct Engines {
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
 pub struct EngineAbout {
-    /// `claude` or `opencode`, if Flab knows what the command starts.
+    /// To show in place of the name in the settings.
+    pub title: String,
+    /// The id of the harness that the command starts, if Flab knows it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<&'static str>,
+    /// Whether Flab can look for what a repository starts by itself with this engine. Only then
+    /// does a place without an entry of its `kind` in [`Where::starts`] mean that nothing was found.
+    pub looks_in_repository: bool,
     /// The mode that it had when it last opened a session for a conversation on this computer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_mode: Option<flab_runner::Mode>,
@@ -476,15 +501,16 @@ pub struct EngineAbout {
     pub harness: Option<flab_runner::Description>,
 }
 
-/// What Claude Code would start or use from a repository by itself, by its files as they are now and
-/// as they were committed. See [`Where::claude_starts`].
-pub(crate) async fn claude_starts_of(
+/// What a harness would start or use from a repository by itself, by its files as they are now and
+/// as they were committed.
+pub(crate) async fn starts_of(
+    files: RepositoryFiles,
     folder: &Path,
     commit: Option<&str>,
-) -> Vec<flab_claude::Starts> {
-    let mut all = flab_claude::starts_in(folder);
+) -> Vec<Starts> {
+    let mut all = (files.in_folder)(folder);
     if let Some(commit) = commit {
-        for one in committed_starts(folder, commit).await {
+        for one in committed_starts(files, folder, commit).await {
             if !all.contains(&one) {
                 all.push(one);
             }
@@ -493,10 +519,10 @@ pub(crate) async fn claude_starts_of(
     all
 }
 
-/// What Claude Code would start from the files of a commit.
-async fn committed_starts(repository: &Path, commit: &str) -> Vec<flab_claude::Starts> {
+/// What would be started from the files of a commit.
+async fn committed_starts(files: RepositoryFiles, repository: &Path, commit: &str) -> Vec<Starts> {
     let mut all = Vec::new();
-    for file in flab_claude::REPOSITORY_FILES {
+    for file in files.names {
         let (folder, name) = file.rsplit_once('/').unwrap_or((".", file));
         // The folder isn't there, or it is something else, such as a link.
         let names = git::list(repository, &format!("{commit}:./{folder}")).await;
@@ -513,61 +539,29 @@ async fn committed_starts(repository: &Path, commit: &str) -> Vec<flab_claude::S
         };
         let text = git::read(repository, &format!("{commit}:./{file}")).await;
         let text = text.ok().filter(|_| !is_link);
-        all.extend(flab_claude::starts(file, text.as_deref()));
+        all.extend((files.in_file)(file, text.as_deref()));
     }
     all
 }
 
-/// What a command starts, as far as Flab can tell.
-pub(crate) fn kind_of(command: &[String]) -> Option<&'static str> {
-    flab_runner::harness::id_of(command)
-}
-
-/// The program that has to be there for an engine to start.
-pub(crate) fn program_of(command: &[String]) -> Option<String> {
-    let program = if command
-        .first()
-        .is_some_and(|one| one == flab_runner::CLAUDE)
-    {
-        return Some(flab_runner::installed_claude(None).map_or_else(
-            // With an empty `FLAB_CLAUDE`, none counts, whatever is on the PATH.
-            || "claude".to_owned(),
-            |found| found.to_string_lossy().into_owned(),
-        ));
-    } else if kind_of(command) == Some("claude") {
-        let at = command.iter().position(|one| one == "--claude");
-        at.and_then(|at| command.get(at + 1))
-            .map_or("claude", String::as_str)
-    } else {
-        command.first()?
-    };
-    Some(program.to_owned())
-}
-
-/// The program that an engine needs and that isn't on this computer.
-pub(crate) fn missing_of(command: &[String]) -> Option<String> {
-    if command
-        .first()
-        .is_some_and(|one| one == flab_runner::CLAUDE)
-    {
-        let found = flab_runner::installed_claude(None).filter(|path| path.is_file());
-        return found.is_none().then(|| "claude".to_owned());
+/// [`starts_of`] for each of these harnesses that has something.
+async fn repository_starts(
+    looked: Vec<InRepository>,
+    folder: &Path,
+    commit: Option<&str>,
+) -> Vec<RepositoryStarts> {
+    let mut all = Vec::new();
+    for one in looked {
+        let starts = starts_of(one.files, folder, commit).await;
+        if !starts.is_empty() {
+            all.push(RepositoryStarts {
+                kind: one.kind,
+                name: one.name,
+                starts,
+            });
+        }
     }
-    program_of(command).filter(|program| !is_there(program))
-}
-
-/// Whether a program of this name can be started. A relative path is left to the engine, because it
-/// is read from the folder of the conversation.
-fn is_there(program: &str) -> bool {
-    let path = Path::new(program);
-    if cfg!(windows) || (path.is_relative() && path.components().count() > 1) {
-        return true;
-    }
-    if path.is_absolute() {
-        return path.is_file();
-    }
-    std::env::var_os("PATH")
-        .is_some_and(|all| std::env::split_paths(&all).any(|folder| folder.join(path).is_file()))
+    all
 }
 
 /// Tells `null` from a field that is missing.
@@ -602,13 +596,14 @@ impl Core {
             .engines
             .iter()
             .map(|(name, command)| {
-                let kind = kind_of(command);
                 let about = EngineAbout {
-                    kind,
+                    title: harness::title_of(name),
+                    kind: harness::id_of(command),
+                    looks_in_repository: harness::by_command(command).repository().is_some(),
                     last_mode: None,
                     modes: Vec::new(),
-                    missing: missing_of(command),
-                    harness: flab_runner::harness::of_command(command),
+                    missing: harness::by_command(command).missing(),
+                    harness: harness::of_command(command),
                 };
                 (name.clone(), about)
             })
@@ -669,17 +664,15 @@ impl Core {
         Ok(())
     }
 
-    /// The version of an installed `claude` and whether it is signed in. Nothing for other engines.
-    pub async fn engine_check(&self, name: &str) -> Result<Option<flab_claude::About>> {
+    /// The version of an installed engine and whether it is signed in. Nothing for one that can't
+    /// be asked.
+    pub async fn engine_check(&self, name: &str) -> Result<Option<Check>> {
         let command = self.settings()?.engines.remove(name);
-        let command = command.filter(|command| kind_of(command) == Some("claude"));
-        let Some(command) = command else {
-            return Ok(None);
-        };
-        let program = program_of(&command).unwrap_or_else(|| "claude".to_owned());
-        Ok(Some(
-            flab_claude::about(program.as_ref(), self.data()).await,
-        ))
+        let check = command.and_then(|command| harness::by_command(&command).check(self.data()));
+        Ok(match check {
+            Some(check) => Some(check.await),
+            None => None,
+        })
     }
 
     /// The folder of a conversation, which holds everything about it.
@@ -879,9 +872,9 @@ impl Core {
             Some(checkout) => (Some(checkout.commit), checkout.changed, checkout.included),
             None => (None, Vec::new(), Vec::new()),
         };
-        let claude_starts = claude_starts_of(&folder, commit.as_deref()).await;
+        let starts = repository_starts(harness::repositories(), &folder, commit.as_deref()).await;
         Ok(Where {
-            claude_starts,
+            starts,
             repository: repository.to_owned(),
             repositories: product.repositories.clone(),
             folder,
@@ -911,9 +904,9 @@ impl Core {
         let folder = flab_folder_of(&self.settings()?)?;
         let checkout = talk::checkout(&folder).await.ok();
         let (commit, changed) = checkout.map(|one| (one.commit, one.changed)).unzip();
-        let claude_starts = claude_starts_of(&folder, commit.as_deref()).await;
+        let starts = repository_starts(harness::repositories(), &folder, commit.as_deref()).await;
         Ok(Where {
-            claude_starts,
+            starts,
             repositories: Vec::new(),
             repository: String::new(),
             branch: git::branch_of(&folder).await,
@@ -1567,16 +1560,48 @@ impl Watches {
 
 #[cfg(test)]
 mod tests {
-    use super::is_there;
+    use flab_runner::harness::StartKind;
 
-    #[test]
-    #[cfg(unix)]
-    fn a_program_is_found_by_its_name_or_its_full_path() {
-        assert!(is_there("sh"));
-        assert!(is_there("/bin/sh"));
-        assert!(!is_there("flab-has-no-program-with-this-name"));
-        assert!(!is_there("/flab/has/no/such/program"));
-        // Read from the folder of the conversation, which isn't known here.
-        assert!(is_there("./bin/engine"));
+    use super::*;
+
+    #[tokio::test]
+    async fn each_harness_that_finds_something_has_its_own_entry() {
+        let third = || InRepository {
+            kind: "third",
+            name: "Third".to_owned(),
+            files: RepositoryFiles {
+                names: &["third.json"],
+                in_folder: |_| {
+                    vec![Starts {
+                        file: "third.json".to_owned(),
+                        kind: StartKind::Unknown,
+                        name: String::new(),
+                        runs: None,
+                    }]
+                },
+                in_file: |_, _| Vec::new(),
+            },
+        };
+        let looked = || {
+            let mut all = harness::repositories();
+            all.push(third());
+            all
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let kinds = |all: &[RepositoryStarts]| all.iter().map(|one| one.kind).collect::<Vec<_>>();
+
+        let starts = repository_starts(looked(), dir.path(), None).await;
+        assert_eq!(kinds(&starts), ["third"]);
+
+        fs::write(
+            dir.path().join(".mcp.json"),
+            r#"{"mcpServers": {"db": {}}}"#,
+        )
+        .unwrap();
+        let starts = repository_starts(looked(), dir.path(), None).await;
+        assert_eq!(kinds(&starts), ["claude", "third"]);
+        assert_eq!(starts[1].name, "Third");
+        assert_eq!(starts[1].starts[0].file, "third.json");
+        assert_eq!(starts[0].starts[0].file, ".mcp.json");
     }
 }

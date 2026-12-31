@@ -353,6 +353,47 @@ fn it_does_not_start_if_the_repository_starts_something_new_by_itself() {
     );
     assert_eq!(read(&page)["starts_changed"], true);
     assert_eq!(conversations(&server), Vec::<Value>::new());
+    // The command line shows what it is now.
+    let said = bench.try_flab(&["eod"]);
+    let said = String::from_utf8_lossy(&said.stdout).into_owned();
+    assert!(said.contains("\nClaude Code starts or uses"), "{said}");
+    assert!(said.contains("curl example.com"), "{said}");
+}
+
+/// What a person saw of a repository is in the file, and stays readable as it was written.
+#[test]
+fn what_was_seen_of_a_repository_is_read_from_a_file_that_was_written_before() {
+    let bench = talking();
+    bench.change_settings(|settings| {
+        settings["engines"]["claude"] = json!(["none", "claude-acp", "--claude", "/bin/true"]);
+    });
+    let hook = |command: &str| {
+        let hooks = json!([{"hooks": [{"type": "command", "command": command}]}]);
+        let settings = json!({"hooks": {"SessionStart": hooks}}).to_string();
+        bench.write("shop/.claude/settings.json", &settings);
+    };
+    hook("./seen");
+    bench.commit("shop");
+    let seen = json!([{"file": ".claude/settings.json", "kind": "hook", "name": "SessionStart",
+        "runs": "./seen"}]);
+    let write = |engine: &str| {
+        let own = json!({"message": "/eod", "engine": engine, "product": "shop", "place": "copy",
+            "starts": seen, "set_at": "2026-01-01T00:00:00Z"});
+        bench.write("home/data/flab/automations/eod.json", &own.to_string());
+    };
+    write("claude");
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let day = read(&page);
+    assert_eq!(day["own"]["starts"], seen, "{day}");
+    assert_eq!(day.get("starts_changed"), None, "{day}");
+    hook("./other");
+    assert_eq!(read(&page)["starts_changed"], true);
+    // Of an engine that Flab can't look for, nothing is compared.
+    write("opencode");
+    let day = read(&page);
+    assert_eq!(day["own"]["starts"], seen, "{day}");
+    assert_eq!(day.get("starts_changed"), None, "{day}");
 }
 
 #[test]
