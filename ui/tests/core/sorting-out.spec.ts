@@ -133,7 +133,38 @@ test('“Done” removes a private copy only after saying what is in it', async 
   expect(await copyOf(first)).toBeTruthy()
 })
 
-test('a double click on “Done” is done with one, and not with the one below it', async ({
+/**
+ * Presses where `Done with “title”` and its row are now, in the moment in which `happens` moved the
+ * rows: before anybody can have seen it. Says what is there then.
+ */
+async function pressAsRowsMove(page: Page, title: string, happens: () => Promise<unknown>) {
+  const done = await list(page)
+    .getByRole('button', { name: `Done with “${title}”` })
+    .elementHandle()
+  const pressed = page.evaluate(async (button) => {
+    if (!button) throw new Error('there is no such button')
+    const row = button.closest('li') as HTMLElement
+    const places = [button, row.querySelector('strong') as HTMLElement].map((one) => {
+      const { x, y, width, height } = one.getBoundingClientRect()
+      return [x + Math.min(width / 2, 20), y + height / 2] as const
+    })
+    const top = () => (row.isConnected ? row.getBoundingClientRect().top : undefined)
+    const before = top()
+    while (top() === before) await new Promise((next) => requestAnimationFrame(next))
+    const hits = places.map(([x, y]) => document.elementFromPoint(x, y)?.closest('li'))
+    // A button that is only there while the pointer is on its row can be a frame late.
+    for (const hit of new Set(hits))
+      for (const one of hit?.querySelectorAll('.first, .open') ?? [])
+        one.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }))
+    return hits.map((hit) => hit?.querySelector('strong')?.textContent)
+  }, done)
+  await happens()
+  return pressed
+}
+
+const isOpen = (page: Page) => list(page).locator('[aria-current=true]')
+
+test('a second press after “Done” does nothing to the one that moved up', async ({
   page,
   create,
 }) => {
@@ -141,13 +172,169 @@ test('a double click on “Done” is done with one, and not with the one below 
   await bench.serve()
   for (const title of ['One', 'Two', 'Three']) await bench.talk(title)
   await openTalk(page, bench)
-  await expect(titles(page, 'New')).toHaveCount(3)
+  await expect(titles(page, 'New')).toHaveText(['Three', 'Two', 'One'])
   await rowOf(page, /^Three/).hover()
-  await list(page).getByRole('button', { name: 'Done with “Three”' }).dblclick()
+  const hit = await pressAsRowsMove(page, 'Three', () =>
+    list(page).getByRole('button', { name: 'Done with “Three”' }).click(),
+  )
+  expect(hit).toEqual(['Two', 'Two'])
   await expect(said(page)).toContainText('“Three” is done.')
-  await expect(list(page).getByRole('button', { name: /^Done/ }).first()).toBeVisible()
   await settled(page)
   await expect(titles(page, 'New')).toHaveText(['Two', 'One'])
+  await expect(isOpen(page)).toHaveCount(0)
+  // Later, it counts.
+  await rowOf(page, /^Two/).click()
+  await expect(isOpen(page)).toHaveCount(1)
+})
+
+test('a press does nothing to a row that something else just moved there', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  await bench.serve()
+  for (const title of ['One', 'Two']) await bench.talk(title)
+  await openTalk(page, bench)
+  await expect(titles(page, 'New')).toHaveText(['Two', 'One'])
+  await settled(page)
+  // From another tab, it is as if the row went away by itself.
+  const other = await page.context().newPage()
+  await openTalk(other, bench)
+  await rowOf(other, /^Two/).hover()
+  const hit = await pressAsRowsMove(page, 'Two', () =>
+    list(other).getByRole('button', { name: 'Done with “Two”' }).click(),
+  )
+  expect(hit).toEqual(['One', 'One'])
+  await settled(page)
+  await expect(titles(page, 'New')).toHaveText(['One'])
+  await expect(isOpen(page)).toHaveCount(0)
+})
+
+test('“Undo” leaves what another tab did since', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  await bench.serve()
+  await bench.talk('One')
+  await openTalk(page, bench)
+  await more(page, 'One').click()
+  await item(page, /^Tomorrow/).click()
+  await expect(said(page)).toContainText('is put off until')
+  const other = await page.context().newPage()
+  await openTalk(other, bench)
+  await list(other)
+    .getByRole('button', { name: /^Later/ })
+    .click()
+  await more(other, 'One').click()
+  await item(other, /^Next week/).click()
+  await list(page)
+    .getByRole('button', { name: /^Later/ })
+    .click()
+  await expect(rowOf(page, /^One/)).toContainText('Mon')
+  await said(page).getByRole('button', { name: 'Undo' }).click()
+  await expect(said(page)).toContainText('“One” was changed again since')
+  await expect(titles(page, 'Later')).toHaveText(['One'])
+})
+
+test('the keyboard stays where somebody went on to write', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  await bench.serve()
+  for (const title of ['One', 'Two']) await bench.talk(title)
+  await openTalk(page, bench)
+  await expect(titles(page, 'New')).toHaveText(['Two', 'One'])
+  const { promise: goesOn, resolve: goOn } = Promise.withResolvers<void>()
+  await page.route('**/api/conversations/*/attention', async (route) => {
+    await goesOn
+    await route.continue()
+  })
+  await rowOf(page, /^Two/).hover()
+  await list(page).getByRole('button', { name: 'Done with “Two”' }).click()
+  await field(page).click()
+  goOn()
+  await expect(said(page)).toContainText('“Two” is done.')
+  await expect(titles(page, 'New')).toHaveText(['One'])
+  await expect(field(page)).toBeFocused()
+})
+
+test('nothing takes back a removal that has begun, and what became of it is always said', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  const change: Step[] = [{ run: 'echo changed > greeting.txt' }, { say: 'Done' }]
+  await talks(bench, [
+    ['One', change, 'ready'],
+    ['Two', change, 'ready'],
+    ['Three', [{ say: 'Yes.' }], 'ready'],
+  ])
+  await bench.serve()
+  await openTalk(page, bench)
+  let answer = Promise.withResolvers<object>()
+  await page.route('**/api/conversations/*/remove-copy', async (route) => {
+    if (!route.request().postDataJSON()?.sure) return route.continue()
+    await route.fulfill({ json: await answer.promise })
+  })
+  const button = (name: string) => said(page).getByRole('button', { name, exact: true })
+  const remove = async (title: string) => {
+    await settled(page)
+    await rowOf(page, new RegExp(`^${title}`)).hover()
+    await list(page)
+      .getByRole('button', { name: `Done with “${title}”` })
+      .click()
+    await button('Remove the copy').click()
+    await expect(said(page)).toContainText('Flab is removing its private copy…')
+    await expect(said(page).getByRole('button')).toHaveCount(0)
+  }
+  await remove('One')
+  const left = [{ path: 'worktree/locked', why: 'Permission denied' }]
+  answer.resolve({ done: false, left })
+  await expect(said(page)).toContainText('Still there: worktree/locked (Permission denied).')
+  await expect(said(page)).not.toContainText('is removed')
+
+  answer = Promise.withResolvers()
+  await remove('Two')
+  await rowOf(page, /^Three/).hover()
+  await list(page).getByRole('button', { name: 'Done with “Three”' }).click()
+  await expect(said(page)).toContainText('“Three” is done.')
+  answer.resolve({ done: true })
+  await expect(said(page)).toContainText('“Two”: Its private copy is removed.')
+  await expect(said(page)).toContainText('“Three” is done.')
+})
+
+test('one put off comes back also if it is older than all that the list reads', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  await bench.serve()
+  for (const title of ['One', 'Two']) await bench.talk(title)
+  // As if 500 others had begun since.
+  await page.route(/\/api\/conversations\?limit=/, async (route) => {
+    const response = await route.fetch()
+    const all = await response.json()
+    all.conversations = all.conversations.filter((one: { title: string }) => one.title !== 'One')
+    await route.fulfill({ response, json: all })
+  })
+  const { conversations } = await bench.flab('conversations')
+  const old = conversations.find((one: { title: string }) => one.title === 'One')
+  await openTalk(page, bench)
+  await expect(titles(page, 'New')).toHaveText(['Two'])
+  const until = new Date(Date.now() + 8_000).toISOString()
+  const status = await page.evaluate(
+    async ([id, seen, until]) => {
+      const answer = await fetch(`/api/conversations/${id}/attention`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${localStorage.getItem('key')}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ later: { seen, until } }),
+      })
+      return answer.status
+    },
+    [old.ref.id, old.mark, until],
+  )
+  expect(status).toBe(200)
+  await expect(list(page).getByRole('button', { name: /^Later/ })).toBeVisible()
+  await expect(titles(page, 'New')).toHaveText(['One', 'Two'], { timeout: 20_000 })
 })
 
 test('all of it works from the keyboard', async ({ page, create }) => {
@@ -228,5 +415,14 @@ test.describe('with a finger', () => {
     await openList(page)
     await expect(list(page).getByRole('button', { name: 'Done with “One”' })).toBeInViewport()
     expect(await lowControls(page)).toEqual([])
+    // The list is narrowest in windows of a middle width.
+    for (const width of [320, 820, 1024]) {
+      await resize(page, { width, height: 800 })
+      await openList(page)
+      const done = list(page).getByRole('button', { name: 'Done with “One”' })
+      await expect(done).toBeInViewport({ ratio: 1 })
+      expect(await lowControls(page)).toEqual([])
+      expect(await sticksOut(page)).toEqual(fits)
+    }
   })
 })

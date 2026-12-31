@@ -39,6 +39,8 @@ export interface Looked {
   opened: Opened
   /** Since when each of those is on the screen that are there now. */
   on: Opened
+  /** Since when all are kept. Missing if none was left out. */
+  since?: string | undefined
 }
 
 interface Kept {
@@ -83,13 +85,16 @@ export function createOpened(kept: Kept, changed: () => void) {
   async function looked(): Promise<Looked> {
     await turn
     const opened = await read()
+    // Before the one on the screen is taken out below.
+    const times = Object.values(opened).sort()
+    const since = times.length < mostOpened ? undefined : times[0]
     const on: Opened = {}
     for (const [id, { began, before }] of looks) {
       on[id] = began
       if (before === undefined) delete opened[id]
       else opened[id] = before
     }
-    return { opened, on }
+    return { opened, on, since }
   }
 
   return { read, saw, looked }

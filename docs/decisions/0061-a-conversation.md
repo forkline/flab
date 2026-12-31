@@ -158,10 +158,16 @@ One title, worked out from the two files each time, so that the list, the bar ab
 | Pin | The menu of the row | 2 | "Unpin" |
 | Remove its private copy | "Done" asks at once, and says what would be lost. Or in the menu. | 2 with "Done" | None, so nothing goes without this second press |
 
-- **The buttons take the place of the time** while the pointer or the keyboard is on the row. With a finger they are always there.
-- **"Done" never removes anything by itself.** What it says of the private copy are the facts of ["Remove the copy"](0088-finding-and-deleting.md) in one line: how many changed files are kept as a patch, and what is lost, such as commits. The whole list of it is one press away. Without an answer, the copy stays.
+- **The buttons take the place of the time** while the pointer or the keyboard is on the row. With a finger they are always there, in a narrow list beside the second line.
+- **"Undo" takes back only your own press.** If another tab changed the same thing since, it stays as it is, and the list says so.
+- **"Done" never removes anything by itself.** What it says of the private copy are the facts of ["Remove the copy"](0088-finding-and-deleting.md) in one line: how many changed files are kept as a patch, and what is lost, such as commits. The whole list of it is one press away. Without an answer, the copy stays. While Flab removes it, nothing offers to keep it or to undo anything, because that would come too late. What became of it is always said, also after you went on with another conversation: what couldn't be removed is named.
 - **What was said about a press stays until the next one,** or until "Hide". Nobody has to be quick to undo something.
-- **A press right after another one counts for nothing,** for less than half a second. The rows move up after "Done", and a double click would be done with two.
+- **A press right after the rows moved counts for nothing,** for half a second. The rows move up after "Done", and a double click would be done with two, or open the next one. An answer or another tab can move a row under the pointer too. Then only the rows that moved wait.
+- **The keyboard goes to the next row after "Done",** unless you went on to something else before the answer came.
+- **"Later" is a promise.** The list reads the 500 conversations that began last, and also every older one that you pinned or put off.
+- **One that can't be read is under "Needs you",** also if you were done with it before. Nobody can say what came since.
+
+**Still open:** words that an agent adds by itself after its turn bring a conversation back from "Done", but under "Earlier" and not under "New". The state stays "ready", so `since` doesn't change. The time of the last line can't be used instead, because the end of an idle engine is such a line too. The core would have to say when something last came for you.
 
 **If the engine can't load the session,** the conversation says so and stays readable. Flab offers a new one with a summary ([0057](0057-the-field-is-flabs.md#next-step-makes-work)). It never shows a new session as if it were the old one.
 

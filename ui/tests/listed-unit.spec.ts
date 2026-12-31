@@ -3,7 +3,7 @@
 import type { ConversationSummary } from '@forkline/flab-tool'
 import { expect, test } from '@playwright/test'
 import type { Attended } from '../shell/src/api.ts'
-import { mostOpened } from '../shell/src/opened.ts'
+import { createOpened, type Looked, mostOpened } from '../shell/src/opened.ts'
 import {
   atTime,
   choices,
@@ -36,7 +36,7 @@ const one = (id: string, more: Partial<ConversationSummary> = {}): ConversationS
 const at = (
   all: ConversationSummary[],
   known: Record<string, Attended> = {},
-  looked: { opened?: Record<string, string>; on?: Record<string, string> } = {},
+  looked: Partial<Looked> = {},
   time = now,
 ) => listed(all, known, { opened: {}, on: {}, ...looked }, time)
 
@@ -68,12 +68,27 @@ test('what comes while somebody looks isn’t new, and what was new stays so unt
   expect(groupOf([one('a', { since: iso(60) })], {}, { opened: { a: iso(100) }, on })).toBe('New')
 })
 
-test('one that was opened so long ago that nobody kept when isn’t new', () => {
+test('one that was opened so long ago that nobody kept when isn’t new', async () => {
   const opened = Object.fromEntries(
     Array.from({ length: mostOpened }, (_, n) => [`x${n}`, iso(500 - n / 10)]),
   )
-  expect(groupOf([one('a', { since: iso(10_000) })], {}, { opened })).toBe('Earlier')
-  expect(groupOf([one('a', { since: iso(10) })], {}, { opened })).toBe('New')
+  let kept = JSON.stringify(opened)
+  const save = async (_tool: string, _key: string, json: string) => {
+    kept = json
+  }
+  const saved = createOpened({ load: async () => kept, save }, () => {})
+  const old = one('a', { since: iso(10_000) })
+  expect(groupOf([old], {}, await saved.looked())).toBe('Earlier')
+  expect(groupOf([one('a', { since: iso(10) })], {}, await saved.looked())).toBe('New')
+  // Another one without an entry comes on the screen. That says nothing about this one.
+  saved.saw('b', true)
+  expect(groupOf([old], {}, await saved.looked())).toBe('Earlier')
+})
+
+test('one that can’t be read stays in sight, whatever was done with it before', () => {
+  const lost = one('a', { state: undefined, mark: 0 })
+  for (const fact of [{ done: { seen: 5 } }, { later: { seen: 5 } }] as Attended[])
+    expect(groupOf([lost], { a: fact })).toBe('Needs you')
 })
 
 test('what is put off comes back at its time, or when something new comes', () => {

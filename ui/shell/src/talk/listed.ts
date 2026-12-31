@@ -5,7 +5,7 @@
 import type { ConversationSummary } from '@forkline/flab-tool'
 import { startOfDay } from '@forkline/flab-tool/when'
 import type { Attended } from '../api.ts'
-import { type Looked, mostOpened } from '../opened.ts'
+import type { Looked } from '../opened.ts'
 import { visibly } from '../visibly.ts'
 import { partsOf } from '../where.ts'
 import type { Loses } from './source.ts'
@@ -28,9 +28,12 @@ export interface Listed {
 
 const timeOf = (text: string | undefined) => (text && Date.parse(text)) || 0
 
+/** Nobody can say what is in it, so nobody can have been done with it. */
+export const isUnread = ({ state }: ConversationSummary) => state === undefined
+
 /** Something waits for an answer, so there is nothing to be done with. */
-export const waits = ({ state, held }: ConversationSummary) =>
-  state === 'asking' || held !== undefined
+export const waits = (one: ConversationSummary) =>
+  one.state === 'asking' || one.held !== undefined || isUnread(one)
 
 /** A message that can't be sent needs the person more than the work before it. */
 export const works = (one: ConversationSummary) => one.state === 'working' && one.held === undefined
@@ -39,31 +42,33 @@ export const works = (one: ConversationSummary) => one.state === 'working' && on
 const untilOf = ({ later }: Attended) => (later?.until ? timeOf(later.until) : undefined)
 
 /** Whether something came on `at` that the person hasn't had on the screen since. */
-function seesNew(id: string, at: number, { opened, on }: Looked, oldest: number) {
+function seesNew(id: string, at: number, { opened, on, since }: Looked) {
   const began = on[id]
   // While they look at it, what comes isn't new. What was new before they came stays so.
   if (began !== undefined && at > timeOf(began)) return false
   const last = opened[id]
   // Of those that were opened long ago, nobody kept when.
-  return last === undefined ? at > oldest : at > timeOf(last)
+  return at > timeOf(last ?? since)
 }
 
 function placeOf(
   one: ConversationSummary,
   attended: Attended,
   looked: Looked,
-  oldest: number,
   now: number,
 ): Listed {
   const since = timeOf(one.since ?? one.changed ?? one.started)
   const until = untilOf(attended)
-  const sees = (at: number) => seesNew(one.ref.id, at, looked, oldest)
-  const isLeft = attended.later !== undefined && attended.later.seen >= one.mark
+  const sees = (at: number) => seesNew(one.ref.id, at, looked)
+  // The mark of one that can't be read is 0, which would hide it for good.
+  const isUpTo = (fact: { seen: number } | undefined) =>
+    fact !== undefined && !isUnread(one) && fact.seen >= one.mark
+  const isLeft = isUpTo(attended.later)
   const cameBack = isLeft && until !== undefined && until <= now && sees(until) ? until : undefined
   const isNew = one.state === 'ready' && (cameBack !== undefined || sees(since))
   const group = (): Group => {
     if (works(one)) return 'At work'
-    if (attended.done && attended.done.seen >= one.mark) return 'Done'
+    if (isUpTo(attended.done)) return 'Done'
     if (isLeft && (until === undefined || until > now)) return 'Later'
     if (one.state !== 'ready' || one.held !== undefined) return 'Needs you'
     return isNew ? 'New' : 'Earlier'
@@ -80,11 +85,9 @@ export function listed(
   looked: Looked,
   now: number,
 ): Map<Group, Listed[]> {
-  const times = Object.values(looked.opened)
-  const oldest = times.length < mostOpened ? 0 : Math.min(...times.map(timeOf))
   const found = new Map(groups.map((group): [Group, Listed[]] => [group, []]))
   for (const one of all) {
-    const row = placeOf(one, known[one.ref.id] ?? {}, looked, oldest, now)
+    const row = placeOf(one, known[one.ref.id] ?? {}, looked, now)
     found.get(row.group)?.push(row)
   }
   const newest = (a: Listed, b: Listed) => b.since - a.since

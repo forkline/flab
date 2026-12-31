@@ -22,6 +22,7 @@ import {
   copyWords,
   type Group,
   groups,
+  isUnread,
   type Listed,
   lineOf,
   listed,
@@ -107,11 +108,13 @@ void untrack(() => talks)
   // Then its row has the name from the settings.
   .catch(() => {})
 
-/** Pinned ones that began before all of these. */
+/** Pinned ones and those put off that began before all of these. "Later" is a promise. */
 const far = $derived.by(() => {
   if (!read.value || !known) return ''
   const there = new Set(read.value.map(({ ref }) => ref.id))
-  const missing = Object.entries(known).filter(([id, { pinned }]) => pinned && !there.has(id))
+  const missing = Object.entries(known).filter(
+    ([id, { pinned, later }]) => (pinned || later) && !there.has(id),
+  )
   return missing.map(([id]) => id).join(' ')
 })
 let fetched = $state.raw<ConversationSummary[]>([])
@@ -162,7 +165,9 @@ const repository = $derived(
   repositories.length > 1 ? repositories.find((one) => isSameAddress(one, chosen)) : undefined,
 )
 function narrow(to: string) {
-  chosen = to
+  byHand(() => {
+    chosen = to
+  })
   sessionStorage.setItem(kept, to)
 }
 
@@ -244,13 +249,17 @@ interface Bar {
   id: string
   title: string
   words: string
-  /** What takes it back. */
+  /** What takes it back, as long as it is still `did`. */
   undo?: Fact
+  did?: Attended
   /** It asks whether the private copy goes too. */
   copy?: { sure: string; size: number; words: CopyWords; changed: boolean }
+  /** Its private copy is being removed, which nothing can stop. */
+  goes?: boolean
 }
 let bar = $state.raw<Bar>()
-let busy = $state(false)
+/** What became of a private copy while something else was done. */
+let told = $state.raw<string[]>([])
 let foot = $state<HTMLElement>()
 const steady = new Steady(
   () => {
@@ -271,24 +280,59 @@ const short = (title: string) => (title.length > 60 ? `${title.slice(0, 59)}…`
 
 /**
  * The rows move up after a press, so the second click of a double click would be for the next one.
- * It counts for nothing, and neither does one right after the rows moved.
+ * It counts for nothing, also from the keyboard, which goes to the next one.
  */
 let quiet = 0
-const isTooSoon = (event: Event) => event.timeStamp < quiet
+/** An answer or another tab can move a row under the pointer too. Where each is, and since when. */
+const places = new Map<string, { top: number; moved: number }>()
+/** While what moves them is what the person just chose, such as unfolding "Done". */
+let isOwn = false
+function byHand(change: () => void) {
+  isOwn = true
+  change()
+  void tick().then(() => {
+    isOwn = false
+  })
+}
+$effect(() => {
+  void [parts, repositories, problem]
+  // The first ones have been nowhere else.
+  const moved = isOwn || places.size === 0 ? 0 : performance.now()
+  const before = new Map(places)
+  places.clear()
+  for (const opener of openers()) {
+    const row = opener.closest('li')
+    if (!row) continue
+    const place = before.get(opener.dataset.id ?? '')
+    const top = row.offsetTop
+    places.set(opener.dataset.id ?? '', place?.top === top ? place : { top, moved })
+  }
+})
+const isTooSoon = (event: MouseEvent, { one }: Listed) => {
+  const moved = places.get(one.ref.id)?.moved ?? 0
+  // The keyboard goes with its row.
+  return event.timeStamp < quiet || (event.detail > 0 && event.timeStamp < moved + settle)
+}
+
+/** The button that had the keyboard is gone. Who went on to something else stays there. */
+function wasLeft(by: Element | null) {
+  const at = document.activeElement
+  return at === by || (at === document.body && !by?.isConnected)
+}
 
 async function attend(row: Listed, fact: Fact, words: string, undo: Fact) {
   const { one } = row
   const { id } = one.ref
   const at = openers().findIndex((opener) => opener.dataset.id === id)
+  const by = document.activeElement
   quiet = performance.now() + settle
   const title = short(titleOf(one))
-  if (!(await write(id, title, fact))) return
-  say({ id, title, words, undo })
+  const did = await write(id, title, fact)
+  if (!did) return
+  say({ id, title, words, undo, did })
   await tick()
   const rows = openers()
-  // The button is gone with its row, and the keyboard would be nowhere.
-  if (at >= 0 && !document.activeElement?.closest('dialog, [popover]'))
-    rows[Math.min(at, rows.length - 1)]?.focus({ preventScroll: true })
+  if (at >= 0 && wasLeft(by)) rows[Math.min(at, rows.length - 1)]?.focus({ preventScroll: true })
 }
 
 async function write(id: string, title: string, fact: Fact) {
@@ -300,10 +344,10 @@ async function write(id: string, title: string, fact: Fact) {
     now = Date.now()
     quiet = performance.now() + settle
     void readAttention()
-    return true
+    return did
   } catch (error) {
     say({ id, title, words: `That didn’t work. ${String(error)}` })
-    return false
+    return undefined
   }
 }
 
@@ -339,12 +383,17 @@ function back(row: Listed) {
 
 async function undo(event: Event) {
   if (!bar?.undo || !steady.allows(event)) return
-  const { id, title, undo } = bar
+  const { id, title, undo, did } = bar
+  const [fact] = Object.keys(undo) as (keyof Attended)[]
+  const isSame = fact && JSON.stringify(known?.[id]?.[fact]) === JSON.stringify(did?.[fact])
+  if (!isSame)
+    return say({ id, title, words: `“${title}” was changed again since, so it stays as it is.` })
+  const by = document.activeElement
   if (!(await write(id, title, undo))) return
   say(undefined)
   await tick()
   const row = openers().find((opener) => opener.dataset.id === id)
-  ;(row ?? openers()[0])?.focus()
+  if (wasLeft(by)) (row ?? openers()[0])?.focus()
 }
 
 // Its private copy
@@ -364,20 +413,38 @@ function shows(asked: Bar, { sure, loses, changed = false }: Removal) {
 
 async function removeCopy(event: Event) {
   const asked = bar
-  if (!asked?.copy || busy || !steady.allows(event)) return
-  busy = true
-  const outcome = await talks.remove(asked.id, 'remove-copy', asked.copy.sure)
-  busy = false
-  if (bar !== asked) return
-  const { copy: _, ...rest } = asked
+  if (!asked?.copy || !steady.allows(event)) return
+  const { copy, ...rest } = asked
+  const going = { ...rest, words: `${asked.words} Flab is removing its private copy…`, goes: true }
+  say(going)
+  const outcome = await talks.remove(asked.id, 'remove-copy', copy.sure)
+  // Something else was done meanwhile, and this is said all the same.
+  const isThere = bar === going
+  if (outcome.result === 'done' && outcome.value.loses) {
+    if (isThere) return shows(asked, outcome.value)
+    told = [
+      ...told,
+      `Something changed in the private copy of “${asked.title}”, so it wasn’t removed.`,
+    ]
+    return
+  }
+  const words = whatBecame(outcome)
+  if (isThere) say({ ...rest, words: `${asked.words} ${words}` })
+  else told = [...told, `“${asked.title}”: ${words}`]
+}
+
+function whatBecame(outcome: Awaited<ReturnType<typeof talks.remove>>) {
   if (outcome.result !== 'done') {
     const why = outcome.reason ?? 'Flab didn’t answer. Look at it before you try again.'
-    return say({ ...rest, words: `The private copy wasn’t removed. ${visibly(why)}` })
+    return `The private copy wasn’t removed. ${visibly(why)}`
   }
-  const removal = outcome.value
-  if (removal.loses) return shows(asked, removal)
-  const words = removal.done ? 'Its private copy is removed.' : 'Flab is removing its private copy.'
-  say({ ...rest, words: `${asked.words} ${words}` })
+  const { done, left = [] } = outcome.value
+  if (left.length > 0) {
+    const some = left.slice(0, 3).map(({ path, why }) => `${visibly(path)} (${visibly(why)})`)
+    const rest = left.length > 3 ? ` and ${left.length - 3} more` : ''
+    return `Not all of its private copy could be removed. Still there: ${some.join(', ')}${rest}.`
+  }
+  return done ? 'Its private copy is removed.' : 'Flab goes on removing its private copy.'
 }
 
 function keepCopy() {
@@ -389,7 +456,7 @@ function keepCopy() {
 // The menu of a row
 
 function openMenu(event: MouseEvent, row: Listed) {
-  if (isTooSoon(event)) return
+  if (isTooSoon(event, row)) return
   const opener = event.currentTarget as HTMLElement
   menu = menu?.opener === opener ? undefined : { row, opener }
 }
@@ -408,7 +475,7 @@ function itemsOf(row: Listed): Items[] {
   }
   const found: Items[] = [{ items: acts }]
   if (works(one)) return found
-  if (group !== 'Done')
+  if (group !== 'Done' && !isUnread(one))
     found.push({
       label: 'Later',
       items: choices(time).map(({ words, until }) => ({
@@ -450,7 +517,7 @@ function open(one: ConversationSummary) {
       tabindex={tab}
       title={[title, line, one.failed && visibly(one.failed)].filter(Boolean).join('\n')}
       onfocus={() => (focused = own)}
-      onclick={() => open(one)}
+      onclick={(event) => !isTooSoon(event, row) && open(one)}
     >
       <i></i>
       <strong>{title}</strong>
@@ -466,7 +533,7 @@ function open(one: ConversationSummary) {
             tabindex={tab}
             title={group === 'Done' ? 'Not done' : 'Bring back'}
             aria-label="{group === 'Done' ? 'Not done with' : 'Bring back'} “{title}”"
-            onclick={(event) => !isTooSoon(event) && back(row)}
+            onclick={(event) => !isTooSoon(event, row) && back(row)}
           >
             <Icon path="M9 14l-4-4 4-4M5 10h9a5 5 0 0 1 0 10h-3" size={16} />
           </button>
@@ -477,7 +544,7 @@ function open(one: ConversationSummary) {
             tabindex={tab}
             title="Done"
             aria-label="Done with “{title}”"
-            onclick={(event) => !isTooSoon(event) && void done(row)}
+            onclick={(event) => !isTooSoon(event, row) && void done(row)}
           >
             <Icon path="M5 12.5l4.5 4.5L19 7.5" size={16} />
           </button>
@@ -534,7 +601,9 @@ function open(one: ConversationSummary) {
               class="fold"
               aria-expanded={unfolded.has(group)}
               onclick={() => {
-                if (!unfolded.delete(group)) unfolded.add(group)
+                byHand(() => {
+                  if (!unfolded.delete(group)) unfolded.add(group)
+                })
               }}
             >
               {group} <span>{all.length}</span>
@@ -549,7 +618,14 @@ function open(one: ConversationSummary) {
           </ul>
         {/if}
         {#if group === 'Earlier' && rows.length < all.length}
-          <button type="button" class="rest" onclick={() => (showsAll = true)}>
+          <button
+            type="button"
+            class="rest"
+            onclick={() =>
+              byHand(() => {
+                showsAll = true
+              })}
+          >
             Show all {all.length}
           </button>
         {/if}
@@ -565,6 +641,12 @@ function open(one: ConversationSummary) {
 
   <!-- Always there, so that a screen reader says it when it appears. -->
   <div role="status">
+    {#if told.length > 0}
+      <div class="bar">
+        {#each told as words, at (at)}<p>{words}</p>{/each}
+        <span class="does"><button onclick={() => (told = [])}>Hide</button></span>
+      </div>
+    {/if}
     {#if bar}
       <div class="bar" bind:this={foot}>
         <p>{bar.words}</p>
@@ -586,7 +668,7 @@ function open(one: ConversationSummary) {
         <span class="does">
           {#if bar.copy}
             {#if !bar.copy.words.unsure}
-              <button aria-disabled={busy || !steady.ready} onclick={removeCopy}>
+              <button aria-disabled={!steady.ready} onclick={removeCopy}>
                 Remove the copy
               </button>
             {/if}
@@ -600,10 +682,10 @@ function open(one: ConversationSummary) {
               Look at it…
             </button>
           {/if}
-          {#if bar.undo}
+          {#if bar.undo && !bar.goes}
             <button aria-disabled={!steady.ready} onclick={undo}>Undo</button>
           {/if}
-          {#if !bar.copy}<button onclick={() => say(undefined)}>Hide</button>{/if}
+          {#if !bar.copy && !bar.goes}<button onclick={() => say(undefined)}>Hide</button>{/if}
         </span>
       </div>
     {/if}
@@ -789,6 +871,11 @@ function open(one: ConversationSummary) {
     font-weight: 600;
   }
 
+  /* A row clips what is outside of it, so the ring is inside. */
+  li button:focus-visible {
+    outline-offset: -2px;
+  }
+
   small {
     grid-column: 2 / 4;
     line-height: 1.4;
@@ -919,10 +1006,24 @@ function open(one: ConversationSummary) {
       min-height: 44px;
     }
 
-    /* The title needs the room more, and the menu has it too. */
+    /* The title needs the whole width, so the buttons are beside the second line. */
     @container (width < 300px) {
-      .acts .first {
-        display: none;
+      li {
+        contain-intrinsic-height: auto 80px;
+      }
+
+      .open {
+        grid-column: 1 / -1;
+        align-content: start;
+        min-height: 78px;
+      }
+
+      .open small {
+        margin: 12px 88px 0 0;
+      }
+
+      .acts {
+        align-self: end;
       }
     }
   }

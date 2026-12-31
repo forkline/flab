@@ -1,0 +1,130 @@
+/** Pictures of the list beside the conversation, with a fake engine. */
+import { mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { chromium, expect, type Page } from '@playwright/test'
+import { command, resize, slot } from '../flab.ts'
+import { Bench, type Step } from './bench.ts'
+import { asks, openList, openTalk, rowOf, talk } from './talking.ts'
+
+const folder = join(
+  process.env.SCREENSHOTS ?? join(import.meta.dirname, '../../screenshots'),
+  'list',
+)
+mkdirSync(folder, { recursive: true })
+const themes = process.env.THEMES?.split(',') ?? ['paper', 'night']
+const widths = process.env.WIDTHS?.split(',').map(Number) ?? [320, 390, 1024, 1440]
+
+const change: Step[] = [{ run: 'echo changed > greeting.txt' }, { say: 'It greets you now.' }]
+const all: [title: string, turn: Step[], state: string][] = [
+  ['Why is a cent missing on some receipts?', [{ say: 'Each line is rounded.' }], 'ready'],
+  ['Round once at the end', change, 'ready'],
+  ['Tidy the changelog', [{ say: 'Done.' }], 'ready'],
+  ['Name the exports better', [{ say: 'Done.' }], 'ready'],
+  ['Look at the slow query', [{ say: 'It has no index.' }], 'ready'],
+  ['Send the export by mail', [{ fail: 'the model is overloaded' }], 'ready'],
+  ['Move billing to the new tax tables without a pause', change, 'ready'],
+  ['Test the receipts of last year', [asks('pnpm test receipts'), 'answered'], 'asking'],
+  ['Write down how the totals are made', ['until_cancelled'], 'working'],
+]
+
+const browser = await chromium.launch({ channel: 'chromium' })
+const bench = await Bench.create()
+try {
+  for (const [at, [title, turn, state]] of all.entries()) {
+    bench.changeSettings({ engines: { opencode: bench.engine(`talk-${at}`, [turn]) } })
+    const id = await bench.talk(title)
+    await expect
+      .poll(
+        async () =>
+          (await bench.flab('conversations')).conversations.find(
+            (one: { ref: { id: string } }) => one.ref.id === id,
+          )?.state,
+        { timeout: 20_000 },
+      )
+      .toBe(state)
+  }
+  await bench.serve()
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  await openTalk(page, bench)
+  const list = slot(page, 'Conversations')
+  const more = (title: string) =>
+    list.getByRole('button', { name: `More about “${title}`, exact: false })
+  const does = async (title: string, name: RegExp) => {
+    await more(title).click()
+    await page.getByRole('menuitem', { name }).click()
+    await expect(page.getByRole('menu')).toHaveCount(0)
+    // A press right after another one counts for nothing.
+    await page.waitForTimeout(700)
+  }
+  // What was read, done with, put off and pinned.
+  for (const title of [/^Why is a cent/, /^Round once/, /^Tidy/]) {
+    await rowOf(page, title).click()
+    await expect(talk(page).getByRole('main')).toBeVisible()
+    await page.waitForTimeout(400)
+  }
+  await does('Tidy', /^Done/)
+  await does('Name', /^Tomorrow/)
+  await does('Why is a cent', /^Pin/)
+  await list.getByRole('button', { name: 'Hide' }).click()
+  await rowOf(page, /^Why is a cent/).click()
+
+  const shot = async (name: string, theme: string, width: number, of = page) => {
+    await of.screenshot({ path: join(folder, `${name}-${theme}-${width}.png`) })
+  }
+  const each = async (page: Page, theme: string, width: number) => {
+    await resize(page, { width, height: width < 500 ? 844 : 900 })
+    await openList(page)
+    await page.mouse.move(0, 0)
+    await shot('groups', theme, width)
+    await rowOf(page, /^Look at/).hover()
+    await shot('pointed', theme, width)
+    await more('Look at').click()
+    await shot('menu', theme, width)
+    await page.keyboard.press('Escape')
+    await rowOf(page, /^Why is a cent/).focus()
+    await page.mouse.move(0, 0)
+    await page.keyboard.press('ArrowDown')
+    await shot('focused', theme, width)
+    const folds = list.locator('.fold')
+    for (const one of await folds.all()) await one.click()
+    await folds.last().scrollIntoViewIfNeeded()
+    await shot('unfolded', theme, width)
+    for (const one of await folds.all()) await one.click()
+    await more('Move billing').click()
+    await page.getByRole('menuitem', { name: 'Done' }).click()
+    await expect(list.getByRole('status')).toContainText('Remove its private copy too?')
+    await page.waitForTimeout(700)
+    await shot('done', theme, width)
+    await list.getByRole('button', { name: 'Keep it' }).click()
+    await page.waitForTimeout(700)
+    await list.getByRole('button', { name: 'Undo' }).click()
+    await expect(rowOf(page, /^Move billing/)).toBeVisible()
+    await page.waitForTimeout(700)
+  }
+  for (const theme of themes) {
+    await page.evaluate((theme) => localStorage.setItem('theme', theme), theme)
+    await page.reload()
+    for (const width of widths) await each(page, theme, width)
+    await command(page, 'New conversation')
+  }
+  // With a finger, where the buttons are always there.
+  const context = await browser.newContext({
+    viewport: { width: 1024, height: 900 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  const phone = await context.newPage()
+  await openTalk(phone, bench)
+  for (const theme of themes) {
+    await phone.evaluate((theme) => localStorage.setItem('theme', theme), theme)
+    await phone.reload()
+    for (const width of widths) {
+      await resize(phone, { width, height: width < 500 ? 844 : 900 })
+      await openList(phone)
+      await shot('finger', theme, width, phone)
+    }
+  }
+} finally {
+  await browser.close()
+  await bench.close()
+}

@@ -360,34 +360,38 @@ fn what_is_wrong_is_not_written() {
 /// A press can cross with the start of a turn. It covers what was there, and not what comes.
 #[test]
 fn one_that_works_is_done_with_up_to_what_was_seen() {
-    let three = three();
-    let [first, _] = &three.answered;
-    let page = three.page();
-    let seen = mark(&three.server, first);
-    let say = |text: &str| {
-        let path = format!("/api/conversations/{first}/messages");
-        three.server.post(&path, &json!({"text": text, "key": text}));
-    };
-    say("Go on");
-    wait_for(&three.server, first, "work", |now| {
+    let bench = Bench::talking(&json!([]));
+    let script = json!([
+        [{"say": "Yes."}],
+        [{"until_exists": bench.path("go")}, {"say": "And this."}],
+    ]);
+    bench.change_settings(|settings| {
+        settings["engines"]["opencode"][2] = script.to_string().into();
+    });
+    let server = bench.serve();
+    let one = &start(&server, "One", json!({}));
+    wait_for(&server, one, "answer", |now| now["answered"].is_string());
+    let page = Page::open(&bench, &server);
+    let seen = mark(&server, one);
+    let messages = format!("/api/conversations/{one}/messages");
+    server.post(&messages, &json!({"text": "Go on", "key": "Go on"}));
+    wait_for(&server, one, "work", |now| {
         now["state"] == "working" && now["turns"] == 2
     });
     for fact in ["done", "later"] {
-        let entry = write(&page, first, json!({ fact: {"seen": seen} }));
+        let entry = write(&page, one, json!({ fact: {"seen": seen} }));
         assert_eq!(entry[fact], json!({"seen": seen}));
     }
     // More than was there is refused, as always.
-    let (status, answer) = page.post(&path(first), None, &json!({"done": {"seen": seen + 1}}));
+    let (status, answer) = page.post(&path(one), None, &json!({"done": {"seen": seen + 1}}));
     assert_eq!(status, 400, "{answer}");
-    let stop = format!("/api/conversations/{first}/stop");
-    three.server.post(&stop, &json!({"turn": 2}));
-    wait_for(&three.server, first, "stop", |now| now["state"] == "ready");
-    say("And now?");
-    wait_for(&three.server, first, "answer", |now| {
-        now["turns"] == 3 && now["state"] == "ready"
+    // The answer of this turn is new.
+    bench.let_go();
+    wait_for(&server, one, "answer", |now| {
+        now["turns"] == 2 && now["state"] == "ready"
     });
-    assert!(mark(&three.server, first) > seen);
-    assert_eq!(attention(&page)[first.as_str()]["done"]["seen"], seen);
+    assert!(mark(&server, one) > seen);
+    assert_eq!(attention(&page)[one.as_str()]["done"]["seen"], seen);
 }
 
 #[test]
