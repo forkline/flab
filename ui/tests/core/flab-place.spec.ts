@@ -1,6 +1,6 @@
 /** A conversation in your Flab repository, and asking an agent to set something up there. */
 import type { Page } from '@playwright/test'
-import { command, slot } from '../flab.ts'
+import { command } from '../flab.ts'
 import { fits, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import {
@@ -137,8 +137,6 @@ test.describe('on a phone', () => {
     await expect(field(page)).toBeInViewport()
     // With all of Flab’s words in the field, it still says where they would change something.
     await expect(strip(page).getByText(/^In your own folder, /)).toBeInViewport()
-    // A conversation has the whole screen, so Flab's bar comes back with the list.
-    await slot(page, 'Conversation').getByRole('button', { name: 'All conversations' }).click()
     await command(page, 'Go to Factories')
     await expect(page.getByRole('button', { name: 'Make a factory with an agent' })).toBeVisible()
     expect(await sticksOut(page)).toEqual(fits)

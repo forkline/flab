@@ -40,8 +40,10 @@ export async function openTalk(page: Page, bench: Bench) {
 /** The list of them, beside the conversation in Work. On a phone, it is behind the arrow. */
 export async function openList(page: Page) {
   const list = slot(page, 'Conversations')
-  if (!(await list.isVisible()))
-    await slot(page, 'Conversation').getByRole('button', { name: 'All conversations' }).click()
+  const arrow = slot(page, 'Conversation').getByRole('button', { name: 'All conversations' })
+  // The first conversation brings it, a moment later.
+  await expect(list.or(arrow).filter({ visible: true }).first()).toBeVisible()
+  if (!(await list.isVisible())) await arrow.click()
   await expect(list).toBeVisible()
   return tool(page, 'Conversations')
 }

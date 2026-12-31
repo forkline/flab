@@ -1,7 +1,7 @@
 /**
  * A panel that takes room only when it has something to say: what starts by itself in Runs, and the
- * work items and the notes of products in Work. Its workspace says so with `when_empty`, and without something to say
- * it is opened from Commands.
+ * conversations, the work items and the notes of products in Work. Its workspace says so with
+ * `when_empty`, and without something to say it is opened from Commands.
  */
 import type { AutomationSource } from '@forkline/flab-tool'
 import { untrack } from 'svelte'
@@ -23,9 +23,18 @@ const asks: Record<string, (reader: Reader) => Promise<boolean>> = {
     reader
       .list('flab/automation', null)
       .then((sources) => (sources as AutomationSource[]).some(hasSomething)),
+  'flab/conversations': (reader) =>
+    reader.list('flab/conversation', null).then((talks) => talks.length > 0),
   'flab/notes': (reader) => reader.list('flab/note', null).then((notes) => notes.length > 0),
   'flab/work-list': (reader) => reader.list('flab/work', null).then((work) => work.length > 0),
 }
+
+/**
+ * Nearly everybody has conversations. So their list is there from the start if it was the last time,
+ * and what stands beside it doesn't move once they are read.
+ */
+const expected = 'flab/conversations'
+const place = 'has conversations'
 
 /**
  * Puts these panels on the board that is on the screen while they have something to show, and takes
@@ -35,7 +44,13 @@ const asks: Record<string, (reader: Reader) => Promise<boolean>> = {
 export function latePanels(api: FlabApi, shown: () => Board | undefined) {
   for (const [tool, has] of Object.entries(asks)) {
     const found = watched(api, has, () => shown()?.has(tool) ?? false)
-    const wanted = $derived(found.value)
+    const isExpected = tool === expected && localStorage.getItem(place) !== null
+    const wanted = $derived(found.value ?? (isExpected || undefined))
+    $effect(() => {
+      if (tool !== expected || found.value === undefined) return
+      if (found.value) localStorage.setItem(place, 'yes')
+      else localStorage.removeItem(place)
+    })
     let since = 0
     $effect(() => {
       shown()

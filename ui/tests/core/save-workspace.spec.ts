@@ -145,7 +145,7 @@ test('one of Flab’s own gets its file, and counts here at once', async ({ page
   await yes(page, 'Remove the file')
   await expect(dialog(page)).toContainText('Flab makes one commit')
   await yes(page, 'Remove the file')
-  await expect(slot(page, 'Conversations')).toBeVisible()
+  await expect(slot(page, 'Conversation')).toBeVisible()
   expect(existsSync(bench.path('flab/workspaces/work.yaml'))).toBe(false)
   expect(bench.git('flab', 'status', '--porcelain')).toBe('')
 })

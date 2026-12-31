@@ -8,6 +8,6 @@ layout:
     - panels:
         - { id: item, tool: flab/work-item, when_empty: hidden }
     - panels:
-        - { id: talks, tool: flab/conversations, height: 3 }
+        - { id: talks, tool: flab/conversations, height: 3, when_empty: hidden }
         - { id: list, tool: flab/work-list, height: 2, when_empty: hidden }
         - { id: notes, tool: flab/notes, height: 2, when_empty: hidden }

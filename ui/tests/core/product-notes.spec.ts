@@ -51,7 +51,7 @@ test('Work has no panel for notes while there are none', async ({ page, create }
   await bench.serve()
   await bench.openToday(page)
   await page.goto(new URL('/#work', page.url()).href)
-  await expect(slot(page, 'Conversations')).toBeVisible()
+  await expect(slot(page, 'Conversation')).toBeVisible()
   await expect(slot(page, 'Product notes')).toHaveCount(0)
 
   // One that was written in an editor comes by itself, and isn't committed yet.

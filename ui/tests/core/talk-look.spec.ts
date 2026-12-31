@@ -1,12 +1,13 @@
 /** The conversation on a phone, in both themes, with other agents, and as a copy of your own. */
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { command, slot } from '../flab.ts'
+import { command, slot, tool } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Step } from './bench.ts'
 import {
   asks,
+  choose,
   click,
   field,
   more,
@@ -29,6 +30,60 @@ const isWhole = (page: Page, name: string) =>
 
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
+
+  test('Work begins at the list, and at a new conversation while there is none', async ({
+    page,
+    create,
+  }) => {
+    const bench = await create({ talk: [[asks('cargo test'), 'answered']] })
+    await bench.serve()
+    await bench.open(page)
+    const work = page.getByRole('navigation', { name: 'Workspaces' }).getByRole('link', {
+      name: /^\s*Work/,
+    })
+    await work.tap()
+    await expect(field(page)).toBeVisible()
+    await expect(slot(page, 'Conversations')).toHaveCount(0)
+    await write(page, 'Test it')
+    await expect(press(page, 'Allow once')).toBeVisible()
+    await more(page, 'New conversation')
+    await expect(slot(page, 'Conversation')).toContainText('New conversation')
+    await expect(field(page)).toBeVisible()
+    // Away and back, and in a tab that knows of no conversation.
+    await page.goBack()
+    await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible()
+    await work.tap()
+    const row = tool(page, 'Conversations').getByRole('button', { name: /^Test it/ })
+    await expect(row).toBeVisible()
+    await expect(slot(page, 'Conversation')).toBeHidden()
+    await page.reload()
+    await expect(row).toBeVisible()
+    await expect(slot(page, 'Conversation')).toBeHidden()
+    await expect(work).toBeVisible()
+    await page.getByRole('button', { name: 'New', exact: true }).tap()
+    await expect(field(page)).toBeVisible()
+    await choose(page, /^Test it/)
+    await expect(press(page, 'Allow once')).toBeVisible()
+  })
+
+  test('a question takes the keyboard from a “Send” that makes room for it', async ({
+    page,
+    create,
+  }) => {
+    const bench = await create({ talk: [[{ say: 'Hello.' }], [asks('cargo test'), 'answered']] })
+    await bench.serve()
+    await openTalk(page, bench)
+    await write(page, 'Hello')
+    await expect(talk(page).getByText('Hello.', { exact: true })).toBeVisible()
+    await field(page).fill('Test it')
+    await expect(press(page, 'Send')).not.toHaveAttribute('aria-disabled', 'true')
+    await press(page, 'Send').focus()
+    await page.keyboard.press('Enter')
+    await expect(press(page, 'Allow once')).toBeVisible()
+    await expect(press(page, 'Send')).toBeHidden()
+    const asked = strip(page).getByRole('region', { name: /asks/ })
+    await expect(asked.locator('[id$="-title"]')).toBeFocused()
+  })
 
   test('everything fits, and the field stays when the keyboard is open', async ({
     page,
@@ -82,10 +137,11 @@ test('the conversation and the list of Work are next to each other on a small la
   page,
   create,
 }) => {
-  const bench = await create({ talk: [] })
+  const bench = await create({ talk: [[{ say: 'Hello.' }]] })
   await bench.serve()
   await page.setViewportSize({ width: 1280, height: 720 })
   await openTalk(page, bench)
+  await write(page, 'Hello')
   await expect(page.locator('main iframe:visible')).toHaveCount(2)
   expect(await sticksOut(page)).toEqual(fits)
   expect(await sticksOut(await frameOf(page, 'Conversations'))).toEqual(fits)

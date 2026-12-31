@@ -1,7 +1,7 @@
 <script lang="ts">
 import type { Theme } from '@forkline/flab-tool/protocol'
 import type { Snippet } from 'svelte'
-import { tick } from 'svelte'
+import { tick, untrack } from 'svelte'
 import { SvelteSet } from 'svelte/reactivity'
 import Arrange from './Arrange.svelte'
 import type { FileColumn, FilePlace, Problem } from './api.ts'
@@ -29,6 +29,8 @@ interface Props {
   services: Services
   theme: Theme
   phone: boolean
+  /** The page shows this workspace, and no other one. */
+  isHere?: boolean
   /** Below the title, if there is more to say than the workspace's own note. */
   note?: string
   /** After the title. */
@@ -81,6 +83,7 @@ const {
   services,
   theme,
   phone,
+  isHere = true,
   note,
   controls,
   shareAt,
@@ -133,7 +136,29 @@ async function addFirst() {
 /** The one panel that a phone shows. */
 let front = $state<number>()
 const panels = $derived(board.ordered())
-const shown = $derived(panels.find(({ id }) => id === front) ?? panels[0])
+/** The list of conversations has a panel of its own here, and the one that is talked in none. */
+const list = $derived(panels.find(({ tool }) => tool.name === 'flab/conversations'))
+const talker = $derived(panels.find(({ tool }) => tool.talks))
+/** Without a conversation that is open, a phone begins at the list, if it's known to have some. */
+const first = $derived(
+  phone && list?.panel?.hidden_when_empty && talker && !board.talk(talker) ? list : panels[0],
+)
+const shown = $derived(panels.find(({ id }) => id === front) ?? first)
+// The list can come while somebody writes already.
+$effect.pre(() => {
+  if (!list) return
+  untrack(() => {
+    const at = talker && document.getElementById(`slot-${talker.id}`)
+    if (front === undefined && at?.contains(document.activeElement)) front = talker?.id
+  })
+})
+// Coming back to a conversation that never began is the same as coming here.
+$effect(() => {
+  if (isHere) return
+  untrack(() => {
+    if (talker && front === talker.id && !board.talk(talker)) front = undefined
+  })
+})
 
 const flows = $derived(workspace.layout?.flows ?? workspace.flows ?? false)
 /*
@@ -172,9 +197,7 @@ const isUnseen = (id: number) => flows && !isLate && !isArranging && !seen.has(i
 const settle = (id: number) =>
   requestAnimationFrame(() => requestAnimationFrame(() => answered.add(id)))
 
-/** The list of conversations has a panel of its own here, and the one that is talked in none. */
-const list = $derived(panels.find(({ tool }) => tool.name === 'flab/conversations'))
-const talksAmongOthers = $derived(list !== undefined && panels.some(({ tool }) => tool.talks))
+const talksAmongOthers = $derived(list !== undefined && talker !== undefined)
 /** On a phone, a conversation has the whole screen then, and an arrow leads back to the list. */
 const isTalking = $derived(
   phone && !flows && talksAmongOthers && shown?.tool.talks !== undefined && shown.tool.talks !== null,

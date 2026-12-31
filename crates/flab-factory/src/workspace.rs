@@ -30,8 +30,9 @@ pub const OWN_WORKSPACES: [&str; 4] = ["today", "work", "runs", "factories"];
 const TAKEN: [&str; 5] = ["tools", "repository", "setup", "settings", "ready"];
 /// The tools whose panel can stay out while there is nothing to show. The page has to know how to
 /// tell, so it is only these.
-const CAN_BE_EMPTY: [&str; 4] = [
+const CAN_BE_EMPTY: [&str; 5] = [
     "flab/automations",
+    "flab/conversations",
     "flab/notes",
     "flab/work-item",
     "flab/work-list",

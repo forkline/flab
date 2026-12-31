@@ -50,7 +50,7 @@ test('closing a panel leaves the keyboard on the page', async ({ page }) => {
   await expect(slot(page, 'Work item')).toBeVisible()
   for (const [name, next] of [
     ['Work items', 'Work item'],
-    ['Work item', 'Conversations'],
+    ['Work item', 'Conversation'],
   ]) {
     await slot(page, name as string)
       .getByRole('button', { name: `Close ${name}`, exact: true })

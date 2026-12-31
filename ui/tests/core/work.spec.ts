@@ -770,8 +770,6 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
             .getByRole('button', { name, exact: true })
             .click()
         await resize(page, { width: 390, height: 844 })
-        // The conversation has the whole screen until somebody leaves it.
-        await slot(page, 'Conversation').getByRole('button', { name: 'All conversations' }).click()
         await panel('Work item')
         await expect(slot(page, 'Work item')).toBeVisible()
         await check(one)

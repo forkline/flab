@@ -2839,6 +2839,7 @@ $effect(() => {
             {services}
             {theme}
             phone={phone.current}
+            isHere={workspace.id === current}
             note={workspace.file && (!isFlabs(workspace.id) || workspace.file.note)
               ? undefined
               : isPage

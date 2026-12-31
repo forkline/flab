@@ -687,6 +687,8 @@ async function real(state: string, scene: State) {
         else await command(page, 'Go to Work')
         try {
           if (id) await choose(page, /Round totals once/)
+          // A phone begins at the list if there is one.
+          else if (!scene.alone) await command(page, 'New conversation')
           await scene.show?.(page, bench)
         } catch (error) {
           await page.screenshot({ path: path(state, width, theme, 'failed') })
