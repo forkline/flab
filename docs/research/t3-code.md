@@ -239,7 +239,7 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | # | T3 Code | Flab at `c0f37a9` | Value | Part |
 | --- | --- | --- | --- | --- |
 | 65 | Terminals that stay, passages of them in the field, a list of servers ([terminal](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/terminal.md)) | **Lacks**: a tool gets no shell, [0016](../decisions/0016-named-commands.md). Named commands and a log that follows are there. | High: tests, servers | W12 |
-| 66 | A browser where you point at elements, and that the agent can use ([browser](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/browser.md)) | **Lacks**: a tool has no network, [0014](../decisions/0014-isolated-tools.md). A link in an answer opens in the system's browser, [0108](../decisions/0108-the-desktop-app.md). An address in what a command printed is only text. | High for work on the web, else low | W13, then D12 |
+| 66 | A browser where you point at elements, and that the agent can use ([browser](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/browser.md)) | **Lacks**: a tool has no network, [0014](../decisions/0014-isolated-tools.md). A link in an answer opens in the system's browser, [0108](../decisions/0108-the-desktop-app.md). An address in what a command printed is only text. | High for work on the web, else low | W13, W24, W25, W26 |
 | 67 | A tree of files, to read and edit ([diffs](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/diffs.md#workspace-files)) | **Lacks** | Medium: an editor is near | Otherwise, with W3 |
 | 68 | Open in an editor ([OpenInPicker.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/OpenInPicker.tsx)) | **Lacks** | High: small, and stands in for row 67 | W3 |
 
