@@ -126,7 +126,7 @@ mod tests {
             "Do these: - round totals"
         );
         assert_eq!(first_line("## Hi\nRound the totals").as_deref(), Some("Hi"));
-        assert_eq!(of_message(" \n\u{200b}\n# \n"), None);
+        assert_eq!(of_message(" \n\u{200b}\n"), None);
     }
 
     #[test]
@@ -141,6 +141,7 @@ mod tests {
         );
         assert_eq!(message("\n```rust\n```"), "```rust");
         assert_eq!(first_line(" \n```\n").as_deref(), Some("```"));
+        assert_eq!(message("# \n"), "#");
     }
 
     #[test]

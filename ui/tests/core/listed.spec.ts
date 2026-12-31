@@ -144,7 +144,7 @@ test('the engine’s title arrives by itself, and yours is set from the keyboard
     route.fulfill({ status: 500, json: { error: 'the disk is full' } }),
   )
   await page.keyboard.press('Enter')
-  await expect(form.getByRole('alert')).toHaveText('the disk is full')
+  await expect(form.getByRole('alert')).toHaveText('The disk is full.')
   await expect(field).toHaveValue('A missing cent')
   await page.unroute(change)
   await page.keyboard.press('Enter')
