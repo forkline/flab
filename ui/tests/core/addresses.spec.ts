@@ -1,0 +1,108 @@
+/** An address in what a command printed opens with a press, by mouse and by keyboard. */
+import type { BrowserContext, Locator, Page } from '@playwright/test'
+import { expect, question, start, test, viewer } from './base.ts'
+import { write } from './bench.ts'
+import { openTalk, ran, write as send, talk } from './talking.ts'
+
+/** Nothing has to listen there: the test answers for all of it, and counts what was asked. */
+const port = '5999'
+const local = `http://localhost:${port}/`
+
+async function elsewhere(context: BrowserContext) {
+  const asked: string[] = []
+  await context.route(
+    (url) => url.port === port || url.hostname.endsWith('.example'),
+    (route) => {
+      asked.push(route.request().url())
+      return route.fulfill({ body: 'elsewhere' })
+    },
+  )
+  return asked
+}
+
+/** Presses it and gives the page that opened, which knows nothing of Flab. */
+async function opens(page: Page, address: string, press: () => Promise<void>) {
+  const [other] = await Promise.all([page.context().waitForEvent('page'), press()])
+  await expect(other.locator('body')).toHaveText('elsewhere')
+  expect(other.url()).toBe(address)
+  expect(await other.evaluate(() => [window.opener, document.referrer])).toEqual([null, ''])
+  await other.close()
+}
+
+/** By keyboard, from what stands before it. */
+async function tabTo(page: Page, link: Locator) {
+  await expect(async () => {
+    await page.keyboard.press('Tab')
+    await expect(link).toBeFocused({ timeout: 200 })
+  }).toPass({ intervals: [50], timeout: 20_000 })
+}
+
+test('an address that a step printed opens with a press', async ({ page, create, context }) => {
+  const asked = await elsewhere(context)
+  const printed = [
+    `  Local:   \x1b[36mhttp://localhost:\x1b[1m${port}\x1b[22m/\x1b[0m`,
+    `  Network: http://0.0.0.0:${port}/.`,
+    `  (http://[::1]:${port}/a?b=c#d)`,
+    'Not these: http://localhost@evil.example/ http://evil.example/\u202egpj',
+    '',
+  ].join('\n')
+  const bench = await create({ talk: [[ran('1', 'npm run dev', printed), { say: 'Started.' }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await send(page, 'Start the server')
+  const line = talk(page).locator('article.tool')
+  const summary = line.locator('summary')
+  await summary.click()
+  const output = line.locator('pre:not(.exact)')
+  const links = output.getByRole('link')
+  await expect(links).toHaveText([local, `http://0.0.0.0:${port}/`, `http://[::1]:${port}/a?b=c#d`])
+  // It reads, and copies, as it did without links.
+  await expect(output).toContainText(`  Network: http://0.0.0.0:${port}/.`)
+  const selected = await output.evaluate((element) => {
+    const selection = element.ownerDocument.getSelection()
+    selection?.selectAllChildren(element)
+    return [selection?.toString(), element.textContent]
+  })
+  expect(selected[0]).toBe(selected[1])
+  expect(asked).toEqual([])
+
+  await opens(page, local, () => links.first().click())
+  await opens(page, `http://0.0.0.0:${port}/`, () => links.nth(1).click())
+  await summary.focus()
+  await tabTo(page, links.nth(2))
+  await opens(page, `http://[::1]:${port}/a?b=c#d`, () => page.keyboard.press('Enter'))
+})
+
+test('in all of a long output, an address opens too', async ({ page, create, context }) => {
+  await elsewhere(context)
+  const printed = `${'building a part of it\n'.repeat(600)}ready on ${local}end\n`
+  const bench = await create({ talk: [[ran('1', 'npm run build', printed), { say: 'Built.' }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await send(page, 'Build it')
+  const line = talk(page).locator('article.tool')
+  await line.locator('summary').click()
+  await expect(line.locator('pre:not(.exact)').getByRole('link')).toHaveText([`${local}end`])
+  await line.getByRole('button', { name: 'Show all of it' }).click()
+  const all = line.getByRole('log', { name: 'All that it printed' })
+  await opens(page, `${local}end`, () => all.getByRole('link').click())
+})
+
+test('an address that a check printed opens from its output and from the question', async ({
+  page,
+  create,
+  context,
+}) => {
+  await elsewhere(context)
+  // The check prints the answer, and fails without the word `right`.
+  const bench = await create({ builder: Array.from({ length: 8 }, () => [write(local)]) })
+  await bench.serve()
+  await bench.open(page)
+  await start(page, 'Answer right')
+  const limit = viewer(page).getByRole('region', { name: 'The run reached a limit' })
+  await expect(limit).toBeVisible({ timeout: 60_000 })
+  await expect(question(page)).toHaveCount(0)
+  await opens(page, local, () => limit.getByRole('link', { name: local }).first().click())
+  const log = viewer(page).getByRole('log', { name: 'Output of test' }).first()
+  await opens(page, local, () => log.getByRole('link').click())
+})
