@@ -8,7 +8,7 @@ A list now says of each conversation since when it is so, your last message and 
 
 ## Setup
 
-One conversation with the fake model: a message of 450 characters and 50 answers with a command between them, which makes 100 entries. The last answer is longer than the 1,000 characters that a list has of it, and the message longer than the 300, so every row is as large as it gets. Its folder is copied 999 times. The list is asked over HTTP, 9 times after each of 5 starts. The build of this change and that of the commit before it (5f174d1) ran in turns, three times each, on a computer with other work on it and a load of 10.
+One conversation with the fake model: a message of 460 characters and 50 answers with a command between them, which makes 100 entries. The last answer is longer than the 1,000 characters that a list has of it, and the message longer than the 300, so every row is as large as it gets. Its folder is copied 999 times. The list is asked over HTTP, 9 times after each of 5 starts. The build of this change and that of the commit before it (5f174d1) ran in turns, three times each, on a computer with other work on it and a load of 10.
 
 ## Result
 

@@ -71,12 +71,16 @@ const size = (name: string) => {
 
 // Making the index again reads every record, which is where the facts come from.
 const first: number[] = []
-const lists: Record<string, number[]> = { 'conversations?limit=50': [], 'conversations?limit=500': [] }
+const lists: Record<string, number[]> = {
+  'conversations?limit=50': [],
+  'conversations?limit=500': [],
+}
 let bytes = 0
 let index = 0
 for (let round = 0; round < 5; round++) {
   for (const name of ['flab.db', 'entries.db', 'search.db'])
-    for (const end of ['', '-wal', '-shm']) rmSync(join(bench.data, `${name}${end}`), { force: true })
+    for (const end of ['', '-wal', '-shm'])
+      rmSync(join(bench.data, `${name}${end}`), { force: true })
   let again = server
   first.push(
     await timed(async () => {

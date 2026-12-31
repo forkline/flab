@@ -49,7 +49,11 @@ function noteOf(one: ConversationSummary, product: string | undefined) {
   }
   const isUnsent = one.held !== undefined && one.state !== 'asking'
   return [
-    isUnsent ? 'Your message wasn’t sent' : one.state ? says[one.state] : 'Its folder can’t be read',
+    isUnsent
+      ? 'Your message wasn’t sent'
+      : one.state
+        ? says[one.state]
+        : 'Its folder can’t be read',
     one.product !== product && one.product && visibly(one.product),
     one.folder && 'in your own folder',
     one.makes && 'makes a tool',
