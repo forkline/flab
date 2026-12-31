@@ -32,8 +32,16 @@ const picker = {
     'kind: tool\ntitle: Picker\nselects: { conversation: flab/conversation }\nreads: [flab/conversation]\n',
   'main.ts': `import { connect } from '@forkline/flab-tool'
 const flab = await connect<{ selects: { conversation: 'flab/conversation' } }>()
+let shown = ''
+let looks = 0
 flab.watch(async (_, view) => {
   const all = await view.list('flab/conversation')
+  document.body.dataset.looks = String(++looks)
+  // A press on a button that is taken away before it ends is no click. A list is read again also
+  // when nothing that's shown here changed, so the buttons are made anew only for another one.
+  const now = JSON.stringify(all.map(({ ref, title }) => [ref, title]))
+  if (now === shown) return
+  shown = now
   document.body.replaceChildren(
     ...all.map(({ ref, title }) => {
       const button = document.createElement('button')
