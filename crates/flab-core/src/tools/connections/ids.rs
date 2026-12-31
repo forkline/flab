@@ -6,14 +6,17 @@
 //! every conversation, `ids/<conversation>` for one.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::io::ErrorKind;
 
 use serde::Serialize;
 
-use super::{Asked, approvals_of, check_name, lock, may_change, no_tool, only_a_person};
+use super::{Asked, FOLDER, approvals_of, check_name, lock, may_change, no_tool, only_a_person};
+use crate::error::at;
 use crate::model::Ref;
 use crate::tools::Tools;
-use crate::tools::commands::Approval;
-use crate::{Asker, Error, Result};
+use crate::tools::commands::{Approval, change_approvals_in};
+use crate::{Asker, Core, Error, Result, index};
 
 const ALWAYS: &str = "ids";
 
@@ -88,6 +91,47 @@ pub(super) fn said_of(approvals: &BTreeMap<String, Approval>, asked: &Asked) -> 
     }
 }
 
+/// The conversation is deleted, and every yes to its ids goes with it. Those of the others stay, and
+/// so does a file that can't be read. A deletion doesn't wait for this, so it only says what failed.
+pub(crate) fn forget_ids_of(core: &Core, conversation: &str) {
+    let failed = |error: &Error| {
+        eprintln!("flab: a yes to the ids of conversation {conversation} may be left: {error}");
+    };
+    let names = match with_approvals(core) {
+        Ok(names) => names,
+        Err(error) => return failed(&error),
+    };
+    let entry = here(conversation);
+    for name in names {
+        let reference = Ref::local(super::KIND, name.clone());
+        let event = ("connection.changed", &reference);
+        let changed = change_approvals_in(core, &approvals_of(&name), event, |approvals| {
+            approvals.remove(&entry);
+        });
+        if let Err(error) = changed {
+            failed(&error);
+        }
+    }
+}
+
+/// The connections that a person allowed something, also those that are gone by now.
+fn with_approvals(core: &Core) -> Result<Vec<String>> {
+    // Whoever writes one right now ends first, so that a new file is among them.
+    drop(index::write(&mut core.unsynced_index().db)?);
+    let folder = core.data().join("approvals").join(FOLDER);
+    let entries = match fs::read_dir(&folder) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(error) => return Err(at(&folder)(error)),
+    };
+    // Only files: a pipe would never end.
+    let files = entries.flatten().filter(|entry| entry.path().is_file());
+    let names = files.filter_map(|file| file.file_name().into_string().ok());
+    Ok(names
+        .filter_map(|name| name.strip_suffix(".json").map(str::to_owned))
+        .collect())
+}
+
 impl Tools {
     pub(super) fn ids_of(&self, name: &str, asked: &Asked) -> Ids {
         if asked.has_token {
@@ -115,29 +159,48 @@ impl Tools {
                     "the connection `{name}` has changed since you saw it, so nothing is allowed"
                 )));
             }
-            let entry = match &conversation {
-                Some(id) => {
-                    tools.core().conversation(id)?;
-                    here(id)
-                }
-                None => ALWAYS.to_owned(),
-            };
-            let reference = Ref::local(super::KIND, name.to_owned());
-            let event = ("connection.changed", &reference);
-            tools.change_approvals(&approvals_of(name), event, |approvals| {
-                // Those from before the connection changed say nothing any more.
-                approvals.retain(|one, held| {
-                    !(one == ALWAYS || one.starts_with("ids/")) || is_for(held, &asked)
-                });
-                let key = asked.key.clone();
-                let mut approval = asked.yes(by);
-                approval.content = key;
-                approvals.insert(entry, approval);
-            })
+            if let Some(id) = &conversation {
+                tools.core().conversation(id)?;
+            }
+            tools.keep_yes(name, asked, conversation.as_deref(), by)
         })
         .await?;
         // What waits for this yes goes at once.
         self.look_soon(name);
+        Ok(())
+    }
+
+    pub(super) fn keep_yes(
+        &self,
+        name: &str,
+        asked: Asked,
+        conversation: Option<&str>,
+        by: Asker,
+    ) -> Result<()> {
+        let folder = conversation.map(|id| self.core().conversations_dir().join(id));
+        let entry = conversation.map_or_else(|| ALWAYS.to_owned(), here);
+        let reference = Ref::local(super::KIND, name.to_owned());
+        let event = ("connection.changed", &reference);
+        let mut is_gone = false;
+        self.change_approvals(&approvals_of(name), event, |approvals| {
+            // While nobody else writes: a deletion renames the folder first, and then takes away
+            // each yes that is there.
+            is_gone = folder.is_some_and(|folder| !folder.exists());
+            if is_gone {
+                return;
+            }
+            // Those from before the connection changed say nothing any more.
+            approvals.retain(|one, held| {
+                !(one == ALWAYS || one.starts_with("ids/")) || is_for(held, &asked)
+            });
+            let key = asked.key.clone();
+            let mut approval = asked.yes(by);
+            approval.content = key;
+            approvals.insert(entry, approval);
+        })?;
+        if is_gone {
+            return Err(Error::NotFound("the conversation is deleted".to_owned()));
+        }
         Ok(())
     }
 
