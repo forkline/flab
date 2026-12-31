@@ -638,12 +638,18 @@ impl Core {
         Ok(())
     }
 
-    /// The version of an installed engine and whether it is signed in. Nothing for one that can't
-    /// be asked.
+    /// The version of an installed engine, how well it was tried, and whether somebody is signed
+    /// in. Nothing for one that can't be asked.
     pub async fn engine_check(&self, name: &str) -> Result<Option<Check>> {
-        let command = self.settings()?.engines.remove(name);
-        let check = command.and_then(|command| harness::by_command(&command).check(self.data()));
-        Ok(match check {
+        let Some(command) = self.settings()?.engines.remove(name) else {
+            return Ok(None);
+        };
+        // An empty folder of Flab's, as for a try of the engine.
+        let folder = tempfile::Builder::new()
+            .prefix("engine-check-")
+            .tempdir_in(self.data())
+            .map_err(at(self.data()))?;
+        Ok(match harness::by_command(&command).check(folder.path()) {
             Some(check) => Some(check.await),
             None => None,
         })

@@ -28,9 +28,16 @@ A harness is an engine such as OpenCode or Claude Code. What Flab knows about ea
 - which program has to be there, and whether it is,
 - what a person reads about what it may do, how to change what it asks first, and how to get it,
 - what a repository starts or uses by itself. Flab says it before, and the end of the day waits if it changed,
-- its version and whether somebody is signed in.
+- its version, how well that version was tried, and whether somebody is signed in.
 
 **None of this is in a description, and each of these goes by the command that Flab starts.** A description has what an engine says about itself, and much of the above protects somebody. For a command that Flab doesn't know, the answers are the careful ones: it is a command of your own, Flab can't tell what it may do, and it has no version or sign-in that Flab could ask for. Flab looks in a repository only for the harnesses that can say what to look for.
+
+**The version and the sign-in are what the installed program says about itself.** Nothing is sent to a model, and Flab reads no file of a sign-in. The program gets a time limit, no terminal, no input and an empty folder of Flab's, and Flab ends it through its own handle.
+
+- **How well the version was tried** comes with the answer, in the words of the description, so the page needs no rule of its own. It is information and holds nothing back.
+- **"Not signed in" is only said where the engine says it,** and otherwise "unknown", never a guess. Claude Code says both, with the exit code of `claude auth status`.
+- **OpenCode never says no.** It can be signed in to several providers, take keys from variables and from its settings, and has models that need none. It is signed in if it lists a key or an account for a provider whose models it lists ([experiment 131](../experiments/0131-what-opencode-says-about-itself.md)).
+- **OpenCode is asked without its settings.** To answer, it starts a server of its own, which would run the plugins and MCP servers that they name.
 
 Two things go by the name in the settings instead: **the title of an engine and the order to begin with.** A harness says under which name Flab offers it without being told. An engine of that name has its title and its place in the order, also if the person put a command of their own under it. Where the settings name no engine, that order decides, and a model that names none was written for the first.
 

@@ -5,7 +5,7 @@
 //! | `GET /api/products/{name}/place?repository=` | Where a conversation about it could work, what isn't committed, and what is going on there: [`crate::Where`] |
 //! | `GET /api/flab-place` | The same for your Flab repository, in which a conversation without a product can work |
 //! | `GET /api/engines` | The names of the engines, which one is the default, and what is known about each, also if its program isn't there: [`crate::Engines`] |
-//! | `GET /api/engines/{name}` | For an engine that Flab can ask, which is Claude Code, its version and whether it is signed in: [`flab_runner::harness::Check`]. `null` for others |
+//! | `GET /api/engines/{name}` | For an engine that Flab can ask, which is OpenCode and Claude Code, its version, how well it was tried and whether somebody is signed in: [`flab_runner::harness::Check`]. `null` for others |
 //! | `GET /api/engine-models` | The models that each engine offers, as Flab last heard them, and the usual one of each: [`crate::engine_models::AllModels`]. Starts nothing |
 //! | `POST /api/engine-models` | Asks the engine `name` anew: opens a session, deletes it again, and asks nothing of a model. Answers [`crate::engine_models::AskedModels`], and 409 while that engine is being asked. Only for Flab's page |
 //! | `GET /api/agent-blocks` | Whether agents are told about blocks in answers, and what to copy: [`crate::blocks::AgentBlocks`] |
