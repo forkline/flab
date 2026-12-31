@@ -118,6 +118,12 @@ export const pressed = 'flab:pressed'
 /** What an action needs besides its target, and what a command needs. */
 export type ActionValues = Record<string, string | number>
 
+/** `mime` is one of those that Flab takes, never what a file says of itself. */
+export interface PictureData {
+  mime: string
+  data: ArrayBuffer
+}
+
 /** `agent` is the id of one, or `all`. Without it, it is the main one. */
 export interface WhichEntries {
   limit?: number
@@ -154,6 +160,8 @@ export type Request =
       after: string
       agent?: string
     }
+  /** The bytes of a picture of a message, as a `PictureData`. Only for Flab's own tool. */
+  | { type: 'picture'; id: number; input: string; binding: number; ref: Ref; picture: string }
   | { type: 'list'; id: number; binding: number; kind: string; of: Ref | null }
   /** Every change of a work item. */
   | { type: 'history'; id: number; binding: number; ref: Ref }

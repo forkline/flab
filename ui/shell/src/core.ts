@@ -73,7 +73,11 @@ export function coreSource(access: Access): Source {
     const key = access.key()
     if (key === null) throw new Refusal(401, 'This page isn’t signed in.')
     const headers = new Headers()
-    if (init.body !== undefined) headers.set('Content-Type', 'application/json')
+    if (init.body !== undefined)
+      headers.set(
+        'Content-Type',
+        init.body instanceof Blob ? 'application/octet-stream' : 'application/json',
+      )
     if (tool !== null) headers.set('Flab-Claimed-Tool', tool)
     const once = async (mustAsk: boolean) => {
       headers.set('Authorization', `Bearer ${await passFor(key, mustAsk)}`)
@@ -103,6 +107,17 @@ export function coreSource(access: Access): Source {
   async function post(path: string, body: unknown, tool: string | null, signal?: AbortSignal) {
     const init = { method: 'POST', body: JSON.stringify(body), signal: signal ?? null }
     return (await send(path, init, tool)).json()
+  }
+
+  /** A picture that a message names. What it is, Flab says, and it takes only a few kinds. */
+  async function picture(conversation: string, id: string) {
+    const response = await send(pathOf('conversations', conversation, 'pictures', id))
+    const data = await response.arrayBuffer().catch(() => {
+      throw new NoReply()
+    })
+    const mime = response.headers.get('Content-Type') ?? ''
+    if (!/^image\/(png|jpeg|gif|webp)$/.test(mime)) throw new Error('Flab gave no picture.')
+    return { mime, data }
   }
 
   /** What Flab says about something that should have changed. */
@@ -220,6 +235,7 @@ export function coreSource(access: Access): Source {
     },
 
     entries: async (ref, which) => get(entriesOf(ref, which)),
+    picture: (ref, id) => picture(ref.id, id),
     async news(ref, { after, agent }, signal) {
       const response = await send(entriesOf(ref, { since: after, agent }), { signal })
       return response.json().catch(() => {
@@ -508,7 +524,14 @@ export function coreSource(access: Access): Source {
       },
     },
 
-    talks: talksOf({ get, post: (path, body) => post(path, body, null), pathOf }),
+    talks: talksOf({
+      get,
+      post: (path, body) => post(path, body, null),
+      give: async (path, body, signal) =>
+        (await send(path, { method: 'POST', body, signal })).json(),
+      picture,
+      pathOf,
+    }),
 
     tools: () => get('tools'),
     workspaces: () => get('workspaces'),

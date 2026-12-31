@@ -601,6 +601,9 @@ export function sampleSource(delay = 0): Source {
     entries: async () => {
       throw new Refusal(404, 'The sample data has no conversations.')
     },
+    picture: async () => {
+      throw new Refusal(404, 'The sample data has no conversations.')
+    },
     news: async () => {
       throw new Refusal(404, 'The sample data has no conversations.')
     },
