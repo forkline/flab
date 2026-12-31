@@ -20,13 +20,17 @@ export interface KeptPicture extends Picture {
   gone?: boolean
 }
 
+/** What it is called on the page. Whoever made the file chose the name, and can have given it none. */
+export const nameOf = ({ name }: { name?: string | undefined }) => name || 'Picture without a name'
+
 const isMissingOr = (value: unknown, type: string) => value === undefined || typeof value === type
 
 /** Another version of Flab, or something else, can have written it. */
 export function isPictureKept(value: unknown): value is KeptPicture {
   const one = (value ?? {}) as Record<keyof KeptPicture, unknown>
   return (
-    [one.id, one.name, one.mime].every((text) => typeof text === 'string') &&
+    [one.id, one.mime].every((text) => typeof text === 'string') &&
+    isMissingOr(one.name, 'string') &&
     [one.bytes, one.width, one.height].every(Number.isFinite) &&
     isMissingOr(one.at, 'number') &&
     isMissingOr(one.of, 'string') &&

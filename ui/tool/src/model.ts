@@ -1059,8 +1059,8 @@ export interface Picture {
   bytes: number
   width: number
   height: number
-  /** Of the file, if it had one. Whoever made the file chose it. */
-  name: string
+  /** Of the file. Whoever made the file chose it. Missing if it had none that can be shown. */
+  name?: string
 }
 
 export interface ConversationDetails {

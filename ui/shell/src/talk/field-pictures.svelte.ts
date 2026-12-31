@@ -5,7 +5,7 @@
 import { untrack } from 'svelte'
 import type { Attachment } from 'svelte/attachments'
 import { exactly } from '../visibly.ts'
-import { mostPictures } from './kept-pictures.ts'
+import { mostPictures, nameOf } from './kept-pictures.ts'
 import type { Pictures } from './pictures.svelte.ts'
 
 interface About {
@@ -93,7 +93,7 @@ export function createFieldPictures(about: About) {
         `At most ${mostPictures} pictures go with a message, so ${left === 1 ? '1 isn’t' : `${left} aren’t`} added.`,
     ].filter(Boolean)
     about.report(why.join(' ') || undefined)
-    const names = files.slice(0, count).map(({ name }) => exactly(name || 'Picture'))
+    const names = files.slice(0, count).map(({ name }) => exactly(nameOf({ name })))
     if (names.length > 0) about.tell(`Added: ${names.join(', ')}.`)
   }
 

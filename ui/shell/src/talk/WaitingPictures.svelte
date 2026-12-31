@@ -2,6 +2,7 @@
 /** The pictures of a message that waits. */
 import { exactly } from '../visibly.ts'
 import type { FieldPictures } from './field-pictures.svelte.ts'
+import { nameOf } from './kept-pictures.ts'
 import type { Picture, Talks } from './source.ts'
 import Thumb from './Thumb.svelte'
 
@@ -15,11 +16,12 @@ interface Props {
 }
 
 const { conversation, list, talks, pictures, refuses }: Props = $props()
+const named = $derived(list.map((one) => ({ id: one.id, name: nameOf(one) })))
 const read = (id: string) => talks.picture(conversation, id)
 </script>
 
 <ul aria-label="Its pictures">
-  {#each list as { id, name } (id)}
+  {#each named as { id, name } (id)}
     <li>
       <Thumb
         {name}

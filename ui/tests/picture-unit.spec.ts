@@ -2,7 +2,13 @@
 import { expect, test } from '@playwright/test'
 import { parseMessage } from '../shell/src/messages.ts'
 import { noPicturesWith } from '../shell/src/talk/engines.ts'
-import { goAlong, isOver, isPictureKept, nextOver } from '../shell/src/talk/kept-pictures.ts'
+import {
+  goAlong,
+  isOver,
+  isPictureKept,
+  nameOf,
+  nextOver,
+} from '../shell/src/talk/kept-pictures.ts'
 import { kindOf, moves, scaled, scaleOf } from '../shell/src/talk/picture-size.ts'
 import { gif, png } from './core/making-pictures.ts'
 
@@ -60,10 +66,15 @@ const kept = { id: 'a', name: 'a.png', mime: 'image/png', bytes: 5, width: 1, he
 test('a draft keeps only what has the right shape', () => {
   expect(isPictureKept(kept)).toBe(true)
   expect(isPictureKept({ ...kept, at: 1, small: 'data:image/png;base64,', note: 'x' })).toBe(true)
+  // Not every picture has a name.
+  const { name: _, ...unnamed } = kept
+  expect(isPictureKept(unnamed)).toBe(true)
+  expect(nameOf(unnamed)).toBe('Picture without a name')
   for (const wrong of [
     null,
     'a',
     { ...kept, id: 5 },
+    { ...kept, name: 5 },
     { ...kept, width: '1' },
     { ...kept, at: 'today' },
     { ...kept, gone: 'yes' },

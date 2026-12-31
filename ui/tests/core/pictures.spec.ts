@@ -294,13 +294,46 @@ test('ten go with a message, and the others are counted', async ({ page, create 
 test('a name is a stranger’s text, at the field and in the message', async ({ page, create }) => {
   await begin(page, create)
   const name = '<img src=x>\u202egnp.png'
-  const seen = '<img src=x>⟨202E⟩gnp.png'
+  const arrive = await hold(page)
   await choosePictures(page, [png(name, 80, 40)])
+  await expect(row(page, '<img src=x>⟨202E⟩gnp.png')).toContainText('On its way…')
+  arrive()
+  // Flab keeps only what can be seen, and from then on it has the same name everywhere.
+  const seen = '<img src=x>gnp.png'
   await isTaken(page, seen)
   await expect(press(page, `Remove “${seen}”`)).toBeVisible()
   await click(page, 'Send')
   await expect(said(page).getByRole('button', { name: `Picture “${seen}”` })).toBeVisible()
   await expect(said(page).locator('img[src="x"]')).toHaveCount(0)
+})
+
+test('one without a name has words instead, wherever it stands', async ({ page, create }) => {
+  const bench = await begin(page, create, [
+    [{ say: 'takes_pictures' }, Bench.until('go')],
+    [{ say: 'two' }],
+  ])
+  await write(page, 'First')
+  await expect(answers(page)).toContainText('takes_pictures')
+  // Flab takes this for no name at all.
+  await choosePictures(page, [png('...', 80, 40)])
+  await isTaken(page, 'Picture without a name')
+  await click(page, 'Send')
+  await expect(rows(page)).toHaveCount(0)
+  await expect(press(page, 'Open “Picture without a name” large')).toBeVisible()
+  await click(page, 'Take back “Picture without a name”')
+  await isTaken(page, 'Picture without a name')
+  await saved(page)
+  await page.reload()
+  await isTaken(page, 'Picture without a name')
+  await click(page, 'Send')
+  await expect(rows(page)).toHaveCount(0)
+  bench.let('go')
+  await ended(bench, 2)
+  const inMessage = said(page).getByRole('button', { name: /^Picture without a name, 80 × 40/ })
+  await isDrawn(inMessage.locator('img'))
+  await page.waitForTimeout(500)
+  await inMessage.click()
+  await expect(talk(page).getByRole('dialog', { name: 'Picture without a name' })).toBeVisible()
 })
 
 test('a draft keeps its pictures over another conversation and a reload', async ({

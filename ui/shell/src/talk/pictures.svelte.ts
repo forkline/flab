@@ -5,7 +5,14 @@
 import { counted } from '../leaving.ts'
 import { visibly } from '../visibly.ts'
 import type { Drafts } from './drafts.svelte.ts'
-import { inPixels, isOver, type KeptPicture, mostPictures, nextOver } from './kept-pictures.ts'
+import {
+  inPixels,
+  isOver,
+  type KeptPicture,
+  mostPictures,
+  nameOf,
+  nextOver,
+} from './kept-pictures.ts'
 import { prepare } from './shrink.ts'
 import type { AddedPicture, Picture, Talks } from './source.ts'
 import { sizeOf } from './words.ts'
@@ -20,6 +27,7 @@ const isGone = 'Flab doesn’t have it for this message any more.'
 /** One that Flab doesn't have yet, or didn't take. */
 interface Coming {
   key: string
+  /** Of the file, and empty if it has none. */
   name: string
   /** What the person gave. */
   file: Blob
@@ -77,7 +85,7 @@ export class Pictures {
       const { of } = one
       return {
         key: had?.key ?? one.id,
-        name: one.name,
+        name: nameOf(one),
         state: over ? 'refused' : 'there',
         small: one.small,
         says: over
@@ -94,7 +102,7 @@ export class Pictures {
     const coming = (this.#coming[draft] ?? []).map(
       ({ key, name, state, ready, why = '', again = false }): Shown => ({
         key,
-        name,
+        name: nameOf({ name }),
         state: state === 'refused' ? 'refused' : 'coming',
         small: ready?.small,
         says: state === 'refused' ? why : 'On its way…',
@@ -127,7 +135,7 @@ export class Pictures {
     const coming = taken.map(
       (file): Coming => ({
         key: crypto.randomUUID(),
-        name: file.name || 'Picture',
+        name: file.name,
         file,
         state: 'waits',
       }),
@@ -147,7 +155,7 @@ export class Pictures {
       const { file } = had
       this.#set(draft, [
         ...(this.#coming[draft] ?? []),
-        { key, name: kept.name, file, state: 'waits' },
+        { key, name: kept.name ?? '', file, state: 'waits' },
       ])
     } else this.#change(key, { state: 'waits', why: '' })
     this.#start(key)
@@ -254,7 +262,8 @@ export class Pictures {
     const { draft, one } = found
     const { small, note } = found.one.ready
     this.#had.set(picture.id, { key, file: one.file, picture: found.one.ready.picture })
-    const kept = { ...picture, name: one.name, at: Date.now(), small, ...(note && { note }) }
+    // With the name that Flab made of it, which the message has too.
+    const kept = { ...picture, at: Date.now(), small, ...(note && { note }) }
     if (!this.#drafts.show(draft, kept)) {
       // Another tab added some to the same message meanwhile.
       this.#had.delete(picture.id)

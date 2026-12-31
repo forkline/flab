@@ -24,7 +24,7 @@ import Finder from './Finder.svelte'
 import { createFieldPictures } from './field-pictures.svelte.ts'
 import { formOf, withOwn } from './form.ts'
 import { createGuard } from './guard.svelte.ts'
-import { goAlong, mostPictures } from './kept-pictures.ts'
+import { goAlong, mostPictures, nameOf } from './kept-pictures.ts'
 import LargePicture from './LargePicture.svelte'
 import lookPrompt from './look.md?raw'
 import Made from './Made.svelte'
@@ -1529,7 +1529,7 @@ $effect(() => {
                   aria-disabled={!asks.ready}
                   aria-label="Take back “{message.text
                     ? visibly(message.text.slice(0, 60))
-                    : exactly(message.pictures?.[0]?.name ?? '')}”"
+                    : exactly(message.pictures?.[0] ? nameOf(message.pictures[0]) : '')}”"
                   onclick={(event) => takeBack(event, message)}
                 >
                   Take back

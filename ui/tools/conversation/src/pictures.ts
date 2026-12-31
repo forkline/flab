@@ -34,14 +34,16 @@ export function picturesOf(list: readonly Picture[], read: Read, signal: AbortSi
 }
 
 function shown(picture: Picture, read: Read, signal: AbortSignal) {
-  // Whoever made the file chose its name.
-  const name = visibly(picture.name) || 'without a name'
+  // Whoever made the file chose its name, and can have given it none.
+  const given = visibly(picture.name ?? '')
+  const name = given || 'Picture without a name'
+  const about = `${given ? `Picture “${given}”` : name}, ${inPixels(picture)}.`
   let whole: Blob | undefined
   const element = button('', () => {
     if (whole) openLarge(name, whole, signal)
   })
   element.className = 'picture'
-  element.setAttribute('aria-label', `Picture “${name}”, ${inPixels(picture)}. Open it large.`)
+  element.setAttribute('aria-label', `${about} Open it large.`)
   element.title = name
   const reserve = (width: number, height: number) => {
     element.style.setProperty('--width', String(width))
@@ -50,7 +52,7 @@ function shown(picture: Picture, read: Read, signal: AbortSignal) {
   reserve(picture.width, picture.height)
 
   function instead(why: string) {
-    const words = `Picture “${name}”, ${inPixels(picture)}. It can’t be shown here. ${why}`
+    const words = `${about} It can’t be shown here. ${why}`
     element.replaceWith(make('p', 'small quiet', words))
   }
 

@@ -4,7 +4,7 @@
  */
 
 import type { Ref } from '@forkline/flab-tool'
-import { isPictureKept, type KeptPicture, mostPictures } from './kept-pictures.ts'
+import { isPictureKept, type KeptPicture, mostPictures, nameOf } from './kept-pictures.ts'
 import type { Card } from './source.ts'
 import { elsewhere } from './there.ts'
 
@@ -225,7 +225,7 @@ export class Drafts {
     if (older.length > 0) this.#make(id, { along: [...older, ...newer] })
     const shown = this.of(id)?.pictures ?? []
     const back = pictures.filter(({ id }) => !shown.some((one) => one.id === id))
-    const unseen = back.splice(Math.max(0, mostPictures - shown.length)).map(({ name }) => name)
+    const unseen = back.splice(Math.max(0, mostPictures - shown.length)).map(nameOf)
     if (back.length > 0) this.#make(id, { pictures: [...back, ...shown] })
     return { replaced, over, unseen }
   }
