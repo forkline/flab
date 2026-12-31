@@ -59,7 +59,7 @@ An address can carry out what a tool has read: `https://example.com/?text=…`. 
 
 - **Only `http` and `https`,** only from your press, and in a new tab that doesn't know where it came from.
 - **It is held to a press in that tool,** as what a tool does is. Where Flab can't tell for certain that you pressed there, it asks with the whole address, also for a server that you allowed. That is so in Firefox and Safari, and in every browser if you pressed something elsewhere in Flab since.
-- **A tool of Flab's own opens every address.**
+- **A tool of Flab's own opens every address,** except one with a name or a password before its host, such as `http://localhost@example.org`. That reads like another place, so Flab asks with the whole address and the host, for every tool, and offers no lasting yes. The words of such a link also say where it goes.
 - **Any other tool opens at once what is in a ticket that Flab gave it,** if it is exactly that address. The tool can choose among them, but can't put anything into one. Your notes on the work item of a ticket don't count, because a tool can write those.
 - **For an address that the tool put together, Flab asks once for each server and tool,** and shows all of the address. "Open links to github.com from this tool" lasts. You take it back where the rights of the tool are, and another tool or extension that gets the same name asks for itself.
 - **Only you on Flab's page can say yes.** Neither the tool nor an agent can.

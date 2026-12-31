@@ -1,0 +1,78 @@
+import { expect, type Frame } from '@playwright/test'
+import { test } from './pressing.ts'
+import { openTry } from './try.ts'
+
+/** What a person reads of a piece of Markdown. */
+const reads = (frame: Frame, source: string, canOpen = true) =>
+  frame.evaluate(
+    ([source, canOpen]) => {
+      const options = canOpen ? { onLink() {} } : {}
+      const block = window.blocks.text(document.body, options)
+      block.show(source as string)
+      const words = block.element.querySelector('.flab-words')?.textContent
+      block.remove()
+      return words
+    },
+    [source, canOpen] as const,
+  )
+
+test('an address with a name before its host says where it goes', async ({ page }) => {
+  const frame = await openTry(page)
+  for (const canOpen of [true, false]) {
+    expect(await reads(frame, 'http://localhost:3000@example.org/', canOpen)).toBe(
+      'http://localhost:3000@example.org/ (goes to example.org)',
+    )
+    expect(await reads(frame, '<http://user:secret@example.org:8080/>', canOpen)).toBe(
+      'http://user:secret@example.org:8080/ (goes to example.org:8080)',
+    )
+    expect(await reads(frame, '[the manual](http://a@example.org/)', canOpen)).toBe(
+      'the manual (http://a@example.org/) (goes to example.org)',
+    )
+  }
+  // The one of a mail has no host to say, and no name before it.
+  expect(await reads(frame, 'a@example.org')).toBe('a@example.org')
+})
+
+test('words count as the address only as they are drawn', async ({ page }) => {
+  const frame = await openTry(page)
+  for (const [source, shown] of [
+    ['[http://a.example/*x*](http://a.example/*x*)', 'http://a.example/x (http://a.example/*x*)'],
+    [
+      '[http://goo**gle**.example/](http://goo**gle**.example/)',
+      'http://google.example/ (http://goo**gle**.example/)',
+    ],
+    [
+      '[http://a.example/~~no~~](http://a.example/~~no~~)',
+      'http://a.example/no (http://a.example/~~no~~)',
+    ],
+    ['[**http://a.example/**](http://a.example/)', 'http://a.example/'],
+    ['[`http://a.example/`](http://a.example)', 'http://a.example/'],
+    ['[http://a.example/?a&amp;b](http://a.example/?a&b)', 'http://a.example/?a&b'],
+  ] as const) {
+    expect(await reads(frame, source), source).toBe(shown)
+  }
+})
+
+test('an address that the browser reads in another way shows how', async ({ page }) => {
+  const frame = await openTry(page)
+  for (const [source, target] of [
+    // A host with percent signs, and one in other letters.
+    ['http://%65xample.org/', 'http://example.org/'],
+    ['[http://%65xample.org/](http://%65xample.org/)', 'http://example.org/'],
+    // A backslash counts as a slash.
+    ['http://good.example\\@evil.example/', 'http://good.example/@evil.example/'],
+    // A space, and characters that draw nothing or turn the text.
+    ['[http://a.example/a b](<http://a.example/a b>)', 'http://a.example/a%20b'],
+    ['http://good\u200b.example/', 'http://good.example/'],
+    ['http://good\u00ad.example/', 'http://good.example/'],
+    ['[http://a.example/\u202etxt](http://a.example/\u202etxt)', 'http://a.example/%E2%80%AEtxt'],
+  ] as const) {
+    expect(await reads(frame, source), JSON.stringify(source)).toContain(` (${target})`)
+  }
+  expect(await reads(frame, 'https://b\u0430nk.example/')).toMatch(
+    / \(https:\/\/xn--[\w-]+\.example\/\)$/,
+  )
+  // What turns the text is shown as what it is.
+  const turned = '[http://a.example/\u202etxt](http://a.example/\u202etxt)'
+  expect(await reads(frame, turned)).toContain('⟨202E⟩')
+})
