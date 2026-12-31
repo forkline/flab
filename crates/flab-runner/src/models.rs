@@ -206,6 +206,28 @@ pub(crate) fn shown(text: &str, longest: usize) -> Option<String> {
     (!cut.is_empty()).then(|| cut.to_owned())
 }
 
+/// Text of a stranger on one line, with one space between words and nothing that can't be seen, for
+/// whoever cuts it. It can be longer than `longest`, but not by much more than four times.
+pub(crate) fn one_line(text: &str, longest: usize) -> String {
+    let words = text.split(|c: char| c.is_whitespace() || c.is_control());
+    let mut line = String::new();
+    for word in words {
+        let mut seen = word.chars().filter(|&c| !is_unseen(c)).peekable();
+        if seen.peek().is_none() {
+            continue;
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.extend(seen.take(longest + 1));
+        // A text can be very long, and no more than this is used.
+        if line.len() > 4 * longest {
+            break;
+        }
+    }
+    line
+}
+
 /// Where a program of this name is, if it's on the `PATH`.
 pub(crate) fn program_path(program: &str) -> Option<PathBuf> {
     let program = Path::new(program);

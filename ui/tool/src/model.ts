@@ -927,6 +927,7 @@ export interface ConversationSummary {
   ref: Ref<'flab/conversation'>
   /** The addresses of the repositories that it is in, such as `github.com/acme/shop`. */
   repository?: string[]
+  /** The one that the person gave, else the engine's, else the beginning of their first message. */
   title: string
   /** `asking`: an agent can't go on without an answer. Missing if its folder can't be read. */
   state?: 'asking' | 'working' | 'ready' | 'interrupted'

@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use agent_client_protocol as acp;
 use agent_client_protocol::v1::schema::InitializeResponse;
+use jiff::Timestamp;
 use serde_json::{Value, json};
 
 use super::{BuiltIn, Description, Harness, Holder, LONGEST_VERSION, SAY_IF_WORKING, SHOW_AGENTS};
@@ -26,6 +27,20 @@ const TRIED: [&str; 1] = ["2.6.6"];
 const TOOLS_LIMIT: Duration = Duration::from_secs(15);
 /// After a wait, the engine still has to read what it was told.
 const TOOLS_READ: Duration = Duration::from_millis(500);
+
+/// What it puts where a session has no title, such as `New session - ` and when it began. It says
+/// nothing, also not with the number that a fork puts behind it. See `docs/research/opencode.md`.
+pub(crate) fn is_placeholder_title(title: &str) -> bool {
+    let forked = title.strip_suffix(')');
+    let forked = forked.and_then(|title| title.rsplit_once(" (fork #"));
+    let title = match forked {
+        Some((of, number)) if number.parse::<u64>().is_ok() && !number.starts_with('+') => of,
+        _ => title,
+    };
+    let date = title.strip_prefix("New session - ");
+    let date = date.or_else(|| title.strip_prefix("Child session - "));
+    date.is_some_and(|date| date.parse::<Timestamp>().is_ok())
+}
 
 /// The subagent that the result of a tool call says goes on. After a session was loaded, that is
 /// all OpenCode says about one that gets more work.

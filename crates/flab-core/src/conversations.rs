@@ -3,7 +3,7 @@
 //! Whoever writes to an engine, or allows it something, can run commands with your user account. So
 //! every operation here that changes something begins with [`may_talk`].
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -90,6 +90,10 @@ pub struct ConversationSummary {
     /// while it works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub came: Option<String>,
+    /// The beginning of the first message, by which a list finds it also under another title. The
+    /// index keeps it apart, and nobody is shown it.
+    #[serde(skip)]
+    pub(crate) beginning: Option<String>,
     /// The latest turn ended without an answer, and why. Not if the person stopped it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
@@ -249,7 +253,8 @@ pub struct ConversationFilter {
     pub state: Option<String>,
     /// Only those that work on the work item with this id, or on one below it.
     pub work: Option<String>,
-    /// Somewhere in the title, in small or capital letters.
+    /// Somewhere in the title, or in the beginning of the first message, in small or capital
+    /// letters.
     pub text: Option<String>,
     /// Only those that began before this one.
     pub before: Option<String>,
@@ -289,7 +294,7 @@ pub struct NewConversation {
     pub model: Option<String>,
     /// One that the engine offers, as it calls it. By default the engine's own.
     pub mode: Option<String>,
-    /// By default the first words of the message. It can be changed as any title.
+    /// One that counts as yours. Without one, the engine's title, or the beginning of the message.
     pub title: Option<String>,
     /// Any text that is new for each conversation a person wants. Asking twice with the same key
     /// makes one, so a client that got no reply can safely ask again.
@@ -433,6 +438,8 @@ pub struct Stopping {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChangeConversation {
+    /// Yours, which the engine never replaces. An empty one gives the title back to the engine, or
+    /// to your first message.
     pub title: Option<String>,
     /// From the next message on, as the engine calls it. With `null`, Flab chooses none any more,
     /// and the engine goes on with what it has.
@@ -690,6 +697,10 @@ impl Core {
         let text = filter.text.as_ref().map(|text| text.trim().to_lowercase());
         let on = filter.work.as_ref().map(|id| self.with_below(id));
         let on = on.transpose()?;
+        let beginnings = match text {
+            Some(_) => self.unsynced_index().beginnings()?,
+            None => HashMap::new(),
+        };
         all.retain(|one| {
             let state = one.state.map(state_name);
             let same = |wanted: &Option<String>, actual: Option<&str>| {
@@ -706,9 +717,11 @@ impl Core {
                     let work = one.work.as_ref();
                     work.is_some_and(|work| on.contains(&work.id))
                 })
-                && text
-                    .as_ref()
-                    .is_none_or(|text| one.title.to_lowercase().contains(text))
+                && text.as_ref().is_none_or(|text| {
+                    let beginning = beginnings.get(&one.reference.id);
+                    let mut words = [Some(&one.title), beginning].into_iter().flatten();
+                    words.any(|words| words.to_lowercase().contains(text))
+                })
         });
         let limit = limit_of(filter.limit);
         let more = all.len() > limit;
@@ -1398,6 +1411,7 @@ pub(crate) fn read(
                 since: None,
                 wanted: None,
                 came: None,
+                beginning: None,
                 failed: None,
                 held: None,
                 mark: 0,
@@ -1425,6 +1439,7 @@ pub(crate) fn read(
         key,
         waiting,
         report,
+        beginning,
     } = look;
     let waiting = waiting
         .into_iter()
@@ -1471,6 +1486,7 @@ pub(crate) fn read(
         since: Some(report.since),
         wanted: report.wanted,
         came: report.came,
+        beginning,
         failed: report.failed,
         held: report.held,
         mark: report.mark,

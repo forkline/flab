@@ -1,6 +1,6 @@
-import { visibly } from '@forkline/flab-tool/visibly'
+import { untitled, visibly } from '@forkline/flab-tool/visibly'
 
-export { visibly }
+export { untitled, visibly }
 
 /**
  * What `visibly` leaves and a person can't tell from a space or from nothing: other spaces, which a

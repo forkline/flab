@@ -285,7 +285,7 @@ pub fn conversations(list: &Conversations) -> String {
             one.state.map_or("unknown", state_name).to_owned(),
             one.product.clone().unwrap_or_else(|| "-".to_owned()),
             or_unknown(one.changed.map(time).as_deref()),
-            plain(&one.title),
+            named(&one.title),
         ]
     });
     let mut text = table("", std::iter::once(header).chain(rows).collect());
@@ -293,6 +293,14 @@ pub fn conversations(list: &Conversations) -> String {
         text += "There are more. Look for one with --text, --product or --state\n";
     }
     text
+}
+
+/// The title of a conversation for a person. JSON keeps the empty one.
+fn named(title: &str) -> String {
+    match title {
+        "" => "Without a title".to_owned(),
+        title => plain(title),
+    }
 }
 
 /// `folder` is where everything about it is on this machine.
@@ -310,7 +318,7 @@ pub fn conversation(conversation: &Conversation, folder: &Path) -> String {
         started,
     ];
     let facts: Vec<_> = facts.into_iter().flatten().collect();
-    let mut text = format!("{}\n{}\n", plain(&about.title), facts.join(", "));
+    let mut text = format!("{}\n{}\n", named(&about.title), facts.join(", "));
     for problem in &about.problems {
         text += &format!("Problem: {}\n", plain(problem));
     }
@@ -336,7 +344,7 @@ pub fn place(place: &Where, in_folder: bool, taken: &[String]) -> String {
         };
         text += &format!("It works in {what} {}\n", place.folder.display());
         for other in &place.in_folder {
-            let title = plain(&other.title);
+            let title = named(&other.title);
             text += &format!(
                 "Another one works there too: {title} ({})\n",
                 other.reference.id

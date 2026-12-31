@@ -37,6 +37,13 @@ struct Line {
     work: Option<String>,
 }
 
+/// Whether this is what [`write`] leaves in its file, and nothing else.
+pub(crate) fn is_record(bytes: &[u8]) -> bool {
+    lines::all(bytes, |line| {
+        serde_json::from_slice::<Line>(line).is_ok_and(|line| line.kind == CHANGED)
+    })
+}
+
 /// The id of the work item that the conversation in this folder works on.
 pub(crate) fn read(dir: &Path) -> Option<String> {
     let bytes = lines::read(&dir.join(FILE)).ok()?;

@@ -909,3 +909,47 @@ fn work_in_other_working_copies_is_named_before_it_is_deleted() {
         );
     }
 }
+
+#[test]
+fn flabs_own_files_are_not_said_to_be_somebody_elses() {
+    let bench = Bench::talking(&answers(1));
+    bench.change_settings(|settings| {
+        // The engine asks Flab's server for its operations, which notes that in the folder.
+        let engine = settings["engines"]["opencode"].as_array_mut().unwrap();
+        engine.push(json!("list:0"));
+        // It is still there when the test looks.
+        settings["idle_minutes"] = json!(0.1);
+    });
+    let server = bench.serve();
+    let own = start(&server, "Go", "a");
+    ready(&server, &own);
+    let folder = bench.talk_dir(&own);
+    let notes = || {
+        let all = fs::read_dir(&folder).unwrap();
+        all.filter(|one| {
+            let name = one.as_ref().unwrap().file_name();
+            name.to_string_lossy().starts_with("listed-")
+        })
+        .count()
+    };
+    assert_eq!(notes(), 1);
+    let (_, look) = delete(&server, &own, None);
+    assert_eq!(look["loses"]["others"], Value::Null, "{look}");
+
+    // A person's file with a name like it is named.
+    let theirs = folder.join("listed-0123456789abcdef");
+    fs::write(&theirs, "0".repeat(64)).unwrap();
+    let (_, named) = delete(&server, &own, None);
+    assert_eq!(
+        named["loses"]["others"],
+        json!(["listed-0123456789abcdef"]),
+        "{named}"
+    );
+    fs::remove_file(&theirs).unwrap();
+
+    // The engine ends, and its note goes with it. That doesn't turn down a press.
+    wait_until("the runner", || !talk::has_runner(&folder).unwrap());
+    assert_eq!(notes(), 0);
+    let (_, done) = delete(&server, &own, Some(&look["sure"]));
+    assert_eq!(done["done"], true, "{done}");
+}

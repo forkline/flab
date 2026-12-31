@@ -263,7 +263,7 @@ const others = $derived(
 let about = $state.raw<TalkAbout>()
 const isTalk = $derived(!!tool.talks && onTalk !== undefined)
 /** Asks that part for one of its forms. */
-const ask = (what: 'next' | 'work-on' | 'find' | 'about', detail?: string) =>
+const ask = (what: 'next' | 'work-on' | 'find' | 'about' | 'rename', detail?: string) =>
   panel?.querySelector('.strip')?.dispatchEvent(new CustomEvent(`flab:${what}`, { detail }))
 /** There the shell shows it, and so do its panels. */
 const isHere = $derived(!conversation || !isThere(conversation))
@@ -593,6 +593,7 @@ function togglePins() {
                   () => ask('work-on'),
                 )}
               {/if}
+              {#if isHere && about?.isThere}{@render row('Rename…', () => ask('rename'))}{/if}
               {#if about?.isThere}{@render row('About this conversation', () => ask('about'))}{/if}
               {@render row('New conversation', () => onTalk?.(null))}
             {/if}
