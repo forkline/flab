@@ -733,7 +733,8 @@ export interface News {
 
 /** Where the data comes from: the core in `core.ts`, or the sample data in `fixtures.ts`. */
 export interface Source {
-  read(ref: Ref, offset?: number): Promise<unknown>
+  /** `onlyOfRuns`: evidence of anything else is refused, as if it weren't there. */
+  read(ref: Ref, offset?: number, onlyOfRuns?: boolean): Promise<unknown>
   /**
    * Everything of a kind, or what belongs to `of`. `flab/action` is what was asked for, and
    * `flab/kind` how many things there are of each kind that a tool added.
@@ -989,8 +990,10 @@ export interface FlabApi {
    *
    * `isSeen` says whether whoever reads is on the screen. Without it, it always is. What only tools
    * read waits behind nothing but other tools, and nothing of Flab's waits behind it.
+   *
+   * `reads` says who reads: a tool, with the kinds that it may read, or Flab itself, which may read all.
    */
-  reader(changed: () => void, isSeen?: () => boolean, isTool?: boolean): Reader
+  reader(reads: 'flab' | string[], changed: () => void, isSeen?: () => boolean): Reader
   /** The person has this conversation on the screen. Flab keeps when, for "Since you looked". */
   sawConversation(id: string): void
   act: Source['act']

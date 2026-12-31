@@ -403,12 +403,14 @@ export function createData(source: Source): FlabApi {
     return answer
   }
 
-  function reader(changed: () => void, isSeen = () => true, isTool = false): Reader {
+  function reader(reads: 'flab' | string[], changed: () => void, isSeen = () => true): Reader {
+    // Evidence of a conversation is a part of it.
+    const onlyOfRuns = reads !== 'flab' && !reads.includes('flab/conversation')
     let open = true
     const mine = new Set<Entry>()
     const me: Told = {
       isSeen,
-      isTool,
+      isTool: reads !== 'flab',
       tell() {
         if (!open) return
         close()
@@ -441,7 +443,7 @@ export function createData(source: Source): FlabApi {
     return {
       read(ref, offset) {
         // Evidence is large and doesn't change once it's complete, so nobody keeps it.
-        if (ref.kind === 'flab/evidence') return source.read(ref, offset)
+        if (ref.kind === 'flab/evidence') return source.read(ref, offset, onlyOfRuns)
         const { connection, kind, id } = ref
         if (kind === 'flab/day' || kind === 'flab/factory' || kind === 'flab/note') lookAtDays()
         const isElsewhere =

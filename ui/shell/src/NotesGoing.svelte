@@ -36,7 +36,7 @@ const most = 10
 
 /** All notes of all products, to add one. */
 let all = $state.raw<ProductNoteSummary[]>([])
-const reader = untrack(() => api.reader(() => {}))
+const reader = untrack(() => api.reader('flab', () => {}))
 void reader.list('flab/note', null).then(
   (notes) => (all = notes as ProductNoteSummary[]),
   // Then none can be added. What is wrong, the start says.

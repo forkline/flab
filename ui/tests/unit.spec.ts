@@ -257,7 +257,7 @@ test('only a reader of something that is different now is told, once', async () 
   const data = createData(source)
   const told: string[] = []
   const run = (id: string) => ({ connection: 'local', kind: 'flab/run', id }) as const
-  const reader = (name: string) => data.reader(() => told.push(name))
+  const reader = (name: string) => data.reader('flab', () => told.push(name))
   const [first, second, lists, idle] = ['first', 'second', 'lists', 'idle'].map(reader)
   await first?.read(run('a'))
   await second?.read(run('b'))
@@ -304,7 +304,7 @@ test('many changes make one more question, and each reader gets the answer once'
   const told: string[] = []
   // As a panel does it: whoever is told reads again.
   const watch = (name: string) => {
-    const reader = data.reader(() => {
+    const reader = data.reader('flab', () => {
       told.push(name)
       watch(name)
     })
@@ -340,7 +340,7 @@ test('tickets are read again when a work item changes, and not when a run does',
   } as unknown as Source
   const data = createData(source)
   let told = 0
-  await data.reader(() => told++).query({ from: 'flab/ticket' })
+  await data.reader('flab', () => told++).query({ from: 'flab/ticket' })
   status = 'closed'
   core?.changed('run.changed', { connection: 'local', kind: 'flab/run', id: 'a' })
   await new Promise((resolve) => setTimeout(resolve, 50))
