@@ -635,7 +635,9 @@ impl<'a> Runner<'a> {
             }
         };
         session.learn_to_ask().await;
-        self.restore_mode(&session).await?;
+        if let Some(why) = self.restore_mode(&session).await? {
+            return Ok(Why::Held(why));
+        }
         let model = session.model();
         // An engine that starts again has its own. The chosen one is set before the next message,
         // and until then the record keeps the one before, so that it names each change once.
@@ -650,19 +652,28 @@ impl<'a> Runner<'a> {
     }
 
     /// A resumed session can start in the mode of the engine's settings, so the conversation's
-    /// is set again, also one that never asks: the person chose it for this conversation.
-    async fn restore_mode(&mut self, session: &Session<'_>) -> acp::Result<()> {
+    /// is set again, also one that never asks: the person chose it for this conversation. If the
+    /// engine doesn't take it, this says why: the conversation keeps its mode, and nothing goes out
+    /// in the other one until the person chooses.
+    async fn restore_mode(&mut self, session: &Session<'_>) -> acp::Result<Option<String>> {
         if let Some(had) = self.talk.mode().cloned()
             && session.mode().is_some_and(|now| now.mode != had.mode)
         {
-            let lines = self.talk.lines();
+            // The one that a person chose since is set before the next message, and until then the
+            // record keeps the one before.
+            if self.talk.wanted_mode().is_some() {
+                return Ok(None);
+            }
             let set = session.set_mode(&had.mode).await;
             if session.is_closed() {
                 return Err(closed());
             }
             if let Err(error) = set {
                 let reason = engine::report(&self.recorder, &error);
-                self.hold(&reason, lines).map_err(internal)?;
+                let mode = had.name.as_deref().unwrap_or(&had.mode);
+                return Ok(Some(format!(
+                    "the engine doesn't go back to the mode “{mode}” ({reason})"
+                )));
             }
         }
         if let Some(mode) = session.mode() {
@@ -673,7 +684,7 @@ impl<'a> Runner<'a> {
             })
             .map_err(internal)?;
         }
-        Ok(())
+        Ok(None)
     }
 
     /// Tells the engine the mode that a person chose since the last message. `false` if it doesn't
