@@ -260,6 +260,8 @@ test('a tool cannot pass for another one', async ({ page }) => {
 for (const [what, send] of Object.entries({
   'a malformed message': () => window.port.postMessage({ type: 'read', id: 1, ref: 'everything' }),
   'a message to the window': () => parent.postMessage({ type: 'alive' }, '*'),
+  'a press that it only says': () =>
+    parent.postMessage(['1,2,3,4', performance.now(), performance.now()], '*'),
   // One of these says that somebody pressed something, and more is a flood.
   'the word for a press, over and over': () => {
     for (let n = 0; n < 20_000; n++) parent.postMessage('flab:pressed', '*')

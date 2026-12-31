@@ -24,7 +24,7 @@ import {
   wish,
 } from './making.ts'
 import { cost, writePanel } from './panels.ts'
-import { asks, rowOf } from './talking.ts'
+import { asks, portIsLate, rowOf } from './talking.ts'
 
 const read = (bench: Bench, file: string) => readFileSync(bench.path(`flab/tools/${file}`), 'utf8')
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 760
@@ -257,10 +257,7 @@ document.body.append(document.createElement('input'))
 `,
 }
 
-test('who presses a field in the tool types there, also right after opening the page', async ({
-  page,
-  create,
-}) => {
+async function typesInTheTool(page: Page, create: typeof Benches.create) {
   const bench = await create({ maker: [[shows('notes', writer)], [{ say: 'It is.' }]] })
   await bench.serve(undefined, [])
   await bench.open(page)
@@ -287,6 +284,19 @@ test('who presses a field in the tool types there, also right after opening the 
   await page.keyboard.type(' second', { delay: 30 })
   await expect(field).toHaveValue('first second')
   await expect(wish(page)).toHaveValue('')
+}
+
+test('who presses a field in the tool types there, also right after opening the page', ({
+  page,
+  create,
+}) => typesInTheTool(page, create))
+
+test('who presses a field in the tool types there, also when the port tells of the press late', async ({
+  page,
+  create,
+}) => {
+  await portIsLate(page)
+  await typesInTheTool(page, create)
 })
 
 test('a conversation with a tool leaves the keyboard alone, and one without brings it to the field', async ({
@@ -355,10 +365,7 @@ async function changeCounter(page: Page, bench: Bench) {
   await expect(madeTool(page).getByRole('button', { name: 'Pressed 0' })).toBeVisible()
 }
 
-test('who goes from the field for a change into the tool writes there', async ({
-  page,
-  create,
-}) => {
+async function goesIntoTheTool(page: Page, create: typeof Benches.create) {
   const bench = await create()
   bench.write('flab/tools/counter/extension.yaml', counter['extension.yaml'])
   bench.write(
@@ -378,6 +385,17 @@ await connect()
   await page.keyboard.type('Ada Lovelace', { delay: 30 })
   await expect(name).toHaveValue('Ada Lovelace')
   await expect(wish(page)).toHaveValue('')
+}
+
+test('who goes from the field for a change into the tool writes there', ({ page, create }) =>
+  goesIntoTheTool(page, create))
+
+test('who goes from the field into the tool writes there, also when the port tells of the press late', async ({
+  page,
+  create,
+}) => {
+  await portIsLate(page)
+  await goesIntoTheTool(page, create)
 })
 
 test.describe('with a finger', () => {
