@@ -765,11 +765,6 @@ impl Core {
             for agent in &mut more.agents {
                 agent.repository.clone_from(&found.summary.repository);
             }
-            // The index doesn't hear of every file that goes.
-            if let Some(removed) = &mut more.copy_removed {
-                let dir = self.conversations_dir().join(id);
-                removed.unfinished = removal::is_unfinished(&dir, removed);
-            }
         }
         Ok(found)
     }
@@ -1536,7 +1531,7 @@ pub(crate) fn read(
         unasked: report.unasked,
         commands: report.commands,
         elsewhere: flab_runner::talk::elsewhere(dir),
-        copy_removed: removal::copy_removed(dir),
+        copy_removed: removal::copy_removed_so_far(dir),
         kept_diff: removal::kept_diff(dir, id),
     };
     let more = Some(more);

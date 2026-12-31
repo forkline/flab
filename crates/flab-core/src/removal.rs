@@ -193,14 +193,24 @@ pub struct CopyRemoved {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<Left>,
     /// Its changes are safe in the patch, and its files aren't all gone yet. This is never in the
-    /// file: see [`Core::conversation`].
+    /// file: see [`copy_removed_so_far`].
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unfinished: bool,
 }
 
-/// Whether files of a removed copy are still there, and nothing says yet that they stay.
-pub(crate) fn is_unfinished(dir: &Path, removed: &CopyRemoved) -> bool {
-    removed.left.is_empty() && fs::symlink_metadata(dir.join(REMOVING)).is_ok()
+/// Whether files of a removed copy are still there. The index looks at it too, so that the page and
+/// the tools hear when the last one is gone.
+pub(crate) fn is_removing(dir: &Path) -> bool {
+    fs::symlink_metadata(dir.join(REMOVING)).is_ok()
+}
+
+/// What a conversation says of it.
+pub(crate) fn copy_removed_so_far(dir: &Path) -> Option<CopyRemoved> {
+    // Before the file, which says at the end what stays.
+    let is_removing = is_removing(dir);
+    let mut removed = copy_removed(dir)?;
+    removed.unfinished = is_removing && removed.left.is_empty();
+    Some(removed)
 }
 
 pub(crate) fn copy_removed(dir: &Path) -> Option<CopyRemoved> {
@@ -1073,7 +1083,7 @@ impl Core {
 
 /// Whether nothing is left to do for removing the copy.
 fn is_without_copy(dir: &Path) -> bool {
-    copy_removed(dir).is_some() && fs::symlink_metadata(dir.join(REMOVING)).is_err()
+    copy_removed(dir).is_some() && !is_removing(dir)
 }
 
 /// Who decided it, from the conversation itself.

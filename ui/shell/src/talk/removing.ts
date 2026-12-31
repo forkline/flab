@@ -20,10 +20,15 @@ async function within<T>(answer: Promise<T>, time: number): Promise<T | undefine
   }
 }
 
+/** One look at how far it is. Nothing if Flab doesn't say it. */
+export const lookAt = (talks: Talks, id: string) => within(talks.copyRemoval(id), longestLook)
+
+/** What wasn't decided has neither, and all is still there. */
+const isDecided = ({ done, going_on }: Removal) => done || going_on === true
+
 /**
- * Waits until it is known. What wasn't decided has neither `done` nor `going_on`, and all is still
- * there. After all this time, or if `isOver` says so, it is what Flab said last, which can be
- * nothing.
+ * Waits until it is known. If it still goes on after all this time, that is the answer. Nothing if
+ * Flab said nothing at the end, because what it said before may not be true any more.
  */
 export async function becameOf(
   talks: Talks,
@@ -35,14 +40,16 @@ export async function becameOf(
   let last: Removal | undefined
   while (performance.now() < end) {
     await new Promise((again) => setTimeout(again, pause))
-    if (isOver()) return last
-    const now = await (how === 'delete'
-      ? deletionOf(talks, id)
-      : within(talks.copyRemoval(id), longestLook))
-    if (now && ('refused' in now || !now.going_on)) return now
-    last = now ?? last
+    if (isOver()) return
+    const now = await (how === 'delete' ? deletionOf(talks, id) : lookAt(talks, id))
+    if (now && 'refused' in now) return now
+    // Flab may have been looking at a large copy when the connection got lost, and decide it after
+    // the first look. The answer to who asks for a deletion is from after that.
+    const isSure = how === 'delete' || (last && !isDecided(last))
+    if (now && !now.going_on && (isDecided(now) || isSure)) return now
+    last = now
   }
-  return last
+  return last?.going_on ? last : undefined
 }
 
 /**
