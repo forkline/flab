@@ -66,6 +66,7 @@ import { guardAgainst } from './preview-keyboard.ts'
 import { openRecovery } from './recovery.ts'
 import TicketSources from './TicketSources.svelte'
 import { bringTo, isIn, mayStop } from './talk/keyboard.ts'
+import Listed from './talk/Listed.svelte'
 import type { Making } from './talk/making.ts'
 import Popped from './talk/Popped.svelte'
 import Strip from './talk/Strip.svelte'
@@ -282,8 +283,20 @@ let panel = $state<HTMLElement>()
 /** Whether the person set their own end of the day. Missing until Flab has looked. */
 let ownDay = $state<boolean>()
 const dayEndForm = Symbol()
-/** Then Flab draws the panel itself, in place of its own draft. */
-const replaced = $derived(tool.name === 'flab/day-end' && tool.from === 'flab' && ownDay !== false)
+/**
+ * What a person did with a conversation is for no tool, so Flab draws its own list of them itself. A
+ * copy of the tool that somebody changed is a tool like any other.
+ */
+const attention = $derived(
+  tool.name === 'flab/conversations' && tool.from === 'flab' && !preview
+    ? services.api.attention
+    : undefined,
+)
+/** Then Flab draws the panel itself: the list, or the end of the day in place of its own draft. */
+const replaced = $derived(
+  attention !== undefined ||
+    (tool.name === 'flab/day-end' && tool.from === 'flab' && ownDay !== false),
+)
 
 // A preview does nothing outside of itself. What it would do is a line in its panel.
 
@@ -335,6 +348,7 @@ let height = $state(Number(localStorage.getItem(heightKey)) || 120)
 /** Whether the tool said how high it is, which it does with its first answers drawn. */
 let measured = $state(false)
 let dayRead = $state(false)
+let listRead = $state(false)
 /** Flab’s question about ids is below the tool. */
 let idsAsked = $state(false)
 
@@ -366,7 +380,7 @@ const settled = $derived(
   !working ||
     status === 'stopped' ||
     status === 'stuck' ||
-    ((replaced || measured) &&
+    ((attention ? listRead : replaced || measured) &&
       (tool.name !== 'flab/day-end' || ownDay !== undefined) &&
       (!tool.reads.includes('flab/day') || dayRead)),
 )
@@ -718,7 +732,7 @@ function togglePins() {
       {@attach (frame) => {
         // A tool that nobody asked to see says nothing about what they have read.
         const id = preview ? undefined : talked
-        return id ? whileSeen(frame, () => services.api.sawConversation(id)) : undefined
+        return id ? whileSeen(frame, (isOn) => services.api.sawConversation(id, isOn)) : undefined
       }}
       {@attach (frame) =>
         mayStop(frame, () => host?.close('It took the keyboard while you wrote.'))}
@@ -745,6 +759,23 @@ function togglePins() {
         looking={asking}
         quiet={flows || takesMore}
         asks={'asks' in tool ? (tool.asks as string[]) : []}
+      />
+    {/if}
+    {#if attention}
+      <Listed
+        id="list-{id}"
+        api={services.api}
+        {attention}
+        services={services.talk}
+        product={inputs.find(({ name }) => name === 'product')?.ref?.id}
+        selected={selections.conversation?.id}
+        {flows}
+        onChoose={(ref) => {
+          onSelect('conversation', ref)
+          onSelectByUser('conversation')
+        }}
+        onShow={(ref) => void services.onShow(ref)}
+        onRead={() => (listRead = true)}
       />
     {/if}
     {#if tool.name === 'flab/day-end'}

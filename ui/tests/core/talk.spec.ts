@@ -2,7 +2,7 @@
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import { command, resize, slot, tool, untilItCounts } from '../flab.ts'
+import { command, resize, slot, untilItCounts } from '../flab.ts'
 import { fits, sticksOut } from '../look.ts'
 import { expect, runsOf, test } from './base.ts'
 import { Bench, type Step } from './bench.ts'
@@ -24,6 +24,7 @@ import {
   press,
   ran,
   readAll,
+  rowOf,
   status,
   strip,
   talk,
@@ -639,10 +640,10 @@ test('the list of conversations comes with the first one, and is there from then
   await expect(list).toHaveCount(0)
   const title = 'Tell me which checks of this product take the longest'
   await write(page, title)
-  const row = tool(page, 'Conversations').getByRole('button', { name: new RegExp(`^${title}`) })
+  const row = rowOf(page, new RegExp(`^${title}`))
   await expect(row).toBeVisible()
   // The narrow list cuts it, and says all of it to who points at it.
-  await expect(row.getByText(title)).toHaveAttribute('title', title)
+  await expect(row).toHaveAttribute('title', new RegExp(`^${title}\\n`))
   // After a reload it doesn't wait until the conversations are read, so nothing beside it moves.
   let read = () => {}
   const waits = new Promise<void>((done) => {
@@ -1017,12 +1018,11 @@ test('after a tool, what Flab opens takes keys, and a mouse counts at once', asy
   page,
   create,
 }) => {
-  const bench = await create({ talk: [[{ say: 'Hello.' }], [asks('make'), 'answered']] })
+  const bench = await create({ talk: [[asks('make'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
-  // Their list comes with the first one.
-  await write(page, 'Good morning')
-  const tool = page.locator('iframe[title="Conversations"]')
+  await command(page, 'Open Runs')
+  const tool = page.locator('iframe[title="Runs"]')
   await expect(tool).toBeVisible()
   await page.waitForTimeout(600)
   await tool.click()

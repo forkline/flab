@@ -45,15 +45,18 @@ export async function openList(page: Page) {
   await expect(list.or(arrow).filter({ visible: true }).first()).toBeVisible()
   if (!(await list.isVisible())) await arrow.click()
   await expect(list).toBeVisible()
-  return tool(page, 'Conversations')
+  return list
 }
+
+/** The button that opens one, and not one of those that do something with it. */
+export const rowOf = (page: Page, title: string | RegExp) =>
+  slot(page, 'Conversations').getByRole('button', { name: title }).and(page.locator('[data-id]'))
 
 /** Opens one that is there already, from the list. */
 export async function choose(page: Page, title: string | RegExp) {
-  const row = (await openList(page)).getByRole('button', { name: title })
+  await openList(page)
+  const row = rowOf(page, title)
   await expect(row).toBeVisible()
-  // Flab lets no tool have the keyboard within 0.4 seconds of a key. No hand is that fast.
-  await page.waitForTimeout(500)
   await row.click()
   await expect(talk(page).getByRole('main')).toBeVisible()
 }

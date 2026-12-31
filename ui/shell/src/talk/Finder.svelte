@@ -612,8 +612,10 @@ function show(ref: Ref, at?: number) {
     overflow-wrap: anywhere;
   }
 
+  /* Without a radius of its own, the ring around a long title would be cut into its words. */
   .title {
     min-height: 32px;
+    border-radius: var(--flab-shape-item);
     font-weight: 600;
   }
 
