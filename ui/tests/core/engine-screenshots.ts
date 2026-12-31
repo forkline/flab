@@ -6,7 +6,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, type Page } from '@playwright/test'
 import { Bench } from './bench.ts'
-import { answers, broken, saying, waiting, withClaude } from './engines-said.ts'
+import { answers, broken, saying, waiting, withClaude, withEngines } from './engines-said.ts'
 import { menu, openChoice, openTalk } from './talking.ts'
 
 const folder = process.env.SCREENSHOTS ?? join(import.meta.dirname, '../../screenshots/engines')
@@ -34,13 +34,10 @@ for (const theme of ['paper', 'night']) {
 
     const setup = await Bench.create()
     setup.standIn()
-    setup.changeSettings({
-      engines: {
-        opencode: waiting(setup, 'first'),
-        'another-one': waiting(setup, 'second'),
-        broken: broken(setup),
-      },
-      tool_maker: undefined,
+    withEngines(setup, {
+      opencode: waiting(setup, 'first'),
+      'another-one': waiting(setup, 'second'),
+      broken: broken(setup),
     })
     await setup.serve()
     await open(setup, page, 'setup')
@@ -58,7 +55,7 @@ for (const theme of ['paper', 'night']) {
     const last = await Bench.create()
     last.standIn()
     withClaude(last)
-    last.changeSettings({ engines: { opencode: waiting(last, 'first') }, tool_maker: undefined })
+    withEngines(last, { opencode: waiting(last, 'first') })
     await last.serve()
     await open(last, page, 'setup')
     await page.getByRole('button', { name: 'Check your engines' }).click()
@@ -68,11 +65,7 @@ for (const theme of ['paper', 'night']) {
 
     const named = await Bench.create()
     named.standIn()
-    named.changeSettings({
-      engines: { opencode: named.engine('talk', []), broken: broken(named) },
-      conversation: { engine: 'broken' },
-      tool_maker: undefined,
-    })
+    withEngines(named, { opencode: named.engine('talk', []), broken: broken(named) }, 'broken')
     await named.serve()
     await open(named, page, 'setup')
     await page.getByRole('button', { name: 'Check your engines' }).click()

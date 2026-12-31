@@ -146,7 +146,7 @@ async function lookAgain() {
     {const why = $derived(page.tries.why(engine.name))}
     <Row {key} {title} value={nowOf(engine)} {state} {tone} open={page.open === key} onToggle={() => page.toggle(key)}>
       {#if why}
-        <p class="note" role="alert"><Words text={why} /></p>
+        <div class="note" role="alert"><p><Words text={why} /></p></div>
       {/if}
       {#if engine.missing}
         <Told text={engine.install ?? `Flab can’t find ${engine.missing}.`} />

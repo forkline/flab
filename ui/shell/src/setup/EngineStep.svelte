@@ -31,10 +31,10 @@ async function lookAgain() {
 </script>
 
 {#if now.missing_engines.length}
-  <p class="note" role="status">
+  <div class="note"><p role="status">
     Your factories ask for {visibly(now.missing_engines.join(', '))}. Add the command under
     <code>engines</code> in {visibly(now.settings.file)}.
-  </p>
+  </p></div>
 {/if}
 {#each missing as one, index (one.setting)}
   {const talks = $derived(one.setting === 'conversation.engine')}

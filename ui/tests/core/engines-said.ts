@@ -15,6 +15,18 @@ export const waiting = (bench: Bench, name: string) => [
   ...bench.engine(name, []),
 ]
 
+/** Settings with these engines and no others. The factory asks for OpenCode, so none of its own is missing. */
+export function withEngines(bench: Bench, engines: Record<string, string[]>, usual?: string) {
+  for (const worker of ['builder', 'reviewer'])
+    bench.write(
+      `flab/factories/feature/workers/${worker}.md`,
+      `---\nengine: opencode\nmodel: fake/m\n---\nYou are the ${worker}.\n`,
+    )
+  bench.commit('flab')
+  const conversation = usual === undefined ? undefined : { engine: usual }
+  bench.changeSettings({ engines, conversation, tool_maker: undefined })
+}
+
 /** An installed Claude Code, which Flab finds by itself, and which answers. */
 export function withClaude(bench: Bench) {
   const target = process.env.FLAB_TARGET ?? join(import.meta.dirname, '../../../target')
@@ -67,11 +79,8 @@ export const answers: Record<string, object | null> = {
 /** One engine for each of the answers above. The page gets them, and never asks a program. */
 export async function saying(page: Page, bench: Bench) {
   const names = Object.keys(answers)
-  bench.changeSettings({
-    engines: Object.fromEntries(names.map((name) => [name, bench.engine(name, [])])),
-    conversation: { engine: 'tried' },
-    tool_maker: undefined,
-  })
+  const engines = names.map((name) => [name, bench.engine(name, [])])
+  withEngines(bench, Object.fromEntries(engines), 'tried')
   await page.route(/\/api\/engines\/[a-z]+$/, async (route) => {
     const name = new URL(route.request().url()).pathname.split('/').at(-1) ?? ''
     if (name in answers) await route.fulfill({ json: answers[name] })

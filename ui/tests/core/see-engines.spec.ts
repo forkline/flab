@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test'
 import { resize } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
-import { broken, saying, waiting, withClaude } from './engines-said.ts'
+import { broken, saying, waiting, withClaude, withEngines } from './engines-said.ts'
 import { ended, menu, openChoice, openTalk, talk, write } from './talking.ts'
 
 const WIDTHS = [320, 390, 1280]
@@ -43,13 +43,10 @@ test('one press tries every engine, and one that works is enough to go on', asyn
   create,
 }) => {
   const bench = await create()
-  bench.changeSettings({
-    engines: {
-      opencode: waiting(bench, 'first'),
-      slow: waiting(bench, 'second'),
-      broken: broken(bench),
-    },
-    tool_maker: undefined,
+  withEngines(bench, {
+    opencode: waiting(bench, 'first'),
+    slow: waiting(bench, 'second'),
+    broken: broken(bench),
   })
   await go(page, bench, 'setup')
   const check = page.getByRole('button', { name: 'Check your engines' })
@@ -97,11 +94,7 @@ test('if the engine of the settings fails and another works, Setup offers that o
   create,
 }) => {
   const bench = await create()
-  bench.changeSettings({
-    engines: { opencode: bench.engine('talk', []), broken: broken(bench) },
-    conversation: { engine: 'broken' },
-    tool_maker: undefined,
-  })
+  withEngines(bench, { opencode: bench.engine('talk', []), broken: broken(bench) }, 'broken')
   await go(page, bench, 'setup')
   await page.getByRole('button', { name: 'Check your engines' }).click()
   const step = line(page, 'An engine')
@@ -117,11 +110,7 @@ test('an engine of the settings that is still being tried is waited for', async 
   create,
 }) => {
   const bench = await create()
-  bench.changeSettings({
-    engines: { opencode: bench.engine('talk', []), slow: waiting(bench, 'slow') },
-    conversation: { engine: 'slow' },
-    tool_maker: undefined,
-  })
+  withEngines(bench, { opencode: bench.engine('talk', []), slow: waiting(bench, 'slow') }, 'slow')
   await go(page, bench, 'setup')
   const step = line(page, 'An engine')
   await expect(step).toContainText('You can go on as soon as slow answers.')
@@ -136,7 +125,7 @@ test('an engine of the settings that is still being tried is waited for', async 
 /** Flab finds both by itself, and the first in rank answers last. */
 async function firstIsLast(page: Page, create: () => Promise<Bench>) {
   const bench = await create()
-  bench.changeSettings({ engines: { opencode: waiting(bench, 'first') }, tool_maker: undefined })
+  withEngines(bench, { opencode: waiting(bench, 'first') })
   withClaude(bench)
   await go(page, bench, 'setup')
   await pressAll(page)
@@ -177,12 +166,8 @@ test('of many engines four are tried at once, and the next as soon as one is don
   create,
 }) => {
   const bench = await create()
-  const names = ['one-a', 'one-b', 'one-c', 'one-d', 'one-e', 'one-f']
-  bench.changeSettings({
-    engines: Object.fromEntries(names.map((name) => [name, waiting(bench, name)])),
-    conversation: { engine: 'one-a' },
-    tool_maker: undefined,
-  })
+  const names = ['one-a', 'one-b', 'one-c', 'one-d', 'one-e', 'opencode']
+  withEngines(bench, Object.fromEntries(names.map((name) => [name, waiting(bench, name)])), 'one-a')
   await go(page, bench, 'setup')
   await pressAll(page)
   for (const name of names) await expect(result(page, name)).toContainText('Starting it…')
@@ -202,7 +187,7 @@ test('a try goes on when somebody leaves Setup, and is there when they come back
   create,
 }) => {
   const bench = await create()
-  bench.changeSettings({ engines: { opencode: waiting(bench, 'first') }, tool_maker: undefined })
+  withEngines(bench, { opencode: waiting(bench, 'first') })
   await go(page, bench, 'setup')
   await page.getByRole('button', { name: 'Check OpenCode' }).click()
   await expect(result(page, 'OpenCode')).toContainText('Starting it…')
@@ -221,7 +206,7 @@ test('while the engine that works is checked again, Setup says so, and is then r
   create,
 }) => {
   const bench = await create()
-  bench.changeSettings({ engines: { opencode: waiting(bench, 'first') }, tool_maker: undefined })
+  withEngines(bench, { opencode: waiting(bench, 'first') })
   bench.let('first')
   await go(page, bench, 'setup')
   await page.getByRole('button', { name: 'Check OpenCode' }).click()
@@ -243,7 +228,7 @@ test('one that another window is trying is being tried, and its result comes in 
   create,
 }) => {
   const bench = await create()
-  bench.changeSettings({ engines: { opencode: waiting(bench, 'first') }, tool_maker: undefined })
+  withEngines(bench, { opencode: waiting(bench, 'first') })
   await go(page, bench, 'setup')
   const other = await page.context().newPage()
   await bench.openToday(other)
@@ -268,11 +253,7 @@ test('a newer result takes the place of a refusal, and closing its line clears i
   create,
 }) => {
   const bench = await create()
-  bench.changeSettings({
-    engines: { opencode: bench.engine('talk', []), broken: broken(bench) },
-    conversation: { engine: 'broken' },
-    tool_maker: undefined,
-  })
+  withEngines(bench, { opencode: bench.engine('talk', []), broken: broken(bench) }, 'broken')
   await page.route(/\/api\/ready\/engine$/, (route) =>
     route.fulfill({ status: 500, json: { error: 'Flab has no room for that' } }),
   )
@@ -306,10 +287,7 @@ test('a model that somebody typed for the first task stays when a late result co
   create,
 }) => {
   const bench = await create()
-  bench.changeSettings({
-    engines: { opencode: bench.engine('talk', []), slow: waiting(bench, 'slow') },
-    tool_maker: undefined,
-  })
+  withEngines(bench, { opencode: bench.engine('talk', []), slow: waiting(bench, 'slow') })
   await go(page, bench, 'setup')
   await pressAll(page)
   await expect(heading(page)).toHaveText('Flab is ready')
@@ -474,7 +452,7 @@ test('the popup doesn’t show an earlier answer when Flab can’t ask', async (
 
 test('nothing is asked any more once Settings is left', async ({ page, create }) => {
   const bench = await create()
-  bench.changeSettings({ engines: { opencode: waiting(bench, 'first') }, tool_maker: undefined })
+  withEngines(bench, { opencode: waiting(bench, 'first') })
   let asked = 0
   await page.route(/\/api\/engines\/opencode$/, async (route) => {
     asked += 1
