@@ -2,6 +2,7 @@
 import { expect, test } from '@playwright/test'
 import { askedOf, patchOf } from '../shell/src/talk/asks.ts'
 import { formOf, valuesOf } from '../shell/src/talk/form.ts'
+import { checkOf } from '../shell/src/talk/words.ts'
 import { exactly } from '../shell/src/visibly.ts'
 import { plain } from '../tool/src/blocks/log.ts'
 import { parseDiff } from '../tool/src/blocks/parse-diff.ts'
@@ -237,4 +238,42 @@ test('a step that is an operation of Flab says what it did, and never its name',
   expect(says('show_workspace')).toBe('Changed the workspace')
   expect(says('from_a_newer_flab')).toBe('Used Flab: from a newer flab')
   expect(sayOperation({ ...step, state: 'completed' })).toBeUndefined()
+})
+
+test('of an engine, other tried versions are only named if this one is another', () => {
+  const said = (state: string, versions = ['1.0', '1.1']) =>
+    checkOf({
+      name: 'Engine',
+      sign_in_with: 'engine',
+      version: '2.0',
+      tried: { state, versions },
+      signed_in: true,
+    })
+  const plain = 'Engine 2.0 · signed in'
+  expect(said('other')).toBe(`${plain} · Flab was tried with 1.0, 1.1`)
+  expect(said('tried')).toBe(plain)
+  expect(said('unknown')).toBe(plain)
+  // One that a newer Flab says.
+  expect(said('partly')).toBe(plain)
+  expect(said('other', [])).toBe(plain)
+})
+
+test('a sign-in that Flab kept is said with its time, and one of now without', () => {
+  const said = (signed_in: boolean | null, signed_in_at?: string) =>
+    checkOf({
+      name: 'Engine',
+      sign_in_with: 'engine',
+      version: '2.0',
+      tried: { state: 'tried', versions: ['2.0'] },
+      signed_in,
+      signed_in_at,
+    })
+  expect(said(true)).toBe('Engine 2.0 · signed in')
+  // Where the browser is, so only the form of the time is held.
+  expect(said(true, '2026-12-31T12:40:57.972423894Z')).toMatch(
+    /^Engine 2\.0 · signed in when checked on \w{3},? 31 Dec 2026, \d\d:\d\d$/,
+  )
+  expect(said(false, '2026-12-31T12:40:00Z')).toContain('· not signed in when checked on ')
+  expect(said(true, 'soon')).toBe('Engine 2.0 · signed in when last checked')
+  expect(said(null)).toBe('Engine 2.0 · Flab couldn’t tell whether it is signed in')
 })

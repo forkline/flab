@@ -45,7 +45,7 @@ The branch `conversation-window` already makes the conversation the page of Work
 
 - **The list** gets what [part 9 of making by talking](live-making.md#9-what-a-list-says-and-what-you-did-with-it) proposes: what is new, what failed, pin, later, done. The [queue](live-making.md#the-queue) uses the same facts and the same order.
 - **A change, its review and a pull request** are ordinary tools beside the conversation. Anybody can replace them.
-- **A terminal, a web preview, notifications and keys** can't be tools ([0014](../decisions/0014-isolated-tools.md), [0016](../decisions/0016-named-commands.md)). They would belong to Flab's own page and window.
+- **A terminal, a web preview, notifications and keys** can't be tools ([0014](../decisions/0014-isolated-tools.md), [0016](../decisions/0016-named-commands.md)). They belong to Flab's own page and window.
 
 ### The arrangement of Work
 
@@ -96,7 +96,7 @@ Each question has a proposal, and is decided before the part that needs it. That
 | D9 | May Flab push and open a pull request? | Yes, by a person's press, which shows what goes where. It never merges. | [0008](../decisions/0008-one-runner-per-run.md), [0055](../decisions/0055-where-a-conversation-works.md), [0070](../decisions/0070-providers-and-connections.md) | W10 |
 | D10 | A message during a turn waits today. May you add it to the turn? | Yes, as a second choice beside waiting. The page says what differs: Claude Code makes it the next turn if it is writing its answer, and in OpenCode it stays after "Stop". | [0061](../decisions/0061-a-conversation.md), [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | H10 |
 | D11 | A terminal in Flab's page? | Yes, as a part of Flab and never as a tool. When it closes, Flab ends the shell that it started and names what still runs. | [0002](../decisions/0002-small-core.md), [0016](../decisions/0016-named-commands.md), [0081](../decisions/0081-every-way-of-working.md) | W12 |
-| D12 | A web preview inside the window, and not only in your browser? | Only if the tasks of milestone 2 show that it's missed | [0108](../decisions/0108-the-desktop-app.md) | After milestone 2 |
+| D12 | A web preview inside the window, and not only in your browser? | **Agreed on 31 December 2026,** in three steps: you see the page (W24), you point at a part of it (W25), and the agent looks at it too (W26). It shows only an address on this computer that you opened yourself, and it reaches nothing of Flab's. It's no full browser: tabs and sign-ins stay in yours. How the wall is built is decided with W24. | [0014](../decisions/0014-isolated-tools.md), [0108](../decisions/0108-the-desktop-app.md) | W24 |
 | D13 | May people use Flab with their Claude subscription? | Somebody asks Anthropic before the next release that says so. Until then as now: only the installed program, and never its token. | [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | The next release |
 | D14 | May Flab switch on the engines' lists of tasks? Both have them off by default. Claude Code needs a variable, and OpenCode a setting that it calls experimental. Either gives the model a tool that it lacks otherwise. | Yes | [0007](../decisions/0007-acp-for-engines.md), [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | The list in H5 |
 
@@ -131,7 +131,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | W20 | What the private copy holds stays in view. Once the conversation changed something, the line at the field counts all that a branch would get, with + and −, until a branch of your repository has it, and not only what the last turn changed. | 100 | 0b | Merged |
 | W2 | The list beside the conversation shows new, failed, pinned, later and done, by product or repository, and you set them there. "New" is a group of its own. Each row names its engine and its product. "Done" offers to remove the private copy. "Done" and "Later" can be undone. How it works is in [0061](../decisions/0061-a-conversation.md#the-list-beside-the-conversation). | 2 parts, 700 | W1, W18 | Merged |
 | W19 | [The arrangement of Work](#the-arrangement-of-work): the list on the left, the narrow bar, and room on the right for one tool. After "Arrange", one small button takes the place of the row "Arranged only on this computer". | 250 | With W2 | Open |
-| W3 | Open a file or the folder of a conversation in your editor. The button for the folder is in the title of the conversation. | 250 | 0b for its button. The core can begin now. | Open |
+| W3 | Open a file or the folder of a conversation in your editor. The button for the folder is in the title of the conversation. | 250 | 0b, W1 and W18 for its button | The core is built ([0109](../decisions/0109-open-in-your-editor.md#what-the-page-calls)). The button and the choice in Settings are open. |
 | W21 | An address for each conversation, for a reload, the way back, a link and a notification. The palette finds conversations, also old ones. | 2 parts, 300 | 0b | Open |
 | W4 | A notification of the system when a conversation asks or comes back, and not while you look at it. A press on it opens that conversation. | 300 | D7, W21, 0b for its message. The window can begin now. | Open |
 | H1 | The module for harnesses, and the description in the record and the API | 500 | 0b | Merged |
@@ -158,9 +158,11 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | H8 | Effort beside the model, and the mode, as far as `conversation-window` left something open | 250 | H2 | Open |
 | H9 | Pictures in a message, and the field takes them. OpenCode doesn't say which models take pictures. | 500 | H2. Real | Open |
 | W17 | A menu at `/` for commands and at `@` for files and then conversations, also in the middle of a text, and a file that you drop or choose | 300 | H5 for the words at `/` | Open |
+| W13 | An address in what a command printed is a link, such as that of a server that it started. In an answer it is one already, and it opens in your browser, also from the window. | 100 | 0b | Open |
+| W24 | The page of a server on this computer, beside the conversation, in the place of the change. A press on an address on this computer then opens it here, with a button for your browser. All other addresses open in your browser, as before. It can be loaded again, and shown as wide as a phone or a desktop. | 400 | W6, W13 | Open |
 | W7 | The queue: what W2 leaves of parts 10 to 12 of making by talking | 3 parts, 1,750 | W2. After H9 and W17 | Open |
 
-**You can:** read a change, comment on it and send it back, with both engines, and show the agent a screenshot. H9 and W17 moved here from milestone 3 on 31 December 2026, because one misses them often.
+**You can:** read a change, comment on it and send it back, with both engines, show the agent a screenshot, and look at the page that it works on. H9 and W17 moved here from milestone 3 on 31 December 2026, because one misses them often. W13 moved here from milestone 4 on the same day, because W24 needs it.
 
 ### Milestone 3. From a conversation to a merged change
 
@@ -171,19 +173,20 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | W11 | Keys that you can change | 200 | – | Open |
 | H10 | Add a message to the turn that works: Claude Code, then OpenCode. While Claude Code writes its answer, the message becomes the next turn. For Claude Code, "Stop" has to take it back with `cancel_queued`. In OpenCode it stays, and the model gets it with the next message. | 2 parts, 750 | D10, 0c, H3. Real | Waits for D10 |
 | W15 | Reading: find in a conversation, and put a passage on a card | 350 | 0b | Open |
+| W25 | Point at a part of the page in the preview, and write what you want. Both go to the agent with your message, as a comment on a line does. It's tried first, with a record, because Flab has to look into a page that isn't its own. | 400 | W8, W24 | Open |
 
 ### Milestone 4. The rest of the day
 
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
 | W12 | A terminal in the folder of the conversation | 3 parts, 1,000 | D11 | Waits for D11 |
-| W13 | An address in what a command printed is a link, such as that of a server that it started. In an answer it is one already, and it opens in your browser, also from the window. | 100 | 0b | Open |
 | H11 | Stop one agent of several. Both engines can, and ACP is enough. In OpenCode the agents below it are stopped first, because one that ends wakes it again. | 250 | H3. Real | Open |
 | H12 | Go on from here in a second conversation, with its own private copy, also for a question on the side. OpenCode needs `fork` and `move` over HTTP for it. Never `session/fork` with the folder of the copy: it succeeds, and works in the first folder. | 500 | 0c, W5, and the exception in [0007](../decisions/0007-acp-for-engines.md). Real | Open |
 | H13 | `flab opencode-acp`, an adapter over OpenCode's HTTP | – | – | Dropped: nearly all that we expected only there works over ACP. What is left happens between turns, and is in H12 ([96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md)). |
 | W14 | Go back to a message, with its files, for both engines. The files come from the trees of W5, and nothing is lost: what was there stays as a tree. The engines' own ways aren't enough: OpenCode's overwrites what a person changed later in the same file, and Claude Code's knows only what its own tools changed. OpenCode can go back without them, over HTTP as in H12. | 2 parts | W5, H12. Real | Open |
 | H14 | Another engine in the middle: part 17 of making by talking. Both can take what was said before without answering it. Claude Code sends one `result` more for it. | 500 | H2 | Open |
 | W16 | One message to several models, each in its own private copy, and their changes side by side | 400 | W6, H2 | Open |
+| W26 | The agent looks too: it opens the page that you see in the preview, takes a picture of it, and checks its own work | 400 | W24, H9. Real | Open |
 
 ### Rows of medium value without a part
 
@@ -226,7 +229,7 @@ Each part follows the [rules for every step](README.md#rules-for-every-step).
 
 **What runs side by side**
 
-- **The open branches go one after the other,** because they change the same files. Beside them there is room for 0a, 0c, the core of W3 and the window's side of W4.
+- **The open branches go one after the other,** because they change the same files. Beside them there is room for 0a, 0c, the core of W3, which is built, and the window's side of W4.
 - **After that, one part of W and one of H.** W is mostly the files of the page, H the runner and the adapters. Where both need the runner, as with W5 and H1, one waits for the other.
 - **The rest of making by talking takes its turn with W,** because it changes the same files of the page.
 
@@ -275,6 +278,7 @@ The parts of the next milestone don't wait for this. What it finds is repaired b
 | Go through all that waits, one after the other | 1 press for each | 1 press for each, without going back to the list |
 | See how full the context is | Seen without a press, once it is switched on | At most 1 press, and without one from about 80 % on. On purpose: it matters only when it gets full. |
 | If a limit is reached and the engine says until when, see that time | – | Seen without a press |
+| See the page that the agent works on | – | 1 press on its address, and it opens beside the conversation |
 | Change to another conversation | About 80 ms | Under 100 ms |
 
 ### The rows at each milestone

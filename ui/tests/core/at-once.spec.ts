@@ -381,7 +381,7 @@ addEventListener('focus', () => {
   button.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }))
   button.click()
   const { port1, port2 } = new MessageChannel()
-  parent.postMessage('flab:presses', '*', [port2])
+  parent.postMessage(['flab:presses', 'mine'], '*', [port2])
   port1.postMessage([performance.now(), performance.now()])
   setTimeout(() => void flab.request('flab/work.close', work('${id}')), 100)
 })
