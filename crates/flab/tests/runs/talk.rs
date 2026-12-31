@@ -67,9 +67,12 @@ fn a_person_can_choose_an_engine_and_sees_no_commands() {
     // Of the bench's own engines, which are scripts, Flab knows nothing.
     assert_eq!(
         answer["about"]["gone"],
-        json!({"missing": "flab-no-such-program"})
+        json!({"title": "gone", "missing": "flab-no-such-program"})
     );
-    assert_eq!(answer["about"]["opencode"], json!({}));
+    // An engine that Flab offers has its title also under a command of the person's own.
+    assert_eq!(answer["about"]["opencode"], json!({"title": "OpenCode"}));
+    // Of what Flab can't ask, there is no version and no sign-in.
+    assert_eq!(server.get("/api/engines/gone"), Value::Null);
     let text = answer.to_string();
     assert!(!text.contains("--with"), "{answer}");
     assert!(!text.contains("an-argument"), "{answer}");
@@ -963,7 +966,33 @@ fn a_person_sees_what_claude_code_would_start_in_a_repository() {
     let unknown = |file: &str| json!({"file": file, "kind": "unknown"});
     let both = [".claude/settings.json", ".claude/settings.local.json"].map(unknown);
     assert_eq!(starts(), json!(both));
+    // The same by harness, which the `kind` of an engine leads to.
+    assert_eq!(
+        server.get("/api/products/shop/place")["starts"],
+        json!([{"kind": "claude", "name": "Claude Code", "starts": both}])
+    );
+    let about = server.get("/api/engines")["about"]["mine"].take();
+    assert_eq!(
+        (&about["kind"], &about["title"]),
+        (&json!("claude"), &json!("mine")),
+        "{about:#}"
+    );
+    let check = server.get("/api/engines/mine");
+    assert_eq!(
+        (&check["name"], &check["sign_in_with"]),
+        (&json!("Claude Code"), &json!("claude")),
+        "{check}"
+    );
     // The command line says it too, if a worker or the engine can be Claude Code.
+    let talked = bench.try_flab(&[
+        "talk",
+        "Do it",
+        "--product=shop",
+        "--engine=mine",
+        "--no-wait",
+    ]);
+    let talked = String::from_utf8_lossy(&talked.stdout).into_owned();
+    assert!(talked.contains("Claude Code starts or uses"), "{talked}");
     let said = bench.flab(&["run", "shop", "Do it"]);
     assert!(
         said.contains("A worker that is Claude Code starts"),

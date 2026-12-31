@@ -4,6 +4,7 @@ use anyhow::bail;
 use flab_core::model::Run;
 use flab_core::{Core, Error, Filter, NewAnswer, NewRun};
 use flab_runner::asker::Asker;
+use flab_runner::harness;
 use flab_runner::run::State;
 use serde_json::json;
 
@@ -129,14 +130,22 @@ pub async fn start(core: &Core, args: Start) -> anyhow::Result<()> {
             }
         }
     };
+    // The harnesses of the engines that are here, as far as they look at a repository.
+    let looking: Vec<_> = harness::repositories().iter().map(|one| one.kind).collect();
     let engines = core.engines()?.about.into_values();
-    let mut claude = engines.filter(|one| one.kind == Some("claude") && one.missing.is_none());
-    if claude.next().is_some()
+    let engines = engines.filter(|one| one.missing.is_none());
+    let here: Vec<_> = engines
+        .filter_map(|one| one.kind)
+        .filter(|kind| looking.contains(kind))
+        .collect();
+    if !here.is_empty()
         && let Some(product) = new.product.as_ref().filter(|_| !args.json)
         && let Ok(place) = core.place_of(product, None).await
     {
-        let lead = "A worker that is Claude Code";
-        print(&text::claude_starts(&place, lead))?;
+        for one in place.starts.iter().filter(|one| here.contains(&one.kind)) {
+            let lead = format!("A worker that is {}", one.name);
+            print(&text::repository_starts(&one.starts, &lead))?;
+        }
     }
     print_run(core, &core.start(new, Asker::command()).await?, args.json)
 }

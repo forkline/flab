@@ -179,8 +179,9 @@ pub async fn talk(core: &Core, args: Talk) -> anyhow::Result<()> {
         print(&text::place(&about, own, &args.take))?;
         let engines = core.engines()?;
         let engine = args.engine.as_ref().unwrap_or(&engines.default);
-        if engines.about.get(engine).and_then(|about| about.kind) == Some("claude") {
-            print(&text::claude_starts(&about, "Claude Code"))?;
+        let kind = engines.about.get(engine).and_then(|about| about.kind);
+        if let Some(own) = about.starts.iter().find(|one| Some(one.kind) == kind) {
+            print(&text::repository_starts(&own.starts, &own.name))?;
         }
     }
     let new = NewConversation {

@@ -21,7 +21,18 @@ An engine can end a turn while agents that it started still work. When they are 
 
 ### A harness describes itself
 
-A harness is an engine such as OpenCode or Claude Code. What Flab knows about each is in one file of `crates/flab-runner/src/harness/`: how to recognise it, what it does beyond ACP, and its description. `engine.rs` stays the only code that sends ACP. A harness says what to send and what an answer means. Another harness needs only its adapter and one new file there.
+A harness is an engine such as OpenCode or Claude Code. What Flab knows about each is in one file of `crates/flab-runner/src/harness/`: how to recognise it, what it does beyond ACP, and its description. `engine.rs` stays the only code that sends ACP. A harness says what to send and what an answer means. Another harness needs only its adapter and one new file there, which may use the adapter's own code.
+
+**The core and the terminal ask for no name either.** What depends on the engine, they ask the harness that the command starts:
+
+- which program has to be there, and whether it is,
+- what a person reads about what it may do, and how to get it,
+- what a repository starts or uses by itself. Flab says it before, and the end of the day waits if it changed,
+- its version and whether somebody is signed in.
+
+Each harness also says under which name Flab offers it without being told, which one comes first, and which files an engine reads or runs without being asked. A check of a branch names those of every harness, whatever engine the start names, with those that belong to none, such as `AGENTS.md`.
+
+**None of this is in a description, and all of it goes by the command that Flab starts.** A description has what an engine says about itself, and much of the above protects somebody. For a command that Flab doesn't know, the answers are the careful ones: it is a command of your own, Flab can't tell what it may do, and it has no version or sign-in that Flab could ask for. Flab looks in a repository only for the harnesses that can say what to look for.
 
 The description of a session says:
 

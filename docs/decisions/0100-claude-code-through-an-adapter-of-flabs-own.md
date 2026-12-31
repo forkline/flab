@@ -122,7 +122,7 @@ What this doesn't cover:
 - For a new conversation the list is where you choose the place, behind a press, and nothing at the field speaks of it: it is a repository that you set up yourself, and a conversation asks for no more than a terminal would (changed on 29 December 2026). In the forms to start a run it is in sight: in the form of its own the button is below it, and "Next step" shows it above its buttons and waits until it is there. Until Flab has looked, or if it can't, it says so above the button, in a place that it keeps also when there is nothing to say. The list itself still moves the button when it arrives.
 - It is said where you begin, and not again. If the repository changes later, a conversation that goes on starts what is there then, and only the log says so.
 - A skill of the repository can allow tools without a question (`allowed-tools`), and can run commands when it is used. Flab doesn't list skills.
-- A conversation that begins through Flab's HTTP API gets the list only if the client asks for it (`claude_starts` of a product's place). An agent that makes a tool for you works in your own Flab repository, and there nothing is said.
+- A conversation that begins through Flab's HTTP API gets the list only if the client asks for it (`starts` of a product's place). An agent that makes a tool for you works in your own Flab repository, and there nothing is said.
 
 **An agent can't add to this without a yes,** unless its mode never asks or your rules allow the command that does it. Claude Code asks before it writes to `.mcp.json` and `.claude/`, also in `acceptEdits` ([protected paths](https://code.claude.com/docs/en/permission-modes#protected-paths)), so a worker in a run doesn't add a hook for the next one.
 

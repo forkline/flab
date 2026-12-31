@@ -604,6 +604,14 @@ fn ready_says_how_everything_is_set_up() {
     let claude = named(&now["engines"], "claude");
     assert_eq!(claude["path"], Value::Null);
     assert!(claude["install"].as_str().unwrap().contains("claude-code"));
+    // What the page shows of an engine, and which one it begins with.
+    let shown = |one: &Value| json!([one["title"], one["rank"], one["asks_link"]]);
+    assert_eq!(
+        shown(opencode),
+        json!(["OpenCode", 0, "https://opencode.ai/docs/permissions"])
+    );
+    assert_eq!(shown(claude), json!(["Claude Code", 1, null]));
+    assert_eq!(shown(engine), json!(["builder", null, null]));
 
     assert_eq!(now["git"]["name"], "Ana");
     assert_eq!(now["git"]["name_from"], json!(bench.path("home/gitconfig")));

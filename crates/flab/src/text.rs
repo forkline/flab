@@ -2,13 +2,13 @@
 
 use std::path::Path;
 
-use flab_claude::Kind as Starts;
 use flab_core::model::{
     About, Answered, ContextEntry, Evidence, FileWarning, Of, OpenedFrom, Run, Source, Status,
     Summary, Visit, VisitState, Waiting, Work, WorkChange, WorkState, Wrote,
 };
 use flab_core::{Conversation, Conversations, Understood, When, Where, state_name};
 use flab_runner::asker::{Asker, Through, Who, Worker};
+use flab_runner::harness::{StartKind, Starts};
 use flab_runner::run::{self, RunResult, Usage};
 use flab_runner::talk::{Kind, Place, State};
 use jiff::Timestamp;
@@ -364,20 +364,20 @@ pub fn place(place: &Where, in_folder: bool, taken: &[String]) -> String {
     text
 }
 
-/// What Claude Code takes from the repository by itself, before it is started there.
-pub fn claude_starts(place: &Where, lead: &str) -> String {
-    if place.claude_starts.is_empty() {
+/// What an engine takes from the repository by itself, before it is started there.
+pub fn repository_starts(starts: &[Starts], lead: &str) -> String {
+    if starts.is_empty() {
         return String::new();
     }
     let mut text = format!("{lead} starts or uses these of the repository without asking:\n");
-    for one in &place.claude_starts {
+    for one in starts {
         let kind = match one.kind {
-            Starts::Hook => "hook",
-            Starts::Server => "MCP server",
-            Starts::Helper => "helper",
-            Starts::Variable => "variable",
-            Starts::Plugin => "plugin",
-            Starts::Unknown => {
+            StartKind::Hook => "hook",
+            StartKind::Server => "MCP server",
+            StartKind::Helper => "helper",
+            StartKind::Variable => "variable",
+            StartKind::Plugin => "plugin",
+            StartKind::Unknown => {
                 text += &format!("  {}: Flab can't say all that is in it\n", plain(&one.file));
                 continue;
             }

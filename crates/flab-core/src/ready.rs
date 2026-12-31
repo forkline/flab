@@ -25,6 +25,7 @@ use std::time::Duration;
 
 use flab_factory::Factory;
 use flab_runner::asker::{Asker, Who};
+use flab_runner::harness;
 use flab_runner::run::{RunResult, State};
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
@@ -32,7 +33,6 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tokio::sync::Semaphore;
 
-use crate::conversations::{kind_of, missing_of};
 use crate::definitions::{Settings, ToolMaker, checked_model, is_name};
 use crate::desktop::{self, Menu, MenuState, Removed};
 use crate::error::at;
@@ -40,8 +40,6 @@ use crate::repository::{Edits, File, Held, Repository, with_ending};
 use crate::{Core, Error, Result};
 
 /// How long an engine may take to open a session.
-/// The engines that Flab knows of by itself, the one that wins a tie first.
-const BUILT_IN: [&str; 2] = ["opencode", "claude"];
 const ENGINE_LIMIT: Duration = Duration::from_secs(30);
 const MOST_FOLDERS: usize = 40;
 /// As many names of a folder are read to find those.
@@ -109,6 +107,15 @@ pub struct GitName {
 #[derive(Debug, Serialize)]
 pub struct ReadyEngine {
     pub name: String,
+    /// To show in place of the name.
+    pub title: String,
+    /// Where the settings name no engine, the page begins with the one with the smallest number.
+    /// Only those that Flab offers by itself have one.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rank: Option<u8>,
+    /// Where its documentation says how to change what it asks first.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub asks_link: Option<&'static str>,
     pub command: Vec<String>,
     /// The program that it needs, by its name.
     pub program: Option<String>,
@@ -715,24 +722,6 @@ fn working_folder(typed: &str) -> Result<PathBuf> {
     Ok(folder)
 }
 
-fn may_do(command: &[String]) -> &'static str {
-    match kind_of(command) {
-        Some("claude") => {
-            "Runs with your user account. It can read and write what you can, also outside the \
-             folder of the work. What it asks you first is set by Claude Code, and by Flab’s \
-             question in a conversation."
-        }
-        Some("opencode") => {
-            "Runs with your user account. Its shell can read and write what you can, also outside \
-             the folder of the work. What it asks you first is set in OpenCode’s configuration."
-        }
-        _ => {
-            "A command of your own, from settings.json. It runs with your user account, and Flab \
-             can’t tell what it may do."
-        }
-    }
-}
-
 /// The starter factory, with the checks of this product.
 fn starter(name: &str, checks: &[String], engine: &str, model: &str) -> [(String, String); 2] {
     let next = if checks.is_empty() {
@@ -859,17 +848,22 @@ impl Core {
         let default = self.engine_for(&settings, &settings.conversation)?;
         let own = read_or_none(&self.settings_path())?;
         let own = own.and_then(|text| serde_json::from_str::<Value>(&text).ok());
+        let built_in = harness::built_in();
+        let as_built_in = |name: &str| built_in.iter().find(|one| one.name == name);
         let engine = |name: &str, command: &[String]| ReadyEngine {
             name: name.to_owned(),
+            title: harness::title_of(name),
+            rank: as_built_in(name).map(|one| one.rank),
+            asks_link: as_built_in(name).and_then(|one| one.asks_link),
             command: command.to_vec(),
             program: engines::program(command),
             path: engines::path(command),
-            missing: missing_of(command),
+            missing: harness::by_command(command).missing(),
             install: engines::install(command),
             in_file: own
                 .as_ref()
                 .is_some_and(|own| own["engines"].get(name).is_some()),
-            may: may_do(command),
+            may: harness::by_command(command).may_do(),
             default: name == default,
             tried: tried
                 .get(name)
@@ -881,15 +875,22 @@ impl Core {
             .iter()
             .map(|(name, command)| engine(name, command))
             .collect();
-        if !settings.engines.contains_key("claude") {
-            let command = vec![flab_runner::CLAUDE.to_owned()];
+        // Those that Flab offers only while they are there.
+        for one in &built_in {
+            let Some(installed) = one.only_installed else {
+                continue;
+            };
+            if settings.engines.contains_key(one.name) {
+                continue;
+            }
+            let command: Vec<_> = one.command.iter().map(|&word| word.to_owned()).collect();
             // Flab didn't find one, whatever a later look says.
             engines.push(ReadyEngine {
-                missing: Some("claude".to_owned()),
+                missing: Some(installed.program.to_owned()),
                 install: engines::install(&command)
                     .or_else(|| Some("It was found now: start Flab again to use it.".to_owned())),
                 path: None,
-                ..engine("claude", &command)
+                ..engine(one.name, &command)
             });
         }
         let products = if flab.is_some() {
@@ -1229,7 +1230,9 @@ impl Core {
                 let Some(command) = settings.engines.get(engine) else {
                     return Err(Error::Invalid(format!("there is no engine `{engine}`")));
                 };
-                planned.says.push(may_do(command).to_owned());
+                planned
+                    .says
+                    .push(harness::by_command(command).may_do().to_owned());
                 let before = self.engine_for(&settings, &settings.conversation)?;
                 self.set_setting(&mut planned, &["conversation", "engine"], &json!(engine))?;
                 // A model in there was written for the engine before.
@@ -1552,24 +1555,24 @@ impl Core {
         Ok(())
     }
 
-    /// The engine that `chosen` comes to: the one that it names, or else `OpenCode` if it names a
-    /// model, which was written for it, or else the usual one.
+    /// The engine that `chosen` comes to: the one that it names, or else the first one if it names
+    /// a model, which was written for it, or else the usual one.
     pub(crate) fn engine_for(&self, settings: &Settings, chosen: &ToolMaker) -> Result<String> {
         match (&chosen.engine, &chosen.model) {
             (Some(engine), _) => Ok(engine.clone()),
-            (None, Some(_)) => Ok(BUILT_IN[0].to_owned()),
+            (None, Some(_)) => Ok(harness::first_engine().to_owned()),
             (None, None) => self.usual_engine(settings),
         }
     }
 
     /// The engine where the settings name none: a built-in one that is there and answered its last
-    /// check, or else one that is there, or else `OpenCode`. Of two, `OpenCode` comes first.
+    /// check, or else one that is there, or else the first one. Of several, the smaller rank wins.
     pub(crate) fn usual_engine(&self, settings: &Settings) -> Result<String> {
         let tried = self.tried()?;
-        let there: Vec<_> = BUILT_IN
-            .iter()
-            .filter_map(|&name| Some((name, settings.engines.get(name)?)))
-            .filter(|(_, command)| missing_of(command).is_none())
+        let there: Vec<_> = harness::built_in()
+            .into_iter()
+            .filter_map(|one| Some((one.name, settings.engines.get(one.name)?)))
+            .filter(|(_, command)| harness::by_command(command).missing().is_none())
             .collect();
         let answered = there.iter().find(|(name, command)| {
             tried
@@ -1577,7 +1580,7 @@ impl Core {
                 .is_some_and(|tried| tried.ok && tried.command == **command)
         });
         let usual = answered.or(there.first()).map(|&(name, _)| name);
-        Ok(usual.unwrap_or(BUILT_IN[0]).to_owned())
+        Ok(usual.unwrap_or_else(harness::first_engine).to_owned())
     }
 
     fn tried(&self) -> Result<BTreeMap<String, Tried>> {
@@ -1760,7 +1763,8 @@ fn missing_engines(flab: &Path, settings: &Settings) -> Vec<String> {
         };
         for worker in factory.workers.values() {
             let command = settings.engines.get(&worker.engine);
-            let is_there = command.is_some_and(|command| missing_of(command).is_none());
+            let is_there =
+                command.is_some_and(|command| harness::by_command(command).missing().is_none());
             if !is_there && !names.contains(&worker.engine) {
                 names.push(worker.engine.clone());
             }
