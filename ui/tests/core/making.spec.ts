@@ -361,8 +361,10 @@ test('what you kept goes into a workspace from there', async ({ page, create }) 
   await untilItCounts(into)
   await into.click()
   await stage(page).getByRole('button', { name: 'Runs', exact: true }).click()
-  await goTo(page, 'runs')
-  await expect(page.locator('iframe[title="Counter"]')).toBeVisible()
+  // Flab leads there once the panel is saved.
+  await page.waitForURL(/#runs$/)
+  const added = page.getByRole('main').getByRole('region', { name: 'Counter' })
+  await expect(added.locator('iframe[title="Counter"]')).toBeVisible()
 })
 
 test('without its engine it says so there, and leads to Setup', async ({ page, create }) => {
