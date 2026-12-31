@@ -263,7 +263,7 @@ function show(ref: Ref, at?: number) {
     {#if one.copy}
       <button
         class="small"
-        aria-label="Remove the copy of “{visibly(one.title)}”"
+        aria-label="Remove the copy of “{visibly(one.title) || untitled}”"
         onclick={() => void lose(one.ref.id, 'remove-copy', one.title)}
       >
         Remove the copy…
@@ -271,7 +271,7 @@ function show(ref: Ref, at?: number) {
     {/if}
     <button
       class="small"
-      aria-label="Delete “{visibly(one.title)}”"
+      aria-label="Delete “{visibly(one.title) || untitled}”"
       onclick={() => void lose(one.ref.id, 'delete', one.title)}
     >
       Delete…

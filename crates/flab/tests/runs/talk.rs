@@ -519,6 +519,24 @@ fn a_conversation_from_a_terminal() {
     assert!(refusal.contains("what do you want to say?"), "{refusal}");
 }
 
+#[test]
+fn only_what_a_person_reads_names_a_conversation_without_a_title() {
+    let bench = Bench::talking(&json!([[{"say": "Yes."}]]));
+    // Nothing of it can be seen.
+    let out = bench.flab(&["talk", "\u{200b}"]);
+    let own = out
+        .lines()
+        .find_map(|line| line.strip_prefix("Conversation "))
+        .unwrap();
+    let shown = bench.flab(&["show", own]);
+    assert!(shown.starts_with("Without a title\n"), "{shown}");
+    let list = bench.flab(&["conversations"]);
+    assert!(list.trim_end().ends_with("Without a title"), "{list}");
+    assert_eq!(bench.flab_json(&["show", own])["title"], "");
+    let list = bench.flab_json(&["conversations"]);
+    assert_eq!(list["conversations"][0]["title"], "");
+}
+
 /// Follows a conversation the way a page does, and keeps what it would show.
 struct Follower<'a> {
     server: &'a Server,
