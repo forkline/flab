@@ -2,7 +2,7 @@
 
 Read on 30 December 2026 at commit [`35ab401`](https://github.com/pingdotgg/t3code/tree/35ab401), version 0.1.18, with Flab at `c0f37a9` · Led to the plan [A workspace like T3 Code's, and harnesses in depth](../plans/workspace-and-harnesses.md)
 
-**We read its code, its documentation, some of its issues and a few outside reports. We installed and ran nothing.** So this page says what is there, and not how well it works.
+**We read its code, its documentation, some of its issues and a few outside reports. We installed and ran nothing.** So this page says what is there, and not how well it works. Both were used side by side a day later: [record 151](../experiments/0151-a-walk-through-t3-code-and-flab.md).
 
 ## What it means for Flab
 
@@ -121,7 +121,7 @@ core → runner, one for each run or conversation → engine, its only direct ch
 
 ## The 80 rows
 
-**Compared by reading both, at `35ab401` and `c0f37a9`.** "Lacks" means that a search of Flab's code found nothing like it. **No row was tried in a running Flab yet,** also not the 20 that say "Has". They were only read, and each is tried at [the milestone that it belongs to](../plans/workspace-and-harnesses.md#the-order-of-work). When this page was written, all rows that said "Has" and about 30 others were looked up again. Two changed: row 63 from "lacks" to "in part", and row 80 from "has" to "in part".
+**Compared by reading both, at `35ab401` and `c0f37a9`.** "Lacks" means that a search of Flab's code found nothing like it. **No row had been tried in a running Flab then,** also not the 20 that say "Has". They were only read. [The walk of 31 December](../experiments/0151-a-walk-through-t3-code-and-flab.md) met several of them, and each is still tried at [the milestone that it belongs to](../plans/workspace-and-harnesses.md#the-rows-at-each-milestone). When this page was written, all rows that said "Has" and about 30 others were looked up again. Two changed: row 63 from "lacks" to "in part", and row 80 from "has" to "in part".
 
 What T3 Code and Flab do stays here as it was at these commits. **"Value" is our judgement** of what a row is worth to a person who builds on their own computer. **"Part"** is where [the plan](../plans/workspace-and-harnesses.md#the-parts) has it, and changes when a row is finished or the plan moves it:
 
@@ -150,14 +150,14 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 
 | # | T3 Code | Flab at `c0f37a9` | Value | Part |
 | --- | --- | --- | --- | --- |
-| 7 | A sidebar with all threads, always there ([Sidebar.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/Sidebar.tsx)) | **In part**: a list in the conversation tool while none is open, `ui/tools/at-work`, `ui/tools/needs-you` and `ui/shell/src/talk/Finder.svelte`. None stays beside the conversation. | High: at every switch | 0b, W2 |
+| 7 | A sidebar with all threads, always there ([Sidebar.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/Sidebar.tsx)) | **In part**: a list in the conversation tool while none is open, `ui/tools/at-work`, `ui/tools/needs-you` and `ui/shell/src/talk/Finder.svelte`. None stays beside the conversation. | High: at every switch | 0b, W2, W19 |
 | 8 | Sections: pinned, active, working, snoozed, settled | **Lacks**: pins are proposed with the queue, [0019](../decisions/0019-today.md) | High | W1, W2 |
 | 9 | A state in each row: approval, needs you, working, limited, failed, completed and not seen ([Sidebar.logic.ts](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/Sidebar.logic.ts#L1267)) | **In part**: asks you, works, your turn, interrupted. Not failed, limited or new. | High: says where to go | W1, W2, H7 |
 | 10 | Snooze until a time or an event | **Lacks**: "Later" is proposed, [0019](../decisions/0019-today.md) | High | W1, W2, W7 |
 | 11 | Settle by hand, after 7 days or when the pull request is merged | **Lacks**: "Done" is proposed, [0019](../decisions/0019-today.md) | High: keeps the list short | W1, W2, by hand only |
 | 12 | Search titles and the text of messages | **Has**: `ui/shell/src/talk/Finder.svelte`, `crates/flab-core/src/search.rs`. Not from the palette, see row 71. | High | Has |
-| 13 | Rename | **In part**: the API takes a title, `crates/flab-core/src/conversations.rs`. The page has no control for it. | Medium | W11 |
-| 14 | Titles that a model writes ([text-generation](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/text-generation.md)) | **Lacks**: the first words are the title | Medium: for scanning | W11 |
+| 13 | Rename | **In part**: the API takes a title, `crates/flab-core/src/conversations.rs`. The page has no control for it. | Medium | W18 |
+| 14 | Titles that a model writes ([text-generation](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/text-generation.md)) | **Lacks**: the first words are the title | Medium: for scanning | W18 |
 | 15 | Archive, delete | **In part**: delete, or remove only the copy, `ui/shell/src/talk/Finder.svelte`. No archive. Deleting is final, [0088](../decisions/0088-finding-and-deleting.md). | Medium | W2 |
 | 16 | Groups of threads (beta) | **In part**: a conversation belongs to a work item or a goal, [0104](../decisions/0104-a-goal-and-its-notes.md) | Low | Otherwise |
 | 17 | A side chat that doesn't disturb the thread | **Lacks** | Medium | H12 |
@@ -174,7 +174,7 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | 23 | Context as chips in the text | **Has**: as cards above the field, `ui/shell/src/talk/Along.svelte`, at most 10, [0057](../decisions/0057-the-field-is-flabs.md) | High | Has |
 | 24 | Choose the model | **Has**: `ui/shell/src/talk/EngineModel.svelte`, from the next message on | High | Has |
 | 25 | Choose the effort | **Lacks**: the adapter for Claude Code offers it, `crates/flab-claude/src/options.rs`. The runner and the page don't pass it on. | High | H8 |
-| 26 | Choose the permission mode ([permission-modes](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/permission-modes.md)) | **In part**: it is shown and can't be changed. It never becomes an engine's "always", [0055](../decisions/0055-where-a-conversation-works.md). | High | 0b, H8 |
+| 26 | Choose the permission mode ([permission-modes](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/permission-modes.md)) | **In part**: it is shown and can't be changed. It never becomes an engine's "always", [0055](../decisions/0055-where-a-conversation-works.md). | High | 0b, H8, H15 |
 | 27 | Queue a message while the agent works, edit it, remove it | **Has**: it waits, and "Take back" puts it into the field again, `ui/shell/src/talk/Strip.svelte` | High | Has |
 | 28 | Steer the turn that runs, which is the default | **Lacks**: a message waits for the end of the turn, [0061](../decisions/0061-a-conversation.md). "Stop and send" is there. | Medium: "Stop and send" covers much | H10 |
 | 29 | A draft for each thread | **Has**: `ui/shell/src/talk/drafts.svelte.ts`, in the browser | High | Has |
@@ -188,7 +188,7 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | --- | --- | --- | --- | --- |
 | 33 | Text as it arrives, and following the end | **Has**: `ui/tools/conversation/src/main.ts` | High | Has |
 | 34 | Folded tool calls and thinking | **Has**: `ui/tools/conversation/src/entry.ts`, with output, exit code and time | High | Has |
-| 35 | Show all calls, hide those that worked, hide all, or only your prompt and the last reply ([activity-log](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/activity-log.md)) | **Lacks** | Medium: for long turns | W15 |
+| 35 | Show all calls, hide those that worked, hide all, or only your prompt and the last reply ([activity-log](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/activity-log.md)) | **Lacks** | Medium: for long turns | W22 |
 | 36 | Subagents ([subagents](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/subagents.md)) | **Has**: they unfold in the conversation, and `ui/tools/agents` draws a map | High | Has |
 | 37 | A plan as a card to accept ([ProposedPlanCard.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/ProposedPlanCard.tsx)) | **Has**: with Claude Code, as a request with the plan in it: `crates/flab-claude/src/ask.rs` | Medium | Has |
 | 38 | The agent's list of tasks, live ([ThreadDetailsTasks.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/ThreadDetailsTasks.tsx)) | **Lacks**: `crates/flab-runner/src/talk/entries.rs` reads text, thoughts and tool calls, and no plan | Medium | H5 |
@@ -198,7 +198,7 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | 42 | Find in the thread ([ThreadFindBar.tsx](https://github.com/pingdotgg/t3code/blob/35ab401/apps/web/src/components/chat/ThreadFindBar.tsx)) | **In part**: the search leads to a message. No bar to find in the open one. | Medium | W15 |
 | 43 | How full the context is | **Lacks**: the adapter sends it, `crates/flab-claude/src/adapter.rs`, and the runner keeps only tokens and cost | High: explains worse answers | H5 |
 | 44 | Cost and tokens | **Has**: in the head of the conversation | Medium | Has |
-| 45 | Coloured code, pictures, maths | **Lacks**: pictures aren't loaded, on purpose: `ui/tool/src/blocks/text.ts` | Medium: for reading code | W15 for code. The rest: No |
+| 45 | Coloured code, pictures, maths | **Lacks**: pictures aren't loaded, on purpose: `ui/tool/src/blocks/text.ts` | Medium: for reading code | W22 for code. The rest: No |
 | 46 | Copy or cite a passage | **Lacks**: only the browser's own selection | Medium | W15 |
 
 ### Changes and review
@@ -249,7 +249,7 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 | --- | --- | --- | --- | --- |
 | 69 | A panel at the right with tabs, and its width | **Has**, and more: workspaces as files, and your own tools. `ui/shell/src/Arrange.svelte`, `ui/shell/src/layout.ts` | High | Has |
 | 70 | Panels that follow the open thread | **In part**: `ui/tools/agents` does. There is nothing else to follow before rows 48 and 65. | High | W6, W12 |
-| 71 | A palette over threads, branches and messages ([keybindings](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/keybindings.md)) | **In part**: `ui/shell/src/Commands.svelte` has commands and the conversations that ask. Not old ones, and not their text. | High | W11 |
+| 71 | A palette over threads, branches and messages ([keybindings](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/keybindings.md)) | **In part**: `ui/shell/src/Commands.svelte` has commands and the conversations that ask. Not old ones, and not their text. | High | W21 |
 | 72 | Keys that you can change, and one for each of the first nine threads | **Lacks**: only `Ctrl+K` and `Ctrl+I`, `ui/tool/src/protocol.ts`. Each needs a message of its own from a tool, [0014](../decisions/0014-isolated-tools.md). | High | W11 |
 | 73 | Notifications of the desktop | **Lacks**: planned for V3. The window gives a page none, [0108](../decisions/0108-the-desktop-app.md). | High: else you keep looking | W4 |
 
