@@ -9,8 +9,8 @@ use agent_client_protocol::v1::schema::{InitializeResponse, Meta};
 use serde_json::Value;
 
 use super::{
-    CANT_DELETE, CONTINUE_SESSION, DELETE_SESSION, Description, Harness, Holder, LONGEST_NAME,
-    LONGEST_VERSION, SAY_IF_WORKING, SHOW_AGENTS,
+    BuiltIn, CANT_DELETE, CONTINUE_SESSION, Check, Checking, DELETE_SESSION, Description, Harness,
+    Holder, Installed, LONGEST_NAME, LONGEST_VERSION, RepositoryFiles, SAY_IF_WORKING, SHOW_AGENTS,
 };
 use crate::models::shown;
 
@@ -23,6 +23,8 @@ const ADAPTER: &str = "flab claude-acp";
 const SAYS: &str = "flab/harness";
 /// As many tried versions are kept.
 const MOST_VERSIONS: usize = 20;
+/// Its own program.
+const PROGRAM: &str = "claude";
 
 /// Claude Code on this computer. `FLAB_CLAUDE` names another one, and none if it is empty. From the
 /// `PATH`, never one that a repository brought along: a relative one, one inside `outside`, or one
@@ -32,7 +34,7 @@ pub fn installed_claude(outside: Option<&Path>) -> Option<PathBuf> {
         return Some(PathBuf::from(given)).filter(|path| !path.as_os_str().is_empty());
     }
     let path = env::var_os("PATH")?;
-    let mut all = env::split_paths(&path).map(|folder| folder.join("claude"));
+    let mut all = env::split_paths(&path).map(|folder| folder.join(PROGRAM));
     all.find(|one| {
         let is_program = one
             .metadata()
@@ -118,6 +120,81 @@ impl Harness for Claude {
 
     fn tool_names(&self) -> Option<(&'static str, &'static str)> {
         Some(("mcp__", "__"))
+    }
+
+    /// The `claude` that the adapter runs, and not the adapter.
+    fn program(&self, command: &[String]) -> Option<String> {
+        if command.first().is_some_and(|one| one == CLAUDE) {
+            return Some(installed_claude(None).map_or_else(
+                // With an empty `FLAB_CLAUDE`, none counts, whatever is on the PATH.
+                || PROGRAM.to_owned(),
+                |found| found.to_string_lossy().into_owned(),
+            ));
+        }
+        let at = command.iter().position(|one| one == "--claude");
+        let program = at.and_then(|at| command.get(at + 1));
+        Some(program.map_or(PROGRAM, String::as_str).to_owned())
+    }
+
+    fn missing(&self, command: &[String]) -> Option<String> {
+        if command.first().is_some_and(|one| one == CLAUDE) {
+            let found = installed_claude(None).filter(|path| path.is_file());
+            return found.is_none().then(|| PROGRAM.to_owned());
+        }
+        let program = self.program(command);
+        program.filter(|program| !super::is_there(program))
+    }
+
+    fn may_do(&self) -> &'static str {
+        "Runs with your user account. It can read and write what you can, also outside the folder \
+         of the work. What it asks you first is set by Claude Code, and by Flab’s question in a \
+         conversation."
+    }
+
+    fn install(&self) -> Option<&'static str> {
+        Some("Install it from https://claude.com/product/claude-code and sign in, then look again.")
+    }
+
+    fn instructions(&self) -> &'static [&'static str] {
+        &["CLAUDE.md", "CLAUDE.local.md", ".claude", ".mcp.json"]
+    }
+
+    fn repository_files(&self) -> Option<RepositoryFiles> {
+        Some(RepositoryFiles {
+            names: &flab_claude::REPOSITORY_FILES,
+            in_folder: flab_claude::starts_in,
+            in_file: flab_claude::starts,
+        })
+    }
+
+    fn check(&self, command: &[String], folder: &Path) -> Option<Checking> {
+        let program = self.program(command)?;
+        let folder = folder.to_owned();
+        let name = self.known().name;
+        Some(Box::pin(async move {
+            let about = flab_claude::about(program.as_ref(), &folder).await;
+            Check {
+                version: about.version,
+                tried: about.tried,
+                signed_in: about.signed_in,
+                name,
+                sign_in_with: PROGRAM,
+            }
+        }))
+    }
+
+    /// Only while it is installed, because Flab didn't bring it.
+    fn built_in(&self) -> Option<BuiltIn> {
+        Some(BuiltIn {
+            name: "claude",
+            command: &[CLAUDE],
+            rank: 1,
+            only_installed: Some(Installed {
+                program: PROGRAM,
+                is_there: || installed_claude(None).is_some(),
+            }),
+            asks_link: None,
+        })
     }
 }
 

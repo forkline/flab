@@ -1677,6 +1677,7 @@ dependencies = [
  "agent-client-protocol",
  "anyhow",
  "clap",
+ "flab-claude",
  "flab-factory",
  "flab-fake-model",
  "getrandom 0.4.4",

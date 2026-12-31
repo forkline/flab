@@ -8,7 +8,7 @@ use agent_client_protocol as acp;
 use agent_client_protocol::v1::schema::InitializeResponse;
 use serde_json::{Value, json};
 
-use super::{Description, Harness, Holder, LONGEST_VERSION, SAY_IF_WORKING, SHOW_AGENTS};
+use super::{BuiltIn, Description, Harness, Holder, LONGEST_VERSION, SAY_IF_WORKING, SHOW_AGENTS};
 use crate::models::shown;
 
 /// Its own notification about a subagent.
@@ -122,5 +122,28 @@ impl Harness for OpenCode {
 
     fn script_tool(&self) -> Option<(&'static str, &'static str)> {
         Some((SCRIPT, "."))
+    }
+
+    fn may_do(&self) -> &'static str {
+        "Runs with your user account. Its shell can read and write what you can, also outside the \
+         folder of the work. What it asks you first is set in OpenCode’s configuration."
+    }
+
+    fn install(&self) -> Option<&'static str> {
+        Some("Install it from https://opencode.ai, then look again.")
+    }
+
+    fn instructions(&self) -> &'static [&'static str] {
+        &["opencode.json", "opencode.jsonc", ".opencode"]
+    }
+
+    fn built_in(&self) -> Option<BuiltIn> {
+        Some(BuiltIn {
+            name: "opencode",
+            command: &["opencode", "acp"],
+            rank: 0,
+            only_installed: None,
+            asks_link: Some("https://opencode.ai/docs/permissions"),
+        })
     }
 }
