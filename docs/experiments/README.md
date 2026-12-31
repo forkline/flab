@@ -98,6 +98,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 111 | [Why did “Enter” on “Arrange” do nothing?](0111-the-arrange-of-another-workspace.md) | The test pressed the “Arrange” of Today, which was still in front. WebKit has a new address before the page has heard of it. |
 | 120 | [Why did a new conversation get nothing of its goal?](0120-the-press-on-a-button-that-the-notes-pushed.md) | The test pressed “Start one” before the item showed the notes that the test had just written, and they pushed the button away under the press. |
 | 121 | [Why did a press on “Share with your team” do nothing?](0121-the-line-that-came-above-the-buttons.md) | How many a connection found came above its buttons when Flab had asked the service, and pushed them down. The sentence now has its place from the start. |
+| 122 | [Why was there no folder after “Stop”?](0122-stop-before-anything-was-fetched.md) | The test pressed “Stop” before Flab had begun to fetch. It now waits until something is half fetched. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

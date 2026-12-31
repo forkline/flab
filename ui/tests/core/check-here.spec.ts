@@ -3,7 +3,7 @@
  * `gh` that answers from files, and the other side of Git is a repository in the same folder, behind
  * a program that stands for SSH. See `docs/plans/wave-4-work-everywhere.md#4-check-it-here`.
  */
-import { chmodSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { command, resize, slot, tool } from '../flab.ts'
@@ -357,6 +357,39 @@ test('a card’s check says why the products can’t be read, and goes on once t
   await expect(form(page)).toContainText('by kim')
 })
 
+/** What is in the folder for what Flab fetches, which is there from the first fetch on. */
+const fetched = (bench: Bench) => {
+  const folder = join(bench.data, 'looks')
+  return existsSync(folder) ? readdirSync(folder) : []
+}
+
+/**
+ * Stops once something is half fetched. The form has its Stop before Flab has begun, and then there
+ * is nothing yet that could go away.
+ */
+async function stopFetching(page: Page, bench: Bench) {
+  await expect.poll(() => fetched(bench)).toHaveLength(1)
+  await form(page).getByRole('button', { name: 'Stop' }).press('Enter')
+  await expect(form(page).getByRole('alert')).toContainText('You stopped it')
+  // What was half fetched goes away.
+  await expect.poll(() => readdirSync(join(bench.data, 'looks'))).toEqual([])
+}
+
+test('Stop takes away what was half fetched, also when Flab hears of the fetch late', async ({
+  page,
+  create,
+}) => {
+  const { bench } = await prepare(create)
+  bench.write('home/slow', '')
+  await openBoard(page, bench)
+  await page.route('**/api/branches/look', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1_000))
+    await route.continue()
+  })
+  await check(page, 'Tidy the log')
+  await stopFetching(page, bench)
+})
+
 test('a member of the team, the command, and Stop while it fetches', async ({ page, create }) => {
   const { bench } = await prepare(create)
   await page.setViewportSize(sizes[0])
@@ -366,10 +399,7 @@ test('a member of the team, the command, and Stop while it fetches', async ({ pa
   const dialog = form(page)
   await expect(dialog.getByRole('status')).toContainText('Nothing of it runs')
   await picture(page, 'fetching-light-wide')
-  await dialog.getByRole('button', { name: 'Stop' }).press('Enter')
-  await expect(dialog.getByRole('alert')).toContainText('You stopped it')
-  // What was half fetched goes away.
-  await expect.poll(() => readdirSync(join(bench.data, 'looks'))).toEqual([])
+  await stopFetching(page, bench)
   rmSync(bench.path('home/slow'))
   await dialog.getByRole('button', { name: 'Try again' }).press('Enter')
   await expect(dialog).toContainText(
