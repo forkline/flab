@@ -338,6 +338,61 @@ fn a_panel_without_code_is_built_for_the_draft_and_goes_into_the_workspace() {
     assert_eq!(kept["own"]["title"], "Spent", "{kept}");
 }
 
+/// One that a person made in the page says its title in its own part, and nothing where it is.
+#[test]
+fn a_panel_made_in_the_page_has_its_title_after_keep_until_the_agent_takes_it() {
+    let talk = Talk::begin(&[]);
+    let new = "title: Plain\nlayout:\n  columns:\n    - panels:\n        - id: spent\n          \
+               query: { from: flab/run }\n          show: list\n";
+    talk.workspace(new, 0).unwrap();
+    let spent = talk.draft()["columns"][0]["panels"][0]["tool"].clone();
+    let asked_tool = spent.as_str().unwrap().replace(".spent", ".asked");
+    let asked = json!({"id": "asked", "title": "Asked for", "query": {"from": "flab/work"},
+                       "show": "list"});
+    let view = talk.done(
+        "/change",
+        &json!({"turn": 1, "do": "arrange", "own": {"asked": asked}, "to": {"columns": [
+            {"width": 1, "panels": [
+                {"id": "spent", "tool": spent, "height": 1},
+                {"id": "asked", "tool": asked_tool, "height": 1},
+            ]},
+        ]}}),
+    );
+    assert_eq!(ids(&view), [["spent", "asked"]]);
+    let plain = || {
+        let all = talk.flab.server.get("/api/workspaces");
+        let yours = all["yours"].as_array().unwrap().iter();
+        yours
+            .clone()
+            .find(|one| one["name"] == "plain")
+            .cloned()
+            .unwrap()
+    };
+    let read = talk.read(None);
+    assert!(read.yaml().contains("title: Asked for"), "{}", read.data);
+    talk.done("/keep", &json!({"turn": 2, "key": "with"}));
+    let kept = plain()["columns"][0]["panels"][1].clone();
+    assert_eq!(kept["own"]["title"], "Asked for", "{kept}");
+
+    let read = talk.read(None);
+    let without: String = read
+        .yaml()
+        .lines()
+        .filter(|line| !line.contains("title: Asked for"))
+        .map(|line| format!("{line}\n"))
+        .collect();
+    assert_ne!(without, read.yaml());
+    talk.workspace(&without, read.turn).unwrap();
+    let draft = talk.draft();
+    let keep = json!({"turn": draft["turn"], "seen": draft["seen"], "key": "without",
+                      "base": plain()["base"]});
+    talk.done("/keep", &keep);
+    assert!(!plain().to_string().contains("Asked for"), "{}", plain());
+    let read = talk.read(None);
+    assert!(read.yaml().contains("id: asked"), "{}", read.data);
+    assert!(!read.yaml().contains("Asked for"), "{}", read.data);
+}
+
 #[test]
 fn keeping_a_workspace_is_no_yes_to_the_commands_of_its_tools() {
     let talk = Talk::begin(&[]);
