@@ -515,10 +515,11 @@ impl Core {
                     ));
                 }
                 if look.files.is_empty() {
-                    return Err(Error::Conflict(
+                    // What isn't committed in a submodule can be all that there is.
+                    return Err(Error::Conflict(look.uncommitted.unwrap_or_else(|| {
                         "the copy has no changes, so there is nothing to make a branch of"
-                            .to_owned(),
-                    ));
+                            .to_owned()
+                    })));
                 }
                 let name = Some(title.to_owned());
                 let key = format!("{prefix}{}", tries.len());
