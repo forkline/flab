@@ -274,9 +274,6 @@ fn installed_engines() -> BTreeMap<String, Vec<String>> {
     let offered = harness::built_in().into_iter();
     let installed = offered.filter(|one| one.only_installed.is_some_and(|it| (it.is_there)()));
     installed
-        .map(|one| {
-            let command = one.command.iter().map(|&word| word.to_owned()).collect();
-            (one.name.to_owned(), command)
-        })
+        .map(|one| (one.name.to_owned(), one.words()))
         .collect()
 }

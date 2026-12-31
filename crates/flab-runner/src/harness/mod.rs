@@ -29,7 +29,7 @@ use serde_json::{Map, Value};
 
 use crate::models::shown;
 
-pub use claude::{CLAUDE, installed_claude};
+use claude::{CLAUDE, installed_claude};
 /// One thing that an engine starts or uses of a repository without asking.
 pub use flab_claude::{Kind as StartKind, Starts};
 
@@ -229,6 +229,13 @@ pub struct BuiltIn {
     pub rank: u8,
     /// Missing for one that is in the settings also while it isn't installed.
     pub only_installed: Option<Installed>,
+}
+
+impl BuiltIn {
+    /// [`Self::command`], as the settings have one.
+    pub fn words(&self) -> Vec<String> {
+        self.command.iter().map(|&word| word.to_owned()).collect()
+    }
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -565,6 +572,13 @@ fn built_in_of(all: &[&dyn Harness]) -> Vec<BuiltIn> {
     let mut found: Vec<_> = all.iter().filter_map(|one| one.built_in()).collect();
     found.sort_by_key(|one| one.rank);
     found
+}
+
+/// The engines that are in the settings also while they aren't installed, as the settings have them.
+pub fn in_every_settings() -> impl Iterator<Item = (String, Vec<String>)> {
+    let always = built_in().into_iter();
+    let always = always.filter(|one| one.only_installed.is_none());
+    always.map(|one| (one.name.to_owned(), one.words()))
 }
 
 /// The engine that was there first. A model that names no engine was written for it, and of two

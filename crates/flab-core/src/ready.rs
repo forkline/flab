@@ -885,7 +885,7 @@ impl Core {
             if settings.engines.contains_key(one.name) {
                 continue;
             }
-            let command: Vec<_> = one.command.iter().map(|&word| word.to_owned()).collect();
+            let command = one.words();
             // Flab didn't find one, whatever a later look says.
             engines.push(ReadyEngine {
                 missing: Some(installed.program.to_owned()),

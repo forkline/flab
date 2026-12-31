@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use flab_factory::{Factory, FactoryVersion, Problem, Product};
 use flab_runner::git;
-use flab_runner::harness::{built_in, first_engine};
+use flab_runner::harness::{first_engine, in_every_settings};
 use serde::{Deserialize, Serialize};
 
 use crate::day::DailyFile;
@@ -93,12 +93,8 @@ impl Settings {
             return Err(Error::Invalid(format!("{}: {message}", file.display())));
         }
         settings.file = file.to_owned();
-        // Those that are there also while they aren't installed.
-        let always = built_in().into_iter();
-        for one in always.filter(|one| one.only_installed.is_none()) {
-            let command = || one.command.iter().map(|&word| word.to_owned()).collect();
-            let engines = &mut settings.engines;
-            engines.entry(one.name.to_owned()).or_insert_with(command);
+        for (name, command) in in_every_settings() {
+            settings.engines.entry(name).or_insert(command);
         }
         Ok(settings)
     }
