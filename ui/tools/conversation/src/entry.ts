@@ -23,6 +23,7 @@ import {
 } from '@forkline/flab-tool/answer'
 import type { arrivals } from './arriving.ts'
 import { button, make, setText } from './make.ts'
+import { picturesOf } from './pictures.ts'
 import type { replies } from './replies.ts'
 import {
   agentStates,
@@ -43,6 +44,10 @@ export interface Uses {
   /** Asks Flab for the blocks of an answer that have a query. Without it, they are only shown. */
   live?: Lives | undefined
   view: View
+  /** Gives a picture of a message. */
+  picture(id: string): Promise<Blob>
+  /** Aborts when this conversation isn't shown any more. */
+  signal: AbortSignal
   open(address: string): void
   /** Shows what another agent said and did, until `signal` aborts. */
   agent(place: HTMLElement, id: string, signal: AbortSignal): void
@@ -101,13 +106,14 @@ function article(type: string) {
 const timeOf = (at: string) =>
   new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
-function said(first: Entry, { open, view, elsewhere, asking, live }: Uses): Drawn {
+function said(first: Entry, { open, view, picture, signal, elsewhere, asking, live }: Uses): Drawn {
   const element = article(first.type)
   const words = make('div')
   const along = make('div')
   const below = make('p', 'small quiet')
   element.append(words, along, below)
   let isAlong = false
+  let pictures: HTMLElement | undefined
   let source = ''
   let block: Block<string, TextOptions> | undefined
   const answer: Answer = { arriving: false, asking, live }
@@ -150,6 +156,12 @@ function said(first: Entry, { open, view, elsewhere, asking, live }: Uses): Draw
       if (entry.type === 'message' && entry.along && !isAlong) {
         isAlong = true
         along.append(...entry.along.map((card) => wentAlong(card, view)))
+      }
+      if (entry.type === 'message' && entry.pictures?.length && !pictures) {
+        pictures = picturesOf(entry.pictures, picture, signal)
+        element.prepend(pictures)
+        // It can be only pictures.
+        words.hidden = entry.text === ''
       }
       if (entry.text === source && block) return
       source = entry.text
