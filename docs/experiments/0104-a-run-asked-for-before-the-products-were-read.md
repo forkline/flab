@@ -25,11 +25,13 @@ The checks on main failed in the test of what was typed and not sent. After the 
 - Only a list that has been read, or Flab saying that there is no repository, means that there is no product.
 - The form opens at once, says that Flab is still reading the products, and takes what is typed. It chooses a product when they come. If there is none after all, the person gets to where one is added.
 - A tool that asks to start a run gets the same answer, and isn't told that there is no product before that is known.
+- Checking a pull request here had the same fault, and its form waits in the same way.
+- A list that can't be read isn't called one that is still being read: both forms say why, and can try again.
 
 A second failure was looked at, and not explained: in one local run, the test of a cancel with other workers than the listed ones saw two requests more than it makes. It passed 20 times after that. It now says where each request went.
 
 ## Repeat it
 
-`pnpm exec playwright test tests/core/runs.spec.ts -g "asked (for )?before"`. Without the repair, both tests end at "Add a product".
+`pnpm exec playwright test tests/core/runs.spec.ts tests/core/check-here.spec.ts -g "products|asked (for )?before"`, with and without the change of the page.
 
-**Not tested:** WebKit and Firefox. Checking a branch or a pull request here asks the same question of the list and was left as it is: the command is offered only once the list is read, and the other ways need a ticket from a forge first.
+**Not tested:** WebKit and Firefox.

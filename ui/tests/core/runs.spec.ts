@@ -1,8 +1,18 @@
 /** Runs from the page, against a real core. */
 import { existsSync, readFileSync, rmSync } from 'node:fs'
-import type { Page } from '@playwright/test'
 import { command, openRaw, selectRun, title, tool } from '../flab.ts'
-import { expect, list, press, question, runsOf, start, state, test, viewer } from './base.ts'
+import {
+  expect,
+  holdProducts,
+  list,
+  press,
+  question,
+  runsOf,
+  start,
+  state,
+  test,
+  viewer,
+} from './base.ts'
 import { approve, Bench, write } from './bench.ts'
 
 test('a run from start to finish, with a failed check and a rejected change', async ({
@@ -133,16 +143,6 @@ stages:
   expect(bench.git('shop', 'show', 'flab/answer-right:answer')).toBe('right')
 })
 
-/** Holds back what Flab says about the products, until it is let through. */
-async function holdProducts(page: Page) {
-  const gate = Promise.withResolvers<void>()
-  await page.route('**/api/products', async (route) => {
-    await gate.promise
-    await route.continue()
-  })
-  return gate.resolve
-}
-
 test('a run asked for before the products are read waits for them in its form', async ({
   page,
   create,
@@ -176,6 +176,26 @@ test('without a product, a run asked for before that is read goes on to add one'
   read()
   await expect(page.getByLabel('Folder of the product')).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
+})
+
+test('when the products can’t be read, the form for a run says why and can try again', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await bench.serve()
+  await bench.open(page)
+  await page.route('**/api/products', (route) =>
+    route.fulfill({ status: 500, json: { error: 'the disk is gone' } }),
+  )
+  await page.reload()
+  await command(page, 'Start a run')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog).toContainText('Flab couldn’t load your products. The disk is gone')
+  await page.unroute('**/api/products')
+  await dialog.getByRole('button', { name: 'Try again' }).click()
+  await expect(dialog.getByLabel('Product')).toHaveValue('shop')
+  await expect(dialog).not.toContainText('couldn’t load your products')
 })
 
 test('Flab asks before it cancels, and then the agent stops', async ({ page, create }) => {

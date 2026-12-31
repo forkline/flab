@@ -8,7 +8,7 @@ import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import { command, resize, slot, tool } from '../flab.ts'
 import { expectReadable, frameOf, lowControls, sticksOut } from '../look.ts'
-import { expect, test } from './base.ts'
+import { expect, holdProducts, test } from './base.ts'
 import type { Bench } from './bench.ts'
 import { saysWhatItMayDo } from './forms.ts'
 
@@ -321,6 +321,40 @@ test('a stranger’s pull request: the form, a press, the run, and what the card
   await check(page, 'Round to the nearest cent')
   await form(page).getByRole('button', { name: 'Run this code on my computer' }).press('Enter')
   await expect(run.getByText('Checks failed here, on commit')).toBeVisible({ timeout: 20_000 })
+})
+
+test('the command to check, before the products are read, waits for them in its form', async ({
+  page,
+  create,
+}) => {
+  const { bench } = await prepare(create)
+  const board = await openBoard(page, bench)
+  const read = await holdProducts(page)
+  await page.reload()
+  await board.getByRole('button', { name: /^Tidy the log/ }).click()
+  await command(page, 'Check it here: ana/shop#64')
+  await expect(form(page)).toContainText('Flab is still reading your products.')
+  read()
+  await expect(form(page)).toContainText('by kim')
+})
+
+test('a card’s check says why the products can’t be read, and goes on once they are', async ({
+  page,
+  create,
+}) => {
+  const { bench } = await prepare(create)
+  await openBoard(page, bench)
+  await page.route('**/api/products', (route) =>
+    route.fulfill({ status: 500, json: { error: 'the disk is gone' } }),
+  )
+  await page.reload()
+  await check(page, 'Tidy the log')
+  await expect(form(page).getByRole('alert')).toContainText(
+    'Flab couldn’t load your products. The disk is gone',
+  )
+  await page.unroute('**/api/products')
+  await form(page).getByRole('button', { name: 'Try again' }).click()
+  await expect(form(page)).toContainText('by kim')
 })
 
 test('a member of the team, the command, and Stop while it fetches', async ({ page, create }) => {

@@ -30,6 +30,8 @@ import { type Watched, watched } from './watched.svelte.ts'
 interface Props {
   api: FlabApi
   products: Product[]
+  /** Why they can't be read, while there are none. */
+  productsProblem: string | undefined
   /** The name of the product to start with. */
   product: string | undefined
   live: boolean
@@ -46,6 +48,7 @@ interface Props {
 let {
   api,
   products,
+  productsProblem,
   product: first,
   live,
   work,
@@ -239,6 +242,7 @@ const sign = $derived(
     factory,
     starts,
     noEngines,
+    productsProblem,
     going.sign,
     // One that is added makes the list longer.
     kept.notes.added,
@@ -390,6 +394,11 @@ const named = (version: string) => version.replace(/@(.{7}).*/, ' ($1)')
         <span>
           Flab couldn’t load the list of engines. {noEngines}
           <button type="button" onclick={() => tries++}>Try again</button>
+        </span>
+      {:else if name === undefined && productsProblem}
+        <span>
+          Flab couldn’t load your products. {visibly(productsProblem)}
+          <button type="button" onclick={() => api.lookAgain()}>Try again</button>
         </span>
       {:else if name === undefined}
         <span>Flab is still reading your products.</span>
