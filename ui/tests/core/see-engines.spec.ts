@@ -1,5 +1,5 @@
 /** What a person sees of each engine: its version and sign-in, and a try of all of them at once. */
-import { readFileSync } from 'node:fs'
+import { readFileSync, rmSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { resize } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
@@ -214,6 +214,28 @@ test('a try goes on when somebody leaves Setup, and is there when they come back
   bench.let('first')
   await expect(heading(page)).toHaveText('Flab is ready')
   expect(linesOf(bench, 'waiting.log')).toHaveLength(1)
+})
+
+test('while the engine that works is checked again, Setup says so, and is then ready by itself', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  bench.changeSettings({ engines: { opencode: waiting(bench, 'first') }, tool_maker: undefined })
+  bench.let('first')
+  await go(page, bench, 'setup')
+  await page.getByRole('button', { name: 'Check OpenCode' }).click()
+  await expect(heading(page)).toHaveText('Flab is ready')
+
+  rmSync(bench.path('first'))
+  await goTo(page, 'settings/engines/engine-opencode')
+  await page.getByRole('button', { name: 'Check that OpenCode answers' }).click()
+  await expect.poll(() => linesOf(bench, 'waiting.log').length).toBe(2)
+  await goTo(page, 'setup')
+  await expect(result(page, 'OpenCode')).toContainText('Starting it…')
+  await expect(page.getByRole('button', { name: 'Checking…' })).toBeVisible()
+  bench.let('first')
+  await expect(heading(page)).toHaveText('Flab is ready')
 })
 
 test('one that another window is trying is being tried, and its result comes in here too', async ({
