@@ -938,7 +938,7 @@ fn a_person_sees_what_claude_code_would_start_in_a_repository() {
         settings["engines"]["mine"] = json!([flab, "claude-acp", "--claude", flab]);
     });
     let server = bench.serve();
-    let starts = || server.get("/api/products/shop/place")["claude_starts"].clone();
+    let starts = || server.get("/api/products/shop/place")["starts"][0]["starts"].clone();
     assert_eq!(starts(), Value::Null);
 
     let hook = |command: &str| {

@@ -346,9 +346,6 @@ pub struct Where {
     /// has something.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub starts: Vec<RepositoryStarts>,
-    /// The entry of Claude Code once more, for the page, until it reads `starts`.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub claude_starts: Vec<Starts>,
 }
 
 impl Where {
@@ -539,12 +536,6 @@ async fn repository_starts(
         }
     }
     all
-}
-
-/// For [`Where::claude_starts`]. It goes when the page reads [`Where::starts`].
-fn for_the_old_page(starts: &[RepositoryStarts]) -> Vec<Starts> {
-    let claude = starts.iter().find(|one| one.kind == "claude");
-    claude.map_or_else(Vec::new, |one| one.starts.clone())
 }
 
 /// Tells `null` from a field that is missing.
@@ -850,7 +841,6 @@ impl Core {
         };
         let starts = repository_starts(harness::repositories(), &folder, commit.as_deref()).await;
         Ok(Where {
-            claude_starts: for_the_old_page(&starts),
             starts,
             repository: repository.to_owned(),
             repositories: product.repositories.clone(),
@@ -883,7 +873,6 @@ impl Core {
         let (commit, changed) = checkout.map(|one| (one.commit, one.changed)).unzip();
         let starts = repository_starts(harness::repositories(), &folder, commit.as_deref()).await;
         Ok(Where {
-            claude_starts: for_the_old_page(&starts),
             starts,
             repositories: Vec::new(),
             repository: String::new(),
@@ -1556,7 +1545,6 @@ mod tests {
 
         let starts = repository_starts(looked(), dir.path(), None).await;
         assert_eq!(kinds(&starts), ["third"]);
-        assert_eq!(for_the_old_page(&starts), []);
 
         fs::write(
             dir.path().join(".mcp.json"),
@@ -1567,6 +1555,6 @@ mod tests {
         assert_eq!(kinds(&starts), ["claude", "third"]);
         assert_eq!(starts[1].name, "Third");
         assert_eq!(starts[1].starts[0].file, "third.json");
-        assert_eq!(for_the_old_page(&starts), starts[0].starts);
+        assert_eq!(starts[0].starts[0].file, ".mcp.json");
     }
 }
