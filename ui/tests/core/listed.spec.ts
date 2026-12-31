@@ -77,12 +77,42 @@ test('the engine’s title arrives by itself, and yours is set from the keyboard
 }) => {
   const update = { sessionUpdate: 'session_info_update', title: 'Round the totals' }
   const names: Step = { send: ['session/update', { sessionId: 's1', update }] }
-  const bench = await create({ talk: [[{ say: 'I look.' }, names, 'until_cancelled']] })
+  const bench = await create()
+  const until = (name: string) => ({ until_exists: bench.path(name) })
+  // A command that runs on keeps the engine after the turn.
+  const runs = (commands: string[]): Step => {
+    const meta = { 'flab/running': { by_itself: false, commands } }
+    const running = { sessionUpdate: 'session_info_update', _meta: meta }
+    return { send: ['session/update', { sessionId: 's1', update: running }] }
+  }
+  const script: Step[] = [
+    { say: 'I look.' },
+    'end_turn',
+    runs(['sleep 1']),
+    until('go'),
+    names,
+    until('seen'),
+    runs([]),
+  ]
+  bench.changeSettings({ engines: { opencode: bench.engine('talk', [script]) } })
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Why is a cent missing?')
   const bar = (name: string) =>
     slot(page, 'Conversation').getByRole('heading', { name, exact: true })
+  // The title comes after the turn, and alone: the list has read all that is before it.
+  const record = async () => {
+    const [one] = (await bench.flab('conversations')).conversations
+    const file = one && join(bench.data, 'conversations', one.ref.id, 'events.jsonl')
+    return file && bench.exists(file) ? readFileSync(file, 'utf8') : ''
+  }
+  await expect.poll(record).toContain('turn.ended')
+  await expect.poll(record).toContain('flab/running')
+  await expect
+    .poll(async () => (await bench.flab('conversations')).conversations[0]?.title)
+    .toBe('Why is a cent missing?')
+  await expect(bar('Why is a cent missing?')).toBeVisible()
+  bench.let('go')
   await expect(bar('Round the totals')).toBeVisible()
   const list = tool(page, 'Conversations')
   await expect(list.getByRole('button', { name: /Round the totals/ })).toBeVisible()
@@ -113,4 +143,5 @@ test('the engine’s title arrives by itself, and yours is set from the keyboard
   await field.press('Enter')
   await expect(form).toHaveCount(0)
   await expect(bar('Round the totals')).toBeVisible()
+  bench.let('seen')
 })

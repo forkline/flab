@@ -560,3 +560,41 @@ fn the_engines_title_is_the_one_of_the_list_and_changes_no_order() {
     let emptied = server.post(&change, &json!({"title": ""}));
     assert_eq!(emptied["title"], "Round the totals");
 }
+
+#[test]
+fn a_title_that_comes_after_the_turn_and_alone_is_in_the_list() {
+    let bench = Bench::talking(&json!([]));
+    let wait = |name: &str| json!({"until_exists": bench.path(name)});
+    let names = json!({"send": ["session/update", {"sessionId": "s1", "update": {
+        "sessionUpdate": "session_info_update", "title": "Round the totals",
+    }}]});
+    // A command that runs on keeps the engine after the turn.
+    let runs = |commands: &[&str]| {
+        json!({"send": ["session/update", {"sessionId": "s1", "update": {
+            "sessionUpdate": "session_info_update",
+            "_meta": {"flab/running": {"by_itself": false, "commands": commands}},
+        }}]})
+    };
+    let script = json!([[
+        {"say": "Done."}, "end_turn", runs(&["sleep 1"]), wait("go"), names, wait("seen"),
+        runs(&[]),
+    ]]);
+    bench.change_settings(|settings| {
+        settings["engines"]["opencode"][2] = script.to_string().into();
+    });
+    let server = bench.serve();
+    let conversation = start(&server, "Why is a cent missing?", json!({}));
+    let record = bench.talk_dir(&conversation).join("events.jsonl");
+    wait_until("the turn to end, with its command", || {
+        fs::read_to_string(&record)
+            .is_ok_and(|record| record.contains("turn.ended") && record.contains("flab/running"))
+    });
+    // The list has read all there is, so the title is all that is new.
+    let title = |server: &Server| listed(server, &conversation)["title"].clone();
+    assert_eq!(title(&server), "Why is a cent missing?");
+    bench.let_go();
+    wait_until("the engine’s title", || {
+        title(&server) == "Round the totals"
+    });
+    fs::write(bench.path("seen"), "").unwrap();
+}

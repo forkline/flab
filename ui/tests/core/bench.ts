@@ -47,6 +47,8 @@ export type Step =
   | 'answered'
   | { take_back: number }
   | { think: number }
+  /** Ends the turn, and goes on with the next steps in the background. */
+  | 'end_turn'
   | 'until_cancelled'
   /** Works without a sign until this file is there. */
   | { until_exists: string }
