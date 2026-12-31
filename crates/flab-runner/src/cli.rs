@@ -10,6 +10,7 @@ use clap::{Args, Subcommand};
 use flab_factory::{Factory, Problem, Product};
 use flab_runner::CancellationToken;
 use flab_runner::asker::Asker;
+use flab_runner::harness;
 use flab_runner::run::{self, Context as RunContext, Report, Request};
 use flab_runner::talk;
 
