@@ -285,8 +285,6 @@ export interface EngineAbout {
   kind?: 'claude' | 'opencode'
   /** The mode that it had when it last opened a session on this computer. */
   last_mode?: Conversation['mode']
-  /** The one of its own settings, as the latest conversation began with it. */
-  own_mode?: Conversation['mode']
   /** What could be chosen then. */
   modes?: Mode[]
   /** The program that it needs, if that isn't on the computer of Flab. */

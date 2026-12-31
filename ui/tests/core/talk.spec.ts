@@ -1609,35 +1609,45 @@ test('the field names the mode of a new conversation also before its engine has 
   await expect(choice(page)).toContainText(' · Plan')
 })
 
-test('a new conversation names the mode of the engine’s own settings', async ({ page, create }) => {
+test('the field names no mode of a new conversation that nobody chose or said', async ({
+  page,
+  create,
+}) => {
   const bench = await create({ talk: [] })
-  gated(
-    bench,
-    claude(bench, { mode: 'bypassPermissions', turns: [[{ say: 'One.' }], [{ say: 'Two.' }]] }),
-  )
+  const turns = [[{ say: 'One.' }], [{ say: 'Two.' }]]
+  gated(bench, claude(bench, { mode: 'default', turns }))
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'First')
   await ended(bench, 1)
-  // One that somebody chooses for a conversation is only its own.
+  await expect(choice(page)).not.toContainText(/settings|ask/i)
+
+  // The settings of the engine can say another one by now, or for another folder.
+  bench.write('claude/script.json', JSON.stringify({ mode: 'bypassPermissions', turns }))
+  await command(page, 'New conversation')
+  await expect(choice(page)).toContainText(' · As in its settings')
   await openChoice(page)
   const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await mode.selectOption({ label: 'Plan' })
-  await page.keyboard.press('Escape')
-  await write(page, 'Go on')
-  await ended(bench, 2)
-  await expect(choice(page)).toContainText(' · Plan')
-
-  await command(page, 'New conversation')
-  await expect(choice(page)).toContainText(' · Asks nothing')
-  // Nobody chose it, so the list says whose it is.
-  await openChoice(page)
   await expect(mode.locator('option:checked')).toHaveText('As in its settings')
   await page.keyboard.press('Escape')
   rmSync(bench.path('go'))
   await write(page, 'Second')
   await expect(strip(page).getByText('Waits for the engine')).toBeVisible()
+  await expect(choice(page)).toContainText(' · As in its settings')
+  await openChoice(page)
+  await expect(mode.locator('option:checked')).toHaveText('As in its settings')
+  await page.keyboard.press('Escape')
+  // Then the engine says it.
+  bench.let('go')
   await expect(choice(page)).toContainText(' · Asks nothing')
+  await expect(choice(page)).not.toContainText('settings')
+
+  // Also where there is little room.
+  await command(page, 'New conversation')
+  await page.setViewportSize({ width: 320, height: 640 })
+  const words = choice(page).getByText('As in its settings')
+  await expect(words).toBeVisible()
+  await expect.poll(() => words.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true)
 })
 
 test('a mode that the engine does not go back to holds the message until another is chosen', async ({

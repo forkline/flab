@@ -61,9 +61,6 @@ pub struct ConversationSummary {
     /// The mode that its latest session was opened with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub opened: Option<flab_runner::Opened>,
-    /// The mode of the engine's own settings when it began.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub own_mode: Option<flab_runner::Mode>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started: Option<Timestamp>,
     #[serde(
@@ -437,10 +434,6 @@ pub struct EngineAbout {
     /// The mode that it had when it last opened a session for a conversation on this computer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_mode: Option<flab_runner::Mode>,
-    /// The one of its own settings, as the latest conversation began with it. A new one that nobody
-    /// chooses a mode for gets it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub own_mode: Option<flab_runner::Mode>,
     /// What could be chosen then.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub modes: Vec<flab_runner::Mode>,
@@ -587,22 +580,15 @@ impl Core {
                 let about = EngineAbout {
                     kind,
                     last_mode: None,
-                    own_mode: None,
                     modes: Vec::new(),
                     missing: missing_of(command),
                 };
                 (name.clone(), about)
             })
             .collect();
-        let mut conversations = self.index()?.conversations()?;
-        conversations.sort_by_key(|one| one.started);
-        for one in &conversations {
-            let engine = one.engine.as_ref().and_then(|name| about.get_mut(name));
-            if let (Some(about), Some(mode)) = (engine, &one.own_mode) {
-                about.own_mode = Some(mode.clone());
-            }
-        }
-        let mut opened: Vec<_> = conversations
+        let mut opened: Vec<_> = self
+            .index()?
+            .conversations()?
             .into_iter()
             .filter_map(|one| Some((one.engine?, one.opened?)))
             .collect();
@@ -1355,7 +1341,6 @@ pub(crate) fn read(
                 model: None,
                 mode: None,
                 opened: None,
-                own_mode: None,
                 started: None,
                 started_by: None,
                 automation: None,
@@ -1422,7 +1407,6 @@ pub(crate) fn read(
         model: report.model.or(about.engine.model),
         mode: report.mode,
         opened: report.opened,
-        own_mode: report.own_mode,
         started: Some(about.at),
         started_by: about.by,
         automation: about.automation,

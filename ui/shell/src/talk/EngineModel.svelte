@@ -42,7 +42,10 @@ interface Props {
   onEngine(name: string): void
   /** Empty for the usual one, or else the engine’s own. Only before the first message. */
   onModel(value: string): void
-  /** What the engine offers, and the one that it uses now, if it runs already. */
+  /**
+   * What the engine offers, and the one that it said for this conversation. Before that, nobody knows
+   * which one it is: its settings can say another one for each folder.
+   */
   modes: Mode[]
   mode: Mode | undefined
   /** The one that a person chose and the engine doesn’t use yet. */
@@ -89,11 +92,13 @@ const what = $derived(
     counts && counts !== 'default' ? `${title} · ${nameOfModel(known, counts)}` : title,
   ),
 )
+const ofSettings = 'As in its settings'
 /** The mode too, unless it is the one that asks before changes, or nobody knows how much it asks. */
 const how = $derived.by(() => {
+  if (!modes.some(({ asks }) => asks)) return ''
+  if (!chosenMode && !mode) return ofSettings
   const counting = chosenMode ? modes.find((one) => one.mode === chosenMode) : mode
-  const tells = modes.some(({ asks }) => asks)
-  if (!counting || !tells || counting.asks === 'changes') return ''
+  if (!counting || counting.asks === 'changes') return ''
   return visibly(counting.name ?? counting.mode)
 })
 /** Where there is little room, only the model. */
@@ -312,7 +317,7 @@ $effect(() => {
             value={chosenMode ?? (conversation && mode?.mode) ?? ''}
             onchange={(event) => onMode(event.currentTarget.value)}
           >
-            {#if !conversation}<option value="">As in its settings</option>{/if}
+            {#if !conversation || (!mode && !chosenMode)}<option value="">{ofSettings}</option>{/if}
             {#each modes as one (one.mode)}
               <option value={one.mode}>
                 {visibly(one.name ?? one.mode)}{one.mode === chosenMode && conversation

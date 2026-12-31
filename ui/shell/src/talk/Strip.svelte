@@ -1572,7 +1572,7 @@ $effect(() => {
               }}
               onModel={chooseModel}
               modes={(conversation && talk?.opened?.modes) || (wish.about[engine]?.modes ?? [])}
-              mode={talk?.mode ?? (conversation && !talk ? undefined : wish.about[engine]?.own_mode)}
+              mode={conversation ? talk?.mode : undefined}
               chosenMode={(conversation ? talk?.chosen_mode : wish.mode) || undefined}
               onMode={chooseMode}
               onOpen={() => void models?.read()}
