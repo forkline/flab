@@ -150,6 +150,8 @@ const hasSwitch = $derived(isNarrow && (id !== undefined || current !== undefine
 const looks = $derived(hasSwitch && seen.look)
 /** Then only what is made is seen, and the field is with the conversation. */
 const isLow = $derived(looks && !writes && room > 0 && height > 0 && room - height < least)
+/** An agent waits for an answer, which is on the other side. */
+const asks = $derived((talk?.open?.length ?? 0) > 0)
 const look = (on: boolean) => keepSeen({ ...seen, look: on })
 /** It goes onto a card in the field, so the field has to be there. */
 async function pointedAt(found: Parameters<Talking['pointedAt']>[0]) {
@@ -196,7 +198,9 @@ const title = $derived(
 >
   {#if hasSwitch}
     <fieldset class={['switch', id && 'beside']} aria-label="What to see">
-      <button aria-pressed={!looks} onclick={() => look(false)}>Talk</button>
+      <button aria-pressed={!looks} onclick={() => look(false)}>
+        Talk{#if asks && looks}{' '}<span class="new">asks you</span>{/if}
+      </button>
       <button aria-pressed={looks} onclick={() => look(true)}>
         Look{#if fresh > 0 && !looks}{' '}<span class="new">{fresh} new</span>{/if}
       </button>

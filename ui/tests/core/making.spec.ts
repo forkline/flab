@@ -24,6 +24,7 @@ import {
   wish,
 } from './making.ts'
 import { cost, writePanel } from './panels.ts'
+import { asks } from './talking.ts'
 
 const read = (bench: Bench, file: string) => readFileSync(bench.path(`flab/tools/${file}`), 'utf8')
 const isPhone = (page: Page) => (page.viewportSize()?.width ?? 0) < 760
@@ -352,6 +353,63 @@ async function changeCounter(page: Page, bench: Bench) {
   await look(page)
   await expect(madeTool(page).getByRole('button', { name: 'Pressed 0' })).toBeVisible()
 }
+
+test('at 320, “Talk” says that somebody waits for an answer', async ({ page, create }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const bench = await create({
+    maker: [[shows('counter', counter), asks('cargo test'), 'answered', { say: 'It counts.' }]],
+  })
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await openMaking(page)
+  await send(page, 'Count something for me')
+  await side(page, 'Look').click()
+  await expect(side(page, 'Talk')).toHaveText('Talk asks you')
+  expect(await sticksOut(page)).toEqual(fits)
+  await expectReadable(page)
+  await side(page, 'Talk').click()
+  await expect(side(page, 'Talk')).toHaveText('Talk')
+  const no = page.getByRole('button', { name: 'No', exact: true })
+  await untilItCounts(no)
+  await no.click()
+  await side(page, 'Look').click()
+  await expect(side(page, 'Talk')).toHaveText('Talk')
+})
+
+test('what was put away says so', async ({ page, create }) => {
+  const bench = await create({ maker: [[shows('counter', counter)]] })
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await openMaking(page)
+  await send(page, 'Count something for me')
+  const button = (name: string) => stage(page).getByRole('button', { name, exact: true })
+  const isNot = stage(page).getByText('Not kept yet', { exact: true })
+  await expect(isNot).toBeVisible()
+  await untilItCounts(button('Put it away'))
+  await button('Put it away').click()
+  await expect(stage(page).getByText('Put away', { exact: true })).toBeVisible()
+  await expect(isNot).toHaveCount(0)
+  await expect(button('Put it away')).toHaveCount(0)
+})
+
+test('what to try a tool with has room above it', async ({ page, create }) => {
+  const about = `${counter['extension.yaml']}inputs: { product: flab/product }\n`
+  const bench = await create({
+    maker: [[shows('counter', { ...counter, 'extension.yaml': about })]],
+  })
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await openMaking(page)
+  await send(page, 'Count something for me')
+  const choice = stage(page).getByLabel('Try it with the product')
+  await expect(choice).toBeVisible()
+  const room = await choice.evaluate((element) => {
+    const view = element.closest('.view')?.getBoundingClientRect().top ?? 0
+    return element.getBoundingClientRect().top - view
+  })
+  expect(room).toBeGreaterThanOrEqual(8)
+})
+
 const point = (page: Page) => page.getByRole('button', { name: 'Point' })
 /** The cards that go along with the message. */
 const cards = (page: Page) => page.getByRole('region', { name: 'What goes along' })

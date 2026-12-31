@@ -251,7 +251,7 @@ const selected = $derived(
   }
 
   .fills > label {
-    padding: 0 var(--flab-space-panel);
+    padding: 8px var(--flab-space-panel) 0;
   }
 
   select {

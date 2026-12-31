@@ -434,7 +434,7 @@ const isOff = (can: boolean | undefined) => !can || made?.busy || !steady.ready
           </div>
         {/if}
       {:else}
-        <p><strong>Not kept yet</strong></p>
+        <p><strong>{shown.decided === 'put_away' ? 'Put away' : 'Not kept yet'}</strong></p>
         {#if onRedo}
           <button aria-disabled={isOff(true)} onclick={press(true, onRedo)}>Redo</button>
         {/if}
