@@ -153,8 +153,12 @@ function writer({ heading = 2, onLink }: TextOptions) {
       case 'image':
         // Loading it would tell somebody that you're reading this.
         return pointer(token.href, new Text(`Image: ${decode(token.text) || 'without a name'}`))
-      case 'link':
-        return pointer(token.href, fill(make('bdi'), token.tokens, depth))
+      case 'link': {
+        const words = fill(make('bdi'), token.tokens, depth)
+        // A line break has no text, so the words on both sides of it would read as one.
+        for (const broken of words.querySelectorAll('br')) broken.replaceWith(' ')
+        return pointer(token.href, words)
+      }
       default:
         return new Text('text' in token ? String(token.text) : token.raw)
     }

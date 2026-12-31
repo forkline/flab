@@ -1,5 +1,6 @@
 import { expect, type Frame } from '@playwright/test'
 import { partsOf } from '../shell/src/form/told.ts'
+import { openedByItself } from '../tool/src/address.ts'
 import { test } from './pressing.ts'
 import { openTry } from './try.ts'
 
@@ -49,6 +50,15 @@ test('words count as the address only as they are drawn', async ({ page }) => {
     ['[**http://a.example/**](http://a.example/)', 'http://a.example/'],
     ['[`http://a.example/`](http://a.example)', 'http://a.example/'],
     ['[http://a.example/?a&amp;b](http://a.example/?a&b)', 'http://a.example/?a&b'],
+    // A line break parts the words, with two spaces or with a backslash before it.
+    [
+      '[http://good.example.  \nevil.example/](http://good.example.evil.example/)',
+      'http://good.example. evil.example/ (http://good.example.evil.example/)',
+    ],
+    [
+      '[**http://good.example.\\\nevil.example/**](http://good.example.evil.example/)',
+      'http://good.example. evil.example/ (http://good.example.evil.example/)',
+    ],
   ] as const) {
     expect(await reads(frame, source), source).toBe(shown)
   }
@@ -104,4 +114,18 @@ test('what a connector says to do has the same rule', () => {
     expect(links(`See ${address} now`), JSON.stringify(address)).toEqual([[address, to]])
   }
   expect(links('See https://b\u0430nk.example/ now')[0]?.[1]).toMatch(/^https:\/\/xn--/)
+})
+
+test('the browser opens by itself only a web address without a name before its host', () => {
+  expect(openedByItself('https://example.com/pull/1')?.href).toBe('https://example.com/pull/1')
+  expect(openedByItself('http://example.com')?.href).toBe('http://example.com/')
+  for (const address of [
+    'https://github.com@evil.example/pull/1',
+    'https://user:secret@evil.example/',
+    'javascript:alert(1)',
+    'not an address',
+    undefined,
+  ]) {
+    expect(openedByItself(address), String(address)).toBeUndefined()
+  }
 })

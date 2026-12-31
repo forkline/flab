@@ -19,7 +19,8 @@ async function copy(command: string) {
 </script>
 
 <div class="told">
-  {#each parts as part (`${part.is} ${part.text}`)}
+  <!-- A text can say the same twice, so only the place tells the parts apart. -->
+  {#each parts as part, at (at)}
     {#if part.is === 'words'}<span>{visibly(part.text)}</span>
     {:else if part.is === 'link'}<a href={part.text} target="_blank" rel="noopener noreferrer">{visibly(part.text.slice('https://'.length))}</a>{#if part.to}<span class="target"> (<bdi>{part.to}</bdi>)</span>{/if}
     {:else}

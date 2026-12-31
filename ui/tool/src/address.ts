@@ -15,3 +15,13 @@ export function saysTarget(words: string, target: string) {
  */
 export const hostBehindName = ({ username, password, host }: URL) =>
   username || password ? host : undefined
+
+/**
+ * The address, if the browser may open it from a link by itself, where nothing asks first: one of
+ * the web, without a name before its host.
+ */
+export function openedByItself(address: string | undefined): URL | undefined {
+  const url = URL.parse(address ?? '')
+  const isWeb = url?.protocol === 'http:' || url?.protocol === 'https:'
+  return url && isWeb && hostBehindName(url) === undefined ? url : undefined
+}

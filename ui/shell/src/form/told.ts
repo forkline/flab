@@ -1,4 +1,4 @@
-import { hostBehindName, saysTarget } from '@forkline/flab-tool/address'
+import { openedByItself, saysTarget } from '@forkline/flab-tool/address'
 
 /** A text of the core or of a connector, in the parts that a page shows in different ways. */
 export type Told =
@@ -35,7 +35,7 @@ export function partsOf(text: string): Told[] {
 
 /** A name before the host reads like the host, so such an address is never one to press. */
 function linkOf(text: string): Told | undefined {
-  const url = URL.parse(text)
-  if (!url || hostBehindName(url) !== undefined) return
+  const url = openedByItself(text)
+  if (!url) return
   return { is: 'link', text, ...(!saysTarget(text, url.href) && { to: url.href }) }
 }
