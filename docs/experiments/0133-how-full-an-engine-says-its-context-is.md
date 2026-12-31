@@ -51,10 +51,10 @@ With the real account, as Flab starts it, both said 1,000,000 for Haiku, and `to
 ## What follows
 
 - Flab keeps `used` and `size` as the engine said them last, and reads a size of 0 as unknown.
-- For Claude Code the adapter asks `get_context_usage` after each `result`, and passes on no window of a `result`.
+- For Claude Code the adapter asks `get_context_usage` after each `result`, and passes on no window of a `result`. It marks what it says, so that the size in older records isn't taken.
 - After a summary of OpenCode that went through, Flab drops what was said before until OpenCode says it again. When Flab announces `session.compaction` ([H7](../plans/workspace-and-harnesses.md#the-parts)), OpenCode says it in another way, and this has to move with it.
-- For a model of your own without a size, OpenCode shows one of 200,000. Flab can't tell it from a real one. The size in OpenCode's settings repairs it.
-- A description is cut after 500 characters.
+- For a model of your own without a size, OpenCode says 200,000. A model can have exactly that, so Flab gives this one size with `size_unsure: true`, and nothing is to be warned from it. The size in OpenCode's settings repairs any other.
+- A description keeps its beginning, up to 500 characters. A name is never cut.
 
 ## Not tested
 

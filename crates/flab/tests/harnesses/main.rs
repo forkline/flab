@@ -186,7 +186,7 @@ fn tells(harness: &Harness, engine: &str) -> Vec<String> {
             Ok(report) => {
                 let said = report.usage.context.expect("it was waited for");
                 let size = harness.window.unwrap_or(said.size);
-                if said.size != size || said.used == 0 || said.used > said.size {
+                if said.size != size || said.size_unsure || said.used == 0 || said.used > size {
                     lines.push(format!("{engine} · context · it says {said:?}"));
                 }
             }

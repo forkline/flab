@@ -26,6 +26,15 @@ const KINDS: usize = 50;
 const COMMANDS: usize = 500;
 const COMMAND: usize = 200;
 const COMMAND_SAYS: usize = 500;
+/// Under this in the `_meta` of a `usage_update`, the adapter says what its numbers are. One
+/// without it is from a time when the size was the window of a model, which can be larger than what
+/// the session has.
+pub const CONTEXT_MARK: &str = "flab/context";
+/// They are what Claude Code says of the session, and a size of 0 says that it isn't known.
+pub const CONTEXT_OF_SESSION: &str = "session";
+/// They are none: what Claude Code says comes after this, and until then what it said last holds.
+pub const CONTEXT_FOLLOWS: &str = "follows";
+
 /// The code of the answer to a prompt when `claude` can't be used any more. The runner sends
 /// nothing more to an adapter that says so.
 const ENDED: i32 = -32050;
@@ -132,9 +141,21 @@ pub struct Adapter {
     answering: String,
     /// What the session cost so far, as of the latest turn.
     cost: f64,
+    /// The question about the context whose answer still counts.
+    context_asked: Option<String>,
+    /// How often it was asked.
+    contexts: u64,
     skipped: BTreeMap<String, u64>,
     pub version: Option<String>,
     writing: Writing,
+}
+
+/// Not longer than `longest` characters, with "…" where the rest was.
+fn beginning(text: &str, longest: usize) -> String {
+    if text.chars().count() <= longest {
+        return text.to_owned();
+    }
+    text.chars().take(longest - 1).chain(['…']).collect()
 }
 
 /// A `/name` that stands alone anywhere in a message gives Claude Code the person's leave to run a
@@ -160,7 +181,7 @@ const HELLO: &str = "flab-initialize";
 const SETTINGS: &str = "flab-settings";
 /// The id of the request that sets something.
 const SET: &str = "flab-set";
-/// The id of the request that asks how full the context is.
+/// What the ids of the requests that ask how full the context is begin with.
 const CONTEXT: &str = "flab-context";
 /// The ids of the requests about MCP servers.
 const SERVERS: &str = "flab-servers";
@@ -318,6 +339,10 @@ impl Adapter {
         else {
             return self.refuse(&id, -32602, "this can't be set now");
         };
+        // What was asked about the context is of the model before.
+        if name == "model" {
+            self.context_asked = None;
+        }
         self.setting = Some(Setting {
             request: id,
             name: name.to_owned(),
@@ -515,6 +540,12 @@ impl Adapter {
             }
             Some("session_state_changed") => return self.state_now(&message["state"]),
             Some("background_tasks_changed") => return self.background(&message["tasks"]),
+            // Also in the middle of a turn, and what was said of the context is of before.
+            Some("compact_boundary") if message["parent_tool_use_id"].is_null() => {
+                self.context_asked = None;
+                self.speaker = None;
+                return self.usage(0, 0, CONTEXT_OF_SESSION);
+            }
             _ => {}
         }
         if let Some(session) = &mut self.session
@@ -628,6 +659,8 @@ impl Adapter {
 
     fn answered_by(&mut self, model: String) {
         if model != self.answering {
+            // What was asked about the context is of the model before.
+            self.context_asked = None;
             self.answering.clone_from(&model);
             self.options_changed(Some(model));
         }
@@ -818,7 +851,7 @@ impl Adapter {
                 }
             }
             Some(SET) if self.setting.is_some() => self.was_set(response),
-            Some(CONTEXT) => self.said_context(response),
+            Some(id) if id.starts_with(CONTEXT) => self.said_context(id, response),
             Some(HELLO) if self.is_opening() => self.said_hello(response, outcome),
             Some(SETTINGS) if self.is_opening() => self.said_settings(response),
             Some(SERVERS) if self.is_opening() => self.servers_added(response),
@@ -845,10 +878,11 @@ impl Adapter {
         let known = names.clone().filter_map(|one| one["name"].as_str());
         self.commands_known = known.map(str::to_lowercase).collect();
         let names = names.filter_map(|one| {
-            let text = |of: &str, most| tools::cut(one[of].as_str().unwrap_or_default(), most);
-            let name = text("name", COMMAND);
-            let description = text("description", COMMAND_SAYS);
-            (!name.is_empty()).then(|| json!({"name": name, "description": description}))
+            // A name that was cut couldn't be sent, so one that is too long is left out.
+            let name = one["name"].as_str().unwrap_or_default();
+            let fits = !name.is_empty() && name.chars().count() <= COMMAND;
+            let says = one["description"].as_str().unwrap_or_default();
+            fits.then(|| json!({"name": name, "description": beginning(says, COMMAND_SAYS)}))
         });
         self.names = names.take(COMMANDS).collect();
         let models = response["models"].as_array();
@@ -969,10 +1003,8 @@ impl Adapter {
         let (tokens, cost) = session.tally.add(result);
         self.cost = cost;
         // Not from the result: the window that it names can be larger than the session's.
-        self.usage(0, 0);
-        // Once for each result, so it repeats no more than turns do. Its answer isn't waited for.
-        let context = json!({"subtype": "get_context_usage", "detail": "summary"});
-        self.control(CONTEXT, context);
+        self.usage(0, 0, CONTEXT_FOLLOWS);
+        self.ask_context();
         // A turn that Claude Code began itself, after an agent in the background ended.
         let own = result["origin"]["kind"] == "task-notification"
             || result["origin"] == "task-notification";
@@ -1016,23 +1048,41 @@ impl Adapter {
         }
     }
 
-    /// The cost so far, and how full the context is. A size of 0 says that this isn't known.
-    fn usage(&mut self, used: u64, size: u64) {
-        let cost = json!({"amount": self.cost, "currency": "USD"});
-        self.update(
-            json!({"sessionUpdate": "usage_update", "used": used, "size": size, "cost": cost}),
+    /// Once for each result, so it repeats no more than turns do. Nothing waits for the answer.
+    fn ask_context(&mut self) {
+        self.contexts += 1;
+        let id = format!("{CONTEXT}-{}", self.contexts);
+        self.control(
+            &id,
+            json!({"subtype": "get_context_usage", "detail": "summary"}),
         );
+        self.context_asked = Some(id);
+    }
+
+    /// The cost so far, and how full the context is, with what [`CONTEXT_MARK`] says of it.
+    fn usage(&mut self, used: u64, size: u64, what: &str) {
+        let cost = json!({"amount": self.cost, "currency": "USD"});
+        self.update(json!({
+            "sessionUpdate": "usage_update", "used": used, "size": size, "cost": cost,
+            "_meta": {CONTEXT_MARK: what},
+        }));
     }
 
     /// The answer to `get_context_usage`. A `claude` that can't say it leaves it unknown.
-    fn said_context(&mut self, response: &Value) {
+    fn said_context(&mut self, id: &str, response: &Value) {
+        // Of an earlier turn or model, or of before a summary.
+        if self.context_asked.as_deref() != Some(id) {
+            return;
+        }
+        self.context_asked = None;
         let said = &response["response"];
         let numbers = (said["totalTokens"].as_u64(), said["maxTokens"].as_u64());
-        if let (true, (Some(used), Some(size @ 1..))) = (response["subtype"] == "success", numbers)
-        {
-            self.speaker = None;
-            self.usage(used, size);
-        }
+        let (used, size) = match numbers {
+            (Some(used), Some(size)) if response["subtype"] == "success" => (used, size),
+            _ => (0, 0),
+        };
+        self.speaker = None;
+        self.usage(used, size, CONTEXT_OF_SESSION);
     }
 
     fn end_turn(&mut self, end: Result<Value, String>) {
@@ -1171,8 +1221,8 @@ mod tests {
         }
     }
 
-    /// The usage that the client was told, as `used`, `size` and cost.
-    fn usages(adapter: &mut Adapter) -> Vec<(u64, u64, f64)> {
+    /// The usage that the client was told, as `used`, `size`, cost and what the numbers are.
+    fn usages(adapter: &mut Adapter) -> Vec<(u64, u64, f64, String)> {
         let told = adapter.to_client.drain(..);
         let updates = told.map(|message| message["params"]["update"].clone());
         let usages = updates.filter(|update| update["sessionUpdate"] == "usage_update");
@@ -1180,7 +1230,9 @@ mod tests {
         usages
             .map(|one| {
                 let cost = one["cost"]["amount"].as_f64().expect("a cost");
-                (number(&one["used"]), number(&one["size"]), cost)
+                let what = one["_meta"][CONTEXT_MARK].as_str().expect("a mark");
+                let (used, size) = (number(&one["used"]), number(&one["size"]));
+                (used, size, cost, what.to_owned())
             })
             .collect()
     }
@@ -1210,7 +1262,7 @@ mod tests {
         );
         // The turn is answered at once, and no size is claimed yet.
         assert!(a.to_client.iter().any(|one| one["id"] == 2));
-        assert_eq!(usages(a), [(0, 0, 0.5)]);
+        assert_eq!(usages(a), [(0, 0, 0.5, CONTEXT_FOLLOWS.to_owned())]);
         let asked = std::mem::take(&mut a.to_claude);
         assert_eq!(asked.len(), 1, "{asked:?}");
         assert_eq!(
@@ -1220,7 +1272,8 @@ mod tests {
         let id = asked[0]["request_id"].as_str().expect("an id").to_owned();
         let said = json!({"totalTokens": 32_500, "maxTokens": 400_000});
         answers(a, &id, "success", said);
-        assert_eq!(usages(a), [(32_500, 400_000, 0.5)]);
+        let session = CONTEXT_OF_SESSION.to_owned();
+        assert_eq!(usages(a), [(32_500, 400_000, 0.5, session)]);
         assert!(a.to_claude.is_empty());
     }
 
@@ -1229,17 +1282,109 @@ mod tests {
         for (subtype, said) in [
             ("error", json!({"totalTokens": 1, "maxTokens": 2})),
             ("success", json!({"totalTokens": 1})),
-            ("success", json!({"totalTokens": 1, "maxTokens": 0})),
             ("success", json!({"maxTokens": 2})),
         ] {
             let mut adapter = open();
             result(&mut adapter);
             adapter.to_claude.clear();
             adapter.to_client.clear();
-            answers(&mut adapter, CONTEXT, subtype, said);
-            assert!(usages(&mut adapter).is_empty());
+            let id = adapter.context_asked.clone().expect("it asked");
+            answers(&mut adapter, &id, subtype, said);
+            let unknown = (0, 0, 0.0, CONTEXT_OF_SESSION.to_owned());
+            assert_eq!(usages(&mut adapter), [unknown]);
             assert!(adapter.to_claude.is_empty());
         }
+    }
+
+    fn begins(adapter: &mut Adapter, model: &str) {
+        let message = json!({"id": "m", "model": model});
+        let event = json!({"type": "message_start", "message": message});
+        claude(
+            adapter,
+            &json!({"type": "stream_event", "parent_tool_use_id": null, "event": event}),
+        );
+    }
+
+    /// Ends a turn, and returns the id of the question about the context.
+    fn ends(adapter: &mut Adapter) -> String {
+        result(adapter);
+        adapter.to_client.clear();
+        adapter.to_claude.clear();
+        adapter.context_asked.clone().expect("it asked")
+    }
+
+    #[test]
+    fn an_answer_about_the_context_of_another_turn_or_model_is_thrown_away() {
+        let said = || json!({"totalTokens": 1, "maxTokens": 2});
+        let mut adapter = open();
+        let a = &mut adapter;
+        let first = ends(a);
+        let second = ends(a);
+        answers(a, &first, "success", said());
+        assert!(usages(a).is_empty());
+        answers(a, &second, "success", said());
+        assert_eq!(usages(a).len(), 1);
+
+        // Another model was chosen, or Claude Code answers with another one.
+        begins(a, "one");
+        let asked = ends(a);
+        client(
+            a,
+            &json!({"id": 9, "method": "session/set_config_option",
+                "params": {"configId": "model", "value": "two"}}),
+        );
+        answers(a, &asked, "success", said());
+        assert!(usages(a).is_empty());
+        let asked = ends(a);
+        begins(a, "three");
+        a.to_client.clear();
+        answers(a, &asked, "success", said());
+        assert!(usages(a).is_empty());
+    }
+
+    #[test]
+    fn a_summary_in_a_turn_takes_back_what_was_said_of_the_context() {
+        let mut adapter = open();
+        let a = &mut adapter;
+        let asked = ends(a);
+        let metadata = json!({"compact_metadata": {"trigger": "auto", "pre_tokens": 1}});
+        system(a, "compact_boundary", metadata);
+        assert_eq!(usages(a), [(0, 0, 0.0, CONTEXT_OF_SESSION.to_owned())]);
+        let said = json!({"totalTokens": 1, "maxTokens": 2});
+        answers(a, &asked, "success", said);
+        assert!(usages(a).is_empty());
+    }
+
+    /// The longest description of Claude Code 2.1.358 had 1,436 characters. See
+    /// `docs/experiments/0133-how-full-an-engine-says-its-context-is.md`.
+    #[test]
+    fn a_command_that_says_much_keeps_its_beginning_and_its_name() {
+        let mut adapter = Adapter::default();
+        let a = &mut adapter;
+        client(
+            a,
+            &json!({"id": 1, "method": "session/new", "params": {"cwd": "/"}}),
+        );
+        let commands = json!([
+            {"name": "long", "description": "a".repeat(1_436)},
+            {"name": "letters", "description": "ä€".repeat(700)},
+            {"name": "ü".repeat(COMMAND), "description": "short"},
+            {"name": "n".repeat(COMMAND + 1), "description": "its name is too long"},
+        ]);
+        answers(a, HELLO, "success", json!({"commands": commands}));
+        answers(a, SETTINGS, "success", json!({}));
+        let lists = a.to_client.iter();
+        let mut lists = lists.map(|one| &one["params"]["update"]["availableCommands"]);
+        let listed = lists.find_map(Value::as_array).expect("a list");
+        let names: Vec<_> = listed.iter().map(|one| one["name"].clone()).collect();
+        assert_eq!(
+            names,
+            [json!("long"), json!("letters"), json!("ü".repeat(COMMAND))]
+        );
+        let says = |at: usize| listed[at]["description"].as_str().expect("a text");
+        assert_eq!(says(0), format!("{}…", "a".repeat(499)));
+        assert_eq!(says(1), format!("{}ä…", "ä€".repeat(249)));
+        assert_eq!(says(2), "short");
     }
 
     const STATES: [&str; 10] = [

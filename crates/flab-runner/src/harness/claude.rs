@@ -6,6 +6,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
 use agent_client_protocol::v1::schema::{InitializeResponse, Meta};
+use flab_claude::{CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION};
 use serde_json::Value;
 
 use super::{
@@ -13,6 +14,7 @@ use super::{
     Holder, Installed, LONGEST_NAME, LONGEST_VERSION, RepositoryFiles, SAY_IF_WORKING, SHOW_AGENTS,
 };
 use crate::models::shown;
+use crate::talk::ContextUse;
 
 /// The command of the engine `claude` that Flab offers by itself. It names no program, because an
 /// update can move Flab or Claude Code, and whatever keeps the command must still start.
@@ -105,6 +107,20 @@ impl Harness for Claude {
         folder: &Path,
     ) -> Option<Result<(Vec<String>, PathBuf), String>> {
         matches!(command, [only] if only == CLAUDE).then(|| adapter(folder))
+    }
+
+    /// Only what the adapter marks as said of the session counts. Without a mark, a record is from
+    /// a time when the adapter gave the window of a model for the size, which can be larger. The
+    /// update that only has the cost says that the context comes after it.
+    fn context_in(&self, update: &Value) -> Option<Option<ContextUse>> {
+        if update["sessionUpdate"] != "usage_update" {
+            return None;
+        }
+        match update["_meta"][CONTEXT_MARK].as_str() {
+            Some(CONTEXT_OF_SESSION) => Some(ContextUse::said(update)),
+            Some(CONTEXT_FOLLOWS) => None,
+            _ => Some(None),
+        }
     }
 
     fn why_not_in(&self, mode: &str) -> Option<&'static str> {

@@ -167,7 +167,6 @@ fn listed(options: Option<&[SessionConfigOption]>) -> Option<(Vec<Model>, Option
             .collect(),
         _ => Vec::new(),
     };
-    let fits = |value: &str| is_model(value) && !value.chars().any(is_unseen);
     let mut seen = HashSet::new();
     let mut models = Vec::new();
     let mut more = false;
@@ -190,6 +189,12 @@ fn listed(options: Option<&[SessionConfigOption]>) -> Option<(Vec<Model>, Option
     let current = select.current_value.to_string();
     let current = Some(current).filter(|current| fits(current));
     Some((models, current, more))
+}
+
+/// Whether a name of a stranger can be kept and sent back as it is: not too long, on one line, and
+/// with nothing that can't be seen.
+pub(crate) fn fits(value: &str) -> bool {
+    is_model(value) && !value.chars().any(is_unseen)
 }
 
 /// Text of a stranger on one line, with nothing that can't be seen, and not longer than `longest`.

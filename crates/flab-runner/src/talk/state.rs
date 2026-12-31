@@ -19,15 +19,18 @@ use super::title::{first_line, of_message, short};
 use super::wide::Wide;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
 use crate::engine;
-use crate::harness::Description;
-use crate::harness::opencode::{self, is_placeholder_title};
-use crate::models::{LONGEST_DESCRIPTION, shown};
+use crate::harness::opencode::is_placeholder_title;
+use crate::harness::{self, Description};
+use crate::models::{LONGEST_DESCRIPTION, fits, shown};
 use crate::record::{self, Cost, Event, Mode, Opened, Tokens};
 use crate::run::Branch;
 use crate::{Error, Result};
 
 /// The main agent's id in Flab. Its session has another name in the engine.
 pub const MAIN: &str = "main";
+
+/// As many commands of an engine are kept.
+const MOST_COMMANDS: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -254,14 +257,21 @@ pub struct ContextUse {
     pub used: u64,
     /// How much there is room for.
     pub size: u64,
+    /// The engine may have taken this size without knowing it, so nothing should be warned from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub size_unsure: bool,
 }
 
 impl ContextUse {
     /// From a `usage_update`, where a size of 0 stands for one that isn't known.
-    fn said(update: &Value) -> Option<Self> {
+    pub(crate) fn said(update: &Value) -> Option<Self> {
         let used = update["used"].as_u64()?;
         let size = update["size"].as_u64().filter(|size| *size > 0)?;
-        Some(Self { used, size })
+        Some(Self {
+            used,
+            size,
+            size_unsure: false,
+        })
     }
 }
 
@@ -697,15 +707,16 @@ impl Talk {
         self.model = model;
     }
 
-    /// The commands of the engine, from its latest list.
+    /// The commands of the engine, from its latest list. A name is what a person sends, so one
+    /// that couldn't be shown and sent as it is is left out, and not changed.
     fn lists(&mut self, commands: &Value) {
         let commands = commands.as_array().into_iter().flatten();
         let named = commands.filter_map(|one| {
-            let name: String = one["name"].as_str()?.chars().take(200).collect();
-            let says = one["description"].as_str();
-            Some((name, says.and_then(|says| shown(says, LONGEST_DESCRIPTION))))
+            let name = one["name"].as_str().filter(|name| fits(name))?;
+            let says = one["description"].as_str().and_then(described);
+            Some((name.to_owned(), says))
         });
-        let named: Vec<_> = named.take(500).collect();
+        let named: Vec<_> = named.take(MOST_COMMANDS).collect();
         self.commands = named.iter().map(|(name, _)| name.clone()).collect();
         let described = named.into_iter();
         self.command_descriptions = described
@@ -854,11 +865,11 @@ impl Talk {
                 {
                     self.lists(&params["update"]["availableCommands"]);
                 }
-                if speaker == Speaker::Main && params["update"]["sessionUpdate"] == "usage_update" {
-                    self.usage.context = ContextUse::said(&params["update"]);
-                }
-                if speaker == Speaker::Main && opencode::summarized(&params["update"]) {
-                    self.usage.context = None;
+                let harness = harness::of_record(self.harness.as_ref(), &self.about.engine.command);
+                if speaker == Speaker::Main
+                    && let Some(context) = harness.context_in(&params["update"])
+                {
+                    self.usage.context = context;
                 }
                 if speaker == Speaker::Main
                     && let Some(queued) = meta["flab/queued"].as_bool()
@@ -1872,6 +1883,17 @@ impl Talk {
     }
 }
 
+/// What a command does, in the engine's words: their beginning, with "…" where the rest was.
+fn described(says: &str) -> Option<String> {
+    // More than is kept, to see whether something is left out.
+    let says = shown(says, 2 * LONGEST_DESCRIPTION)?;
+    if says.chars().count() <= LONGEST_DESCRIPTION {
+        return Some(says);
+    }
+    let beginning: String = says.chars().take(LONGEST_DESCRIPTION - 1).collect();
+    Some(format!("{}…", beginning.trim_end()))
+}
+
 /// An edit is what a tool call shows as a difference. A call that failed, or that was refused,
 /// changed nothing.
 fn note_edits(edits: &mut BTreeMap<String, Vec<String>>, update: &Value) {
@@ -2196,7 +2218,87 @@ mod tests {
         // Each character that is no text became a space, and the one that turns text is gone.
         assert_eq!(report.command_descriptions["greet"], "Says  [2J hello");
         let long = &report.command_descriptions["long"];
-        assert_eq!(long.len(), LONGEST_DESCRIPTION);
+        assert_eq!(long, &format!("{}…", "d".repeat(LONGEST_DESCRIPTION - 1)));
+    }
+
+    #[test]
+    fn a_name_of_a_command_that_could_not_be_sent_as_it_is_is_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut talk = begun(dir.path());
+        let odd = [
+            "n".repeat(201),
+            "two\nlines".into(),
+            "two\u{2028}lines".into(),
+            "a\u{1b}[2J".into(),
+            "turned\u{202e}".into(),
+            "hid\u{200b}den".into(),
+            " space".into(),
+            String::new(),
+        ];
+        let fine = ["ü".repeat(200), "apps/web:ship".into()];
+        let many = (0..MOST_COMMANDS).map(|n| format!("c{n}"));
+        let names = odd.into_iter().chain(fine.clone()).chain(many);
+        let listed: Vec<_> = names.map(|name| json!({ "name": name })).collect();
+        let update = json!({
+            "sessionUpdate": "available_commands_update", "availableCommands": listed,
+        });
+        updates(&mut talk, "s1", update);
+        let commands = talk.report(false).commands;
+        assert_eq!(commands[..2], fine);
+        assert_eq!(commands.len(), MOST_COMMANDS);
+    }
+
+    #[test]
+    fn a_size_that_opencode_may_have_taken_is_said_to_be_unsure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut talk = begun(dir.path());
+        let unsure = |talk: &Talk| talk.report(false).usage.context.unwrap().size_unsure;
+        fills(&mut talk, 2_500, 200_000);
+        assert_eq!(context(&talk), Some((2_500, 200_000)));
+        assert!(unsure(&talk));
+        let written = serde_json::to_value(talk.report(false).usage).unwrap();
+        assert_eq!(written["context"]["size_unsure"], true);
+        fills(&mut talk, 2_500, 100_000);
+        assert!(!unsure(&talk));
+        let written = serde_json::to_value(talk.report(false).usage).unwrap();
+        assert_eq!(written["context"].get("size_unsure"), None);
+    }
+
+    /// A record from before the adapter asked has the window of a model for the size.
+    #[test]
+    fn a_size_that_claude_code_didnt_say_of_the_session_is_not_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let about = json!({
+            "id": "c", "at": at(0), "place": { "type": "empty" },
+            "engine": { "name": "claude", "command": ["flab:claude"] },
+        });
+        std::fs::write(dir.path().join("conversation.json"), about.to_string()).unwrap();
+        let mut talk = Talk::load(dir.path()).unwrap();
+        opens(&mut talk, "s1");
+        let old = json!({
+            "sessionUpdate": "usage_update", "used": 132_000, "size": 1_000_000,
+            "cost": { "amount": 0.5, "currency": "USD" },
+        });
+        updates(&mut talk, "s1", old.clone());
+        assert_eq!(context(&talk), None);
+
+        let marked = |used: u64, size: u64, what: &str| {
+            json!({
+                "sessionUpdate": "usage_update", "used": used, "size": size,
+                "_meta": { "flab/context": what },
+            })
+        };
+        updates(&mut talk, "s1", marked(132_000, 400_000, "session"));
+        assert_eq!(context(&talk), Some((132_000, 400_000)));
+        // The end of the next turn, before Claude Code has said it.
+        updates(&mut talk, "s1", marked(0, 0, "follows"));
+        assert_eq!(context(&talk), Some((132_000, 400_000)));
+        updates(&mut talk, "s1", marked(0, 0, "session"));
+        assert_eq!(context(&talk), None);
+        updates(&mut talk, "s1", marked(132_000, 200_000, "session"));
+        assert_eq!(context(&talk), Some((132_000, 200_000)));
+        updates(&mut talk, "s1", old);
+        assert_eq!(context(&talk), None);
     }
 
     #[test]
