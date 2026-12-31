@@ -69,9 +69,9 @@ pub struct Editor {
     program: &'static str,
 }
 
-/// The editors that run nothing from a new folder before the person trusts it, as they come, and
-/// whose documentation says so. The sources are in the decision. The first one that is there is the
-/// usual one.
+/// The editors that run nothing from a new folder before the person trusts it, as they come. Their
+/// documentation says so, or that of the editor that they are built from. The sources are in the
+/// decision. The first one that is there is the usual one.
 static EDITORS: [Editor; 3] = [
     Editor {
         id: "vscode",
@@ -95,8 +95,13 @@ pub(crate) fn ids() -> impl Iterator<Item = &'static str> {
     EDITORS.iter().map(|editor| editor.id)
 }
 
-/// An editor that is here, with its program.
-type Found = (&'static Editor, PathBuf);
+/// The editors on this computer.
+struct Here {
+    /// Those that can open, with their programs.
+    found: Vec<(&'static Editor, PathBuf)>,
+    /// Those that are only where no program counts, with a sentence that says where.
+    skipped: Vec<(&'static Editor, String)>,
+}
 
 /// What the page needs to know before it offers to open something.
 #[derive(Debug, Serialize)]
@@ -134,13 +139,13 @@ impl Core {
     pub fn editors(&self, by: &Asker) -> Result<Editors> {
         only_a_press(by)?;
         let settings = self.settings()?;
-        let here = found(&search_path(), &self.without_programs(&settings));
+        let here = look(&search_path(), &self.without_programs(&settings));
         let (usual, problem) = match choose(settings.editor.as_deref(), &here) {
             Ok((editor, _)) => (Some(editor.id), no_desktop().err()),
             Err(error) => (None, Some(error)),
         };
         Ok(Editors {
-            editors: here.iter().map(|(editor, _)| *editor).collect(),
+            editors: here.found.iter().map(|(editor, _)| *editor).collect(),
             usual,
             problem: problem.map(|error| error.to_string()),
         })
@@ -154,7 +159,7 @@ impl Core {
         let settings = self.settings()?;
         let mut kept_out = self.without_programs(&settings);
         kept_out.push(opens[0].clone());
-        let here = found(&search_path(), &kept_out);
+        let here = look(&search_path(), &kept_out);
         let (editor, program) = choose(settings.editor.as_deref(), &here)?;
         let mut command = Command::new(program);
         command
@@ -301,29 +306,29 @@ fn file_in(folder: &Path, name: &str) -> Result<PathBuf> {
     Ok(file)
 }
 
-/// The editor that opens, of those that are here.
-fn choose<'a>(chosen: Option<&str>, here: &'a [Found]) -> Result<&'a Found> {
-    let usual = match chosen {
-        None => here.first(),
-        Some(chosen) => here.iter().find(|(editor, _)| editor.id == chosen),
-    };
+/// The editor that opens, with its program.
+fn choose<'a>(chosen: Option<&str>, here: &'a Here) -> Result<&'a (&'static Editor, PathBuf)> {
+    let is_it = |editor: &Editor| chosen.is_none_or(|chosen| editor.id == chosen);
+    let usual = here.found.iter().find(|(editor, _)| is_it(editor));
     usual.ok_or_else(|| {
-        let known = |id: &str| EDITORS.iter().find(|editor| editor.id == id);
-        let why = match chosen.map(|chosen| known(chosen).ok_or(chosen)) {
-            Some(Err(chosen)) => return conflict(unknown(chosen)),
-            Some(Ok(Editor { name, .. })) => {
-                format!("{name} is your editor, and Flab doesn't find it in `PATH`")
+        let known: Vec<_> = EDITORS.iter().filter(|editor| is_it(editor)).collect();
+        let skipped = here.skipped.iter().filter(|(editor, _)| is_it(editor));
+        let skipped: Vec<_> = skipped.map(|(_, why)| why.as_str()).collect();
+        conflict(match (chosen, &known[..]) {
+            (Some(chosen), []) => unknown(chosen),
+            _ if !skipped.is_empty() => skipped.join(". "),
+            (Some(_), [editor, ..]) => format!(
+                "{} is your editor, and Flab doesn't find it in `PATH`",
+                editor.name
+            ),
+            (None, _) => {
+                let names: Vec<_> = known.iter().map(|editor| editor.name).collect();
+                format!(
+                    "Flab finds no editor in `PATH` that it can open. It knows {}",
+                    names.join(", ")
+                )
             }
-            None => {
-                let names: Vec<_> = EDITORS.iter().map(|editor| editor.name).collect();
-                let names = names.join(", ");
-                format!("Flab finds no editor in `PATH` that it can open. It knows {names}")
-            }
-        };
-        conflict(format!(
-            "{why}. A program in one of your repositories or in the folder of a conversation \
-             doesn't count"
-        ))
+        })
     })
 }
 
@@ -340,20 +345,46 @@ fn search_path() -> OsString {
     env::var_os("PATH").unwrap_or_default()
 }
 
-/// The editors with a program in the folders of `PATH` that are written in full, but nothing in one
-/// of the folders that are `kept_out`, which have no links themselves.
-fn found(path: &OsStr, kept_out: &[PathBuf]) -> Vec<Found> {
-    let find = |editor: &'static Editor| {
-        let program = trusted(path, kept_out)
-            .map(|folder| folder.join(editor.program))
-            .find(|program| {
-                let real = program.canonicalize();
-                is_program(program)
-                    && real.is_ok_and(|real| !within(&real, kept_out) && is_really(editor, &real))
-            })?;
-        Some((editor, program))
+/// Looks for the editors in the folders of `PATH` that are written in full. A program in one of the
+/// folders that are `kept_out`, which have no links themselves, doesn't count.
+fn look(path: &OsStr, kept_out: &[PathBuf]) -> Here {
+    let mut here = Here {
+        found: Vec::new(),
+        skipped: Vec::new(),
     };
-    EDITORS.iter().filter_map(find).collect()
+    for editor in &EDITORS {
+        let mut skipped = None;
+        let found = env::split_paths(path).find_map(|folder| {
+            let program = folder.join(editor.program);
+            let real = program.canonicalize().ok()?;
+            if !folder.is_absolute() || !is_program(&program) || !is_really(editor, &real) {
+                return None;
+            }
+            // Where the command is, and where it leads.
+            let places = [folder.canonicalize().ok()?.join(editor.program), real];
+            let mut inside = places
+                .iter()
+                .filter_map(|place| Some((place, holder(place, kept_out)?)));
+            let Some((place, kept_out)) = inside.next() else {
+                return Some(program);
+            };
+            skipped.get_or_insert_with(|| {
+                format!(
+                    "{} is at {}, inside {}, where agents work, so Flab doesn't start it",
+                    editor.name,
+                    place.display(),
+                    kept_out.display()
+                )
+            });
+            None
+        });
+        match (found, skipped) {
+            (Some(program), _) => here.found.push((editor, program)),
+            (None, Some(why)) => here.skipped.push((editor, why)),
+            (None, None) => {}
+        }
+    }
+    here
 }
 
 /// Whether what a command leads to is that editor, and not another one that is linked in its place.
@@ -366,13 +397,14 @@ fn is_really(editor: &Editor, real: &Path) -> bool {
 /// The folders of `PATH` in which Flab looks for an editor.
 fn trusted(path: &OsStr, kept_out: &[PathBuf]) -> impl Iterator<Item = PathBuf> {
     env::split_paths(path).filter(move |folder| {
-        let not_kept_out = |real: PathBuf| !within(&real, kept_out);
-        folder.is_absolute() && folder.canonicalize().is_ok_and(not_kept_out)
+        let real = folder.canonicalize();
+        folder.is_absolute() && real.is_ok_and(|real| holder(&real, kept_out).is_none())
     })
 }
 
-fn within(path: &Path, folders: &[PathBuf]) -> bool {
-    folders.iter().any(|folder| path.starts_with(folder))
+/// The one of these folders that `path` is in.
+fn holder<'a>(path: &Path, folders: &'a [PathBuf]) -> Option<&'a PathBuf> {
+    folders.iter().find(|folder| path.starts_with(folder))
 }
 
 /// What the editor gets of Flab's variables.
@@ -491,7 +523,7 @@ mod tests {
 
     /// Where the program of this editor is.
     fn find(id: &str, path: &OsStr, kept_out: &[PathBuf]) -> Option<PathBuf> {
-        let mut here = found(path, kept_out).into_iter();
+        let mut here = look(path, kept_out).found.into_iter();
         here.find_map(|(editor, program)| (editor.id == id).then_some(program))
     }
 
@@ -567,7 +599,7 @@ mod tests {
         path.push(":");
         path.push(place.path("bin"));
         assert_eq!(find("vscode", &path, &kept_out), Some(good));
-        assert!(found(OsStr::new(""), &kept_out).is_empty());
+        assert!(look(OsStr::new(""), &kept_out).found.is_empty());
     }
 
     #[test]
@@ -592,7 +624,7 @@ mod tests {
         let good = place.program("bin/code");
 
         let kept_out = core.without_programs(&core.settings().unwrap());
-        assert!(found(&place.search(&bad), &kept_out).is_empty());
+        assert!(look(&place.search(&bad), &kept_out).found.is_empty());
         let path = place.search(&[&bad[..], &["shop/bin", "bin"]].concat());
         assert_eq!(find("vscode", &path, &kept_out), Some(good));
         let all = [(OsString::from("PATH"), path)];
@@ -623,7 +655,7 @@ mod tests {
         let place = Place::new();
         place.program("bin/codium");
         place.program("bin/code-insiders");
-        let here = found(&place.search(&["bin"]), &[]);
+        let here = look(&place.search(&["bin"]), &[]);
         let name = |chosen| choose(chosen, &here).map(|(editor, _)| editor.id);
         assert_eq!(name(None).unwrap(), "vscode-insiders");
         assert_eq!(name(Some("vscodium")).unwrap(), "vscodium");
@@ -637,8 +669,47 @@ mod tests {
             let refused = name(Some(chosen)).unwrap_err().to_string();
             assert!(refused.contains(words), "{chosen}: {refused}");
         }
-        let none = choose(None, &[]).unwrap_err().to_string();
+        let none = choose(None, &look(OsStr::new(""), &[]));
+        let none = none.unwrap_err().to_string();
         assert!(none.contains("Flab finds no editor"), "{none}");
+    }
+
+    #[test]
+    fn an_editor_that_is_skipped_is_named_with_the_reason() {
+        let place = Place::new();
+        let code = place.program("shop/bin/code");
+        // The command is outside, and leads into it.
+        let codium = place.program("shop/tools/codium");
+        fs::create_dir(place.path("bin")).unwrap();
+        symlink(&codium, place.path("bin/codium")).unwrap();
+        let kept_out = [place.path("shop")];
+        let why = |name: &str, program: &Path| {
+            format!(
+                "{name} is at {}, inside {}, where agents work, so Flab doesn't start it",
+                program.display(),
+                kept_out[0].display()
+            )
+        };
+        let (code, codium) = (why("VS Code", &code), why("VSCodium", &codium));
+        let refused = |chosen, here: &Here| choose(chosen, here).unwrap_err().to_string();
+
+        let here = look(&place.search(&["shop/bin", "bin"]), &kept_out);
+        assert_eq!(refused(Some("vscode"), &here), code);
+        assert_eq!(refused(Some("vscodium"), &here), codium);
+        assert_eq!(refused(None, &here), format!("{code}. {codium}"));
+        // Nothing was skipped of these.
+        let other = refused(Some("vscode-insiders"), &here);
+        assert!(other.contains("doesn't find it in `PATH`"), "{other}");
+        assert!(!other.contains("agents work"), "{other}");
+        let other = refused(Some("cursor"), &here);
+        assert!(other.contains("there is no editor"), "{other}");
+
+        // Another one that is found opens, unless the skipped one was chosen.
+        place.program("good/codium");
+        let here = look(&place.search(&["shop/bin", "bin", "good"]), &kept_out);
+        assert_eq!(choose(None, &here).unwrap().0.id, "vscodium");
+        assert_eq!(refused(Some("vscode"), &here), code);
+        assert_eq!(here.skipped.len(), 1);
     }
 
     #[test]

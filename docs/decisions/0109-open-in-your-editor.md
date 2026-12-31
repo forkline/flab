@@ -20,12 +20,12 @@ And whoever says which program is started, and with what, can run anything with 
 
 ### Which editors
 
-An editor is on the list if it runs nothing of a new folder before you trust it, if its own documentation says so, and if that is how it comes. As looked up on 31 December 2026:
+An editor is on the list if it runs nothing of a new folder before you trust it, if its documentation, or that of the editor that it is built from, says so, and if that is how it comes. As looked up on 31 December 2026:
 
 | Editor | What a folder can run by itself | On the list |
 | --- | --- | --- |
 | **VS Code**, and its Insiders version | Nothing before you trust it. It opens a new folder in Restricted Mode and shows a banner with the choice to trust it, without a question first. Tasks, debugging, the folder's settings that could run something, and extensions that didn't say they are safe there are off until then ([documentation](https://code.visualstudio.com/docs/editing/workspaces/workspace-trust), of 15 December 2026). | Yes |
-| **VSCodium** | The same, as it is built from the same code. We found no other default, and no page that says so. | Yes |
+| **VSCodium** | The same, as it is built from the same code. We found no other default, and no page of its own about it. | Yes |
 | Zed | No settings, tasks, language servers or MCP servers of the project before you trust it ([documentation](https://zed.dev/docs/worktree-trust)). It asks Git about the folder before that. | Not yet |
 | Cursor | It has the trust of VS Code, but switched off as it comes, so a task that begins as the folder opens runs without a question ([Oasis Security](https://www.oasis.security/blog/cursor-security-flaw)) | No |
 | IntelliJ IDEA and the others of JetBrains | It asks for a project ([documentation](https://www.jetbrains.com/help/idea/project-security.html)). What holds for a single file isn't said, and a file and its folder [can't be opened together](https://www.jetbrains.com/help/idea/opening-files-from-command-line.html). | Not yet |
@@ -42,7 +42,7 @@ An editor is on the list if it runs nothing of a new folder before you trust it,
 
 - **`editor` in `settings.json`** of the data folder is one of `vscode`, `vscode-insiders` and `vscodium`. Only you set it, on Flab's page, as every other setting there ([0102](0102-first-start-without-a-tour.md#settings-in-one-step)).
 - **Without it, it is the first one of the list that is there.**
-- **One that you chose and that isn't there is said.** Flab doesn't take another one in its place.
+- **One that you chose and that isn't there is said.** So is one that is only [where its program doesn't count](#where-the-program-is-found). Flab doesn't take another one in its place.
 - **Whoever can write that file can choose among these,** and nothing more. An agent that works with your account can write it. A repository, a product and a private copy have no such setting.
 
 ### Where the program is found
@@ -101,6 +101,8 @@ A file opens together with its folder, so that it falls under the trust of that 
 
 The page calls the second one only from a button of its own, and never in answer to a message from the frame of a tool.
 
+**With a private copy, the button says:** "If your editor trusts your home folder, it trusts this copy too, and what the agent wrote can run." Flab can't prevent that: [VS Code's page on Workspace Trust](https://code.visualstudio.com/docs/editing/workspaces/workspace-trust), of 15 December 2026, says that the trust of a folder covers those below it, and we found no way there to open one of them restricted anyway.
+
 ## Alternatives
 
 | Option | Why not |
@@ -121,7 +123,7 @@ The page calls the second one only from a button of its own, and never in answer
 - **A `code` that you put in place yourself** and that starts another editor is started as VS Code. Flab goes by the name.
 - **Between the last look and the opening a file can change,** also into a link that leads elsewhere. That is the moment that the editor needs to start. Then it shows another file of yours, to you. If you set up your editor so that it sends what it opens to a service, such as one that completes code, that file goes there too.
 - **What only your login shell sets may be missing** in the editor, such as a proxy or `JAVA_HOME`, even if Flab has it. Start the editor yourself if you need it there. One that is already open keeps what it had.
-- **An editor in a folder where agents work** isn't found. If one of your repositories is your home folder, that is so for everything in `~/.local/bin`. Flab says so.
+- **An editor in a folder where agents work** isn't found. If one of your repositories is your home folder, that is so for everything in `~/.local/bin`. If you chose that editor, or if there is no other, Flab says where it is and why it doesn't start it. If you chose none and there is another one, that one opens, and the answer names it.
 - **Nothing is recorded,** because nothing of Flab changes.
 - **Only Linux for now.** On macOS the editors aren't in `PATH` by themselves, and Flab doesn't tell there whether it has a desktop.
 - **Not tried with a real editor yet.** The tests use a program that writes down how it was started.
