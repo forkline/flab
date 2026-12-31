@@ -6,8 +6,9 @@ import { cpSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { parse } from 'yaml'
+import { allowIt } from '../flab.ts'
 import type { Bench } from './bench.ts'
-import { dialog, goTo } from './forms.ts'
+import { goTo } from './forms.ts'
 
 const folder = join(import.meta.dirname, '../requests')
 
@@ -237,8 +238,7 @@ async function until(
       if (await asks.isVisible()) {
         // They are known by now. See `wrongCommands`.
         await asks.click({ timeout: 2_000 })
-        const allow = dialog(page).getByRole('button', { name: 'Allow', exact: true })
-        await allow.click({ timeout: 2_000 })
+        await allowIt(page)
       }
       const failed = preview.getByText('Error in this tool')
       if (await failed.isVisible()) return preview.getByRole('alert').first().innerText()

@@ -2,7 +2,7 @@
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { command, tool } from '../flab.ts'
+import { allowIt, command, tool } from '../flab.ts'
 import { expectReadable, lowControls } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import { chooseAbout, click, field, more, openTalk, press, strip, talk } from './talking.ts'
@@ -317,7 +317,7 @@ test('after allowing agents, it says where they are', async ({ page, create }) =
     await bench.open(page)
     await page.goto(new URL('/#tools/connect', page.url()).href)
     await page.getByRole('button', { name: 'Allow Forkline' }).click()
-    await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
+    await allowIt(page)
     const where = page.getByRole('status').filter({ hasText: 'are on the map of agents' })
     await expect(where).toContainText('None are there now.')
     await where.getByRole('button', { name: 'Agents on Forkline' }).click()

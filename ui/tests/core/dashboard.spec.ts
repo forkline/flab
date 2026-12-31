@@ -5,7 +5,7 @@
  */
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { command, resize, slot, tool } from '../flab.ts'
+import { allowIt, command, resize, slot, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import { choose, file, fill, form, goTo, save } from './forms.ts'
@@ -107,7 +107,7 @@ async function openRequests(page: Page, bench: Bench, asked: object[] = tickets)
   await page.goto(new URL('/#requests', url).href)
   const panel = slot(page, 'External requests')
   await panel.getByRole('button', { name: 'Look at the command of My repositories' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   return tool(page, 'External requests')
 }

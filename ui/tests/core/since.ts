@@ -1,5 +1,6 @@
 /** A morning for the test of "Since you looked": every kind of thing that can have come out. */
 import { expect, type Page } from '@playwright/test'
+import { allowIt } from '../flab.ts'
 import type { Bench } from './bench.ts'
 import { ago, asking, connect, type Forkline, run } from './there.ts'
 import { addTickets, setTickets, connect as toTracker } from './tickets.ts'
@@ -90,6 +91,6 @@ export async function morning(bench: Bench, fake: Forkline) {
 export async function addSince(page: Page) {
   const look = page.getByRole('button', { name: 'Look at the command of My pulls' }).first()
   await look.click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }

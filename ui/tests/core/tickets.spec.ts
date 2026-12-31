@@ -1,6 +1,6 @@
 /** The example `examples/tools/tickets`, on Flab's own connector for GitHub. */
 import type { Page } from '@playwright/test'
-import { command, pressUntil, resize, slot, tool } from '../flab.ts'
+import { allowIt, command, pressUntil, resize, slot, tool } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import {
@@ -124,7 +124,7 @@ test('a connection that runs something else asks again, and shows the difference
   await expect(dialog.getByRole('button', { name: 'Allow', exact: true })).toBeInViewport({
     ratio: 1,
   })
-  await dialog.getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
   await expect(sources(page)).toContainText('1 ticket, as of')
 })
 
@@ -443,7 +443,7 @@ show: { list: { title: title, note: container } }
   await command(page, 'Open Bugs')
   const below = slot(page, 'Bugs').getByRole('region', { name: 'Where the tickets come from' })
   await below.getByRole('button', { name: 'Look at the command of My work' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
   await expect(tool(page, 'Bugs').getByRole('listitem')).toHaveCount(2)
   await expect(tool(page, 'Bugs').getByText('The list of orders is slow')).toBeVisible()
   // Both show it, and `gh` ran once.

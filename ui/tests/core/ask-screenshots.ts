@@ -2,7 +2,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from '@playwright/test'
-import { command, slot, tool } from '../flab.ts'
+import { allowIt, command, slot, tool } from '../flab.ts'
 import { addExamples, counter, kubectlWithLogs, makes } from './asking.ts'
 import { Bench, write } from './bench.ts'
 import { askFor, dialog, form, goTo, keep } from './forms.ts'
@@ -123,14 +123,14 @@ async function take(theme: string, width: number) {
   await command(page, 'Open Logs')
   await command(page, 'Open Pods')
   await slot(page, 'Pods').getByRole('button', { name: 'Look at it' }).click()
-  await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
   await tool(page, 'Pods')
     .getByRole('button', { name: /^web-1/ })
     .click()
   await show('Logs')
   await slot(page, 'Logs').getByRole('button', { name: 'Look at it' }).click()
   await shot('follow')
-  await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
   bench.write('home/web-1.more', 'GET /cart 200\nerror: the database is gone\n')
   await tool(page, 'Logs').getByText('the database is gone').waitFor()
   await tool(page, 'Logs').getByLabel('What do you see?').fill('The database is gone')

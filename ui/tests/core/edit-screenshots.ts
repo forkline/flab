@@ -2,7 +2,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from '@playwright/test'
-import { tool } from '../flab.ts'
+import { allowIt, tool } from '../flab.ts'
 import { approve, Bench, write } from './bench.ts'
 import { dialog, fill, form, goTo, makeCost, makePods, preview, save } from './forms.ts'
 import { fakeKubectl, pod, runs, setPods, writePanel } from './panels.ts'
@@ -77,7 +77,7 @@ async function take(theme: string, width: number) {
   await preview(page).getByLabel('Try it with').selectOption({ label: 'shop' })
   await shot('pods-ask')
   await preview(page).getByRole('button', { name: 'Look at it' }).click()
-  await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
   await tool(page, 'Pods').getByRole('listitem').first().waitFor()
   await whole('pods')
   await save(page)
