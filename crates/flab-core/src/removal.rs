@@ -478,8 +478,8 @@ impl Core {
         own_folder(&dir)?;
         let conversation = self.conversation(id)?;
         let asked = conversation.summary.closing;
-        // It was decided before, and not finished.
-        if asked == Some(what) && (what == Closing::Delete || copy_removed(&dir).is_none()) {
+        // It was decided before, and not finished. Who asks what became of it hears what stayed.
+        if asked == Some(what) && (what == Closing::Delete || !is_without_copy(&dir)) {
             return self.finish_within(id, what, Some(by.clone())).await;
         }
         if asked.is_some() && what == Closing::RemoveCopy {

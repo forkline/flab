@@ -57,7 +57,14 @@ export async function choose(page: Page, title: string | RegExp) {
   await openList(page)
   const row = rowOf(page, title)
   await expect(row).toBeVisible()
-  await row.click()
+  // On a phone, the conversation is in front of the list then.
+  const isChosen = async () =>
+    !(await row.isVisible()) || (await row.getAttribute('aria-current')) === 'true'
+  // A press on a row that just moved counts for nothing, so a person presses again.
+  await expect(async () => {
+    if (await row.isVisible()) await row.click()
+    await expect.poll(isChosen, { timeout: 700 }).toBe(true)
+  }).toPass()
   await expect(talk(page).getByRole('main')).toBeVisible()
 }
 

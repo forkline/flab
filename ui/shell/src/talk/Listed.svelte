@@ -32,6 +32,7 @@ import {
   works,
 } from './listed.ts'
 import RowMenu, { type Items } from './RowMenu.svelte'
+import { becameOf } from './removing.ts'
 import type { TalkServices } from './services.ts'
 import type { How, Removal } from './source.ts'
 import { Steady, settle } from './steady.svelte.ts'
@@ -283,8 +284,8 @@ const short = (title: string) => (title.length > 60 ? `${title.slice(0, 59)}…`
  * It counts for nothing, also from the keyboard, which goes to the next one.
  */
 let quiet = 0
-/** An answer or another tab can move a row under the pointer too. Where each is, and since when. */
-const places = new Map<string, { top: number; moved: number }>()
+/** An answer or another tab can move a row under the pointer too. Since when each is where it is. */
+const moved = new Map<string, number>()
 /** While what moves them is what the person just chose, such as unfolding "Done". */
 let isOwn = false
 function byHand(change: () => void) {
@@ -294,24 +295,32 @@ function byHand(change: () => void) {
     isOwn = false
   })
 }
+/** On the screen, because a shorter list can also scroll. None while the list is hidden. */
+const tops = () =>
+  new Map(
+    openers()
+      .filter((opener) => opener.getClientRects().length > 0)
+      .map((opener) => [opener.dataset.id ?? '', Math.round(opener.getBoundingClientRect().top)]),
+  )
+/** All that can move a row. */
+const movers = () => [parts, repositories, problem, bar, told]
+let before = new Map<string, number>()
+$effect.pre(() => {
+  movers()
+  before = untrack(tops)
+})
 $effect(() => {
-  void [parts, repositories, problem]
+  movers()
+  const after = untrack(tops)
+  for (const id of moved.keys()) if (!after.has(id)) moved.delete(id)
   // The first ones have been nowhere else.
-  const moved = isOwn || places.size === 0 ? 0 : performance.now()
-  const before = new Map(places)
-  places.clear()
-  for (const opener of openers()) {
-    const row = opener.closest('li')
-    if (!row) continue
-    const place = before.get(opener.dataset.id ?? '')
-    const top = row.offsetTop
-    places.set(opener.dataset.id ?? '', place?.top === top ? place : { top, moved })
-  }
+  if (isOwn || before.size === 0) return
+  for (const [id, top] of after) if (before.get(id) !== top) moved.set(id, performance.now())
 })
 const isTooSoon = (event: MouseEvent, { one }: Listed) => {
-  const moved = places.get(one.ref.id)?.moved ?? 0
+  const since = moved.get(one.ref.id) ?? -settle
   // The keyboard goes with its row.
-  return event.timeStamp < quiet || (event.detail > 0 && event.timeStamp < moved + settle)
+  return event.timeStamp < quiet || (event.detail > 0 && event.timeStamp < since + settle)
 }
 
 /** The button that had the keyboard is gone. Who went on to something else stays there. */
@@ -411,40 +420,59 @@ function shows(asked: Bar, { sure, loses, changed = false }: Removal) {
   say({ ...asked, copy: { sure, size: loses.size, words: copyWords(loses), changed } })
 }
 
+let isOver = false
+onDestroy(() => {
+  isOver = true
+})
+
 async function removeCopy(event: Event) {
   const asked = bar
   if (!asked?.copy || !steady.allows(event)) return
   const { copy, ...rest } = asked
-  const going = { ...rest, words: `${asked.words} Flab is removing its private copy…`, goes: true }
-  say(going)
-  const outcome = await talks.remove(asked.id, 'remove-copy', copy.sure)
-  // Something else was done meanwhile, and this is said all the same.
-  const isThere = bar === going
-  if (outcome.result === 'done' && outcome.value.loses) {
-    if (isThere) return shows(asked, outcome.value)
-    told = [
-      ...told,
-      `Something changed in the private copy of “${asked.title}”, so it wasn’t removed.`,
-    ]
-    return
+  const { id, title } = asked
+  let last: Bar = { ...rest, words: `${asked.words} Flab is removing its private copy…`, goes: true }
+  let lastTold = ''
+  say(last)
+  /** Something else can have been done meanwhile, and this is said all the same. */
+  const tell = (next: Omit<Bar, 'words'>, words: string) => {
+    if (bar === last) {
+      last = { ...next, words: `${asked.words} ${words}` }
+      return say(last)
+    }
+    const line = `“${title}”: ${words}`
+    told = [...told.filter((one) => one !== lastTold), line]
+    lastTold = line
   }
-  const words = whatBecame(outcome)
-  if (isThere) say({ ...rest, words: `${asked.words} ${words}` })
-  else told = [...told, `“${asked.title}”: ${words}`]
+  const outcome = await talks.remove(id, 'remove-copy', copy.sure)
+  if (outcome.result === 'refused') return tell(rest, notRemoved(outcome.reason))
+  if (outcome.result === 'done' && !outcome.value.going_on) {
+    if (!outcome.value.loses) return tell(rest, whatBecame(outcome.value))
+    if (bar === last) return shows(asked, outcome.value)
+    return tell(rest, 'Something changed in its private copy, so it wasn’t removed.')
+  }
+  // Nothing is offered to be undone until it is known.
+  tell(
+    { id, title },
+    outcome.result === 'done'
+      ? 'Flab goes on removing its private copy.'
+      : 'Flab didn’t answer, so it isn’t known yet if its private copy was removed.',
+  )
+  const became = await becameOf(talks, id, 'remove-copy', () => isOver)
+  if (isOver) return
+  if (!became)
+    tell(rest, 'It still isn’t known if its private copy was removed. Look at it again later.')
+  else tell(rest, 'refused' in became ? notRemoved(became.refused) : whatBecame(became))
 }
 
-function whatBecame(outcome: Awaited<ReturnType<typeof talks.remove>>) {
-  if (outcome.result !== 'done') {
-    const why = outcome.reason ?? 'Flab didn’t answer. Look at it before you try again.'
-    return `The private copy wasn’t removed. ${visibly(why)}`
-  }
-  const { done, left = [] } = outcome.value
+const notRemoved = (why = '') => `Its private copy wasn’t removed. ${visibly(why)}`.trimEnd()
+
+function whatBecame({ done, left = [] }: Removal) {
   if (left.length > 0) {
     const some = left.slice(0, 3).map(({ path, why }) => `${visibly(path)} (${visibly(why)})`)
     const rest = left.length > 3 ? ` and ${left.length - 3} more` : ''
     return `Not all of its private copy could be removed. Still there: ${some.join(', ')}${rest}.`
   }
-  return done ? 'Its private copy is removed.' : 'Flab goes on removing its private copy.'
+  return done ? 'Its private copy is removed.' : notRemoved()
 }
 
 function keepCopy() {

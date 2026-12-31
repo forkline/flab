@@ -56,11 +56,12 @@ try {
     // A press right after another one counts for nothing.
     await page.waitForTimeout(700)
   }
-  // What was read, done with, put off and pinned.
+  // What was read, done with, put off and pinned. A row that just moved takes no press.
+  await page.waitForTimeout(700)
   for (const title of [/^Why is a cent/, /^Round once/, /^Tidy/]) {
     await rowOf(page, title).click()
     await expect(talk(page).getByRole('main')).toBeVisible()
-    await page.waitForTimeout(400)
+    await page.waitForTimeout(700)
   }
   await does('Tidy', /^Done/)
   await does('Name', /^Tomorrow/)

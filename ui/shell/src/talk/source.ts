@@ -344,6 +344,8 @@ export interface Talks {
   all(): Promise<{ conversations: ConversationSummary[]; more: boolean; left?: LeftOver[] }>
   /** Whether there is surely no conversation with this id. */
   isGone(id: string): Promise<boolean>
+  /** Whether its private copy is gone, or all of it. Nothing if that isn't clear yet. */
+  isWithoutCopy(id: string): Promise<boolean | undefined>
   search(text: string): Promise<Found>
   /** Without `sure`, it only says what would be lost. */
   remove(id: string, how: How, sure?: string): Promise<Outcome<Removal>>
@@ -465,6 +467,15 @@ export function talksOf({ get, post, pathOf }: Core): Talks {
         return error instanceof Refusal && error.status === 404
       }
     },
+    async isWithoutCopy(id) {
+      try {
+        const { copy_removed, closing } = (await get(pathOf('conversations', id))) as Conversation
+        // What was decided and isn't done can still be done.
+        return copy_removed ? true : closing ? undefined : false
+      } catch (error) {
+        return error instanceof Refusal && error.status === 404 ? true : undefined
+      }
+    },
     search: (text) =>
       get(`conversations/search?${new URLSearchParams({ text })}`) as Promise<Found>,
     remove: (id, how, sure) => outcome(of(id, how), { sure }),
@@ -561,6 +572,7 @@ export const noTalks: Talks = {
   all: async () => ({ conversations: [], more: false }),
   search: async () => ({ conversations: [], more: false }),
   isGone: async () => false,
+  isWithoutCopy: async () => false,
   remove: async () => ({ result: 'refused', reason }),
   copy: async () => ({ files: 0, added: 0, removed: 0 }),
   next: async () => ({ title: '', text: '', answer: '', copy: null }),

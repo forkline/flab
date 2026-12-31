@@ -560,6 +560,26 @@ fn a_removal_that_goes_on_later_keeps_the_patch_that_was_made() {
 }
 
 #[test]
+fn who_asks_again_hears_what_became_of_a_removal() {
+    let bench = Bench::talking(&changes());
+    let server = bench.serve();
+    let own = with_copy(&bench, &server);
+    let folder = bench.talk_dir(&own);
+    remove_it(&server, &own);
+    // As if a part of it is still there, such as after a restart.
+    fs::create_dir_all(folder.join(".removing/worktree")).unwrap();
+    fs::write(folder.join(".removing/worktree/half"), "half\n").unwrap();
+    let (status, answer) = remove_copy(&server, &own, None);
+    assert_eq!((status, &answer["done"]), (200, &json!(true)), "{answer}");
+    assert!(!folder.join(".removing").exists());
+    // Then nothing is left to be done, and the conversation says since when.
+    let (status, answer) = remove_copy(&server, &own, None);
+    assert_eq!(status, 409, "{answer}");
+    let one = server.get(&format!("/api/conversations/{own}"));
+    assert!(one["copy_removed"]["at"].is_string(), "{one}");
+}
+
+#[test]
 fn nothing_is_written_through_a_link_that_lies_in_the_folder() {
     let bench = Bench::talking(&changes());
     let server = bench.serve();

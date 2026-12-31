@@ -13,7 +13,7 @@ import { asks, openTalk, rowOf, talk } from './talking.ts'
 
 const conversations = Number(process.env.CONVERSATIONS ?? 1_000)
 const rounds = 9
-const bench = await Bench.create({ talk: [[{ say: 'Each line is rounded. '.repeat(40) }]] })
+const bench = await Bench.create()
 if (!readFileSync(join(bench.data, 'settings.json'), 'utf8').includes('fake-engine'))
   throw new Error('the settings don’t name the fake engine')
 const said = async () => (await bench.flab('conversations')).conversations
@@ -24,6 +24,8 @@ const ready = async (id: string, state: string) => {
 }
 const ids: string[] = []
 for (const title of ['One of two', 'Two of two']) {
+  const turn = [{ say: 'Each line is rounded. '.repeat(40) }]
+  bench.changeSettings({ engines: { opencode: bench.engine(`talk-${ids.length}`, [turn]) } })
   const id = await bench.talk(title)
   await ready(id, 'ready')
   ids.push(id)
