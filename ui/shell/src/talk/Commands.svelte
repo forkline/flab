@@ -111,6 +111,14 @@ async function toggle() {
     padding: 0 10px 8px;
   }
 
+  /* Whose words these are stays in view, over the padding of the popup too. */
+  p {
+    position: sticky;
+    top: -8px;
+    padding-top: 8px;
+    background: var(--flab-panel);
+  }
+
   ul {
     display: grid;
     gap: 8px;

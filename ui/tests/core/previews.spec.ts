@@ -6,6 +6,7 @@ import { oneProcess, slot, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import { Bench as Benches } from './bench.ts'
+import { line as fullLine, uses } from './contexts.ts'
 import { dialog, form } from './forms.ts'
 import {
   begin,
@@ -383,7 +384,7 @@ test('where a tool can send what it reads, Flab asks once for each conversation'
   test.skip(browserName === 'webkit', 'It is the window of Flab, which keeps tools offline itself')
   await page.addInitScript(noAllowlist)
   const { bench } = await begin(page, create, [
-    [shows('floor', floor), { say: 'Here it is.' }],
+    [shows('floor', floor), { say: 'Here it is.' }, uses(85_000)],
     [shows('another', floor), { say: 'And another one.' }],
     [shows('floor', floor), { say: 'In the second conversation.' }],
   ])
@@ -393,7 +394,12 @@ test('where a tool can send what it reads, Flab asks once for each conversation'
   )
   await expect(page.getByTitle('Factory floor', { exact: true })).toHaveCount(0)
   await expectReadable(page)
+  // That the context gets full gives way to the question.
+  const heard = strip(page).getByRole('status').filter({ hasText: 'The context gets full.' })
+  await expect(heard).toHaveCount(1)
+  await expect(fullLine(page)).toHaveCount(0)
   await click(page, 'With made-up data')
+  await expect(fullLine(page)).toBeVisible()
   const crates = tool(page, 'Factory floor').getByRole('button')
   await expect(crates.first()).toBeVisible()
   await expect(card(page, 'Factory floor')).toContainText('Preview, made-up data')
