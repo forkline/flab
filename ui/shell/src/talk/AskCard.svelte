@@ -50,6 +50,8 @@ let seen = $state(false)
 let isLong = $state(false)
 let end = $state<HTMLElement>()
 let bar = $state<HTMLElement>()
+/** The line that says so. */
+let line = $state<HTMLElement>()
 
 function watchEnd(article: HTMLElement) {
   const scroller = article.closest('.above') ?? article
@@ -80,21 +82,31 @@ function watchEnd(article: HTMLElement) {
     // Buttons that appear under a finger don't count at once.
     if (isBelowStart) steady.touch()
   }
+  /** Whether only the line about scrolling keeps the end out of sight. Nothing is drawn meanwhile. */
+  function isInSightWithoutLine(element: HTMLElement) {
+    if (!line) return false
+    line.style.display = 'none'
+    const isIt = isInSight(element)
+    line.style.display = ''
+    return isIt
+  }
   function look() {
     pin()
     if (!end) return
     const isAtEnd = isInSight(end)
     // The text fades out above the answers for as long as more of it is under them.
     bar?.classList.toggle('covers', !isAtEnd)
-    if (!seen) {
-      if (!isAtEnd) isLong = true
-      else {
-        seen = true
-        // It came into sight by itself, so there was only too little room for a moment, such as
-        // before the page had its whole screen. Nobody read further, and a command that fits keeps
-        // no place for a line about that: it would push its end under the answers later.
-        if (scroller.scrollTop === 0) isLong = false
-      }
+    if (seen) return
+    // While nobody has read further, a command that fits keeps no place for a line about scrolling.
+    // There can be too little room for a moment, such as before the page has its whole screen, and
+    // the line would then push the end under the answers, now or later.
+    const isAtStart = scroller.scrollTop === 0
+    if (isAtEnd) {
+      seen = true
+      if (isAtStart) isLong = false
+    } else {
+      // Without the line the card is smaller, so this looks again. “Allow” waits until then.
+      isLong = !(isAtStart && isInSightWithoutLine(end))
     }
   }
   // These come after the page has been laid out, so the changes are drawn by then.
@@ -200,9 +212,9 @@ function show(place: HTMLElement, { path, patch }: Change) {
         </button>
       {/if}
     </div>
-    <!-- It keeps its place, so that nothing moves under a finger. -->
+    <!-- Once somebody has scrolled, it keeps its place, so that nothing moves under a finger. -->
     {#if isLong && may('once')}
-      <p class={['quiet', seen && 'seen']} role="status">
+      <p class={['quiet', seen && 'seen']} role="status" bind:this={line}>
         {seen ? 'That is all of it.' : 'Scroll to its end to allow it'}
       </p>
     {/if}
@@ -339,7 +351,7 @@ function show(place: HTMLElement, { path, patch }: Change) {
     margin-top: 4px;
   }
 
-  /* It keeps its place, so that no answer moves under a finger. */
+  /* Whoever scrolled to the end is about to press, so it keeps its place. */
   .seen {
     visibility: hidden;
   }
