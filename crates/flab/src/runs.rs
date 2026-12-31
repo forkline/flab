@@ -4,7 +4,6 @@ use anyhow::bail;
 use flab_core::model::Run;
 use flab_core::{Core, Error, Filter, NewAnswer, NewRun};
 use flab_runner::asker::Asker;
-use flab_runner::harness;
 use flab_runner::run::State;
 use serde_json::json;
 
@@ -130,14 +129,10 @@ pub async fn start(core: &Core, args: Start) -> anyhow::Result<()> {
             }
         }
     };
-    // The harnesses of the engines that are here, as far as they look at a repository.
-    let looking: Vec<_> = harness::repositories().iter().map(|one| one.kind).collect();
+    // Of the engines that are here, those for which Flab looks at a repository.
     let engines = core.engines()?.about.into_values();
-    let engines = engines.filter(|one| one.missing.is_none());
-    let here: Vec<_> = engines
-        .filter_map(|one| one.kind)
-        .filter(|kind| looking.contains(kind))
-        .collect();
+    let engines = engines.filter(|one| one.missing.is_none() && one.looks_in_repository);
+    let here: Vec<_> = engines.filter_map(|one| one.kind).collect();
     if !here.is_empty()
         && let Some(product) = new.product.as_ref().filter(|_| !args.json)
         && let Ok(place) = core.place_of(product, None).await

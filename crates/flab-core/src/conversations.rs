@@ -459,6 +459,9 @@ pub struct EngineAbout {
     /// The id of the harness that the command starts, if Flab knows it.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<&'static str>,
+    /// Whether Flab can look for what a repository starts by itself with this engine. Only then
+    /// does a place without an entry of its `kind` in [`Where::starts`] mean that nothing was found.
+    pub looks_in_repository: bool,
     /// The mode that it had when it last opened a session for a conversation on this computer.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub last_mode: Option<flab_runner::Mode>,
@@ -575,6 +578,7 @@ impl Core {
                 let about = EngineAbout {
                     title: harness::title_of(name),
                     kind: harness::id_of(command),
+                    looks_in_repository: harness::by_command(command).repository().is_some(),
                     last_mode: None,
                     modes: Vec::new(),
                     missing: harness::by_command(command).missing(),

@@ -8,7 +8,6 @@ use std::time::{Duration, Instant};
 use anyhow::bail;
 use flab_core::{Core, EndOfDay, Finish, FinishState, Own, OwnPlace};
 use flab_runner::asker::Asker;
-use flab_runner::harness;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use tokio::sync::oneshot;
@@ -153,11 +152,14 @@ async fn say_what(core: &Core, own: &Own, about: &EndOfDay) -> anyhow::Result<()
         && own.place != OwnPlace::Empty
     {
         let engines = core.engines()?;
-        let kind = engines.about.get(&own.engine).and_then(|one| one.kind);
-        let looks = harness::repositories();
-        if looks.iter().any(|one| Some(one.kind) == kind) {
+        let engine = engines.about.get(&own.engine);
+        if let Some(engine) = engine.filter(|one| one.looks_in_repository) {
             let there = core.place_of(product, own.repository.as_deref()).await?;
-            if let Some(its) = there.starts.iter().find(|one| Some(one.kind) == kind) {
+            let its = there
+                .starts
+                .iter()
+                .find(|one| Some(one.kind) == engine.kind);
+            if let Some(its) = its {
                 print(&text::repository_starts(&its.starts, &its.name))?;
             }
         }

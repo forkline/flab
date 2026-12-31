@@ -67,10 +67,13 @@ fn a_person_can_choose_an_engine_and_sees_no_commands() {
     // Of the bench's own engines, which are scripts, Flab knows nothing.
     assert_eq!(
         answer["about"]["gone"],
-        json!({"title": "gone", "missing": "flab-no-such-program"})
+        json!({"title": "gone", "looks_in_repository": false, "missing": "flab-no-such-program"})
     );
     // An engine that Flab offers has its title also under a command of the person's own.
-    assert_eq!(answer["about"]["opencode"], json!({"title": "OpenCode"}));
+    assert_eq!(
+        answer["about"]["opencode"],
+        json!({"title": "OpenCode", "looks_in_repository": false})
+    );
     // Of what Flab can't ask, there is no version and no sign-in.
     assert_eq!(server.get("/api/engines/gone"), Value::Null);
     let text = answer.to_string();
@@ -973,8 +976,12 @@ fn a_person_sees_what_claude_code_would_start_in_a_repository() {
     );
     let about = server.get("/api/engines")["about"]["mine"].take();
     assert_eq!(
-        (&about["kind"], &about["title"]),
-        (&json!("claude"), &json!("mine")),
+        (
+            &about["kind"],
+            &about["title"],
+            &about["looks_in_repository"]
+        ),
+        (&json!("claude"), &json!("mine"), &json!(true)),
         "{about:#}"
     );
     let check = server.get("/api/engines/mine");
