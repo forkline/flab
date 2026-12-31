@@ -1,4 +1,5 @@
-//! The runner with the real OpenCode and a fake model. Skipped where OpenCode isn't installed.
+//! The runner with the real OpenCode and a fake model. Skipped where OpenCode isn't installed,
+//! unless `FLAB_REQUIRE_HARNESSES=1`.
 
 use std::fs;
 use std::process::Stdio;
@@ -36,7 +37,7 @@ impl OpenCode {
             version.is_ok_and(|output| output.status.success())
         });
         if !installed {
-            eprintln!("SKIPPED: OpenCode is not installed");
+            flab_fake_model::not_installed("OpenCode");
             return None;
         }
         let runtime = Runtime::new().unwrap();

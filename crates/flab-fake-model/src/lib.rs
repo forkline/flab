@@ -1,18 +1,20 @@
 //! A model with scripted answers, for tests. See `docs/stack.md`, section "Testing without a
 //! model".
 //!
-//! It speaks the streaming part of OpenAI's chat completions API, which most engines can use.
+//! It speaks the streaming part of OpenAI's chat completions API, which most engines can use, and
+//! of Anthropic's messages API, which Claude Code uses.
 
 use std::collections::VecDeque;
 use std::io;
 use std::net::SocketAddr;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use axum::routing::post;
+use axum::routing::{get, post};
 use axum::{Json, Router};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
@@ -43,6 +45,8 @@ struct Shared {
     /// Scripts of their own for some agents, with the text that their first message has.
     own: Mutex<Vec<(String, VecDeque<Reply>)>>,
     requests: Mutex<Vec<Value>>,
+    /// For the ids of tool calls, which Claude Code tells apart by them.
+    calls: AtomicUsize,
 }
 
 impl FakeModel {
@@ -55,11 +59,16 @@ impl FakeModel {
             script: Mutex::new(script.into_iter().collect()),
             own: Mutex::default(),
             requests: Mutex::default(),
+            calls: AtomicUsize::new(0),
         });
         let listener = TcpListener::bind(("127.0.0.1", 0)).await?;
         let address = listener.local_addr()?;
         let app = Router::new()
             .route("/v1/chat/completions", post(complete))
+            .route("/v1/messages", post(message))
+            .route("/v1/messages/count_tokens", post(count_tokens))
+            // Claude Code asks this once, to see whether it can reach its model.
+            .route("/api/hello", get(|| async {}))
             .with_state(shared.clone());
         let server = tokio::spawn(async move {
             axum::serve(listener, app)
@@ -90,6 +99,11 @@ impl FakeModel {
         self.shared.requests.lock().unwrap().clone()
     }
 
+    /// The address that makes this available in Claude Code, as `ANTHROPIC_BASE_URL`.
+    pub fn anthropic_url(&self) -> String {
+        format!("http://{}", self.address)
+    }
+
     /// Configuration that makes this available in OpenCode as the model `mock/m`.
     pub fn opencode_config(&self) -> Value {
         json!({"provider": {"mock": {
@@ -104,13 +118,51 @@ impl FakeModel {
     }
 }
 
+/// Variables with which a program in a test stays on this computer: each proxy is a port that only
+/// the system could open, so nothing listens on it, and only this computer is reached without one.
+pub const OFFLINE: [(&str, &str); 8] = {
+    const NOWHERE: &str = "http://127.0.0.1:1";
+    const HERE: &str = "127.0.0.1,localhost";
+    [
+        ("HTTP_PROXY", NOWHERE),
+        ("http_proxy", NOWHERE),
+        ("HTTPS_PROXY", NOWHERE),
+        ("https_proxy", NOWHERE),
+        ("ALL_PROXY", NOWHERE),
+        ("all_proxy", NOWHERE),
+        ("NO_PROXY", HERE),
+        ("no_proxy", HERE),
+    ]
+};
+
+/// What a test does that needs an engine which isn't installed: it is skipped on a person's
+/// computer, and fails where `FLAB_REQUIRE_HARNESSES=1` says that the engine has to be there.
+///
+/// # Panics
+///
+/// With `FLAB_REQUIRE_HARNESSES=1`.
+pub fn not_installed(engine: &str) {
+    assert!(
+        !engines_are_required(),
+        "{engine} isn't installed, and FLAB_REQUIRE_HARNESSES=1 asks for it"
+    );
+    eprintln!("SKIPPED: {engine} is not installed");
+}
+
+/// Whether `FLAB_REQUIRE_HARNESSES=1` is set.
+pub fn engines_are_required() -> bool {
+    std::env::var_os("FLAB_REQUIRE_HARNESSES").is_some_and(|value| value == "1")
+}
+
 impl Drop for FakeModel {
     fn drop(&mut self) {
         self.server.abort();
     }
 }
 
-async fn complete(State(shared): State<Arc<Shared>>, Json(request): Json<Value>) -> Response {
+/// The next answer for whoever asks, or nothing if the script is over. A request without tools is
+/// one of the engine's own.
+async fn next_reply(shared: &Shared, request: Value) -> Option<Reply> {
     let has_tools = request["tools"]
         .as_array()
         .is_some_and(|tools| !tools.is_empty());
@@ -129,17 +181,43 @@ async fn complete(State(shared): State<Arc<Shared>>, Json(request): Json<Value>)
         tokio::time::sleep(time).await;
         reply = Some(*next);
     }
-    match reply {
-        Some(reply) => {
-            let events = [(header::CONTENT_TYPE, "text/event-stream")];
-            (events, stream(&reply)).into_response()
-        }
-        // A client error, so that engines don't try again.
+    reply
+}
+
+/// A client error, so that engines don't try again.
+const OVER: &str = "the fake model's script is over";
+
+fn events(stream: String) -> Response {
+    ([(header::CONTENT_TYPE, "text/event-stream")], stream).into_response()
+}
+
+async fn complete(State(shared): State<Arc<Shared>>, Json(request): Json<Value>) -> Response {
+    match next_reply(&shared, request).await {
+        Some(reply) => events(stream(&reply)),
         None => {
-            let error = json!({"error": {"message": "the fake model's script is over"}});
+            let error = json!({"error": {"message": OVER}});
             (StatusCode::BAD_REQUEST, Json(error)).into_response()
         }
     }
+}
+
+async fn message(State(shared): State<Arc<Shared>>, Json(request): Json<Value>) -> Response {
+    let model = request["model"].clone();
+    match next_reply(&shared, request).await {
+        Some(reply) => {
+            let call = shared.calls.fetch_add(1, Ordering::SeqCst) + 1;
+            events(message_stream(&reply, &model, call))
+        }
+        None => {
+            let error = json!({"type": "invalid_request_error", "message": OVER});
+            let body = json!({"type": "error", "error": error});
+            (StatusCode::BAD_REQUEST, Json(body)).into_response()
+        }
+    }
+}
+
+async fn count_tokens() -> Json<Value> {
+    Json(json!({"input_tokens": 10}))
 }
 
 /// What the agent was asked first. The content is a text or a list of parts.
@@ -187,6 +265,51 @@ fn stream(reply: &Reply) -> String {
     events.chain(["data: [DONE]\n\n".into()]).collect()
 }
 
+/// The answer of the messages API as server-sent events. `call` makes the id of a tool call.
+fn message_stream(reply: &Reply, model: &Value, call: usize) -> String {
+    let (block, deltas, stop_reason): (Value, Vec<Value>, _) = match reply {
+        Reply::Text(text) => {
+            let words = text.split_inclusive(' ');
+            let deltas = words.map(|word| json!({"type": "text_delta", "text": word}));
+            let block = json!({"type": "text", "text": ""});
+            (block, deltas.collect(), "end_turn")
+        }
+        Reply::Tool { name, arguments } => {
+            let id = format!("toolu_{call}");
+            let block = json!({"type": "tool_use", "id": id, "name": name, "input": {}});
+            let input = arguments.to_string();
+            let delta = json!({"type": "input_json_delta", "partial_json": input});
+            (block, vec![delta], "tool_use")
+        }
+        Reply::After(_, next) => return message_stream(next, model, call),
+    };
+    let message = json!({
+        "id": format!("msg_{call}"), "type": "message", "role": "assistant", "model": model,
+        "content": [], "stop_reason": null, "stop_sequence": null,
+        "usage": {"input_tokens": 10, "output_tokens": 1},
+    });
+    let mut all = vec![
+        json!({"type": "message_start", "message": message}),
+        json!({"type": "content_block_start", "index": 0, "content_block": block}),
+    ];
+    let deltas = deltas.into_iter();
+    all.extend(
+        deltas.map(|delta| json!({"type": "content_block_delta", "index": 0, "delta": delta})),
+    );
+    all.push(json!({"type": "content_block_stop", "index": 0}));
+    all.push(json!({
+        "type": "message_delta",
+        "delta": {"stop_reason": stop_reason, "stop_sequence": null},
+        "usage": {"output_tokens": 5},
+    }));
+    all.push(json!({"type": "message_stop"}));
+    let lines = all.iter().map(|event| {
+        let kind = event["type"].as_str().unwrap_or_default();
+        format!("event: {kind}\ndata: {event}\n\n")
+    });
+    lines.collect()
+}
+
 fn chunk(choices: Value) -> Value {
     json!({
         "id": "chatcmpl-1",
@@ -209,6 +332,100 @@ mod tests {
         assert!(events[1].contains(r#""content":"done""#));
         assert!(events[3].contains(r#""total_tokens":15"#));
         assert_eq!(events[4], "data: [DONE]");
+    }
+
+    /// The data of each event of a stream of the messages API.
+    fn data(stream: &str) -> Vec<Value> {
+        let events = stream.trim_end().split("\n\n");
+        let events = events.map(|event| {
+            let (name, data) = event.split_once("\ndata: ").unwrap();
+            let data: Value = serde_json::from_str(data).unwrap();
+            assert_eq!(name.strip_prefix("event: "), data["type"].as_str());
+            data
+        });
+        events.collect()
+    }
+
+    #[test]
+    fn a_message_has_its_text_word_by_word_and_ends_with_why() {
+        let reply = Reply::Text("all done".into());
+        let events = data(&message_stream(&reply, &json!("m"), 1));
+        let kinds: Vec<_> = events.iter().map(|one| one["type"].as_str()).collect();
+        assert_eq!(
+            kinds,
+            [
+                "message_start",
+                "content_block_start",
+                "content_block_delta",
+                "content_block_delta",
+                "content_block_stop",
+                "message_delta",
+                "message_stop",
+            ]
+            .map(Some)
+        );
+        assert_eq!(events[0]["message"]["model"], "m");
+        assert_eq!(events[3]["delta"]["text"], "done");
+        assert_eq!(events[5]["delta"]["stop_reason"], "end_turn");
+        assert_eq!(events[5]["usage"]["output_tokens"], 5);
+    }
+
+    #[test]
+    fn a_message_with_a_tool_call_has_an_id_of_its_own() {
+        let reply = Reply::Tool {
+            name: "Bash".into(),
+            arguments: json!({"command": "ls"}),
+        };
+        let after = Reply::After(Duration::ZERO, Box::new(reply));
+        let events = data(&message_stream(&after, &json!("m"), 7));
+        assert_eq!(events[1]["content_block"]["id"], "toolu_7");
+        assert_eq!(events[1]["content_block"]["name"], "Bash");
+        assert_eq!(events[2]["delta"]["partial_json"], r#"{"command":"ls"}"#);
+        assert_eq!(events[4]["delta"]["stop_reason"], "tool_use");
+    }
+
+    /// Posts to a server and returns the status and the body.
+    async fn post_to(model: &FakeModel, path: &str, request: &Value) -> (u16, String) {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let body = request.to_string();
+        let mut connection = tokio::net::TcpStream::connect(model.address).await.unwrap();
+        let head = format!(
+            "POST {path} HTTP/1.1\r\nhost: x\r\nconnection: close\r\n\
+             content-type: application/json\r\ncontent-length: {}\r\n\r\n",
+            body.len()
+        );
+        connection
+            .write_all(format!("{head}{body}").as_bytes())
+            .await
+            .unwrap();
+        let mut answer = String::new();
+        connection.read_to_string(&mut answer).await.unwrap();
+        (answer[9..12].parse().unwrap(), answer)
+    }
+
+    #[tokio::test]
+    async fn messages_follow_the_same_script_as_completions() {
+        let model = FakeModel::start([Reply::Text("first".into())])
+            .await
+            .unwrap();
+        model.answer("WRITER", [Reply::Text("written".into())]);
+        let ask = |first: &str| {
+            let messages = json!([{"role": "user", "content": [{"type": "text", "text": first}]}]);
+            json!({"model": "m", "tools": [{"name": "Bash"}], "messages": messages})
+        };
+        let (_, answer) = post_to(&model, "/v1/messages", &ask("WRITER: write")).await;
+        assert!(answer.contains("written"), "{answer}");
+        let title = json!({"model": "m", "messages": []});
+        let (_, answer) = post_to(&model, "/v1/messages?beta=true", &title).await;
+        assert!(answer.contains("title"), "{answer}");
+        let (_, answer) = post_to(&model, "/v1/messages", &ask("Do it")).await;
+        assert!(answer.contains("first"), "{answer}");
+        let (status, answer) = post_to(&model, "/v1/messages", &ask("Again")).await;
+        assert_eq!(status, 400, "{answer}");
+        assert!(answer.contains(OVER), "{answer}");
+        assert_eq!(model.requests().len(), 3);
+        let (status, answer) = post_to(&model, "/v1/messages/count_tokens", &ask("x")).await;
+        assert_eq!(status, 200, "{answer}");
     }
 
     #[test]

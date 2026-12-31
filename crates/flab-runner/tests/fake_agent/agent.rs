@@ -148,7 +148,10 @@ fn main() {
                     "options": values.collect::<Vec<_>>(),
                 })
             };
-            let mut all = vec![option("mode", &[&json!("build"), &json!("plan")])];
+            let mut all = Vec::new();
+            if !args[2].contains("no_modes") {
+                all.push(option("mode", &[&json!("build"), &json!("plan")]));
+            }
             match listed() {
                 None => all.push(option("model", &[&chosen["model"]])),
                 Some(Value::Null) => {}
@@ -158,6 +161,11 @@ fn main() {
                 })),
             }
             Value::from(all)
+        };
+        // With this word in the script, opening a session says nothing about settings.
+        let opened = |chosen: &Value| match args[2].contains("no_settings") {
+            true => Value::Null,
+            false => options(chosen),
         };
         if let Some(servers) = params.get("mcpServers") {
             SERVERS
@@ -193,6 +201,11 @@ fn main() {
             }
             Some("_session/steering") => {
                 assert_eq!(params["prompt"][0]["data"], "");
+                // It said that it can be asked, and then it can't.
+                if args[2].contains("refuses_to_say") {
+                    refuse(id, "nobody knows");
+                    continue;
+                }
                 thread::sleep(Duration::from_millis(SLOW.swap(0, Ordering::SeqCst)));
                 if BUSY.load(Ordering::SeqCst) {
                     let error = json!({
@@ -217,7 +230,7 @@ fn main() {
                 SESSION.set(session.clone()).unwrap();
                 reply(
                     id,
-                    json!({"sessionId": session, "configOptions": options(&chosen)}),
+                    json!({"sessionId": session, "configOptions": opened(&chosen)}),
                 );
                 take_in(lists.as_deref());
             }
@@ -234,10 +247,14 @@ fn main() {
                 for call in session.calls {
                     update(call);
                 }
-                reply(id, json!({"configOptions": options(&chosen)}));
+                reply(id, json!({"configOptions": opened(&chosen)}));
                 take_in(lists.as_deref());
             }
             Some("session/delete") => {
+                if args[2].contains("refuses_to_delete") {
+                    refuse(id, "no room to delete it");
+                    continue;
+                }
                 let mut session = load(&file);
                 let wanted = params["sessionId"].as_str().unwrap().to_owned();
                 session.deleted.push(wanted);

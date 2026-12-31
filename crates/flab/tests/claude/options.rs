@@ -99,8 +99,21 @@ fn mode_model_and_effort_are_offered_and_set_in_claude() {
     ] {
         assert_eq!(option(&set(name, value), name)["currentValue"], value);
     }
-    let refused = set("mode", "nope");
-    assert_eq!(refused["error"]["message"], "Cannot set permission mode");
+    // The last one is `other`, which has no such mode.
+    for (mode, why) in [
+        ("nope", "Cannot set permission mode"),
+        (
+            "bypassPermissions",
+            "Cannot set permission mode to bypassPermissions because the session was not launched \
+             with --dangerously-skip-permissions",
+        ),
+        (
+            "auto",
+            "Cannot set permission mode to auto: auto mode unavailable for this model",
+        ),
+    ] {
+        assert_eq!(set("mode", mode)["error"]["message"], why);
+    }
     let (chat, log) = client.end();
     assert!(!log.contains("warning"), "{log}");
     let told: Vec<_> = chat.got();

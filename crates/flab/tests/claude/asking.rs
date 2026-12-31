@@ -278,6 +278,69 @@ fn after_a_plan_the_mode_before_it_comes_back() {
     }
 }
 
+/// The words of the request to leave plan mode, and the mode that goes to Claude with a yes.
+fn leaves_plan_mode(chat: &Chat) -> (String, Value) {
+    let mut runner = chat.runner("0.1");
+    chat.wait_for_request("r1");
+    let call = chat.look().open[0].request["toolCall"].clone();
+    let said = call["content"][1]["content"]["text"].as_str().unwrap();
+    chat.answer("r1", Choice::Once);
+    assert!(runner.wait().unwrap().success());
+    let mode = chat.told("a")["updatedPermissions"][0]["mode"].clone();
+    (said.to_owned(), mode)
+}
+
+/// The person's settings ask nothing, and this conversation asks. Each process begins as the
+/// settings say, which was never the mode of this conversation. The first turn is over, plan mode is
+/// chosen, and the process ended before it did anything in it.
+fn plans_after_a_restart(turns: &Value, was_set: bool) {
+    let chat = Chat::new(&json!({"mode": "bypassPermissions", "turns": turns}));
+    chat.choose_mode("default");
+    chat.say("First");
+    chat.work();
+    assert_eq!(chat.look().mode.unwrap().mode, "default");
+    chat.choose_mode("plan");
+    if was_set {
+        chat.say("Lost");
+        chat.work();
+    }
+    let mode = if was_set { "plan" } else { "default" };
+    assert_eq!(chat.look().mode.unwrap().mode, mode);
+
+    chat.say("Plan it");
+    let asks = "If you allow this, it leaves plan mode and then asks before changes.";
+    let expected = (asks.to_owned(), json!("default"));
+    assert_eq!(leaves_plan_mode(&chat), expected);
+}
+
+#[test]
+fn after_a_restart_a_plan_that_was_only_chosen_does_not_end_in_the_mode_of_the_settings() {
+    let leave = ask("a", "ExitPlanMode", &json!({"plan": "Go."}));
+    plans_after_a_restart(&json!([[{"say": "One."}], [leave]]), false);
+}
+
+#[test]
+fn after_a_restart_a_plan_that_was_recorded_does_not_end_in_the_mode_of_the_settings() {
+    let leave = ask("a", "ExitPlanMode", &json!({"plan": "Go."}));
+    plans_after_a_restart(&json!([[{"say": "One."}], [{"exit": 1}], [leave]]), true);
+}
+
+/// What Flab sets again after a restart is the conversation's own.
+#[test]
+fn after_a_restart_a_plan_ends_in_the_mode_that_was_set_again() {
+    let plan = json!({"send": {"type": "system", "subtype": "init", "permissionMode": "plan"}});
+    let leave = ask("a", "ExitPlanMode", &json!({"plan": "Go."}));
+    let turns = json!([[{"say": "One."}], [plan, leave]]);
+    let chat = Chat::new(&json!({"mode": "bypassPermissions", "turns": turns}));
+    chat.choose_mode("acceptEdits");
+    chat.say("First");
+    chat.work();
+    chat.say("Second");
+    let then = "then changes files without asking, as before";
+    let said = format!("If you allow this, it leaves plan mode and {then}.");
+    assert_eq!(leaves_plan_mode(&chat), (said, json!("acceptEdits")));
+}
+
 #[test]
 fn write_and_edit_show_the_change_that_they_made() {
     let done =

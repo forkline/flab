@@ -595,6 +595,11 @@ fn nothing_is_read_from_a_linked_folder_of_workers() {
 
 /// A bench whose builder is Claude Code with this script.
 fn with_claude(builder: &Value) -> Bench {
+    with_claude_in(builder, "model: haiku")
+}
+
+/// The same, with these settings of the worker.
+fn with_claude_in(builder: &Value, settings: &str) -> Bench {
     let bench = Bench::new(json!([]), approve(1));
     let flab = std::path::Path::new(env!("CARGO_BIN_EXE_flab"));
     let claude = flab.with_file_name("examples").join("fake-claude");
@@ -606,7 +611,7 @@ fn with_claude(builder: &Value) -> Bench {
     });
     bench.write(
         "flab/factories/feature/workers/builder.md",
-        "---\nengine: builder\nmodel: haiku\n---\nYou are the builder.\n",
+        &format!("---\nengine: builder\n{settings}\n---\nYou are the builder.\n"),
     );
     let commit = bench.git_init("flab");
     bench.write(
@@ -635,6 +640,75 @@ fn a_claude_worker_has_the_mode_of_the_person_if_it_asks_less_than_writing_files
         assert_eq!(shown["visits"][0]["outcome"], "passed", "{shown}");
         let got = fs::read_to_string(bench.path("claude/got.jsonl")).unwrap();
         assert_eq!(got.contains("acceptEdits"), changes, "{own}: {got}");
+    }
+}
+
+/// The mode in the record of the builder, who works first, and those that `claude` was told to go
+/// to.
+fn modes_of(bench: &Bench, run: &str) -> (Value, Vec<Value>) {
+    let lines = |file: std::path::PathBuf| -> Vec<Value> {
+        let text = fs::read_to_string(file).unwrap();
+        let lines = text.lines().filter(|line| !line.is_empty());
+        let lines = lines.map(serde_json::from_str);
+        lines.map(Result::unwrap).collect()
+    };
+    let events = lines(bench.run_dir(run).join("events.jsonl"));
+    let recorded = events.iter().find(|one| one["type"] == "mode.set");
+    let recorded = recorded.unwrap()["mode"].clone();
+    let got = lines(bench.path("claude/got.jsonl"));
+    let requests = got.iter().map(|one| &one["in"]["request"]);
+    let set = requests.filter(|one| one["subtype"] == "set_permission_mode");
+    (recorded, set.map(|one| one["mode"].clone()).collect())
+}
+
+#[test]
+fn a_claude_worker_can_write_if_its_model_lacks_the_mode_of_the_person() {
+    let turn = json!([{"write": "right"}, {"say": "Done."}]);
+    let bench = with_claude_in(
+        &json!({"mode": "auto", "turns": [turn]}),
+        "model: claude-haiku-4-5",
+    );
+    let run = bench.start();
+    let shown = bench.wait_for(&run, "waiting");
+    assert_eq!(shown["visits"][0]["outcome"], "passed", "{shown}");
+    let files = json!("acceptEdits");
+    assert_eq!(modes_of(&bench, &run), (files.clone(), vec![files]));
+}
+
+#[test]
+fn a_claude_worker_gets_the_mode_that_only_its_model_has() {
+    let turn = json!([{"write": "right"}, {"say": "Done."}]);
+    let bench = with_claude_in(
+        &json!({"model": "claude-other", "turns": [turn]}),
+        "model: fake\nmode: auto",
+    );
+    let run = bench.start();
+    let shown = bench.wait_for(&run, "waiting");
+    assert_eq!(shown["visits"][0]["outcome"], "passed", "{shown}");
+    let auto = json!("auto");
+    assert_eq!(modes_of(&bench, &run), (auto.clone(), vec![auto]));
+}
+
+#[test]
+fn a_claude_worker_whose_model_lacks_its_mode_fails_with_the_reason() {
+    // One that Claude Code lists, and one that it takes without listing it.
+    for (model, reason) in [
+        (
+            "other",
+            "doesn't have this mode with the model that it uses",
+        ),
+        ("claude-haiku-4-5", "auto mode unavailable for this model"),
+    ] {
+        let settings = format!("model: {model}\nmode: auto");
+        let turn = json!([{"write": "right"}, {"say": "Done."}]);
+        let bench = with_claude_in(&json!({"turns": [turn]}), &settings);
+        let run = bench.start();
+        let shown = bench.wait_for(&run, "waiting");
+        assert_eq!(shown["question"]["about"], "trouble", "{shown}");
+        let text = shown["question"]["text"].as_str().unwrap();
+        assert!(text.contains(reason), "{text}");
+        let got = fs::read_to_string(bench.path("claude/got.jsonl")).unwrap();
+        assert!(!got.contains("You are the builder."), "{got}");
     }
 }
 

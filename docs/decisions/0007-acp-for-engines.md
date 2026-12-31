@@ -38,6 +38,23 @@ It comes from the command, the answer to `initialize` and the answer that opens 
 
 **The text in it is a stranger's,** so it is cut and cleaned. What an engine says about itself never widens what it may do. **`id`, `name` and `tried` are what the engine says about itself,** so they are for showing and wording only: any engine can claim to be another. Whatever protects somebody goes by the command.
 
+### Every promise and denial is tested
+
+`crates/flab/tests/harnesses/` starts each real engine as a conversation does, with a scripted model, without an account, and with an environment that starts empty. It reads the description that the session gave, and has one check for each operation in it:
+
+- **What it can do is done,** and the check sees that it happened. After a delete, for example, the engine itself no longer loads the session.
+- **What it can't do isn't asked of the engine,** and the refusal has the reason of the description.
+- **An operation without a check fails,** and so does a change between "can" and "can't" that the tests don't expect.
+- **An engine that holds the permission mode** waits for a yes before it writes, in a mode that asks. Each mode that a session offers can be chosen. One that it doesn't offer holds the message with its reason, until another is chosen.
+- **What Flab asked is read from what the engine received,** not from Flab's own record: a question that got no answer isn't in that.
+
+Each thing that isn't as described is one line, with the engine, its version and the operation. The checks name no engine.
+
+- **A new harness** needs its adapter, its file in `harness/` and its entry in `crates/flab/tests/harnesses/main.rs`: how to start it, its settings for a scripted model, and how that model calls its tools.
+- **A new version of an engine** is installed by the checks on GitHub, which set `FLAB_REQUIRE_HARNESSES=1`. It fails there until its harness lists it as tried. If all else passes, add it to that list.
+
+An engine that isn't installed is left out on a person's computer.
+
 ### Isolation belongs to the engine, not to Flab
 
 - Flab doesn't add a sandbox. What an engine may do is up to the engine and its configuration.
