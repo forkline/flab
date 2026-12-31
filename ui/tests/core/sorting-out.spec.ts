@@ -8,26 +8,29 @@ import { asks, field, openList, openTalk, press, rowOf, talk, write } from './ta
 
 const list = (page: Page) => slot(page, 'Conversations')
 const group = (page: Page, name: string) => list(page).getByRole('list', { name, exact: true })
-const said = (page: Page) => list(page).getByRole('status')
+/** What the list says, and not what the panel around it does. */
+const said = (page: Page) => list(page).locator('.listed').getByRole('status')
 const more = (page: Page, title: string) =>
   list(page).getByRole('button', { name: `More about “${title}”` })
 /** What a row can do is seen while the pointer or the keyboard is there. */
 async function openMore(page: Page, title: string) {
   await list(page)
     .getByRole('listitem')
-    .filter({ has: more(page, title) })
+    .filter({ has: page.getByRole('button', { name: `More about “${title}”` }) })
     .hover()
   await more(page, title).click()
 }
 const item = (page: Page, name: string | RegExp) => page.getByRole('menuitem', { name })
 const titles = (page: Page, name: string) => group(page, name).locator('strong')
 
+type Talks = [title: string, turn: Step[], state: string][]
+
 /** One after the other, each with a first turn of its own. */
-async function talks(bench: Bench, all: [title: string, turn: Step[], state: string][]) {
+async function talks(bench: Bench, all: Talks, product?: string) {
   const ids: string[] = []
   for (const [title, turn, state] of all) {
     bench.changeSettings({ engines: { opencode: bench.engine(`talk-${ids.length}`, [turn]) } })
-    const id = await bench.talk(title)
+    const id = await bench.talk(title, product)
     ids.push(id)
     const now = async () =>
       (await bench.flab('conversations')).conversations.find(
@@ -37,6 +40,16 @@ async function talks(bench: Bench, all: [title: string, turn: Step[], state: str
   }
   return ids
 }
+
+/** Only one about a product works in a private copy. */
+const talksWithCopies = (bench: Bench, all: Talks) => talks(bench, all, 'shop')
+
+/** The last one is the newest. */
+const answered = (bench: Bench, ...titles: string[]) =>
+  talks(
+    bench,
+    titles.map((title) => [title, [{ say: 'Yes.' }], 'ready']),
+  )
 
 /** A press right after another one counts for nothing. */
 const settled = (page: Page) => page.waitForTimeout(600)
@@ -107,7 +120,7 @@ test('five states can be told apart, and each is done, put off or pinned, and ta
 test('“Done” removes a private copy only after saying what is in it', async ({ page, create }) => {
   const bench = await create()
   const change: Step[] = [{ run: 'echo changed > greeting.txt' }, { say: 'Done' }]
-  const [first, second] = await talks(bench, [
+  const [first, second] = await talksWithCopies(bench, [
     ['Change it', change, 'ready'],
     ['And again', change, 'ready'],
   ])
@@ -176,9 +189,9 @@ test('a second press after “Done” does nothing to the one that moved up', as
   page,
   create,
 }) => {
-  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  const bench = await create()
+  await answered(bench, 'One', 'Two', 'Three')
   await bench.serve()
-  for (const title of ['One', 'Two', 'Three']) await bench.talk(title)
   await openTalk(page, bench)
   await expect(titles(page, 'New')).toHaveText(['Three', 'Two', 'One'])
   await rowOf(page, /^Three/).hover()
@@ -199,9 +212,9 @@ test('a press does nothing to a row that something else just moved there', async
   page,
   create,
 }) => {
-  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  const bench = await create()
+  await answered(bench, 'One', 'Two')
   await bench.serve()
-  for (const title of ['One', 'Two']) await bench.talk(title)
   await openTalk(page, bench)
   await expect(titles(page, 'New')).toHaveText(['Two', 'One'])
   await settled(page)
@@ -222,10 +235,10 @@ test('a press does nothing to a row that slides there because the list got short
   page,
   create,
 }) => {
-  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
-  await bench.serve()
+  const bench = await create()
   const all = ['One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight']
-  for (const title of all) await bench.talk(title)
+  await answered(bench, ...all)
+  await bench.serve()
   await openTalk(page, bench)
   await rowOf(page, /^One/).hover()
   // "Done" is there from now on, so its heading moves nothing.
@@ -252,9 +265,9 @@ test('a list that comes back takes a press on a row that stayed where it was', a
   page,
   create,
 }) => {
-  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  const bench = await create()
+  await answered(bench, 'One', 'Two', 'Three')
   await bench.serve()
-  for (const title of ['One', 'Two', 'Three']) await bench.talk(title)
   const other = await page.context().newPage()
   await openTalk(other, bench)
   await resize(page, { width: 390, height: 844 })
@@ -284,9 +297,9 @@ test('a list that comes back takes a press on a row that stayed where it was', a
 })
 
 test('“Undo” leaves what another tab did since', async ({ page, create }) => {
-  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  const bench = await create()
+  await answered(bench, 'One')
   await bench.serve()
-  await bench.talk('One')
   await openTalk(page, bench)
   await openMore(page, 'One')
   await item(page, /^Tomorrow/).click()
@@ -308,9 +321,9 @@ test('“Undo” leaves what another tab did since', async ({ page, create }) =>
 })
 
 test('the keyboard stays where somebody went on to write', async ({ page, create }) => {
-  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  const bench = await create()
+  await answered(bench, 'One', 'Two')
   await bench.serve()
-  for (const title of ['One', 'Two']) await bench.talk(title)
   await openTalk(page, bench)
   await expect(titles(page, 'New')).toHaveText(['Two', 'One'])
   const { promise: goesOn, resolve: goOn } = Promise.withResolvers<void>()
@@ -333,7 +346,7 @@ test('nothing takes back a removal that has begun, and what became of it is alwa
 }) => {
   const bench = await create()
   const change: Step[] = [{ run: 'echo changed > greeting.txt' }, { say: 'Done' }]
-  await talks(bench, [
+  await talksWithCopies(bench, [
     ['One', change, 'ready'],
     ['Two', change, 'ready'],
     ['Three', [{ say: 'Yes.' }], 'ready'],
@@ -378,7 +391,7 @@ test('a removal without a clear answer is followed by looking, and never sent ag
 }) => {
   const bench = await create()
   const change: Step[] = [{ run: 'echo changed > greeting.txt' }, { say: 'Done' }]
-  await talks(bench, [
+  await talksWithCopies(bench, [
     ['One', change, 'ready'],
     ['Two', change, 'ready'],
     ['Three', change, 'ready'],
@@ -455,7 +468,7 @@ test('after an error, the list says its reason and what is known, and doesn’t 
 }) => {
   const bench = await create()
   const change: Step[] = [{ run: 'echo changed > greeting.txt' }, { say: 'Done' }]
-  const [, two, three, four] = await talks(bench, [
+  const [, two, three, four] = await talksWithCopies(bench, [
     ['One', change, 'ready'],
     ['Two', change, 'ready'],
     ['Three', change, 'ready'],
@@ -532,9 +545,9 @@ test('one put off comes back also if it is older than all that the list reads', 
   page,
   create,
 }) => {
-  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  const bench = await create()
+  await answered(bench, 'One', 'Two')
   await bench.serve()
-  for (const title of ['One', 'Two']) await bench.talk(title)
   // As if 500 others had begun since.
   await page.route(/\/api\/conversations\?limit=/, async (route) => {
     const response = await route.fetch()
@@ -567,9 +580,9 @@ test('one put off comes back also if it is older than all that the list reads', 
 })
 
 test('all of it works from the keyboard', async ({ page, create }) => {
-  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  const bench = await create()
+  await answered(bench, 'One', 'Two')
   await bench.serve()
-  for (const title of ['One', 'Two']) await bench.talk(title)
   await openTalk(page, bench)
   await expect(titles(page, 'New')).toHaveText(['Two', 'One'])
   await rowOf(page, /^Two/).focus()
@@ -594,6 +607,9 @@ test('one that asks is in the list by itself, above all others', async ({ page, 
   await expect(press(page, 'Allow once')).toBeVisible()
   await command(page, 'New conversation')
   await expect(field(page)).toBeVisible()
+  // An engine's script is over after its last turn, so this one has its own.
+  const other = bench.engine('other', [[asks('make'), 'answered']])
+  bench.changeSettings({ engines: { opencode: other } })
   await bench.talk('Another one')
   await expect(rowOf(page, /^Another one/)).toContainText('Asks you')
   await expect(titles(page, 'Needs you')).toHaveText(['Another one', 'Test it'])
