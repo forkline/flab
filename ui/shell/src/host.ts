@@ -1,5 +1,7 @@
 import type {
   AddedActionResult,
+  Agent,
+  Asker,
   AutomationSource,
   CommandResult,
   ConnectionAgents,
@@ -253,12 +255,6 @@ export interface Link {
   /** They pressed something in the tool for it. Otherwise it may have been a press on Flab's page. */
   isSure: boolean
   hold?: Hold | undefined
-}
-
-/** An agent of a connection, as its list has it. */
-type ElsewhereRow = NonNullable<ConnectionAgents['agents']>[number] & {
-  unread?: unknown
-  url?: unknown
 }
 
 /** `agreed` is whether a person was asked. `after` hears how it ended. */
@@ -517,8 +513,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       return run
     }
     if (kind === 'flab/conversation') {
-      if (Array.isArray(value)) return isOwn ? value : value.map(quietInList)
-      const one = isOwn ? (value as Conversation) : quiet(value as Conversation)
+      if (Array.isArray(value)) return isOwn ? value : value.map(plainInList)
+      const one = isOwn ? (value as Conversation) : plainConversation(value as Conversation)
       const { there } = one
       if (!there) return one
       const { service, container, seen, word, can } = there
@@ -544,7 +540,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       wait_until,
       back_days,
       more,
-      agents: agents?.map(({ why, unread, url, reports, ...agent }: ElsewhereRow) => agent),
+      agents: agents?.map((agent) => only(agent, ofAgent)),
     })
     return Array.isArray(value) ? value.map(plain) : plain(value as ConnectionAgents)
   }
@@ -1061,18 +1057,153 @@ const plainAutomations = ({
   })),
 })
 
+type Keys<T> = T extends unknown ? keyof T : never
+type FieldOf<T, K> = T extends unknown ? (K extends keyof T ? T[K] : never) : never
 /**
- * A conversation for a tool that isn't Flab's own: without what you wanted and what came, and of
- * `failed` only that it is there.
+ * The names of the fields that a tool gets, down to the last one. `true` is a text, a number or the
+ * like, or a list of these, so an object needs the names of its own fields.
  */
-function quiet({ wanted, came, ...one }: Conversation): Conversation {
-  return { ...one, ...(one.failed !== undefined && { failed: 'yes' }) }
+type Fields<T> =
+  NonNullable<T> extends readonly (infer One)[]
+    ? Fields<One>
+    : NonNullable<T> extends object
+      ? { [K in Keys<NonNullable<T>>]?: Fields<FieldOf<NonNullable<T>, K>> }
+      : true
+type AnyFields = true | { [name: string]: AnyFields | undefined }
+
+/** Only what is named, so a new field reaches no tool before somebody adds it here. */
+function only(value: unknown, fields: AnyFields): unknown {
+  if (Array.isArray(value))
+    return value.map((one) => only(one, fields)).filter((one) => one !== undefined)
+  const isObject = typeof value === 'object' && value !== null
+  if (fields === true) return isObject ? undefined : value
+  if (!isObject) return value === null ? null : undefined
+  const given = Object.entries(value).flatMap(([name, one]) => {
+    const inside = Object.hasOwn(fields, name) && fields[name]
+    const it = inside ? only(one, inside) : undefined
+    return it === undefined ? [] : [[name, it]]
+  })
+  return Object.fromEntries(given)
 }
 
-/** In a list, of `held` too only that it is there, as a query says it. */
-function quietInList(of: Conversation): Conversation {
-  const one = quiet(of)
-  return { ...one, ...(one.held !== undefined && { held: 'yes' }) }
+const aRef = { connection: true, kind: true, id: true, revision: true, at: true } as const
+const tokens = { input: true, output: true, total: true } as const
+const cost = { amount: true, currency: true } as const
+const anAsker = {
+  who: true,
+  through: true,
+  claimed_name: true,
+  run: true,
+  stage: true,
+  visit: true,
+  attempt: true,
+  conversation: true,
+} as const satisfies Fields<Asker>
+
+/** What only a connection says of its agents. */
+type OfAConnection =
+  'kind' | 'since' | 'seconds' | 'container' | 'asked' | 'folded' | 'session' | 'task'
+/** What a tool that isn't Flab's own gets of an agent, of a conversation and of a connection. */
+const ofAgent = {
+  ref: aRef,
+  parent: aRef,
+  id: true,
+  title: true,
+  state: true,
+  kind: true,
+  started: true,
+  ended: true,
+  since: true,
+  seconds: true,
+  repository: true,
+  container: true,
+  place: true,
+  role: true,
+  stage: true,
+  word: true,
+  doing: true,
+  asks: true,
+  asked: true,
+  waits_for: true,
+  spans: { state: true, from: true, to: true },
+  tokens,
+  cost,
+  folded: true,
+  seen: true,
+  can: true,
+  cannot: { message: true, answer: true, stop: true, wake: true },
+  session: true,
+  task: true,
+} as const satisfies Fields<Agent> & { [K in OfAConnection]: true }
+
+/**
+ * What `read` and a list give of a conversation. Of a message that waits and of an open request, it
+ * is only that they are there. What an agent asks is in its `asks`, in one line, and all of it in
+ * `entries`. Of where it works, no names of files.
+ */
+const ofConversation = {
+  ref: aRef,
+  title: true,
+  state: true,
+  product: true,
+  repository: true,
+  folder: true,
+  engine: true,
+  model: true,
+  mode: { mode: true, name: true, asks: true, paid: true },
+  started: true,
+  started_by: anAsker,
+  changed: true,
+  since: true,
+  failed: true,
+  held: true,
+  mark: true,
+  answered: true,
+  files: true,
+  turns: true,
+  runner: true,
+  copy: true,
+  closing: true,
+  size: true,
+  usage: { tokens, cost, without_agents: true },
+  works_on: true,
+  work: aRef,
+  makes: { tool: true },
+  workspace: { name: true, turn: true, set_by: true, kept: true },
+  tools: {
+    name: true,
+    title: true,
+    revision: true,
+    new: true,
+    at: true,
+    decided: true,
+    commit: true,
+  },
+  problems: true,
+  turn: true,
+  reason: true,
+  opened: { at: true, mode: true },
+  waiting: { id: true, at: true, by: anAsker },
+  open: { id: true, at: true, agent: true, kind: true },
+  place: { type: true, repository: true, commit: true, path: true, flab: true },
+  branches: { id: true, name: true, commit: true, failed: true },
+  unsure: true,
+  unread: true,
+  agents: ofAgent,
+  started_elsewhere: { agent: true, server: true, task: true },
+  copy_removed: { at: true, files: true },
+  there: { service: true, container: true, seen: true, word: true, can: true },
+} as const satisfies Fields<Omit<Conversation, 'agents'>> & { agents: AnyFields }
+
+/** One conversation for a tool that isn't Flab's own. */
+function plainConversation(of: Conversation): Partial<Conversation> {
+  const given = only(of, ofConversation) as Partial<Conversation>
+  return { ...given, ...(of.failed !== undefined && { failed: 'yes' }) }
+}
+
+/** The same in a list, and of `held` too only that it is there, as a query says it. */
+function plainInList(of: Conversation): Partial<Conversation> {
+  return { ...plainConversation(of), ...(of.held !== undefined && { held: 'yes' }) }
 }
 
 /** The web addresses that are all of a text in this, as the browser writes them. */
