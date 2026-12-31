@@ -906,7 +906,8 @@ impl Writer<'_> {
             }
             if let Some(title) = &panel.title {
                 fields.insert("title".to_owned(), json!(title));
-            } else {
+            } else if !is_own {
+                // One without code is called as its own part says, and that stays.
                 fields.remove("title");
             }
             self.inputs(&mut fields, panel, is_own, shown);
