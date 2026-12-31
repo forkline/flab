@@ -116,6 +116,9 @@ try {
   for (const theme of themes) {
     await page.evaluate((theme) => localStorage.setItem('theme', theme), theme)
     await page.reload()
+    // Its row says that it is the open one.
+    await openList(page)
+    await rowOf(page, /^Why is a cent/).click()
     for (const width of widths) await each(page, theme, width)
     await command(page, 'New conversation')
   }
