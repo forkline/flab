@@ -1146,7 +1146,7 @@ const focusQuestion = (request: string) =>
 
 // Each question is shown from its start.
 $effect(() => {
-  void asking?.id
+  void (asking && keyOf(asking.id))
   if (above) above.scrollTop = 0
 })
 
@@ -1414,7 +1414,8 @@ $effect(() => {
                 </button>
               </div>
             {/if}
-            {#key asking.id}
+            <!-- Another conversation can have a question with the same id. -->
+            {#key keyOf(asking.id)}
               {#if asking.kind === 'form'}
                 <AskForm
                   id="{id}-{asking.id}"

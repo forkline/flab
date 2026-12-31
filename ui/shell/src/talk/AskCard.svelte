@@ -44,23 +44,40 @@ const locked = $derived(sent || !steady.ready)
 
 /** Whether the end was in sight in this layout. Nobody allows what they haven't got to. */
 let seen = $state(false)
+/** The same for the end of the rule that “Allow … here” gives a yes to. It is beside the answers. */
+let seenRule = $state(false)
+/** `Tab` went past text that was never in sight, so it has to be, before “Allow” counts. */
+let skipped = $state(false)
 /** It wasn't at first, so the card says why “Allow” waits. */
 let isLong = $state(false)
 let end = $state<HTMLElement>()
 let bar = $state<HTMLElement>()
+let rule = $state<HTMLElement>()
 let lookAgain = () => {}
+/** The layout that `seen` and `seenRule` are for. */
+let layout = ''
+/**
+ * What counted when the press began that is still going on. Without one, the press came all at once,
+ * such as from a screen reader.
+ */
+let began: { layout: string; seen: boolean; seenRule: boolean } | undefined
 
 function watchEnd(article: HTMLElement) {
   const scroller = article.closest('.above') ?? article
-  function isInSight(element: HTMLElement) {
-    if (!bar) return false
-    const at = element.getBoundingClientRect()
+  /** What the window shows, which is less than the page has if somebody zoomed in with two fingers. */
+  function windowNow() {
+    const { offsetTop = 0, height = innerHeight } = visualViewport ?? {}
+    return { top: offsetTop, bottom: Math.min(offsetTop + height, innerHeight), height }
+  }
+  /** Whether the lower edge of this is on the screen, and above what can cover it. */
+  function isInSight(element: HTMLElement, cover = Number.POSITIVE_INFINITY) {
+    const { height, bottom: edge } = element.getBoundingClientRect()
     const box = scroller.getBoundingClientRect()
-    // Below the text are the answers, which stay in place, and they can cover it.
+    const { top, bottom } = windowNow()
     return (
-      at.height > 0 &&
-      at.top >= Math.max(box.top, 0) - 1 &&
-      at.bottom <= Math.min(box.bottom, bar.getBoundingClientRect().top, innerHeight) + 1
+      height > 0 &&
+      edge >= Math.max(box.top, top) &&
+      edge <= Math.min(box.bottom, bottom, cover) + 1
     )
   }
   /**
@@ -79,52 +96,172 @@ function watchEnd(article: HTMLElement) {
     // Buttons that appear under a finger don't count at once.
     if (isBelowStart) steady.touch()
   }
-  /** All that decides which part of the text is in sight, apart from how far it is scrolled. */
+  /** How often what is asked has changed. */
+  let changes = 0
+  /**
+   * All that decides which part of the text is in sight, apart from how far something is scrolled.
+   * Otherwise somebody could lose the end again on the way from it to the answers.
+   */
   function layoutNow(end: HTMLElement) {
     const { top, width } = article.getBoundingClientRect()
     const box = scroller.getBoundingClientRect()
     const place = top - box.top + scroller.scrollTop
     const text = end.getBoundingClientRect().top - top
-    const room = Math.min(box.bottom, innerHeight) - Math.max(box.top, 0)
-    return [width, place, text, room, bar?.offsetHeight ?? 0].map(Math.round).join(' ')
+    const room = [box.height, innerHeight, windowNow().height]
+    return [changes, width, place, text, ...room, bar?.offsetHeight ?? 0].map(Math.round).join(' ')
   }
-  /** The layout in which the end was last in sight. */
-  let layout = ''
-  function look() {
-    pin()
-    if (!end) return
-    const now = layoutNow(end)
-    if (isInSight(end)) {
-      layout = now
-      // It can come into sight by itself, such as when a phone's page gets the whole screen.
-      if (!seen && scroller.scrollTop === 0) isLong = false
-      seen = true
-    } else if (!seen || layout !== now) {
-      // What was in sight in another layout can be under the answers in this one.
-      seen = false
-      isLong = true
+  /** Whether the end was in sight in this layout. */
+  let reached = false
+  /** How far down the text has been in sight, from its start on. */
+  let read = 0
+  /** What has been in sight below that, after `Tab` left something out. */
+  let below: { from: number; to: number } | undefined
+  let last = { from: 0, to: 0 }
+  /** The focus moved, and the page may not have told yet that it scrolled there. */
+  let hasFocused = false
+  /** Whoever scrolls has been past all that is between. Only a focus that moves leaves text out. */
+  function follow(bar: HTMLElement, isNew: boolean) {
+    const start = article.getBoundingClientRect().top
+    const box = scroller.getBoundingClientRect()
+    const { top, bottom } = windowNow()
+    const from = Math.max(box.top, top) - start
+    const floor = Math.min(box.bottom, bottom, bar.getBoundingClientRect().top) - start
+    const now = { from, to: Math.max(from, floor) }
+    const hasMoved = Math.abs(from - last.from) > 1
+    const isJump = hasFocused && (hasMoved || isNew)
+    if (hasMoved) hasFocused = false
+    const passed =
+      isJump || isNew
+        ? now
+        : { from: Math.min(from, last.from), to: Math.max(now.to, last.to) }
+    last = now
+    if (isNew) {
+      // The places of the text are others now.
+      const leavesOut = isJump || below !== undefined
+      read = leavesOut ? 0 : now.to
+      below = leavesOut ? now : undefined
+    } else if (below) {
+      const isApart = passed.from > below.to + 1 || passed.to < below.from - 1
+      below = isApart
+        ? passed
+        : { from: Math.min(passed.from, below.from), to: Math.max(passed.to, below.to) }
+    } else if (passed.from > read + 1) below = passed
+    else read = Math.max(read, passed.to)
+    if (below && below.from <= read + 1) {
+      read = Math.max(read, below.to)
+      below = undefined
     }
   }
+  function look() {
+    pin()
+    if (!end || !bar) return
+    const now = layoutNow(end)
+    follow(bar, layout !== now)
+    if (layout !== now) {
+      // What was in sight in another layout can be under the answers in this one.
+      layout = now
+      reached = false
+      seen = false
+      seenRule = false
+    }
+    // Below the text are the answers, which stay in place, and they can cover it.
+    if (isInSight(end, bar.getBoundingClientRect().top)) reached = true
+    skipped = below !== undefined
+    if (!seen && reached && !skipped) {
+      // It can come into sight by itself, such as when a phone's page gets the whole screen.
+      if (scroller.scrollTop === 0) isLong = false
+      seen = true
+    } else if (!seen) isLong = true
+    if (rule && isInSight(rule)) seenRule = true
+  }
   lookAgain = look
+  /** Of what is beside the answers, only the rule and the names of the buttons say what is allowed. */
+  const isAsked = (target: Node) => {
+    const element = target instanceof Element ? target : target.parentElement
+    return Boolean(element?.closest('.rule, .buttons'))
+  }
+  /** Text that has changed is shown from its start, or something new could stay above what is seen. */
+  function readAnew(records: MutationRecord[]) {
+    if (records.every(({ target }) => bar?.contains(target) && !isAsked(target))) return
+    changes++
+    below = undefined
+    const above = scroller.getBoundingClientRect().top - article.getBoundingClientRect().top
+    if (above > 0) scroller.scrollTop -= above
+    steady.touch()
+    look()
+  }
+  function begin(event: PointerEvent | KeyboardEvent) {
+    const before = { seen, seenRule }
+    look()
+    // A key that somebody holds was pressed for what was there before.
+    const isHeld = event instanceof KeyboardEvent && event.repeat
+    const counts = steady.ready && !isHeld
+    began = {
+      layout,
+      seen: counts && before.seen && seen,
+      seenRule: counts && before.seenRule && seenRule,
+    }
+  }
+  let focusing: ReturnType<typeof setTimeout> | undefined
+  function focused() {
+    hasFocused = true
+    clearTimeout(focusing)
+    // The page tells of a scroll before it draws, which can take a while on a busy computer.
+    focusing = setTimeout(() => {
+      const mine = focusing
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (mine === focusing) hasFocused = false
+        }),
+      )
+    }, 200)
+  }
   // These come after the page has been laid out, so the changes are drawn by then.
   const resized = new ResizeObserver(look)
   resized.observe(scroller)
   resized.observe(article)
   const sighted = new IntersectionObserver(look)
   if (end) sighted.observe(end)
+  const changed = new MutationObserver(readAnew)
+  changed.observe(article, { childList: true, characterData: true, subtree: true })
   addEventListener('scroll', look, { capture: true, passive: true })
+  addEventListener('focusin', focused, { capture: true })
+  visualViewport?.addEventListener('resize', look)
+  visualViewport?.addEventListener('scroll', look)
+  article.addEventListener('pointerdown', begin, { capture: true })
+  article.addEventListener('keydown', begin, { capture: true })
   return () => {
+    clearTimeout(focusing)
+    changed.disconnect()
+    visualViewport?.removeEventListener('resize', look)
+    visualViewport?.removeEventListener('scroll', look)
+    article.removeEventListener('pointerdown', begin, { capture: true })
+    article.removeEventListener('keydown', begin, { capture: true })
     resized.disconnect()
     sighted.disconnect()
     removeEventListener('scroll', look, { capture: true })
+    removeEventListener('focusin', focused, { capture: true })
   }
 }
 
 /** Answers only if this is what the person saw when they pressed it. */
 function press(event: MouseEvent, answer: Answer) {
-  // The card can have changed since the page last drew.
+  const before = { layout, seen, seenRule }
+  const from = began ?? before
+  began = undefined
+  // The card can have changed since the page last drew. That can only take a yes away: what comes into
+  // sight now, nobody has seen yet.
   lookAgain()
-  if ('answer' in answer && answer.answer !== 'no' && !seen) return
+  if ('answer' in answer && answer.answer !== 'no') {
+    const isSeen = [from, before, { seen, seenRule }].every(
+      (one) => one.seen && (one.seenRule || answer.answer !== 'conversation'),
+    )
+    if (!isSeen || from.layout !== layout) {
+      // Pale for a moment also if it changed only while the button was held.
+      if (seen) steady.touch()
+      return
+    }
+  }
   if (!sent && steady.allows(event)) onAnswer(answer)
 }
 
@@ -163,7 +300,7 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     <!-- Flab's own words. They are where the button is, so nobody allows it without them. -->
     {#if lasts}
-      <p id="{id}-means" class="small quiet">
+      <p id="{id}-means" class="rule small quiet" bind:this={rule}>
         “{lasts.button}”: {lasts.means}, for all agents of this conversation.
       </p>
     {/if}
@@ -181,7 +318,7 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
       {#if lasts}
         <button
           class="main"
-          aria-disabled={locked || !seen}
+          aria-disabled={locked || !seen || !seenRule}
           aria-describedby="{id}-means"
           onclick={(event) => press(event, { answer: 'conversation' })}
         >
@@ -192,7 +329,7 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
     <!-- It lies over the text and takes no room, so it moves neither the text nor the answers. -->
     {#if isLong && may('once')}
       <p class={['quiet', 'further', seen && 'seen']} role="status">
-        {seen ? 'That is all of it.' : 'Scroll to its end to allow it'}
+        {#if seen}That is all of it.{:else if skipped}Scroll back to what you passed to allow it{:else}Scroll to its end to allow it{/if}
       </p>
     {/if}
     {#if sent}<p class="hidden" role="status">Your answer is on its way.</p>{/if}
