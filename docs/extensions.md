@@ -125,7 +125,7 @@ show: bars
 
 It shows what the runs of each factory cost, for the product that you select. When a run gets further, it updates by itself.
 
-**Repositories.** Tickets, work items, conversations, runs and agents have the fact `repository`, a list of addresses such as `github.com/acme/shop`. `where: { repository: github.com/acme/shop }` takes every way of writing it, and capital letters don't count. A tool with code takes `inputs: { repository: flab/repository }`: the `id` of what it gets is the address, and `isIn(thing, id)` says whether a thing is there. A connector gives `repository` for an agent with the host, or not at all.
+**Repositories.** Tickets, work items, conversations, runs and agents have the fact `repository`, a list of addresses such as `github.com/acme/shop`. `where: { repository: github.com/acme/shop }` takes every way of writing it, and capital letters don't count. A tool with code takes `inputs: { repository: flab/repository }`: the `id` of what it gets is the address, and `isIn(thing, id)` says whether a thing is there. It gets the one that is chosen, and can't list the others. A connector gives `repository` for an agent with the host, or not at all.
 
 **What starts by itself.** A tool with `reads: [flab/automation]` lists where it is read, each with its `automations`: your own, those of connections and the declared ones ([the types](../ui/tool/src/model.ts)). Listing it has Flab ask those connections. A tool that isn't Flab's gets no address, reason or note.
 

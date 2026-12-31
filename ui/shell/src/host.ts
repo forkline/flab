@@ -641,6 +641,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         }
       case 'list':
         declared(manifest.reads.includes(request.kind), 'reads', request.kind)
+        // The kind is in `reads` because of an input. That is the one that is chosen, and not all.
+        if (request.kind === 'flab/repository' && !isOwn)
+          throw new Error(
+            'Refused: a tool gets the repository that is chosen, and no list of them.',
+          )
         // What belongs to a conversation is a part of it.
         if (request.of?.kind === 'flab/conversation')
           declared(manifest.reads.includes(request.of.kind), 'reads', request.of.kind)
