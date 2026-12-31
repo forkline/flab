@@ -1153,6 +1153,59 @@ mod tests {
         }
     }
 
+    /// The usage that the client was told, as `used`, `size` and cost.
+    fn usages(adapter: &mut Adapter) -> Vec<(u64, u64, f64)> {
+        let told = adapter.to_client.drain(..);
+        let updates = told.map(|message| message["params"]["update"].clone());
+        let usages = updates.filter(|update| update["sessionUpdate"] == "usage_update");
+        let number = |value: &Value| value.as_u64().expect("a number");
+        usages
+            .map(|one| {
+                let cost = one["cost"]["amount"].as_f64().expect("a cost");
+                (number(&one["used"]), number(&one["size"]), cost)
+            })
+            .collect()
+    }
+
+    fn answers(adapter: &mut Adapter, id: &str, subtype: &str, response: Value) {
+        claude(
+            adapter,
+            &json!({"type": "control_response",
+                "response": {"subtype": subtype, "request_id": id, "response": response}}),
+        );
+    }
+
+    /// The window of a model can be larger than what the session has of it: with Claude Code
+    /// 2.1.358, 1,000,000 and 400,000. See `docs/experiments/0097`.
+    #[test]
+    fn the_size_of_the_context_is_what_claude_says_of_the_session() {
+        let mut adapter = open();
+        let a = &mut adapter;
+        prompt(a, 2);
+        a.to_claude.clear();
+        a.to_client.clear();
+        claude(
+            a,
+            &json!({"type": "result", "subtype": "success", "is_error": false,
+                "total_cost_usd": 0.5,
+                "modelUsage": {"m": {"contextWindow": 1_000_000}}}),
+        );
+        // The turn is answered at once, and no size is claimed yet.
+        assert!(a.to_client.iter().any(|one| one["id"] == 2));
+        assert_eq!(usages(a), [(0, 0, 0.5)]);
+        let asked: Vec<_> = a.to_claude.drain(..).collect();
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert_eq!(
+            asked[0]["request"],
+            json!({"subtype": "get_context_usage", "detail": "summary"})
+        );
+        let id = asked[0]["request_id"].as_str().expect("an id").to_owned();
+        let said = json!({"totalTokens": 32_500, "maxTokens": 400_000});
+        answers(a, &id, "success", said);
+        assert_eq!(usages(a), [(32_500, 400_000, 0.5)]);
+        assert!(a.to_claude.is_empty());
+    }
+
     const STATES: [&str; 10] = [
         "nothing",
         "own turn",
