@@ -1,5 +1,6 @@
 /** What a conversation is doing, in words. */
-import { type Conversation, readWhen } from '@forkline/flab-tool'
+import type { Conversation } from '@forkline/flab-tool'
+import { readWhen } from '@forkline/flab-tool/when'
 import { visibly } from '../visibly.ts'
 import type { EngineCheck, FoundIn } from './source.ts'
 
@@ -20,12 +21,21 @@ export function lastModeOf({ mode, name, asks = '' }: NonNullable<Conversation['
   return Object.hasOwn(ASKS, asks) ? ASKS[asks] : visibly(name ?? mode)
 }
 
-export function checkOf({ name, version, tried, signed_in }: EngineCheck) {
+/** Somebody can have signed out since an answer that Flab kept, so it is said with its time. */
+function signInOf({ signed_in, signed_in_at }: EngineCheck) {
+  if (signed_in === null) return 'Flab couldn’t tell whether it is signed in'
+  const said = signed_in ? 'signed in' : 'not signed in'
+  if (signed_in_at === undefined) return said
+  const when = readWhen(signed_in_at)?.words
+  return `${said} when ${when === undefined ? 'last checked' : `checked on ${when}`}`
+}
+
+export function checkOf(check: EngineCheck) {
+  const { name, version, tried } = check
   if (!version) return `Flab couldn’t run ${visibly(name)}.`
-  const parts = [`${visibly(name)} ${visibly(version)}`]
-  if (signed_in === false) parts.push('not signed in')
-  else parts.push(signed_in ? 'signed in' : 'Flab couldn’t tell whether it is signed in')
-  if (!tried.includes(version)) parts.push(`Flab was tried with ${tried.join(', ')}`)
+  const parts = [`${visibly(name)} ${visibly(version)}`, signInOf(check)]
+  if (tried.state === 'other' && tried.versions.length > 0)
+    parts.push(`Flab was tried with ${tried.versions.join(', ')}`)
   return parts.join(' · ')
 }
 

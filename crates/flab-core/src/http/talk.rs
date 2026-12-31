@@ -5,7 +5,7 @@
 //! | `GET /api/products/{name}/place?repository=` | Where a conversation about it could work, what isn't committed, and what is going on there: [`crate::Where`] |
 //! | `GET /api/flab-place` | The same for your Flab repository, in which a conversation without a product can work |
 //! | `GET /api/engines` | The names of the engines, which one is the default, and what is known about each, also if its program isn't there: [`crate::Engines`] |
-//! | `GET /api/engines/{name}` | For an engine that Flab can ask, which is Claude Code, its version and whether it is signed in: [`flab_runner::harness::Check`]. `null` for others |
+//! | `GET /api/engines/{name}` | For an engine that Flab can ask, which is OpenCode and Claude Code, its version, how well it was tried and whether somebody is signed in: [`flab_runner::harness::Check`]. It starts no server of an engine: for OpenCode, the sign-in is what the last `POST /api/ready/engine` found, with `signed_in_at`. `null` for others |
 //! | `GET /api/engine-models` | The models that each engine offers, as Flab last heard them, and the usual one of each: [`crate::engine_models::AllModels`]. Starts nothing |
 //! | `POST /api/engine-models` | Asks the engine `name` anew: opens a session, deletes it again, and asks nothing of a model. Answers [`crate::engine_models::AskedModels`], and 409 while that engine is being asked. Only for Flab's page |
 //! | `GET /api/agent-blocks` | Whether agents are told about blocks in answers, and what to copy: [`crate::blocks::AgentBlocks`] |
@@ -24,6 +24,8 @@
 //! | `POST /api/along` | A card with the exact text for each thing of [`NewAlong`]. Changes nothing |
 //! | `POST /api/conversations/{id}/messages` | Another message, from [`NewMessage`]. It needs a `key` |
 //! | `POST /api/conversations/{id}/answer` | Answers an open request with [`Reply`] |
+//! | `GET /api/editors` | The editors that are on this computer, the `usual` one, and in `problem` why none can open: [`crate::Editors`]. Starts none. Only for Flab's page |
+//! | `POST /api/conversations/{id}/open-in-editor` | Opens the folder of the conversation in the person's editor, on the computer that runs Flab, and with `file` this file in it, by its path inside the folder. Answers [`crate::Opened`] once the editor is there, after two seconds at most. Only for a press on Flab's own surface, never for a tool that asks |
 //! | `POST /api/conversations/{id}/stop` | Ends the turn that [`Stop`] names |
 //! | `POST /api/conversations/{id}/change` | Another title or model, taking something back, or the work item that it works on, with [`ChangeConversation`]. Says what was taken back |
 //! | `POST /api/conversations/{id}/put-tool-away` | Says that the person doesn't want a tool that its agent shows, with its `tool` and `revision` |
@@ -82,6 +84,11 @@ pub fn routes() -> Router<Core> {
             post(write).layer(DefaultBodyLimit::max(LARGEST_MESSAGE)),
         )
         .route("/api/conversations/{id}/answer", post(answer))
+        .route("/api/editors", get(editors))
+        .route(
+            "/api/conversations/{id}/open-in-editor",
+            post(open_in_editor),
+        )
         .route("/api/conversations/{id}/stop", post(stop))
         .route("/api/conversations/{id}/change", post(change))
         .route("/api/conversations/{id}/put-tool-away", post(put_tool_away))
@@ -179,6 +186,25 @@ pub(crate) fn finish_removals(core: &Core) {
             eprintln!("flab: something isn't removed yet: {error}");
         }
     });
+}
+
+async fn editors(State(core): State<Core>, Extension(by): Extension<Asker>) -> Answer {
+    reply(reading(core, move |core| core.editors(&by)).await?)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ToOpen {
+    file: Option<String>,
+}
+
+async fn open_in_editor(
+    State(core): State<Core>,
+    Extension(by): Extension<Asker>,
+    Path(id): Path<String>,
+    Json(ToOpen { file }): Json<ToOpen>,
+) -> Answer {
+    reply(reading(core, move |core| core.open_in_editor(&id, file, &by)).await?)
 }
 
 async fn remove_copy(
