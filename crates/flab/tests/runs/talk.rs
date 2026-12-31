@@ -170,6 +170,9 @@ fn changing(conversation: &str) -> Vec<(String, Value)> {
         ),
         // It changes nothing, but what it shows is for a person.
         ("/api/along".to_owned(), json!({"things": []})),
+        // A picture that is to go with a message, and one that isn't any more.
+        ("/api/pictures".to_owned(), json!({})),
+        ("/api/pictures/p1/remove".to_owned(), json!({})),
     ]
 }
 

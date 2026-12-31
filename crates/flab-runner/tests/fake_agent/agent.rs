@@ -95,6 +95,9 @@ struct Session {
     prompts: Vec<String>,
     #[serde(default)]
     loads: usize,
+    /// The pictures that the prompts had, as they came.
+    #[serde(default)]
+    pictures: Vec<Value>,
     /// For each prompt, whether the operations had been listed when it came.
     #[serde(default)]
     listed: Vec<bool>,
@@ -186,6 +189,10 @@ fn main() {
                 // Not every engine can delete a session.
                 if !args[2].contains("keeps_sessions") {
                     about["agentCapabilities"]["sessionCapabilities"] = json!({"delete": {}});
+                }
+                // With this word in the script, it says that it takes pictures.
+                if args[2].contains("takes_pictures") {
+                    about["agentCapabilities"]["promptCapabilities"] = json!({"image": true});
                 }
                 if args[2].contains(r#""busy""#) {
                     about["agentInfo"] = json!({"name": "OpenCode", "version": "0"});
@@ -287,8 +294,12 @@ fn main() {
                 let mut session = load(&file);
                 let steps = script[session.turns].clone();
                 session.turns += 1;
-                let text = params["prompt"][0]["text"].as_str().unwrap().to_owned();
-                session.prompts.push(text);
+                let parts = params["prompt"].as_array().unwrap();
+                // A prompt that is only pictures has no text.
+                let text = parts.iter().find_map(|part| part["text"].as_str());
+                session.prompts.push(text.unwrap_or_default().to_owned());
+                let pictures = parts.iter().filter(|part| part["type"] == "image");
+                session.pictures.extend(pictures.cloned());
                 session.listed.push(LISTED.load(Ordering::SeqCst));
                 save(&file, &session);
                 let (file, id) = (file.clone(), id.clone());
