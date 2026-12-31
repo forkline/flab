@@ -3,8 +3,10 @@
 //! a proxy that leads nowhere, so that nothing leaves the computer.
 
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::fs;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -52,6 +54,16 @@ pub struct Harness {
     pub denies: &'static [&'static str],
     /// Where the versions that Flab was tried with are listed.
     pub tried_in: &'static str,
+    /// Variables with which it writes nothing outside of its home and sends nothing that it needn't,
+    /// when it is asked about itself. Gets that home.
+    pub quiet: fn(&Path) -> Vec<(&'static str, String)>,
+    /// Whether it says that somebody is signed in while nobody is, if it can say.
+    pub signed_out: Option<bool>,
+    /// A variable from which it takes a key.
+    pub key: &'static str,
+    /// For one that only says after a press whether somebody is signed in: a file that its server
+    /// makes in the home, and so shows that one has run.
+    pub on_press: Option<&'static str>,
 }
 
 /// See [`Harness::only_from_the_start`].
@@ -113,6 +125,12 @@ pub fn folder() -> TempDir {
 
 /// All that the engine gets, and whatever starts it.
 fn environment(command: &mut Command, harness: &Harness, dir: &Path, model: &FakeModel) {
+    empty_environment(command, dir);
+    command.envs((harness.settings)(dir, model));
+}
+
+/// The same without anything of one engine.
+fn empty_environment(command: &mut Command, dir: &Path) {
     let home = dir.join("home");
     let temporary = dir.join("tmp");
     fs::create_dir_all(&temporary).expect("a folder for temporary files");
@@ -131,7 +149,195 @@ fn environment(command: &mut Command, harness: &Harness, dir: &Path, model: &Fak
         command.env(format!("XDG_{kind}_HOME"), home.join(name));
     }
     command.envs(flab_fake_model::OFFLINE);
-    command.envs((harness.settings)(dir, model));
+}
+
+/// `flab serve` with one engine, named `harness`, and no settings or sign-in of that engine.
+pub struct Served<'a> {
+    harness: &'a Harness,
+    process: Running,
+    dir: PathBuf,
+    home: PathBuf,
+    /// The variable that holds a made-up key, if there is one.
+    key: Option<&'a str>,
+    /// The processes that there were before, which this test has nothing to do with.
+    before: HashSet<u32>,
+    address: String,
+    token: String,
+}
+
+impl<'a> Served<'a> {
+    pub fn start(harness: &'a Harness, dir: &Path, key: Option<&'a str>) -> Result<Self, String> {
+        let failed = |error: std::io::Error| error.to_string();
+        let dir = dir.canonicalize().map_err(failed)?;
+        let (home, data) = (dir.join("home"), dir.join("data"));
+        fs::create_dir_all(home.join("tmp")).map_err(failed)?;
+        fs::DirBuilder::new()
+            .mode(0o700)
+            .create(&data)
+            .map_err(failed)?;
+        let settings = json!({"engines": {"harness": (harness.command)(&dir)}});
+        fs::write(data.join("settings.json"), settings.to_string()).map_err(failed)?;
+        let before = processes().collect();
+        let mut command = flab(harness, &dir, key)?;
+        command
+            .args(["serve", "--port=0", "--until-stdin-closes", "--json"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped());
+        let mut process = Running(command.spawn().map_err(failed)?);
+        let out = process.0.stdout.take().expect("it was piped");
+        let (first, said) = mpsc::channel();
+        thread::spawn(move || {
+            let mut line = String::new();
+            let _ = BufReader::new(out).read_line(&mut line);
+            let _ = first.send(line);
+        });
+        let line = said.recv_timeout(LIMIT).map_err(|_| "no word of Flab's")?;
+        let about: Value = serde_json::from_str(&line).map_err(|error| error.to_string())?;
+        let url = about["url"].as_str().ok_or("Flab said no address")?;
+        let token = about["token_file"].as_str().ok_or("Flab said no token")?;
+        Ok(Self {
+            harness,
+            process,
+            dir,
+            home,
+            key,
+            before,
+            address: url.trim_start_matches("http://").to_owned(),
+            token: fs::read_to_string(token).map_err(failed)?,
+        })
+    }
+
+    /// What runs with this home, by number and name, also what has left its parent. Only of the
+    /// processes that began after this, and only on Linux. The server itself isn't among them: it
+    /// lets no other program read its environment.
+    pub fn running(&self) -> Vec<String> {
+        let wanted = format!("HOME={}", self.home.display());
+        let ours = processes().filter(|pid| !self.before.contains(pid));
+        let ours = ours.filter(|pid| {
+            let environment = fs::read(format!("/proc/{pid}/environ")).unwrap_or_default();
+            let mut variables = environment.split(|&byte| byte == 0);
+            variables.any(|one| one == wanted.as_bytes())
+        });
+        let named = ours.map(|pid| {
+            let name = fs::read_to_string(format!("/proc/{pid}/comm")).unwrap_or_default();
+            format!("{pid} {}", name.trim())
+        });
+        named.collect()
+    }
+
+    /// Whether [`Self::running`] finds a process that has this home, or it could never find one.
+    pub fn finds_what_runs(&self) -> Result<(), String> {
+        let mut command = Command::new("cat");
+        command.env("HOME", &self.home).stdin(Stdio::piped());
+        let mut witness = Running(command.spawn().map_err(|error| error.to_string())?);
+        let found = self.running();
+        drop(witness.0.stdin.take());
+        witness.exit()?;
+        if found == [format!("{} cat", witness.0.id())] {
+            Ok(())
+        } else {
+            Err(format!("looking for what runs found {found:?}"))
+        }
+    }
+
+    /// As a program with the token.
+    pub fn get(&self, path: &str) -> Result<Value, String> {
+        let headers = [
+            ("Host", self.address.clone()),
+            ("Authorization", format!("Bearer {}", self.token)),
+        ];
+        self.send("GET", path, &headers, "")
+    }
+
+    /// Has Flab try the engine, as a press on the page does: signed in with a link of `flab open`.
+    pub fn press(&self) -> Result<Value, String> {
+        let failed = |error: std::io::Error| error.to_string();
+        let said = self.dir.join("data/link");
+        let mut command = flab(self.harness, &self.dir, self.key)?;
+        command
+            .args(["open", "--no-browser", "--json"])
+            .stdin(Stdio::null())
+            .stdout(fs::File::create(&said).map_err(failed)?);
+        Running(command.spawn().map_err(failed)?).exit()?;
+        let link = fs::read_to_string(said).map_err(failed)?;
+        let link: Value = serde_json::from_str(&link).map_err(|error| error.to_string())?;
+        let code = link["url"]
+            .as_str()
+            .and_then(|url| url.split_once("#sign-in="));
+        let (_, code) = code.ok_or("Flab gave no link")?;
+        let port = self.address.rsplit_once(':').ok_or("no port")?.1;
+        let host = format!("localhost:{port}");
+        let mut headers = vec![
+            ("Host", host.clone()),
+            ("Origin", format!("http://{host}")),
+            ("Content-Type", "application/json".to_owned()),
+        ];
+        let code = json!({"code": code}).to_string();
+        let key = self.send("POST", "/api/sign-in", &headers, &code)?;
+        let key = key["key"].as_str().ok_or("Flab gave no key")?;
+        headers.push(("Authorization", format!("Bearer {key}")));
+        let name = json!({"name": "harness"}).to_string();
+        self.send("POST", "/api/ready/engine", &headers, &name)
+    }
+
+    fn send(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, String)],
+        body: &str,
+    ) -> Result<Value, String> {
+        let failed = |error: std::io::Error| error.to_string();
+        let mut stream = TcpStream::connect(&self.address).map_err(failed)?;
+        stream.set_read_timeout(Some(LIMIT)).map_err(failed)?;
+        let headers: String = headers
+            .iter()
+            .map(|(name, value)| format!("{name}: {value}\r\n"))
+            .collect();
+        let length = body.len();
+        write!(
+            stream,
+            "{method} {path} HTTP/1.1\r\n{headers}Content-Length: {length}\r\n\
+             Connection: close\r\n\r\n{body}"
+        )
+        .map_err(failed)?;
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).map_err(failed)?;
+        let (head, body) = answer.split_once("\r\n\r\n").ok_or("half an answer")?;
+        if !head.starts_with("HTTP/1.1 200 ") {
+            return Err(format!("{path} answered {head:?} {body}"));
+        }
+        serde_json::from_str(body).map_err(|error| format!("{error}: {body}"))
+    }
+
+    /// Ends it the normal way: it exits by itself when its stdin closes.
+    pub fn stop(&mut self) -> Result<(), String> {
+        drop(self.process.0.stdin.take());
+        self.process.exit().map(drop)
+    }
+}
+
+/// `flab` with the environment of this test, in which all but its own data is in the home.
+fn flab(harness: &Harness, dir: &Path, key: Option<&str>) -> Result<Command, String> {
+    let home = dir.join("home");
+    let mut command = Command::new(env!("CARGO_BIN_EXE_flab"));
+    empty_environment(&mut command, dir);
+    // Its temporary files belong in the home too.
+    let beside = dir.join("tmp");
+    fs::remove_dir(beside).map_err(|error| error.to_string())?;
+    command.env("TMPDIR", home.join("tmp"));
+    command.envs((harness.quiet)(&home));
+    if let Some(key) = key {
+        command.env(key, "made-up");
+    }
+    command.current_dir(home).stderr(Stdio::null());
+    Ok(command)
+}
+
+/// The numbers of all processes, as far as the system lists them.
+fn processes() -> impl Iterator<Item = u32> {
+    let all = fs::read_dir("/proc").into_iter().flatten().flatten();
+    all.filter_map(|one| one.file_name().to_str()?.parse().ok())
 }
 
 /// The scripted model, with what serves it.

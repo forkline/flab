@@ -47,6 +47,7 @@ Read and tried on 23 December 2026 with version 2.6.6, and again on 30 December 
 | `session/fork` copies a whole session. With the folder of a clone it succeeds, and the fork still works in the first folder. | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
 | It never sends ACP's `plan`. A list of tasks is an experimental setting, and then an ordinary tool call. | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
 | It says nothing about a limit before one is reached | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
+| A command such as `auth list` starts the background service, which stays. With `--standalone` it has a server of its own, which ends with it and loads the plugins and MCP servers of the settings. | [Experiment 131](../experiments/0131-what-opencode-says-about-itself.md) |
 | It looks for skills in the folders above the project too, past the root of the repository | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
 
 ## Titles of sessions
