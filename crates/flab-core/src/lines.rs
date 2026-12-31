@@ -38,6 +38,12 @@ pub fn read(path: &Path) -> Result<Vec<u8>> {
     fs::read(path).map_err(at(path))
 }
 
+/// Whether there are lines, all of them complete, and each one that `is_one` knows.
+pub fn all(bytes: &[u8], is_one: impl FnMut(&[u8]) -> bool) -> bool {
+    let lines = bytes.strip_suffix(b"\n");
+    lines.is_some_and(|lines| lines.split(|byte| *byte == b'\n').all(is_one))
+}
+
 fn is_complete(bytes: &[u8]) -> bool {
     bytes.is_empty() || bytes.ends_with(b"\n")
 }

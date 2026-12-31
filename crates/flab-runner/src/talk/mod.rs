@@ -28,6 +28,7 @@ mod started;
 mod state;
 mod wide;
 
+pub use crate::access::is_note;
 pub use crate::git::Unkept;
 pub use choices::Choices;
 pub use copy::{

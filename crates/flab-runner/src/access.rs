@@ -59,9 +59,38 @@ struct Talking {
     blocks: bool,
 }
 
+/// What the note of an engine process is called, from the hash of its key.
+fn note_name(key_sha256: &str) -> Option<String> {
+    let begin = key_sha256.get(..16)?;
+    let is_hex = begin.bytes().all(|byte| byte.is_ascii_hexdigit());
+    is_hex.then(|| format!("listed-{begin}"))
+}
+
+/// The name of the note that belongs to the access in this folder, if there is one.
+fn note_in(dir: &Path) -> Option<String> {
+    #[derive(Deserialize)]
+    struct Hashed {
+        key_sha256: String,
+    }
+    let json = fs::read(dir.join(FILE)).ok()?;
+    note_name(&serde_json::from_slice::<Hashed>(&json).ok()?.key_sha256)
+}
+
+/// Whether the file of this name in `dir`, which holds `content`, is the note that Flab's server
+/// wrote there for the engine that has access now. The name comes from the key, so nobody else has
+/// a file of it by chance. Of an earlier access nothing is left that says so.
+pub fn is_note(dir: &Path, name: &str, content: &[u8]) -> bool {
+    let hex = |byte: &u8| matches!(byte, b'0'..=b'9' | b'a'..=b'f');
+    content.len() == 64 && content.iter().all(hex) && note_in(dir).as_deref() == Some(name)
+}
+
 /// Ends the access that a runner left when it died. Its engine may still be there, and its key would
 /// work again as soon as someone else holds the lock.
 pub fn revoke(run_dir: &Path) -> Result<()> {
+    // First its note: without the access, nobody can tell any more that it is Flab's.
+    if let Some(note) = note_in(run_dir) {
+        let _ = fs::remove_file(run_dir.join(note));
+    }
     let path = run_dir.join(FILE);
     match fs::remove_file(&path) {
         Err(error) if error.kind() != io::ErrorKind::NotFound => Err(at(&path)(error)),
@@ -100,7 +129,7 @@ impl Access {
         let json = serde_json::to_vec_pretty(granted).expect("it is valid JSON");
         let file = dir.join(FILE);
         record::write_whole(&file, &json)?;
-        let note = dir.join(format!("listed-{}", &hash(&key)[..16]));
+        let note = dir.join(note_name(&hash(&key)).expect("a hash is long enough"));
         Ok(Self {
             server,
             key,
@@ -120,8 +149,9 @@ fn new_key(of: &str) -> Result<String> {
 impl Drop for Access {
     fn drop(&mut self) {
         // If this fails, the lock still ends it together with the runner.
-        let _ = fs::remove_file(&self.file);
+        // The note first, as in `revoke`.
         let _ = fs::remove_file(&self.note);
+        let _ = fs::remove_file(&self.file);
     }
 }
 
@@ -266,6 +296,38 @@ mod tests {
         let note = new.note.clone();
         drop(new);
         assert!(!note.exists());
+    }
+
+    #[test]
+    fn the_note_is_known_by_what_flab_wrote_and_goes_with_the_access() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let server = Server {
+            command: Vec::new(),
+            env: Vec::new(),
+        };
+        let access = Access::grant_talk(dir, server, "abc", false).unwrap();
+        say_listed(&access.note, &access.key).unwrap();
+        let name = access.note.file_name().unwrap().to_str().unwrap();
+        let name = name.to_owned();
+        let name = name.as_str();
+        let mark = fs::read(&access.note).unwrap();
+        assert!(is_note(dir, name, &mark), "{name}");
+        // Another content under the same name, and another name with the same content.
+        for content in [&b"mine"[..], &mark[1..], &mark.to_ascii_uppercase()] {
+            assert!(!is_note(dir, name, content), "{content:?}");
+        }
+        let other = format!("listed-{}", "0".repeat(16));
+        let longer = format!("{name}.txt");
+        for wrong in [other.as_str(), &longer, &name[..name.len() - 1]] {
+            assert!(!is_note(dir, wrong, &mark), "{wrong}");
+        }
+        // What a runner that died left goes with its access.
+        let note = access.note.clone();
+        std::mem::forget(access);
+        revoke(dir).unwrap();
+        assert!(!note.exists() && !dir.join(FILE).exists());
+        assert!(!is_note(dir, name, &mark));
     }
 
     #[test]

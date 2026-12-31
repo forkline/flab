@@ -5,7 +5,7 @@
 //! ends half way is finished at the next look: see [`Core::finish_removals`].
 
 use std::collections::HashMap;
-use std::fs::{self, File, TryLockError};
+use std::fs::{self, File, Metadata, TryLockError};
 use std::io::Write;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -23,8 +23,8 @@ use tokio::time::{Instant, sleep};
 use crate::conversations::{Conversation, ConversationSummary, may_talk, state_name};
 use crate::error::at;
 use crate::model::Ref;
-use crate::tools::{DRAFT_FILES, forget_draft, forget_maker};
-use crate::{Core, Error, Result, runner};
+use crate::tools::{DRAFT_FILES, SHOWN_FILE, forget_draft, forget_maker, is_shown_record};
+use crate::{Core, Error, Result, runner, works_on};
 
 /// The file that says that the copy is gone.
 pub const COPY_REMOVED: &str = "copy-removed.json";
@@ -38,7 +38,7 @@ const LEFT: &str = "left.json";
 /// As many files of the conversation's own folder are named.
 const FILES: usize = 200;
 /// What Flab itself puts into the folder of a conversation, besides the copy or the folder of its
-/// own.
+/// own, and is known by its name. See [`is_flabs`] for the rest.
 const FLABS: [&str; 16] = [
     "runner.log",
     "conversation.json",
@@ -57,6 +57,8 @@ const FLABS: [&str; 16] = [
     DRAFT_FILES[1],
     DRAFT_FILES[2],
 ];
+/// No file that [`is_flabs`] reads is nearly as large, so a larger one isn't Flab's.
+const LARGEST_OWN: u64 = 1_000_000;
 /// How long a request waits for the runner to end and the engine to answer. It goes on after that.
 const PATIENCE: Duration = Duration::from_secs(60);
 /// The engine is asked to delete only that often. After that, it is said to have kept its copy.
@@ -309,9 +311,34 @@ fn own_files(folder: &Path) -> (Vec<String>, usize, Option<String>, String) {
     (names, more, unsure, sums.join("\n"))
 }
 
+/// Whether this is a file that Flab wrote into the folder of a conversation, and whose name alone
+/// doesn't prove it: a person can have one with a similar name, or with the same. So it also has to
+/// hold what Flab writes there. `sessions` are those that the engine gave this conversation.
+fn is_flabs(dir: &Path, sessions: &[String], name: &str, about: &Metadata) -> bool {
+    // Not a link, which would be followed, or a pipe, which would never be read to its end.
+    if !about.is_file() || about.len() > LARGEST_OWN {
+        return false;
+    }
+    let Ok(content) = fs::read(dir.join(name)) else {
+        return false;
+    };
+    let is_of_session = |session: &String| name == flab_claude::tally_file(session);
+    talk::is_note(dir, name, &content)
+        || sessions.iter().any(is_of_session) && flab_claude::is_tally(&content)
+        || name == works_on::FILE && works_on::is_record(&content)
+        || name == SHOWN_FILE && is_shown_record(&content)
+}
+
 /// What is in the folder of a conversation that isn't Flab's, and a sum of what it holds now.
 /// `its_own` are the names of its copy or folder.
-fn others(dir: &Path, its_own: &[&str]) -> (Vec<String>, usize, Option<String>, String) {
+///
+/// What is Flab's isn't in the sum either. Flab writes and removes it by itself, such as when an
+/// idle engine ends, and nothing of a person's is lost with it, so it mustn't turn down a press.
+fn others(
+    dir: &Path,
+    its_own: &[&str],
+    sessions: &[String],
+) -> (Vec<String>, usize, Option<String>, String) {
     let mut names = Vec::new();
     let mut sums = Vec::new();
     let mut unsure = None;
@@ -330,6 +357,7 @@ fn others(dir: &Path, its_own: &[&str]) -> (Vec<String>, usize, Option<String>, 
             continue;
         }
         match entry.metadata() {
+            Ok(about) if is_flabs(dir, sessions, &shown, &about) => {}
             Ok(about) if about.is_dir() => {
                 let (.., more_unsure, sum) = own_files(&entry.path());
                 unsure = unsure.or(more_unsure);
@@ -613,7 +641,8 @@ impl Core {
                 Place::Empty => &["files"],
                 Place::Folder { .. } => &[],
             };
-            let (names, more, unsure, sum) = others(dir, its_own);
+            let sessions = talk::inspect(dir)?.sessions;
+            let (names, more, unsure, sum) = others(dir, its_own, &sessions);
             loses.others = names;
             loses.more_others = more;
             loses.own_unsure = loses.own_unsure.take().or(unsure);
@@ -1066,6 +1095,79 @@ mod tests {
         fs::create_dir_all(&hidden).unwrap();
         core.log_deleted("one", None, false, false).unwrap();
         (dir, core, hidden)
+    }
+
+    #[test]
+    fn what_flab_wrote_is_not_named_and_what_a_person_has_beside_it_is() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let session = "8b0f4c1e-7a2d-4f55-9a1b-0c3d5e7f9a1b".to_owned();
+        let sessions = [session.clone()];
+        let hash = "4a95955a1dd521ae".repeat(4);
+        let mark = "0f".repeat(32);
+        let tally = r#"{"tokens":[1,2,3,4],"cost":0.5}"#;
+        let changed = r#"{"at":"2026-01-01T00:00:00Z","type":"works_on.changed","work":"w1"}"#;
+        let shown =
+            r#"{"at":"2026-01-01T00:00:00Z","type":"tool.put_away","tool":"t","revision":1}"#;
+        let note = "listed-4a95955a1dd521ae";
+        let cost = format!("claude-{session}.json");
+        let write = |name: &str, content: &str| fs::write(dir.join(name), content).unwrap();
+        write("agent.json", &format!(r#"{{"key_sha256":"{hash}"}}"#));
+        let flabs = [
+            (note, mark.clone()),
+            (cost.as_str(), tally.to_owned()),
+            (works_on::FILE, format!("{changed}\n")),
+            (SHOWN_FILE, format!("{shown}\n")),
+        ];
+        for (name, content) in &flabs {
+            write(name, content);
+        }
+        let (names, more, unsure, sum) = others(dir, &[], &sessions);
+        assert_eq!(
+            (names, more, unsure, sum.as_str()),
+            (Vec::new(), 0, None, "")
+        );
+
+        // The same content under a name that only looks like it.
+        let similar = [
+            ("listed-4a95955a1dd521af", mark.clone()),
+            ("listed-4a95955a1dd521ae.txt", mark.clone()),
+            ("claude-notes.json", tally.to_owned()),
+            (
+                "claude-00000000-0000-4000-8000-000000000000.json",
+                tally.to_owned(),
+            ),
+            ("works_on.json", format!("{changed}\n")),
+        ];
+        for (name, content) in &similar {
+            write(name, content);
+        }
+        let (names, ..) = others(dir, &[], &sessions);
+        let mut wanted: Vec<_> = similar.iter().map(|(name, _)| *name).collect();
+        wanted.sort_unstable();
+        assert_eq!(names, wanted);
+        for (name, _) in &similar {
+            fs::remove_file(dir.join(name)).unwrap();
+        }
+
+        // The right name, and something else in it.
+        for (name, _) in &flabs {
+            write(name, "Buy milk\n");
+        }
+        let (names, _, _, sum) = others(dir, &[], &sessions);
+        let mut wanted: Vec<_> = flabs.iter().map(|(name, _)| *name).collect();
+        wanted.sort_unstable();
+        assert_eq!(names, wanted);
+        assert!(!sum.is_empty());
+
+        // A link in its place is never followed.
+        let away = tempfile::tempdir().unwrap();
+        fs::write(away.path().join("mark"), &mark).unwrap();
+        for (name, _) in &flabs {
+            fs::remove_file(dir.join(name)).unwrap();
+        }
+        std::os::unix::fs::symlink(away.path().join("mark"), dir.join(note)).unwrap();
+        assert_eq!(others(dir, &[], &sessions).0, [note]);
     }
 
     #[tokio::test]
