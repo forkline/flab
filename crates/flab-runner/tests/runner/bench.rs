@@ -65,7 +65,9 @@ impl Bench {
             .current_dir(self.repository())
             .env("HOME", self.path("home"))
             .env("GIT_CONFIG_GLOBAL", "/dev/null")
-            .env("GIT_CONFIG_SYSTEM", "/dev/null");
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            // Nothing that a test starts reaches another computer.
+            .envs(flab_fake_model::OFFLINE);
         for (name, _) in std::env::vars_os() {
             if name.to_string_lossy().starts_with("OPENCODE") {
                 command.env_remove(name);

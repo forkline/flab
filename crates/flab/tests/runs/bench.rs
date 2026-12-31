@@ -245,6 +245,8 @@ impl Bench {
             let name = kind.to_lowercase();
             command.env(format!("XDG_{kind}_HOME"), self.path("home").join(name));
         }
+        // Nothing that a test starts reaches another computer.
+        command.envs(flab_fake_model::OFFLINE);
         command.current_dir(self.path("home")).stdin(Stdio::null());
         command
     }

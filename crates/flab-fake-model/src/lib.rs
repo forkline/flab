@@ -118,6 +118,23 @@ impl FakeModel {
     }
 }
 
+/// Variables with which a program in a test stays on this computer: each proxy is a port that only
+/// the system could open, so nothing listens on it, and only this computer is reached without one.
+pub const OFFLINE: [(&str, &str); 8] = {
+    const NOWHERE: &str = "http://127.0.0.1:1";
+    const HERE: &str = "127.0.0.1,localhost";
+    [
+        ("HTTP_PROXY", NOWHERE),
+        ("http_proxy", NOWHERE),
+        ("HTTPS_PROXY", NOWHERE),
+        ("https_proxy", NOWHERE),
+        ("ALL_PROXY", NOWHERE),
+        ("all_proxy", NOWHERE),
+        ("NO_PROXY", HERE),
+        ("no_proxy", HERE),
+    ]
+};
+
 /// What a test does that needs an engine which isn't installed: it is skipped on a person's
 /// computer, and fails where `FLAB_REQUIRE_HARNESSES=1` says that the engine has to be there.
 ///

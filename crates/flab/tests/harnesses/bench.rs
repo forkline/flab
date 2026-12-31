@@ -22,8 +22,6 @@ use tokio::runtime::Runtime;
 
 /// No wait here is longer. An engine can take a while to start on a busy machine.
 const LIMIT: Duration = Duration::from_secs(60);
-/// A port that only the system could open, so nothing listens on it.
-const NOWHERE: &str = "http://127.0.0.1:1";
 
 /// How the tests talk to one harness. All that they know of an engine is here.
 pub struct Harness {
@@ -117,12 +115,7 @@ fn environment(command: &mut Command, harness: &Harness, dir: &Path, model: &Fak
         let name = kind.to_lowercase();
         command.env(format!("XDG_{kind}_HOME"), home.join(name));
     }
-    for name in ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY"] {
-        command.env(name, NOWHERE);
-        command.env(name.to_lowercase(), NOWHERE);
-    }
-    command.env("NO_PROXY", "127.0.0.1,localhost");
-    command.env("no_proxy", "127.0.0.1,localhost");
+    command.envs(flab_fake_model::OFFLINE);
     command.envs((harness.settings)(dir, model));
 }
 
