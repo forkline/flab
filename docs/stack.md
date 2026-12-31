@@ -69,6 +69,8 @@ The record says that the runner waited (`agents.waiting`), and whether the engin
 
 Flab's tests use a small fake model that gives scripted answers. Factories, crashes and limits can be tested in seconds, at no cost and with the same result every time. The test above already works this way.
 
+Some tests use the real OpenCode and Claude Code, with that model in place of theirs, without an account. One whose engine isn't installed is skipped and says so. With `FLAB_REQUIRE_HARNESSES=1`, as in CI, it fails, and so does [a version that a harness doesn't list as tried](decisions/0007-acp-for-engines.md#every-promise-and-denial-is-tested).
+
 One test reads the documents instead: every relative link in `docs/`, `README.md` and `AGENTS.md` has to lead to a file and a heading that exist, and so has every `docs/` path that the sources name. It is `crates/flab-factory/tests/links.rs`, and runs with `just test`.
 
 The tests of Flab's window show it on a screen of its own with Xvfb, never on yours. They are left out, with a message, where Xvfb or WebKitGTK is missing. In CI a job of its own has both, and fails at a test that was left out. `cargo test` without a name leaves out `flab-app`, and `just test`, `just lint` and `just build` include it where WebKitGTK is.

@@ -3,9 +3,10 @@
 use std::fs;
 
 use flab_runner::Mode;
+use flab_runner::talk::What;
 use serde_json::{Value, json};
 
-use crate::bench::{Chat, say};
+use crate::bench::{Chat, say, wait_until};
 
 /// The mode changes without Flab, as when plan mode is left.
 fn switches_to(mode: &str) -> Value {
@@ -54,6 +55,13 @@ fn the_mode_is_recorded_before_the_first_message_and_set_again_after_a_resume() 
     assert_eq!(chat.look().mode, Some(files));
 }
 
+/// The next process begins in plan mode, as Claude Code does after a turn in it, whatever the
+/// settings say. It still takes the mode of the settings.
+fn goes_on_in_plan_mode(script: &mut Value) {
+    script["own_mode"] = "bypassPermissions".into();
+    script["mode"] = "plan".into();
+}
+
 #[test]
 fn a_mode_that_never_asks_is_set_again_as_any_other() {
     let mut script = json!({"mode": "bypassPermissions", "turns": [say("One."), say("Two.")]});
@@ -63,12 +71,248 @@ fn a_mode_that_never_asks_is_set_again_as_any_other() {
     let never = mode("bypassPermissions", "Asks nothing", Some("never"));
     assert_eq!(chat.look().mode.as_ref(), Some(&never));
 
-    script["mode"] = "default".into();
+    goes_on_in_plan_mode(&mut script);
     fs::write(chat.path("script.json"), script.to_string()).unwrap();
     chat.say("Second");
     chat.work();
     assert_eq!(set_in_claude(&chat), ["bypassPermissions"]);
     assert_eq!(chat.look().mode, Some(never));
+}
+
+#[test]
+fn a_mode_that_never_asks_is_only_offered_where_claude_code_takes_it() {
+    let offers = |chat: &Chat| {
+        let modes = chat.look().opened.unwrap().modes;
+        modes.iter().any(|one| one.mode == "bypassPermissions")
+    };
+    let turns = json!([say("One."), say("Two."), say("Three.")]);
+    let chat = Chat::new(&json!({"mode": "bypassPermissions", "turns": turns}));
+    chat.say("First");
+    chat.work();
+    assert!(offers(&chat));
+    // It can be left, and chosen again.
+    for (mode, text) in [("plan", "Second"), ("bypassPermissions", "Third")] {
+        chat.choose_mode(mode);
+        chat.say(text);
+        chat.work();
+        assert_eq!(chat.look().mode.unwrap().mode, mode);
+        assert!(offers(&chat), "{mode}");
+    }
+
+    let chat = Chat::new(&json!({"turns": turns}));
+    chat.say("First");
+    chat.work();
+    assert!(!offers(&chat));
+    // Chosen anyway, as from a list that the page still had.
+    chat.choose_mode("bypassPermissions");
+    chat.say("Second");
+    chat.work();
+    let look = chat.look();
+    assert_eq!(look.mode.unwrap().mode, "default");
+    let held = look.held.expect("the message waits");
+    assert_eq!(
+        held,
+        "the engine doesn't take the mode “bypassPermissions” (Claude Code asks nothing only in a \
+         session that began that way, by your own Claude Code settings)"
+    );
+    assert_eq!(chat.events_of("message.sending").len(), 1);
+    chat.choose_mode("plan");
+    chat.work();
+    assert_eq!(chat.look().held, None);
+    assert_eq!(set_in_claude(&chat), ["plan"]);
+}
+
+#[test]
+fn a_mode_that_is_refused_after_a_restart_is_not_offered_any_more() {
+    let mut script = json!({"mode": "bypassPermissions", "turns": [say("One."), say("Two.")]});
+    let chat = Chat::new(&script);
+    chat.choose_mode("plan");
+    chat.say("First");
+    chat.work();
+    change(&chat, &mut script, "mode", "default");
+    chat.choose_mode("bypassPermissions");
+    chat.say("Second");
+    chat.work();
+    let (mode, held) = now(&chat);
+    assert_eq!(mode, "plan");
+    assert!(held.expect("the message waits").contains("doesn't take"));
+    let offered = chat.look().opened.unwrap().modes;
+    assert!(
+        !offered.iter().any(|one| one.mode == "bypassPermissions"),
+        "{offered:?}"
+    );
+}
+
+#[test]
+fn a_mode_that_never_asks_holds_the_message_if_the_settings_changed_since() {
+    let mut script = json!({"mode": "bypassPermissions", "turns": [say("One."), say("Two.")]});
+    let chat = Chat::new(&script);
+    chat.say("First");
+    chat.work();
+    script["mode"] = "default".into();
+    fs::write(chat.path("script.json"), script.to_string()).unwrap();
+    chat.say("Second");
+    chat.work();
+    let look = chat.look();
+    assert_eq!(look.mode.unwrap().mode, "bypassPermissions");
+    let held = look.held.expect("the message waits");
+    assert!(
+        held.contains("doesn't go back to the mode “Asks nothing” (Claude Code asks nothing only"),
+        "{held}"
+    );
+    // The page offers what can be chosen now.
+    let offered = look.opened.unwrap().modes;
+    let offered: Vec<_> = offered.iter().map(|one| one.mode.as_str()).collect();
+    assert_eq!(
+        offered,
+        ["default", "acceptEdits", "plan", "auto", "dontAsk"]
+    );
+    assert_eq!(chat.events_of("message.sending").len(), 1);
+}
+
+#[test]
+fn a_model_without_auto_ends_that_mode_and_shows_it() {
+    let chat = Chat::new(&json!({"mode": "auto", "turns": [say("One."), say("Two.")]}));
+    chat.say("First");
+    chat.work();
+    assert_eq!(chat.look().mode.unwrap().mode, "auto");
+    let model = Some("other".to_owned());
+    chat.say_it(What::Model { model });
+    chat.say("Second");
+    chat.work();
+    let look = chat.look();
+    assert_eq!(look.mode.unwrap().mode, "default");
+    let offered = look.opened.unwrap().modes;
+    assert!(!offered.iter().any(|one| one.mode == "auto"), "{offered:?}");
+
+    // A session that begins with such a model.
+    let chat = Chat::new(&json!({"model": "claude-other", "turns": []}));
+    chat.choose_mode("auto");
+    chat.say("First");
+    chat.work();
+    let held = chat.look().held.expect("the message waits");
+    assert!(
+        held.contains("doesn't have this mode with the model"),
+        "{held}"
+    );
+}
+
+/// What the chat's `claude` begins with from now on.
+fn change(chat: &Chat, script: &mut Value, key: &str, value: &str) {
+    script[key] = value.into();
+    fs::write(chat.path("script.json"), script.to_string()).unwrap();
+}
+
+fn choose_model(chat: &Chat, model: &str) {
+    let model = Some(model.to_owned());
+    chat.say_it(What::Model { model });
+}
+
+fn now(chat: &Chat) -> (String, Option<String>) {
+    let look = chat.look();
+    (look.mode.unwrap().mode, look.held)
+}
+
+#[test]
+fn a_mode_that_only_the_chosen_model_has_can_be_chosen_with_it() {
+    let chat = Chat::new(&json!({"model": "claude-other", "turns": [say("One.")]}));
+    choose_model(&chat, "fake");
+    chat.choose_mode("auto");
+    chat.say("First");
+    chat.work();
+    assert_eq!(now(&chat), ("auto".to_owned(), None));
+    assert_eq!(chat.look().model.as_deref(), Some("fake"));
+    assert_eq!(chat.words(), "One.");
+}
+
+#[test]
+fn a_mode_that_only_the_chosen_model_has_comes_back_after_a_restart() {
+    let mut script = json!({"turns": [say("One."), say("Two.")]});
+    let chat = Chat::new(&script);
+    choose_model(&chat, "fake");
+    chat.choose_mode("auto");
+    chat.say("First");
+    chat.work();
+    assert_eq!(now(&chat), ("auto".to_owned(), None));
+
+    // The model of the settings doesn't have it.
+    change(&chat, &mut script, "model", "claude-other");
+    chat.say("Second");
+    chat.work();
+    assert_eq!(now(&chat), ("auto".to_owned(), None));
+    assert_eq!(chat.words(), "One.Two.");
+    assert_eq!(set_in_claude(&chat), ["auto", "auto"]);
+    let models = chat.events_of("model.set").into_iter();
+    let models: Vec<Value> = models.map(|one| one["model"].clone()).collect();
+    assert_eq!(models, ["fake", "fake"], "each start says it once");
+}
+
+#[test]
+fn a_mode_that_no_model_of_the_conversation_has_holds_the_message_after_a_restart() {
+    let mut script = json!({"mode": "auto", "turns": [say("One."), say("Two.")]});
+    let chat = Chat::new(&script);
+    chat.say("First");
+    chat.work();
+    change(&chat, &mut script, "model", "claude-other");
+    change(&chat, &mut script, "mode", "default");
+    chat.say("Second");
+    chat.work();
+    let (mode, held) = now(&chat);
+    assert_eq!(mode, "auto");
+    let held = held.expect("the message waits");
+    assert!(
+        held.contains("doesn't go back to the mode “Auto”"),
+        "{held}"
+    );
+    assert_eq!(chat.words(), "One.");
+
+    // A model that has it is enough.
+    choose_model(&chat, "fake");
+    chat.work();
+    assert_eq!(now(&chat), ("auto".to_owned(), None));
+    assert_eq!(chat.words(), "One.Two.");
+}
+
+#[test]
+fn a_mode_that_cannot_be_set_again_is_kept_if_the_model_changes_the_one_of_the_engine() {
+    let mut script = json!({"mode": "bypassPermissions", "turns": [say("One."), say("Two.")]});
+    let chat = Chat::new(&script);
+    choose_model(&chat, "other");
+    chat.say("First");
+    chat.work();
+    // This one ends for the chosen model, and Claude goes on in `default`.
+    change(&chat, &mut script, "mode", "auto");
+    for text in ["Second", "Third"] {
+        chat.say(text);
+        chat.work();
+        let (mode, held) = now(&chat);
+        assert_eq!(mode, "bypassPermissions", "{text}");
+        assert!(held.expect("the message waits").contains("doesn't go back"));
+        assert_eq!(chat.words(), "One.");
+    }
+}
+
+#[test]
+fn a_mode_and_a_model_that_do_not_go_together_hold_the_message() {
+    let chat = Chat::new(&json!({"turns": [say("One.")]}));
+    chat.choose_mode("auto");
+    choose_model(&chat, "other");
+    chat.say("First");
+    chat.work();
+    let (mode, held) = now(&chat);
+    assert_eq!(mode, "default");
+    let held = held.expect("the message waits");
+    assert!(
+        held.contains("doesn't take the mode “auto” (Claude Code doesn't have this mode with"),
+        "{held}"
+    );
+    assert_eq!(chat.words(), "");
+    // It is still chosen, so nothing goes out without it.
+    assert_eq!(chat.look().chosen_mode.as_deref(), Some("auto"));
+    chat.choose_mode("plan");
+    chat.work();
+    assert_eq!(now(&chat), ("plan".to_owned(), None));
+    assert_eq!(chat.words(), "One.");
 }
 
 #[test]
@@ -105,13 +349,15 @@ fn a_person_chooses_a_mode_from_the_next_message_on() {
 
 #[test]
 fn a_mode_that_never_asks_stays_if_a_person_chose_it() {
-    let chat = Chat::new(&json!({"turns": [say("One."), say("Two.")]}));
+    let mut script = json!({"turns": [say("One."), say("Two.")]});
+    goes_on_in_plan_mode(&mut script);
+    let chat = Chat::new(&script);
     chat.choose_mode("bypassPermissions");
     chat.say("First");
     chat.work();
     chat.say("Second");
     chat.work();
-    // The second process begins in the mode of the settings.
+    // The second process begins in plan mode too.
     assert_eq!(set_in_claude(&chat), ["bypassPermissions"; 2]);
 }
 
@@ -166,5 +412,36 @@ fn a_mode_that_cannot_be_set_again_stays_the_one_of_the_conversation() {
     assert_eq!(chat.words(), "One.Two.Three.");
     let recorded = chat.events_of("mode.set").into_iter();
     let recorded: Vec<Value> = recorded.map(|one| one["mode"].clone()).collect();
-    assert_eq!(recorded, ["nope", "plan"]);
+    // The second is the list of the session that didn't take it.
+    assert_eq!(recorded, ["nope", "nope", "plan"]);
+}
+
+#[test]
+fn a_mode_that_claude_left_by_itself_is_set_when_a_person_chooses_it_again() {
+    // As when a plan is approved: Claude goes on in a mode that asks less.
+    let mut script = json!({"turns": []});
+    let chat = Chat::new(&script);
+    let go = chat.path("go");
+    script["turns"] = json!([
+        [switches_to("acceptEdits"), {"until": go}, {"say": "One."}],
+        say("Two."),
+    ]);
+    fs::write(chat.path("script.json"), script.to_string()).unwrap();
+    chat.choose_mode("plan");
+    chat.say("First");
+    let mut runner = chat.runner("0.1");
+    let is_left = || {
+        let mode = chat.look().mode;
+        mode.is_some_and(|one| one.mode == "acceptEdits")
+    };
+    wait_until("plan mode to be left", is_left);
+    // It waits when the first turn ends, so the process isn't without use in between.
+    chat.choose_mode("plan");
+    chat.say("Second");
+    fs::write(go, "").unwrap();
+    assert!(runner.wait().unwrap().success());
+    assert_eq!(chat.words(), "One.Two.");
+    assert_eq!(chat.starts().len(), 1, "it has to be the same process");
+    assert_eq!(set_in_claude(&chat), ["plan", "plan"]);
+    assert_eq!(now(&chat), ("plan".to_owned(), None));
 }

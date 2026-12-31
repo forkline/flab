@@ -28,7 +28,7 @@ use crate::engine::{
 use crate::git::checkout::{self, Copied};
 use crate::harness::ENGINE_ENDED;
 use crate::models;
-use crate::record::{self, Event, Recorder, Settled, Stopped};
+use crate::record::{self, Event, Mode, Recorder, Settled, Stopped};
 use crate::rest::Live;
 use crate::run::{Branch, Content, Leave, leave_branch, short_name};
 use crate::{Error, Result, at, git};
@@ -639,17 +639,15 @@ impl<'a> Runner<'a> {
             }
         };
         session.learn_to_ask().await;
+        let needed_model = self.needs_model(&session);
         if let Some(why) = self.restore_mode(&session).await? {
             return Ok(Why::Held(why));
         }
-        let model = session.model();
         // An engine that starts again has its own. The chosen one is set before the next message,
-        // and until then the record keeps the one before, so that it names each change once.
-        if self
-            .talk
-            .wanted_model()
-            .is_none_or(|wanted| model.as_deref() == Some(wanted))
-        {
+        // or already for the mode. Until then the record keeps the one before, so that it names each
+        // change once.
+        if !needed_model {
+            let model = session.model();
             self.record(Event::ModelSet { model }).map_err(internal)?;
         }
         self.converse(&session, live, asked).await
@@ -666,18 +664,15 @@ impl<'a> Runner<'a> {
             // The one that a person chose since is set before the next message, and until then the
             // record keeps the one before.
             if self.talk.wanted_mode().is_some() {
+                self.offers_now(session, had)?;
                 return Ok(None);
             }
-            let set = session.set_mode(&had.mode).await;
-            if session.is_closed() {
-                return Err(closed());
-            }
-            if let Err(error) = set {
-                let reason = engine::report(&self.recorder, &error);
-                let mode = had.name.as_deref().unwrap_or(&had.mode);
-                return Ok(Some(format!(
-                    "the engine doesn't go back to the mode “{mode}” ({reason})"
-                )));
+            let name = had.name.as_deref().unwrap_or(&had.mode);
+            let refused = format!("the engine doesn't go back to the mode “{name}”");
+            let why = self.enter_mode(session, &had.mode, &refused).await?;
+            if why.is_some() {
+                self.offers_now(session, had)?;
+                return Ok(why);
             }
         }
         if let Some(mode) = session.mode() {
@@ -691,34 +686,136 @@ impl<'a> Runner<'a> {
         Ok(None)
     }
 
-    /// Tells the engine the mode that a person chose since the last message. `false` if it doesn't
-    /// take it, and then nothing is sent.
-    async fn choose_mode(&mut self, session: &Session<'_>) -> acp::Result<bool> {
-        let wanted = self.talk.wanted_mode();
-        let Some((from, wanted)) = wanted.map(|(from, mode)| (from.to_owned(), mode.to_owned()))
-        else {
-            return Ok(true);
-        };
-        if session.mode().is_none_or(|now| now.mode != wanted) {
-            let lines = self.talk.lines();
-            let set = session.set_mode(&wanted).await;
-            if session.is_closed() {
-                return Err(closed());
-            }
-            if let Err(error) = set {
-                let reason = engine::report(&self.recorder, &error);
-                let reason = format!("the engine doesn't take the mode “{wanted}” ({reason})");
-                self.hold(&reason, lines).map_err(internal)?;
-                return Ok(false);
-            }
+    /// Writes down what the session offers now, for a conversation that keeps this mode. One that was
+    /// just refused must not stay among those that a person can choose.
+    fn offers_now(&mut self, session: &Session<'_>, keeps: Mode) -> acp::Result<()> {
+        let modes = session.modes();
+        // The engine can have changed its own by then, as for another model.
+        if modes == self.talk.modes() && self.talk.mode() == Some(&keeps) {
+            return Ok(());
         }
         self.record(Event::ModeSet {
-            mode: session.mode(),
-            modes: session.modes(),
-            chosen: Some(from),
+            mode: Some(keeps),
+            modes,
+            chosen: None,
         })
-        .map_err(internal)?;
-        Ok(true)
+        .map_err(internal)
+    }
+
+    /// Tells the engine a mode, and returns why it isn't in it then. An engine can have a mode only
+    /// with some models, so what it refuses is tried again with the model of the conversation.
+    async fn enter_mode(
+        &mut self,
+        session: &Session<'_>,
+        mode: &str,
+        refused: &str,
+    ) -> acp::Result<Option<String>> {
+        let mut set = session.set_mode(mode).await;
+        if set.is_err() && !session.is_closed() && self.needs_model(session) {
+            if let Some(why) = self.enter_model(session).await? {
+                return Ok(Some(why));
+            }
+            set = session.set_mode(mode).await;
+        }
+        if session.is_closed() {
+            return Err(closed());
+        }
+        let reason = set
+            .err()
+            .map(|error| engine::report(&self.recorder, &error));
+        Ok(reason.map(|reason| format!("{refused} ({reason})")))
+    }
+
+    /// Whether the engine uses another model than the one that a person chose.
+    fn needs_model(&self, session: &Session<'_>) -> bool {
+        let wanted = self.talk.wanted_model();
+        wanted.is_some() && session.model().as_deref() != wanted
+    }
+
+    /// Tells the engine the model that a person chose, and returns why it doesn't take it.
+    async fn enter_model(&mut self, session: &Session<'_>) -> acp::Result<Option<String>> {
+        let Some(wanted) = self.talk.wanted_model().map(str::to_owned) else {
+            return Ok(None);
+        };
+        let set = session.set_model(&wanted).await;
+        if session.is_closed() {
+            return Err(closed());
+        }
+        if let Err(error) = set {
+            let reason = engine::report(&self.recorder, &error);
+            // The page knows these words, and says what to do.
+            return Ok(Some(format!(
+                "the engine doesn't take the model “{wanted}” ({reason})"
+            )));
+        }
+        let model = session.model();
+        self.record(Event::ModelSet { model }).map_err(internal)?;
+        Ok(None)
+    }
+
+    /// Tells the engine the mode and the model that a person chose since the last message. `false`
+    /// if it doesn't take them, and then nothing is sent.
+    async fn take_choices(&mut self, session: &Session<'_>) -> acp::Result<bool> {
+        let chosen = self.talk.wanted_mode();
+        let chosen = chosen.map(|(from, mode)| (from.to_owned(), mode.to_owned()));
+        let mode = chosen.as_ref().map(|(_, mode)| mode.as_str());
+        let needs_model = self.needs_model(session);
+        if mode.is_none() && !needs_model {
+            return Ok(true);
+        }
+        let lines = self.talk.lines();
+        let before = session.mode();
+        let why = self.enter_both(session, mode).await?;
+        let is_in = mode.is_none_or(|mode| session.is_in(mode));
+        let changed = needs_model && session.modes() != self.talk.modes();
+        if (chosen.is_some() && is_in) || session.mode() != before || (why.is_none() && changed) {
+            // A choice that the engine didn't take stays open, so nothing goes out without it.
+            let from = chosen.filter(|_| is_in).map(|(from, _)| from);
+            self.record(Event::ModeSet {
+                mode: session.mode(),
+                modes: session.modes(),
+                chosen: from,
+            })
+            .map_err(internal)?;
+        } else if why.is_some()
+            && let Some(mode) = self.talk.mode().cloned()
+        {
+            self.offers_now(session, mode)?;
+        }
+        let Some(why) = why else { return Ok(true) };
+        self.hold(&why, lines).map_err(internal)?;
+        Ok(false)
+    }
+
+    /// The mode goes first, because it can come with a model of its own. The model can take it away
+    /// again, so it is looked at once more.
+    async fn enter_both(
+        &mut self,
+        session: &Session<'_>,
+        mode: Option<&str>,
+    ) -> acp::Result<Option<String>> {
+        for _ in 0..2 {
+            if let Some(mode) = mode
+                && !session.is_in(mode)
+            {
+                let refused = format!("the engine doesn't take the mode “{mode}”");
+                let why = self.enter_mode(session, mode, &refused).await?;
+                if why.is_some() {
+                    return Ok(why);
+                }
+            }
+            if !self.needs_model(session) {
+                return Ok(None);
+            }
+            let why = self.enter_model(session).await?;
+            if why.is_some() {
+                return Ok(why);
+            }
+        }
+        let mode = mode.filter(|mode| !session.is_in(mode));
+        Ok(mode.map(|mode| {
+            format!("the engine doesn't take the mode “{mode}” (it has none with the chosen model)")
+        }))
     }
 
     /// Sends messages one after the other, and listens all the time.
@@ -986,27 +1083,8 @@ impl<'a> Runner<'a> {
 
     /// Writes down that the next message goes out, and returns what the engine gets.
     async fn send_next(&mut self, session: &Session<'_>, live: &Live) -> acp::Result<Next> {
-        // Before the model, because a mode can come with a model of its own.
-        if !self.choose_mode(session).await? {
+        if !self.take_choices(session).await? {
             return Ok(Next::Nothing);
-        }
-        if let Some(wanted) = self.talk.wanted_model().map(str::to_owned)
-            && session.model().as_ref() != Some(&wanted)
-        {
-            let lines = self.talk.lines();
-            let set = session.set_model(&wanted).await;
-            if session.is_closed() {
-                return Err(closed());
-            }
-            if let Err(error) = set {
-                let reason = engine::report(&self.recorder, &error);
-                // The page knows these words, and says what to do.
-                let reason = format!("the engine doesn't take the model “{wanted}” ({reason})");
-                self.hold(&reason, lines).map_err(internal)?;
-                return Ok(Next::Nothing);
-            }
-            let model = session.model();
-            self.record(Event::ModelSet { model }).map_err(internal)?;
         }
         // OpenCode doesn't pass on the main agent's words if a message comes while it goes on by
         // itself. See `docs/experiments/0028-writing-while-agents-work.md`.

@@ -6,7 +6,7 @@ use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
 use agent_client_protocol as acp;
@@ -22,11 +22,12 @@ use agent_client_protocol::v1::schema::{
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use tokio::sync::oneshot;
 use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
 use crate::access::{self, Access};
 use crate::agents;
-use crate::harness::{self, Description, Harness};
+use crate::harness::{self, Can, Description, Harness};
 use crate::models;
 use crate::process::{self, Process};
 use crate::record::{Cost, Event, Mode, Recorder, Settled, Stopped, Tokens, Usage};
@@ -174,6 +175,8 @@ impl Engine<'_> {
     ) -> acp::Result<T> {
         let recorder = self.recorder;
         let replaying = &AtomicBool::new(false);
+        let settings = Settings::default();
+        let told = settings.clone();
 
         acp::Client
             .v1()
@@ -202,6 +205,7 @@ impl Engine<'_> {
                         live.hear(&message.method, &message.params);
                     }
                     let (method, params) = message.into_parts();
+                    told.hear(&method, &params);
                     let event = Event::EngineNotified {
                         method,
                         params,
@@ -218,6 +222,7 @@ impl Engine<'_> {
                     folder: self.folder,
                     live,
                     replaying,
+                    settings,
                     forms: self.forms,
                     keeps,
                 })
@@ -227,6 +232,70 @@ impl Engine<'_> {
     }
 }
 
+/// The mode, the model and so on of the open session, with what each can be changed to: what the
+/// engine said last. It says so in its answers, and by itself when it changes one, as when a plan is
+/// approved. Both are heard in the order in which they come.
+#[derive(Clone, Default)]
+struct Settings(Arc<Mutex<Told>>);
+
+#[derive(Default)]
+struct Told {
+    session: Option<String>,
+    options: Option<Vec<SessionConfigOption>>,
+}
+
+impl Settings {
+    fn told(&self) -> MutexGuard<'_, Told> {
+        self.0.lock().expect("no panic while locked")
+    }
+
+    /// The answer that opens this session.
+    fn open(&self, session: String, options: Option<Vec<SessionConfigOption>>) {
+        *self.told() = Told {
+            session: Some(session),
+            options,
+        };
+    }
+
+    /// Those of subagents have settings of their own. What comes before the answer that opens the
+    /// session doesn't count: while one is loaded, that is its history, and the answer says what it
+    /// uses now.
+    fn hear(&self, method: &str, params: &Value) {
+        let mut told = self.told();
+        if method == "session/update"
+            && told.session.is_some()
+            && params["sessionId"].as_str() == told.session.as_deref()
+            && let Some(options) = options_in(&params["update"])
+        {
+            told.options = Some(options);
+        }
+    }
+}
+
+/// Sends a request. `hear` gets the answer before anything that the engine says after it.
+async fn ask<Asks>(
+    engine: &ConnectionTo<acp::Agent>,
+    request: Asks,
+    hear: impl FnOnce(&Asks::Response) + Send + 'static,
+) -> acp::Result<Asks::Response>
+where
+    Asks: acp::JsonRpcRequest,
+    Asks::Response: Send + 'static,
+{
+    let (pass, answer) = oneshot::channel();
+    let request = engine.prepare_request(request);
+    request.on_receiving_result(async move |result| {
+        if let Ok(answer) = &result {
+            hear(answer);
+        }
+        // Nobody waits for it any more if the conversation was stopped.
+        let _ = pass.send(result);
+        Ok(())
+    })?;
+    let gone = |_| internal("the engine ended before it answered");
+    answer.await.map_err(gone)?
+}
+
 /// An engine that runs, without a session.
 pub struct Connected<'a> {
     engine: ConnectionTo<acp::Agent>,
@@ -234,6 +303,7 @@ pub struct Connected<'a> {
     folder: &'a Path,
     live: &'a Live,
     replaying: &'a AtomicBool,
+    settings: Settings,
     forms: bool,
     keeps: Option<Keeps<'a>>,
 }
@@ -303,7 +373,11 @@ impl<'a> Connected<'a> {
             self.replaying.store(true, Ordering::SeqCst);
             let load = LoadSessionRequest::new(session.to_owned(), self.folder);
             let load = load.mcp_servers(servers);
-            let loaded = engine.send_request(load).block_task().await;
+            let (settings, id) = (self.settings.clone(), session.to_owned());
+            let loaded = ask(&engine, load, move |loaded| {
+                settings.open(id, loaded.config_options.clone());
+            });
+            let loaded = loaded.await;
             let loaded = loaded.map_err(|error| {
                 if engine.is_incoming_closed() || acp::is_incoming_transport_closed(&error) {
                     NoSession::Failed(error)
@@ -316,7 +390,12 @@ impl<'a> Connected<'a> {
         } else {
             record(Event::SessionCreating)?;
             let new = NewSessionRequest::new(self.folder).mcp_servers(servers);
-            let created = engine.send_request(new).block_task().await?;
+            let settings = self.settings.clone();
+            let created = ask(&engine, new, move |created| {
+                let options = created.config_options.clone();
+                settings.open(created.session_id.to_string(), options);
+            });
+            let created = created.await?;
             let id = created.session_id.to_string();
             (id, created.config_options, created.meta)
         };
@@ -354,7 +433,7 @@ impl<'a> Connected<'a> {
             recorder: self.recorder,
             folder: self.folder,
             live: self.live,
-            options: Mutex::new(options),
+            settings: self.settings,
             harness,
             description,
             can_ask: false,
@@ -423,7 +502,7 @@ pub struct Session<'a> {
     recorder: &'a Recorder,
     folder: &'a Path,
     live: &'a Live,
-    options: Mutex<Option<Vec<SessionConfigOption>>>,
+    settings: Settings,
     harness: &'static dyn Harness,
     description: Description,
     /// The engine can say who works.
@@ -464,13 +543,27 @@ impl TurnEnd {
 }
 
 impl Session<'_> {
-    fn options(&self) -> MutexGuard<'_, Option<Vec<SessionConfigOption>>> {
-        self.options.lock().expect("no panic while locked")
+    /// What the engine said last about them, also by itself.
+    fn options(&self) -> Option<Vec<SessionConfigOption>> {
+        self.settings.told().options.clone()
+    }
+
+    /// What the description denies isn't asked of the engine, and is refused with its reason.
+    fn refuse_denied(&self, operation: &str) -> acp::Result<()> {
+        let said = self.description.operations.get(operation);
+        match said.is_some_and(|said| said.state == Can::Cannot) {
+            true => self.description.require(operation).map_err(internal),
+            false => Ok(()),
+        }
     }
 
     pub async fn set_mode(&self, wanted: &str) -> acp::Result<()> {
+        self.refuse_denied(harness::CHOOSE_MODE)?;
         let modes = available(self.options().as_deref(), "mode");
         if !modes.iter().any(|mode| mode == wanted) {
+            if let Some(why) = self.harness.why_not_in(wanted) {
+                return Err(internal(why));
+            }
             let modes = match modes.as_slice() {
                 [] => "it has none".to_owned(),
                 modes => format!("it has {}", modes.join(", ")),
@@ -521,10 +614,45 @@ impl Session<'_> {
     }
 
     pub async fn set_model(&self, wanted: &str) -> acp::Result<()> {
+        self.refuse_denied(harness::CHOOSE_MODEL)?;
         self.record(Event::ModelSetting {
             model: wanted.to_owned(),
         })?;
         self.set("model", wanted).await
+    }
+
+    /// Sets the mode and the model that a stage names. Both are in force then, or this says why
+    /// not.
+    ///
+    /// The mode goes first, because it can come with a model of its own. An engine can also have a
+    /// mode only with some models. So one that it refuses is tried again with the model, and one
+    /// that is gone by then is set again, which says the reason.
+    async fn set_up(&self, mode: Option<&str>, model: Option<&str>) -> acp::Result<()> {
+        if let Some(mode) = mode {
+            let set = self.set_mode(mode).await;
+            if model.is_none() || self.is_closed() {
+                return set;
+            }
+        }
+        if let Some(model) = model {
+            self.set_model(model).await?;
+        }
+        if let Some(mode) = mode
+            && !self.is_in(mode)
+        {
+            self.set_mode(mode).await?;
+            if model.is_some() && self.model().as_deref() != model {
+                let model = model.unwrap_or_default();
+                let why = format!("this engine has no mode `{mode}` with the model `{model}`");
+                return Err(internal(why));
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether the engine says that it is in this mode.
+    pub fn is_in(&self, mode: &str) -> bool {
+        self.mode().is_some_and(|now| now.mode == mode)
     }
 
     /// The model the engine says it uses.
@@ -534,9 +662,11 @@ impl Session<'_> {
 
     async fn set(&self, name: &str, wanted: &str) -> acp::Result<()> {
         let set = SetSessionConfigOptionRequest::new(self.id.clone(), name.to_owned(), wanted);
-        let set = self.engine.send_request(set).block_task().await?;
-        let got = current(Some(&set.config_options), name);
-        *self.options() = Some(set.config_options);
+        let settings = self.settings.clone();
+        let set = ask(&self.engine, set, move |set| {
+            settings.told().options = Some(set.config_options.clone());
+        });
+        let got = current(Some(&set.await?.config_options), name);
         if got.as_deref() == Some(wanted) {
             return Ok(());
         }
@@ -699,22 +829,29 @@ impl Turn<'_> {
     ) -> acp::Result<StopReason> {
         let record = |event| self.recorder.record(event).map_err(internal);
         let mut session = engine.open(self.session, self.access).await?;
-        // Before the model, because a mode can come with a model of its own. Nobody is there to say
-        // yes, so an engine that names a mode in which it writes files without asking gets that. If
-        // the person has set up one that asks even less, it stays.
-        let keeps = self.stage.own_mode && session.works_alone();
-        let usual = || session.mode_that_asks("files").filter(|_| !keeps);
-        if let Some(mode) = self.stage.mode.clone().or_else(usual) {
-            session.set_mode(&mode).await?;
+        // Nobody is there to say yes, so an engine that names a mode in which it writes files
+        // without asking gets that. If the person has set up one that asks even less, it stays.
+        let model = self.stage.model.as_deref();
+        let usual = || session.mode_that_asks("files");
+        let keeps = self.stage.mode.is_none() && self.stage.own_mode && session.works_alone();
+        if keeps {
+            let own = session.mode().map(|own| own.mode);
+            session.set_up(None, model).await?;
+            // An engine can have a mode only with some models, and leaves it for another one.
+            if !own.is_some_and(|own| session.is_in(&own))
+                && let Some(usual) = usual()
+            {
+                session.set_up(Some(&usual), model).await?;
+            }
+        } else {
+            let mode = self.stage.mode.clone().or_else(usual);
+            session.set_up(mode.as_deref(), model).await?;
         }
         record(Event::ModeSet {
             mode: session.mode(),
             modes: Vec::new(),
             chosen: None,
         })?;
-        if let Some(model) = &self.stage.model {
-            session.set_model(model).await?;
-        }
         record(Event::ModelSet {
             model: session.model(),
         })?;
@@ -966,13 +1103,30 @@ fn short(text: &str) -> String {
 /// More than a person chooses from.
 const MOST_MODES: usize = 50;
 
-/// The mode in an update of the engine's settings.
-pub fn mode_in(update: &Value) -> Option<Mode> {
+/// All settings in an update of the engine.
+fn options_in(update: &Value) -> Option<Vec<SessionConfigOption>> {
     if update["sessionUpdate"] != "config_option_update" {
         return None;
     }
-    let options = Vec::<SessionConfigOption>::deserialize(&update["configOptions"]).ok()?;
-    mode_of(Some(&options))
+    Vec::deserialize(&update["configOptions"]).ok()
+}
+
+/// What an update of the engine says about its session.
+pub struct Now {
+    pub mode: Option<Mode>,
+    pub modes: Vec<Mode>,
+    pub model: Option<String>,
+}
+
+/// The mode and the model in an update of the engine's settings.
+pub fn settings_in(update: &Value) -> Option<Now> {
+    let options = options_in(update)?;
+    let options = Some(options.as_slice());
+    Some(Now {
+        mode: mode_of(options),
+        modes: modes_of(options),
+        model: current(options, "model"),
+    })
 }
 
 fn available(options: Option<&[SessionConfigOption]>, name: &str) -> Vec<String> {
@@ -1093,6 +1247,51 @@ mod tests {
 
     fn call(input: Value) -> Value {
         json!({"toolCallId": "1", "kind": "execute", "rawInput": input})
+    }
+
+    /// An update of this session, with the mode that it says.
+    fn goes_to(session: &str, mode: &str) -> Value {
+        let choices = ["plan", "build"].map(|one| json!({"value": one, "name": one}));
+        let option = json!({"id": "mode", "name": "Mode", "type": "select", "category": "mode",
+            "currentValue": mode, "options": choices});
+        let update = json!({"sessionUpdate": "config_option_update", "configOptions": [option]});
+        json!({"sessionId": session, "update": update})
+    }
+
+    fn mode_of_settings(settings: &Settings) -> Option<String> {
+        current(settings.told().options.as_deref(), "mode")
+    }
+
+    #[test]
+    fn only_the_open_session_says_what_its_settings_are() {
+        let settings = Settings::default();
+        let hear = |session: &str, mode: &str| {
+            settings.hear("session/update", &goes_to(session, mode));
+            mode_of_settings(&settings)
+        };
+        assert_eq!(hear("main", "build"), None, "nothing is open");
+        let options = options_in(&goes_to("main", "plan")["update"]);
+        settings.open("main".to_owned(), options);
+        assert_eq!(hear("agent", "build").as_deref(), Some("plan"));
+        assert_eq!(hear("main", "build").as_deref(), Some("build"));
+        // Neither another message nor another update says anything about them.
+        settings.hear("other", &goes_to("main", "plan"));
+        let mut words = goes_to("main", "plan");
+        words["update"]["sessionUpdate"] = "agent_message_chunk".into();
+        settings.hear("session/update", &words);
+        assert_eq!(mode_of_settings(&settings).as_deref(), Some("build"));
+    }
+
+    /// The history that comes while a session is loaded can name a mode of then.
+    #[test]
+    fn the_history_of_a_loaded_session_does_not_say_what_its_settings_are() {
+        let now = options_in(&goes_to("main", "plan")["update"]);
+        for (answered, expected) in [(now, Some("plan")), (None, None)] {
+            let settings = Settings::default();
+            settings.hear("session/update", &goes_to("main", "build"));
+            settings.open("main".to_owned(), answered);
+            assert_eq!(mode_of_settings(&settings).as_deref(), expected);
+        }
     }
 
     #[test]

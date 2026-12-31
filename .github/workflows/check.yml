@@ -111,7 +111,23 @@ jobs:
           npm install --global "$(node -p 'require("./ui/package.json").packageManager')"
       # Some tests build tools with the packages of the page.
       - run: pnpm --dir ui install --frozen-lockfile
+      # The engines, at the versions that Flab is tried with, so that no test with them is left out.
+      # Both put their program in place with an install script, which newer versions of npm run only
+      # for a package that is named.
+      - name: Install OpenCode and Claude Code
+        env:
+          # renovate: datasource=npm depName=@opencode/cli
+          OPENCODE_VERSION: 2.6.6
+          # renovate: datasource=npm depName=@anthropic-ai/claude-code
+          CLAUDE_CODE_VERSION: 2.1.358
+        run: |
+          npm install --global --allow-scripts=@opencode/cli,@anthropic-ai/claude-code \
+            "@opencode/cli@$OPENCODE_VERSION" "@anthropic-ai/claude-code@$CLAUDE_CODE_VERSION"
+      # With this, a test whose engine is missing fails, and so does a version of an engine that
+      # its harness doesn't list as tried.
       - run: just test
+        env:
+          FLAB_REQUIRE_HARNESSES: 1
 
   # Flab's own window, `flab-app`, which needs WebKitGTK. Its tests show it on a screen that nobody
   # sees. The other jobs leave it out.

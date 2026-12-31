@@ -105,6 +105,17 @@ impl Harness for Claude {
         matches!(command, [only] if only == CLAUDE).then(|| adapter(folder))
     }
 
+    fn why_not_in(&self, mode: &str) -> Option<&'static str> {
+        match mode {
+            "bypassPermissions" => Some(
+                "Claude Code asks nothing only in a session that began that way, by your own \
+                 Claude Code settings",
+            ),
+            "auto" => Some("Claude Code doesn't have this mode with the model that it uses now"),
+            _ => None,
+        }
+    }
+
     fn tool_names(&self) -> Option<(&'static str, &'static str)> {
         Some(("mcp__", "__"))
     }

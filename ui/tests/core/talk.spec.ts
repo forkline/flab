@@ -1519,7 +1519,13 @@ test('how much an engine asks is chosen where its model is, and nothing warns of
   create,
 }) => {
   const bench = await create({ talk: [] })
-  claude(bench, { key: 'ANTHROPIC_API_KEY', turns: [[{ say: 'One.' }], [{ say: 'Two.' }]] })
+  // One that takes the mode that asks nothing, and begins in another.
+  claude(bench, {
+    key: 'ANTHROPIC_API_KEY',
+    mode: 'plan',
+    own_mode: 'bypassPermissions',
+    turns: [[{ say: 'One.' }], [{ say: 'Two.' }]],
+  })
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Hello')
@@ -1527,7 +1533,7 @@ test('how much an engine asks is chosen where its model is, and nothing warns of
   await openChoice(page)
   const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
   await expect(menu(page)).toContainText('paid by use')
-  await expect(mode).toHaveValue('default')
+  await expect(mode).toHaveValue('plan')
   await mode.selectOption({ label: 'Asks nothing' })
   await expect(mode.locator('option:checked')).toHaveText('Asks nothing, from the next message')
   // Who chose it knows it. The colour of a warning is for what somebody has to do something about.
@@ -1559,11 +1565,11 @@ test('how much an engine asks is chosen where its model is, and nothing warns of
   await command(page, 'New conversation')
   await openChoice(page)
   await expect(mode).toHaveValue('')
-  await mode.selectOption({ label: 'Plan' })
+  await mode.selectOption({ label: 'Accept edits' })
   await page.keyboard.press('Escape')
-  await write(page, 'Plan it')
+  await write(page, 'Change it')
   const latest = async () => (await conversationsOf(bench))[0]?.mode?.mode
-  await expect.poll(latest).toBe('plan')
+  await expect.poll(latest).toBe('acceptEdits')
 })
 
 test('a mode counts for the new conversation that it was chosen for, and the field names it', async ({
@@ -1571,7 +1577,12 @@ test('a mode counts for the new conversation that it was chosen for, and the fie
   create,
 }) => {
   const bench = await create({ talk: [] })
-  claude(bench, { turns: [[{ say: 'One.' }]] })
+  // One that takes the mode that asks nothing, and begins in another.
+  claude(bench, {
+    mode: 'plan',
+    own_mode: 'bypassPermissions',
+    turns: [[{ say: 'One.' }]],
+  })
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Zero')
@@ -1603,7 +1614,7 @@ test('a mode counts for the new conversation that it was chosen for, and the fie
   await command(page, 'New conversation')
   await expect(choice(page)).not.toContainText('Asks nothing')
   await write(page, 'Second')
-  await expect.poll(latest).toEqual([3, 'default'])
+  await expect.poll(latest).toEqual([3, 'plan'])
 })
 
 test('the field names the mode of a new conversation also before its engine has started', async ({
@@ -1611,7 +1622,9 @@ test('the field names the mode of a new conversation also before its engine has 
   create,
 }) => {
   const bench = await create({ talk: [] })
-  gated(bench, claude(bench, { turns: [[{ say: 'One.' }]] }))
+  // One that takes the mode that asks nothing, and begins in another.
+  const script = { mode: 'plan', own_mode: 'bypassPermissions', turns: [[{ say: 'One.' }]] }
+  gated(bench, claude(bench, script))
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'First')
@@ -1627,13 +1640,13 @@ test('the field names the mode of a new conversation also before its engine has 
   await expect(choice(page)).toContainText(' · Asks nothing')
   // Another one can be chosen until then.
   await openChoice(page)
-  await mode.selectOption({ label: 'Plan' })
+  await mode.selectOption({ label: 'Accept edits' })
   await page.keyboard.press('Escape')
-  await expect(choice(page)).toContainText(' · Plan')
+  await expect(choice(page)).toContainText(' · Accept edits')
   bench.let('go')
   const latest = async () => (await conversationsOf(bench))[0]?.mode?.mode
-  await expect.poll(latest).toBe('plan')
-  await expect(choice(page)).toContainText(' · Plan')
+  await expect.poll(latest).toBe('acceptEdits')
+  await expect(choice(page)).toContainText(' · Accept edits')
 })
 
 test('the field names no mode of a new conversation that nobody chose or said', async ({
@@ -1701,9 +1714,12 @@ test('a mode that the engine does not go back to holds the message until another
   // What counts, and not what the engine would do.
   await expect(choice(page)).toContainText(' · nope')
   await openChoice(page)
-  await menu(page)
-    .getByRole('combobox', { name: /^Mode\b/ })
-    .selectOption({ label: 'Plan' })
+  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
+  await expect(mode.locator('option:checked')).toHaveText('nope, not offered now')
+  await expect(mode.locator('option:checked')).toBeDisabled()
+  // The others are those of the session that didn't take it, and not of the one before.
+  await expect(mode.locator('option', { hasText: 'Asks nothing' })).toHaveCount(1)
+  await mode.selectOption({ label: 'Plan' })
   await page.keyboard.press('Escape')
   await expect(answers(page).last()).toHaveText('Two.')
   await expect(choice(page)).toContainText(' · Plan')
