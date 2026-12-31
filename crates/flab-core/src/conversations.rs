@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 
 use flab_runner::asker::{self, Asker, Who};
 use flab_runner::git;
-use flab_runner::harness::{self, Check, RepositoryFiles, Starts};
+use flab_runner::harness::{self, Check, InRepository, RepositoryFiles, Starts};
 use flab_runner::talk::{
     self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Long, Look, Makes, Open, Place,
     Said, Started, State, Usage, What,
@@ -521,10 +521,14 @@ async fn committed_starts(files: RepositoryFiles, repository: &Path, commit: &st
     all
 }
 
-/// [`starts_of`] for every harness that has something.
-async fn repository_starts(folder: &Path, commit: Option<&str>) -> Vec<RepositoryStarts> {
+/// [`starts_of`] for each of these harnesses that has something.
+async fn repository_starts(
+    looked: Vec<InRepository>,
+    folder: &Path,
+    commit: Option<&str>,
+) -> Vec<RepositoryStarts> {
     let mut all = Vec::new();
-    for one in harness::repositories() {
+    for one in looked {
         let starts = starts_of(one.files, folder, commit).await;
         if !starts.is_empty() {
             all.push(RepositoryStarts {
@@ -844,7 +848,7 @@ impl Core {
             Some(checkout) => (Some(checkout.commit), checkout.changed, checkout.included),
             None => (None, Vec::new(), Vec::new()),
         };
-        let starts = repository_starts(&folder, commit.as_deref()).await;
+        let starts = repository_starts(harness::repositories(), &folder, commit.as_deref()).await;
         Ok(Where {
             claude_starts: for_the_old_page(&starts),
             starts,
@@ -877,7 +881,7 @@ impl Core {
         let folder = flab_folder_of(&self.settings()?)?;
         let checkout = talk::checkout(&folder).await.ok();
         let (commit, changed) = checkout.map(|one| (one.commit, one.changed)).unzip();
-        let starts = repository_starts(&folder, commit.as_deref()).await;
+        let starts = repository_starts(harness::repositories(), &folder, commit.as_deref()).await;
         Ok(Where {
             claude_starts: for_the_old_page(&starts),
             starts,
@@ -1515,5 +1519,54 @@ impl Watches {
 
     pub fn forget(&mut self, id: &str) {
         self.0.remove(id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use flab_runner::harness::StartKind;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn each_harness_that_finds_something_has_its_own_entry() {
+        let third = || InRepository {
+            kind: "third",
+            name: "Third".to_owned(),
+            files: RepositoryFiles {
+                names: &["third.json"],
+                in_folder: |_| {
+                    vec![Starts {
+                        file: "third.json".to_owned(),
+                        kind: StartKind::Unknown,
+                        name: String::new(),
+                        runs: None,
+                    }]
+                },
+                in_file: |_, _| Vec::new(),
+            },
+        };
+        let looked = || {
+            let mut all = harness::repositories();
+            all.push(third());
+            all
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let kinds = |all: &[RepositoryStarts]| all.iter().map(|one| one.kind).collect::<Vec<_>>();
+
+        let starts = repository_starts(looked(), dir.path(), None).await;
+        assert_eq!(kinds(&starts), ["third"]);
+        assert_eq!(for_the_old_page(&starts), []);
+
+        fs::write(
+            dir.path().join(".mcp.json"),
+            r#"{"mcpServers": {"db": {}}}"#,
+        )
+        .unwrap();
+        let starts = repository_starts(looked(), dir.path(), None).await;
+        assert_eq!(kinds(&starts), ["claude", "third"]);
+        assert_eq!(starts[1].name, "Third");
+        assert_eq!(starts[1].starts[0].file, "third.json");
+        assert_eq!(for_the_old_page(&starts), starts[0].starts);
     }
 }

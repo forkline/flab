@@ -249,7 +249,9 @@ pub struct Installed {
 /// read.
 #[derive(Clone, Copy, Debug)]
 pub struct RepositoryFiles {
-    /// From the folder of the repository.
+    /// From the folder of the repository. From a commit, only these files are read, by exactly these
+    /// names: a file whose name a harness can't know before, such as one in a folder of plugins,
+    /// is not found there.
     pub names: &'static [&'static str],
     /// From the files as they are in a folder now.
     pub in_folder: fn(&Path) -> Vec<Starts>,
