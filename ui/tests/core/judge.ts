@@ -256,7 +256,10 @@ const writeInto = (preview: Locator, text: string) =>
   until(preview, async (body) => {
     const field = body.locator('input:not([type=checkbox], [type=radio]), textarea').first()
     if (!(await field.isVisible())) return 'there is no field to write into'
+    // As a person goes there. Flab puts the keyboard aside if a tool has it without a press.
+    await field.click({ timeout: 2_000 })
     await field.fill(text, { timeout: 2_000 })
+    if ((await field.inputValue()) !== text) return 'what is written into its field doesn’t stay'
     const form = field.locator('xpath=ancestor::form')
     const place = (await form.count()) > 0 ? form : body
     const buttons = place.getByRole('button')

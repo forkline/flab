@@ -357,6 +357,31 @@ async function changeCounter(page: Page, bench: Bench) {
   await expect(madeTool(page).getByRole('button', { name: 'Pressed 0' })).toBeVisible()
 }
 
+test('who goes from the field for a change into the tool writes there', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  bench.write('flab/tools/counter/extension.yaml', counter['extension.yaml'])
+  bench.write(
+    'flab/tools/counter/main.ts',
+    `import { connect } from '@forkline/flab-tool'
+document.body.innerHTML = '<label>Name <input></label>'
+await connect()
+`,
+  )
+  bench.commit('flab')
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await page.goto(new URL('/#tools/change/counter', page.url()).href)
+  await expect(wish(page)).toBeFocused()
+  const name = madeTool(page).getByRole('textbox', { name: 'Name' })
+  await name.click()
+  await page.keyboard.type('Ada Lovelace', { delay: 30 })
+  await expect(name).toHaveValue('Ada Lovelace')
+  await expect(wish(page)).toHaveValue('')
+})
+
 test.describe('with a finger', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true })
   test('a change begins without the keyboard of the phone', async ({ page, create }) => {
