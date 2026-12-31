@@ -569,14 +569,19 @@ fn who_asks_again_hears_what_became_of_a_removal() {
     // As if a part of it is still there, such as after a restart.
     fs::create_dir_all(folder.join(".removing/worktree")).unwrap();
     fs::write(folder.join(".removing/worktree/half"), "half\n").unwrap();
+    // Who only reads the conversation sees that it isn't all gone, and changes nothing.
+    let path = format!("/api/conversations/{own}");
+    assert_eq!(server.get(&path)["copy_removed"]["unfinished"], true);
+    assert!(folder.join(".removing").exists());
     let (status, answer) = remove_copy(&server, &own, None);
     assert_eq!((status, &answer["done"]), (200, &json!(true)), "{answer}");
     assert!(!folder.join(".removing").exists());
     // Then nothing is left to be done, and the conversation says since when.
     let (status, answer) = remove_copy(&server, &own, None);
     assert_eq!(status, 409, "{answer}");
-    let one = server.get(&format!("/api/conversations/{own}"));
+    let one = server.get(&path);
     assert!(one["copy_removed"]["at"].is_string(), "{one}");
+    assert_eq!(one["copy_removed"]["unfinished"], Value::Null, "{one}");
 }
 
 #[test]

@@ -295,12 +295,17 @@ function byHand(change: () => void) {
     isOwn = false
   })
 }
-/** On the screen, because a shorter list can also scroll. None while the list is hidden. */
+/**
+ * On the screen, because a shorter list can also scroll. None while the list is hidden. It measures
+ * the row and nothing in it, because the browser leaves out what is in rows that nobody sees.
+ */
 const tops = () =>
   new Map(
-    openers()
-      .filter((opener) => opener.getClientRects().length > 0)
-      .map((opener) => [opener.dataset.id ?? '', Math.round(opener.getBoundingClientRect().top)]),
+    openers().flatMap(({ dataset, parentElement }) => {
+      const row = parentElement?.closest('li')
+      if (!row?.getClientRects().length) return []
+      return [[dataset.id ?? '', Math.round(row.getBoundingClientRect().top)] as const]
+    }),
   )
 /** All that can move a row. */
 const movers = () => [parts, repositories, problem, bar, told]
@@ -450,6 +455,9 @@ async function removeCopy(event: Event) {
     if (bar === last) return shows(asked, outcome.value)
     return tell(rest, 'Something changed in its private copy, so it wasn’t removed.')
   }
+  // Flab tries again by itself, after longer and longer pauses, so nobody asks for it here.
+  if (outcome.result === 'unknown' && outcome.reason)
+    return tell(rest, `As far as Flab knows, its private copy wasn’t removed. ${visibly(outcome.reason)}`)
   // Nothing is offered to be undone until it is known.
   tell(
     { id, title },
@@ -461,7 +469,10 @@ async function removeCopy(event: Event) {
   if (isOver) return
   if (!became)
     tell(rest, 'It still isn’t known if its private copy was removed. Look at it again later.')
-  else tell(rest, 'refused' in became ? notRemoved(became.refused) : whatBecame(became))
+  else if ('refused' in became) tell(rest, notRemoved(became.refused))
+  else if (became.going_on)
+    tell({ id, title }, 'Its private copy still isn’t all removed. Flab goes on trying.')
+  else tell(rest, whatBecame(became))
 }
 
 const notRemoved = (why = '') => `Its private copy wasn’t removed. ${visibly(why)}`.trimEnd()
