@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::{Value, json};
 
-use crate::bench::{Bench, Server, approve, id, write};
+use crate::bench::{Bench, Events, Server, approve, id, write};
 
 /// A factory whose question can be asked again and again.
 fn asking(times: usize) -> Bench {
@@ -35,6 +35,11 @@ impl<'a> Page<'a> {
             host: format!("localhost:{}", server.port()),
             key: format!("Bearer {key}"),
         }
+    }
+
+    /// Listens for events after a cursor, as the page does.
+    pub fn events(&self, last: Option<&str>) -> Events {
+        self.server.events_with(&self.key, last)
     }
 
     pub fn post(&self, path: &str, tool: Option<&str>, body: &Value) -> (u16, Value) {

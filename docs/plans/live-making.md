@@ -230,7 +230,7 @@ What it is for, and why it isn't a second kind of conversation, is in [0019](../
 
 **Built.** [0061](../decisions/0061-a-conversation.md#what-a-list-says-of-each-one) says what each fact is and how the file is read and written.
 
-- **Core:** `since`, `wanted`, `came`, `failed` and `held` in what a list gives of each conversation, for all without opening each record. A small file with what you did: dealt with up to which turn or request, put off until, pinned. Only Flab's page reads and writes it, one fact at a time, so two tabs don't lose anything of each other.
+- **Core:** `since`, `wanted`, `came`, `failed` and `held` in what a list gives of each conversation, for all without opening each record. A small file with what you did: dealt with up to which `mark` (how far the record was when something last came for you), put off until, pinned. Only Flab's page reads and writes it, one fact at a time, so two tabs don't lose anything of each other.
 - **Page:** a message of yours that can't be sent is under "Needs you", on Today and in the list of conversations. Nothing else shows yet.
 - **Tests:** 1,000 conversations are listed [about as fast as before](../experiments/0150-a-list-that-says-more.md). Deleting one removes its entry. A file that can't be read is put aside, and all are shown again. An agent, a tool and the command line get a no.
 

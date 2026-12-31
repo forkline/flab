@@ -512,8 +512,15 @@ impl Server {
 
     /// Listens for events after a cursor.
     pub fn events(&self, last: Option<&str>) -> Events {
-        let token = format!("Bearer {}", self.token);
-        let mut headers = vec![("Host", self.address.as_str()), ("Authorization", &token)];
+        self.events_with(&format!("Bearer {}", self.token), last)
+    }
+
+    /// The same for whoever sends this to say who they are.
+    pub fn events_with(&self, authorization: &str, last: Option<&str>) -> Events {
+        let mut headers = vec![
+            ("Host", self.address.as_str()),
+            ("Authorization", authorization),
+        ];
         headers.extend(last.map(|last| ("Last-Event-ID", last)));
         let stream = self.open("GET", "/api/events", &headers, None);
         Events {

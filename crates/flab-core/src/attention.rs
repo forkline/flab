@@ -5,8 +5,10 @@
 //! page reads and writes it, and no agent, tool or command:
 //!
 //! ```text
-//! {"conversations":{"<id>":{"done":{"turn":3},"later":{"seen":"..."},"pinned":"..."}}}
+//! {"conversations":{"<id>":{"done":{"seen":84},"later":{"seen":84},"pinned":"..."}}}
 //! ```
+//!
+//! `seen` is the `mark` of the conversation as the person saw it.
 //!
 //! Losing it shows everything once more. So a file that can't be read is put aside under another
 //! name, and Flab goes on without it.
@@ -17,6 +19,7 @@ use std::io;
 use std::path::Path;
 
 use flab_runner::asker::{Asker, Who};
+use flab_runner::talk::State;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -28,7 +31,8 @@ use crate::{Core, Error, Result, index, lines};
 const FILE: &str = "attention.json";
 /// Far more than any number of conversations needs.
 const MOST_BYTES: u64 = 16 * 1024 * 1024;
-const CHANGED: &str = "attention.changed";
+/// Only the signed-in page hears of this one.
+pub const CHANGED: &str = "attention.changed";
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Attention {
@@ -55,41 +59,25 @@ pub struct Attended {
     other: Map<String, Value>,
 }
 
-/// The latest turn and the latest question that the person dealt with.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// Dealt with what had come by then.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Done {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub turn: Option<u32>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub request: Option<String>,
+    /// The conversation's `mark` as the person saw it.
+    pub seen: u64,
+    #[serde(flatten)]
+    other: Map<String, Value>,
 }
 
 /// Put off until a moment, or until something new happens, whichever is first.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Later {
-    /// The conversation's `since` as the person saw it. A later one is something new.
-    pub seen: Timestamp,
+    /// The conversation's `mark` as the person saw it. A larger one is something new.
+    pub seen: u64,
     /// Without one, only something new brings it back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<Timestamp>,
-}
-
-/// [`Later`] as the page writes it, where a field that is written wrongly is refused.
-#[derive(Clone, Copy, Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct NewLater {
-    pub seen: Timestamp,
-    #[serde(default)]
-    pub until: Option<Timestamp>,
-}
-
-/// What a person saw when they dealt with it.
-#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Dealt {
-    Turn(u32),
-    /// The id of an open question, such as `r1`.
-    Request(String),
+    #[serde(flatten)]
+    other: Map<String, Value>,
 }
 
 /// One fact about one conversation, as the page writes it. The others stay as they are, so two
@@ -97,10 +85,10 @@ pub enum Dealt {
 #[derive(Clone, Debug, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Fact {
-    /// `null` for nothing of it.
-    Done(Option<Dealt>),
+    /// `null` to take it back.
+    Done(Option<Done>),
     /// `null` for not put off.
-    Later(Option<NewLater>),
+    Later(Option<Later>),
     Pinned(bool),
 }
 
@@ -129,25 +117,26 @@ impl Core {
     /// Writes one fact about one conversation, and returns all that is known about it.
     pub fn attend(&self, id: &str, fact: Fact, by: &Asker) -> Result<Attended> {
         only_the_page(by)?;
-        let conversation = self.conversation(id)?;
-        let summary = &conversation.summary;
-        match &fact {
-            Fact::Done(Some(Dealt::Turn(turn))) if *turn == 0 || *turn > summary.turns => {
-                return Err(Error::Invalid(format!("there was no turn {turn}")));
+        let summary = self.conversation(id)?.summary;
+        let seen = match &fact {
+            Fact::Done(Some(done)) => Some((done.seen, &done.other)),
+            Fact::Later(Some(later)) => Some((later.seen, &later.other)),
+            _ => None,
+        };
+        if let Some((seen, other)) = seen {
+            // Such as `until` written wrongly, which would be kept and do nothing.
+            if let Some(name) = other.keys().next() {
+                return Err(Error::Invalid(format!("there is no field {name:?}")));
             }
-            Fact::Done(Some(Dealt::Request(request))) => {
-                let open = conversation.more.as_ref().map(|more| &more.open);
-                if !open.is_some_and(|open| open.iter().any(|one| one.id == *request)) {
-                    let message = "this question isn't open any more";
-                    return Err(Error::Conflict(message.to_owned()));
-                }
-            }
-            // A later one would hide what comes.
-            Fact::Later(Some(later)) if summary.since.is_none_or(|since| later.seen > since) => {
-                let message = "`seen` is the `since` of the conversation as you saw it";
+            // A larger one would hide what comes.
+            if seen > summary.mark {
+                let message = "`seen` is the `mark` of the conversation as you saw it";
                 return Err(Error::Invalid(message.to_owned()));
             }
-            _ => {}
+        }
+        if matches!(fact, Fact::Done(Some(_))) && summary.state == Some(State::Working) {
+            let message = "it's still working, so there is nothing to be done with yet";
+            return Err(Error::Conflict(message.to_owned()));
         }
 
         // Only one process at a time does this.
@@ -161,18 +150,19 @@ impl Core {
         let mut all = read_or_put_aside(&path)?;
         let mut entry = all.conversations.remove(id).unwrap_or_default();
         let before = entry.clone();
+        // A tab that saw less takes nothing back, so `seen` never gets smaller. What a newer
+        // version added stays.
         match fact {
             Fact::Done(None) => entry.done = None,
-            Fact::Done(Some(dealt)) => {
+            Fact::Done(Some(new)) => {
                 let done = entry.done.get_or_insert_default();
-                match dealt {
-                    // A tab that saw less doesn't take anything back.
-                    Dealt::Turn(turn) => done.turn = done.turn.max(Some(turn)),
-                    Dealt::Request(request) => done.request = Some(request),
-                }
+                done.seen = done.seen.max(new.seen);
             }
-            Fact::Later(later) => {
-                entry.later = later.map(|NewLater { seen, until }| Later { seen, until });
+            Fact::Later(None) => entry.later = None,
+            Fact::Later(Some(new)) => {
+                let later = entry.later.get_or_insert_default();
+                later.seen = later.seen.max(new.seen);
+                later.until = new.until;
             }
             Fact::Pinned(true) => {
                 entry.pinned.get_or_insert_with(Timestamp::now);

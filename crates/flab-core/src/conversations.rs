@@ -95,6 +95,11 @@ pub struct ConversationSummary {
     /// Why a message that waits can't be sent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub held: Option<String>,
+    /// How far the record was when something last came for the person: an answer, a question, an
+    /// interruption or a message that is held. It only grows, so what has a larger one than the
+    /// person dealt with is new. Zero before the first, and if the folder can't be read.
+    #[serde(default)]
+    pub mark: u64,
     /// When the latest turn ended with an answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub answered: Option<Timestamp>,
@@ -1402,6 +1407,7 @@ pub(crate) fn read(
                 came: None,
                 failed: None,
                 held: None,
+                mark: 0,
                 answered: None,
                 files: 0,
                 turns: 0,
@@ -1474,6 +1480,7 @@ pub(crate) fn read(
         came: report.came,
         failed: report.failed,
         held: report.held,
+        mark: report.mark,
         answered: report.answered,
         files: report.files,
         turns: report.turn,

@@ -93,17 +93,19 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 | `came` | The oldest open question, or else the end of what the main agent said last in the latest turn, up to 1,000 characters | `events.jsonl` |
 | `failed` | The latest turn ended without an answer, and why. Not if you stopped it. | `events.jsonl` |
 | `held` | Why a message of yours that waits can't be sent | `events.jsonl` and `said.jsonl` |
+| `mark` | A number that only grows: how far the record was when something last came for you | `events.jsonl`, by its lines |
 
 - **`held` and `failed` are two facts.** A message that is held was never sent, and still waits for you. A turn that failed was sent.
 - **`came` is missing while it works.** An answer arrives piece by piece, and the list doesn't read the record again for each one, so it would be old.
-- **The words are for Flab's own tools.** A tool of your own gets neither `wanted` nor `came`, and `yes` for `failed` and `held`. A query has only `held`.
+- **What comes for you** is an answer, what the engine says by itself after a turn, a question, an interruption and a message that is held. A second question counts while the first is open. A question that what you allowed before answers doesn't, and neither does the end of what you stopped. An interruption counts once, also when its line is written much later. No clock is part of `mark`.
+- **In a list and a query, a tool of your own gets no `wanted` and no `came`,** and only `yes` for `failed` and `held`. A query has only `held`.
 - **`wanted` and `came` are in the list and with `read`,** not in search results. A list takes them for the rows that it gives, [so that 1,000 conversations are listed about as fast as before](../experiments/0150-a-list-that-says-more.md).
 
 **What you did with it isn't in the conversation:** that you dealt with an answer, put it off or pinned it is about your attention, and no agent and no other reader has to know. It is in one small file in the data folder, `attention.json`, with an entry for each conversation. Losing it shows everything once more. Runs have no entry yet.
 
 - **Only Flab's page reads and writes it.** A tool, an agent and the command line are refused, and no list and no query has it.
-- **One fact at a time,** so two tabs lose nothing of each other: `GET /api/attention`, and `POST /api/conversations/{id}/attention` with one of `done`, `later` or `pinned`. Other open pages hear `attention.changed` with the conversation.
-- **"Done" names the turn or the question that you saw,** so an answer that came meanwhile stays new. **"Later" keeps the `since` that you saw,** so anything after it brings the conversation back, with or without a time.
+- **One fact at a time,** so two tabs lose nothing of each other: `GET /api/attention`, and `POST /api/conversations/{id}/attention` with one of `done`, `later` or `pinned`. Other open pages hear `attention.changed` with the conversation, and nobody else does: a program with the token doesn't get this event.
+- **"Done" and "Later" keep the `mark` that you saw.** A larger one is new, so what came meanwhile stays new, and anything new brings back what you put off, with or without a time. A tab that saw less takes nothing back, and taking "Done" back is its own act. Nothing is done with while it still works.
 - **A file that can't be read is put aside** under another name, and everything is shown again. Deleting a conversation removes its entry.
 
 **If the engine can't load the session,** the conversation says so and stays readable. Flab offers a new one with a summary ([0057](0057-the-field-is-flabs.md#next-step-makes-work)). It never shows a new session as if it were the old one.

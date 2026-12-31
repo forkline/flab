@@ -38,12 +38,16 @@ fn listed(server: &Server, conversation: &str) -> Value {
         .clone()
 }
 
-/// The five facts, as the list has them.
+/// The facts, as the list has them.
 fn facts(server: &Server, conversation: &str) -> Value {
     let one = listed(server, conversation);
-    let names = ["state", "since", "wanted", "came", "failed", "held"];
+    let names = ["state", "since", "wanted", "came", "failed", "held", "mark"];
     let facts = names.map(|name| (name.to_owned(), one[name].clone()));
     Value::Object(facts.into_iter().collect())
+}
+
+fn mark(server: &Server, conversation: &str) -> u64 {
+    listed(server, conversation)["mark"].as_u64().unwrap()
 }
 
 /// When the record says that it did this for the first or the latest time.
@@ -162,6 +166,12 @@ fn a_list_says_since_when_and_what_of_each_state_also_from_the_files_alone() {
     assert_eq!(one["came"], Value::Null, "{one}");
     assert_eq!(one["since"], recorded(&bench, &working, "message.sending"));
 
+    // Something came for the person from each but the one that works.
+    for one in [&ready, &asking, &failed, &interrupted, &held] {
+        assert!(listed(&server, one)["mark"].as_u64() > Some(0), "{one}");
+    }
+    assert_eq!(listed(&server, &working)["mark"], 0);
+
     // Again from the files alone, with lines that this version can't read.
     let before = all.map(|one| facts(&server, one));
     server.stop();
@@ -189,11 +199,13 @@ fn a_list_says_since_when_and_what_of_each_state_also_from_the_files_alone() {
     assert_eq!(status, 200, "{answer}");
     let now = wait_for(&server, &asking, "be done", |now| now["state"] == "ready");
     assert_ne!(now["came"], before[1]["came"]);
+    assert!(mark(&server, &asking) > before[1]["mark"].as_u64().unwrap());
     let path = format!("/api/conversations/{working}/stop");
     server.post(&path, &json!({"turn": 1}));
     let now = wait_for(&server, &working, "stop", |now| now["state"] == "ready");
-    // "Stop" is no failure.
+    // "Stop" is no failure, and nothing that came for the person.
     assert_eq!(now["failed"], Value::Null, "{now}");
+    assert_eq!(mark(&server, &working), 0);
     assert_eq!(now["came"], "On it.", "{now}");
     assert_ne!(now["since"], before[5]["since"]);
 }
@@ -211,6 +223,7 @@ fn three() -> Three {
         [{"say": "Yes."}],
         [{"say": "No."}],
         [asks("make"), "answered"],
+        [{"say": "On it."}, "until_cancelled"],
     ]));
     let server = bench.serve();
     let answered = ["One", "Two"].map(|text| {
@@ -260,34 +273,54 @@ fn the_page_writes_one_fact_at_a_time_and_others_hear_of_it() {
     let [first, second] = &three.answered;
     let page = three.page();
     assert_eq!(attention(&page), json!({}));
-    let mut events = three.server.events(None);
-    events.next();
+    let mut events = page.events(None);
+    let start = events.next().cursor;
 
-    let done = write(&page, first, json!({"done": {"turn": 1}}));
-    assert_eq!(done, json!({"done": {"turn": 1}}));
+    let seen = mark(&three.server, first);
+    let done = write(&page, first, json!({"done": {"seen": seen}}));
+    assert_eq!(done, json!({"done": {"seen": seen}}));
     assert_eq!(events.next_of("attention.changed").about, *first);
-    let seen = listed(&three.server, first)["since"].clone();
+    // A program with the token doesn't hear of it: the next thing that both hear of is this.
+    let change = format!("/api/conversations/{first}/change");
+    three.server.post(&change, &json!({"title": "Mine"}));
+    let both = events.next_of("conversation.changed").cursor;
+    let mut others = three.server.events(Some(&start));
+    loop {
+        let event = others.next();
+        assert_ne!(event.kind, "attention.changed");
+        if event.cursor == both {
+            break;
+        }
+    }
+
     let later = json!({"seen": seen, "until": "2030-01-02T03:04:05Z"});
     write(&page, first, json!({"later": later}));
     let pinned = write(&page, first, json!({"pinned": true}));
-    assert_eq!(pinned["done"], json!({"turn": 1}), "{pinned}");
+    assert_eq!(pinned["done"], json!({"seen": seen}), "{pinned}");
     assert_eq!(pinned["later"], later, "{pinned}");
     let since = pinned["pinned"].clone();
     assert!(since.is_string(), "{pinned}");
     // Pinning again doesn't move it.
     let again = write(&page, first, json!({"pinned": true}));
     assert_eq!(again["pinned"], since);
+    // A tab that saw less takes nothing back.
+    let older = write(&page, first, json!({"done": {"seen": seen - 1}}));
+    assert_eq!(older["done"], json!({"seen": seen}), "{older}");
+    let older = write(&page, first, json!({"later": {"seen": seen - 1}}));
+    assert_eq!(older["later"], json!({"seen": seen}), "{older}");
 
-    let open = read(&three.server, &three.asking)["open"][0]["id"].clone();
-    write(&page, &three.asking, json!({"done": {"request": open}}));
+    // What waits for an answer can be dealt with too.
+    let asked = mark(&three.server, &three.asking);
+    write(&page, &three.asking, json!({"done": {"seen": asked}}));
     // Until something new happens.
-    let seen = listed(&three.server, second)["since"].clone();
+    let seen = mark(&three.server, second);
     write(&page, second, json!({"later": {"seen": seen}}));
     let all = attention(&page);
-    assert_eq!(all[first.as_str()], again);
-    assert_eq!(all[&three.asking], json!({"done": {"request": open}}));
+    assert_eq!(all[first.as_str()], older);
+    assert_eq!(all[&three.asking], json!({"done": {"seen": asked}}));
     assert_eq!(all[second.as_str()], json!({"later": {"seen": seen}}));
 
+    // Each is taken back by itself.
     for fact in [
         json!({"done": null}),
         json!({"later": null}),
@@ -310,24 +343,28 @@ fn what_is_wrong_is_not_written() {
         let (status, answer) = page.post(&path(conversation), None, &fact);
         assert_eq!(status, expected, "{fact}: {answer}");
     };
+    let more = mark(&three.server, first) + 1;
     refused("nothing", json!({"pinned": true}), 404);
-    refused(first, json!({"done": {"turn": 0}}), 400);
-    refused(first, json!({"done": {"turn": 2}}), 400);
-    refused(first, json!({"done": {"request": "r1"}}), 409);
-    refused(
-        first,
-        json!({"later": {"seen": "2090-01-01T00:00:00Z"}}),
-        400,
-    );
-    for two_or_none in [
-        json!({"pinned": true, "done": {"turn": 1}}),
-        json!({}),
-        json!({"later": {"seen": "2020-01-01T00:00:00Z", "till": "2030-01-01T00:00:00Z"}}),
-    ] {
+    refused(first, json!({"done": {"seen": more}}), 400);
+    refused(first, json!({"later": {"seen": more}}), 400);
+    refused(first, json!({"later": {"seen": 1, "till": "2030"}}), 400);
+    refused(first, json!({"done": {"seen": 1, "turn": 1}}), 400);
+    // Nothing is done with while it still works, though it can be put off.
+    let working = start(&three.server, "Four", json!({}));
+    wait_for(&three.server, &working, "work", |now| {
+        now["state"] == "working" && now["turns"] == 1
+    });
+    refused(&working, json!({"done": {"seen": 0}}), 409);
+    for two_or_none in [json!({"pinned": true, "done": null}), json!({})] {
         let (status, _) = page.post(&path(first), None, &two_or_none);
         assert!((400..500).contains(&status), "{two_or_none}: {status}");
     }
     assert!(!three.kept().exists());
+    write(&page, &working, json!({"later": {"seen": 0}}));
+    three.server.post(
+        &format!("/api/conversations/{working}/stop"),
+        &json!({"turn": 1}),
+    );
 }
 
 #[test]
@@ -371,10 +408,10 @@ fn those_who_write_at_once_lose_nothing_of_each_other() {
     let writers: Vec<_> = all
         .iter()
         .flat_map(|conversation| {
-            let seen = listed(&three.server, conversation)["since"].clone();
+            let seen = mark(&three.server, conversation);
             [
                 ("pinned", json!(true), json!(false)),
-                ("done", json!({"turn": 1}), Value::Null),
+                ("done", json!({"seen": seen}), Value::Null),
                 ("later", json!({"seen": seen}), Value::Null),
             ]
             .map(|fact| (three.page(), conversation.as_str(), fact))
@@ -420,7 +457,7 @@ fn a_file_that_cant_be_read_is_put_aside_and_everything_is_shown_again() {
 
     // Also when somebody writes first, and again within the same second.
     fs::write(three.kept(), "[]").unwrap();
-    let entry = write(&page, first, json!({"done": {"turn": 1}}));
+    let entry = write(&page, first, json!({"done": {"seen": 1}}));
     assert_eq!(attention(&page)[first.as_str()], entry);
     assert_eq!(aside().len(), 2, "{:?}", aside());
 
@@ -429,14 +466,30 @@ fn a_file_that_cant_be_read_is_put_aside_and_everything_is_shown_again() {
         "runs": {"r1": {"pinned": "2026-01-01T00:00:00Z"}},
         "conversations": {first.as_str(): {
             "muted": true,
-            "later": {"seen": "2020-01-01T00:00:00Z", "why": "a meeting"},
+            "done": {"seen": 1, "how": "swiped"},
+            "later": {"seen": 1, "why": "a meeting"},
         }},
     });
     fs::write(three.kept(), newer.to_string()).unwrap();
-    write(&page, first, json!({"pinned": true}));
+    let seen = mark(&three.server, first);
+    for fact in [
+        json!({"pinned": true}),
+        json!({"done": {"seen": seen}}),
+        json!({"later": {"seen": seen}}),
+    ] {
+        write(&page, first, fact);
+    }
     let now: Value = serde_json::from_slice(&fs::read(three.kept()).unwrap()).unwrap();
     assert_eq!(now["runs"], newer["runs"], "{now}");
-    assert_eq!(now["conversations"][first.as_str()]["muted"], true, "{now}");
+    let entry = &now["conversations"][first.as_str()];
+    assert_eq!(entry["muted"], true, "{now}");
+    assert_eq!(
+        entry["done"],
+        json!({"seen": seen, "how": "swiped"}),
+        "{now}"
+    );
+    let later = json!({"seen": seen, "why": "a meeting"});
+    assert_eq!(entry["later"], later, "{now}");
     assert_eq!(aside().len(), 2, "{:?}", aside());
 }
 
