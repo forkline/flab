@@ -168,6 +168,8 @@ try {
         await page.mouse.move(0, 0)
         await page.screenshot({ path: join(folder, `${name}-${theme}-${width}.png`) })
       }
+      // On a phone, the conversation from the last round has the whole screen, without the commands.
+      if (await slot(page, 'Conversation').isVisible()) await openList(page)
       await command(page, 'Go to Today')
       const row = tool(page, 'Needs you').getByText('Your message wasn’t sent')
       await expect(row).toBeVisible()

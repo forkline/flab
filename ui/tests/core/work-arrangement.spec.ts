@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test'
 import { command, resize, slot } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
-import { asks, field, openList, openTalk, rowOf } from './talking.ts'
+import { asks, field, openTalk, rowOf } from './talking.ts'
 import { doYours, yours, yoursMenu } from './yours.ts'
 
 const list = (page: Page) => slot(page, 'Conversations')
@@ -144,7 +144,11 @@ test('nothing in the list sticks out of the corners of its panel', async ({ page
 async function busyWork(page: Page, bench: Bench, width: number) {
   await bench.flab('add', 'Move billing', '--as-is')
   await page.setViewportSize({ width, height: 900 })
-  for (const title of ['The first', 'The second']) await bench.talk(title)
+  for (const title of ['The first', 'The second']) {
+    const engine = bench.engine(title.replace(' ', '-'), [[asks('make'), 'answered']])
+    bench.changeSettings({ engines: { opencode: engine } })
+    await bench.talk(title)
+  }
   const states = async () =>
     (await bench.flab('conversations')).conversations.map(({ state }: { state: string }) => state)
   await expect.poll(states, { timeout: 20_000 }).toEqual(['asking', 'asking'])
@@ -164,7 +168,7 @@ async function itemIsThere(page: Page) {
 }
 
 test('who else needs you leads back to the list that gave way', async ({ page, create }) => {
-  const bench = await create({ talk: [[asks('make'), 'answered']] })
+  const bench = await create()
   await busyWork(page, bench, 1024)
   await command(page, 'Open Runs')
   await expect(list(page)).toBeHidden()
@@ -179,12 +183,14 @@ test('a list that somebody brought back stays until they open something', async 
   page,
   create,
 }) => {
-  const bench = await create({ talk: [[asks('make'), 'answered']] })
+  const bench = await create()
   await busyWork(page, bench, 1024)
   await command(page, 'Open Runs')
   await expect(list(page)).toBeHidden()
   await command(page, 'Open Conversations')
   await expect(list(page)).toBeVisible()
+  // All three have room.
+  expect((await box(page, 'Runs')).right).toBeLessThanOrEqual(1024)
   // One press for each that waits.
   for (const title of [/^The second/, /^The first/]) {
     await page.waitForTimeout(600)
@@ -260,8 +266,9 @@ test('the ring around “Arranged by you” is whole on a phone', async ({ page,
   await command(page, 'Open Runs')
   await page.getByRole('button', { name: 'Keep', exact: true }).click()
   await expect(yours(page)).toBeVisible()
+  // Runs is in front there, below the row with the button.
   await resize(page, { width: 390, height: 844 })
-  await openList(page)
+  await expect(slot(page, 'Runs')).toBeVisible()
   await page.getByRole('button', { name: 'Arrange', exact: true }).focus()
   await page.keyboard.press('Tab')
   await expect(yours(page)).toBeFocused()
