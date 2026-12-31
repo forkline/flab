@@ -821,6 +821,9 @@ pub fn evidence(dir: &Path, place: &str, name: &str) -> Result<Long> {
         let patch = std::fs::read(&path).map_err(at(&path))?;
         return Ok(Long::Change(String::from_utf8_lossy(&patch).into_owned()));
     }
+    if place == "changes" {
+        return super::turns::patch_now(dir, name).map(Long::Change);
+    }
     if let Some(number) = number("along-", ".txt") {
         let said = said::load(dir)?;
         let said = said.into_iter().find(|said| said.id == place);

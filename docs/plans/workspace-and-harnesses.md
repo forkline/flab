@@ -147,7 +147,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
-| W5 | The whole change of a conversation and of each turn, as evidence. The runner keeps a Git tree after each turn. | 400 | 0b | Open |
+| W5 | The whole change of a conversation and of each turn, as evidence. The runner keeps a Git tree after each turn. | 400 | 0b | Merged. [How](../decisions/0061-a-conversation.md#the-change-of-each-turn). |
 | W6 | A tool that shows it: files, one or two columns, white space, find. It follows the conversation that is open. The files are open at first. "This turn" and "all" are in view, and "this turn" follows the newest one. In a narrow window the list gives way to it. | 600 | W5, W19 | Open |
 | W8 | Comments on lines. They collect as cards at the field, with file and line, go as one message together with text and pictures, and stay visible in it. Which files you have seen. | 500 | W6 | Open |
 | W22 | Reading an answer: the steps of a finished turn fold into one line, as [the conversation window](conversation-window.md#what-there-is-and-what-became-of-it) has decided, coloured code, and an answered question stands there with its answer, for both engines | 400 | 0b | Open |

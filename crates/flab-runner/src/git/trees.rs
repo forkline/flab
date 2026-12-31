@@ -12,7 +12,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read, Write};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
@@ -267,6 +267,10 @@ impl Store {
             path: dir.join(TREES),
             dir,
         }
+    }
+
+    pub(crate) fn exists(&self) -> bool {
+        fs::symlink_metadata(&self.path).is_ok_and(|about| about.is_dir())
     }
 
     /// Creates what is missing, and writes its configuration anew, as for each Git folder that
@@ -714,6 +718,101 @@ impl Store {
         write.args(["write-tree", "--missing-ok"]);
         let tree = printed(write).await?;
         Ok(String::from_utf8_lossy(&tree).trim().to_owned())
+    }
+
+    /// The paths that differ between two trees, with Git's letter for how. Needs no content.
+    pub(crate) async fn differing(
+        &self,
+        borrowed: Option<&Path>,
+        from: &str,
+        to: &str,
+    ) -> Result<Vec<(Vec<u8>, char)>> {
+        let mut command = self.git(borrowed);
+        command.args([
+            "diff-tree",
+            "-r",
+            "-z",
+            "--no-renames",
+            "--end-of-options",
+            from,
+            to,
+        ]);
+        let printed = printed(command).await?;
+        let mut parts = printed.split(|byte| *byte == 0);
+        let mut files = Vec::new();
+        while let (Some(about), Some(path)) = (parts.next(), parts.next()) {
+            let letter = about.last().copied().unwrap_or(b'M');
+            files.push((path.to_vec(), char::from(letter)));
+        }
+        Ok(files)
+    }
+
+    /// The lines that are new and gone in each file that differs. None for a binary one. Fails if
+    /// a content isn't there any more.
+    pub(crate) async fn lines(
+        &self,
+        borrowed: Option<&Path>,
+        from: &str,
+        to: &str,
+    ) -> Result<HashMap<String, Option<(u64, u64)>>> {
+        let mut command = self.git(borrowed);
+        command.args(["diff-tree", "-r", "-z", "--no-renames", "--numstat"]);
+        command.args([
+            "--no-ext-diff",
+            "--no-textconv",
+            "--end-of-options",
+            from,
+            to,
+        ]);
+        let printed = printed(command).await?;
+        let lines = printed.split(|byte| *byte == 0).filter_map(|entry| {
+            let mut parts = entry.splitn(3, |byte| *byte == b'\t');
+            let mut number = || std::str::from_utf8(parts.next()?).ok()?.parse().ok();
+            let (added, removed): (Option<u64>, Option<u64>) = (number(), number());
+            let path = String::from_utf8_lossy(parts.next()?).into_owned();
+            Some((path, added.zip(removed)))
+        });
+        Ok(lines.collect())
+    }
+
+    /// The change between two trees as `git diff` shows it, without the paths in `except`. If it
+    /// is longer than `most`, the files that fit, and `true`.
+    pub(crate) async fn patch(
+        &self,
+        borrowed: Option<&Path>,
+        from: &str,
+        to: &str,
+        except: &BTreeSet<&str>,
+        most: usize,
+    ) -> Result<(String, bool)> {
+        let output = tempfile::NamedTempFile::new_in(&self.path).map_err(at(&self.path))?;
+        let mut command = self.git(borrowed);
+        command.args(["diff-tree", "-r", "-p", "--no-renames", "--submodule=short"]);
+        command.args(["--no-ext-diff", "--no-textconv", "--no-color"]);
+        command.args(["--src-prefix=a/", "--dst-prefix=b/"]);
+        command.arg("--output").arg(output.path());
+        command.args(["--end-of-options", from, to]);
+        if !except.is_empty() {
+            command.args(["--", "."]);
+            command.args(
+                except
+                    .iter()
+                    .map(|path| format!(":(top,exclude,literal){path}")),
+            );
+        }
+        printed(command).await?;
+        let mut patch = Vec::new();
+        let file = fs::File::open(output.path()).map_err(at(output.path()))?;
+        let read = file.take(most as u64 + 1).read_to_end(&mut patch);
+        read.map_err(at(output.path()))?;
+        let cut = patch.len() > most;
+        if cut {
+            let next = b"\ndiff --git ";
+            patch.truncate(most);
+            let last = patch.windows(next.len()).rposition(|window| window == next);
+            patch.truncate(last.map_or(0, |end| end + 1));
+        }
+        Ok((String::from_utf8_lossy(&patch).into_owned(), cut))
     }
 }
 

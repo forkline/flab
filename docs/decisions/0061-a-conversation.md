@@ -178,6 +178,8 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 
 **They go with the conversation,** and with its private copy, which they borrow from. "Remove the copy" keeps the patch of all changes, and no longer the one of each turn.
 
+**Who reads it:** the patch is `flab/evidence` of the conversation, so a tool needs both `flab/evidence` and `flab/conversation`, as for [other evidence of it](../extensions.md#following-something-that-grows). `GET /api/conversations/{id}/changes`, with `turn` or without, lists the files and names the patch. It is refused to a page that names a tool. A patch is at most 4 MB and a list 1,000 files, and both say when there is more.
+
 ### What it makes
 
 **A conversation can say that it makes a tool,** `makes` in `conversation.json`, with the folder of the tool if it is about one that you have. The page writes it when a conversation begins in Tools. In the list of conversations, `tools` says which tools its agent has shown, and `?makes=true` gives only those that make something, so Tools can show what is unfinished.
