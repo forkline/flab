@@ -375,7 +375,7 @@ function showFollower(slot: Opened, name: string) {
 }
 </script>
 
-<header class={[isTalking && 'talking']} bind:this={heading}>
+<header class={[isTalking && 'talking', phone && 'on-phone']} bind:this={heading}>
   <div class="named">
     <h1 class="page-title">{workspace.title}</h1>
     {#if note ?? workspace.note}<p class="quiet">{note ?? workspace.note}</p>{/if}
@@ -705,6 +705,16 @@ function showFollower(slot: Opened, name: string) {
 
   .actions.unseen > :global(*) {
     visibility: hidden;
+  }
+
+  /* A phone has two buttons after the title. What comes after them comes and grows as Flab answers,
+     so it has a row of its own, and can't push them. */
+  header.on-phone .actions:has(> :global(*)) {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: inherit;
   }
 
   header p {
