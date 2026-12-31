@@ -350,6 +350,8 @@ export type Edit =
   /** What an agent made. With the `base` of an answer `changed`, also over that. */
   | ({ do: 'take'; base: string | null } & MadeIn)
   | { do: 'go_back'; commit: string }
+  /** Undoes the commit that kept this. It can be kept again after it. */
+  | { do: 'take_back'; conversation: { id: string; revision: number } }
   | { do: 'copy' }
   | { do: 'remove' }
 

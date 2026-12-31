@@ -50,6 +50,9 @@ pub enum Edit {
     ToCode { base: Option<String> },
     /// Bring back the files of the tool as they were after a commit.
     GoBack { commit: String },
+    /// Undo the commit with which the person kept what an agent made in a conversation. They can keep
+    /// it again after it.
+    TakeBack { conversation: InTalk },
     /// Make a copy of the tool with this name that came with Flab.
     Copy {},
     /// Remove the tool.
@@ -276,6 +279,7 @@ impl Tools {
         let Some(mut planned) = plan(&repository, tool, now, files, message, lost)? else {
             self.note_yes(tool, edit, by)?;
             self.note(tool, (edit, made), flab, by)?;
+            self.note_talk(tool, edit, None, by)?;
             return Ok(Step::Done(Edited::Same {}));
         };
         planned.plan.runs = runs;
@@ -287,6 +291,7 @@ impl Tools {
             drop(held);
             self.note_yes(tool, edit, by)?;
             self.note(tool, (edit, made), flab, by)?;
+            self.note_talk(tool, edit, Some(&commit), by)?;
             self.want();
             return Ok(Step::Done(Edited::Done { commit }));
         }
@@ -393,6 +398,19 @@ impl Tools {
                 }
                 format!("Bring back the tool {tool} from {}", short(commit))
             }
+            Edit::TakeBack { conversation } => {
+                let commit = made_there::kept_with(&self.shared.core, tool, conversation)?;
+                files = repository.before(tool, &commit)?;
+                // It is like that already if Flab ended before it could say so.
+                let changes = repository.changes(tool)?;
+                let is_last = changes.first().is_some_and(|last| last.commit == commit);
+                if !is_last && files != now.files {
+                    let message = "the tool was changed since you kept it. Its history has every \
+                                   version, and brings one back";
+                    return Err(Error::Conflict(message.to_owned()));
+                }
+                format!("Take back the tool {tool}")
+            }
             Edit::Copy {} => {
                 if !is_new {
                     return Err(Error::Conflict(format!(
@@ -426,6 +444,31 @@ impl Tools {
         match edit {
             Edit::Take { .. } => self.yes_by_keeping(tool, &self.folder_of(tool)?, by),
             Edit::Remove {} => self.forget_yes(tool),
+            Edit::TakeBack { .. } if self.repository()?.now(tool)?.files.is_empty() => {
+                self.forget_yes(tool)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Writes into the conversation what the person did with its tool. `commit` did it.
+    pub(super) fn note_talk(
+        &self,
+        tool: &str,
+        edit: &Edit,
+        commit: Option<&str>,
+        by: &Asker,
+    ) -> Result<()> {
+        let core = &self.shared.core;
+        match edit {
+            Edit::Take {
+                conversation: Some(of),
+                ..
+            } => {
+                let kept = self.repository()?.now(tool)?.files;
+                made_there::keep(core, tool, of, (&kept, commit), by)
+            }
+            Edit::TakeBack { conversation } => made_there::take_back(core, tool, conversation, by),
             _ => Ok(()),
         }
     }
@@ -463,15 +506,7 @@ impl Tools {
                 used: true,
                 ..known
             }),
-            Edit::Save { .. } | Edit::Take { .. } | Edit::ToCode { .. } => {
-                if let Edit::Take {
-                    conversation: Some(of),
-                    ..
-                } = edit
-                {
-                    let kept = self.repository()?.now(tool)?.files;
-                    made_there::keep(&self.shared.core, tool, of, &kept, by)?;
-                }
+            Edit::Save { .. } | Edit::Take { .. } | Edit::TakeBack { .. } | Edit::ToCode { .. } => {
                 if is_new {
                     let _ = fs::remove_file(self.copied_file(tool));
                 }

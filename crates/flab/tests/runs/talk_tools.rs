@@ -281,6 +281,69 @@ fn what_you_keep_is_what_you_looked_at_and_your_own_changes_stay() {
 }
 
 #[test]
+fn what_you_took_back_can_be_kept_again() {
+    let talk = Talk::begin(&[]);
+    let edit = |edit: &Value| {
+        let path = "/api/tools/cost/edit";
+        let (status, plan) = talk.flab.page().post(path, None, &json!({"edit": edit}));
+        if status != 200 || plan["result"] != "plan" {
+            return (status, plan);
+        }
+        let agreed = json!({"edit": edit, "agree": plan["plan"]["agree"]});
+        talk.flab.page().post(path, None, &agreed)
+    };
+    let back = |revision| json!({"do": "take_back", "conversation": talk.of(revision)});
+    talk.show("cost", &saying("one")).unwrap();
+    assert_eq!(edit(&back(1)).0, 409);
+
+    let (_, done) = edit(&talk.take(1));
+    assert_eq!(done["result"], "done", "{done}");
+    let kept = &talk.tools()[0];
+    assert_eq!(
+        (&kept["decided"], &kept["commit"]),
+        (&json!("kept"), &done["commit"])
+    );
+
+    // The conversation says so itself, so it does after a reload too.
+    let (_, done) = edit(&back(1));
+    assert_eq!(done["result"], "done", "{done}");
+    assert!(!talk.flab.bench.path("flab/tools/cost").exists());
+    let now = &talk.tools()[0];
+    assert_eq!(
+        (&now["decided"], &now["commit"]),
+        (&Value::Null, &Value::Null)
+    );
+    assert_eq!(now["new"], true);
+    assert_eq!(edit(&back(1)).0, 409);
+
+    // A change is taken back to what there was before it.
+    assert_eq!(edit(&talk.take(1)).1["result"], "done");
+    talk.show("cost", &saying("two")).unwrap();
+    assert_eq!(edit(&talk.take(2)).1["result"], "done");
+    assert!(talk.kept("cost").contains("echo two"));
+    assert_eq!(edit(&back(2)).1["result"], "done");
+    assert!(talk.kept("cost").contains("echo one"));
+    assert_eq!(talk.tools()[0]["new"], Value::Null);
+    assert_eq!(edit(&talk.take(2)).1["result"], "done");
+
+    // Not any more once something else changed it.
+    let before = talk.flab.git(&["rev-parse", "HEAD~1"]);
+    let file = "flab/tools/cost/extension.yaml";
+    talk.flab.bench.write(file, &saying("mine"));
+    talk.flab.git(&["commit", "-aqm", "By hand"]);
+    let (status, why) = edit(&back(2));
+    assert_eq!(status, 409, "{why}");
+    assert!(talk.kept("cost").contains("echo mine"));
+    assert_eq!(talk.tools()[0]["decided"], "kept");
+
+    // If it is like before already, there is nothing to undo, and it says so.
+    edit(&json!({"do": "go_back", "commit": before}));
+    assert!(talk.kept("cost").contains("echo one"));
+    assert_eq!(edit(&back(2)).1["result"], "same");
+    assert_eq!(talk.tools()[0]["decided"], Value::Null);
+}
+
+#[test]
 fn one_yes_is_for_the_commands_of_all_tools_that_a_conversation_makes() {
     let mut talk = Talk::begin(&[]);
     talk.show("pods", &saying("one")).unwrap();

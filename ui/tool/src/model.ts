@@ -995,6 +995,8 @@ export interface ConversationSummary {
     at: string
     /** What the person decided about this revision. */
     decided?: 'kept' | 'put_away'
+    /** The commit that kept it. Missing if it was kept with a workspace. */
+    commit?: string
   }[]
   /** What is wrong with its folder. */
   problems: string[]

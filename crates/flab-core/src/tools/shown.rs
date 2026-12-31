@@ -62,6 +62,9 @@ pub struct ShownTool {
     /// What the person decided about this revision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decided: Option<Decided>,
+    /// The commit that kept it. Missing if it was kept with a workspace, which takes it back too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
     /// The revision whose files these are, if the person went back to it. 0 is the tool that they
     /// have themselves.
     #[serde(skip)]
@@ -99,7 +102,10 @@ enum Event {
         source: Option<u64>,
     },
     #[serde(rename = "tool.kept")]
-    Kept,
+    Kept {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
+    },
     #[serde(rename = "tool.put_away")]
     PutAway,
     /// What was kept isn't any more, so the person can decide again.
@@ -163,7 +169,7 @@ fn tools_in(bytes: &[u8]) -> Vec<ShownTool> {
             continue;
         }
         let known = all.iter_mut().find(|one| one.name == line.tool);
-        let decided = match line.event {
+        let (decided, commit) = match line.event {
             Event::Shown { title, new, source } => {
                 let now = ShownTool {
                     name: line.tool,
@@ -172,6 +178,7 @@ fn tools_in(bytes: &[u8]) -> Vec<ShownTool> {
                     new,
                     at: line.at,
                     decided: None,
+                    commit: None,
                     source,
                 };
                 match known {
@@ -180,18 +187,18 @@ fn tools_in(bytes: &[u8]) -> Vec<ShownTool> {
                 }
                 continue;
             }
-            Event::Kept => Decided::Kept,
-            Event::PutAway => Decided::PutAway,
+            Event::Kept { commit } => (Decided::Kept, commit),
+            Event::PutAway => (Decided::PutAway, None),
             Event::TakenBack { new } => {
                 if let Some(known) = known.filter(|known| known.revision == line.revision) {
-                    known.decided = None;
+                    (known.decided, known.commit) = (None, None);
                     known.new = new.unwrap_or(known.new);
                 }
                 continue;
             }
         };
         if let Some(known) = known.filter(|known| known.revision == line.revision) {
-            known.decided = Some(decided);
+            (known.decided, known.commit) = (Some(decided), commit);
         }
     }
     all
@@ -222,9 +229,25 @@ pub(super) fn made(core: &Core, name: &str, of: &InTalk) -> Result<Made> {
     })
 }
 
-/// The person has it now, as `files`. That is where the agent goes on from, because the form can have
+/// The commit with which the person kept this revision, to take it back.
+pub(super) fn kept_with(core: &Core, name: &str, of: &InTalk) -> Result<String> {
+    let known = read(&core.conversation_folder(&of.id)?);
+    let known = known.into_iter().find(|tool| tool.name == name);
+    let known = known.filter(|tool| tool.revision == of.revision);
+    known.and_then(|tool| tool.commit).ok_or_else(|| {
+        Error::Conflict("this isn't what you kept last, so nothing was taken back".to_owned())
+    })
+}
+
+/// The person has it now, as `files`, with a commit if it was kept alone. That is where the agent goes on from, because the form can have
 /// written a panel in another way.
-pub(super) fn keep(core: &Core, name: &str, of: &InTalk, files: &Files, by: &Asker) -> Result<()> {
+pub(super) fn keep(
+    core: &Core,
+    name: &str,
+    of: &InTalk,
+    (files, commit): (&Files, Option<&str>),
+    by: &Asker,
+) -> Result<()> {
     let dir = core.conversation_folder(&of.id)?;
     let after = place(&dir, name, of.revision).join("after");
     let draft = dir.join(DRAFTS).join(name);
@@ -235,7 +258,8 @@ pub(super) fn keep(core: &Core, name: &str, of: &InTalk, files: &Files, by: &Ask
         }
         put_folder(folder, |new| write_files(new, files))?;
     }
-    decide(core, name, of, Decided::Kept, by)
+    let commit = commit.map(str::to_owned);
+    decide(core, name, of, Event::Kept { commit }, by)
 }
 
 /// The person took back what they had kept. What the conversation shows of the tool is a change of
@@ -324,6 +348,7 @@ fn add_revision(core: &Core, dir: &Path, bytes: &[u8], next: Next) -> Result<(Sh
         new: before.is_empty(),
         at: Timestamp::now(),
         decided: is_theirs.then_some(Decided::Kept),
+        commit: None,
         source,
     };
     let line = |event| {
@@ -341,7 +366,7 @@ fn add_revision(core: &Core, dir: &Path, bytes: &[u8], next: Next) -> Result<(Sh
         source,
     });
     if is_theirs {
-        lines.extend(line(Event::Kept));
+        lines.extend(line(Event::Kept { commit: None }));
     }
     Ok((tool, lines))
 }
@@ -389,13 +414,14 @@ pub(super) fn go_back(
 }
 
 /// Writes down what the person decided.
-fn decide(core: &Core, name: &str, of: &InTalk, decided: Decided, by: &Asker) -> Result<()> {
+fn decide(core: &Core, name: &str, of: &InTalk, event: Event, by: &Asker) -> Result<()> {
+    let decided = match event {
+        Event::PutAway => Decided::PutAway,
+        _ => Decided::Kept,
+    };
     let line = Line {
         at: Timestamp::now(),
-        event: match decided {
-            Decided::Kept => Event::Kept,
-            Decided::PutAway => Event::PutAway,
-        },
+        event,
         tool: name.to_owned(),
         revision: of.revision,
         by: Some(by.clone()),
@@ -416,7 +442,7 @@ impl Core {
         may_edit(by)?;
         check_name(tool)?;
         made(self, tool, of)?;
-        decide(self, tool, of, Decided::PutAway, by)?;
+        decide(self, tool, of, Event::PutAway, by)?;
         self.conversation(&of.id)
     }
 

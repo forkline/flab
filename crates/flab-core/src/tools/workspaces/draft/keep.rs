@@ -324,6 +324,7 @@ impl Tools {
                 base: None,
             };
             self.note(tool, (&edit, Some(&made)), flab, by)?;
+            self.note_talk(tool, &edit, None, by)?;
         }
         let names: Vec<_> = tools.all.iter().map(|(name, _)| name.clone()).collect();
         draft.meta.about = Some(About {

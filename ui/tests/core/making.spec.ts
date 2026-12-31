@@ -99,13 +99,23 @@ for (const [width, height] of [
     expect(read(bench, 'counter/extension.yaml')).toContain('title: Presses')
     expect(log(bench)).toHaveLength(2)
 
-    // It stays there, and one press takes it back.
+    // It stays there, and one press takes it back, also after a reload.
+    await page.reload()
     const back = stage(page).getByRole('button', { name: 'Take it back' })
     await untilItCounts(back)
     await back.click()
     await dialog(page).getByRole('button', { name: 'Take it back' }).click()
     await expect(dialog(page)).toHaveCount(0)
     await expect.poll(() => existsSync(bench.path('flab/tools/counter'))).toBe(false)
+
+    // Then it can be kept again, which the page knows from Flab.
+    const again = stage(page).getByRole('button', { name: 'Keep', exact: true })
+    await expect(again).toBeVisible()
+    await page.reload()
+    await expect(stage(page)).toContainText('Not kept yet')
+    await expect(back).toHaveCount(0)
+    await keepMade(page)
+    await expect.poll(() => existsSync(bench.path('flab/tools/counter'))).toBe(true)
   })
 
 test('nothing asks or warns, and what the tool may do is behind one press', async ({

@@ -248,6 +248,8 @@ The check also finds three mistakes that a build lets through and that would onl
 
 **The whole plan opens first if there is something to decide:** the tool has a command that you haven't allowed, a file has changes that you didn't commit, both of you changed the same one, comments would go, or the repository has hooks or signing. "Show the files" opens it at any time. "Take it back" is the new commit of [undo](#every-change-from-the-page-is-a-commit-of-one-tool-and-you-see-it-first).
 
+**"Take it back" is there as long as nothing else changed the tool,** also after the page was loaded again. Flab writes into the conversation which commit kept the tool, and that it was taken back. Then "Keep" is there again, on every page. Once something else changed the tool, the history of the tool is the way back.
+
 ## Alternatives
 
 | Option | Why not |

@@ -42,9 +42,8 @@ export class Made {
   conflict = $state.raw<{ base: string | null; diff: string }>()
   /** What fails in the preview, which only the person sees. */
   failures = $state.raw<Failure[]>([])
-  /** The revision that they kept here, so its commit is the last one, or that they took back. */
-  #kept = $state<number>()
-  #back = $state<number>()
+  /** The last commit of the tool. */
+  #last = $state<string>()
   /** The revision that they asked the agent to repair, so that one press sends it once. */
   #reported = $state<number>()
 
@@ -66,12 +65,12 @@ export class Made {
   readonly #isNewest = $derived.by(
     () => this.#built?.revision === this.#revision && Boolean(this.#built?.made.tool),
   )
-  readonly isKept = $derived.by(
-    () => this.shown?.decided === 'kept' && this.#back !== this.#revision,
-  )
+  readonly isKept = $derived.by(() => this.shown?.decided === 'kept')
   readonly canKeep = $derived(this.#isNewest && !this.isKept)
-  /** Only right after it, because later other commits can have come after its own. */
-  readonly canTakeBack = $derived(this.isKept && this.#kept === this.#revision)
+  /** Only as long as nothing else changed the tool since. */
+  readonly canTakeBack = $derived.by(
+    () => this.isKept && this.#last !== undefined && this.#last === this.shown?.commit,
+  )
   /** An older preview says nothing about the newest tool. */
   readonly isBroken = $derived(this.#isNewest && this.failures.length > 0)
   readonly canRepair = $derived(this.isBroken && this.#reported !== this.#built?.revision)
@@ -94,6 +93,22 @@ export class Made {
         (error) => {
           if (isOpen) this.problem = String(error)
         },
+      )
+      return () => {
+        isOpen = false
+      }
+    })
+    $effect(() => {
+      void [this.shown?.commit, this.#saved?.version]
+      if (!this.shown?.commit) return
+      let isOpen = true
+      const { edits, name } = this.#of
+      edits.changes(name).then(
+        ({ changes }) => {
+          if (isOpen) this.#last = changes[0]?.commit
+        },
+        // The history of the tool says why, and takes it back too.
+        () => {},
       )
       return () => {
         isOpen = false
@@ -143,8 +158,6 @@ export class Made {
         this.conflict = how
         return
       }
-      this.#kept = shown.revision
-      this.#back = undefined
       const words = `${title} is in tools/${name}. You can take that back in its history.`
       try {
         await place?.put({ name, inputs, selects, wide, first: true })
@@ -166,20 +179,18 @@ export class Made {
   /** Undoes the commit of keeping it, with one of its own. */
   takeBack() {
     return this.doing(async () => {
-      const { name, edits, editor } = this.#of
+      const { id, name, editor } = this.#of
       const [tool, shown] = [this.#tool, this.shown]
       if (!tool || !shown || !this.canTakeBack) return
       const title = quoted(tool.title)
-      const before = shown.new ? undefined : (await edits.changes(name)).changes[1]
-      if (!shown.new && !before) return 'There is nothing to go back to.'
-      const how = await editor.do({
+      await editor.do({
         tool: name,
-        edit: before ? { do: 'go_back', commit: before.commit } : { do: 'remove' },
-        title: before ? `Take back the change to ${title}?` : `Take ${title} out of your tools?`,
+        edit: { do: 'take_back', conversation: { id, revision: shown.revision } },
+        title: shown.new ? `Take ${title} out of your tools?` : `Take back the change to ${title}?`,
         yes: 'Take it back',
         about: 'What the agent made stays here, so you can keep it again.',
       })
-      if (how === 'done') this.#back = shown.revision
+      return undefined
     })
   }
 
