@@ -354,6 +354,24 @@ test('“Keep it…” doesn’t count the moment Flab has built the tool', asyn
   await expect(dialog(page)).toContainText('Plain')
 })
 
+test('“Open … large” doesn’t count while the card can still move it', async ({ page, create }) => {
+  const bench = await create({ talk: [[shows('plain', plain), { say: 'Here it is.' }]] })
+  const build = await holdBuild(page)
+  await begin(page, bench, 'Show me a thing')
+  await ended(bench, 1)
+  // All else on the card counts, so the wait after it appeared is over.
+  await expect(
+    card(page, 'Plain').getByRole('button', { name: 'Put it away' }),
+  ).not.toHaveAttribute('aria-disabled', 'true')
+  // Flab’s answer adds a sentence below the preview, which moves this button up. A press on its way
+  // then would go into what is drawn below it, which is a tool.
+  await expect(press(page, 'Open “Plain” large')).toHaveAttribute('aria-disabled', 'true')
+  build()
+  await expect(card(page, 'Plain')).toContainText('New tool.')
+  await click(page, 'Open “Plain” large')
+  await expect(page.getByRole('heading', { name: 'What the agent made' })).toBeVisible()
+})
+
 test('a tool that is built after a question took its card leaves the answers alone', async ({
   page,
   create,
