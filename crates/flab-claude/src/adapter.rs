@@ -88,6 +88,24 @@ struct Prompt {
     text: String,
     /// The person typed it. Otherwise others may have written some of it.
     typed: bool,
+    /// The pictures of the message, as `claude` takes them.
+    pictures: Vec<Value>,
+}
+
+/// The pictures of a prompt, as blocks of Claude's own API. Nothing if one of its parts claims to
+/// be a picture and Claude takes no such one.
+fn pictures(parts: &[Value]) -> Option<Vec<Value>> {
+    let pictures = parts.iter().filter(|part| part["type"] == "image");
+    let block = |part: &Value| {
+        let kind = part["mimeType"].as_str()?;
+        let taken = ["image/png", "image/jpeg", "image/gif", "image/webp"].contains(&kind);
+        let data = part["data"]
+            .as_str()
+            .filter(|data| taken && !data.is_empty())?;
+        let source = json!({"type": "base64", "media_type": kind, "data": data});
+        Some(json!({"type": "image", "source": source}))
+    };
+    pictures.map(block).collect()
 }
 
 /// Something that the runner wants set, until `claude` answered.
@@ -216,7 +234,8 @@ impl Adapter {
                     &id,
                     json!({
                         "protocolVersion": 1,
-                        "agentCapabilities": {"loadSession": true},
+                        "agentCapabilities":
+                            {"loadSession": true, "promptCapabilities": {"image": true}},
                         "agentInfo":
                             {"name": "flab claude-acp", "version": env!("CARGO_PKG_VERSION")},
                     }),
@@ -280,10 +299,14 @@ impl Adapter {
     }
 
     fn prompt(&mut self, id: Value, params: &Value) {
-        let text = params["prompt"].as_array().map(|parts| {
+        let parts = params["prompt"].as_array();
+        let text = parts.map(|parts| {
             let texts = parts.iter().filter_map(|part| part["text"].as_str());
             texts.collect::<Vec<_>>().join("\n")
         });
+        let Some(pictures) = pictures(parts.map_or(&[], Vec::as_slice)) else {
+            return self.refuse(&id, -32602, "Claude Code takes no such picture");
+        };
         let is_ours = self
             .session
             .as_ref()
@@ -294,7 +317,11 @@ impl Adapter {
                 self.cancelled = false;
                 self.held = None;
                 let typed = params["_meta"]["flab/typed"] == true;
-                let prompt = Prompt { text, typed };
+                let prompt = Prompt {
+                    text,
+                    typed,
+                    pictures,
+                };
                 if typed && clears(&prompt.text) {
                     self.words("agent_message_chunk", None, NO_CLEAR);
                     self.end_turn(Ok(json!({"stopReason": "end_turn"})));
@@ -313,16 +340,26 @@ impl Adapter {
 
     /// Only in what the person typed, a `/name` at the start is a command, and an `@path` puts a
     /// file into the message. Claude Code leaves both alone with `client_composed`.
-    fn send(&mut self, Prompt { text, typed }: Prompt) {
+    fn send(&mut self, prompt: Prompt) {
+        let Prompt {
+            text,
+            typed,
+            pictures,
+        } = prompt;
         self.idle = false;
         let text = if typed {
             text
         } else {
             without_leave(&text, &self.commands_known)
         };
+        // The words come first, so that a command of the person's stays at the start. Claude takes
+        // no empty text beside a picture.
+        let words = !text.is_empty() || pictures.is_empty();
+        let words = words.then(|| json!({"type": "text", "text": text}));
+        let content: Vec<_> = words.into_iter().chain(pictures).collect();
         let mut message = json!({
             "type": "user", "session_id": "", "parent_tool_use_id": null,
-            "message": {"role": "user", "content": [{"type": "text", "text": text}]},
+            "message": {"role": "user", "content": content},
         });
         if !typed {
             message["client_composed"] = true.into();
@@ -1219,6 +1256,46 @@ mod tests {
         ] {
             assert_eq!(without_leave(text, &names), wanted);
         }
+    }
+
+    #[test]
+    fn a_picture_reaches_claude_as_a_block_of_its_own() {
+        let parts = |mime: &str| {
+            json!([
+                {"type": "text", "text": "/deploy this"},
+                {"type": "image", "mimeType": mime, "data": "R0lG"},
+            ])
+        };
+        let send = |adapter: &mut Adapter, id: u32, parts: &Value| {
+            let session = adapter.session.as_ref().expect("open").id.clone();
+            client(
+                adapter,
+                &json!({"id": id, "method": "session/prompt",
+                    "params": {"sessionId": session, "prompt": parts}}),
+            );
+        };
+        let mut adapter = open();
+        adapter.to_claude.clear();
+        send(&mut adapter, 2, &parts("image/gif"));
+        let source = json!({"type": "base64", "media_type": "image/gif", "data": "R0lG"});
+        let picture = json!({"type": "image", "source": source});
+        // The words first, so that a command stays at their start.
+        assert_eq!(
+            adapter.to_claude[0]["message"]["content"],
+            json!([{"type": "text", "text": "/deploy this"}, picture])
+        );
+
+        let mut adapter = open();
+        adapter.to_claude.clear();
+        send(&mut adapter, 2, &json!([parts("image/gif")[1]]));
+        assert_eq!(adapter.to_claude[0]["message"]["content"], json!([picture]));
+
+        let mut adapter = open();
+        adapter.to_claude.clear();
+        adapter.to_client.clear();
+        send(&mut adapter, 2, &parts("image/svg+xml"));
+        assert!(adapter.to_claude.is_empty());
+        assert_eq!(adapter.to_client[0]["error"]["code"], -32602);
     }
 
     /// The usage that the client was told, as `used`, `size`, cost and what the numbers are.
