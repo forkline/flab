@@ -107,11 +107,14 @@ $effect(() => {
 
 // How each of them answers. Flab asks them while somebody looks at this list.
 let abouts = $state.raw<About[]>([])
+/** The last look didn’t work. */
+let isUnanswered = $state(false)
 const hasAllowed = $derived(!name && !!all?.connections.some((one) => one.allowed && !one.off))
 $effect(() => {
   if (!hasAllowed || !api.looking) return
-  return api.looking.start((look) => {
+  return api.looking.start((look, problem) => {
     abouts = look?.connections ?? []
+    isUnanswered = problem !== undefined
   })
 })
 const aboutOf = (one: Known) => abouts.find(({ name }) => name === one.name)
@@ -164,12 +167,13 @@ function stateOf(one: Known): [string, Tone] | undefined {
   if (one.warnings?.length) return ['Has a warning', 'attention']
 }
 
+/** What comes later has its place from the start too, or the title beside it wraps when it comes. */
 function nowOf(one: Known) {
   if (one.off) return 'Off'
+  if (stateOf(one) || !isLookedAt(one)) return
   const about = aboutOf(one)
-  if (!about || stateOf(one)) return
-  if (about.state === 'asking' && !about.at) return 'Asking…'
-  return `${about.count + about.more} found`
+  if (about && (about.at || about.state !== 'asking')) return `${about.count + about.more} found`
+  return isUnanswered ? 'Not known' : 'Asking…'
 }
 /** Shared with everybody who has the repository, or only on this computer. */
 const whose = (one: Known) =>
@@ -410,7 +414,13 @@ const title = $derived.by(() => {
               </div>
             {:else if isLookedAt(one)}
               <!-- Its place is there from the start: what comes later would move the buttons. -->
-              <p>{about?.at ? `${about.count + about.more} found ${when(about.at)}.` : 'Asking…'}</p>
+              <p>
+                {#if about?.at}
+                  {about.count + about.more} found {when(about.at)}.
+                {:else}
+                  {isUnanswered ? 'Flab can’t ask it right now.' : 'Asking…'}
+                {/if}
+              </p>
             {/if}
             {#if one.other}
               <p class="note">The shared file uses another connector than what you set, so that isn’t used.</p>
@@ -614,6 +624,11 @@ const title = $derived.by(() => {
 {/if}
 
 <style>
+  /* As wide as “1234 found”, so that the title beside it wraps the same before and after. */
+  ul :global(.value) {
+    min-width: 11ch;
+  }
+
   .back {
     display: inline-flex;
     align-items: center;
