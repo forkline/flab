@@ -168,9 +168,9 @@ What T3 Code and Flab do stays here as it was at these commits. **"Value" is our
 
 | # | T3 Code | Flab at `c0f37a9` | Value | Part |
 | --- | --- | --- | --- | --- |
-| 20 | Pictures and files by paste, drop or picker ([composer](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/composer.md)) | **Lacks**: a prompt is one text, `crates/flab-runner/src/engine.rs` | High: screenshots | H9, and W11 for files |
-| 21 | A menu at `@` for files and threads | **In part**: a typed `@path` goes to the engine. No menu. | High | W11 |
-| 22 | A menu at `/` for commands and at `$` for skills | **In part**: they run, and an unknown one gets a note, `ui/shell/src/talk/Strip.svelte`. No menu. | High: names are hard to remember | W11, H5 |
+| 20 | Pictures and files by paste, drop or picker ([composer](https://github.com/pingdotgg/t3code/blob/35ab401/docs/user/composer.md)) | **Lacks**: a prompt is one text, `crates/flab-runner/src/engine.rs` | High: screenshots | H9, and W17 for files |
+| 21 | A menu at `@` for files and threads | **In part**: a typed `@path` goes to the engine. No menu. | High | W17 |
+| 22 | A menu at `/` for commands and at `$` for skills | **In part**: they run, and an unknown one gets a note, `ui/shell/src/talk/Strip.svelte`. No menu. | High: names are hard to remember | W17, H5 |
 | 23 | Context as chips in the text | **Has**: as cards above the field, `ui/shell/src/talk/Along.svelte`, at most 10, [0057](../decisions/0057-the-field-is-flabs.md) | High | Has |
 | 24 | Choose the model | **Has**: `ui/shell/src/talk/EngineModel.svelte`, from the next message on | High | Has |
 | 25 | Choose the effort | **Lacks**: the adapter for Claude Code offers it, `crates/flab-claude/src/options.rs`. The runner and the page don't pass it on. | High | H8 |

@@ -55,8 +55,8 @@ Each question has a proposal, and is decided before the part that needs it. That
 
 | # | Question | Proposal | Changes | Before |
 | --- | --- | --- | --- | --- |
-| D6 | Do the list and the [queue](../decisions/0019-today.md#the-queue-one-after-the-other) work as proposed? | Yes | [0019](../decisions/0019-today.md), [0061](../decisions/0061-a-conversation.md) | W1 |
-| D7 | [The plan](../plan.md#v3) has notifications in V3, and [0108](../decisions/0108-the-desktop-app.md) lets a page show none and reach nothing in the window. May they come now, on your own computer only? | Yes, without the text of the conversation. | [0108](../decisions/0108-the-desktop-app.md), [the plan](../plan.md) | W4 |
+| D6 | Do the list and the [queue](../decisions/0019-today.md#the-queue-one-after-the-other) work as proposed? | **Agreed on 30 December 2026** | [0019](../decisions/0019-today.md), [0061](../decisions/0061-a-conversation.md) | W1 |
+| D7 | [The plan](../plan.md#v3) has notifications in V3, and [0108](../decisions/0108-the-desktop-app.md) lets a page show none and reach nothing in the window. May they come now, on your own computer only? | **Agreed on 30 December 2026,** without the text of the conversation | [0108](../decisions/0108-the-desktop-app.md), [the plan](../plan.md) | W4 |
 | D8 | May a product name commands that prepare each private copy? 0055 left them out: they need one decision for conversations and runs, because a run records everything that affects its result. | Yes, for both, allowed once, and again when they change. A run records them. | [0055](../decisions/0055-where-a-conversation-works.md), [0008](../decisions/0008-one-runner-per-run.md) | W9 |
 | D9 | May Flab push and open a pull request? | Yes, by a person's press, which shows what goes where. It never merges. | [0008](../decisions/0008-one-runner-per-run.md), [0055](../decisions/0055-where-a-conversation-works.md), [0070](../decisions/0070-providers-and-connections.md) | W10 |
 | D10 | A message during a turn waits today. May you add it to the turn? | Yes, as a second choice beside waiting. The page says what differs: Claude Code makes it the next turn if it is writing its answer, and in OpenCode it stays after "Stop". | [0061](../decisions/0061-a-conversation.md), [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | H10 |
@@ -91,10 +91,10 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
-| W1 | What a list says, and what you did with it: part 9 of making by talking | 400 | 0b, D6 | Waits for D6 |
+| W1 | What a list says, and what you did with it: part 9 of making by talking | 400 | 0b, D6 | Open |
 | W2 | The list beside the conversation shows new, failed, pinned, later and done, by product or repository, and you set them there. "Done" offers to remove the private copy. | 2 parts, 600 | W1 | Open |
 | W3 | Open a file or the folder of a conversation in your editor | 250 | 0b for its button. The core can begin now. | Open |
-| W4 | A notification of the system when a conversation asks or comes back, and not while you look at it | 300 | D7, 0b for its message. The window can begin now. | Waits for D7 |
+| W4 | A notification of the system when a conversation asks or comes back, and not while you look at it | 300 | D7, 0b for its message. The window can begin now. | Open |
 | H1 | The module for harnesses, and the description in the record and the API | 500 | 0b | Open |
 | H2 | The core, the page and the terminal read the description | 400 | H1 | Open |
 | H3 | One set of tests for all harnesses. What a description promises has to pass, and what it denies has to be refused. The checks on GitHub install OpenCode, and there a test that is skipped fails. The real `claude` takes part without an account, with a scripted model that speaks `/v1/messages`. That changes [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md), whose tests never use the real one. | 500 | H1 | Open |
@@ -114,8 +114,10 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | H6 | Recordings of real sessions, without private data, that the tests play again. With scripted models, both engines can make them without an account. | 400 | H3. Real | Open |
 | H7 | "Summarized here", and "limit until 15:00" where the engine says it. Flab has to announce `session.compaction` to OpenCode, which says a limit only once it is reached. | 300 | H5. Real | Open |
 | H8 | Effort beside the model, and the mode, as far as `conversation-window` left something open | 250 | H2 | Open |
+| H9 | Pictures in a message, and the field takes them. OpenCode doesn't say which models take pictures. | 500 | H2. Real | Open |
+| W17 | A menu at `/` for commands and at `@` for files and conversations, and a file that you drop or choose | 300 | H5 for the words at `/` | Open |
 
-**You can:** read a change, comment on it and send it back, with both engines. **Then comes [the week in Flab](wave-5-living-in-it.md#step-21-a-week-in-flab).** Its list of why we left decides the order of all that follows.
+**You can:** read a change, comment on it and send it back, with both engines, and show the agent a screenshot. H9 and W17 moved here from milestone 3 on 31 December 2026, because one misses them in nearly every message. **Then comes [the week in Flab](wave-5-living-in-it.md#step-21-a-week-in-flab).** Its list of why we left decides the order of all that follows.
 
 ### Milestone 3. From a conversation to a merged change
 
@@ -123,8 +125,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | --- | --- | --- | --- | --- |
 | W9 | Commands that prepare a private copy, and from which branch it starts | 400 | D8 | Waits for D8 |
 | W10 | Commit, push, open a pull request, see its checks and comments, and send what failed to the agent with a press | 4 parts, 1,100 | D9, W6 | Waits for D9 |
-| W11 | Old conversations in the palette, a menu at `/` and `@`, keys, and a title that you change or the engine gives | 2 parts, 600 | H5 for the words at `/` | Open |
-| H9 | Pictures in a message, and the field takes them. OpenCode doesn't say which models take pictures. | 500 | H2. Real | Open |
+| W11 | Old conversations in the palette, keys, and a title that you change or the engine gives | 2 parts, 400 | – | Open |
 | H10 | Add a message to the turn that works: Claude Code, then OpenCode. While Claude Code writes its answer, the message becomes the next turn. For Claude Code, "Stop" has to take it back with `cancel_queued`. In OpenCode it stays, and the model gets it with the next message. | 2 parts, 750 | D10, 0c, H3. Real | Waits for D10 |
 | W15 | Reading: fold or hide steps, coloured code, find in a conversation, and put a passage on a card | 2 parts, 700 | 0b | Open |
 
@@ -177,6 +178,18 @@ Each part follows the [rules for every step](README.md#rules-for-every-step).
 - **The open branches go one after the other,** because they change the same files. Beside them there is room for 0a, 0c, the core of W3 and the window's side of W4.
 - **After that, one part of W and one of H.** W is mostly the files of the page, H the runner and the adapters. Where both need the runner, as with W5 and H1, one waits for the other.
 - **The rest of making by talking takes its turn with W,** because it changes the same files of the page.
+
+**A milestone is closed by using it,** and not when its parts are merged:
+
+1. Its tasks are written down before its first part is merged, as things that a person does in a day.
+2. Somebody who built none of it does them in a running Flab, with the real Claude Code and the real OpenCode. A task that fails keeps the milestone open.
+3. They do the same in T3 Code, and write down where Flab is slower or clumsier. What weighs most is repaired first, and the rest gets a part or a reason.
+4. Somebody works with it for a day, or for the week after milestone 2, and says whether it is done.
+
+| Milestone | The tasks |
+| --- | --- |
+| 1 | Start five conversations, with both engines. Look away, and be called to the one that asks. Answer it. Find the one that failed. Pin one, put one off until later, and finish one with its private copy. Open a changed file in your editor. See why an engine can't be used, and what it can't do. |
+| 2 | Read what one turn changed, and then the whole change. Comment on three lines, and send them as one message. Show the agent a screenshot. Name a file with `@` and a command with `/`, without knowing either by heart. Go through all that waits, one after the other. See how full the context is, and when a limit ends. |
 
 **At each milestone** the finished rows are tried in a running Flab, and corrected in the table. So are those that Flab already had:
 
