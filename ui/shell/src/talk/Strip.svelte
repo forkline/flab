@@ -21,6 +21,7 @@ import EngineModel from './EngineModel.svelte'
 import { shownAs } from './engines.ts'
 import Finder from './Finder.svelte'
 import { formOf, withOwn } from './form.ts'
+import GetsFull from './GetsFull.svelte'
 import { createGuard } from './guard.svelte.ts'
 import lookPrompt from './look.md?raw'
 import Made from './Made.svelte'
@@ -194,6 +195,10 @@ const fromNext = $derived.by(() => {
   const from = waiting.length > 0 ? 'the message that waits' : 'your next message'
   return `From ${from} on: ${next}.${isWorking ? ` This turn goes on with ${now}.` : ''}`
 })
+/** Another model has another size, which nobody knows before it answers. */
+const context = $derived(
+  !talk?.chosen_model || talk.chosen_model === talk.model ? talk?.usage.context : undefined,
+)
 
 function chooseMode(mode: string) {
   if (conversation) return change({ mode })
@@ -1652,7 +1657,15 @@ $effect(() => {
                 : wish.engines.map((name) => shownAs(name, wish.about[name], wish.checks[name]))}
               {known}
               chosen={conversation ? talk?.chosen_model : wish.model || undefined}
-              conversation={conversation ? { model: talk?.model } : undefined}
+              conversation={conversation
+                ? {
+                    model: talk?.model,
+                    context,
+                    isWorking,
+                    commands: talk?.commands ?? [],
+                    descriptions: talk?.command_descriptions,
+                  }
+                : undefined}
               loading={conversation ? !talk || !(wish.learned || wish.unlearned) : !hasEngine}
               {refused}
               closeOn={`${draftId} ${questions}`}
@@ -1720,6 +1733,14 @@ $effect(() => {
         {/if}
       </p>
       {#if madeNow}<p class="one" role="status"><span>{madeNow}</span></p>{/if}
+      {#if talk && !talk.closing}
+        <GetsFull
+          {context}
+          engine={engineName}
+          {isWorking}
+          isAsked={open.length > 0 || asksBelowTool || previewAsks}
+        />
+      {/if}
       <!-- One that makes something works in a folder of its own, which nobody chooses. -->
       {#if making}
         <!-- Its page says what it is about. -->

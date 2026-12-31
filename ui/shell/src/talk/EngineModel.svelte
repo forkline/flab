@@ -15,9 +15,20 @@ import {
   usualWords,
 } from '../form/models.svelte.ts'
 import { visibly } from '../visibly.ts'
+import Commands from './Commands.svelte'
+import { type ContextUse, contextOf } from './context.ts'
 import EngineRow from './EngineRow.svelte'
 import type { EngineShown } from './engines.ts'
 import type { Mode } from './source.ts'
+
+interface Going {
+  /** The one that its engine uses now. */
+  model: string | undefined
+  context: ContextUse | undefined
+  isWorking: boolean
+  commands: string[]
+  descriptions: Record<string, string> | undefined
+}
 
 interface Props {
   /** For the ids of elements. */
@@ -29,8 +40,8 @@ interface Props {
   known: KnownModels
   /** The one that a person or Settings chose, as the engine calls it. */
   chosen: string | undefined
-  /** A conversation that is there: `model` is the one that its engine uses now. */
-  conversation?: { model: string | undefined } | undefined
+  /** A conversation that is there. */
+  conversation?: Going | undefined
   /** Flab hasn’t said yet which engine and model it is. */
   loading: boolean
   /** The message waits, because the engine doesn’t take this model. */
@@ -290,6 +301,15 @@ $effect(() => {
           <p class="heading small quiet">{visibly(title)}{conversation && mode?.paid ? ' · paid by use' : ''}</p>
         </EngineRow>
       {/if}
+      {#if conversation}
+        {const { main, more } = $derived(
+          contextOf(conversation.context, title, conversation.isWorking),
+        )}
+        <div class="context small">
+          <p>{main}</p>
+          <p class="quiet">{more}</p>
+        </div>
+      {/if}
       <input
         bind:this={search}
         class="search"
@@ -348,6 +368,14 @@ $effect(() => {
         </label>
       {/if}
       {#if onAsk}<ModelsAsked engine={title} {known} {onAsk} />{/if}
+      {#if conversation && conversation.commands.length > 0}
+        <Commands
+          id="{id}-commands"
+          engine={title}
+          names={conversation.commands}
+          descriptions={conversation.descriptions}
+        />
+      {/if}
     </div>
   {/if}
 </div>
@@ -522,6 +550,15 @@ $effect(() => {
     padding: 0 12px;
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+
+  .context {
+    padding: 0 12px 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .context p {
+    margin: 0;
   }
 
   .mode {

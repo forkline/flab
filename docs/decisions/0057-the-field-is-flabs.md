@@ -22,7 +22,7 @@ The good part of a conversation is often its end: "so round once, at the total".
 2. one question of the engine ([0055](0055-where-a-conversation-works.md)), with the agent that asks. If there are more, "1 of 3" and two arrows lead through them. A map of agents ([0081](0081-every-way-of-working.md)) can point at one, and you answer it here.
 3. a message that waits, a tool that the agent made, and [what the private copy holds](#what-the-private-copy-holds-stays-in-view) with "Keep…"
 4. the field, with [what goes along](#what-goes-along), [the engine and the model](#the-engine-and-the-model-are-in-the-field), and "Send" and "Stop"
-5. one quiet line that says where it works
+5. one quiet line when [the context gets full](0061-a-conversation.md#how-full-the-context-is), and one that says where it works
 
 **What is done now and then is in "⋯" of the bar:** the next step, the work item, what is known of the conversation and what you allowed in it, a new one, finding, removing and deleting.
 
@@ -67,6 +67,8 @@ Without a conversation, the same strip starts one.
 - **The mode is below the models,** if the engine says which ones it has, such as "Ask", "Accept edits" or "Asks nothing". Not every session has each one ([0100](0100-claude-code-through-an-adapter-of-flabs-own.md#what-building-it-settled)). It counts from your next message, and stays after a restart. The engine can still leave it by itself, as after a plan, or for a model that doesn't have it. If the engine doesn't take the mode that counts, the list still shows it, as "not offered now", and the message waits. One that you choose for a new conversation counts for that one only. The field names the mode after the model, such as “Claude Code · Sonnet · Asks nothing”, unless it is the one that asks before changes or the engine doesn’t say how much it asks. It names one only if you chose it, or if the engine said it for this conversation. Before that it says “As in its settings”, because the engine's own settings count then, and they can say another mode for each folder and by tomorrow. An earlier conversation says nothing about that, so its mode isn't shown. A mode stands there as its name and no warning: Flab warns of none of them.
 - **Another model counts from your next message.** As long as the engine still has the one before, a line says from which message on, and with which one a turn that works goes on.
 - **A model that the engine doesn't take holds the message.** The line says so, the choice is marked, and choosing another one sends what waits.
+- **In a conversation that is there, the list also says how full the context is, and what the engine's commands do** ([0061](0061-a-conversation.md#how-full-the-context-is)). The first stands right below the engine. The commands are the last thing in it, closed, because there can be hundreds.
+- **When the context gets full, a line below the field says so.** It is as quiet as the one with the place, and has no button. It gives way to everything that you have to answer: it isn't there while a question or an approval is open, here or in what a tool shows, and neither in a very low window, such as above the keyboard of a phone.
 - **It is one of Flab's buttons:** after the keyboard was in a tool, no key opens it or chooses in it.
 
 ### A key that was meant for the tool does nothing in the strip
