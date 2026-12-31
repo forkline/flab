@@ -28,6 +28,26 @@ const isWhole = (page: Page, name: string) =>
     return left >= 0 && top >= 0 && right <= innerWidth && bottom <= innerHeight
   })
 
+test('the list that comes with the first conversation marks it, and opens it again', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Hello.' }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await expect(slot(page, 'Conversations')).toHaveCount(0)
+  await write(page, 'Good morning')
+  const row = tool(page, 'Conversations').getByRole('button', { name: /^Good morning/ })
+  await expect(row).toHaveAttribute('aria-current', 'true')
+  await expect(talk(page).getByText('Hello.')).toBeVisible()
+  await command(page, 'New conversation')
+  await expect(row).not.toHaveAttribute('aria-current', 'true')
+  await expect(slot(page, 'Conversation')).toContainText('New conversation')
+  await row.click()
+  await expect(talk(page).getByText('Hello.')).toBeVisible()
+  await expect(row).toHaveAttribute('aria-current', 'true')
+})
+
 test.describe('on a phone', () => {
   test.use({ viewport: { width: 390, height: 844 }, hasTouch: true })
 

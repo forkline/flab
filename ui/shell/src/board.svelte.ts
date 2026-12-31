@@ -597,11 +597,16 @@ export class Board {
     for (const slot of this.slots) {
       for (const [name, source] of Object.entries(slot.inputs)) {
         // One that a person pinned knows what it followed before.
-        if (!('pin' in source) || source.pin || source.before) continue
+        if (!('pin' in source) || source.before) continue
+        // The conversation that is talked in goes along to a list that comes later.
+        const talking = slot.panel && name === slot.tool.talks ? source.pin : null
+        if (source.pin && !talking) continue
         // What the file names is only ever connected as it says.
         if (saidFor(slot, name) || onlyWhenAsked(slot.tool, slot.tool.inputs[name] ?? '')) continue
         const follow = this.findSelection(slot.tool.inputs[name], slot)
-        if (follow) slot.inputs[name] = { follow }
+        if (!follow) continue
+        slot.inputs[name] = { follow }
+        if (talking) this.#put(follow, $state.snapshot(talking))
       }
     }
   }

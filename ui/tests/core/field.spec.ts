@@ -339,6 +339,11 @@ test('a key that was meant for a tool doesn’t open the choice', async ({ page,
   engines(bench, [[{ say: 'Hello.' }]])
   await bench.serve()
   await openTalk(page, bench)
+  // The list is there once there is a conversation.
+  await write(page, 'Good morning')
+  await expect(talk(page).getByText('Hello.')).toBeVisible()
+  await expect(status(page)).toContainText('It’s your turn.')
+  await command(page, 'New conversation')
   await expect(choice(page)).not.toHaveAttribute('aria-disabled', 'true')
   await page.waitForTimeout(500)
   await (await openList(page)).locator('body').click({ position: { x: 5, y: 5 } })
