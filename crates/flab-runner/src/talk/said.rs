@@ -95,6 +95,17 @@ pub enum Place {
     Empty,
 }
 
+impl Place {
+    /// The folder in which the engine works. `dir` is the one of the conversation.
+    pub fn folder(&self, dir: &Path) -> PathBuf {
+        match self {
+            Self::Copy { .. } => dir.join("worktree"),
+            Self::Folder { path, .. } => path.clone(),
+            Self::Empty => dir.join("files"),
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Engine {
     pub name: String,

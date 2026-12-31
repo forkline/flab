@@ -1,16 +1,25 @@
 //! OpenCode, which speaks ACP by itself. What it has beyond ACP is written here. See
 //! `docs/research/opencode.md`.
 
+use std::collections::HashSet;
 use std::path::Path;
 use std::time::Duration;
 
 use agent_client_protocol as acp;
 use agent_client_protocol::v1::schema::InitializeResponse;
+use flab_claude::ask_about_itself;
 use jiff::Timestamp;
+use serde::Deserialize;
+use serde::de::IgnoredAny;
 use serde_json::{Value, json};
+use tokio::process::Command;
 
-use super::{BuiltIn, Description, Harness, Holder, LONGEST_VERSION, SAY_IF_WORKING, SHOW_AGENTS};
+use super::{
+    BuiltIn, Check, Checking, Description, Harness, Holder, LONGEST_VERSION, SAY_IF_WORKING,
+    SHOW_AGENTS, SigningIn,
+};
 use crate::models::shown;
+use crate::talk::ContextUse;
 
 /// Its own notification about a subagent.
 pub(crate) const CHILD_UPDATE: &str = "opencode/session/child_update";
@@ -20,6 +29,11 @@ pub(crate) const CHILD_MARK: &str = "opencode/child-session";
 pub(crate) const SCRIPT: &str = "execute";
 /// What a client says to hear from OpenCode what its subagents do.
 const CHILD_UPDATES: &str = "opencode/child-session-updates";
+/// The size that it takes for a model whose size nobody told it, and says like any other. See
+/// `docs/experiments/0133-how-full-an-engine-says-its-context-is.md`.
+const TAKEN_SIZE: u64 = 200_000;
+/// Its mark in `_meta` for a summary that takes the place of the conversation's history.
+const COMPACTION: &str = "opencode/compaction";
 /// The versions that Flab was tried with. See experiment 96.
 const TRIED: [&str; 1] = ["2.6.6"];
 /// How long a session waits for its engine to list Flab's operations. OpenCode 2.6.6 took 6.4 s to
@@ -27,6 +41,17 @@ const TRIED: [&str; 1] = ["2.6.6"];
 const TOOLS_LIMIT: Duration = Duration::from_secs(15);
 /// After a wait, the engine still has to read what it was told.
 const TOOLS_READ: Duration = Duration::from_millis(500);
+/// How long each answer about itself may take. For two of them it starts a server of its own.
+const ASK_LIMIT: Duration = Duration::from_secs(10);
+/// As much of each of those answers is read.
+const MOST_SAID: usize = 1 << 20;
+/// Settings of its own that a person's environment can name.
+const SETTINGS_FROM: [&str; 4] = [
+    "OPENCODE_CONFIG",
+    "OPENCODE_CONFIG_CONTENT",
+    "OPENCODE_CONFIG_DIR",
+    "OPENCODE_CLI_CONFIG_CONTENT",
+];
 
 /// What it puts where a session has no title, such as `New session - ` and when it began. It says
 /// nothing, also not with the number that a fork puts behind it. See `docs/research/opencode.md`.
@@ -96,6 +121,21 @@ impl Harness for OpenCode {
         description.set(SAY_IF_WORKING, steers.then_some(()).ok_or(why));
     }
 
+    /// Two things differ from ACP's way. A model can have exactly the size that OpenCode takes
+    /// where it knows none, so that one is only said to be unsure. And no `usage_update` follows a
+    /// summary before the next turn, so what was said before is too much by then. A client that
+    /// announces ACP's `session.compaction`, as Flab doesn't, would be told of it in another way.
+    fn context_in(&self, update: &Value) -> Option<Option<ContextUse>> {
+        if update["_meta"][COMPACTION]["status"] == "completed" {
+            return Some(None);
+        }
+        (update["sessionUpdate"] == "usage_update").then(|| {
+            let mut said = ContextUse::said(update)?;
+            said.size_unsure = said.size == TAKEN_SIZE;
+            Some(said)
+        })
+    }
+
     fn client_option(&self) -> Option<&'static str> {
         Some(CHILD_UPDATES)
     }
@@ -156,6 +196,29 @@ impl Harness for OpenCode {
         &["opencode.json", "opencode.jsonc", ".opencode"]
     }
 
+    /// The version alone. Who is signed in takes a server of its own, so it waits for a press.
+    fn check(&self, command: &[String], folder: &Path) -> Option<Checking> {
+        let program = command.first()?.clone();
+        let folder = folder.to_owned();
+        let name = self.known().name;
+        Some(Box::pin(async move {
+            let version = version(&program, &folder, ASK_LIMIT).await;
+            Check::new(name, "opencode", version, &TRIED, None)
+        }))
+    }
+
+    fn sign_in_on_press(&self, command: &[String], folder: &Path) -> Option<SigningIn> {
+        let program = command.first()?.clone();
+        // Who is signed in at another server isn't what the program on this computer says.
+        if command.iter().any(|word| word.starts_with("--server")) {
+            return None;
+        }
+        let folder = folder.to_owned();
+        Some(Box::pin(async move {
+            signed_in(&program, &folder, ASK_LIMIT).await
+        }))
+    }
+
     fn built_in(&self) -> Option<BuiltIn> {
         Some(BuiltIn {
             name: "opencode",
@@ -163,5 +226,282 @@ impl Harness for OpenCode {
             rank: 0,
             only_installed: None,
         })
+    }
+}
+
+/// What the program prints, if it then ends well.
+async fn printed(command: Command, folder: &Path, limit: Duration) -> Option<String> {
+    let said = ask_about_itself(command, folder, limit, MOST_SAID).await?;
+    said.status
+        .success()
+        .then(|| String::from_utf8_lossy(&said.out).into_owned())
+}
+
+/// It says `opencode v2.6.6`, and starts nothing for it. It is asked with the person's own
+/// variables and settings, where a manager of versions before it looks up which one to run.
+async fn version(program: &str, folder: &Path, limit: Duration) -> Option<String> {
+    let mut command = Command::new(program);
+    command.arg("--version");
+    let said = printed(command, folder, limit).await?;
+    let words = said.lines().next()?.split_whitespace();
+    let mut words = words.map(|word| word.strip_prefix('v').unwrap_or(word));
+    let version = words.find(|word| word.starts_with(|first: char| first.is_ascii_digit()));
+    version.map(str::to_owned)
+}
+
+/// A question for which it starts a server. Its settings are left out, because that server would
+/// load the plugins and start the MCP servers that they name. What it was signed in with isn't part
+/// of them. See `docs/experiments/0131-what-opencode-says-about-itself.md`.
+async fn without_settings(
+    program: &str,
+    folder: &Path,
+    limit: Duration,
+    args: &[&str],
+) -> Option<String> {
+    let mut command = Command::new(program);
+    command
+        .args(args)
+        .env("XDG_CONFIG_HOME", folder)
+        .env("OPENCODE_DISABLE_PROJECT_CONFIG", "1")
+        .env("OPENCODE_DISABLE_MODELS_FETCH", "1")
+        .env("OPENCODE_DISABLE_AUTOUPDATE", "1");
+    for name in SETTINGS_FROM {
+        command.env_remove(name);
+    }
+    printed(command, folder, limit).await
+}
+
+/// One of the services that it can be signed in to. The names that it prints of accounts and keys
+/// aren't read.
+#[derive(Deserialize)]
+struct Integration {
+    id: String,
+    connections: Vec<Connection>,
+    experimental: Option<Condition>,
+}
+
+#[derive(Deserialize)]
+struct Connection {
+    /// `env` for a key in a variable, `credential` for one that it keeps itself.
+    #[serde(rename = "type")]
+    kind: String,
+    /// Only there if something is wrong, such as that one has to sign in again.
+    status: Option<IgnoredAny>,
+}
+
+#[derive(Deserialize)]
+struct Condition {
+    status: Option<IgnoredAny>,
+}
+
+impl Integration {
+    fn is_signed_in(&self) -> bool {
+        let needs = self.experimental.as_ref();
+        needs.is_none_or(|needs| needs.status.is_none())
+            && self.connections.iter().any(|one| {
+                matches!(one.kind.as_str(), "env" | "credential") && one.status.is_none()
+            })
+    }
+}
+
+/// Yes if it has a key or an account for a provider of models that it lists. Never no: it can have
+/// models that need none, and providers whose key is in its settings, which it doesn't list here.
+///
+/// `--standalone` gives it a server of its own that ends with it. Without that, it would start one
+/// that stays.
+async fn signed_in(program: &str, folder: &Path, limit: Duration) -> Option<bool> {
+    let listed = ["auth", "list", "--standalone", "--format", "json"];
+    let said = without_settings(program, folder, limit, &listed).await?;
+    let all: Vec<Integration> = serde_json::from_str(&said).ok()?;
+    let with = all.into_iter().filter(Integration::is_signed_in);
+    let with: HashSet<String> = with.map(|one| one.id).collect();
+    if with.is_empty() {
+        return None;
+    }
+    let models = ["models", "--standalone"];
+    let models = without_settings(program, folder, limit, &models).await?;
+    let mut providers = models.lines().filter_map(|line| line.split_once('/'));
+    providers
+        .any(|(provider, _)| with.contains(provider))
+        .then_some(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::fs;
+
+    use super::*;
+    use crate::harness::{Trial, scripted};
+
+    /// What `auth list` prints for one connection, with the name of an account.
+    fn listed(connection: &str) -> String {
+        format!(r#"[{{"id":"openai","name":"OpenAI","connections":[{connection}]}}]"#)
+    }
+
+    const KEY: &str = r#"{"type":"env","name":"OPENAI_API_KEY"}"#;
+    const ACCOUNT: &str =
+        r#"{"type":"credential","id":"c1","label":"ana@example.com","method":"oauth"}"#;
+
+    /// A script that answers each of the three questions.
+    fn says(version: &str, auth: &str, models: &str) -> String {
+        format!("case \"$1\" in\n--version) {version};;\nauth) {auth};;\nmodels) {models};;\nesac")
+    }
+
+    fn print(text: &str) -> String {
+        format!("printf '%s\\n' '{text}'")
+    }
+
+    async fn checked(body: &str) -> Check {
+        let folder = tempfile::tempdir().unwrap();
+        let command = [scripted(folder.path(), "opencode", body), "acp".to_owned()];
+        OpenCode.check(&command, folder.path()).unwrap().await
+    }
+
+    /// What a press finds out.
+    async fn pressed(body: &str) -> Option<bool> {
+        let folder = tempfile::tempdir().unwrap();
+        let command = [scripted(folder.path(), "opencode", body), "acp".to_owned()];
+        OpenCode
+            .sign_in_on_press(&command, folder.path())
+            .unwrap()
+            .await
+    }
+
+    #[tokio::test]
+    async fn a_key_for_a_provider_of_its_models_is_a_sign_in() {
+        let version = print("opencode v2.6.6");
+        let models = print("opencode/free\nopenai/one");
+        for connection in [KEY, ACCOUNT] {
+            let auth = print(&listed(connection));
+            let body = says(&version, &auth, &models);
+            assert_eq!(pressed(&body).await, Some(true), "{connection}");
+            let check = checked(&body).await;
+            assert_eq!(check.signed_in, None, "it takes a press");
+            assert_eq!(check.version.as_deref(), Some("2.6.6"));
+            assert_eq!(check.tried.state, Trial::Tried);
+            assert_eq!(check.tried.versions, TRIED);
+            let answer = serde_json::to_string(&check).unwrap();
+            assert!(
+                !answer.contains("ana@") && !answer.contains("OPENAI"),
+                "{answer}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn what_it_cant_surely_say_is_unknown_and_never_no() {
+        let version = print("opencode v3.0.0");
+        let models = print("opencode/free\nopenai/one");
+        let stale = r#"{"type":"env","name":"K","status":{"status":"needs_auth","message":"m"}}"#;
+        let key = print(&listed(KEY));
+        for (case, auth, models) in [
+            // Nobody is signed in, and its free models need nobody.
+            ("none", print("[]"), models.clone()),
+            (
+                "an older one",
+                "echo 'Unrecognized flag' >&2; exit 1".to_owned(),
+                models.clone(),
+            ),
+            (
+                "another form",
+                print("OpenAI  ana@example.com"),
+                models.clone(),
+            ),
+            ("needs a new sign-in", print(&listed(stale)), models.clone()),
+            ("no models of it", key.clone(), print("opencode/free")),
+            ("no list of models", key.clone(), "exit 1".to_owned()),
+            ("far too much", "exec yes '['".to_owned(), models.clone()),
+            (
+                "far too many models",
+                key.clone(),
+                "exec yes openai/one".to_owned(),
+            ),
+        ] {
+            let body = says(&version, &auth, &models);
+            assert_eq!(pressed(&body).await, None, "{case}");
+        }
+        let check = checked(&says(&version, "exit 1", "exit 1")).await;
+        assert_eq!(check.version.as_deref(), Some("3.0.0"));
+        assert_eq!(check.tried.state, Trial::Other);
+    }
+
+    #[tokio::test]
+    async fn a_program_that_fails_or_prints_far_too_much_has_no_version() {
+        for body in ["echo 'opencode v2.6.6'; exit 3", "exec yes opencode v2.6.6"] {
+            let check = checked(body).await;
+            assert_eq!((check.version, pressed(body).await), (None, None), "{body}");
+            assert_eq!(check.tried.state, Trial::Unknown);
+        }
+    }
+
+    #[tokio::test]
+    async fn strange_characters_in_a_version_are_cleaned() {
+        let version = "printf 'opencode v9\\033[31m\\342\\200\\256.0\\n'";
+        let check = checked(&says(version, "exit 1", "exit 1")).await;
+        assert_eq!(check.version.as_deref(), Some("9 [31m.0"));
+        assert_eq!(check.tried.state, Trial::Other);
+    }
+
+    #[tokio::test]
+    async fn only_a_question_that_starts_a_server_leaves_the_settings_out() {
+        let folder = tempfile::tempdir().unwrap();
+        let work = folder.path().join("work");
+        fs::create_dir(&work).unwrap();
+        let noted = "{ echo \"$*\"; pwd; echo \"$XDG_CONFIG_HOME $OPENCODE_DISABLE_PROJECT_CONFIG\"; \
+                     if read -r line || [ -t 0 ] || [ -t 1 ]; then echo input; fi; } \
+                     > \"$(dirname \"$0\")/$1\"";
+        let auth = print(&listed(KEY));
+        let body = format!("{noted}\n{}", says("true", &auth, &print("openai/one")));
+        let command = [scripted(folder.path(), "opencode", &body), "acp".to_owned()];
+        let noted = |file: &str| {
+            let noted = fs::read_to_string(folder.path().join(file)).unwrap();
+            noted.lines().map(str::to_owned).collect::<Vec<_>>()
+        };
+
+        // Without a press, nothing that would start a server is asked.
+        OpenCode.check(&command, &work).unwrap().await;
+        assert!(!folder.path().join("auth").exists());
+        assert!(!folder.path().join("models").exists());
+        let signed_in = OpenCode.sign_in_on_press(&command, &work).unwrap().await;
+        assert_eq!(signed_in, Some(true));
+
+        let work = work.canonicalize().unwrap();
+        let work = work.display().to_string();
+        let var = |name| std::env::var(name).unwrap_or_default();
+        let own = format!(
+            "{} {}",
+            var("XDG_CONFIG_HOME"),
+            var("OPENCODE_DISABLE_PROJECT_CONFIG")
+        );
+        assert_eq!(noted("--version"), ["--version", &work, &own]);
+        let none = format!("{work} 1");
+        let listing = "auth list --standalone --format json";
+        assert_eq!(noted("auth"), [listing, &work, &none]);
+        assert_eq!(noted("models"), ["models --standalone", &work, &none]);
+
+        // With another server, what this computer's program says doesn't count.
+        let mut command = command.to_vec();
+        command.push("--server=http://example.com".to_owned());
+        assert!(OpenCode.sign_in_on_press(&command, folder.path()).is_none());
+    }
+
+    #[tokio::test]
+    #[cfg(target_os = "linux")]
+    async fn one_that_hangs_is_ended() {
+        let folder = tempfile::tempdir().unwrap();
+        let body = "echo $$ > \"$(dirname \"$0\")/$1\"; exec sleep 60";
+        let program = scripted(folder.path(), "opencode", body);
+        let limit = Duration::from_secs(1);
+        let start = std::time::Instant::now();
+        let answer = tokio::join!(
+            version(&program, folder.path(), limit),
+            signed_in(&program, folder.path(), limit)
+        );
+        assert_eq!(answer, (None, None));
+        assert!(start.elapsed() < Duration::from_secs(20));
+        for file in ["--version", "auth"] {
+            let pid = fs::read_to_string(folder.path().join(file)).unwrap();
+            assert!(!Path::new("/proc").join(pid.trim()).exists(), "{file}");
+        }
     }
 }

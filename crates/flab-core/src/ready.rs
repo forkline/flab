@@ -150,6 +150,10 @@ pub struct Tried {
     /// What Flab and the engine said then, without repeated lines.
     #[serde(default)]
     pub details: Option<String>,
+    /// Whether somebody was signed in, for an engine that only says that on a press. It is asked
+    /// after the try, so it is added later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signed_in: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -1594,19 +1598,76 @@ impl Core {
             .unwrap_or_default())
     }
 
-    /// Starts an engine, has it open a session, and ends it. Nothing is asked of a model.
+    /// An empty folder of Flab's for an engine that is started, and gone when dropped. In Flab's
+    /// data: an engine also reads settings in the folders above, and in the one for temporary files,
+    /// those can be anybody's.
+    pub(crate) fn empty_folder(&self) -> Result<tempfile::TempDir> {
+        let folder = tempfile::Builder::new()
+            .prefix("engine-check-")
+            .tempdir_in(self.data());
+        folder.map_err(at(self.data()))
+    }
+
+    /// What the last try found about the sign-in of this engine, and when, if it still has this
+    /// command.
+    pub(crate) fn kept_sign_in(
+        &self,
+        name: &str,
+        command: &[String],
+    ) -> Result<Option<(bool, Timestamp)>> {
+        let tried = self.tried()?.remove(name);
+        let tried = tried.filter(|tried| tried.command == command);
+        Ok(tried.and_then(|tried| Some((tried.signed_in?, tried.at))))
+    }
+
+    fn keep_tried(&self, all: &BTreeMap<String, Tried>) -> Result<()> {
+        let text = serde_json::to_vec(all).expect("it is valid JSON");
+        write_whole(&self.data().join(TRIED), &text)
+    }
+
+    /// Asks who is signed in, if the engine only says that on a press. The question goes on after
+    /// this returns, because it may hang, and the result of the try must not wait for it.
+    fn ask_sign_in(&self, name: &str, tried: &Tried) {
+        // Without a folder for it, the sign-in stays unknown.
+        let Ok(folder) = self.empty_folder() else {
+            return;
+        };
+        let command = &tried.command;
+        let Some(asked) = harness::by_command(command).sign_in_on_press(folder.path()) else {
+            return;
+        };
+        let (core, name, at) = (self.clone(), name.to_owned(), tried.at);
+        tokio::spawn(async move {
+            let signed_in = asked.await;
+            drop(folder);
+            if let Some(signed_in) = signed_in {
+                // One that can't be written stays unknown.
+                let _ = core.keep_sign_in(&name, at, signed_in);
+            }
+        });
+    }
+
+    /// Adds what was found about the sign-in to the try of this time, unless a newer one took its
+    /// place.
+    fn keep_sign_in(&self, name: &str, at: Timestamp, signed_in: bool) -> Result<()> {
+        let _one = TRIES.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self.tried()?;
+        let Some(tried) = all.get_mut(name).filter(|tried| tried.at == at) else {
+            return Ok(());
+        };
+        tried.signed_in = Some(signed_in);
+        self.keep_tried(&all)
+    }
+
+    /// Starts an engine, has it open a session, and ends it. Nothing is asked of a model. An engine
+    /// that only says on a press whether somebody is signed in is asked that afterwards.
     pub async fn try_engine(&self, name: &str, by: &Asker) -> Result<Tried> {
         only_a_person(by)?;
         let command = self.settings()?.engines.remove(name);
         let command =
             command.ok_or_else(|| Error::NotFound(format!("there is no engine `{name}`")))?;
         let _one = self.start_asking(name)?;
-        // In Flab's own folder: an engine also reads settings in the folders above, and in the one
-        // for temporary files, those can be anybody's.
-        let folder = tempfile::Builder::new()
-            .prefix("engine-check-")
-            .tempdir_in(self.data())
-            .map_err(at(self.data()))?;
+        let folder = self.empty_folder()?;
         let keeps = Some(self.data());
         let answer = flab_runner::try_engine(&command, folder.path(), ENGINE_LIMIT, keeps).await?;
         // Several can be tried at the same time.
@@ -1621,6 +1682,7 @@ impl Core {
                 deleted: answered.deleted,
                 said: None,
                 details: None,
+                signed_in: None,
             },
             Err(unanswered) => Tried {
                 said: Some(engines::reason(&command, &unanswered)),
@@ -1634,11 +1696,15 @@ impl Core {
                 at: Timestamp::now(),
                 ok: false,
                 deleted: false,
+                signed_in: None,
             },
         };
         all.insert(name.to_owned(), tried.clone());
-        let text = serde_json::to_vec(&all).expect("it is valid JSON");
-        write_whole(&self.data().join(TRIED), &text)?;
+        self.keep_tried(&all)?;
+        // Nothing is asked of one that didn't answer, so nothing is kept about it.
+        if tried.ok {
+            self.ask_sign_in(name, &tried);
+        }
         Ok(tried)
     }
 
@@ -1828,5 +1894,32 @@ mod tests {
         for odd in ["/srv/git/shop", "../shop", "https://example.com"] {
             assert_eq!(address(odd), None, "{odd}");
         }
+    }
+
+    #[test]
+    fn a_sign_in_is_added_to_the_try_that_asked_and_to_no_newer_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let core = Core::open(&folder.path().join("data"), vec!["true".into()]).unwrap();
+        let [older, newer] = [1, 2].map(|second| Timestamp::from_second(second).unwrap());
+        let tried = Tried {
+            command: vec!["opencode".to_owned(), "acp".to_owned()],
+            at: newer,
+            ok: true,
+            model: None,
+            deleted: true,
+            said: None,
+            details: None,
+            signed_in: None,
+        };
+        let all = BTreeMap::from([("mine".to_owned(), tried)]);
+        core.keep_tried(&all).unwrap();
+        let kept = || core.tried().unwrap()["mine"].signed_in;
+
+        core.keep_sign_in("mine", older, true).unwrap();
+        assert_eq!(kept(), None);
+        core.keep_sign_in("another", newer, true).unwrap();
+        assert_eq!(core.tried().unwrap().len(), 1);
+        core.keep_sign_in("mine", newer, true).unwrap();
+        assert_eq!(kept(), Some(true));
     }
 }
