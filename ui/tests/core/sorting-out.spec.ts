@@ -11,6 +11,14 @@ const group = (page: Page, name: string) => list(page).getByRole('list', { name,
 const said = (page: Page) => list(page).getByRole('status')
 const more = (page: Page, title: string) =>
   list(page).getByRole('button', { name: `More about “${title}”` })
+/** What a row can do is seen while the pointer or the keyboard is there. */
+async function openMore(page: Page, title: string) {
+  await list(page)
+    .getByRole('listitem')
+    .filter({ has: more(page, title) })
+    .hover()
+  await more(page, title).click()
+}
 const item = (page: Page, name: string | RegExp) => page.getByRole('menuitem', { name })
 const titles = (page: Page, name: string) => group(page, name).locator('strong')
 
@@ -74,7 +82,7 @@ test('five states can be told apart, and each is done, put off or pinned, and ta
   await expect(rowOf(page, /^An answer/)).toBeFocused()
 
   await settled(page)
-  await more(page, 'An answer').click()
+  await openMore(page, 'An answer')
   await item(page, /^Tomorrow/).click()
   await expect(said(page)).toContainText('“An answer” is put off until tomorrow 09:00.')
   const later = list(page).getByRole('button', { name: /^Later/ })
@@ -89,7 +97,7 @@ test('five states can be told apart, and each is done, put off or pinned, and ta
   await expect(titles(page, 'Earlier')).toContainText(['An answer'])
 
   await settled(page)
-  await more(page, 'Some work').click()
+  await openMore(page, 'Some work')
   await expect(page.getByRole('menuitem')).toHaveText(['Pin'])
   await item(page, 'Pin').click()
   await expect(titles(page, 'Pinned')).toHaveText(['Some work'])
@@ -280,7 +288,7 @@ test('“Undo” leaves what another tab did since', async ({ page, create }) =>
   await bench.serve()
   await bench.talk('One')
   await openTalk(page, bench)
-  await more(page, 'One').click()
+  await openMore(page, 'One')
   await item(page, /^Tomorrow/).click()
   await expect(said(page)).toContainText('is put off until')
   const other = await page.context().newPage()
@@ -288,7 +296,7 @@ test('“Undo” leaves what another tab did since', async ({ page, create }) =>
   await list(other)
     .getByRole('button', { name: /^Later/ })
     .click()
-  await more(other, 'One').click()
+  await openMore(other, 'One')
   await item(other, /^Next week/).click()
   await list(page)
     .getByRole('button', { name: /^Later/ })
@@ -525,7 +533,7 @@ for (const theme of ['paper', 'night']) {
       await openList(page)
       await expectReadable(page)
       expect(await sticksOut(page)).toEqual(fits)
-      await more(page, 'An answer').click()
+      await openMore(page, 'An answer')
       const menu = page.getByRole('menu')
       const box = await menu.boundingBox()
       expect(box && box.x >= 0 && box.x + box.width <= width && box.y >= 0).toBe(true)

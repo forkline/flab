@@ -49,8 +49,13 @@ try {
   const list = slot(page, 'Conversations')
   const more = (title: string) =>
     list.getByRole('button', { name: `More about “${title}`, exact: false })
-  const does = async (title: string, name: RegExp) => {
+  // What a row can do is seen while the pointer is there.
+  const openMore = async (title: string) => {
+    await rowOf(page, new RegExp(`^${title}`)).hover()
     await more(title).click()
+  }
+  const does = async (title: string, name: RegExp) => {
+    await openMore(title)
     await page.getByRole('menuitem', { name }).click()
     await expect(page.getByRole('menu')).toHaveCount(0)
     // A press right after another one counts for nothing.
@@ -79,7 +84,7 @@ try {
     await shot('groups', theme, width)
     await rowOf(page, /^Look at/).hover()
     await shot('pointed', theme, width)
-    await more('Look at').click()
+    await openMore('Look at')
     await shot('menu', theme, width)
     await page.keyboard.press('Escape')
     await rowOf(page, /^Why is a cent/).focus()
@@ -91,7 +96,7 @@ try {
     await folds.last().scrollIntoViewIfNeeded()
     await shot('unfolded', theme, width)
     for (const one of await folds.all()) await one.click()
-    await more('Move billing').click()
+    await openMore('Move billing')
     await page.getByRole('menuitem', { name: 'Done' }).click()
     await expect(list.getByRole('status')).toContainText('Remove its private copy too?')
     await page.waitForTimeout(700)
