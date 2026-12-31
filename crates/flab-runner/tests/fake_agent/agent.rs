@@ -59,6 +59,9 @@ enum Step {
     UntilCancelled,
     /// Answers the prompt with an error.
     Fail(String),
+    /// Answers it as Flab's adapter for Claude Code does when its `claude` is gone, and stays, so
+    /// that the answer is surely read before the connection closes.
+    Gone(String),
     /// Ends the turn, and goes on with the next steps in the background.
     EndTurn,
     /// Whether the main agent works, when the runner asks. An engine whose script has such a step
@@ -288,6 +291,9 @@ fn main() {
                             BUSY.store(false, Ordering::SeqCst);
                             refuse(&id, &error);
                             ended = true;
+                        } else if let Step::Gone(error) = step {
+                            refuse_as(&id, -32050, &error);
+                            ended = true;
                         } else {
                             perform(step, &file, &permission);
                         }
@@ -419,7 +425,7 @@ fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
                 thread::sleep(Duration::from_millis(5));
             }
         }
-        Step::EndTurn | Step::Fail(_) => unreachable!("it is no step of its own"),
+        Step::EndTurn | Step::Fail(_) | Step::Gone(_) => unreachable!("it is no step of its own"),
         Step::Busy(busy) => BUSY.store(busy, Ordering::SeqCst),
         Step::SlowToAnswer(time) => SLOW.store(time, Ordering::SeqCst),
         Step::Exit(code) => exit(code),
@@ -520,7 +526,11 @@ fn ask(method: &str, params: &Value) {
 }
 
 fn refuse(id: &Value, why: &str) {
-    let error = json!({"code": -32603, "message": why});
+    refuse_as(id, -32603, why);
+}
+
+fn refuse_as(id: &Value, code: i32, why: &str) {
+    let error = json!({"code": code, "message": why});
     send(json!({"jsonrpc": "2.0", "id": id, "error": error}));
 }
 

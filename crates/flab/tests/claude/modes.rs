@@ -32,7 +32,7 @@ fn set_in_claude(chat: &Chat) -> Vec<Value> {
 
 #[test]
 fn the_mode_is_recorded_before_the_first_message_and_set_again_after_a_resume() {
-    let chat = Chat::new(&json!({"turns": [[switches_to("acceptEdits")], [say("Two.")]]}));
+    let chat = Chat::new(&json!({"turns": [[switches_to("acceptEdits")], say("Two.")]}));
     chat.say("First");
     chat.work();
     let kinds: Vec<Value> = chat
@@ -56,7 +56,7 @@ fn the_mode_is_recorded_before_the_first_message_and_set_again_after_a_resume() 
 
 #[test]
 fn a_mode_that_never_asks_is_set_again_as_any_other() {
-    let mut script = json!({"mode": "bypassPermissions", "turns": [[say("One.")], [say("Two.")]]});
+    let mut script = json!({"mode": "bypassPermissions", "turns": [say("One."), say("Two.")]});
     let chat = Chat::new(&script);
     chat.say("First");
     chat.work();
@@ -73,7 +73,7 @@ fn a_mode_that_never_asks_is_set_again_as_any_other() {
 
 #[test]
 fn an_api_key_is_said_to_be_paid_by_use() {
-    let chat = Chat::new(&json!({"key": "ANTHROPIC_API_KEY", "turns": [[say("One.")]]}));
+    let chat = Chat::new(&json!({"key": "ANTHROPIC_API_KEY", "turns": [say("One.")]}));
     chat.say("First");
     chat.work();
     assert!(chat.look().mode.unwrap().paid);
@@ -82,7 +82,7 @@ fn an_api_key_is_said_to_be_paid_by_use() {
 #[test]
 fn a_person_chooses_a_mode_from_the_next_message_on() {
     let turns =
-        json!({"turns": [[say("One.")], [switches_to("default"), say("Two.")], [say("Three.")]]});
+        json!({"turns": [say("One."), [switches_to("default"), {"say": "Two."}], say("Three.")]});
     let chat = Chat::new(&turns);
     chat.say("First");
     chat.work();
@@ -105,7 +105,7 @@ fn a_person_chooses_a_mode_from_the_next_message_on() {
 
 #[test]
 fn a_mode_that_never_asks_stays_if_a_person_chose_it() {
-    let chat = Chat::new(&json!({"turns": [[say("One.")], [say("Two.")]]}));
+    let chat = Chat::new(&json!({"turns": [say("One."), say("Two.")]}));
     chat.choose_mode("bypassPermissions");
     chat.say("First");
     chat.work();
@@ -117,7 +117,7 @@ fn a_mode_that_never_asks_stays_if_a_person_chose_it() {
 
 #[test]
 fn a_mode_that_the_engine_does_not_have_holds_the_message() {
-    let chat = Chat::new(&json!({"turns": [[say("One.")]]}));
+    let chat = Chat::new(&json!({"turns": [say("One.")]}));
     chat.choose_mode("dance");
     chat.say("First");
     chat.work();
@@ -132,7 +132,7 @@ fn a_mode_that_the_engine_does_not_have_holds_the_message() {
 #[test]
 fn a_mode_that_cannot_be_set_again_stays_the_one_of_the_conversation() {
     // The settings have one that can't be chosen, so nothing leads back to it.
-    let mut script = json!({"mode": "nope", "turns": [[say("One.")], [say("Two.")]]});
+    let mut script = json!({"mode": "nope", "turns": [say("One."), say("Two."), say("Three.")]});
     let chat = Chat::new(&script);
     chat.say("First");
     chat.work();
@@ -163,6 +163,7 @@ fn a_mode_that_cannot_be_set_again_stays_the_one_of_the_conversation() {
         ("plan", None)
     );
     assert_eq!(set_in_claude(&chat), ["plan"]);
+    assert_eq!(chat.words(), "One.Two.Three.");
     let recorded = chat.events_of("mode.set").into_iter();
     let recorded: Vec<Value> = recorded.map(|one| one["mode"].clone()).collect();
     assert_eq!(recorded, ["nope", "plan"]);

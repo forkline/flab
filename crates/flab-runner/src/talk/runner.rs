@@ -44,6 +44,8 @@ const STOP: Duration = Duration::from_secs(5);
 const UNREADABLE: Duration = Duration::from_secs(10);
 /// How long the engine may take to delete its sessions, with its start.
 const FORGET: Duration = Duration::from_secs(30);
+/// The code under which Flab's adapter for Claude Code answers a prompt when its `claude` is gone.
+const ENGINE_ENDED: i32 = -32050;
 
 /// A runner whose folder was removed, or replaced by another one, ends after this at the latest.
 pub const LOOK: Duration = Duration::from_secs(10);
@@ -253,9 +255,12 @@ impl<'a> Runner<'a> {
     /// The same for an engine that ended by itself while it still kept the message, in the words
     /// of one that could still answer.
     fn interrupted_unsent(&mut self, reason: &str) -> Result<()> {
+        const UNSENT: &str = "Your message wasn't sent: ";
+        // An engine that could still answer may have begun with them.
+        let reason = reason.strip_prefix(UNSENT).unwrap_or(reason);
         self.record(Event::TurnInterrupted {
             turn: self.talk.turn(),
-            reason: format!("Your message wasn't sent: {reason}"),
+            reason: format!("{UNSENT}{reason}"),
             unsent: true,
         })
     }
@@ -1047,6 +1052,12 @@ impl<'a> Runner<'a> {
     ) -> acp::Result<()> {
         let (stop_reason, error, tokens) = match end {
             Ok(end) => (end.reason(), None, end.tokens),
+            // Its last word. The closing of its connection can be heard later than this answer, and
+            // what waits must not be sent into an engine that has ended.
+            Err(error) if i32::from(error.code) == ENGINE_ENDED => {
+                live.closed();
+                return Err(error);
+            }
             Err(error) if session.is_closed() || acp::is_incoming_transport_closed(&error) => {
                 return Err(error);
             }
