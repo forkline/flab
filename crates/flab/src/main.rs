@@ -31,6 +31,7 @@ use clap::error::ErrorKind;
 use clap::{CommandFactory, Parser, Subcommand};
 use flab_core::Core;
 use flab_core::tools::IN_TOOL;
+use flab_runner::harness;
 use flab_runner::run::RUN_DIR;
 
 /// To begin, run just `flab`: it starts Flab and opens it in a window
@@ -251,7 +252,7 @@ fn person() -> anyhow::Result<Core> {
 
 fn open_core() -> anyhow::Result<Core> {
     let runner = vec![env::current_exe()?.into(), "runner".into()];
-    let found = installed_claude();
+    let found = installed_engines();
     Ok(Core::open_with(&flab_core::data_dir()?, runner, found)?)
 }
 
@@ -268,9 +269,11 @@ fn may_write(variables: &serde_json::Map<String, serde_json::Value>) -> Result<(
     flab_core::may_write(std::path::Path::new(data), key).map_err(|error| error.to_string())
 }
 
-/// The engine `claude`, if Claude Code is installed.
-fn installed_claude() -> BTreeMap<String, Vec<String>> {
-    let engine = flab_runner::installed_claude(None)
-        .map(|_| ("claude".to_owned(), vec![flab_runner::CLAUDE.to_owned()]));
-    engine.into_iter().collect()
+/// The engines that Flab offers only while they are installed, as far as they are.
+fn installed_engines() -> BTreeMap<String, Vec<String>> {
+    let offered = harness::built_in().into_iter();
+    let installed = offered.filter(|one| one.only_installed.is_some_and(|it| (it.is_there)()));
+    installed
+        .map(|one| (one.name.to_owned(), one.words()))
+        .collect()
 }

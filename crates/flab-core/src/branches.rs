@@ -16,6 +16,7 @@ use flab_factory::{
 };
 use flab_runner::asker::{Asker, Who};
 use flab_runner::git::elsewhere::{self, address_of};
+use flab_runner::harness;
 use flab_runner::run::Request;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -47,19 +48,8 @@ const LONGEST_NAME: usize = 200;
 const MOST_FILES: usize = 1_000;
 const MOST_INSTRUCTIONS: usize = 500;
 
-/// What engines read as instructions, or run, without anybody asking them to: files and folders with
-/// these names, wherever they are.
-const INSTRUCTIONS: [&str; 9] = [
-    "AGENTS.md",
-    ".agents",
-    "CLAUDE.md",
-    "CLAUDE.local.md",
-    ".claude",
-    ".mcp.json",
-    "opencode.json",
-    "opencode.jsonc",
-    ".opencode",
-];
+/// Files and folders that engines read as instructions, or run, and that belong to no one of them.
+const SHARED: [&str; 2] = ["AGENTS.md", ".agents"];
 
 /// What to look at. A pull request that a connection gave is named by its ticket, and then Flab knows
 /// who opened it. Anything else is named by its repository and ref, and nobody is known.
@@ -650,11 +640,20 @@ fn changed_file((letter, path): &(char, Vec<u8>)) -> ChangedFile {
     }
 }
 
+/// What engines read as instructions, or run, without anybody asking them to: files and folders with
+/// these names, wherever they are.
+fn instruction_names() -> Vec<&'static str> {
+    let mut names = SHARED.to_vec();
+    names.extend(harness::instructions());
+    names
+}
+
 /// Also in other letters, because the disk of some computers doesn't tell them apart.
 fn is_instruction(path: &[u8]) -> bool {
+    let names = instruction_names();
     let mut parts = path.split(|byte| *byte == b'/');
     parts.any(|part| {
-        let mut names = INSTRUCTIONS.iter();
+        let mut names = names.iter();
         names.any(|name| part.eq_ignore_ascii_case(name.as_bytes()))
     })
 }
@@ -823,6 +822,26 @@ mod tests {
         ] {
             assert!(from(unknown.clone()).is_stranger(), "{unknown}");
         }
+    }
+
+    #[test]
+    fn these_files_tell_an_engine_how_to_behave() {
+        let mut names = instruction_names();
+        names.sort_unstable();
+        assert_eq!(
+            names,
+            [
+                ".agents",
+                ".claude",
+                ".mcp.json",
+                ".opencode",
+                "AGENTS.md",
+                "CLAUDE.local.md",
+                "CLAUDE.md",
+                "opencode.json",
+                "opencode.jsonc",
+            ]
+        );
     }
 
     #[test]

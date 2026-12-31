@@ -416,7 +416,15 @@ const states: Record<string, State> = {
         await route.fulfill({ response: heard, json: all })
       })
       await page.route(/\/engines\/claude$/, (route) =>
-        route.fulfill({ json: { version: '2.0.0', tried: true, signed_in: false } }),
+        route.fulfill({
+          json: {
+            name: 'Claude Code',
+            sign_in_with: 'claude',
+            version: '2.0.0',
+            tried: true,
+            signed_in: false,
+          },
+        }),
       )
     },
     async show(page) {

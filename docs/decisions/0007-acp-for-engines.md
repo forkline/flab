@@ -21,7 +21,20 @@ An engine can end a turn while agents that it started still work. When they are 
 
 ### A harness describes itself
 
-A harness is an engine such as OpenCode or Claude Code. What Flab knows about each is in one file of `crates/flab-runner/src/harness/`: how to recognise it, what it does beyond ACP, and its description. `engine.rs` stays the only code that sends ACP. A harness says what to send and what an answer means. Another harness needs only its adapter and one new file there.
+A harness is an engine such as OpenCode or Claude Code. What Flab knows about each is in one file of `crates/flab-runner/src/harness/`: how to recognise it, what it does beyond ACP, and its description. `engine.rs` stays the only code that sends ACP. A harness says what to send and what an answer means. Another harness needs only its adapter and one new file there, which may use the adapter's own code.
+
+**The core, the terminal and the page ask for no name either.** The page gets what depends on the engine from the core, with the words that name it. The core and the terminal ask the harness that the command starts:
+
+- which program has to be there, and whether it is,
+- what a person reads about what it may do, how to change what it asks first, and how to get it,
+- what a repository starts or uses by itself. Flab says it before, and the end of the day waits if it changed,
+- its version and whether somebody is signed in.
+
+**None of this is in a description, and each of these goes by the command that Flab starts.** A description has what an engine says about itself, and much of the above protects somebody. For a command that Flab doesn't know, the answers are the careful ones: it is a command of your own, Flab can't tell what it may do, and it has no version or sign-in that Flab could ask for. Flab looks in a repository only for the harnesses that can say what to look for.
+
+Two things go by the name in the settings instead: **the title of an engine and the order to begin with.** A harness says under which name Flab offers it without being told. An engine of that name has its title and its place in the order, also if the person put a command of their own under it. Where the settings name no engine, that order decides, and a model that names none was written for the first.
+
+**The files that an engine reads or runs without being asked don't depend on the engine of a start.** A check of a branch names those of every harness, with those that belong to none, such as `AGENTS.md`.
 
 The description of a session says:
 
@@ -51,6 +64,9 @@ It comes from the command, the answer to `initialize` and the answer that opens 
 Each thing that isn't as described is one line, with the engine, its version and the operation. The checks name no engine.
 
 - **A new harness** needs its adapter, its file in `harness/` and its entry in `crates/flab/tests/harnesses/main.rs`: how to start it, its settings for a scripted model, and how that model calls its tools.
+- **Two places outside of `harness/` still know what an engine sends,** in `crates/flab-runner/src/`. A new harness that speaks plain ACP needs neither, but then this holds:
+  - **`agents.rs` tells who is speaking.** It understands ACP's own `subagent_update`, after which an agent speaks with a `sessionId` of its own. A harness that sends this has nothing to do. The rest in there is OpenCode's: its notification `opencode/session/child_update`, its mark in the `_meta` of updates and requests, and what its tool answers when it gives more work to an earlier agent. A harness that tells of its agents in another way needs its adapter to send `subagent_update`, or its own notification and mark read there. Without either, its agents aren't listed, and what they say and do in the session of the main agent counts as the main agent's.
+  - **`talk/wide.rs` says how far "Allow in this conversation" goes.** It goes by the `name` and the `kind` of the tool call: `bash` or `shell` with `execute`, `read` with `read`, `edit`, `multiedit` or `write` with `edit`, and `webfetch` with `fetch`. It also has to know every field of the input. With another name or an unknown field a yes covers only the same request again, which is the careful answer. For more, the adapter gives its tools these names and fields, or they are added there, after it is measured what the engine itself would remember ([experiment 94](../experiments/0094-what-an-engine-offers-to-remember.md)).
 - **A new version of an engine** is installed by the checks on GitHub, which set `FLAB_REQUIRE_HARNESSES=1`. It fails there until its harness lists it as tried. If all else passes, add it to that list.
 
 An engine that isn't installed is left out on a person's computer.

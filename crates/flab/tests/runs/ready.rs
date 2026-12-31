@@ -577,6 +577,37 @@ fn named<'a>(all: &'a Value, name: &str) -> &'a Value {
     found.unwrap_or_else(|| panic!("no {name}: {all:?}"))
 }
 
+/// A command of the person's own under a name that Flab offers is not taken for that engine.
+#[test]
+fn what_belongs_to_an_engine_goes_by_its_command_and_not_by_its_name() {
+    let bench = Bench::simple();
+    bench.change_settings(|settings| {
+        for name in ["opencode", "claude"] {
+            settings["engines"][name] = json!(["flab-no-such-program"]);
+        }
+    });
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let now = ready(&page);
+    for (name, title, rank) in [("opencode", "OpenCode", 0), ("claude", "Claude Code", 1)] {
+        let engine = named(&now["engines"], name);
+        assert_eq!(engine.get("asks_link"), None, "{engine}");
+        let may = engine["may"].as_str().unwrap();
+        assert!(may.starts_with("A command of your own"), "{may}");
+        assert_eq!(
+            engine["install"],
+            "Install “flab-no-such-program”, or change its command in settings.json."
+        );
+        // Flab has no version or sign-in to ask for.
+        assert_eq!(server.get(&format!("/api/engines/{name}")), Value::Null);
+        // The title and the order go by the name.
+        assert_eq!(
+            (&engine["title"], &engine["rank"]),
+            (&json!(title), &json!(rank))
+        );
+    }
+}
+
 #[test]
 fn ready_says_how_everything_is_set_up() {
     let bench = Bench::simple();
@@ -604,6 +635,14 @@ fn ready_says_how_everything_is_set_up() {
     let claude = named(&now["engines"], "claude");
     assert_eq!(claude["path"], Value::Null);
     assert!(claude["install"].as_str().unwrap().contains("claude-code"));
+    // What the page shows of an engine, and which one it begins with.
+    let shown = |one: &Value| json!([one["title"], one["rank"], one["asks_link"]]);
+    assert_eq!(
+        shown(opencode),
+        json!(["OpenCode", 0, "https://opencode.ai/docs/permissions"])
+    );
+    assert_eq!(shown(claude), json!(["Claude Code", 1, null]));
+    assert_eq!(shown(engine), json!(["builder", null, null]));
 
     assert_eq!(now["git"]["name"], "Ana");
     assert_eq!(now["git"]["name_from"], json!(bench.path("home/gitconfig")));

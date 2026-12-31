@@ -31,7 +31,7 @@
 
 **Recovery screen.** The one built-in UI, plain HTML at `/recovery` that needs no script and no file of the page. When an extension or the page breaks, you can still answer what asks you, stop what runs, read your evidence, turn an extension or a workspace off and see its last change. `flab serve --safe` loads only what comes with Flab. See [0105](decisions/0105-the-recovery-screen.md).
 
-What Flab knows about one engine is in the runner, in one file for each. Each describes itself: what it can do, what it can't and why. See [0007](decisions/0007-acp-for-engines.md#a-harness-describes-itself).
+What Flab knows about one engine is in the runner, in one file for each. The core and the terminal ask that file, and the page asks the core. None of them asks for a name. Each also describes itself: what it can do, what it can't and why. See [0007](decisions/0007-acp-for-engines.md#a-harness-describes-itself).
 
 ## Rules
 

@@ -34,11 +34,11 @@ async function lookAgain() {
   <div class="note">
     <p role="status">
       {#if one.set}
-        {talks ? 'New conversations use' : 'Tools are made with'} {visibly(engineTitle(one.name))}, which
+        {talks ? 'New conversations use' : 'Tools are made with'} {visibly(engineTitle(now, one.name))}, which
         isn’t on this computer.
       {:else}
         The model “{visibly(one.model ?? '')}” for {talks ? 'new conversations' : 'making tools'} is one
-        of {visibly(engineTitle(one.name))}, which isn’t on this computer.
+        of {visibly(engineTitle(now, one.name))}, which isn’t on this computer.
       {/if}
       {#if one.model !== undefined && engine}
         Another engine also clears {one.set ? `the model “${visibly(one.model)}”` : 'that model'}.
@@ -46,7 +46,7 @@ async function lookAgain() {
     </p>
     {#if engine}
       <button class={[index === 0 && 'main']} onclick={() => void page.use(one.setting, engine.name)}>
-        Use {visibly(engineTitle(engine.name))} {talks ? 'for new conversations' : 'to make tools'}
+        Use {visibly(engine.title)} {talks ? 'for new conversations' : 'to make tools'}
       </button>
     {/if}
   </div>
@@ -71,7 +71,7 @@ async function lookAgain() {
         aria-disabled={!!page.trying}
         onclick={() => void page.check(one.name)}
       >
-        {page.trying === one.name ? 'Starting it…' : `Check ${visibly(engineTitle(one.name))}`}
+        {page.trying === one.name ? 'Starting it…' : `Check ${visibly(one.title)}`}
       </button>
     {/each}
   </div>
@@ -79,7 +79,7 @@ async function lookAgain() {
   <ul class="ways">
     {#each now.engines as one (one.name)}
       <li>
-        <b>{visibly(engineTitle(one.name))}</b>
+        <b>{visibly(one.title)}</b>
         <Told text={one.install ?? ''} />
       </li>
     {/each}
