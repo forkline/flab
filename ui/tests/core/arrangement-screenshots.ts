@@ -16,6 +16,8 @@ const themes = process.env.THEMES?.split(',') ?? ['paper', 'night']
 const widths = process.env.WIDTHS?.split(',').map(Number) ?? [320, 390, 1024, 1440]
 
 const browser = await chromium.launch({ channel: 'chromium' })
+// Whatever still waits then fails, and what was started here is closed.
+setTimeout(() => void browser.close(), 10 * 60_000).unref()
 const bench = await Bench.create({ talk: [[{ say: 'Each line is rounded, and then the sum.' }]] })
 try {
   await bench.flab('add', 'Move billing to the new tax tables', '--as-is')
