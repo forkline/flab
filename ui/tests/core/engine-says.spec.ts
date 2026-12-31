@@ -1,14 +1,16 @@
 /** What the popup in the field says of each engine: why it can't be used, and what it can't do. */
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { resize } from '../flab.ts'
+import { resize, slot } from '../flab.ts'
 import { expect, test } from './base.ts'
 import type { Bench, Turns } from './bench.ts'
 import { withModels } from './setup-states.ts'
 import {
   choice,
+  chooseAbout,
   chooseEngine,
   menu,
+  more,
   openChoice,
   openTalk,
   openWhere,
@@ -17,6 +19,7 @@ import {
   talk,
   write,
 } from './talking.ts'
+import { parts } from './today.ts'
 
 const scripted = (name: string) =>
   join(process.env.FLAB_TARGET ?? join(import.meta.dirname, '../../../target'), 'debug', name)
@@ -151,7 +154,7 @@ async function third(page: Page, bench: Bench, turns: Turns) {
       },
     })
   })
-  await change(/\/place(\?|$)/, (where) => {
+  await change(/\/(flab-)?place(\?|$)/, (where) => {
     const start = { file: 'third.toml', kind: 'server', name: 'docs', runs: 'serve-docs' }
     where.starts = [
       { kind: 'third', name: 'Third Engine', starts: [start] },
@@ -243,6 +246,45 @@ test('a harness that the page has never heard of is named where a run is started
     'https://example.com/asks',
   )
   await expect(page.getByRole('button', { name: 'Check that Third Engine answers' })).toBeVisible()
+})
+
+test('it is named in “Next step”, at the end of the day and in your Flab repository', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await third(page, bench, [[{ say: 'Hello.' }]])
+  await bench.serve()
+  await openTalk(page, bench)
+  await chooseAbout(page, /^Your Flab repository/)
+  await chooseEngine(page, 'Third Engine')
+  const where = await openWhere(page)
+  await expect(where.getByRole('status').filter({ hasText: 'without asking you' })).toContainText(
+    'Third Engine starts or uses these',
+  )
+  await page.keyboard.press('Escape')
+
+  await chooseAbout(page, /^shop/)
+  await write(page, 'Good morning')
+  await expect(talk(page).getByRole('article', { name: /^Answer/ })).toHaveText('Hello.')
+  await more(page, 'Next step…')
+  const next = page.getByRole('dialog', { name: 'Next step' })
+  await next.getByRole('radio', { name: 'A run of a factory' }).check()
+  const said = next.getByRole('status').filter({ hasText: 'without asking you' })
+  await expect(said).toHaveCount(1)
+  await expect(said).toContainText('A worker that is Third Engine starts or uses these')
+  await page.keyboard.press('Escape')
+  await expect(next).toHaveCount(0)
+
+  await page.goto(new URL('/#today', page.url()).href)
+  await slot(page, parts.end).getByRole('button', { name: 'Use my own' }).click()
+  const day = page.getByRole('dialog', { name: 'Your end of the day' })
+  const starts = day.getByRole('status').filter({ hasText: 'without asking you' })
+  await day.getByLabel('About').selectOption('shop')
+  await day.getByLabel('Engine').selectOption('opencode')
+  await expect(starts).toHaveCount(0)
+  await day.getByLabel('Engine').selectOption('third')
+  await expect(starts).toContainText('Third Engine starts or uses these')
 })
 
 test('all that is said of the engines can be got to in a low window', async ({ page, create }) => {
