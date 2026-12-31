@@ -93,6 +93,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 107 | [Why was a short command cut under its answers?](0107-the-line-that-kept-its-place.md) | For a moment the card had too little room, and said to scroll to the end. All of it came into sight by itself, but the line kept its place, unseen, and pushed the folder under the answers when the keyboard opened. |
 | 108 | [Why did a press on "Open … large" not open the tool?](0108-the-press-that-went-into-the-preview.md) | Flab's answer with the preview grew the card, and its heading moved up under the press, which went into the preview. The button now counts only once Flab has answered. No error of the tool was lost. |
 | 110 | [Why did a panel lose its name on the way into the file?](0110-the-title-that-stayed-behind.md) | “Save to the file” wrote a panel made in the page without its title, so it was named by its `id`. The test passed while Flab still showed what it had built before. |
+| 111 | [Why did “Enter” on “Arrange” do nothing?](0111-the-arrange-of-another-workspace.md) | The test pressed the “Arrange” of Today, which was still in front. WebKit has a new address before the page has heard of it. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
