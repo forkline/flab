@@ -147,7 +147,10 @@ fn a_mode_that_cannot_be_set_again_stays_the_one_of_the_conversation() {
         let look = chat.look();
         assert_eq!(look.mode.unwrap().mode, "nope");
         let held = look.held.expect("the message waits");
-        assert!(held.contains("doesn't go back to the mode “nope”"), "{held}");
+        assert!(
+            held.contains("doesn't go back to the mode “nope”"),
+            "{held}"
+        );
         assert_eq!(chat.events_of("message.sending").len(), 1);
     }
 
@@ -155,7 +158,10 @@ fn a_mode_that_cannot_be_set_again_stays_the_one_of_the_conversation() {
     chat.choose_mode("plan");
     chat.work();
     let look = chat.look();
-    assert_eq!((look.mode.unwrap().mode.as_str(), look.held), ("plan", None));
+    assert_eq!(
+        (look.mode.unwrap().mode.as_str(), look.held),
+        ("plan", None)
+    );
     assert_eq!(set_in_claude(&chat), ["plan"]);
     let recorded = chat.events_of("mode.set").into_iter();
     let recorded: Vec<Value> = recorded.map(|one| one["mode"].clone()).collect();
