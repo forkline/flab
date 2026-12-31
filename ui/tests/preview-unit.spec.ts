@@ -12,6 +12,7 @@ import { beatOfPage, createPageTime } from '../shell/src/page-time.ts'
 import { copyOf } from '../shell/src/preview-copy.ts'
 import { rightsNow } from '../shell/src/rights.ts'
 import type { Adds } from '../shell/src/shared.ts'
+import { pressedIn, wentIn } from '../shell/src/talk/keyboard.ts'
 import { inFull, quoted } from '../shell/src/visibly.ts'
 
 /** Every message that the library can send, from its own code. */
@@ -806,4 +807,20 @@ test('only what Flab’s own script tells counts, and that is the first one', as
   })
   end()
   expect(got).toBe('perhaps')
+})
+
+test('a late word of a press in one tool doesn’t replace a newer press in another', () => {
+  const [one, other] = [{}, {}] as [Element, Element]
+  pressedIn(other, 1_000)
+  pressedIn(one, 900)
+  expect(wentIn(other, 1_005)).toBe(true)
+  expect(wentIn(one, 905)).toBe(false)
+  // The second word about the same press knows better when it was, and that is a bit earlier.
+  expect(wentIn(other, 890)).toBe(false)
+  pressedIn(other, 980)
+  expect(wentIn(other, 890)).toBe(true)
+  // The next press counts, wherever it is.
+  pressedIn(one, 1_500)
+  expect(wentIn(one, 1_505)).toBe(true)
+  expect(wentIn(other, 1_505)).toBe(false)
 })

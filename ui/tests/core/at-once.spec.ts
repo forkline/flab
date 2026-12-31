@@ -395,6 +395,26 @@ addEventListener('focus', () => {
   expect(await bench.flab('show', id)).toMatchObject({ state: 'open' })
 })
 
+test('a press with a secret that the tool gave Flab itself stops it', async ({ page, create }) => {
+  const bench = await create()
+  await begin(
+    page,
+    bench,
+    buttons('reads: [flab/work]\nrequests: []\n', {
+      Register: `const { port2 } = new MessageChannel()
+parent.postMessage(['flab:presses', 'mine'], '*', [port2])
+say('sent')`,
+      Tell: `parent.postMessage(['mine', performance.now(), performance.now()], '*')`,
+    }),
+  )
+  // Only the first of these counts, and that was from Flab's script.
+  await press(page, 'Register')
+  await expect(said(page)).toHaveText('sent; ')
+  await press(page, 'Tell')
+  const alert = slot(page, 'Remote').getByRole('alert')
+  await expect(alert).toContainText('It sent a message outside its channel.')
+})
+
 test('a tool without Flab’s script works, and Flab asks', async ({ page, create }) => {
   const bench = await create()
   const id = await add(bench, 'Fix the login')
