@@ -61,7 +61,7 @@ Each question has a proposal, and is decided before the part that needs it. That
 | D9 | May Flab push and open a pull request? | Yes, by a person's press, which shows what goes where. It never merges. | [0008](../decisions/0008-one-runner-per-run.md), [0055](../decisions/0055-where-a-conversation-works.md), [0070](../decisions/0070-providers-and-connections.md) | W10 |
 | D10 | A message during a turn waits today. May you add it to the turn? | Yes, as a second choice beside waiting. The page says what differs: Claude Code makes it the next turn if it is writing its answer, and in OpenCode it stays after "Stop". | [0061](../decisions/0061-a-conversation.md), [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | H10 |
 | D11 | A terminal in Flab's page? | Yes, as a part of Flab and never as a tool. When it closes, Flab ends the shell that it started and names what still runs. | [0002](../decisions/0002-small-core.md), [0016](../decisions/0016-named-commands.md), [0081](../decisions/0081-every-way-of-working.md) | W12 |
-| D12 | A web preview inside the window, and not only in your browser? | Only if the week in Flab shows that it's missed | [0108](../decisions/0108-the-desktop-app.md) | After the week in Flab |
+| D12 | A web preview inside the window, and not only in your browser? | Only if the tasks of milestone 2 show that it's missed | [0108](../decisions/0108-the-desktop-app.md) | After milestone 2 |
 | D13 | May people use Flab with their Claude subscription? | Somebody asks Anthropic before the next release that says so. Until then as now: only the installed program, and never its token. | [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | The next release |
 | D14 | May Flab switch on the engines' lists of tasks? Both have them off by default. Claude Code needs a variable, and OpenCode a setting that it calls experimental. Either gives the model a tool that it lacks otherwise. | Yes | [0007](../decisions/0007-acp-for-engines.md), [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | The list in H5 |
 
@@ -100,7 +100,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | H3 | One set of tests for all harnesses. What a description promises has to pass, and what it denies has to be refused. The checks on GitHub install OpenCode, and there a test that is skipped fails. The real `claude` takes part without an account, with a scripted model that speaks `/v1/messages`. That changes [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md), whose tests never used the real one. | 500 | H1 | Merged |
 | H4 | Version and sign-in of every engine, and how well that version was tried | 300 | H1 | Open |
 
-**You can:** leave five agents working, look away, and be called to the right one. **Then somebody works with it for a day.**
+**You can:** leave five agents working, look away, and be called to the right one.
 
 ### Milestone 2. You review a change without leaving
 
@@ -117,7 +117,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | H9 | Pictures in a message, and the field takes them. OpenCode doesn't say which models take pictures. | 500 | H2. Real | Open |
 | W17 | A menu at `/` for commands and at `@` for files and conversations, and a file that you drop or choose | 300 | H5 for the words at `/` | Open |
 
-**You can:** read a change, comment on it and send it back, with both engines, and show the agent a screenshot. H9 and W17 moved here from milestone 3 on 31 December 2026, because one misses them often. **Then comes [the week in Flab](wave-5-living-in-it.md#step-21-a-week-in-flab).** Its list of why we left decides the order of all that follows.
+**You can:** read a change, comment on it and send it back, with both engines, and show the agent a screenshot. H9 and W17 moved here from milestone 3 on 31 December 2026, because one misses them often.
 
 ### Milestone 3. From a conversation to a merged change
 
@@ -149,7 +149,7 @@ Proposed, and looked at again at each milestone.
 | Row | Proposed |
 | --- | --- |
 | One conversation in several repositories (3) | No, for now. It's large, and only for code that is split. |
-| A conversation in a window of its own (18) | No, until the week in Flab shows that it's missed |
+| A conversation in a window of its own (18) | No, until somebody misses it |
 | Free HTML in an answer (41) | Otherwise: [blocks](../decisions/0028-shape-of-blocks.md) and tools |
 | Pictures and maths in an answer (45) | No, for now. Flab loads no pictures for an answer. Coloured code comes with W15. |
 | Other actions of a project, as buttons (59) | Otherwise: a tool with [named commands](../decisions/0016-named-commands.md) |
@@ -168,8 +168,9 @@ Proposed, and looked at again at each milestone.
 
 1. What is built of [making by talking](live-making.md) is merged. That is part 0b.
 2. Milestones 1 and 2, which take the queue forward.
-3. [The week in Flab](wave-5-living-in-it.md#step-21-a-week-in-flab), which V1 needs. It comes after milestone 2, because until then we would leave Flab for each review.
-4. The rest of making by talking, with the open steps of `ask-agent`, and milestones 3 and 4. What the week shows decides their order.
+3. The rest of making by talking, with the open steps of `ask-agent`, and milestones 3 and 4. What the tasks of milestones 1 and 2 show decides their order.
+
+**Changed on 31 December 2026:** the week in Flab, which stood between 2 and 3, is dropped. Work goes from one milestone to the next without a pause.
 
 Each part follows the [rules for every step](README.md#rules-for-every-step).
 
@@ -184,7 +185,8 @@ Each part follows the [rules for every step](README.md#rules-for-every-step).
 1. Its tasks are written down before its first part is merged, as things that a person does in a day.
 2. Somebody who built none of it does them in a running Flab, with the real Claude Code and the real OpenCode. A task that fails keeps the milestone open.
 3. They do the same in T3 Code, and write down where Flab is slower or clumsier. What weighs most is repaired first, and the rest gets a part or a reason.
-4. Somebody works with it for a day, and after milestone 2 for the week in Flab, and says whether it is done.
+
+The parts of the next milestone don't wait for this. What it finds is repaired beside them.
 
 | Milestone | The tasks |
 | --- | --- |
