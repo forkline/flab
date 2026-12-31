@@ -1211,7 +1211,7 @@ mod tests {
         // The turn is answered at once, and no size is claimed yet.
         assert!(a.to_client.iter().any(|one| one["id"] == 2));
         assert_eq!(usages(a), [(0, 0, 0.5)]);
-        let asked: Vec<_> = a.to_claude.drain(..).collect();
+        let asked = std::mem::take(&mut a.to_claude);
         assert_eq!(asked.len(), 1, "{asked:?}");
         assert_eq!(
             asked[0]["request"],
