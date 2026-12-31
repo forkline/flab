@@ -1,7 +1,7 @@
 /** "Setup" and "First steps": from nothing to an accepted run by following the screen. */
 import { mkdirSync, readFileSync, renameSync, rmSync, symlinkSync } from 'node:fs'
 import { delimiter, join } from 'node:path'
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 import { command, tool } from '../flab.ts'
 import { expectReadable, fits, forMouse, lowControls, sticksOut } from '../look.ts'
 import { makes } from './asking.ts'
@@ -853,22 +853,32 @@ test('a file of somebody else in its place is said, and stays', async ({ page, c
   expect(await sticksOut(page)).toEqual(fits)
 
   // Gone, and looked at again, it can be added. A file that appears after that look is refused.
-  rmSync(entryOf(bench))
-  // The page can look twice, and a second look would already see the file that comes now.
-  let seen: string | undefined
-  await page.route('**/api/ready', async (route) => {
-    seen ??= await (await route.fetch()).text()
-    await route.fulfill({ contentType: 'application/json', body: seen })
-  })
-  await page.route('**/api/ready/menu', async (route) => {
-    await page.unroute('**/api/ready')
-    await route.continue()
-  })
+  // One look is on its way while the file goes, and reaches Flab only after.
+  const asked = Promise.withResolvers<void>()
+  const late = Promise.withResolvers<void>()
+  const holdBack = (route: Route) => {
+    asked.resolve()
+    return late.promise.then(() => route.continue())
+  }
+  await page.route('**/api/ready', holdBack, { times: 1 })
   await comeBack(page)
+  await asked.promise
+  rmSync(entryOf(bench))
+  late.resolve()
   const add = row.getByRole('button', { name: 'Add to the menu' })
   await expect(add).toBeVisible()
-  bench.write('home/data/applications/flab-app.desktop', '[Desktop Entry]\nName=Mine\n')
+  // The page also looks by itself, at any moment, and takes the button away once it sees a file.
+  const looked = page.waitForResponse('**/api/ready')
+  await comeBack(page)
+  await (await looked).finished()
+  // So the file comes while the press is on its way.
+  await page.route('**/api/ready/menu', (route) => {
+    bench.write('home/data/applications/flab-app.desktop', '[Desktop Entry]\nName=Mine\n')
+    return route.continue()
+  })
+  const pressed = page.waitForResponse('**/api/ready/menu')
   await add.click()
+  expect((await pressed).status()).toBe(409)
   await expect(row.getByRole('alert')).toContainText("isn't Flab's")
   expect(readFileSync(entryOf(bench), 'utf8')).toBe('[Desktop Entry]\nName=Mine\n')
 
