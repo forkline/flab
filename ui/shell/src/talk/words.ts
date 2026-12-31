@@ -44,10 +44,15 @@ export const reasonOf = (text: string) => visibly(text).replace(/[.\s]+$/, '')
 export const refusesModel = (reason: string | undefined) =>
   reason?.startsWith("the engine doesn't take the model ") ?? false
 
+const refusesMode = (reason: string) =>
+  /^the engine doesn't (take|go back to) the mode /.test(reason)
+
 /** What a person can do about an engine that doesn't start, lets nobody in or lacks a model. */
 export function helpFor(reason: string) {
   if (refusesModel(reason))
     return 'Choose another model in the field, and your message goes with that one.'
+  if (refusesMode(reason))
+    return 'Choose a mode where the model is, and your message goes with that one.'
   if (/could not start/i.test(reason))
     return 'Flab starts the engine with a command from settings.json. Is it installed, and does the command work in a terminal?'
   if (/sign(ed)?.?in|log(ged)?.?in|auth|credential|api.?key|unauthor|\b401\b/i.test(reason))

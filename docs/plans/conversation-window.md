@@ -27,7 +27,7 @@ The normal state is an agent that works by itself. So nothing on the screen is k
 | A question: who asks, twice; what "Allow here" means; "More to read"; "Say what to do instead" | One line, the command, two or three buttons, and one line about the yes that lasts. The field is where you say what else to do. |
 | Several questions, one below the other | One at a time, "1 of 3" |
 | New conversation: a form with product, repository, three places, files, folders that go along, what the engine does, what it starts | The field, and two quiet choices below it: about what, and where |
-| Work: an empty list of work items, the conversations, an empty work item | The conversation and the list. Work items when there are some, one of them when you choose it. |
+| Work: an empty list of work items, the conversations, an empty work item | The conversation, and the list once there is one. Work items when there are some, one of them when you choose it. |
 
 While an agent works, 21 things were in sight in the panel besides the messages, 9 of them to press. Now there are 9, and 5 to press.
 
@@ -35,7 +35,7 @@ While an agent works, 21 things were in sight in the panel besides the messages,
 
 - "My folder" in the colour of a warning, before and in a conversation
 - that Flab can't take anything back there, and can't keep two conversations apart. Who else works there stands at the choice, as a fact.
-- "Never asks", and any mark on a mode
+- "Never asks", and any mark on a mode. Its name stands after the model, if it isn't the one that asks before changes.
 - "Claude Code starts 3 things of this repository" at the field. The list is where the place is chosen.
 - what the engine asks about, how it differs from another one, and its version, in the form
 - "Read it first." at words from a tool. That they are from the tool stays.
@@ -74,6 +74,11 @@ Nothing underlined acts like a button. A question, a notice and the line of stat
 | 6 | A conversation at a service in the same form | |
 
 Part 6 can come after the next release. The others belong together.
+
+Still open:
+
+- **A conversation that can't send its message belongs under "Needs you".** Now it is under "Earlier", because only its own page knows that the message is held. The core has to say it in the list. It comes with [W1](workspace-and-harnesses.md).
+- **At 1024 pixels an open work item pushes the conversation partly out of view.**
 
 ## What changes in "Ask an agent"
 

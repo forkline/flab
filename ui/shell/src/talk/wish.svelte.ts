@@ -102,7 +102,7 @@ export class Wish {
   async look(product: string, repository?: string) {
     const mine = ++this.#turn
     // Nothing of the last one counts any more.
-    if (product !== this.#product) this.done()
+    if (product !== this.#product) this.#type = undefined
     if (product !== this.#product || (repository && repository !== this.where?.repository)) {
       this.where = undefined
       this.taken.clear()
@@ -162,6 +162,7 @@ export class Wish {
   /** The next conversation begins with the default again. */
   done() {
     this.#type = undefined
+    this.#mode = { engine: '', name: '' }
     this.taken.clear()
   }
 }

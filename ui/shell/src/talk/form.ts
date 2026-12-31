@@ -106,6 +106,26 @@ export function formOf(request: unknown) {
   }
 }
 
+/** What was given so far, as the page keeps it. */
+export function keptOf(json: string | undefined): Record<string, Value> {
+  try {
+    return JSON.parse(json || '{}')
+  } catch {
+    return {}
+  }
+}
+
+/** Own words stand instead of one choice, and beside several. */
+export function withOwn(form: ReturnType<typeof formOf>, kept: string | undefined, words: string) {
+  const values: Record<string, unknown> = {}
+  if (form.only?.type === 'several') {
+    const ticked = keptOf(kept)[form.only.name] ?? form.only.first
+    if (Array.isArray(ticked) && ticked.length > 0) values[form.only.name] = ticked
+  }
+  if (form.own) values[form.own] = words
+  return values
+}
+
 function firstOf(type: Field['type'], value: unknown): Value {
   if (type === 'several') return Array.isArray(value) ? value.filter(isText) : []
   if (type === 'yes-no') return value === true

@@ -89,6 +89,13 @@ const what = $derived(
     counts && counts !== 'default' ? `${title} · ${nameOfModel(known, counts)}` : title,
   ),
 )
+/** The mode too, unless it is the one that asks before changes, or nobody knows how much it asks. */
+const how = $derived.by(() => {
+  const counting = chosenMode ? modes.find((one) => one.mode === chosenMode) : mode
+  const tells = modes.some(({ asks }) => asks)
+  if (!counting || !tells || counting.asks === 'changes') return ''
+  return visibly(counting.name ?? counting.mode)
+})
 /** Where there is little room, only the model. */
 const before = $derived(what.startsWith(`${visibly(title)} · `) ? `${visibly(title)} · ` : '')
 
@@ -218,7 +225,7 @@ $effect(() => {
     aria-expanded={open}
     aria-controls={open ? id : undefined}
     aria-disabled={loading}
-    title={loading ? undefined : what}
+    title={loading ? undefined : [what, how].filter(Boolean).join(' · ')}
     onclick={(event) => {
       if (open) return close(true)
       if (!loading && !refuses(event)) void show()
@@ -226,6 +233,7 @@ $effect(() => {
   >
     <span class="words">Engine and model: </span>
     <span class="what">{#if loading}Loading…{:else}<span class="engine-name">{before}</span>{what.slice(before.length)}{/if}</span>
+    {#if how && !loading}<span class="how"><span aria-hidden="true">·</span> {how}</span>{/if}
     <span class="arrow" aria-hidden="true"></span>
   </button>
   {#if open}
@@ -377,6 +385,16 @@ $effect(() => {
   .what {
     overflow: hidden;
     min-width: 0;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* A long name of a model gives way before it does. */
+  .how {
+    overflow: hidden;
+    flex: none;
+    max-width: 60%;
+    margin-left: -4px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }

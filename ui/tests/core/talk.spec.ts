@@ -2,7 +2,7 @@
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import { command, resize, untilItCounts } from '../flab.ts'
+import { command, resize, slot, tool, untilItCounts } from '../flab.ts'
 import { expect, runsOf, test } from './base.ts'
 import { Bench, type Step } from './bench.ts'
 import {
@@ -13,6 +13,7 @@ import {
   chooseEngine,
   choosePlace,
   click,
+  ended,
   field,
   menu,
   more,
@@ -409,6 +410,250 @@ test('a question has its choices with what they mean, and the field takes other 
   await expect(field(page)).toHaveValue('')
 })
 
+test('own words go together with what is ticked, where several can be chosen', async ({
+  page,
+  create,
+}) => {
+  const what = 'Which checks?'
+  const anyOf = [
+    { const: 'Lint', title: 'Lint' },
+    { const: 'Test', title: 'Test' },
+  ]
+  const fields = {
+    q0: { type: 'array', title: 'Checks', description: what, items: { anyOf } },
+    q0_own: { type: 'string', title: 'In your own words', _meta: { 'flab/own_words': 'q0' } },
+  }
+  const bench = await create({ talk: [[{ question: [what, fields] } satisfies Step, 'answered']] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Ask me')
+  await strip(page).getByRole('checkbox', { name: 'Lint' }).check()
+  await field(page).fill('and the docs')
+  await click(page, 'Answer with this')
+  const answer = talk(page).getByText('"q0_own":"and the docs"')
+  await expect(answer).toContainText('"q0":["Lint"]')
+})
+
+/** Holds what the page answers until `go`, and counts how often it does. */
+async function holdAnswers(page: Page, then: 'arrives' | 'is lost') {
+  let go = () => {}
+  const waits = new Promise<void>((done) => {
+    go = done
+  })
+  const held = { count: 0, go: () => go() }
+  await page.route(/\/answer$/, async (route) => {
+    held.count += 1
+    await waits
+    await (then === 'arrives' ? route.continue() : route.abort())
+  })
+  return held
+}
+
+test('words that are on their way with a “No” are not sent as a message too', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [
+      [asks('cargo test'), 'answered', { say: 'Done.' }],
+      [{ say: 'I use nextest.' }],
+      [{ say: 'Again.' }],
+    ],
+  })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Go')
+  await expect(press(page, 'Allow once')).toBeVisible()
+  const held = await holdAnswers(page, 'arrives')
+  await field(page).fill('Use nextest instead')
+  await expect(press(page, 'No, and send this')).not.toHaveAttribute('aria-disabled', 'true')
+  await field(page).press('Enter')
+  await expect.poll(() => held.count).toBe(1)
+  await expect(strip(page).getByText('Sending…')).toBeVisible()
+  // Longer than any button waits.
+  await page.waitForTimeout(700)
+  await expect(press(page, 'Send')).toHaveAttribute('aria-disabled', 'true')
+  await field(page).press('Enter')
+  await page.waitForTimeout(300)
+  held.go()
+  await expect(field(page)).toHaveValue('')
+  // The engine gets them once, after the “No”.
+  await ended(bench, 2)
+  // After that, the field sends again.
+  await write(page, 'And now?')
+  await ended(bench, 3)
+  const said = talk(page).getByRole('article', { name: /^You, / })
+  await expect(said).toHaveText(['Go', 'Use nextest instead', 'And now?'])
+})
+
+/** Two that wait at the same time. */
+const two = (): Step[] => {
+  const second = asks('cargo clippy') as { request: object }
+  return [asks('cargo test'), { request: { ...second.request, toolCallId: '2' } }]
+}
+
+test('an answer that did not arrive brings its question back, and the words stay its “No”', async ({
+  page,
+  create,
+}) => {
+  const turns: Step[][] = [[...two(), 'answered', 'answered', { say: 'Done.' }], [{ say: 'Yes.' }]]
+  const bench = await create({ talk: turns })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Go')
+  await expect(strip(page).getByText('1 of 2')).toBeVisible()
+  const held = await holdAnswers(page, 'is lost')
+  await field(page).fill('Not this one')
+  await expect(press(page, 'No, and send this')).not.toHaveAttribute('aria-disabled', 'true')
+  await field(page).press('Enter')
+  await expect.poll(() => held.count).toBe(1)
+  const command = strip(page).getByRole('article').locator('pre').first()
+  await expect(command).toHaveText('cargo clippy')
+  held.go()
+  await expect(command).toHaveText('cargo test')
+  await expect(strip(page).getByRole('alert')).toContainText('Flab didn’t answer')
+  await expect(field(page)).toHaveValue('Not this one')
+  // The same words answer the same question, and the engine gets them once.
+  await page.unroute(/\/answer$/)
+  await click(page, 'No, and send this')
+  await expect(command).toHaveText('cargo clippy')
+  await expect(field(page)).toHaveValue('')
+  await click(page, 'Allow once')
+  await ended(bench, 2)
+  const said = talk(page).getByRole('article', { name: /^You, / })
+  await expect(said).toHaveText(['Go', 'Not this one'])
+})
+
+test('a lost answer does not take the question away for which somebody writes', async ({
+  page,
+  create,
+}) => {
+  const turns: Step[][] = [[...two(), 'answered', 'answered', { say: 'Done.' }], [{ say: 'Yes.' }]]
+  const bench = await create({ talk: turns })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Go')
+  await expect(strip(page).getByText('1 of 2')).toBeVisible()
+  const held = await holdAnswers(page, 'is lost')
+  await click(page, 'Allow once')
+  const command = strip(page).getByRole('article').locator('pre').first()
+  await expect(command).toHaveText('cargo clippy')
+  await field(page).fill('Not that one')
+  held.go()
+  const back = strip(page).getByText('That question comes back after this one.')
+  await expect(back).toBeVisible()
+  await expect(command).toHaveText('cargo clippy')
+  await page.unroute(/\/answer$/)
+  await click(page, 'No, and send this')
+  await expect(command).toHaveText('cargo test')
+  await expect(back).toHaveCount(0)
+  await expect(strip(page).getByRole('alert')).toContainText('Flab didn’t answer')
+})
+
+test('the list of conversations comes with the first one, and is there from then on', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Done.' }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  const list = slot(page, 'Conversations')
+  await expect(list).toHaveCount(0)
+  const title = 'Tell me which checks of this product take the longest'
+  await write(page, title)
+  const row = tool(page, 'Conversations').getByRole('button', { name: new RegExp(`^${title}`) })
+  await expect(row).toBeVisible()
+  // The narrow list cuts it, and says all of it to who points at it.
+  await expect(row.getByText(title)).toHaveAttribute('title', title)
+  // After a reload it doesn't wait until the conversations are read, so nothing beside it moves.
+  let read = () => {}
+  const waits = new Promise<void>((done) => {
+    read = done
+  })
+  await page.route(/\/api\/conversations(\?|$)/, async (route) => {
+    await waits
+    await route.fallback()
+  })
+  await page.reload()
+  await expect(list).toBeVisible()
+  read()
+  await expect(row).toBeVisible()
+})
+
+test('who sends something sees it and the answer, also from further up', async ({
+  page,
+  create,
+}) => {
+  const long = Array.from({ length: 60 }, (_, n) => `Paragraph ${n}.`).join('\n\n')
+  const turns: Step[][] = [
+    [{ say: long }],
+    [{ say: `${long}\n\nThe second.` }, 'until_cancelled'],
+    [{ say: 'The third.' }],
+  ]
+  const bench = await create({ talk: turns })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Go')
+  await expect(talk(page).getByText('Paragraph 59.')).toBeInViewport()
+  await expect(status(page)).toContainText('It’s your turn.')
+  const main = talk(page).getByRole('main')
+  const toEnd = talk(page).getByRole('button', { name: 'To the end' })
+  const goUp = async () => {
+    await main.hover()
+    await page.mouse.wheel(0, -600)
+    await expect(toEnd).toBeVisible()
+  }
+  await goUp()
+  await write(page, 'And the second?')
+  await expect(talk(page).getByText('The second.')).toBeInViewport()
+  await expect(toEnd).toBeHidden()
+
+  // One that has to wait brings the end when it is sent.
+  await goUp()
+  await write(page, 'And the third?')
+  await expect(strip(page).getByText('Waits until it is done')).toBeVisible()
+  await expect(toEnd).toBeHidden()
+  // Who goes up after that reads on, also when it is its turn.
+  await goUp()
+  await click(page, 'Stop and send')
+  await ended(bench, 3)
+  await expect(talk(page).getByText('The third.')).toHaveCount(1)
+  await expect(toEnd).toBeVisible()
+})
+
+test('a message that waits for the engine is only shown as that after a moment', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  gated(bench, [[{ say: 'Done.' }], [{ say: 'Again.' }]])
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Go')
+  await expect(talk(page).getByText('Done.')).toBeVisible()
+  await expect(status(page)).toContainText('No engine is running')
+  // From here on, the next one starts when the test says so.
+  rmSync(bench.path('go'))
+  await field(page).fill('And again')
+  await expect(press(page, 'Send')).not.toHaveAttribute('aria-disabled', 'true')
+  const seen = strip(page).evaluate(
+    (strip) =>
+      new Promise<number>((done) => {
+        let since = Number.POSITIVE_INFINITY
+        strip.addEventListener('click', () => (since = performance.now()), { capture: true })
+        new MutationObserver(() => {
+          if (strip.querySelector('.waiting')) done(performance.now() - since)
+        }).observe(strip, { childList: true, subtree: true })
+        setTimeout(() => done(Number.POSITIVE_INFINITY), 5_000)
+      }),
+  )
+  await click(page, 'Send')
+  await expect(strip(page).getByText('Waits for the engine')).toBeVisible()
+  expect(await seen).toBeGreaterThan(900)
+  bench.let('go')
+  await expect(talk(page).getByText('Again.')).toBeVisible()
+})
+
 const change = (before: string, after: string) => ({
   toolCallId: '1',
   kind: 'edit',
@@ -644,10 +889,13 @@ test('after a tool, what Flab opens takes keys, and a mouse counts at once', asy
   page,
   create,
 }) => {
-  const bench = await create({ talk: [[asks('make'), 'answered']] })
+  const bench = await create({ talk: [[{ say: 'Hello.' }], [asks('make'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
+  // Their list comes with the first one.
+  await write(page, 'Good morning')
   const tool = page.locator('iframe[title="Conversations"]')
+  await expect(tool).toBeVisible()
   await page.waitForTimeout(600)
   await tool.click()
   await command(page, 'New conversation')
@@ -1172,7 +1420,9 @@ test('how much an engine asks is chosen where its model is, and nothing warns of
   await expect(answers(page).last()).toHaveText('Two.')
   const [one] = await conversationsOf(bench)
   expect((await bench.flab('show', one.ref.id)).mode.mode).toBe('bypassPermissions')
-  await expect(strip(page)).not.toContainText(/never|nothing/i)
+  // The field names it, as it names the model, and says nothing more about it.
+  await expect(choice(page)).toContainText(' · Asks nothing')
+  await expect(strip(page).getByText(/never|nothing/i)).toHaveCount(1)
   expect(await colours()).not.toContain(attention)
 
   // A new one can begin with it.
@@ -1184,6 +1434,72 @@ test('how much an engine asks is chosen where its model is, and nothing warns of
   await write(page, 'Plan it')
   const latest = async () => (await conversationsOf(bench))[0]?.mode?.mode
   await expect.poll(latest).toBe('plan')
+})
+
+test('a mode counts for the new conversation that it was chosen for, and the field names it', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [] })
+  claude(bench, { turns: [[{ say: 'One.' }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Zero')
+  await ended(bench, 1)
+  await expect(choice(page)).not.toContainText('Ask')
+
+  await command(page, 'New conversation')
+  await openChoice(page)
+  await menu(page)
+    .getByRole('combobox', { name: /^Mode\b/ })
+    .selectOption({ label: 'Asks nothing' })
+  await page.keyboard.press('Escape')
+  await expect(choice(page)).toContainText(' · Asks nothing')
+  await write(page, 'First')
+  const latest = async () => {
+    const [one, ...others] = await conversationsOf(bench)
+    return [others.length + 1, one.mode?.mode]
+  }
+  await expect.poll(latest).toEqual([2, 'bypassPermissions'])
+  // Also while it goes on.
+  await expect(choice(page)).toContainText(' · Asks nothing')
+
+  await command(page, 'New conversation')
+  await expect(choice(page)).not.toContainText('Asks nothing')
+  await write(page, 'Second')
+  await expect.poll(latest).toEqual([3, 'default'])
+})
+
+test('a mode that the engine does not go back to holds the message until another is chosen', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [] })
+  // One that can't be chosen, as from settings that changed since.
+  const script = { mode: 'nope', turns: [[{ say: 'One.' }], [{ say: 'Two.' }]] }
+  claude(bench, script)
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'First')
+  await ended(bench, 1)
+  const [{ ref }] = await conversationsOf(bench)
+  await expect
+    .poll(async () => (await bench.flab('show', ref.id)).runner, { timeout: 30_000 })
+    .toBeFalsy()
+  bench.write('claude/script.json', JSON.stringify({ ...script, mode: 'bypassPermissions' }))
+  await write(page, 'Second')
+  const waiting = strip(page).getByRole('list', { name: 'Messages that wait to be sent' })
+  await expect(waiting).toContainText("doesn't go back to the mode “nope”")
+  await expect(waiting).toContainText('Choose a mode where the model is')
+  // What counts, and not what the engine would do.
+  await expect(choice(page)).toContainText(' · nope')
+  await openChoice(page)
+  await menu(page)
+    .getByRole('combobox', { name: /^Mode\b/ })
+    .selectOption({ label: 'Plan' })
+  await page.keyboard.press('Escape')
+  await expect(answers(page).last()).toHaveText('Two.')
+  await expect(choice(page)).toContainText(' · Plan')
 })
 
 /** A repository that starts and uses things, and an installed Claude Code to choose. */

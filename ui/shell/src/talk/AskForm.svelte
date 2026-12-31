@@ -3,7 +3,7 @@ import type { Agent, OpenRequest } from '@forkline/flab-tool'
 import { untrack } from 'svelte'
 import { exactly } from '../visibly.ts'
 import { agentIn } from './asks.ts'
-import { formOf, type Value, valuesOf } from './form.ts'
+import { formOf, keptOf, type Value, valuesOf } from './form.ts'
 import type { Answer } from './source.ts'
 import type { Steady } from './steady.svelte.ts'
 
@@ -29,16 +29,8 @@ const form = $derived(formOf(request.request))
 /** Other words than the choices of a single question are for the field below. */
 const shown = $derived(form.fields.filter(({ name }) => name !== form.own))
 const locked = $derived(sent || !steady.ready)
-const given = $state<Record<string, Value>>(untrack(read))
+const given = $state<Record<string, Value>>(untrack(() => keptOf(kept)))
 let mistake = $state<string>()
-
-function read(): Record<string, Value> {
-  try {
-    return JSON.parse(kept || '{}')
-  } catch {
-    return {}
-  }
-}
 
 function set(name: string, value: Value) {
   given[name] = value

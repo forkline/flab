@@ -40,7 +40,7 @@ Without a conversation, the same strip starts one.
 
 - **Before the first message** it has the engines, and the models of the chosen one. **Afterwards only the models,** because a session belongs to its engine ([0061](0061-a-conversation.md#another-engine-in-the-middle) has what is to come).
 - **The field has the name of the model that counts. The list says whose choice it is:** "OpenCode’s own (…)", "Usual: …" for the [one of your settings](0101-shared-and-yours.md#the-model-of-each-engine), or the name of one that you chose.
-- **The mode is below the models,** if the engine says which ones it has, such as "Ask", "Accept edits" or "Asks nothing". It counts from your next message, and stays after a restart. The engine can still leave it by itself, as after a plan. Flab warns of none of them.
+- **The mode is below the models,** if the engine says which ones it has, such as "Ask", "Accept edits" or "Asks nothing". It counts from your next message, and stays after a restart. The engine can still leave it by itself, as after a plan. One that you choose for a new conversation counts for that one only. The field names the mode after the model, such as “Claude Code · Sonnet · Asks nothing”, unless it is the one that asks before changes or the engine doesn’t say how much it asks. That is its name and no warning: Flab warns of none of them.
 - **Another model counts from your next message.** As long as the engine still has the one before, a line says from which message on, and with which one a turn that works goes on.
 - **A model that the engine doesn't take holds the message.** The line says so, the choice is marked, and choosing another one sends what waits.
 - **It is one of Flab's buttons:** after the keyboard was in a tool, no key opens it or chooses in it.
@@ -81,14 +81,18 @@ The page can change in the moment in which you press something: an answer from a
 
 The same rule holds for the other forms that start an engine: "Ask an agent" waits until the line that says which engine and model it starts is there, and "Start the run" of "Next step" until the products, the factory and what the repository starts by itself are there. A button that becomes available by itself, such as "Ask an agent" or "Start the run", then waits for a moment as "Send" does ([below](#no-button-counts-right-after-it-appeared)).
 
+**One answer at a time takes your words.** While a "No" with words is on its way, "Send" waits. If the answer doesn't arrive, its question is back with the reason, and the words are still for it. If you write for the next question by then, that one stays, and a line says that the other one comes back.
+
 **A question gets the room.** While one is open, of the engine, of Flab below the tool, or about [the data of a preview](0015-three-ways-to-make-a-tool.md#a-preview-opens-at-once-because-it-cant-do-anything), the field has no choice of engine and model, until you go to it. What was written stays, and the first `Enter` in a field that you weren't in sends nothing.
 
 **What you write while a question is open is a "No".** The button then says "No, and send this". Words that were in the field before the question came are sent as a message, as always.
 
 ### The conversation is in Work
 
-- **The conversation is the page,** and the list of all of them stands beside it, those that ask something first. The work item that you choose opens between the two. A list or an item that is empty isn't there.
-- **On a phone the conversation is the whole screen.** An arrow leads back to the list.
+- **The conversation is the page,** and the list of all of them stands beside it, those that ask something first. The work item that you choose opens between the two. A list or an item that is empty isn't there, so the first start has only the conversation, and the list comes with the first one.
+- **On a phone the conversation is the whole screen.** An arrow leads back to the list. Work begins at the list while no conversation is open, and at a new one if there is none.
+- **Who sends something sees it and the answer,** also from further up. A message that has to wait for its turn does that once, when it is sent.
+- **Something that is over in a moment isn't said.** That a message waits for the engine appears after a second.
 - "New" on the page begins one. The bar says how many others need you. Finding and deleting is in [0088](0088-finding-and-deleting.md).
 - The command "New conversation" goes there from anywhere, and "Answer in …" goes to one that asks. The navigation counts them for Work.
 - The page remembers which one was open in this tab, also after a reload.

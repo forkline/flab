@@ -5,6 +5,7 @@ import { expect, test } from './base.ts'
 import {
   choice,
   choose,
+  choosePlace,
   click,
   field,
   openTalk,
@@ -127,6 +128,28 @@ test('it waits there for somebody who went to another conversation', async ({ pa
   await expect(field(page)).toHaveValue('')
   await choose(page, first)
   await expect(field(page)).toHaveValue(`${first} And why`)
+})
+
+test('a field follows another tab that chose another place before it wrote', async ({
+  page,
+  context,
+  create,
+}) => {
+  const bench = await create({ talk: [answer] })
+  await bench.serve()
+  await openTalk(page, bench)
+  const other = await context.newPage()
+  await openTalk(other, bench)
+  await settled(page)
+  await settled(other)
+  await field(other).blur()
+  await field(page).fill(first)
+  await expect(field(page)).toBeFocused()
+  await expect(field(other)).toHaveValue(first)
+  await choosePlace(other, /^In my own folder/)
+  await field(page).blur()
+  await field(other).fill('Something else')
+  await expect(field(page)).toHaveValue('Something else')
 })
 
 test('what another tab writes meanwhile stays in its new one', async ({

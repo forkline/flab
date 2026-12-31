@@ -20,7 +20,7 @@ import { agentIn, askedOf } from './asks.ts'
 import { mostCards, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
 import Finder from './Finder.svelte'
-import { formOf } from './form.ts'
+import { formOf, withOwn } from './form.ts'
 import { createGuard } from './guard.svelte.ts'
 import lookPrompt from './look.md?raw'
 import Made from './Made.svelte'
@@ -115,6 +115,20 @@ const waiting = $derived(talk?.waiting ?? [])
 const allowed = $derived(talk?.allowed ?? [])
 const isWorking = $derived(talk !== undefined && works(talk))
 const isRunning = $derived(talk !== undefined && hasTurn(talk))
+/** Only an engine that starts keeps a message then, which mostly takes no time. */
+const isStarting = $derived(waiting.length > 0 && !talk?.held && !isRunning)
+let startsLong = $state(false)
+$effect(() => {
+  void conversation?.id
+  if (!isStarting) return
+  const timer = setTimeout(() => (startsLong = true), 1_000)
+  return () => {
+    clearTimeout(timer)
+    startsLong = false
+  }
+})
+/** What stands above the field as a message that waits. */
+const shownWaiting = $derived(isStarting && !startsLong ? [] : waiting)
 const live = $derived(services.connection === 'live')
 const folder = $derived(talk?.place?.type === 'folder' ? talk.place.path : undefined)
 
@@ -449,7 +463,7 @@ $effect(() => {
 
 // What is asked, and what can be kept
 
-/** The questions that were answered here, and what went wrong with some. */
+/** The questions that were answered here, and what went wrong with some, by `keyOf`. */
 let answered = $state.raw<ReadonlySet<string>>(new Set())
 let notes = $state.raw<Record<string, string>>({})
 const keyOf = (request: string) => `${conversation?.id} ${request}`
@@ -517,7 +531,7 @@ const askSign = $derived(
     conversation?.id,
     open.map(({ id }) => id),
     asking?.id,
-    waiting.map(({ id }) => id),
+    shownWaiting.map(({ id }) => id),
     // “Stop and send” ends this turn, and no other.
     waiting.length > 0 && [isWorking, isRunning, talk?.turn],
     allowed.map(({ answer }) => answer),
@@ -725,14 +739,17 @@ const reasonFor = (result: Exclude<Talked, { result: 'done' }>) =>
       : 'Flab didn’t answer, so your message may have arrived or not. If you leave it as it is, this page asks again when Flab is back, and that can’t send it twice.'
 
 function send(event: Event) {
-  if (phase === 'sending' || adding || !sends.allows(event)) return
+  if (phase === 'sending' || adding || isAnswering || !sends.allows(event)) return
   // The one that nobody answered comes first.
   if (phase === 'unknown' && outgoing && isStill(outgoing)) return void deliver()
   if (!draft?.text.trim()) return focusField()
   // The line about the field says why.
   if (!isKnown) return
   const { text, key, along = [] } = draft
-  if (instead && ownField) return void answer(instead, { values: { [ownField]: text } }, text)
+  if (instead && ownForm) {
+    const kept = drafts.of(`${conversation?.id} ${instead}`)?.text
+    return void answer(instead, { values: withOwn(ownForm, kept, text) }, text)
+  }
   if (instead) return void answer(instead, { answer: 'no', message: text }, text)
   if (conversation) {
     const { id } = conversation
@@ -853,12 +870,11 @@ $effect(() => {
   }
 })
 
-// What is written goes with its conversation, and so does what went wrong with it.
+// What is written goes with its conversation, and so does what went wrong with a question of it.
 let last = untrack(() => draftId)
 $effect(() => {
   if (draftId === last) return
   last = draftId
-  notes = {}
   goesNow = ''
   showsAbout = false
   madeNow = ''
@@ -910,6 +926,18 @@ $effect(() => {
   removes.touch()
 })
 
+// What had the keyboard can make room for a question on a small screen. The question has it then.
+$effect.pre(() => {
+  void [isBrief, isCompact]
+  const at = untrack(() => document.activeElement)
+  if (!at || at === field || !root?.contains(at)) return
+  void tick().then(() => {
+    const now = document.activeElement
+    const isGone = !at.isConnected || at.getClientRects().length === 0
+    if (isGone && (now === at || now === document.body) && asking) focusQuestion(asking.id)
+  })
+})
+
 function onkeydown(event: KeyboardEvent) {
   if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return
   event.preventDefault()
@@ -933,16 +961,21 @@ function focusField() {
 // Answers
 
 /** The field of a question for other words than its choices. They are written where one writes anyway. */
-const ownField = $derived(
-  asking?.kind === 'form' && !asking.only_skip ? formOf(asking.request).own : undefined,
-)
+const ownForm = $derived.by(() => {
+  if (asking?.kind !== 'form' || asking.only_skip) return
+  const form = formOf(asking.request)
+  return form.own ? form : undefined
+})
+/** The conversations whose words are on their way with an answer. Nobody sends them twice. */
+let onTheirWay = $state.raw<ReadonlySet<string>>(new Set())
+const isAnswering = $derived(Boolean(conversation && onTheirWay.has(conversation.id)))
 /**
  * The question that the words in the field answer, with a “No” to what an agent asks for. Only words that began while it was
  * asked: what somebody was writing before is a message, whatever is asked meanwhile.
  */
 let instead = $state<string>()
 $effect(() => {
-  const takesWords = asking?.kind === 'permission' || ownField !== undefined
+  const takesWords = asking?.kind === 'permission' || ownForm !== undefined
   const id = asking && takesWords && !answered.has(keyOf(asking.id)) ? asking.id : undefined
   const isEmpty = !text.trim() && cards.length === 0
   untrack(() => {
@@ -963,11 +996,13 @@ async function answer(request: string, given: Answer, words?: string) {
   const key = keyOf(request)
   if (answered.has(key)) return
   answered = new Set([...answered, key])
-  const { [request]: _, ...others } = notes
+  const { [key]: _, ...others } = notes
   notes = others
   const { id } = conversation
+  if (words) onTheirWay = new Set([...onTheirWay, id])
   const card = document.activeElement?.closest('.asks > :is(article, form)')
   const result = await talks.answer(id, request, given)
+  if (words) onTheirWay = new Set([...onTheirWay].filter((one) => one !== id))
   if (result.result === 'done') {
     drafts.write(`${id} ${request}`, '')
     if (words) drafts.sent(id, words)
@@ -983,16 +1018,34 @@ async function answer(request: string, given: Answer, words?: string) {
   answered = new Set([...answered].filter((one) => one !== key))
   const reason =
     result.reason ?? 'Flab didn’t answer, so nobody knows whether your answer arrived.'
-  if (conversation?.id === id) notes = { ...notes, [request]: visibly(reason) }
+  notes = { ...notes, [key]: visibly(reason) }
+  if (conversation?.id !== id) return
+  // Somebody writes for another question, which stays then. This one is the next.
+  if (instead && instead !== request && text.trim()) return
+  // Back to the question that it was for. The same words are for it, and no message.
+  wanted = request
+  if (words && text === words) instead = request
+  await tick()
+  const at = document.activeElement
+  if (at === document.body || at?.closest('.asks > :is(article, form) button'))
+    focusQuestion(request)
 }
+
+/** An answer to another question than the one in sight failed. */
+const comesBack = $derived(
+  open.some(({ id }) => id !== asking?.id && notes[keyOf(id)] && !answered.has(keyOf(id))),
+)
 
 /** To the next question, or else to the field. Neither does something by itself. */
 function goOn(from: string) {
   const next = open.find(({ id }) => id !== from && !answered.has(keyOf(id)))
   if (!next) return focusField()
   wanted = next.id
-  void tick().then(() => document.getElementById(`${id}-${next.id}-title`)?.focus())
+  void tick().then(() => focusQuestion(next.id))
 }
+
+const focusQuestion = (request: string) =>
+  document.getElementById(`${id}-${request}-title`)?.focus()
 
 // Each question is shown from its start.
 $effect(() => {
@@ -1107,7 +1160,7 @@ const said = $derived(
 /** What stands in an empty field. */
 function hintFor() {
   if (!conversation) return 'Say what you want to know or change'
-  if (instead) return ownField ? 'Or say something else' : 'Or say what to do instead'
+  if (instead) return ownForm ? 'Or say something else' : 'Or say what to do instead'
   if (isWorking) return 'Write, also while it works'
   return 'Say what to do next'
 }
@@ -1271,7 +1324,7 @@ $effect(() => {
                   engine={engineName}
                   steady={asks}
                   sent={answered.has(keyOf(asking.id))}
-                  problem={notes[asking.id]}
+                  problem={notes[keyOf(asking.id)]}
                   kept={drafts.of(`${conversation.id} ${asking.id}`)?.text ?? ''}
                   onKeep={(json) => drafts.write(`${conversation.id} ${asking.id}`, json)}
                   onAnswer={(given) => answer(asking.id, given)}
@@ -1285,16 +1338,16 @@ $effect(() => {
                   {folder}
                   steady={asks}
                   sent={answered.has(keyOf(asking.id))}
-                  problem={notes[asking.id]}
+                  problem={notes[keyOf(asking.id)]}
                   onAnswer={(given) => answer(asking.id, given)}
                 />
               {/if}
             {/key}
           </section>
         {/if}
-        {#if waiting.length > 0}
+        {#if shownWaiting.length > 0}
           <ul class="waiting" aria-label="Messages that wait to be sent">
-            {#each waiting as message, index (message.id)}
+            {#each shownWaiting as message, index (message.id)}
               <li class="one">
                 <p>
                   {#if !talk?.held}
@@ -1391,6 +1444,11 @@ $effect(() => {
         </p>
       {/if}
       {#if problem}<p class="one problem wrong" role="alert"><span>{problem}</span></p>{/if}
+      {#if comesBack}
+        <p class="one problem wrong" role="alert">
+          <span>Something went wrong with your answer before. That question comes back after this one.</span>
+        </p>
+      {/if}
       {#if !conversation && !isShown && unshown}
         <p class="one problem wrong" role="alert">
           <span>
@@ -1507,11 +1565,11 @@ $effect(() => {
             class={['round send', instead && text.trim() && 'says']}
             aria-label={instead && text.trim() ? undefined : 'Send'}
             title={instead && text.trim() ? undefined : 'Send (Enter)'}
-            aria-disabled={phase === 'sending' || adding || !sends.ready || !text.trim() || !isKnown}
+            aria-disabled={phase === 'sending' || adding || isAnswering || !sends.ready || !text.trim() || !isKnown}
             aria-describedby={cards.length > 0 ? `${id}-along-count` : undefined}
             onclick={send}
           >
-            {#if instead && text.trim()}{ownField ? 'Answer with this' : 'No, and send this'}{/if}
+            {#if instead && text.trim()}{ownForm ? 'Answer with this' : 'No, and send this'}{/if}
             <Icon path="M12 19V5M6 11l6-6 6 6" />
           </button>
         </div>
@@ -1520,11 +1578,11 @@ $effect(() => {
         id="{id}-hint"
         class={[
           'hint',
-          !(phase === 'sending' && !isSending) && !(!conversation && !isShown && !unshown) && 'words',
+          !(phase === 'sending' && !isSending) && !isAnswering && !(!conversation && !isShown && !unshown) && 'words',
         ]}
         hidden={talk?.closing !== undefined}
       >
-        {#if phase === 'sending' && !isSending}
+        {#if isAnswering || (phase === 'sending' && !isSending)}
           Sending…
         {:else if !conversation && !isShown && !unshown}
           Flab is loading the choices for this conversation. You can send it then.
