@@ -435,6 +435,9 @@ fn an_engine_that_takes_no_pictures_gets_none_and_the_person_is_told() {
         about["harness"]["operations"]["take_pictures"]["state"],
         "cannot"
     );
+    // Asking for the conversation once more tries nothing again.
+    let again = server.post("/api/conversations", &new);
+    assert!(!again["held"].is_null(), "{again:#}");
 
     // Now it is known, and no other one is taken.
     let other = add(&server, &gif(6, 6));
