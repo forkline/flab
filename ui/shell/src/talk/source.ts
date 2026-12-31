@@ -320,6 +320,8 @@ export interface EngineCheck {
   /** `state` is `tried`, `other` or `unknown`, and a newer Flab can know more. */
   tried: { state: string; versions: string[] }
   signed_in: boolean | null
+  /** When that was so, if Flab found it out earlier and not for this answer. */
+  signed_in_at?: string
 }
 
 export interface Talks {

@@ -257,3 +257,23 @@ test('of an engine, other tried versions are only named if this one is another',
   expect(said('partly')).toBe(plain)
   expect(said('other', [])).toBe(plain)
 })
+
+test('a sign-in that Flab kept is said with its time, and one of now without', () => {
+  const said = (signed_in: boolean | null, signed_in_at?: string) =>
+    checkOf({
+      name: 'Engine',
+      sign_in_with: 'engine',
+      version: '2.0',
+      tried: { state: 'tried', versions: ['2.0'] },
+      signed_in,
+      signed_in_at,
+    })
+  expect(said(true)).toBe('Engine 2.0 · signed in')
+  // Where the browser is, so only the form of the time is held.
+  expect(said(true, '2026-12-31T12:40:57.972423894Z')).toMatch(
+    /^Engine 2\.0 · signed in when checked on \w{3},? 31 Dec 2026, \d\d:\d\d$/,
+  )
+  expect(said(false, '2026-12-31T12:40:00Z')).toContain('· not signed in when checked on ')
+  expect(said(true, 'soon')).toBe('Engine 2.0 · signed in when last checked')
+  expect(said(null)).toBe('Engine 2.0 · Flab couldn’t tell whether it is signed in')
+})
