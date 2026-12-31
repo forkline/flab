@@ -187,6 +187,69 @@ test('one that makes a tool can be told apart in the list of conversations', asy
   await expect(page).toHaveURL(new RegExp(`#tools/make/${id}$`))
 })
 
+/** A tool with a field, and nothing else. */
+const writer = {
+  'extension.yaml': 'kind: tool\ntitle: Notes\n',
+  'main.ts': `import { connect } from '@forkline/flab-tool'
+await connect()
+document.body.append(document.createElement('input'))
+`,
+}
+
+test('who presses a field in the tool types there, also right after opening the page', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ maker: [[shows('notes', writer)], [{ say: 'It is.' }]] })
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await openMaking(page)
+  await send(page, 'A field for my notes')
+  await endedTurns(bench, await idOfMaking(page), 1)
+  const field = madeTool(page).locator('input')
+
+  await page.reload()
+  await field.click()
+  await page.keyboard.type('first', { delay: 30 })
+  await expect(field).toHaveValue('first')
+  await expect(wish(page)).toHaveValue('')
+
+  // Right after a message too.
+  await wish(page).click()
+  await page.keyboard.type('Is it done?')
+  const button = page.getByRole('button', { name: 'Send', exact: true })
+  await untilItCounts(button)
+  await page.keyboard.press('Enter')
+  await expect(wish(page)).toHaveValue('')
+  await field.click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' second', { delay: 30 })
+  await expect(field).toHaveValue('first second')
+  await expect(wish(page)).toHaveValue('')
+})
+
+test('a conversation with a tool leaves the keyboard alone, and one without brings it to the field', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ maker: [[{ say: 'What for?' }], [shows('notes', writer)]] })
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await openMaking(page)
+  await send(page, 'A field for my notes')
+  const id = await idOfMaking(page)
+  await endedTurns(bench, id, 1)
+  await page.reload()
+  await expect(wish(page)).toBeFocused()
+
+  await send(page, 'For today')
+  await endedTurns(bench, id, 2)
+  await page.reload()
+  await expect(madeTool(page).locator('input')).toBeVisible()
+  await expect(wish(page)).toBeVisible()
+  await expect(wish(page)).not.toBeFocused()
+})
+
 test('without a tool in the end, it says so and what to do', async ({ page, create }) => {
   const bench = await create({ maker: [[{ say: 'What should it count, runs or work items?' }]] })
   await bench.serve(undefined, [])
@@ -225,7 +288,7 @@ async function changeCounter(page: Page, bench: Bench) {
   await bench.serve(undefined, [])
   await bench.open(page)
   await command(page, 'Ask for a change in Counter')
-  await expect(wish(page)).toBeFocused()
+  await expect(wish(page)).toBeVisible()
   await look(page)
   await expect(madeTool(page).getByRole('button', { name: 'Pressed 0' })).toBeVisible()
 }

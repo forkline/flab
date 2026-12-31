@@ -252,14 +252,8 @@ async function until(
   }
 }
 
-/**
- * The page brings the keyboard to the field of the conversation, and for some seconds a tool that takes
- * it from there doesn't get it. A person who chose something in the preview has left that field with a
- * press, and `selectOption` presses nothing. So this presses beside the tool first.
- */
-async function writeInto(preview: Locator, text: string) {
-  await preview.page().getByRole('region', { name: 'What it makes' }).getByRole('heading').click()
-  return until(preview, async (body) => {
+const writeInto = (preview: Locator, text: string) =>
+  until(preview, async (body) => {
     const field = body.locator('input:not([type=checkbox], [type=radio]), textarea').first()
     if (!(await field.isVisible())) return 'there is no field to write into'
     await field.fill(text, { timeout: 2_000 })
@@ -272,7 +266,6 @@ async function writeInto(preview: Locator, text: string) {
     await button.click({ timeout: 2_000 })
     return undefined
   })
-}
 
 /** Runs in the frame of the tool. */
 function whatIsWrong(body: Element, { rows, inOrder, without = [] }: Look): string | undefined {

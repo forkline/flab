@@ -1,6 +1,7 @@
 // Flab puts this before everything else in the page of a tool. It says that somebody pressed
-// something for the tool, and never what. A Tab only passes by, and a key that is held down can have
-// begun elsewhere. Escape, Ctrl+K and Ctrl+I are for Flab, and a key such as Shift does nothing alone.
+// something for the tool, with a key or without one, and never what. A Tab only passes by, and a key
+// that is held down can have begun elsewhere. Escape, Ctrl+K and Ctrl+I are for Flab, and a key such as
+// Shift does nothing alone.
 {
   const { port1, port2 } = new MessageChannel()
   // Taken before the tool's own code can put something else in their place.
@@ -18,7 +19,7 @@
     addEventListener(
       type,
       (event) => {
-        if (event.isTrusted && counts(event)) tell([now(), time(event)])
+        if (event.isTrusted && counts(event)) tell([now(), time(event), type === 'pointerdown'])
       },
       true,
     )

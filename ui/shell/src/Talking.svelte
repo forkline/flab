@@ -138,11 +138,22 @@ export function toField() {
     target?.dispatchEvent(new Event('flab:chosen', { bubbles: true }))
   })
 }
-// Nothing else is there to decide first.
+// Before the first message for something new, nothing else is there to decide. Where a tool is shown,
+// who opens the page can want to go there as well.
 $effect(() => {
   void draftNow
   if (hasStarted.has(id)) hasStarted.delete(id)
-  else untrack(toField)
+  else if (id) opened = id
+  else if (!untrack(() => tool)) untrack(toField)
+})
+/** The conversation that the person came to, until it is there. */
+let opened = $state<string>()
+$effect(() => {
+  if (!opened || talk?.ref.id !== opened) return
+  opened = undefined
+  const isEmpty = !talk.tools?.length && !talk.workspace
+  // Whoever went somewhere meanwhile stays there.
+  if (isEmpty && document.activeElement === document.body) untrack(toField)
 })
 /** Those that began here, whose field has the keyboard already. */
 const hasStarted = new Set<string | undefined>()
