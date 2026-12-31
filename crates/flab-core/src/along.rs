@@ -279,6 +279,7 @@ impl Core {
             "flab/product" => self.product_card(id),
             "flab/work" => self.work_card(id),
             "flab/run" => self.run_card(id),
+            "flab/tool" => self.tool_card(id),
             kind if kind.starts_with("flab/") => Err(Error::NotFound(format!(
                 "Flab has no card for a {}",
                 &kind[5..]

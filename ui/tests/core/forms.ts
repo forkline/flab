@@ -15,7 +15,12 @@ export async function goTo(page: Page, path: string) {
   }, path)
   // Connections were a page of Tools, and their old address still leads there.
   if (path.startsWith('tools/') && !path.startsWith('tools/connect'))
-    await expect(page.getByRole('link', { name: 'All tools' })).toBeVisible()
+    await expect(
+      page
+        .getByRole('link', { name: 'All tools' })
+        // Where a tool is made, the title leads back.
+        .or(page.getByRole('heading', { level: 1 }).getByRole('link', { name: 'Tools' })),
+    ).toBeVisible()
 }
 
 /** Types what a field has to say, and leaves the field. */
@@ -68,14 +73,25 @@ export async function save(page: Page) {
 /** The messages of the commits, the newest first. */
 export const log = (bench: Bench) => bench.git('flab', 'log', '--format=%s').split('\n')
 
-/** Asks an agent for a tool, or for a change in one, and gives back the id of the run. */
+/**
+ * A request that was made as a run, as the page did before “Ask an agent” was a conversation. Those
+ * stay readable, and can be finished. Opens it, and gives back the id of the run.
+ */
 export async function askFor(page: Page, text: string, tool?: string): Promise<string> {
-  await goTo(page, tool ? `tools/change/${tool}` : 'tools/ask')
-  const label = tool ? 'What should change?' : 'What are you missing?'
-  await form(page).getByLabel(label).fill(text)
-  await form(page).getByRole('button', { name: 'Ask an agent' }).click()
-  await page.waitForURL(/#tools\/ask\/.+/)
-  return decodeURIComponent(new URL(page.url()).hash.split('/')[2] ?? '')
+  const run = await page.evaluate(
+    async (body) => {
+      const headers = {
+        Authorization: `Bearer ${localStorage.getItem('key')}`,
+        'Content-Type': 'application/json',
+      }
+      const answer = await fetch('/api/tool-requests', { method: 'POST', headers, body })
+      if (!answer.ok) throw new Error(await answer.text())
+      return answer.json()
+    },
+    JSON.stringify({ text, ...(tool && { tool }), key: crypto.randomUUID() }),
+  )
+  await goTo(page, `tools/ask/${run.ref.id}`)
+  return run.ref.id
 }
 
 /** Looks at what the agent made, and keeps it. */

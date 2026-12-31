@@ -1,7 +1,7 @@
 /** The first screen of the day, with a real core. */
 import { readFileSync, rmSync, writeFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { allowClipboard, command, pressToOpen, pressUntil, slot, title } from '../flab.ts'
+import { allowClipboard, allowIt, command, pressToOpen, pressUntil, slot, title } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import { approve, write } from './bench.ts'
@@ -40,7 +40,7 @@ async function allowTickets(page: Page, title = 'My work') {
   await slot(page, parts.needs)
     .getByRole('button', { name: `Look at the command of ${title}` })
     .click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 

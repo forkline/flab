@@ -102,7 +102,7 @@ enum Step {
 }
 
 /// Flab's own files, which are what one of yours begins from.
-fn flabs_own(name: &str) -> Option<&'static str> {
+pub(super) fn flabs_own(name: &str) -> Option<&'static str> {
     Some(match name {
         "today" => include_str!("../../workspaces/today.yaml"),
         "work" => include_str!("../../workspaces/work.yaml"),
@@ -689,7 +689,7 @@ fn shareable(flab: &Path, id: &str, connection: Option<&str>) -> bool {
 
 /// The draft of a file with the layout that was arranged. What a panel, a group or a column has in
 /// the file and the arrangement doesn't say stays.
-fn merged(
+pub(super) fn merged(
     mut draft: Value,
     arranged: &Arrangement,
     (name, own): (&str, &BTreeMap<String, Value>),

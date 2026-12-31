@@ -10,7 +10,9 @@ const flab = await connect<{
 const rows = conversations(document.body, {
   label: 'Conversations',
   empty: 'What you talk about is listed here.',
-  onSelect: ({ ref }) => {
+  onSelect: ({ ref, makes }) => {
+    // It is in Tools, beside what it makes.
+    if (makes) return void flab.show(ref)
     rows.change({ selected: ref.id })
     flab.select('conversation', ref)
   },

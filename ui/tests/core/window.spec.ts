@@ -5,7 +5,8 @@
 import type { Page } from '@playwright/test'
 import { command, slot, tool } from '../flab.ts'
 import { type Bench, expect, saved, test } from './base.ts'
-import { form, goTo } from './forms.ts'
+import { goTo } from './forms.ts'
+import { wish } from './making.ts'
 import { field, openTalk, press } from './talking.ts'
 import { add, itemTitle, row } from './work.ts'
 
@@ -244,7 +245,7 @@ test('what was typed and not sent is still there after the window was closed', a
   await dialog(page).getByLabel('What to do').fill('A run')
   await page.keyboard.press('Escape')
   await goTo(page, 'tools/ask')
-  await form(page).getByLabel('What are you missing?').fill('A tool')
+  await wish(page).fill('A tool')
   // Nothing would be lost, so nothing asks before the window closes.
   await saved(page)
   await page.close()
@@ -259,7 +260,7 @@ test('what was typed and not sent is still there after the window was closed', a
   await expect(dialog(again).getByLabel('What to do')).toHaveValue('A run')
   await again.keyboard.press('Escape')
   await goTo(again, 'tools/ask')
-  await expect(form(again).getByLabel('What are you missing?')).toHaveValue('A tool')
+  await expect(wish(again)).toHaveValue('A tool')
 })
 
 test('Flab’s own window says nothing about the browser', async ({ page, create }) => {

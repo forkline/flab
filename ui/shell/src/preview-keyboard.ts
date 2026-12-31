@@ -11,7 +11,14 @@
  */
 import { on } from 'svelte/events'
 import { guardsKeyboard } from './offline.ts'
-import { createKeyboardGuard, isBrought, rightOfClick, tookIt } from './talk/keyboard.ts'
+import {
+  createKeyboardGuard,
+  isBrought,
+  pressedIn,
+  rightOfClick,
+  tookIt,
+  wentIn,
+} from './talk/keyboard.ts'
 
 /** The frames of the open previews, with the place beside each where no key does anything. */
 const open = new Map<Element, () => HTMLElement | undefined>()
@@ -61,7 +68,8 @@ function goesInto(event: Event) {
   // A form that has just closed has no field to go back to.
   const isBack = field?.checkVisibility() && guard.takeBack(event)
   const isByTab = last.isTab && event.timeStamp - last.time < atOnce
-  if (isMeant || isBack || isByTab) before = { at: activeElement, wasActive: true }
+  const isPressed = wentIn(activeElement, event.timeStamp, last.time)
+  if (isMeant || isBack || isByTab || isPressed) before = { at: activeElement, wasActive: true }
   else if (!guardsKeyboard) watch()
 }
 
@@ -88,11 +96,14 @@ export function notePresses(frame: Element) {
       // Each page has a clock of its own. The message that took the shortest tells best how far this
       // one is ahead, and never too little. So a press can seem later than it was only by that.
       let ahead = Infinity
-      port.onmessage = ({ data: [sent, pressed] }: MessageEvent<[number, number?]>) => {
+      port.onmessage = ({
+        data: [sent, pressed, isPointer],
+      }: MessageEvent<[number, number?, boolean?]>) => {
         ahead = Math.min(ahead, performance.now() - sent)
         if (pressed === undefined) return
         const time = pressed + ahead
         if (!inTool || time > inTool.time) inTool = { frame, time }
+        if (isPointer) pressedIn(frame, time)
       }
     },
     forget() {

@@ -50,6 +50,9 @@ pub enum Edit {
     ToCode { base: Option<String> },
     /// Bring back the files of the tool as they were after a commit.
     GoBack { commit: String },
+    /// Undo the commit with which the person kept what an agent made in a conversation. They can keep
+    /// it again after it.
+    TakeBack { conversation: InTalk },
     /// Make a copy of the tool with this name that came with Flab.
     Copy {},
     /// Remove the tool.
@@ -174,14 +177,14 @@ pub(super) struct Copied {
     by: Asker,
 }
 
-struct Planned {
-    plan: Plan,
-    edits: Edits,
-    now: Now,
+pub(super) struct Planned {
+    pub(super) plan: Plan,
+    pub(super) edits: Edits,
+    pub(super) now: Now,
 }
 
 /// What an edit comes to.
-enum Wanted {
+pub(super) enum Wanted {
     Edits {
         /// All files that the tool should have.
         files: Files,
@@ -273,18 +276,22 @@ impl Tools {
             Edit::Take { .. } => commands_in(&files),
             _ => Vec::new(),
         };
-        let Some(mut planned) = plan(&repository, tool, now, files, message, lost)? else {
+        let Some(planned) = plan(&repository, tool, now, files, message, lost, runs)? else {
+            // No plan named its commands, so they ask for themselves.
+            self.note_yes(tool, edit, &[], by)?;
             self.note(tool, (edit, made), flab, by)?;
+            self.note_talk(tool, edit, None, by)?;
             return Ok(Step::Done(Edited::Same {}));
         };
-        planned.plan.runs = runs;
         let Planned { plan, edits, now } = planned;
         if let Some(held) = held.filter(|_| agreed == Some(plan.agree.as_str())) {
             let last = plan.commits.last().map_or("", String::as_str);
             let first = plan.commits.first().map_or("", String::as_str);
             let commit = repository.change(&held, tool, &now, &edits, [first, last])?;
             drop(held);
+            self.note_yes(tool, edit, &plan.runs, by)?;
             self.note(tool, (edit, made), flab, by)?;
+            self.note_talk(tool, edit, Some(&commit), by)?;
             self.want();
             return Ok(Step::Done(Edited::Done { commit }));
         }
@@ -304,7 +311,7 @@ impl Tools {
     }
 
     /// The files that the tool should have after an edit.
-    fn wanted(
+    pub(super) fn wanted(
         &self,
         repository: &Repository,
         tool: &str,
@@ -391,6 +398,19 @@ impl Tools {
                 }
                 format!("Bring back the tool {tool} from {}", short(commit))
             }
+            Edit::TakeBack { conversation } => {
+                let commit = made_there::kept_with(&self.shared.core, tool, conversation)?;
+                files = repository.before(tool, &commit)?;
+                // It is like that already if Flab ended before it could say so.
+                let changes = repository.changes(tool)?;
+                let is_last = changes.first().is_some_and(|last| last.commit == commit);
+                if !is_last && files != now.files {
+                    let message = "the tool was changed since you kept it. Its history has every \
+                                   version, and brings one back";
+                    return Err(Error::Conflict(message.to_owned()));
+                }
+                format!("Take back the tool {tool}")
+            }
             Edit::Copy {} => {
                 if !is_new {
                     return Err(Error::Conflict(format!(
@@ -418,8 +438,44 @@ impl Tools {
         })
     }
 
+    /// The plan names the commands of the tool beside the button that keeps it, so that press is the
+    /// yes to them. "Keep" of a workspace names none, and is no yes. `named` are those of the plan.
+    fn note_yes(&self, tool: &str, edit: &Edit, named: &[String], by: &Asker) -> Result<()> {
+        match edit {
+            Edit::Take { .. } if named.is_empty() => Ok(()),
+            Edit::Take { .. } => self.yes_by_keeping(tool, &self.folder_of(tool)?, by),
+            Edit::Remove {} => self.forget_yes(tool),
+            Edit::TakeBack { .. } if self.repository()?.now(tool)?.files.is_empty() => {
+                self.forget_yes(tool)
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// Writes into the conversation what the person did with its tool. `commit` did it.
+    pub(super) fn note_talk(
+        &self,
+        tool: &str,
+        edit: &Edit,
+        commit: Option<&str>,
+        by: &Asker,
+    ) -> Result<()> {
+        let core = &self.shared.core;
+        match edit {
+            Edit::Take {
+                conversation: Some(of),
+                ..
+            } => {
+                let kept = self.repository()?.now(tool)?.files;
+                made_there::keep(core, tool, of, (&kept, commit), by)
+            }
+            Edit::TakeBack { conversation } => made_there::take_back(core, tool, conversation, by),
+            _ => Ok(()),
+        }
+    }
+
     /// Remembers which tool takes the place of one of Flab's.
-    fn note(
+    pub(super) fn note(
         &self,
         tool: &str,
         (edit, made): (&Edit, Option<&Made>),
@@ -428,11 +484,6 @@ impl Tools {
     ) -> Result<()> {
         let copied = self.copied(tool);
         let folder = self.folder_of(tool)?;
-        match edit {
-            Edit::Take { .. } => self.yes_by_keeping(tool, &folder, by)?,
-            Edit::Remove {} => self.forget_yes(tool)?,
-            _ => {}
-        }
         let known = copied.filter(|copied| copied.folder == folder);
         // A new tool with the name of an old copy is something else.
         let is_new = match edit {
@@ -456,15 +507,7 @@ impl Tools {
                 used: true,
                 ..known
             }),
-            Edit::Save { .. } | Edit::Take { .. } | Edit::ToCode { .. } => {
-                if let Edit::Take {
-                    conversation: Some(of),
-                    ..
-                } = edit
-                {
-                    let kept = self.repository()?.now(tool)?.files;
-                    made_there::keep(&self.shared.core, tool, of, &kept, by)?;
-                }
+            Edit::Save { .. } | Edit::Take { .. } | Edit::TakeBack { .. } | Edit::ToCode { .. } => {
                 if is_new {
                     let _ = fs::remove_file(self.copied_file(tool));
                 }
@@ -699,14 +742,16 @@ fn commands_in(files: &Files) -> Vec<String> {
     commands.map(|(_, command)| command.to_string()).collect()
 }
 
-/// Nothing if the tool already has exactly these files.
-fn plan(
+/// Nothing if the tool already has exactly these files. `runs` are the commands that the person says
+/// yes to with it.
+pub(super) fn plan(
     repository: &Repository,
     tool: &str,
     now: Now,
     wanted: Files,
     message: String,
     lost: Vec<String>,
+    runs: Vec<String>,
 ) -> Result<Option<Planned>> {
     let mut edits = Edits::new();
     for name in now.files.keys().filter(|name| !wanted.contains_key(*name)) {
@@ -741,15 +786,23 @@ fn plan(
         commits.push(format!("Keep what was changed by hand in {tool}"));
     }
     commits.push(message);
+    let first: Vec<_> = first.into_iter().map(path).collect();
+    let stays = if is_removed {
+        repository.ignored(tool)?
+    } else {
+        Vec::new()
+    };
+    let notes = repository.left_out();
 
     let mut hash = Sha256::new();
     let mut add = |part: &[u8]| {
         hash.update((part.len() as u64).to_le_bytes());
         hash.update(part);
     };
-    for text in commits.iter().chain(&lost).chain(first.iter().copied()) {
-        add(text.as_bytes());
-    }
+    // All that the person reads. The files are below, and the commands can be in one that stays as it
+    // is.
+    let read = json!([repository.flab(), commits, lost, first, runs, stays, notes]);
+    add(read.to_string().as_bytes());
     for (name, file) in &edits {
         add(name.as_bytes());
         for side in [now.files.get(name), file.as_ref()] {
@@ -762,16 +815,12 @@ fn plan(
         folder: repository.flab().to_owned(),
         files,
         diff: String::new(),
-        first: first.into_iter().map(path).collect(),
+        first,
         commits,
         lost,
-        runs: Vec::new(),
-        stays: if is_removed {
-            repository.ignored(tool)?
-        } else {
-            Vec::new()
-        },
-        notes: repository.left_out(),
+        runs,
+        stays,
+        notes,
     };
     Ok(Some(Planned { plan, edits, now }))
 }
@@ -920,7 +969,7 @@ fn quoted(text: &str) -> String {
 }
 
 /// Only the person, on the page: no tool, no agent and no program.
-pub(super) fn may_edit(by: &Asker) -> Result<()> {
+pub(crate) fn may_edit(by: &Asker) -> Result<()> {
     if by.who == Who::Person {
         return Ok(());
     }
@@ -928,7 +977,7 @@ pub(super) fn may_edit(by: &Asker) -> Result<()> {
     Err(Error::NotAllowed(message.to_owned()))
 }
 
-pub(super) fn check_name(tool: &str) -> Result<()> {
+pub(crate) fn check_name(tool: &str) -> Result<()> {
     match check_tool_name(tool, Path::new("")) {
         None => Ok(()),
         Some(problem) => {

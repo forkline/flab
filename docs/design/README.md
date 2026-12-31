@@ -26,7 +26,7 @@ Paper and Night are the default, and Ink and Blueprint optional.
 | **Runs** | A control room with many panels |
 | **Factories** | A canvas with the stages, next to the YAML that says the same |
 | **Experiments** | A case-by-case table, with anything that got worse highlighted |
-| **Tools** | Your tools, a live preview, a form and an "ask an agent" box |
+| **Tools** | Your tools, a live preview, a form, and "Ask an agent": a conversation with what it makes beside it |
 
 ![Ink](ink.webp)
 
@@ -49,11 +49,12 @@ The first round, before choosing a layout for each workspace.
 
 ## Making by talking
 
-Making by talking was accepted on 28 December 2026, and how the queue works is still proposed. Only the first part is built, a preview that opens by itself ([the plan](../plans/live-making.md#the-parts)). Each plays by itself: press "Play", or go through it with the arrows. They need no network, switch between Paper and Night, and all data in them is made up.
+Making by talking was accepted on 28 December 2026, and how the queue works is still proposed. A preview that opens by itself, the engine in the field, and "Ask an agent" with one tool beside it are built ([the plan](../plans/live-making.md#the-parts)). Each plays by itself: press "Play", or go through it with the arrows. They need no network, switch between Paper and Night, and all data in them is made up.
 
 | | What it shows |
 | --- | --- |
-| [A tool](prototypes/live-tools.html) | "Ask an agent" as a conversation, the preview beside it, a version that fails and is repaired, another model, pointing, "Keep" |
+| [From one tool to a workspace](prototypes/live-making.html) | One conversation for all of it: a tool from "Ask an agent", a list at its left, a second tool below, pointing at a panel, moving one yourself, "Undo", and one "Keep". Also on a phone. |
+| [A tool](prototypes/live-tools.html) | "Ask an agent" as a conversation, the preview beside it, a version that fails and is repaired, another model, pointing, "Keep". Also on a phone. |
 | [A workspace](prototypes/live-workspace.html) | The sentence of [the film](../../README.md), "Show my runs as a factory floor", with the panel that Claude Code wrote then, [unchanged](../../examples/tools/factory-floor-one-sentence). A place, a plain version, the floor, using it, and then changes with marks, one undo for each step, a command that asks, and "Keep" for all. The waiting plays 8 times faster. **Press "Waiting 8 times faster", and it takes as long as it is,** under 4 minutes in all. That the first agent needed 92 seconds and a small change 11 was measured. The times in between are aims. |
 | [The queue](prototypes/live-queue.html) | Four conversations at once: answering, going on, a reply while you write, a permission, putting one off, staying in one |
 | [On a phone](prototypes/live-phone.html) | "Talk" and "Look", one after the other. The queue has its own look at this width too. |

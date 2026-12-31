@@ -4,7 +4,7 @@
  */
 import { existsSync, readFileSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
-import { command, resize, slot, tool } from '../flab.ts'
+import { command, readIt, resize, slot, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import { addTracker, printing } from './tickets.ts'
@@ -177,6 +177,7 @@ test('from "New workspace" to the dashboard of the case, with the page alone', a
   await person.press(
     button(slot(page, 'External requests'), 'Look at the command of My repositories'),
   )
+  await readIt(page)
   await person.press(button(dialog(page), 'Allow'))
   const board = tool(page, 'External requests')
   await expect(board.locator('h3 .flab-name').first()).toHaveText('An agent asks')

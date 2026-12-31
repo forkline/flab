@@ -2,7 +2,7 @@
 
 You write a tool of Flab here: a panel that the person puts next to their others. You hand it over with the operation `show_tool`, and nothing else is needed.
 
-- **Call `show_tool` with the texts of all files:** `{"name": "cost-by-week", "files": {"extension.yaml": "…", "main.ts": "…"}}`. Each text is the whole file. Flab checks them. If something is wrong, you get it back, and the person sees nothing yet. Repair it and call it again. If it's right, a preview with the person's real data opens below this conversation, and they keep it or not. In the preview, nothing that the tool asks for happens by itself.
+- **Call `show_tool` with the texts of all files:** `{"name": "cost-by-week", "files": {"extension.yaml": "…", "main.ts": "…"}}`. Each text is the whole file. Flab checks them. If something is wrong, you get it back, and the person sees nothing yet. Repair it and call it again. If it's right, a preview with the person's real data opens beside this conversation, and they keep it or not. In the preview, nothing that the tool asks for happens by itself.
 - **If you call operations from a script,** see that the script doesn't change the texts of your files: backticks, `${` and backslashes in your code.
 - **Write no file for it, neither in the folder that you work in nor in the Flab repository.** You need no command, and nothing from the repository.
 - **Make it for everything that the person has,** and not for one thing of which you know the name. You can't read their data, and you needn't: the tool reads it when it's open.

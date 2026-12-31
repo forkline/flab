@@ -188,38 +188,40 @@ Without the library, the theme is `theme` in the first message, and later messag
 
 ## The shell
 
-| Part                                                         | Where                                                                        |
-| ------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| Which panels are in Flab's own workspaces                    | `../crates/flab-core/src/workspaces/*.yaml`, read by `shell/server/`         |
-| Their icons, and the pages that no file says                 | `shell/src/workspaces.ts`                                                    |
-| Where the panels are                                         | `shell/src/layout.ts` and `WorkspaceView.svelte`                             |
-| Which tools are open, and what each one follows              | `shell/src/board.svelte.ts`                                                  |
-| Commands                                                     | `shell/src/App.svelte`                                                       |
-| Signing in, and the key of this page                         | `shell/src/session.svelte.ts` and `SignIn.svelte`                            |
-| What a tool's messages may do                                | `shell/src/host.ts` and `messages.ts`                                        |
-| Talking to the core                                          | `shell/src/core.ts` for requests, `events.ts` for the stream                 |
-| What was read, and who has to hear that it changed           | `shell/src/data.ts`                                                          |
-| Following a conversation                                     | `shell/src/following.ts`                                                     |
-| Talking to an engine, below every tool with `talks`          | `shell/src/talk/`, which begins with `Strip.svelte`                          |
-| Why a press counts only for what was there                   | `shell/src/talk/steady.svelte.ts`                                            |
-| Kinds, actions and events that tools add                     | `shell/src/shared.ts`                                                        |
-| What a panel follows, and what can be done there             | `shell/src/PanelMenu.svelte`                                                 |
-| Which daily file a tool shows, for the person only           | `shell/src/DayFile.svelte`                                                   |
-| The rules for what needs you                                 | `tool/src/attention.ts`                                                      |
-| Sample data                                                  | `shell/src/fixtures.ts`                                                      |
-| The list of tools, and their mistakes                        | `shell/src/ToolList.svelte` and `ProblemList.svelte`                         |
-| The pages of the Tools workspace                             | `shell/src/ToolsRoom.svelte`                                                 |
-| The form for panels                                          | `shell/src/panel-form.svelte.ts`, `PanelPage.svelte` and `Preview.svelte`    |
-| Asking an agent for a tool, and what comes back              | `shell/src/AskTool.svelte`, `AskedTool.svelte` and `asked.ts`                |
-| The preview of what an agent made, which opens by itself     | `shell/src/OpenPreview.svelte` and `opening.svelte.ts`                       |
-| What such a preview can do                                   | `inPreview` in `shell/src/host.ts`, `preview-copy.ts` and `WouldLine.svelte` |
-| Keeping the keyboard out of it, and what a press in it is    | `shell/src/preview-keyboard.ts`                                              |
-| Closing one that leaves the page no time                     | `shell/src/page-time.ts` and `opening.svelte.ts`                             |
-| What a tool may do, in words                                 | `shell/src/rights.ts`                                                        |
-| Choosing a part of a tool                                    | `tool/src/point.ts`                                                          |
-| Asking before something in the Flab repository changes       | `shell/src/editor.svelte.ts` and `EditPlan.svelte`                           |
-| Theme and place of the navigation, remembered in the browser | `shell/src/settings.svelte.ts`                                               |
-| Reading a theme file                                         | `shell/src/theme-file.ts`, used by `shell/server/themes.ts` during the build |
+| Part                                                           | Where                                                                        |
+| -------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Which panels are in Flab's own workspaces                      | `../crates/flab-core/src/workspaces/*.yaml`, read by `shell/server/`         |
+| Their icons, and the pages that no file says                   | `shell/src/workspaces.ts`                                                    |
+| Where the panels are                                           | `shell/src/layout.ts` and `WorkspaceView.svelte`                             |
+| Which tools are open, and what each one follows                | `shell/src/board.svelte.ts`                                                  |
+| Commands                                                       | `shell/src/App.svelte`                                                       |
+| Signing in, and the key of this page                           | `shell/src/session.svelte.ts` and `SignIn.svelte`                            |
+| What a tool's messages may do                                  | `shell/src/host.ts` and `messages.ts`                                        |
+| Talking to the core                                            | `shell/src/core.ts` for requests, `events.ts` for the stream                 |
+| What was read, and who has to hear that it changed             | `shell/src/data.ts`                                                          |
+| Following a conversation                                       | `shell/src/following.ts`                                                     |
+| Talking to an engine, below every tool with `talks`            | `shell/src/talk/`, which begins with `Strip.svelte`                          |
+| Why a press counts only for what was there                     | `shell/src/talk/steady.svelte.ts`                                            |
+| Kinds, actions and events that tools add                       | `shell/src/shared.ts`                                                        |
+| What a panel follows, and what can be done there               | `shell/src/PanelMenu.svelte`                                                 |
+| Which daily file a tool shows, for the person only             | `shell/src/DayFile.svelte`                                                   |
+| The rules for what needs you                                   | `tool/src/attention.ts`                                                      |
+| Sample data                                                    | `shell/src/fixtures.ts`                                                      |
+| The list of tools, and their mistakes                          | `shell/src/ToolList.svelte` and `ProblemList.svelte`                         |
+| The pages of the Tools workspace                               | `shell/src/ToolsRoom.svelte`                                                 |
+| The form for panels                                            | `shell/src/panel-form.svelte.ts`, `PanelPage.svelte` and `Preview.svelte`    |
+| “Ask an agent”: the conversation, and what it makes beside it  | `shell/src/MakeTool.svelte`, `Stage.svelte` and `made.svelte.ts`             |
+| The same, when it is a workspace: its steps, “Undo” and “Keep” | `shell/src/DraftStage.svelte`, `DraftBar.svelte` and `drafting.svelte.ts`    |
+| A request that was made as a run, before that                  | `shell/src/AskedTool.svelte` and `asked.ts`                                  |
+| The preview of what an agent made, which opens by itself       | `shell/src/OpenPreview.svelte` and `opening.svelte.ts`                       |
+| What such a preview can do                                     | `inPreview` in `shell/src/host.ts`, `preview-copy.ts` and `WouldLine.svelte` |
+| Keeping the keyboard out of it, and what a press in it is      | `shell/src/preview-keyboard.ts`                                              |
+| Closing one that leaves the page no time                       | `shell/src/page-time.ts` and `opening.svelte.ts`                             |
+| What a tool may do, in words                                   | `shell/src/rights.ts`                                                        |
+| Choosing a part of a tool                                      | `tool/src/point.ts`                                                          |
+| Asking before something in the Flab repository changes         | `shell/src/editor.svelte.ts` and `EditPlan.svelte`                           |
+| Theme and place of the navigation, remembered in the browser   | `shell/src/settings.svelte.ts`                                               |
+| Reading a theme file                                           | `shell/src/theme-file.ts`, used by `shell/server/themes.ts` during the build |
 
 The address says which workspace is open, such as `#runs`, and which page of it, such as `#tools/history/pods`. A workspace you leave stays open in the background, so its tools keep their place.
 
@@ -231,7 +233,7 @@ The address says which workspace is open, such as `#runs`, and which page of it,
 2. **`sandbox="allow-scripts"`**, in the frame and as a header, so a tool has no origin, storage or cookies.
 3. **A policy without network access.** CSP blocks requests. `Connection-Allowlist` blocks what CSP misses: WebRTC, DNS lookups and connections opened ahead of a blocked page. The shell's `frame-src` keeps a tool from navigating its frame elsewhere.
 4. **One message port per tool.** The port is the tool's identity. The shell checks each message and compares it with what `extension.yaml` declares. Only one word goes to the window instead, without content, right before a tool asks for an address: a browser opens a window only from there (`shell/src/press.ts`). Any other message to the window stops the tool, apart from the first port of the script below.
-5. **A script of Flab's runs first** in the page of every tool (`shell/server/first.js`). It says over a port of its own that somebody pressed something there, and never what, so Flab knows a press in this tool from any other. Flab serves it as `flab-first.js` in the folder of the tool, whatever the tool has under that name. Without this script a tool works too, and Flab asks before it does something for a press.
+5. **A script of Flab's runs first** in the page of every tool (`shell/server/first.js`). It says over a port of its own that somebody pressed something there, with a key or without one, and never what, so Flab knows a press in this tool from any other. Flab serves it as `flab-first.js` in the folder of the tool, whatever the tool has under that name. Without this script a tool works too, and Flab asks before it does something for a press.
 6. **A heartbeat.** After about four seconds without an answer the slot offers a reload. Closing or reloading ends the process.
 
 `Connection-Allowlist` needs Chromium 152 or later. In other browsers a tool can still send data out through host names or WebRTC, the page warns about that once, and a preview asks before it opens. See [experiment 13](../docs/experiments/0013-tools-in-firefox.md) for Firefox.
@@ -242,7 +244,7 @@ The address says which workspace is open, such as `#runs`, and which page of it,
 
 - A core ends when its stdin closes. No test sends a signal to a process.
 - A test takes `test` from `base.ts` or `pressing.ts`, never from Playwright. Then each press into a tool waits until the browser has drawn it there ([experiment 72](../docs/experiments/0072-presses-before-a-tool-is-drawn.md)).
-- `node tests/core/panel-screenshots.ts` takes pictures of panels, `edit-screenshots.ts` of the Tools workspace, and `ask-screenshots.ts` of asking an agent and the three example tools, `preview-screenshots.ts` of previews that open by themselves, `tickets-screenshots.ts` of the board of tickets, and `today-screenshots.ts` of Today.
+- `node tests/core/panel-screenshots.ts` takes pictures of panels, `edit-screenshots.ts` of the Tools workspace, `ask-screenshots.ts` of old requests and the three example tools, `making-screenshots.ts` of “Ask an agent” with how many texts and buttons each screen has, `making-pairs.ts` of the same page beside its prototype, `preview-screenshots.ts` of previews that open by themselves, `tickets-screenshots.ts` of the board of tickets, and `today-screenshots.ts` of Today.
 - `node tests/core/screenshots.ts` takes a picture of every state of a real run, in Paper and Night, at both widths.
 - `node tests/core/measure.ts` measures how far the page is behind, `measure-panels.ts` what the queries of panels take, `measure-edits.ts` how long a preview and a change take, `measure-asks.ts` what Flab adds when an agent makes a tool, and `measure-today.ts` how soon Today is there.
 - `pnpm ask-a-model` asks a real model for the tools in [`tests/requests`](tests/requests/README.md) and judges them. Without `--start` it only says what it would do.

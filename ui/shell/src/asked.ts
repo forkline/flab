@@ -31,6 +31,27 @@ export function nameOf({ part }: Chosen) {
   return name ? `${part.what}: ${quoted(name)}` : part.what
 }
 
+/** What a person calls an element. The blocks have names of their own. */
+const elements: [string, string][] = [
+  ['button', 'Button'],
+  ['a', 'Link'],
+  ['td th', 'Cell'],
+  ['li tr', 'Row'],
+  ['h1 h2 h3 h4 h5 h6', 'Heading'],
+  ['p span strong em small', 'Text'],
+  ['input select textarea', 'Field'],
+  ['img svg canvas', 'Picture'],
+]
+
+/** The title of the card in the field, such as “Button “Pressed 3 times””. */
+export function partName({ part }: Chosen) {
+  const what = part.isBlock
+    ? part.what.charAt(0).toUpperCase() + part.what.slice(1).replaceAll('-', ' ')
+    : (elements.find(([names]) => names.split(' ').includes(part.what))?.[1] ?? 'Part')
+  const name = part.label || part.text.slice(0, 60)
+  return name ? `${what} “${name}”` : what
+}
+
 export const wishWith = (text: string, chosen: Chosen | undefined) =>
   chosen ? `${text.trim()}\n\n${describe(chosen)}` : text.trim()
 

@@ -245,6 +245,32 @@ test('a tool gets only what it names, and hears what went wrong', async ({ page,
   expect((await answers(page)).at(-1)).toMatchObject({ result: 'stopped', by: 'time' })
 })
 
+test('a yes counts once the last of the commands was in sight', async ({ page, create }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  const bench = await create()
+  const more = Array.from({ length: 20 }, (_, at) => `  more-${at}: echo ${at}\n`).join('')
+  await open(page, bench, { 'extension.yaml': `${description}${more}` })
+  await ask(page, 'other')
+  await look(page)
+  const allow = dialog(page).getByRole('button', { name: 'Allow', exact: true })
+  const why = dialog(page).getByText('Scroll to its end to allow it')
+  await expect(why).toBeInViewport({ ratio: 1 })
+  // Longer than any button waits that has just come.
+  await page.waitForTimeout(700)
+  await expect(allow).toHaveAttribute('aria-disabled', 'true')
+  await allow.click({ force: true })
+  await expect(dialog(page)).toBeVisible()
+  const place = await allow.boundingBox()
+
+  await dialog(page).getByRole('region', { name: 'The command' }).press('End')
+  await expect(why).toBeHidden()
+  await expect(allow).not.toHaveAttribute('aria-disabled', 'true')
+  expect(await allow.boundingBox()).toEqual(place)
+  expect(await sticksOut(page)).toEqual(fits)
+  await allow.click()
+  await expect.poll(() => answers(page)).toHaveLength(1)
+})
+
 test('a question that the tool takes back makes no room for another one', async ({
   page,
   create,

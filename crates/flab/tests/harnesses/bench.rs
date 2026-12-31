@@ -239,6 +239,7 @@ impl<'a> Chat<'a> {
             product: None,
             place: Place::Empty,
             automation: None,
+            makes: None,
             engine: Engine {
                 name: "harness".into(),
                 command: (harness.command)(chat.dir.path()),

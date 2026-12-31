@@ -2,7 +2,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from '@playwright/test'
-import { chooseProduct, command, slot, tool } from '../flab.ts'
+import { allowIt, chooseProduct, command, slot, tool } from '../flab.ts'
 import { approve, Bench, write } from './bench.ts'
 import { cost, fakeKubectl, perDay, pod, pods, runs, setPods, total, writePanel } from './panels.ts'
 
@@ -72,7 +72,7 @@ async function take(theme: string, width: number) {
   await shot('Pods', 'nothing-selected')
   await chooseProduct(page, 'shop')
   await slot(page, 'Pods').getByRole('button', { name: 'Look at it' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
   await tool(page, 'Pods').getByRole('button', { name: /web-1/ }).click()
   await shot('Pods', 'pods')
   bench.program('kubectl', 'echo "The connection to the server was refused" >&2; exit 1\n')

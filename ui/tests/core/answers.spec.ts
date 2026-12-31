@@ -161,15 +161,12 @@ test('while it arrives one line says what is coming, and it is drawn once', asyn
   await expect(drawn(page, 'Build time')).toContainText('flab-build')
   await expect(answers(page)).toContainText('After it.')
   expect(await at()).toBe(before)
-  // What somebody opened and pressed stays as it is, however much more comes. Right after Flab
-  // took the keys, a click in a tool doesn't get them back yet.
+  // What somebody opened and pressed stays as it is, however much more comes. A click in a tool
+  // brings the keyboard there, also right after a message was sent.
   const summary = drawn(page, 'Build time').getByText('As written')
-  await expect(async () => {
-    await summary.click()
-    await expect(summary).toBeFocused({ timeout: 500 })
-  }).toPass({ timeout: 20_000 })
+  await summary.click()
+  await expect(summary).toBeFocused()
   const written = drawn(page, 'Build time').getByRole('group', { name: 'Code' })
-  if (!(await written.isVisible())) await summary.press('Enter')
   await expect(written).toBeVisible()
   // Away from the end again, where the page would follow what is new.
   await main.hover()

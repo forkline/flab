@@ -12,7 +12,7 @@ import {
   unlinkSync,
 } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { command, selectRun, slot, title, tool } from '../flab.ts'
+import { allowIt, command, selectRun, slot, title, tool } from '../flab.ts'
 import { fits, lowControls, sticksOut } from '../look.ts'
 import { type Bench, errorsOf, expect, test } from './base.ts'
 import { approve, write as writes } from './bench.ts'
@@ -308,7 +308,7 @@ test('a tool with commands waits until you open it, and again when the file give
   await openIt.focus()
   await page.keyboard.press('Enter')
   await place.getByRole('button', { name: 'Look at it' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
   await expect(tool(page, 'Pods').getByText('web-1')).toBeVisible()
   expect(asked(bench)).toContain('--namespace=shop')
 
@@ -428,7 +428,7 @@ const openIt = (page: Page) => slot(page, 'Show').getByRole('button', { name: 'O
 
 async function allow(page: Page) {
   await slot(page, 'Show').getByRole('button', { name: 'Look at it' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
 }
 
 test('another order of the panels asks again, also where the file names no input', async ({

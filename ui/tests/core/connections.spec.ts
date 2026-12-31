@@ -3,7 +3,7 @@ import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
-import { command, resize, tool } from '../flab.ts'
+import { allowIt, command, resize, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
@@ -89,7 +89,7 @@ test('a connection is changed and removed in the form too', async ({ page, creat
   await command(page, 'Connections')
   // The only one that waits for the person is open.
   await main(page).getByRole('button', { name: 'Allow My work…' }).click()
-  await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
   await expect(line(page, 'My work')).toContainText('GitHub · Shared')
   await line(page, 'My work').getByText('More', { exact: true }).click()
   await expect(

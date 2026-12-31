@@ -36,21 +36,37 @@ const NEW: &str = "new";
 /// A workspace that has no file.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(super) struct Made {
-    title: String,
+    pub(super) title: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    icon: Option<String>,
+    pub(super) icon: Option<String>,
     #[serde(default)]
-    flows: bool,
+    pub(super) flows: bool,
     #[serde(default)]
-    removed: bool,
+    pub(super) removed: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    note: Option<String>,
+    pub(super) note: Option<String>,
     /// Its name before a file with that name came.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     moved_from: Option<String>,
 }
 
 impl Made {
+    pub(super) fn new(
+        title: String,
+        icon: Option<String>,
+        flows: bool,
+        note: Option<String>,
+    ) -> Self {
+        Self {
+            title,
+            icon,
+            flows,
+            removed: false,
+            note,
+            moved_from: None,
+        }
+    }
+
     /// The text that a file of it begins with.
     pub(super) fn text(&self) -> Option<String> {
         let mut draft = json!({"title": self.title});
@@ -162,6 +178,19 @@ pub(super) fn kept_names(folder: &Path) -> Vec<String> {
 
 /// A panel without code as its file writes it, read as a file is.
 fn read_entry(workspace: &str, id: &str, entry: &Value) -> Option<Box<Tool>> {
+    let mut entry = entry.clone();
+    // What it follows is in the arrangement, and no part of what it is. Alone here, the panel that
+    // it follows would be missing.
+    if let Some(inputs) = entry.get_mut("inputs").and_then(Value::as_object_mut) {
+        for input in inputs.values_mut() {
+            let follows_a_panel = input["follow"]
+                .as_str()
+                .is_some_and(|from| from != "none" && !from.starts_with("workspace."));
+            if follows_a_panel {
+                input["follow"] = json!("none");
+            }
+        }
+    }
     let draft = json!({"title": "A panel", "layout": {"columns": [{"panels": [entry]}]}});
     let text = write_yaml(None, &draft)?.text;
     let file = Path::new(WORKSPACES).join(format!("{workspace}.yaml"));
@@ -206,7 +235,7 @@ pub(super) fn keep_panels(
 }
 
 /// A name for a file, from a title.
-fn slug(title: &str) -> String {
+pub(super) fn slug(title: &str) -> String {
     let mut name = String::new();
     for one in title.to_lowercase().chars() {
         if one.is_ascii_alphanumeric() {
@@ -225,7 +254,7 @@ fn slug(title: &str) -> String {
 }
 
 /// Puts `local/<to>.` where a tool of a panel says `local/<from>.`.
-fn rename_tools(value: &mut Value, from: &str, to: &str) {
+pub(super) fn rename_tools(value: &mut Value, from: &str, to: &str) {
     match value {
         Value::Array(list) => list.iter_mut().for_each(|one| rename_tools(one, from, to)),
         Value::Object(fields) => {
@@ -250,7 +279,7 @@ impl Tools {
             || self.kept_file(name).exists()
     }
 
-    fn free_name(&self, wanted: &str, files: &[WorkspaceFile]) -> Result<String> {
+    pub(super) fn free_name(&self, wanted: &str, files: &[WorkspaceFile]) -> Result<String> {
         (1..MOST_NAMES)
             .map(|at| match at {
                 1 => wanted.to_owned(),

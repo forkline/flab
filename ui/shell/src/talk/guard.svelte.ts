@@ -3,7 +3,7 @@
  * `docs/decisions/0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared`.
  */
 import { on } from 'svelte/events'
-import { createKeyboardGuard, rightOfClick } from './keyboard.ts'
+import { createKeyboardGuard, onIn, rightOfClick } from './keyboard.ts'
 import { Steady } from './steady.svelte.ts'
 
 /** Call it while a component is made. `root` is the strip, and `top` its first line. */
@@ -66,6 +66,14 @@ export function createGuard(
     return () => clearTimeout(timer)
   })
 
+  // The tool's page told of the press only after the keyboard went there.
+  $effect(() =>
+    onIn(() => {
+      fromTool = true
+      movedAt = undefined
+    }),
+  )
+
   /** The person says that they are here. */
   function here() {
     if (!fromTool) return
@@ -104,7 +112,7 @@ export function createGuard(
       // Taken back at once, it never was there for the person.
       if (!toTool || taken === 'back') return
       fromTool = true
-      if (taken === 'aside') movedAt = event.timeStamp
+      movedAt = taken === 'aside' ? event.timeStamp : undefined
     },
     /** A press with a mouse or a finger says it, and so does Flab when it brings the person here. */
     listen(section: HTMLElement) {

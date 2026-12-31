@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { rename } from 'node:fs/promises'
 import { join } from 'node:path'
 import { chromium } from '@playwright/test'
-import { command, slot, tool } from '../flab.ts'
+import { allowIt, command, slot, tool } from '../flab.ts'
 import { Bench } from './bench.ts'
 import { writeTool } from './together.ts'
 
@@ -82,7 +82,7 @@ async function take(theme: string, width: number) {
   await dialog.getByRole('button', { name: 'Pass on' }).click()
   await dialog.getByText('Allow “pass”?').waitFor()
   await shot('its-command')
-  await dialog.getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
   await reader.getByText('done').waitFor()
 
   await more('Reader').click()

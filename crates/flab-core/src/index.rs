@@ -32,7 +32,7 @@ use crate::{Error, Result, journal, new_id, notes, query, records, work};
 
 /// Each one brings a database from the version before to its own. Never change one that was
 /// released: add another.
-const MIGRATIONS: [&str; 11] = [
+const MIGRATIONS: [&str; 12] = [
     "
     -- Tells the cursors of this database from those of an earlier one.
     CREATE TABLE flab (epoch TEXT NOT NULL) STRICT;
@@ -170,6 +170,10 @@ const MIGRATIONS: [&str; 11] = [
     ) STRICT;
 ",
     // A conversation says when it last answered, so each one is read again.
+    r#"
+    UPDATE conversation SET stamp = '{"length":0,"record":"","others":""}';
+"#,
+    // A list says what conversations make, so each one is read again.
     r#"
     UPDATE conversation SET stamp = '{"length":0,"record":"","others":""}';
 "#,

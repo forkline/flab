@@ -42,7 +42,10 @@ interface Props {
   onEngine(name: string): void
   /** Empty for the usual one, or else the engine’s own. Only before the first message. */
   onModel(value: string): void
-  /** What the engine offers, and the one that it uses now, if it runs already. */
+  /**
+   * What the engine offers, and the one that it said for this conversation. Before that, nobody knows
+   * which one it is: its settings can say another one for each folder.
+   */
   modes: Mode[]
   mode: Mode | undefined
   /** The one that a person chose and the engine doesn’t use yet. */
@@ -89,18 +92,20 @@ const what = $derived(
     counts && counts !== 'default' ? `${title} · ${nameOfModel(known, counts)}` : title,
   ),
 )
+const ofSettings = 'As in its settings'
 /** The mode too, unless it is the one that asks before changes, or nobody knows how much it asks. */
 const how = $derived.by(() => {
+  if (!modes.some(({ asks }) => asks)) return ''
+  if (!chosenMode && !mode) return ofSettings
   const counting = chosenMode
     ? (modes.find((one) => one.mode === chosenMode) ?? { mode: chosenMode })
     : mode
-  const tells = modes.some(({ asks }) => asks)
-  if (!counting || !tells || counting.asks === 'changes') return ''
+  if (!counting || counting.asks === 'changes') return ''
   return visibly(counting.name ?? counting.mode)
 })
 /** The mode that counts, if the engine doesn’t offer it now. It is shown, and can’t be chosen. */
 const gone = $derived.by(() => {
-  const counting = chosenMode ? { mode: chosenMode } : mode
+  const counting = chosenMode ? { mode: chosenMode } : conversation ? mode : undefined
   return modes.some((one) => one.mode === counting?.mode) ? undefined : counting
 })
 /** Where there is little room, only the model. */
@@ -276,7 +281,7 @@ $effect(() => {
           {/each}
         </fieldset>
       {:else}
-        <p class="heading small quiet">{visibly(title)}{mode?.paid ? ' · paid by use' : ''}</p>
+        <p class="heading small quiet">{visibly(title)}{conversation && mode?.paid ? ' · paid by use' : ''}</p>
       {/if}
       <input
         bind:this={search}
@@ -316,10 +321,10 @@ $effect(() => {
         <label class="mode">
           <span>Mode</span>
           <select
-            value={chosenMode ?? mode?.mode ?? ''}
+            value={chosenMode ?? (conversation && mode?.mode) ?? ''}
             onchange={(event) => onMode(event.currentTarget.value)}
           >
-            {#if !conversation}<option value="">As in its settings</option>{/if}
+            {#if !conversation || (!mode && !chosenMode)}<option value="">{ofSettings}</option>{/if}
             {#if gone}
               <option value={gone.mode} disabled>
                 {visibly(gone.name ?? gone.mode)}, not offered now

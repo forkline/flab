@@ -32,6 +32,8 @@ export type Step =
   | { run: string }
   | { cost: number }
   | { flab: [string, object] }
+  /** The same, without saying what came back. */
+  | { flab_quietly: [string, object] }
   | { send: [method: string, params: object] }
   | { busy: boolean }
   /** Asks for permission to do this, and doesn't wait. */

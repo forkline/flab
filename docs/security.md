@@ -24,7 +24,7 @@
 | --- | --- | --- |
 | **An extension of somebody else** | Once when you add it, and when an update can do more | It is code of a stranger that gets your account |
 | **A branch or a pull request of a stranger** | Before it runs | The same |
-| **The first command of a tool** | Once for the tool, for all its commands. For what an agent makes, once for the conversation. "Keep" is a yes too. | The tool runs it by itself as soon as it opens, and nobody has said yes to that before |
+| **The first command of a tool** | Once for the tool, for all its commands. For what an agent makes, once for the conversation. "Keep" of a tool is a yes too, because its plan names the commands. "Keep" of a whole workspace isn't, and takes only the versions of the tools that the page showed. | The tool runs it by itself as soon as it opens, and nobody has said yes to that before |
 | **What can't be undone** | When it is done, such as cancelling a run or deleting | There is no way back |
 | **A link that a tool put together** | Once for the server and the tool | The address could carry out what the tool read |
 | **What a tool does with a press** | Only where Flab can't tell that the press was in the tool, as in Firefox and Safari ([0014](decisions/0014-isolated-tools.md#what-you-press-in-a-tool-happens)) | A tool could take the keyboard and use a press that was for something else |

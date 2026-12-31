@@ -43,6 +43,8 @@ enum Step {
     TakeBack(usize),
     /// Calls an operation of the MCP server that came with the session, and says what it returned.
     Flab(String, Value),
+    /// The same, and says nothing about it.
+    FlabQuietly(String, Value),
     /// Writes down how to start that server, for a test that misuses it.
     KeepServer(String),
     /// Reports this session cost.
@@ -414,6 +416,9 @@ fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
             "params": {"requestId": format!("q{number}")},
         })),
         Step::Flab(name, arguments) => say(&flab(&name, &arguments)),
+        Step::FlabQuietly(name, arguments) => {
+            flab(&name, &arguments);
+        }
         Step::KeepServer(path) => fs::write(path, server().to_string()).unwrap(),
         Step::Cost(amount) => update(json!({
             "sessionUpdate": "usage_update", "used": 15, "size": 1000,

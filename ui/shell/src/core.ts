@@ -564,10 +564,6 @@ export function coreSource(access: Access): Source {
       preview: (tool, draft) => post(pathOf('tools', tool, 'preview'), { draft }, null),
       previewOf: (tool, from) => post(pathOf('tools', tool, 'preview'), from, null),
       maker: () => get('tool-maker'),
-      async ask(ask) {
-        const done = await change('tool-requests', ask, null)
-        return done.result === 'done' ? { result: 'done', run: done.value.ref } : done
-      },
       edit: (tool, edit, agree) => post(pathOf('tools', tool, 'edit'), { edit, agree }, null),
       changes: (tool) => get(pathOf('tools', tool, 'changes')),
       removed: () => get('removed-tools'),

@@ -20,6 +20,7 @@ use serde::{Deserialize, Serialize};
 
 use super::asks::{Made, guide, write_files};
 use super::edit::{check_name, may_edit};
+use super::workspaces::draft_needs;
 use crate::agent::{Part, TalkAgent, part_of};
 use crate::error::at;
 use crate::interface::{Bytes, read_inside};
@@ -61,6 +62,25 @@ pub struct ShownTool {
     /// What the person decided about this revision.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decided: Option<Decided>,
+    /// The commit that kept it. Missing if it was kept with a workspace, which takes it back too.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
+    /// The revision whose files these are, if the person went back to it. 0 is the tool that they
+    /// have themselves.
+    #[serde(skip)]
+    source: Option<u64>,
+}
+
+impl ShownTool {
+    /// The revision that this one is the same as. What was kept is one of its own, because the form
+    /// can have written it in another way, and 0 is the tool that the person has themselves.
+    pub(super) fn origin(&self) -> u64 {
+        match self.decided {
+            Some(Decided::Kept) => self.revision,
+            Some(Decided::PutAway) => 0,
+            None => self.source.unwrap_or(self.revision),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -78,11 +98,23 @@ enum Event {
         title: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         new: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        source: Option<u64>,
     },
     #[serde(rename = "tool.kept")]
-    Kept,
+    Kept {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
+    },
     #[serde(rename = "tool.put_away")]
     PutAway,
+    /// What was kept isn't any more, so the person can decide again.
+    #[serde(rename = "tool.taken_back")]
+    TakenBack {
+        /// Whether the person has none of this name since. Missing in old files.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        new: Option<bool>,
+    },
 }
 
 #[derive(Serialize, Deserialize)]
@@ -137,8 +169,8 @@ fn tools_in(bytes: &[u8]) -> Vec<ShownTool> {
             continue;
         }
         let known = all.iter_mut().find(|one| one.name == line.tool);
-        let decided = match line.event {
-            Event::Shown { title, new } => {
+        let (decided, commit) = match line.event {
+            Event::Shown { title, new, source } => {
                 let now = ShownTool {
                     name: line.tool,
                     title,
@@ -146,6 +178,8 @@ fn tools_in(bytes: &[u8]) -> Vec<ShownTool> {
                     new,
                     at: line.at,
                     decided: None,
+                    commit: None,
+                    source,
                 };
                 match known {
                     Some(known) => *known = now,
@@ -153,17 +187,24 @@ fn tools_in(bytes: &[u8]) -> Vec<ShownTool> {
                 }
                 continue;
             }
-            Event::Kept => Decided::Kept,
-            Event::PutAway => Decided::PutAway,
+            Event::Kept { commit } => (Decided::Kept, commit),
+            Event::PutAway => (Decided::PutAway, None),
+            Event::TakenBack { new } => {
+                if let Some(known) = known.filter(|known| known.revision == line.revision) {
+                    (known.decided, known.commit) = (None, None);
+                    known.new = new.unwrap_or(known.new);
+                }
+                continue;
+            }
         };
         if let Some(known) = known.filter(|known| known.revision == line.revision) {
-            known.decided = Some(decided);
+            (known.decided, known.commit) = (Some(decided), commit);
         }
     }
     all
 }
 
-fn place(dir: &Path, name: &str, revision: u64) -> PathBuf {
+pub(super) fn place(dir: &Path, name: &str, revision: u64) -> PathBuf {
     dir.join(SHOWN).join(name).join(revision.to_string())
 }
 
@@ -188,9 +229,25 @@ pub(super) fn made(core: &Core, name: &str, of: &InTalk) -> Result<Made> {
     })
 }
 
-/// The person has it now, as `files`. That is where the agent goes on from, because the form can have
+/// The commit with which the person kept this revision, to take it back.
+pub(super) fn kept_with(core: &Core, name: &str, of: &InTalk) -> Result<String> {
+    let known = read(&core.conversation_folder(&of.id)?);
+    let known = known.into_iter().find(|tool| tool.name == name);
+    let known = known.filter(|tool| tool.revision == of.revision);
+    known.and_then(|tool| tool.commit).ok_or_else(|| {
+        Error::Conflict("this isn't what you kept last, so nothing was taken back".to_owned())
+    })
+}
+
+/// The person has it now, as `files`, with a commit if it was kept alone. That is where the agent goes on from, because the form can have
 /// written a panel in another way.
-pub(super) fn keep(core: &Core, name: &str, of: &InTalk, files: &Files, by: &Asker) -> Result<()> {
+pub(super) fn keep(
+    core: &Core,
+    name: &str,
+    of: &InTalk,
+    (files, commit): (&Files, Option<&str>),
+    by: &Asker,
+) -> Result<()> {
     let dir = core.conversation_folder(&of.id)?;
     let after = place(&dir, name, of.revision).join("after");
     let draft = dir.join(DRAFTS).join(name);
@@ -201,17 +258,170 @@ pub(super) fn keep(core: &Core, name: &str, of: &InTalk, files: &Files, by: &Ask
         }
         put_folder(folder, |new| write_files(new, files))?;
     }
-    decide(core, name, of, Decided::Kept, by)
+    let commit = commit.map(str::to_owned);
+    decide(core, name, of, Event::Kept { commit }, by)
+}
+
+/// The person took back what they had kept. What the conversation shows of the tool is a change of
+/// what they have now, so that they can keep it again.
+pub(super) fn take_back(core: &Core, name: &str, of: &InTalk, by: &Asker) -> Result<()> {
+    let dir = core.conversation_folder(&of.id)?;
+    let now = core.flab_repository()?.now(name)?.files;
+    lines::change(&dir.join(FILE), |bytes| {
+        let known = tools_in(bytes).into_iter().find(|tool| tool.name == name);
+        if known.is_none_or(|known| known.revision != of.revision) {
+            return Ok(None);
+        }
+        let before = place(&dir, name, of.revision).join("before");
+        put_folder(&before, |new| write_files(new, &now))?;
+        Ok(Some(to_line(&Line {
+            at: Timestamp::now(),
+            event: Event::TakenBack {
+                new: Some(now.is_empty()),
+            },
+            tool: name.to_owned(),
+            revision: of.revision,
+            by: Some(by.clone()),
+        })))
+    })
+}
+
+/// A revision to add to those that there are.
+struct Next<'a> {
+    name: &'a str,
+    after: Files,
+    /// The one that it goes back to.
+    source: Option<u64>,
+    /// Missing for the agent.
+    by: Option<&'a Asker>,
+}
+
+/// Adds a revision, as the last of this tool. The three newest stay, and those that a step of the
+/// draft can go back to.
+fn add_revision(core: &Core, dir: &Path, bytes: &[u8], next: Next) -> Result<(ShownTool, Vec<u8>)> {
+    let Next {
+        name,
+        after,
+        mut source,
+        by,
+    } = next;
+    let known = tools_in(bytes).into_iter().find(|tool| tool.name == name);
+    let now = || Ok::<_, Error>(core.flab_repository()?.now(name)?.files);
+    // What it is a change of: the last one if the person kept it, and otherwise the same as for the
+    // last one, unless that was put away.
+    let before = match &known {
+        Some(last) => {
+            let place = place(dir, name, last.revision);
+            if source.is_none() && files_in(&place.join("after"))? == after {
+                source = Some(last.origin()).filter(|origin| *origin != 0);
+            }
+            match last.decided {
+                Some(Decided::Kept) => files_in(&place.join("after"))?,
+                Some(Decided::PutAway) => now()?,
+                None => files_in(&place.join("before"))?,
+            }
+        }
+        None => now()?,
+    };
+    let revision = known.map_or(1, |last| last.revision + 1);
+    let folder = place(dir, name, revision);
+    put_folder(&folder, |new| {
+        write_files(&new.join("before"), &before)?;
+        write_files(&new.join("after"), &after)
+    })?;
+    let needed = draft_needs(dir, name);
+    let old = fs::read_dir(dir.join(SHOWN).join(name));
+    for old in old.into_iter().flatten().flatten() {
+        let number = old.file_name().to_str().and_then(|one| one.parse().ok());
+        if number.is_some_and(|one: u64| one + KEPT_REVISIONS <= revision && !needed.contains(&one))
+        {
+            let _ = fs::remove_dir_all(old.path());
+        }
+    }
+    let title = Tool::load(&folder.join("after")).map_or_else(|_| name.to_owned(), |it| it.title);
+    // The person has it like this already, so there is nothing to decide.
+    let is_theirs = by.is_some() && before == after;
+    let tool = ShownTool {
+        name: name.to_owned(),
+        title,
+        revision,
+        new: before.is_empty(),
+        at: Timestamp::now(),
+        decided: is_theirs.then_some(Decided::Kept),
+        commit: None,
+        source,
+    };
+    let line = |event| {
+        to_line(&Line {
+            at: tool.at,
+            event,
+            tool: name.to_owned(),
+            revision,
+            by: by.cloned(),
+        })
+    };
+    let mut lines = line(Event::Shown {
+        title: tool.title.clone(),
+        new: tool.new,
+        source,
+    });
+    if is_theirs {
+        lines.extend(line(Event::Kept { commit: None }));
+    }
+    Ok((tool, lines))
+}
+
+/// Shows a tool as it was in this revision, as a new one, so that numbers only go up. 0 is the tool
+/// that the person has themselves. Says whether it could.
+pub(super) fn go_back(
+    core: &Core,
+    dir: &Path,
+    name: &str,
+    origin: u64,
+    by: &Asker,
+) -> Result<bool> {
+    let mut is_done = false;
+    lines::change(&dir.join(FILE), |bytes| {
+        let known = tools_in(bytes).into_iter().find(|tool| tool.name == name);
+        let Some(last) = known else {
+            return Ok(None);
+        };
+        let shown = files_in(&place(dir, name, last.revision).join("after"))?;
+        let after = match (origin, last.decided) {
+            (0, Some(Decided::Kept)) => shown.clone(),
+            (0, Some(Decided::PutAway)) => core.flab_repository()?.now(name)?.files,
+            (0, None) => files_in(&place(dir, name, last.revision).join("before"))?,
+            _ => files_in(&place(dir, name, origin).join("after"))?,
+        };
+        if after.is_empty() {
+            return Ok(None);
+        }
+        // The agent goes on from it too, unless it is writing something else already.
+        let folder = dir.join(DRAFTS).join(name);
+        if files_in(&folder)? == shown {
+            put_folder(&folder, |new| write_files(new, &after))?;
+        }
+        let next = Next {
+            name,
+            after,
+            source: Some(origin),
+            by: Some(by),
+        };
+        is_done = true;
+        Ok(Some(add_revision(core, dir, bytes, next)?.1))
+    })?;
+    Ok(is_done)
 }
 
 /// Writes down what the person decided.
-fn decide(core: &Core, name: &str, of: &InTalk, decided: Decided, by: &Asker) -> Result<()> {
+fn decide(core: &Core, name: &str, of: &InTalk, event: Event, by: &Asker) -> Result<()> {
+    let decided = match event {
+        Event::PutAway => Decided::PutAway,
+        _ => Decided::Kept,
+    };
     let line = Line {
         at: Timestamp::now(),
-        event: match decided {
-            Decided::Kept => Event::Kept,
-            Decided::PutAway => Event::PutAway,
-        },
+        event,
         tool: name.to_owned(),
         revision: of.revision,
         by: Some(by.clone()),
@@ -232,8 +442,27 @@ impl Core {
         may_edit(by)?;
         check_name(tool)?;
         made(self, tool, of)?;
-        decide(self, tool, of, Decided::PutAway, by)?;
+        decide(self, tool, of, Event::PutAway, by)?;
         self.conversation(&of.id)
+    }
+
+    /// A tool of the person's, for a message about it. The agent reads the other files with
+    /// `tool_guide`, and names the folder to change it.
+    pub(crate) fn tool_card(&self, name: &str) -> Result<(String, String)> {
+        check_name(name)?;
+        let files = self.flab_repository()?.now(name)?.files;
+        let about = files.get(TOOL_FILE).ok_or_else(|| {
+            Error::NotFound(format!("your Flab repository has no tool in tools/{name}"))
+        })?;
+        let about = String::from_utf8_lossy(&about.bytes);
+        let folder = self.flab_folder()?.unwrap_or_default().join("tools");
+        let title = Tool::load(&folder.join(name)).map_or_else(|_| name.to_owned(), |it| it.title);
+        let all: Vec<_> = files.keys().map(String::as_str).collect();
+        let all = all.join(", ");
+        Ok((
+            format!("Tool: {title}"),
+            format!("Folder: tools/{name}\nFiles: {all}\n\n{TOOL_FILE}:\n{about}"),
+        ))
     }
 
     /// The Flab repository of the person, if something can be put into it now.
@@ -415,7 +644,7 @@ impl TalkAgent<'_> {
     pub fn show_tool(&self, name: &str, problems: Option<String>) -> Result<ShownTool> {
         let result = match problems {
             Some(problems) => Err(Error::Invalid(problems)),
-            None => self.try_show_tool(name),
+            None => self.in_steps(name, || self.try_show_tool(name)),
         };
         self.recorded(SHOW, Some(name), result)
     }
@@ -423,58 +652,24 @@ impl TalkAgent<'_> {
     fn try_show_tool(&self, name: &str) -> Result<ShownTool> {
         check_name(name)?;
         let folder = self.dir.join(DRAFTS).join(name);
-        let about = Tool::load(&folder).map_err(|problems| {
+        Tool::load(&folder).map_err(|problems| {
             let problems: Vec<_> = problems.iter().map(ToString::to_string).collect();
             Error::Invalid(problems.join("\n\n"))
         })?;
         let after = files_in(&folder)?;
-        let now = self.core.flab_repository()?.now(name)?.files;
         let path = self.dir.join(FILE);
         let mut shown = None;
         lines::add(&path, b"")?;
         lines::change(&path, |bytes| {
-            let known = tools_in(bytes).into_iter().find(|tool| tool.name == name);
-            // What the agent began from: the last one if the person kept it, and otherwise the same
-            // as for the last one, unless that was put away.
-            let before = match &known {
-                Some(last) => {
-                    let place = place(&self.dir, name, last.revision);
-                    match last.decided {
-                        Some(Decided::Kept) => files_in(&place.join("after"))?,
-                        Some(Decided::PutAway) => now,
-                        None => files_in(&place.join("before"))?,
-                    }
-                }
-                None => now,
-            };
-            let revision = known.map_or(1, |last| last.revision + 1);
-            put_folder(&place(&self.dir, name, revision), |new| {
-                write_files(&new.join("before"), &before)?;
-                write_files(&new.join("after"), &after)
-            })?;
-            if let Some(old) = revision.checked_sub(KEPT_REVISIONS) {
-                let _ = fs::remove_dir_all(place(&self.dir, name, old));
-            }
-            let tool = ShownTool {
-                name: name.to_owned(),
-                title: about.title.clone(),
-                revision,
-                new: before.is_empty(),
-                at: Timestamp::now(),
-                decided: None,
-            };
-            let line = Line {
-                at: tool.at,
-                event: Event::Shown {
-                    title: tool.title.clone(),
-                    new: tool.new,
-                },
-                tool: tool.name.clone(),
-                revision,
+            let next = Next {
+                name,
+                after,
+                source: None,
                 by: None,
             };
+            let (tool, line) = add_revision(self.core, &self.dir, bytes, next)?;
             shown = Some(tool);
-            Ok(Some(to_line(&line)))
+            Ok(Some(line))
         })?;
         shown.ok_or_else(|| Error::Failed("the tool wasn't shown".to_owned()))
     }

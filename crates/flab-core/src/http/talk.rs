@@ -10,7 +10,7 @@
 //! | `POST /api/engine-models` | Asks the engine `name` anew: opens a session, deletes it again, and asks nothing of a model. Answers [`crate::engine_models::AskedModels`], and 409 while that engine is being asked. Only for Flab's page |
 //! | `GET /api/agent-blocks` | Whether agents are told about blocks in answers, and what to copy: [`crate::blocks::AgentBlocks`] |
 //! | `POST /api/agent-blocks` | Says whether they are, with `tell`. From the next start of an engine |
-//! | `GET /api/conversations?product=&state=&work=&text=&before=&limit=` | The newest first. See [`ConversationFilter`]. `work` is for those that work on a work item, or on one below it |
+//! | `GET /api/conversations?product=&state=&work=&text=&makes=&before=&limit=` | The newest first. See [`ConversationFilter`]. `work` is for those that work on a work item, or on one below it, and `makes` for those that make a tool, or don't |
 //! | `GET /api/conversations?sizes=true` | Also says what each takes on the disk |
 //! | `GET /api/conversations/search?text=&product=` | Where the words are: [`crate::Found`] |
 //! | `POST /api/conversations/{id}/remove-copy` | Says what would be lost, and with its `sure` removes the private copy: [`crate::Removal`] |

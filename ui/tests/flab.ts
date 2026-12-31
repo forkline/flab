@@ -110,6 +110,20 @@ export async function pressToOpen(button: Locator, opened: Locator, within?: { t
 export const counts = (button: Locator) =>
   expect(button).not.toHaveAttribute('aria-disabled', 'true')
 
+/** Goes to the end of what Flab asks to run, as the yes waits for that. */
+export const readIt = (page: Page) =>
+  page
+    .getByRole('dialog')
+    .getByRole('region', { name: 'The command' })
+    .evaluate((all) => {
+      all.scrollTop = all.scrollHeight
+    })
+
+export async function allowIt(page: Page) {
+  await readIt(page)
+  await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
+}
+
 /** Runs a command from the palette. */
 export async function command(page: Page, name: string) {
   await page.getByRole('button', { name: 'Commands' }).click()
