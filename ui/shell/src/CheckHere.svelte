@@ -137,7 +137,7 @@ function meaning({ of, is_stranger }: BranchLook) {
 
 /** The products that have the repository of the pull request. The core reads their addresses. */
 async function productsOf(address: string) {
-  const reader = api.reader(() => {})
+  const reader = api.reader('flab', () => {})
   try {
     const all = (await reader.list('flab/repository', null)) as Repository[]
     const names = all.find((one) => isSameAddress(one.repository, address))?.products ?? []

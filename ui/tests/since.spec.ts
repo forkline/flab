@@ -399,6 +399,7 @@ test('a connection is asked only while somebody has it on the screen', async () 
   const data = createData(source)
   const within = ref('flab/within', '300')
   const reader = data.reader(
+    'flab',
     () => {},
     () => isSeen,
   )
@@ -447,7 +448,7 @@ test('after a change, the page asks for a few of many answers at a time', async 
   const giveBack = pageInTheBack()
   const data = createData(source)
   for (const [way, get] of Object.entries(ways)) {
-    const reader = data.reader(() => {})
+    const reader = data.reader('flab', () => {})
     const count = way === 'read' ? 1 : 100
     for (let n = 0; n < count; n++) await get(reader, n)
     ;[most, asked] = [0, 0]
@@ -457,7 +458,7 @@ test('after a change, the page asks for a few of many answers at a time', async 
     reader.close()
   }
   // And all of them together, with some that are asked elsewhere.
-  const reader = data.reader(() => {})
+  const reader = data.reader('flab', () => {})
   for (let n = 0; n < 50; n++) {
     await ways.query?.(reader, n)
     await ways.list?.(reader, n)
@@ -509,11 +510,11 @@ test('after a change, connections that hang hold up nothing else', async () => {
   const giveBack = pageInTheBack()
   const { data, state, going, here, there, change } = slowly()
   let told = 0
-  const slow = data.reader(() => {})
+  const slow = data.reader('flab', () => {})
   for (let n = 0; n < 30; n++) {
     await there(slow, `c${n}`)
     await here(
-      data.reader(() => told++),
+      data.reader('flab', () => told++),
       `p${n}`,
     )
   }
@@ -529,7 +530,7 @@ test('after a change, nothing that tools read holds up what Flab shows', async (
   const { data, state, going, seen, here, there, change } = slowly()
   const told: string[] = []
   const reader = (what: string, isTool: boolean) =>
-    data.reader(() => told.push(what), undefined, isTool ? ['flab/run'] : undefined)
+    data.reader(isTool ? ['flab/run'] : 'flab', () => told.push(what))
   const ofTool = reader('tool', true)
   for (let n = 0; n < 100; n++) {
     await here(ofTool, `t${n}`)
@@ -561,14 +562,14 @@ test('evidence for a tool is of runs only, unless it reads conversations too', a
     follow: () => () => {},
   }
   const data = createData(source as unknown as Source)
-  const reads = {
+  const reads: Record<string, 'flab' | string[]> = {
     tool: ['flab/evidence'],
     both: ['flab/evidence', 'flab/conversation'],
     none: [],
-    page: undefined,
+    page: 'flab',
   }
   for (const [id, kinds] of Object.entries(reads)) {
-    const reader = data.reader(() => {}, undefined, kinds)
+    const reader = data.reader(kinds, () => {})
     await reader.read({ connection: 'local', kind: 'flab/evidence', id })
     reader.close()
   }
@@ -593,7 +594,7 @@ test('no tool has a connection asked more often than once in a minute', async ()
     },
   } as unknown as Source
   const giveBack = pageOnScreen()
-  const reader = createData(source).reader(() => {})
+  const reader = createData(source).reader('flab', () => {})
   for (const id of ['0', '0.001', '-1', 'now', '1', '59'])
     await reader.list('flab/connection', ref('flab/within', id))
   await new Promise((resolve) => setTimeout(resolve, 4_500))

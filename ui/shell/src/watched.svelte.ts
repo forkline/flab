@@ -22,7 +22,7 @@ export function watched<T>(
 
   function run() {
     const mine = ++turn
-    reader = api.reader(run, isSeen)
+    reader = api.reader('flab', run, isSeen)
     read(reader).then(
       (result) => {
         if (mine !== turn) return

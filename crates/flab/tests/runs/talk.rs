@@ -1131,6 +1131,43 @@ fn evidence_of_runs_alone_has_none_of_a_conversation() {
         "{names:?}"
     );
     refused(&names);
+
+    // An id is compared as a whole, also next to a run that is there.
+    let run = bench.start();
+    let visits = bench.wait_for(&run, "waiting")["visits"].take();
+    let log = visits[0]["evidence"][0]["id"].as_str().unwrap();
+    let log = log.split_once('/').unwrap().1;
+    let (attempt, file) = log.split_once('/').unwrap();
+    let of_runs = |place: &str| {
+        let path = format!("/api/runs/{place}?of=run");
+        server.request("GET", &path, None)
+    };
+    assert_eq!(of_runs(&format!("{run}/evidence/{log}")).0, 200);
+    let (loud, loud_run) = (own.to_uppercase(), run.to_uppercase());
+    let up = "%2e%2e%2f%2e%2e%2fconversations%2f";
+    for place in [
+        format!("{loud}/evidence/m1/along-0.txt"),
+        format!("{own}%20/evidence/m1/along-0.txt"),
+        format!("{own}%2Fm1/evidence/m1/along-0.txt"),
+        format!("{own}%2Fm1%2Falong-0.txt/evidence/m1/along-0.txt"),
+        format!("{up}{own}/evidence/m1/along-0.txt"),
+        format!("%2e%2e%2fconversations%2f{own}/evidence/copy/removed.diff"),
+        format!("{run}%2F{own}/evidence/m1/along-0.txt"),
+        format!("{run}%2F{up}{own}/evidence/m1/along-0.txt"),
+        format!("{run}/evidence/{own}/along-0.txt"),
+        format!("{run}/evidence/{own}/m1%2Falong-0.txt"),
+        format!("{run}/evidence/{attempt}/{up}{own}%2Fsaid.jsonl"),
+        format!("{run}/evidence/%2e%2e/{up}{own}%2Fevents.jsonl"),
+        format!("{run}/evidence/{attempt}/%2e%2e%2f{attempt}%2f{file}"),
+        format!("{run}/evidence/{attempt}%2F{file}/{file}"),
+        format!("{run}/evidence/{attempt}/{}", file.to_uppercase()),
+        format!("{loud_run}/evidence/{log}"),
+    ] {
+        let (status, answer) = of_runs(&place);
+        assert_eq!(status, 404, "{place}: {answer}");
+        let fields: Vec<_> = answer.as_object().unwrap().keys().collect();
+        assert_eq!(fields, ["error"], "{place}");
+    }
 }
 
 #[test]

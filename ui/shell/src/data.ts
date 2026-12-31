@@ -403,14 +403,14 @@ export function createData(source: Source): FlabApi {
     return answer
   }
 
-  function reader(changed: () => void, isSeen = () => true, reads?: string[]): Reader {
+  function reader(reads: 'flab' | string[], changed: () => void, isSeen = () => true): Reader {
     // Evidence of a conversation is a part of it.
-    const onlyOfRuns = reads !== undefined && !reads.includes('flab/conversation')
+    const onlyOfRuns = reads !== 'flab' && !reads.includes('flab/conversation')
     let open = true
     const mine = new Set<Entry>()
     const me: Told = {
       isSeen,
-      isTool: reads !== undefined,
+      isTool: reads !== 'flab',
       tell() {
         if (!open) return
         close()

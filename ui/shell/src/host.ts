@@ -342,10 +342,10 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     // The tool only hears that something it has read is different now, and not what.
     readers[name] = limited(
       api.reader(
+        manifest.reads,
         () => bind(name, inputs[name]?.ref ?? null),
         // Another workspace takes the frame off the screen.
         () => frame.checkVisibility(),
-        manifest.reads,
       ),
     )
     const bound = { binding: ++bindings, ref }

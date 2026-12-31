@@ -991,9 +991,9 @@ export interface FlabApi {
    * `isSeen` says whether whoever reads is on the screen. Without it, it always is. What only tools
    * read waits behind nothing but other tools, and nothing of Flab's waits behind it.
    *
-   * `reads` are the kinds that the tool may read for which this is. Without it, it is for Flab itself.
+   * `reads` says who reads: a tool, with the kinds that it may read, or Flab itself, which may read all.
    */
-  reader(changed: () => void, isSeen?: () => boolean, reads?: string[]): Reader
+  reader(reads: 'flab' | string[], changed: () => void, isSeen?: () => boolean): Reader
   /** The person has this conversation on the screen. Flab keeps when, for "Since you looked". */
   sawConversation(id: string): void
   act: Source['act']
