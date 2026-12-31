@@ -517,7 +517,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       return run
     }
     if (kind === 'flab/conversation') {
-      if (Array.isArray(value)) return isOwn ? value : value.map(quiet)
+      if (Array.isArray(value)) return isOwn ? value : value.map(quietInList)
       const one = isOwn ? (value as Conversation) : quiet(value as Conversation)
       const { there } = one
       if (!there) return one
@@ -1060,14 +1060,16 @@ const plainAutomations = ({
 
 /**
  * A conversation for a tool that isn't Flab's own: without what you wanted and what came, and of
- * `failed` and `held` only that they are there, as a query says it.
+ * `failed` only that it is there.
  */
 function quiet({ wanted, came, ...one }: Conversation): Conversation {
-  return {
-    ...one,
-    ...(one.failed !== undefined && { failed: 'yes' }),
-    ...(one.held !== undefined && { held: 'yes' }),
-  }
+  return { ...one, ...(one.failed !== undefined && { failed: 'yes' }) }
+}
+
+/** In a list, of `held` too only that it is there, as a query says it. */
+function quietInList(of: Conversation): Conversation {
+  const one = quiet(of)
+  return { ...one, ...(one.held !== undefined && { held: 'yes' }) }
 }
 
 /** The web addresses that are all of a text in this, as the browser writes them. */

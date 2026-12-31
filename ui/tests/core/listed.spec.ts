@@ -47,6 +47,8 @@ test('a message that can’t be sent is under “Needs you”, and a tool of you
   await command(page, 'Go to Today')
   const needs = tool(page, 'Needs you')
   await expect(needs.getByText('Your message wasn’t sent')).toBeVisible()
+  await expect(needs.getByText('Not sent', { exact: true })).toBeVisible()
+  await expect(needs.getByText('Stopped')).toBeHidden()
   await openTalk(page, bench)
   const list = tool(page, 'Conversations').getByRole('list', { name: 'Needs you' })
   await expect(list.getByRole('button', { name: /Book the hall/ })).toContainText(
@@ -61,7 +63,9 @@ test('a message that can’t be sent is under “Needs you”, and a tool of you
   const said = tool(page, 'Peek').locator('pre')
   await expect(said).toContainText('Book the hall')
   const got = JSON.parse((await said.textContent()) ?? '')
-  const each = [{ title: 'A missing cent' }, { title: 'Book the hall', held: 'yes' }]
-  expect([got.list, got.read]).toEqual([each, each])
+  const missing = { title: 'A missing cent' }
+  expect(got.list).toEqual([missing, { title: 'Book the hall', held: 'yes' }])
+  const why = expect.stringContaining('no-such-engine')
+  expect(got.read).toEqual([missing, { title: 'Book the hall', held: why }])
   expect(got.held).toEqual(['no', 'yes'])
 })

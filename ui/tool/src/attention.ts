@@ -207,6 +207,8 @@ export interface Need {
   reason: Reason
   /** The most urgent reason, in a sentence without its end. */
   why: string
+  /** It is a message of yours that never went out, so nothing that began has stopped. */
+  unsent?: boolean
   /** What a run asks, in full. */
   question?: string
   /** Less urgent reasons, in the same words. */
@@ -219,7 +221,7 @@ export interface Need {
   work?: Ref<'flab/work'>
 }
 
-type Cause = Pick<Need, 'reason' | 'why' | 'question' | 'ref' | 'url'> & {
+type Cause = Pick<Need, 'reason' | 'why' | 'unsent' | 'question' | 'ref' | 'url'> & {
   /** What the thing is called if there is no work item. */
   title: string
   /** Small is more urgent, among the same reason. */
@@ -265,7 +267,8 @@ export function needsYou(facts: Facts, now: number): Need[] {
       add(key, { reason: 'asks', why, ref, title, rank: at })
     } else if (conversation.held !== undefined) {
       // However old: your own message still waits.
-      add(key, { reason: 'stopped', why: 'Your message wasn’t sent', ref, title, rank: -at })
+      const why = 'Your message wasn’t sent'
+      add(key, { reason: 'stopped', why, unsent: true, ref, title, rank: -at })
     } else if (state === 'interrupted' && now - at < recently) {
       add(key, { reason: 'stopped', why: 'A conversation stopped half way', ref, title, rank: -at })
     }

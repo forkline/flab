@@ -967,9 +967,15 @@ export interface ConversationSummary {
    */
   failed?: string
   /**
-   * A message of yours waits and can’t be sent, and why. A tool that isn’t Flab’s own gets `yes`.
+   * A message of yours waits and can’t be sent, and why. In a list and a query, a tool that isn’t
+   * Flab’s own gets `yes`.
    */
   held?: string
+  /**
+   * How far the record was when something last came for you. It only grows: what has a larger one
+   * than you dealt with is new.
+   */
+  mark: number
   /** When the latest turn ended with an answer. */
   answered?: string
   /** How many files that turn edited, as far as its engine showed it. */
