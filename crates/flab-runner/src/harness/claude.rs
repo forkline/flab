@@ -159,6 +159,14 @@ impl Harness for Claude {
         &["CLAUDE.md", "CLAUDE.local.md", ".claude", ".mcp.json"]
     }
 
+    /// The adapter counts what a session cost, for a runner that starts again.
+    fn wrote(&self, name: &str, content: &[u8], sessions: &[String]) -> bool {
+        let of_one = sessions
+            .iter()
+            .any(|one| name == flab_claude::tally_file(one));
+        of_one && flab_claude::is_tally(content)
+    }
+
     fn repository_files(&self) -> Option<RepositoryFiles> {
         Some(RepositoryFiles {
             names: &flab_claude::REPOSITORY_FILES,
