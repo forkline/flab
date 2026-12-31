@@ -111,7 +111,7 @@ use tokio::sync::watch;
 
 pub use agent::{Agent, Part, TalkAgent};
 pub use along::{Along, LeftOut, NewAlong, cards};
-pub use attention::{Attended, Attention, Dealt, Done, Fact, Later};
+pub use attention::{Attended, Attention, Dealt, Done, Fact, Later, NewLater};
 pub use branches::{Look, NewLook, NewOf, TicketOf};
 pub use conversations::{
     ChangeConversation, Conversation, ConversationFilter, ConversationSummary, Conversations,

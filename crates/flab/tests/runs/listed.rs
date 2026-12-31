@@ -427,7 +427,10 @@ fn a_file_that_cant_be_read_is_put_aside_and_everything_is_shown_again() {
     // What a newer version wrote stays.
     let newer = json!({
         "runs": {"r1": {"pinned": "2026-01-01T00:00:00Z"}},
-        "conversations": {first.as_str(): {"muted": true}},
+        "conversations": {first.as_str(): {
+            "muted": true,
+            "later": {"seen": "2020-01-01T00:00:00Z", "why": "a meeting"},
+        }},
     });
     fs::write(three.kept(), newer.to_string()).unwrap();
     write(&page, first, json!({"pinned": true}));

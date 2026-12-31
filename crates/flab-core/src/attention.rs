@@ -66,12 +66,20 @@ pub struct Done {
 
 /// Put off until a moment, or until something new happens, whichever is first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Later {
     /// The conversation's `since` as the person saw it. A later one is something new.
     pub seen: Timestamp,
     /// Without one, only something new brings it back.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<Timestamp>,
+}
+
+/// [`Later`] as the page writes it, where a field that is written wrongly is refused.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct NewLater {
+    pub seen: Timestamp,
+    #[serde(default)]
     pub until: Option<Timestamp>,
 }
 
@@ -92,7 +100,7 @@ pub enum Fact {
     /// `null` for nothing of it.
     Done(Option<Dealt>),
     /// `null` for not put off.
-    Later(Option<Later>),
+    Later(Option<NewLater>),
     Pinned(bool),
 }
 
@@ -163,7 +171,9 @@ impl Core {
                     Dealt::Request(request) => done.request = Some(request),
                 }
             }
-            Fact::Later(later) => entry.later = later,
+            Fact::Later(later) => {
+                entry.later = later.map(|NewLater { seen, until }| Later { seen, until });
+            }
             Fact::Pinned(true) => {
                 entry.pinned.get_or_insert_with(Timestamp::now);
             }
