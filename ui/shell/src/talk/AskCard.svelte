@@ -81,8 +81,14 @@ function watchEnd(article: HTMLElement) {
   function look() {
     pin()
     if (!seen && end) {
-      if (isInSight(end)) seen = true
-      else isLong = true
+      if (!isInSight(end)) isLong = true
+      else {
+        seen = true
+        // It came into sight by itself, so there was only too little room for a moment, such as
+        // before the page had its whole screen. Nobody read further, and a command that fits keeps
+        // no place for a line about that: it would push its end under the answers later.
+        if (scroller.scrollTop === 0) isLong = false
+      }
     }
   }
   // These come after the page has been laid out, so the changes are drawn by then.

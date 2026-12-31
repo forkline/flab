@@ -869,6 +869,32 @@ for (const [width, height] of [
   })
 }
 
+test('a command that fits keeps no place for a line about scrolling', async ({ page, create }) => {
+  await page.setViewportSize({ width: 390, height: 640 })
+  const command = 'pnpm test receipts --reporter=dot && git diff --stat'
+  const bench = await create({ talk: [[asks(command, 'packages/shop'), 'answered']] })
+  await bench.serve()
+  await openTalk(page, bench)
+  // Too little room while the question comes, as for a moment on a phone, before the conversation
+  // has the whole screen.
+  await resize(page, { width: 390, height: 380 })
+  await write(page, 'Run it')
+  await asked(bench)
+  const card = strip(page).getByRole('article')
+  await expect(card).toContainText('Scroll to its end to allow it')
+  // All of it comes into sight by itself, and nobody scrolled to it.
+  await resize(page, { width: 390, height: 640 })
+  const once = card.getByRole('button', { name: 'Allow once' })
+  await expect(once).not.toHaveAttribute('aria-disabled', 'true')
+  // Then the keyboard opens.
+  await resize(page, { width: 390, height: 420 })
+  for (const part of ['h3', '.part:nth-of-type(1) pre', '.part:nth-of-type(2) pre']) {
+    const { seen, all } = await inSight(card, part)
+    expect(seen, part).toBeGreaterThanOrEqual(all - 1)
+  }
+  await expect(card).not.toContainText('That is all of it')
+})
+
 test('the first key of a message doesn’t make “Enter” wait', async ({ page, create }) => {
   const bench = await create({ talk: [[{ say: 'Here.' }]] })
   await bench.serve()
