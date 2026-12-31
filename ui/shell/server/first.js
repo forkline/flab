@@ -45,6 +45,15 @@
     }
     return true
   })
+  // Flab can take the keyboard out of this page before it hears of the press, and then gives it back.
+  // The browser has forgotten by then which field had it.
+  let [chosen, until] = [undefined, 0]
+  addEventListener('pointerdown', () => ([chosen, until] = [undefined, now() + 1_000]), true)
+  addEventListener('focusin', (event) => (chosen = event.composedPath()[0]), true)
+  addEventListener('focus', ({ target }) => {
+    if (target !== window || now() > until || document.activeElement !== document.body) return
+    chosen?.focus({ preventScroll: true })
+  })
   if (parent !== window) parent.postMessage('flab:presses', '*', [port2])
   tell([now()])
   // What is left is what the tool wrote.
