@@ -384,6 +384,7 @@ $effect(() => {
 
   .what {
     overflow: hidden;
+    flex: 0 1000 auto;
     min-width: 0;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -392,8 +393,8 @@ $effect(() => {
   /* A long name of a model gives way before it does. */
   .how {
     overflow: hidden;
-    flex: none;
-    max-width: 60%;
+    flex: 0 1 auto;
+    min-width: 0;
     margin-left: -4px;
     text-overflow: ellipsis;
     white-space: nowrap;

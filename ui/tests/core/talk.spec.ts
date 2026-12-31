@@ -1461,8 +1461,14 @@ test('a mode counts for the new conversation that it was chosen for, and the fie
     return [others.length + 1, one.mode?.mode]
   }
   await expect.poll(latest).toEqual([2, 'bypassPermissions'])
-  // Also while it goes on.
-  await expect(choice(page)).toContainText(' · Asks nothing')
+  // Also while it goes on, and whole on a small phone.
+  const mode = choice(page).getByText('Asks nothing')
+  await expect(mode).toBeVisible()
+  const { width, height } = page.viewportSize() as { width: number; height: number }
+  await page.setViewportSize({ width: 320, height: 640 })
+  await expect(mode).toBeVisible()
+  await expect.poll(() => mode.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true)
+  await page.setViewportSize({ width, height })
 
   await command(page, 'New conversation')
   await expect(choice(page)).not.toContainText('Asks nothing')
