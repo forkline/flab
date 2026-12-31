@@ -147,13 +147,7 @@ fn a_claude_that_ends_in_the_middle_of_a_line_leaves_the_conversation_to_be_cont
     ]}));
     chat.say("First");
     chat.work();
-    // The runner reads the answer or the end first, and records it as the one or the other.
-    let ended = chat.events_of("turn.ended");
-    let why = match ended.first() {
-        Some(ended) => ended["error"].as_str().map(str::to_owned),
-        None => chat.look().reason,
-    };
-    let why = why.unwrap_or_default();
+    let why = chat.look().reason.unwrap_or_default();
     assert!(why.contains("Claude Code ended"), "{why}");
     assert!(chat.log().contains("a line that was cut short"));
     chat.say("Second");
@@ -161,6 +155,26 @@ fn a_claude_that_ends_in_the_middle_of_a_line_leaves_the_conversation_to_be_cont
     assert_eq!(chat.words(), "HalfBack.");
     assert!(arg(&chat.starts()[1], "--resume").is_some());
     assert!(chat.processes().is_empty(), "{:?}", chat.processes());
+}
+
+#[test]
+fn what_waits_is_not_sent_to_a_claude_that_has_ended() {
+    // A shell around the adapter holds the pipes open for a moment after it, so that the runner
+    // surely reads the answer to the turn before it sees that the connection closed.
+    let adapter = r#""$0" claude-acp --claude "$1"; status=$?; sleep 1; exit $status"#;
+    let chat = Chat::new(&json!({"turns": [[{"exit": 3}]]}));
+    let claude = chat.claude.to_str().unwrap().to_owned();
+    let chat = chat.with(&["sh", "-c", adapter, env!("CARGO_BIN_EXE_flab"), &claude]);
+    chat.say("First");
+    chat.say("Second");
+    chat.work();
+    assert_eq!(chat.events_of("message.sending").len(), 1);
+    let look = chat.look();
+    let held = look.held.expect("the second message waits");
+    assert!(
+        held.contains("Claude Code ended (exit status: 3)"),
+        "{held}"
+    );
 }
 
 #[test]
