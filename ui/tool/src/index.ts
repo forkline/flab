@@ -317,10 +317,14 @@ addEventListener('error', ({ error, message }) => {
 addEventListener('unhandledrejection', ({ reason }) => report(reason))
 
 // A file that somebody drops here by mistake, such as beside Flab's field, would be opened by the
-// browser in the place of Flab. What a tool takes itself isn't touched.
+// browser in the place of Flab. A field for files of the tool takes them by itself, so it is left
+// alone. Whatever else takes them says so with `preventDefault` before the event gets to the window.
+const isForFiles = (part: EventTarget) =>
+  part instanceof HTMLInputElement && part.type === 'file' && !part.disabled
 for (const type of ['dragover', 'drop'] as const)
   addEventListener(type, (event) => {
     if (event.defaultPrevented || !event.dataTransfer?.types.includes('Files')) return
+    if (event.composedPath().some(isForFiles)) return
     event.preventDefault()
     event.dataTransfer.dropEffect = 'none'
   })
