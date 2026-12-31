@@ -1,4 +1,5 @@
 import { Lexer, type MarkedToken, type Token, type Tokens } from 'marked'
+import { hostBehindName, saysTarget } from '../address.ts'
 import { visibly } from '../visibly.ts'
 import { type Block, type BlockOptions, createBlock } from './block.ts'
 import { make, revealHidden, setAttribute, setChildren } from './dom.ts'
@@ -180,8 +181,7 @@ function writer({ heading = 2, onLink }: TextOptions) {
     } else {
       element.append(words)
     }
-    const plain = (text: string) => text.replace(/^mailto:/, '').replace(/\/$/, '')
-    if (plain(said) !== plain(target)) {
+    if (!saysTarget(said, target)) {
       const shown = make('bdi', 'flab-target', target)
       element.append(' (', shown, ')')
     }
@@ -243,8 +243,8 @@ function tick(checked: boolean) {
 function readTarget(href: string): { target: string; opens: boolean; host?: string } {
   const url = URL.parse(decode(href))
   if (url && ['http:', 'https:', 'mailto:'].includes(url.protocol)) {
-    const isNamed = url.username !== '' || url.password !== ''
-    return { target: url.href, opens: true, ...(isNamed && { host: url.host }) }
+    const host = hostBehindName(url)
+    return { target: url.href, opens: true, ...(host !== undefined && { host }) }
   }
   const long = href.length > 500 ? `${href.slice(0, 500)}… (${href.length} characters)` : href
   return { target: visibly(long), opens: false }

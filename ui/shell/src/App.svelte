@@ -17,6 +17,7 @@ import type {
   Work,
 } from '@forkline/flab-tool'
 import { isPullRequest } from '@forkline/flab-tool'
+import { hostBehindName } from '@forkline/flab-tool/address'
 import {
   type ActionValues,
   type Manifest,
@@ -2615,7 +2616,7 @@ const services: Services = {
     const known = local.value?.tools.find(({ name }) => name === tool.name)
     const isAllowed = isOwn || isGiven(url.href) || known?.opens?.includes(url.origin) === true
     // A name before the host reads like the host, so such an address is always shown first.
-    const isNamed = url.username !== '' || url.password !== ''
+    const isNamed = hostBehindName(url) !== undefined
     // Where it can have been a press beside the tool, Flab asks, as for all that happens at once.
     const isNow = !hold && isAllowed && isSure && !isNamed
     if (isNow && !(isOwn ? !isBusy() : mayInterrupt())) return false

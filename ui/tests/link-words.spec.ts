@@ -1,4 +1,5 @@
 import { expect, type Frame } from '@playwright/test'
+import { partsOf } from '../shell/src/form/told.ts'
 import { test } from './pressing.ts'
 import { openTry } from './try.ts'
 
@@ -75,4 +76,32 @@ test('an address that the browser reads in another way shows how', async ({ page
   // What turns the text is shown as what it is.
   const turned = '[http://a.example/\u202etxt](http://a.example/\u202etxt)'
   expect(await reads(frame, turned)).toContain('⟨202E⟩')
+})
+
+test('what a connector says to do has the same rule', () => {
+  const links = (text: string) =>
+    partsOf(text).flatMap((part) => (part.is === 'link' ? [[part.text, part.to]] : []))
+  expect(links('Make a token at https://example.com/settings, then https://example.org.')).toEqual([
+    ['https://example.com/settings', undefined],
+    ['https://example.org', undefined],
+  ])
+  // A name before the host is never one to press, and the text stays.
+  for (const address of [
+    'https://example.com@evil.example/settings',
+    'https://example.com:443@evil.example',
+    'https://user:secret@evil.example',
+  ]) {
+    const text = `Go to ${address}, or to ${address}.`
+    expect(partsOf(text), address).toEqual([{ is: 'words', text }])
+  }
+  // Where the words don't say where it leads, the target stands beside them.
+  for (const [address, to] of [
+    ['https://good.example\\@evil.example/', 'https://good.example/@evil.example/'],
+    ['https://%65xample.org/', 'https://example.org/'],
+    ['https://good\u200b.example/', 'https://good.example/'],
+    ['https://a.example/\u202etxt', 'https://a.example/%E2%80%AEtxt'],
+  ]) {
+    expect(links(`See ${address} now`), JSON.stringify(address)).toEqual([[address, to]])
+  }
+  expect(links('See https://b\u0430nk.example/ now')[0]?.[1]).toMatch(/^https:\/\/xn--/)
 })

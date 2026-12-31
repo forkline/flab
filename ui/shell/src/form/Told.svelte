@@ -19,14 +19,14 @@ async function copy(command: string) {
 </script>
 
 <div class="told">
-  {#each parts as { is, text } (`${is} ${text}`)}
-    {#if is === 'words'}<span>{visibly(text)}</span>
-    {:else if is === 'link'}<a href={text} target="_blank" rel="noopener noreferrer">{visibly(text.slice('https://'.length))}</a>
+  {#each parts as part (`${part.is} ${part.text}`)}
+    {#if part.is === 'words'}<span>{visibly(part.text)}</span>
+    {:else if part.is === 'link'}<a href={part.text} target="_blank" rel="noopener noreferrer">{visibly(part.text.slice('https://'.length))}</a>{#if part.to}<span class="target"> (<bdi>{part.to}</bdi>)</span>{/if}
     {:else}
       <span class="command">
-        <code>{visibly(text)}</code>
-        <button type="button" aria-label="Copy {text}" onclick={() => void copy(text)}>
-          {said?.command === text ? said.words : 'Copy'}
+        <code>{visibly(part.text)}</code>
+        <button type="button" aria-label="Copy {part.text}" onclick={() => void copy(part.text)}>
+          {said?.command === part.text ? said.words : 'Copy'}
         </button>
       </span>
     {/if}
@@ -58,6 +58,10 @@ async function copy(command: string) {
 
   code {
     min-width: 0;
+  }
+
+  .target {
+    color: var(--flab-text-quiet);
   }
 
   .command button {
