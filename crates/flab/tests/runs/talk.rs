@@ -1026,6 +1026,150 @@ fn long_texts_are_read_in_parts_and_only_by_their_name() {
     }
 }
 
+/// Every name that evidence of a conversation can have, tried at every place in its record.
+fn all_evidence(bench: &Bench, server: &Server, conversation: &str) -> Vec<String> {
+    let record = bench.talk_dir(conversation).join("events.jsonl");
+    let (mut names, mut start) = (vec!["copy/removed.diff".to_owned()], 0);
+    for line in fs::read_to_string(record).unwrap().split_inclusive('\n') {
+        names.extend(
+            ["output.txt", "change-0.diff", "change-1.diff"].map(|name| format!("{start}/{name}")),
+        );
+        start += line.len();
+    }
+    for line in said(bench, conversation).lines() {
+        let line: Value = serde_json::from_str(line).unwrap();
+        names.push(format!("{}/along-0.txt", line["id"].as_str().unwrap()));
+    }
+    names.retain(|name| {
+        let path = format!("/api/runs/{conversation}/evidence/{name}");
+        server.request("GET", &path, None).0 == 200
+    });
+    names
+}
+
+#[test]
+fn evidence_of_runs_alone_has_none_of_a_conversation() {
+    let content = |new: &str| {
+        json!([
+            {"type": "content", "content": {"type": "text", "text": "All of the output"}},
+            {"type": "diff", "path": "/copy/greeting.txt", "oldText": "a\n", "newText": new},
+        ])
+    };
+    let changed = json!({"send": ["session/update", {"sessionId": "s1", "update": {
+        "sessionUpdate": "tool_call", "toolCallId": "t", "title": "Write", "kind": "edit",
+        "status": "completed", "content": content("b\n"),
+    }}]});
+    let asked = json!({"request": {
+        "toolCallId": "2", "title": "Write it", "kind": "edit",
+        "locations": [{"path": "/copy/greeting.txt"}], "content": content("c\n"),
+    }});
+    let bench = Bench::talking(&json!([
+        [{"run": "echo changed > greeting.txt"}, changed, {"say": "Done"}],
+        [asked, "answered"],
+        [{"say": "Read"}],
+    ]));
+    let server = bench.serve();
+    let card = json!({"title": "A card", "text": "What is on it"});
+    let message = |text: &str| json!({"text": text, "key": text, "along": [card]});
+    let mut first = message("First");
+    first["product"] = "shop".into();
+    let own = id(&server.post("/api/conversations", &first));
+    wait_for(&server, &own, "ready");
+    let path = format!("/api/conversations/{own}");
+    server.post(&format!("{path}/messages"), &message("Second"));
+    wait_for(&server, &own, "asking");
+    server.post(&format!("{path}/messages"), &message("Third"));
+    assert_eq!(server.get(&path)["waiting"][0]["text"], "Third");
+
+    // Whether there is such a conversation makes no difference to the answer.
+    let refused = |names: &[String]| {
+        for name in names {
+            let of_runs = |id: &str| {
+                let path = format!("/api/runs/{id}/evidence/{name}?of=run");
+                let (status, answer) = server.request("GET", &path, None);
+                (status, answer.to_string().replace(id, "<id>"))
+            };
+            let answer = of_runs(&own);
+            assert_eq!(answer.0, 404, "{name}: {}", answer.1);
+            assert_eq!(answer, of_runs("nothing-has-this-id"), "{name}");
+        }
+    };
+    let ends = |names: &[String]| {
+        let mut ends: Vec<_> = names
+            .iter()
+            .map(|name| name.split_once('/').unwrap().1.to_owned())
+            .collect();
+        ends.sort_unstable();
+        ends
+    };
+    let along = ["along-0.txt"; 3];
+    let of_calls = ["change-1.diff", "change-1.diff", "output.txt", "output.txt"];
+    let names = all_evidence(&bench, &server, &own);
+    assert_eq!(ends(&names), [&along[..], &of_calls].concat(), "{names:?}");
+    refused(&names);
+    refused(&["1/output.txt", "m9/along-0.txt", "copy/removed.diff"].map(str::to_owned));
+
+    server.post(
+        &format!("{path}/answer"),
+        &json!({"request": "r1", "answer": "once"}),
+    );
+    wait_until("its end", || {
+        let now = server.get(&path);
+        now["state"] == "ready" && now["turn"] == 3 && now["runner"] == false
+    });
+    let mut sure = json!({});
+    wait_until("the copy to be removed", || {
+        let (_, answer) = server.request("POST", &format!("{path}/remove-copy"), Some(&sure));
+        sure = json!({"sure": answer["sure"]});
+        answer["done"] == true
+    });
+    let names = all_evidence(&bench, &server, &own);
+    let removed = ["removed.diff"];
+    assert_eq!(
+        ends(&names),
+        [&along[..], &of_calls, &removed].concat(),
+        "{names:?}"
+    );
+    refused(&names);
+
+    // An id is compared as a whole, also next to a run that is there.
+    let run = bench.start();
+    let visits = bench.wait_for(&run, "waiting")["visits"].take();
+    let log = visits[0]["evidence"][0]["id"].as_str().unwrap();
+    let log = log.split_once('/').unwrap().1;
+    let (attempt, file) = log.split_once('/').unwrap();
+    let of_runs = |place: &str| {
+        let path = format!("/api/runs/{place}?of=run");
+        server.request("GET", &path, None)
+    };
+    assert_eq!(of_runs(&format!("{run}/evidence/{log}")).0, 200);
+    let (loud, loud_run) = (own.to_uppercase(), run.to_uppercase());
+    let up = "%2e%2e%2f%2e%2e%2fconversations%2f";
+    for place in [
+        format!("{loud}/evidence/m1/along-0.txt"),
+        format!("{own}%20/evidence/m1/along-0.txt"),
+        format!("{own}%2Fm1/evidence/m1/along-0.txt"),
+        format!("{own}%2Fm1%2Falong-0.txt/evidence/m1/along-0.txt"),
+        format!("{up}{own}/evidence/m1/along-0.txt"),
+        format!("%2e%2e%2fconversations%2f{own}/evidence/copy/removed.diff"),
+        format!("{run}%2F{own}/evidence/m1/along-0.txt"),
+        format!("{run}%2F{up}{own}/evidence/m1/along-0.txt"),
+        format!("{run}/evidence/{own}/along-0.txt"),
+        format!("{run}/evidence/{own}/m1%2Falong-0.txt"),
+        format!("{run}/evidence/{attempt}/{up}{own}%2Fsaid.jsonl"),
+        format!("{run}/evidence/%2e%2e/{up}{own}%2Fevents.jsonl"),
+        format!("{run}/evidence/{attempt}/%2e%2e%2f{attempt}%2f{file}"),
+        format!("{run}/evidence/{attempt}%2F{file}/{file}"),
+        format!("{run}/evidence/{attempt}/{}", file.to_uppercase()),
+        format!("{loud_run}/evidence/{log}"),
+    ] {
+        let (status, answer) = of_runs(&place);
+        assert_eq!(status, 404, "{place}: {answer}");
+        let fields: Vec<_> = answer.as_object().unwrap().keys().collect();
+        assert_eq!(fields, ["error"], "{place}");
+    }
+}
+
 #[test]
 fn a_damaged_conversation_is_listed_and_a_removed_one_is_not() {
     let turn = json!([{"say": "one"}]);

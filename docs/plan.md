@@ -30,7 +30,7 @@ One person, on Linux, in the browser, on their own computer, with OpenCode and C
 **Changed on 27 December 2026:** "Get ready" became "Setup", which also shows what Flab found and all that you can add, and Settings became a page ([0102](decisions/0102-first-start-without-a-tour.md#setup-was-get-ready)). A day later Setup became four steps, and all that is changed later went to Settings, with the connections ([why](decisions/0102-first-start-without-a-tour.md#setup-and-settings-share-nothing)). A window of its own on Linux, which was meant for later, is in V1 too ([0108](decisions/0108-the-desktop-app.md)).
 
 **V1 is done when**
-- We have built Flab in Flab for a week, and listed every time we had to leave it.
+- The tasks of milestones 1 and 2 of [the workspace](plans/workspace-and-harnesses.md#the-order-of-work) work in a running Flab, with Claude Code and OpenCode.
 - You have made three tools of your own: Pods, Logs and an incident timeline. Together they use selection, shared data, actions and events.
 - A failing check sends work back, and limits stop an endless loop and ask you.
 - A run leaves its result as a branch, and your checkout is unchanged.
@@ -139,7 +139,6 @@ Eleven parts, about 5,800 changed lines. Each can be merged alone.
 | 20 | **First start** | Install one file, create the Flab repository, add a product and an engine, and start a run by following the screen | all |
 | 25 | **Extensions in TypeScript and WebAssembly** | Connectors that need nothing installed and reach only the servers that they name, first in TypeScript and then as WebAssembly, with the same contract ([0072](decisions/0072-what-an-extension-is-made-of.md)) | 7, 22 |
 | 24 | **Sharing** | Add an extension with one click, which shows what it may read, share yours with one click, and updates come by themselves ([0072](decisions/0072-what-an-extension-is-made-of.md#adding)) | 7, 12, 20, 25 |
-| 21 | **A week in Flab** | We build Flab in Flab, and fix what makes us leave | all, and milestone 2 of [the workspace](plans/workspace-and-harnesses.md#milestone-2-you-review-a-change-without-leaving) |
 
 ## Order of work
 
@@ -191,8 +190,8 @@ On 25 December 2026. Each step's page in [plans](plans/README.md) says what is b
 | | [Work everywhere](plans/wave-4-work-everywhere.md): 28, and 29 but part 4, Claude’s cloud workers on the map |
 | | [Living in it](plans/wave-5-living-in-it.md): 19, 20, where installing through npm is [built](decisions/0107-distribution-name-and-licence.md) for Linux and waits for its first release, [24](plans/wave-5-living-in-it.md#step-24-sharing) but part 8, trying it with a real Git host, and 25 |
 | | [Flab's own window](decisions/0108-the-desktop-app.md), which the npm packages bring along, and which waits for its first release as they do |
-| **First, agreed on 30 December 2026** | Merge what is built of making by talking. Then come milestones 1 and 2 of [a workspace like T3 Code's, and harnesses in depth](plans/workspace-and-harnesses.md), which take the queue forward. The rest of making by talking and milestones 3 and 4 come after step 21. |
-| **Next** | Step 24 part 8, then step 21, a week in Flab |
+| **First, agreed on 30 December 2026** | Merge what is built of making by talking. Then come milestones 1 and 2 of [a workspace like T3 Code's, and harnesses in depth](plans/workspace-and-harnesses.md), which take the queue forward. The rest of making by talking and milestones 3 and 4 follow at once. Step 21, a week in Flab, was dropped on 31 December 2026. |
+| **Next** | Step 24 part 8 |
 | **After 0.1.0-rc.4** | [Making tools and workspaces by talking, live](plans/live-making.md#decided), decided on 28 December 2026. Built are parts 1 and 3, a preview that opens by itself and engine and model in the field, part 9, [what a list says of each conversation](decisions/0061-a-conversation.md#what-a-list-says-of-each-one), part 16, one yes for the commands of a conversation, and the first two steps of part 4: [one conversation makes a tool or a whole workspace](plans/live-making.md#4-one-conversation-for-a-tool-or-a-whole-workspace) from "Ask an agent". [The conversation window](plans/conversation-window.md) is new too: one line for each step, one short question at a time, and the list beside it. Next are the other steps of part 4, the same conversation at the side of any workspace, and then part 2, a plain version first. Then [the queue](plans/live-making.md#the-queue) of the conversations that need you, whose details were agreed on 30 December 2026. |
 | **Still to be decided** | Whether a foreman may start a run of one of Flab's fixed factories by itself, which [0081](decisions/0081-every-way-of-working.md) suggests, and what [0031](decisions/0031-operations-for-agents.md) and [0057](decisions/0057-the-field-is-flabs.md#next-step-makes-work) (only your press starts one) then have to say. What is still open about agents elsewhere ([0081](decisions/0081-every-way-of-working.md#still-open)) and about [extensions](decisions/0072-what-an-extension-is-made-of.md#still-open). A run's branch keeps the worker's commits ([0008](decisions/0008-one-runner-per-run.md#a-private-copy-and-a-branch-as-the-result)), so it can also carry a file that was committed and later removed |
 | **Not tested yet** | On a real Forkline: a foreman run, its conversation and every press, the map of agents in a long session with a real engine, tickets with a real sign-in or a private repository, a real phone, a real screen reader, macOS, a long conversation over a day of use in a visible browser |

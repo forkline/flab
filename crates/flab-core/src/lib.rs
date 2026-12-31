@@ -535,6 +535,22 @@ impl Core {
         if self.index()?.has_conversation(run)? {
             return self.long(id, offset, limit);
         }
+        self.content(run, id, offset, limit)
+    }
+
+    /// The same, of runs only: for whoever may read evidence and no conversations. The answer for a
+    /// conversation is the one for something that isn't there.
+    pub fn evidence_of_run(&self, id: &str, offset: u64, limit: u64) -> Result<Content> {
+        let (run, _) = id.split_once('/').unwrap_or((id, ""));
+        if !self.index()?.has_run(run)? {
+            return Err(Error::NotFound(format!(
+                "there is no run {run:?}. Evidence of a conversation also needs flab/conversation"
+            )));
+        }
+        self.content(run, id, offset, limit)
+    }
+
+    fn content(&self, run: &str, id: &str, offset: u64, limit: u64) -> Result<Content> {
         let limit = Limit {
             bytes: limit,
             lines: usize::MAX,

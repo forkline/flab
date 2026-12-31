@@ -86,7 +86,7 @@ function look() {
 }
 async function readAll(): Promise<void> {
   reader?.close()
-  const mine = api.reader(() => void look())
+  const mine = api.reader('flab', () => void look())
   reader = mine
   const turn = ++lookedAt
   try {
