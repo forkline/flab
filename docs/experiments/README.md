@@ -96,6 +96,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 109 | [Why was a message held after Claude Code had ended?](0109-the-message-sent-into-an-ended-engine.md) | The test's script made the scripted program panic in every turn. It showed only now and then, because Flab could send a waiting message into an engine that had already ended. No message went out in a wider mode. |
 | 110 | [Why did a panel lose its name on the way into the file?](0110-the-title-that-stayed-behind.md) | “Save to the file” wrote a panel made in the page without its title, so it was named by its `id`. The test passed while Flab still showed what it had built before. |
 | 111 | [Why did “Enter” on “Arrange” do nothing?](0111-the-arrange-of-another-workspace.md) | The test pressed the “Arrange” of Today, which was still in front. WebKit has a new address before the page has heard of it. |
+| 124 | [Why did “Add to the menu” go away before the press?](0124-the-button-that-went-before-the-press.md) | A look that the page had sent earlier brought the button, and the next one saw the file that the test wrote then. The test was at fault. It now writes the file while the press is on its way. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
