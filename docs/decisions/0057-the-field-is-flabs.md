@@ -36,17 +36,23 @@ Without a conversation, the same strip starts one.
 
 ### What the private copy holds stays in view
 
-**The line says all that the copy holds and no branch has,** such as "2 files changed +11 −2, only in the private copy", and not what the last turn changed. It stays through turns that change nothing, a reload and a new start of Flab, until a branch has exactly what the copy holds, the changes are undone, or the copy is removed.
+**The line says all that the copy holds and no branch has,** such as "2 files changed +11 −2, in no branch", and not what the last turn changed. It stays through turns that change nothing, a reload and a new start of Flab.
 
-**It is counted in the copy, with the Git steps that "Keep…" takes,** and not from what the engine showed. A command can change files without the engine showing it, and the number has to be what a branch would get. So:
+**There is no line** while the copy is as the conversation began, also with the files that you took along; if all is as at the commit it was made from; if a branch that Flab made has exactly what the copy holds; and after the copy was removed. A conversation in your own folder or in an empty one never has one.
 
-- A renamed file counts as one that is gone and one that is new. A binary file has no lines. The files that you took along count, because a branch has them.
+**Kept means that your repository still has it,** by the same test as [removing the copy](0088-finding-and-deleting.md) uses: some branch, tag or other ref there has the commit. So if you delete the branch, or move it away from that commit, the line comes back. If Flab can't tell, it says so and doesn't call it kept.
+
+**The number is what a branch made now would get,** not what the engine showed, because a command can change files without that. So:
+
+- A renamed file counts as one that is gone and one that is new. A binary file, and one from 1 MB on, has no lines.
+- Once something changed, the files that you took along count too, because a branch has them. That is why the line says "in no branch" and not that they are only in the copy.
 - After a branch, more changes bring the line back. It counts all since the copy was made, as the next branch has all of it, and says "not all of it in a branch".
-- While the engine works, nothing is counted and nothing can be kept. The line stays as it was, says "before this turn" and has no button. A page that was loaded during a turn has no line until the turn ends.
+- **What no branch can take is said,** with the reason that making one gives: a repository of its own inside the copy, a submodule with files that aren't committed, or one moved to a commit that nobody else has.
+- While the engine works, nothing is counted and nothing can be kept. The line stays, says "before this turn", or "as of an earlier turn" if turns followed each other, and has no button. A page that was loaded during a turn has no line until the engine is done.
+- Right after something happened, and until it is counted again, the line has the old numbers, says nothing of where they are, and has no button.
 - **If it can't be counted, the line says why.** It never says nothing instead.
-- A conversation in your own folder or in an empty one has no such line.
 
-Counting reads every file of the copy ([experiment 152](../experiments/0152-counting-what-a-private-copy-holds.md)). So the page asks for it only for the conversation that it shows: when it opens it, after something happened in it, and when you come back to the window. The conversation is there first. A list doesn't count.
+**Counting stores nothing.** It happens when you open a conversation, and nobody asked for that yet, so no content of a file may end up in a repository, however large it is. Git compares the files with an index of Flab's own that has the paths that a branch would have, and what it writes goes away with that folder ([experiment 152](../experiments/0152-counting-what-a-private-copy-holds.md)). It still reads every file. So the page asks only for the conversation that it shows: when it opens it, after something happened in it, and when you come back to the window. Flab counts each conversation once at a time, and whoever asks meanwhile gets the next count. A list doesn't count.
 
 ### The engine and the model are in the field
 
@@ -257,7 +263,7 @@ How this is done is in [the plan](../plans/wave-4-the-working-day.md#9-next-step
 - `flab talk` has no way to add something yet. Nor the notes of a product.
 - "Next step" works when the engine is gone, or the conversation is a year old. Flab's own text is plain. It is a start, not a summary. If you let the engine write, it sees its own summary in later turns.
 - Changing the title after a failure can leave a branch or a work item from the first try. The form lists what was made.
-- Looking at the copy and counting it write Git objects into the private repository, as making a branch does. Nothing in the person's folder changes its content.
+- Looking at the copy writes Git objects into the private repository, as making a branch does. Counting it doesn't. Nothing in the person's folder changes its content.
 - A work item made before this has no `wrote`, and an older Flab refuses a source with it.
 
 ## See also

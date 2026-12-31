@@ -91,7 +91,7 @@ mod work_file;
 mod works_on;
 
 use std::collections::BTreeMap;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::env;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, DirBuilder};
@@ -197,6 +197,8 @@ struct Shared {
     followed: Mutex<Followed>,
     /// Somebody follows a conversation that nobody followed before.
     follows: watch::Sender<()>,
+    /// What waits for the count of a private copy, by conversation.
+    counting: Mutex<HashMap<String, Arc<next::OneAtATime<InCopy>>>>,
     /// Held while a run of a branch from elsewhere is started.
     checking: tokio::sync::Mutex<()>,
     /// Held while a folder dialog is open.
@@ -348,6 +350,7 @@ impl Core {
                 retries: Mutex::default(),
                 followed: Mutex::default(),
                 follows: watch::Sender::new(()),
+                counting: Mutex::default(),
                 checking: tokio::sync::Mutex::default(),
                 choosing: Arc::default(),
             }),
@@ -428,6 +431,12 @@ impl Core {
     fn busy_engines(&self) -> MutexGuard<'_, HashSet<String>> {
         let busy = self.shared.busy_engines.lock();
         busy.unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    fn counting(&self, conversation: &str) -> Arc<next::OneAtATime<InCopy>> {
+        let counting = self.shared.counting.lock();
+        let mut counting = counting.unwrap_or_else(|poisoned| poisoned.into_inner());
+        counting.entry(conversation.to_owned()).or_default().clone()
     }
 
     fn followed(&self) -> MutexGuard<'_, Followed> {

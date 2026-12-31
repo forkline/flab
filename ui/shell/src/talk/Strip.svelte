@@ -520,10 +520,10 @@ const countSign = $derived(
     : undefined,
 )
 /** The last count of each conversation, and what was known of it then. */
-let counts = $state.raw<Record<string, { sign: string; found: InCopy } | undefined>>({})
+let counts = $state.raw<Record<string, { sign: string; turn: number; found: InCopy } | undefined>>({})
 /** Grows when the person comes back, who may have changed a file in the copy meanwhile. */
 let cameBack = $state(0)
-/** It reads every file of the copy, so one at a time for each conversation. */
+/** It reads every file of the copy, so this page asks once at a time for each conversation. */
 const counting = new Set<string>()
 async function count() {
   const id = copied
@@ -533,6 +533,7 @@ async function count() {
     // Until nothing happened while it counted. In another conversation, this one is left alone.
     while (copied === id && countSign && services.connection === 'live') {
       const sign = countSign
+      const turn = talk?.turn ?? 0
       const asked = cameBack
       let found: InCopy
       try {
@@ -545,7 +546,7 @@ async function count() {
       if (sign !== countSign) continue
       // A turn began that this page hasn’t heard of yet.
       if (found.works) return
-      counts = { ...counts, [id]: { sign, found } }
+      counts = { ...counts, [id]: { sign, turn, found } }
       if (asked === cameBack) return
     }
   } finally {
@@ -563,11 +564,23 @@ $effect(() => {
 const inCopy = $derived.by(() => {
   const counted = copied ? counts[copied] : undefined
   if (!counted || open.length > 0) return
-  const { files, problem } = counted.found
-  if (files === 0 && !problem) return
-  return { ...counted.found, isNow: counted.sign === countSign }
+  const { files, problem, blocked } = counted.found
+  if (files === 0 && !problem && !blocked) return
+  // More than one turn began since, such as for a message that was waiting.
+  const isOld = counted.turn < (talk?.turn ?? 0) - 1
+  return { ...counted.found, isNow: counted.sign === countSign, isOld }
 })
-const isPartKept = $derived(talk?.branches?.some(({ commit }) => commit) ?? false)
+/**
+ * Where the counted files are. Nothing while a newer count is on its way, because a press of “Keep…”
+ * may just have changed that.
+ */
+const whereItIs = $derived.by(() => {
+  if (!inCopy) return ''
+  if (isWorking) return inCopy.isOld ? ' as of an earlier turn' : ' before this turn'
+  if (!inCopy.isNow) return ''
+  if (inCopy.unsure) return ', and Flab can’t tell whether a branch has it'
+  return inCopy.partly ? ', not all of it in a branch' : ', in no branch'
+})
 
 // Pressing something never does something else than what it said. See `steady.svelte.ts`.
 
@@ -1487,12 +1500,13 @@ $effect(() => {
               {#if inCopy.problem}
                 <b>Flab can’t count what changed</b> in the private copy: {visibly(inCopy.problem)}
               {:else}
-                <b>{inCopy.files === 1 ? '1 file changed' : `${inCopy.files} files changed`}</b>
-                {#if inCopy.added || inCopy.removed}+{inCopy.added} −{inCopy.removed}{/if}{isWorking
-                  ? ' before this turn'
-                  : isPartKept
-                    ? ', not all of it in a branch'
-                    : ', only in the private copy'}
+                {#if inCopy.files > 0}
+                  <b>{inCopy.files === 1 ? '1 file changed' : `${inCopy.files} files changed`}</b>
+                  {#if inCopy.added || inCopy.removed}+{inCopy.added} −{inCopy.removed}{/if}{whereItIs}
+                {/if}
+                {#if inCopy.blocked}
+                  {#if inCopy.files > 0}<br />{/if}<b>Not all of it can be kept</b>: {visibly(inCopy.blocked)}
+                {/if}
               {/if}
             </p>
             {#if inCopy.isNow}

@@ -136,6 +136,12 @@ export interface InCopy {
   files: number
   added: number
   removed: number
+  /** A branch that was made from the copy is in the repository, with less than this. */
+  partly?: boolean
+  /** Why no branch can be made of the copy as it is. */
+  blocked?: string
+  /** Why it isn’t known whether a branch has it. */
+  unsure?: string
   /** The engine works, so nothing was counted. */
   works?: boolean
   /** Why it isn’t known, which is never the same as nothing. */

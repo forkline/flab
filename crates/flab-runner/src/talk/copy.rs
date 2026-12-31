@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 
 use super::said::{Conversation, Place};
 use super::state::Talk;
-use crate::{Result, at, git};
+use crate::{Result, git};
 
 /// As much of the change as is shown.
 const DIFF: usize = 100_000;
@@ -126,12 +126,20 @@ pub struct Held {
     pub files: usize,
     pub added: u64,
     pub removed: u64,
+    /// The person's repository has a branch that was made from the copy, with less than this.
+    pub partly: bool,
+    /// Why no branch can be made of the copy as it is, so that something in it can't be kept.
+    pub blocked: Option<String>,
+    /// Why it isn't known whether a branch has it.
+    pub unsure: Option<String>,
 }
 
-/// Counts it in the copy as it is now. All zero if the copy holds no change, or a branch that Flab
-/// made from it has exactly what it holds. Nothing if it isn't a copy, or there is none yet. Like
-/// [`look`], it writes only into the private repository, and only if nothing works there, which the
-/// caller has to make sure of.
+/// Counts it in the copy as it is now. All zero if the copy holds no change, or is as the
+/// conversation began, or a branch that Flab made from it is in the person's repository and has
+/// exactly what it holds. Nothing if it isn't a copy, or there is none yet.
+///
+/// It stores no content, so it can be asked often. Nothing may work there, which the caller has to
+/// make sure of.
 pub async fn held(dir: &Path) -> Result<Option<Held>> {
     let (has_place, report) = {
         let (talk, alive) = Talk::look(dir)?;
@@ -140,26 +148,48 @@ pub async fn held(dir: &Path) -> Result<Option<Held>> {
     if !has_place {
         return Ok(None);
     }
-    let Place::Copy { commit, .. } = &report.place else {
+    let Place::Copy {
+        repository, commit, ..
+    } = &report.place
+    else {
         return Ok(None);
     };
     let worktree = dir.join("worktree");
-    // It was made, so one that is gone isn't one that holds nothing.
-    fs::symlink_metadata(&worktree).map_err(at(&worktree))?;
-    let (tree, added, removed) = git::count_lines(dir, &worktree, commit).await?;
-    for asked in &report.branches {
-        let Some(branch) = &asked.branch else {
-            continue;
-        };
-        if matches!(git::tree_of(dir, &branch.commit).await, Ok(kept) if kept == tree) {
+    let copy = git::CopyNow::open(dir, &worktree, commit).await?;
+    let now = copy.against(commit).await?;
+    let blocked = git::blocked(dir, &worktree, commit, &now.links, copy.repositories()).await?;
+    if blocked.is_none() {
+        if now.files == 0 {
+            return Ok(Some(Held::default()));
+        }
+        // Only what the person took along, as it was.
+        if let Some(base) = &report.base
+            && copy.against(base).await?.files == 0
+        {
             return Ok(Some(Held::default()));
         }
     }
-    let files = git::differing(dir, commit, &tree).await?.len();
+    let (mut partly, mut unsure) = (false, None);
+    let branches = report.branches.iter().rev();
+    for branch in branches.filter_map(|asked| asked.branch.as_ref()) {
+        match git::has_commit(dir, repository, &branch.commit).await {
+            Ok(false) => {}
+            Ok(true) => {
+                partly = true;
+                if blocked.is_none() && copy.against(&branch.commit).await?.files == 0 {
+                    return Ok(Some(Held::default()));
+                }
+            }
+            Err(error) => unsure = Some(error.to_string()),
+        }
+    }
     Ok(Some(Held {
-        files,
-        added,
-        removed,
+        files: now.files,
+        added: now.added,
+        removed: now.removed,
+        partly,
+        blocked,
+        unsure,
     }))
 }
 

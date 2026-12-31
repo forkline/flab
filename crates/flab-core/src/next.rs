@@ -4,6 +4,7 @@
 //! Everything that makes something begins with [`may_talk`]: a person pressed Flab's own button. No
 //! tool and no agent gets here, and nothing that an engine wrote does.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use flab_runner::asker::Asker;
@@ -58,6 +59,32 @@ pub struct NextLook {
     pub busy: Option<String>,
 }
 
+/// Work of which only one runs at a time. Whoever asks while it runs gets the result of the next
+/// run, which all who wait for it share, so requests don't pile up, and none gets what was found
+/// before it asked.
+#[derive(Debug, Default)]
+pub(crate) struct OneAtATime<T> {
+    /// What the last run found, and its number.
+    last: tokio::sync::Mutex<Option<(u64, T)>>,
+    begun: AtomicU64,
+}
+
+impl<T: Clone> OneAtATime<T> {
+    async fn get(&self, work: impl Future<Output = T>) -> T {
+        let asked = self.begun.load(Ordering::SeqCst);
+        let mut last = self.last.lock().await;
+        if let Some((number, found)) = &*last
+            && *number > asked
+        {
+            return found.clone();
+        }
+        let number = self.begun.fetch_add(1, Ordering::SeqCst) + 1;
+        let found = work.await;
+        *last = Some((number, found.clone()));
+        found
+    }
+}
+
 /// What the private copy of a conversation holds that no branch has, which the line at the field
 /// says. All zero and empty without a copy, and if there is nothing to keep.
 #[derive(Clone, Debug, Default, PartialEq, Serialize)]
@@ -66,6 +93,15 @@ pub struct InCopy {
     pub files: usize,
     pub added: u64,
     pub removed: u64,
+    /// The person's repository has a branch that was made from the copy, with less than this.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub partly: bool,
+    /// Why no branch can be made of the copy as it is, so that something in it can't be kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub blocked: Option<String>,
+    /// Why it isn't known whether a branch has it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub unsure: Option<String>,
     /// The engine works, so nothing is counted.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub works: bool,
@@ -218,36 +254,54 @@ impl Core {
     }
 
     /// Counts what the private copy holds, which reads every file of it. So it is only asked for
-    /// the conversation that somebody looks at, and not for a list. Changes nothing that a person
-    /// has.
+    /// the conversation that somebody looks at, and not for a list, and only one count of a
+    /// conversation runs at a time. Stores nothing of what the files hold.
     pub async fn in_copy(&self, id: &str) -> Result<InCopy> {
-        let summary = self.conversation(id)?.summary;
+        // Also so that no unknown name gets a place to wait.
+        self.conversation(id)?;
+        let one = self.counting(id);
+        Ok(one.get(self.count_copy(id)).await)
+    }
+
+    async fn count_copy(&self, id: &str) -> InCopy {
+        let failed = |error: String| InCopy {
+            problem: Some(error),
+            ..InCopy::default()
+        };
+        // Read now, after whatever was waited for.
+        let summary = match self.conversation(id) {
+            Ok(conversation) => conversation.summary,
+            Err(error) => return failed(error.to_string()),
+        };
         // `copy` is false as soon as somebody asked to remove it.
         if !summary.copy || summary.closing.is_some() {
-            return Ok(InCopy::default());
+            return InCopy::default();
         }
         if matches!(summary.state, Some(State::Working | State::Asking)) {
-            return Ok(InCopy {
+            return InCopy {
                 works: true,
                 ..InCopy::default()
-            });
+            };
         }
-        let dir = self.conversation_folder(id)?;
-        Ok(match talk::copy_held(&dir).await {
+        let dir = match self.conversation_folder(id) {
+            Ok(dir) => dir,
+            Err(error) => return failed(error.to_string()),
+        };
+        match talk::copy_held(&dir).await {
             Ok(held) => {
                 let held = held.unwrap_or_default();
                 InCopy {
                     files: held.files,
                     added: held.added,
                     removed: held.removed,
+                    partly: held.partly,
+                    blocked: held.blocked,
+                    unsure: held.unsure,
                     ..InCopy::default()
                 }
             }
-            Err(error) => InCopy {
-                problem: Some(error.to_string()),
-                ..InCopy::default()
-            },
-        })
+            Err(error) => failed(error.to_string()),
+        }
     }
 
     /// The first or last entry of the main agent of this type, with its number. After an entry, only
@@ -630,5 +684,38 @@ fn shortened(text: &str) -> String {
     match text.char_indices().nth(PART) {
         Some((end, _)) => format!("{}\n\n[Flab left out the rest]", &text[..end]),
         None => text.to_owned(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::atomic::AtomicUsize;
+
+    use tokio::sync::oneshot;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn who_asks_while_it_counts_shares_the_next_count() {
+        let one = OneAtATime::<usize>::default();
+        let runs = AtomicUsize::new(0);
+        async fn count(runs: &AtomicUsize) -> usize {
+            runs.fetch_add(1, Ordering::SeqCst) + 1
+        }
+        let (go, wait) = oneshot::channel();
+        let first = async {
+            wait.await.unwrap();
+            count(&runs).await
+        };
+        // In this order: the first begins and waits, then two ask, then the first goes on.
+        let (first, second, third, ()) = tokio::join!(
+            biased;
+            one.get(first),
+            one.get(count(&runs)),
+            one.get(count(&runs)),
+            async { go.send(()).unwrap() },
+        );
+        assert_eq!((first, second, third), (1, 2, 2));
+        assert_eq!(one.get(count(&runs)).await, 3);
     }
 }

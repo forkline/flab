@@ -44,6 +44,13 @@ async function ready(page: Page, bench: Bench, message = 'Round once, at the tot
 
 const works = async (bench: Bench) => (await bench.flab('work')).work ?? []
 
+/** The line at the field that says what the private copy holds. */
+const kept = (page: Page) =>
+  strip(page)
+    .locator('.one')
+    .filter({ hasText: /changed|count/ })
+const copyCount = /\/api\/conversations\/[^/]+\/copy$/
+
 test('a work item is made with one button, links back, and is listed', async ({ page, create }) => {
   const bench = await create({ talk: [[{ say: 'So **once**.\u202e' }]] })
   await bench.serve()
@@ -278,9 +285,9 @@ test('the line at the field counts all that nobody has kept, until it is kept', 
   })
   await bench.serve()
   await ready(page, bench, 'Add a file')
-  const line = strip(page).locator('.one').filter({ hasText: 'file changed' })
+  const line = kept(page)
   const keep = line.getByRole('button', { name: 'Keep…' })
-  await expect(line).toContainText('1 file changed +2 −0, only in the private copy')
+  await expect(line).toContainText('1 file changed +2 −0, in no branch')
 
   // A turn that changes nothing leaves it, and so does a reload.
   await write(page, 'Is that all?')
@@ -293,13 +300,103 @@ test('the line at the field counts all that nobody has kept, until it is kept', 
   await expect(keep).not.toHaveAttribute('aria-disabled', 'true')
   await keep.click()
   await choose(page, 'Only a branch')
+  // Flab's next count is held back, so that the line is seen as it is until then.
+  const { promise, resolve: release } = Promise.withResolvers<void>()
+  await page.route(copyCount, async (route) => {
+    await promise
+    await route.continue()
+  })
   await push(page, 'Make the branch')
   await expect(strip(page).getByText(/Made the branch/)).toBeVisible()
+  // It says nothing of where the file is, which the press has just changed.
+  await expect(line).not.toContainText('branch')
+  await expect(line).toContainText('1 file changed +2 −0')
+  await expect(keep).toHaveCount(0)
+  release()
   await expect(line).toHaveCount(0)
 
   // The next branch has all of the file, so all of it is counted.
   await write(page, 'One more line')
   await expect(line).toContainText('1 file changed +3 −0, not all of it in a branch')
+})
+
+test('while turns follow each other, the line says that its numbers are older', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [
+      [{ run: 'echo a > new.txt' }, { say: 'One.' }],
+      [Bench.until('go'), { run: 'echo b >> new.txt' }, { say: 'Two.' }],
+      [Bench.until('more'), { say: 'Three.' }],
+    ],
+  })
+  await bench.serve()
+  await ready(page, bench, 'Add a file')
+  const line = kept(page)
+  await expect(line).toContainText('1 file changed +1 −0, in no branch')
+
+  await write(page, 'Second')
+  await expect(line).toContainText('1 file changed +1 −0 before this turn')
+  await expect(line.getByRole('button')).toHaveCount(0)
+  // This one waits, so no moment is between the two turns in which Flab could count.
+  await write(page, 'Third')
+  await expect(strip(page).getByText('Waits until it is done')).toBeVisible()
+  bench.let('go')
+  await expect(line).toContainText('1 file changed +1 −0 as of an earlier turn')
+
+  // A page that was loaded during a turn knows no number, and says none.
+  await page.reload()
+  await expect(status(page)).toHaveText('It works.')
+  await expect(line).toHaveCount(0)
+  bench.let('more')
+  await expect(line).toContainText('1 file changed +2 −0, in no branch')
+})
+
+test('a count that fails is said, and not taken for nothing', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ run: 'echo a > new.txt' }, { say: 'Done.' }]] })
+  await bench.serve()
+  await page.route(copyCount, (route) =>
+    route.fulfill({ json: { files: 0, added: 0, removed: 0, problem: 'the copy is broken' } }),
+  )
+  await ready(page, bench, 'Add a file')
+  await expect(kept(page)).toContainText(
+    'Flab can’t count what changed in the private copy: the copy is broken',
+  )
+})
+
+test('a count that arrives late is not shown for another conversation', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [[{ run: 'echo a > new.txt' }, { say: 'Done.' }], [{ say: 'Nothing.' }]],
+  })
+  await bench.serve()
+  const asked = Promise.withResolvers<string>()
+  const held = Promise.withResolvers<void>()
+  let isFirst = true
+  await page.route(copyCount, async (route) => {
+    if (!isFirst) return route.continue()
+    isFirst = false
+    asked.resolve(route.request().url())
+    await held.promise
+    await route.continue()
+  })
+  await ready(page, bench, 'Add a file')
+  const ofFirst = await asked.promise
+
+  await command(page, 'New conversation')
+  await write(page, 'Change nothing')
+  await expect(talk(page).getByRole('main')).toContainText('Nothing.')
+  await expect(status(page)).toContainText('It’s your turn.')
+  const late = page.waitForResponse((response) => response.url() === ofFirst)
+  held.resolve()
+  await late
+  await expect(kept(page)).toHaveCount(0)
+
+  await fromList(page, /Add a file/)
+  await expect(kept(page)).toContainText('1 file changed +1 −0, in no branch')
 })
 
 test('a lost answer and a reload don’t make a second thing', async ({ page, create }) => {

@@ -5,6 +5,7 @@
 //! repository that borrows the user's objects, and its worktree belongs to that one.
 
 pub mod checkout;
+mod count;
 pub mod elsewhere;
 mod inside;
 mod own;
@@ -21,10 +22,11 @@ use tokio::process::Command;
 
 use crate::run::Branch;
 use crate::{Error, Result, at, process};
-pub(crate) use inside::{none_inside, nothing_left, repository_inside, uncommitted_note};
+pub(crate) use count::CopyNow;
+pub(crate) use inside::{blocked, none_inside, nothing_left, repository_inside, uncommitted_note};
 use own::Own;
 pub use unkept::{Unkept, unkept};
-pub(crate) use unkept::{branches as own_branches, other_worktrees};
+pub(crate) use unkept::{branches as own_branches, has_commit, other_worktrees};
 
 const REPOSITORY: &str = "repo.git";
 /// Of the paths that one command gets, in bytes. Every system that Flab runs on takes more.
@@ -290,19 +292,24 @@ pub(crate) async fn save_diff(
     Ok(tree)
 }
 
+/// Git would follow a link, and take files from elsewhere.
+fn a_folder(worktree: &Path) -> Result<()> {
+    if fs::symlink_metadata(worktree).is_ok_and(|about| about.is_dir()) {
+        return Ok(());
+    }
+    Err(Error::Invalid(format!(
+        "{} isn't a folder any more, such as a link that was put in its place, so Flab takes \
+         nothing from there",
+        worktree.display()
+    )))
+}
+
 /// Puts everything that is in the working copy into `index`, and returns the tree of it.
 ///
 /// Git never goes into a repository inside the copy: it would run there what its configuration
 /// says, which the engine wrote.
 async fn stage(own: &Own, worktree: &Path, commit: &str, index: &Path) -> Result<String> {
-    // Git would follow a link, and take files from elsewhere.
-    if !fs::symlink_metadata(worktree).is_ok_and(|about| about.is_dir()) {
-        return Err(Error::Invalid(format!(
-            "{} isn't a folder any more, such as a link that was put in its place, so Flab takes \
-             nothing from there",
-            worktree.display()
-        )));
-    }
+    a_folder(worktree)?;
     // From what the engine committed, which can include files that are ignored.
     let head = own.head().await.unwrap_or_else(|| commit.to_owned());
     let mut read = own.staged(worktree, index);
@@ -477,36 +484,6 @@ pub(crate) async fn look(
     })
 }
 
-/// The tree of what the working copy holds now, as [`look`] makes it, and how many lines of the
-/// change since `commit` are new and gone. A file that counts as binary has none.
-pub(crate) async fn count_lines(
-    run_dir: &Path,
-    worktree: &Path,
-    commit: &str,
-) -> Result<(String, u64, u64)> {
-    let own = Own::new(run_dir, commit)?.with_large_files_from("1m");
-    let index = own.folder().join("index");
-    let tree = stage(&own, worktree, commit, &index).await?;
-
-    let mut count = own.staged(worktree, &index);
-    count.args(["diff-index", "--cached", "--numstat", "-z", "--no-renames"]);
-    count.args([
-        "--no-ext-diff",
-        "--no-textconv",
-        "--submodule=short",
-        commit,
-    ]);
-    let printed = own.output(count).await?;
-    let (mut added, mut removed) = (0, 0);
-    for file in printed.split_terminator('\0') {
-        // For a binary one, both are `-`.
-        let mut numbers = file.split('\t').map(|one| one.parse::<u64>().unwrap_or(0));
-        added += numbers.next().unwrap_or(0);
-        removed += numbers.next().unwrap_or(0);
-    }
-    Ok((tree, added, removed))
-}
-
 /// A file that differs between a commit and a tree.
 pub(crate) struct Differs {
     /// Git's letter for how: `A`, `M`, `D` or `T`.
@@ -548,7 +525,7 @@ pub(crate) async fn differing(run_dir: &Path, commit: &str, tree: &str) -> Resul
     Ok(files)
 }
 
-pub(crate) async fn tree_of(run_dir: &Path, commit: &str) -> Result<String> {
+async fn tree_of(run_dir: &Path, commit: &str) -> Result<String> {
     // Kept, because its folder goes with it.
     let own = Own::new(run_dir, commit)?;
     let mut command = own.owned(run_dir);
