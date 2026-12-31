@@ -471,6 +471,52 @@ test('before “Keep” it says which tools change, and what it takes the place 
   await expect(elsewhere).toHaveCount(0)
 })
 
+for (const [width, height] of [
+  [320, 568],
+  [1024, 768],
+] as const)
+  test(`what a tool wants to run is there in full in a small panel, at ${width}`, async ({
+    page,
+    create,
+  }) => {
+    await page.setViewportSize({ width, height })
+    const pods = says.replace('Says', 'Pods of the shop').replaceAll('say', 'pods')
+    const { bench, id } = await begin(page, create, [
+      shows('pods', { 'extension.yaml': pods }),
+      arranges(
+        workspace(
+          'Morning',
+          ['3', runs],
+          ['4', `${count.replace('2', '7')}`, 'id: pods, tool: local/pods, height: 3'],
+        ),
+        0,
+      ),
+    ])
+    // So low a window has the field only there.
+    if (isPhone(page)) await side(page, 'Talk').click()
+    await send(page, 'My pods below')
+    await endedTurns(bench, id, 2)
+    if (isPhone(page)) {
+      await side(page, 'Look').click()
+      await tab(page, 'Pods of the shop').click()
+      await expect(stage(page)).toContainText('“Pods of the shop” runs commands')
+    }
+    const slot = panel(page, 'Pods of the shop')
+    const asks = slot.getByText('This tool wants to run the command')
+    await expect(asks).toBeVisible()
+    await atRest(page)
+    // Columns that have no room beside each other are scrolled.
+    await asks.scrollIntoViewIfNeeded()
+    await expect(asks).toBeInViewport({ ratio: 1 })
+    await expect(slot.getByRole('button', { name: 'Look at it' })).toBeInViewport({ ratio: 1 })
+    expect(
+      await asks.evaluate((element) => {
+        const box = element.closest('.notes')
+        return box && box.scrollHeight - box.clientHeight
+      }),
+    ).toBeLessThanOrEqual(1)
+  })
+
 test('a tool that you opened waits again when its value changes outside of the draft', async ({
   page,
   create,

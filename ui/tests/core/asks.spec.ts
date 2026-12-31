@@ -92,7 +92,7 @@ test('what is new in what your tool may do is beside “Keep it…”', async ({
     'Read: Run',
   ])
   await expect(rights(page).nth(1).locator('pre')).toHaveText('ls "{folder}\\u{202e}"')
-  // Keeping it is the yes to its command, so that is beside the button once more.
+  // Keeping it is the yes to its command, so the plan begins with it.
   await page.getByRole('button', { name: 'Keep it…' }).click()
   await expect(dialog(page)).toContainText('“Keep it” is also your yes to what it runs')
   await expect(dialog(page)).toContainText('also when they change. You take it back in Tools.')

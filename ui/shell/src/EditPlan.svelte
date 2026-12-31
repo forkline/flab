@@ -2,6 +2,8 @@
 import type { Snippet } from 'svelte'
 import type { EditPlan } from './api.ts'
 import PlanFiles from './PlanFiles.svelte'
+import ToRead from './ToRead.svelte'
+import { ToEnd } from './to-end.svelte.ts'
 import { inFull, visibly } from './visibly.ts'
 
 interface Props {
@@ -37,6 +39,9 @@ const {
 let dialog = $state<HTMLDialogElement>()
 let busy = $state(false)
 let problem = $state<string>()
+/** To the end of the commands. */
+const read = new ToEnd()
+const counts = $derived(!plan.runs?.length || read.seen)
 
 function show(element: HTMLDialogElement) {
   element.showModal()
@@ -44,7 +49,7 @@ function show(element: HTMLDialogElement) {
 }
 
 async function agree() {
-  if (busy) return
+  if (busy || !counts) return
   busy = true
   problem = undefined
   problem = await onAgree(plan).catch((error) => String(error))
@@ -65,6 +70,15 @@ async function agree() {
   <section class="all" aria-label="What Flab will do" tabindex="0">
     {#if isNew}
       <p class="note" role="status">Something changed meanwhile, so nothing happened. This is what Flab would do now.</p>
+    {/if}
+    <!-- First, because the button is the yes to them. -->
+    {#if plan.runs?.length}
+      <div class="note runs">
+        <p>“{yes}” is also your yes to what it runs on your computer, where it can do whatever you can:</p>
+        {#each plan.runs as command, at (at)}<pre>{inFull(command)}</pre>{/each}
+        <p>It is for all commands of this tool, also when they change. You take it back in Tools.</p>
+        {#key plan}<div class="end" {@attach read.watch}></div>{/key}
+      </div>
     {/if}
     {#if about}<p>{about}</p>{/if}
     {@render children?.()}
@@ -98,17 +112,11 @@ async function agree() {
     {#each plan.notes as note (note)}<p>{note}</p>{/each}
     <p class="quiet">Flab pushes nothing. {back}</p>
   </section>
-  {#if plan.runs?.length}
-    <div class="note runs">
-      <p>“{yes}” is also your yes to what it runs on your computer, where it can do whatever you can:</p>
-      {#each plan.runs as command, at (at)}<pre>{inFull(command)}</pre>{/each}
-      <p>It is for all commands of this tool, also when they change. You take it back in Tools.</p>
-    </div>
-  {/if}
+  <ToRead {read}>Scroll to the end of what it runs, then “{yes}” counts</ToRead>
   {#if problem}<p class="note" role="alert">{visibly(problem)}</p>{/if}
   <div class="buttons">
     <button class="no" onclick={() => dialog?.close()}>Leave it as it is</button>
-    <button class="yes" aria-disabled={busy} onclick={agree}>{busy ? 'Working…' : yes}</button>
+    <button class="yes" aria-disabled={busy || !counts} onclick={agree}>{busy ? 'Working…' : yes}</button>
   </div>
 </dialog>
 
@@ -149,12 +157,9 @@ async function agree() {
     list-style: decimal;
   }
 
-  /* Beside the button, whatever is above. */
-  .runs {
-    max-height: 30vh;
-    margin-top: 10px;
-    overflow: auto;
-    overflow-wrap: anywhere;
+  .end {
+    height: 1px;
+    margin-top: -6px;
   }
 
   .note {

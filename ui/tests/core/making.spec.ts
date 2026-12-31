@@ -149,6 +149,56 @@ test('nothing asks or warns, and what the tool may do is behind one press', asyn
   await expect(stage(page).getByText('kind: tool')).toBeVisible()
 })
 
+for (const [width, height] of [
+  [320, 568],
+  [1360, 820],
+] as const)
+  test(`keeping a tool begins with what it runs, at ${width}`, async ({ page, create }) => {
+    await page.setViewportSize({ width, height })
+    const commands = Array.from({ length: 12 }, (_, at) => `  count-${at}: echo ${at}\n`).join('')
+    const bench = await create({
+      maker: [
+        [
+          shows('counter', {
+            ...counter,
+            'extension.yaml': `${counter['extension.yaml']}commands:\n${commands}`,
+          }),
+        ],
+      ],
+    })
+    await bench.serve(undefined, [])
+    await bench.open(page)
+    await openMaking(page)
+    await send(page, 'Count something for me')
+    if (isPhone(page)) await side(page, 'Look').click()
+    await expect(madeTool(page).getByRole('button', { name: 'Pressed 0' })).toBeVisible()
+    const keep = stage(page).getByRole('button', { name: 'Keep', exact: true })
+    await untilItCounts(keep)
+    await keep.click()
+
+    const all = dialog(page).getByRole('region', { name: 'What Flab will do' })
+    await expect(all.locator('> :first-child')).toContainText('is also your yes to what it runs')
+    const yes = dialog(page).getByRole('button', { name: 'Keep it' })
+    const why = dialog(page).getByText('Scroll to the end of what it runs')
+    const last = all.locator('pre').filter({ hasText: 'echo 11' }).first()
+    if (isPhone(page)) {
+      await expect(why).toBeInViewport({ ratio: 1 })
+      await expect(yes).toHaveAttribute('aria-disabled', 'true')
+      await yes.click({ force: true })
+      await expect(why).toBeVisible()
+      expect(existsSync(bench.path('flab/tools/counter'))).toBe(false)
+      await all.getByText('It is for all commands of this tool').scrollIntoViewIfNeeded()
+      await all.evaluate((element) => element.scrollBy(0, 40))
+      await expect(why).toBeHidden()
+    }
+    await expect(last).toBeInViewport()
+    await expect(yes).not.toHaveAttribute('aria-disabled', 'true')
+    expect(await sticksOut(page)).toEqual(fits)
+    await yes.click()
+    await expect(dialog(page)).toHaveCount(0)
+    await expect.poll(() => existsSync(bench.path('flab/tools/counter'))).toBe(true)
+  })
+
 test('what is unfinished is in Tools, and going back leads there', async ({ page, create }) => {
   const bench = await create({
     maker: [[Benches.until('ready'), shows('counter', counter)]],

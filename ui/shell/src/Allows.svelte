@@ -43,7 +43,7 @@ const others = $derived(question.others ?? [])
 const starts = $derived(program || question.text !== '')
 
 function showChanges(place: HTMLElement) {
-  const block = diff(place, { label: 'What changed' })
+  const block = diff(place, { label: 'What changed', whole: true })
   // It keeps line breaks and tabs, so this is still a diff.
   block.show(visibly(question.changes ?? ''))
   return () => block.remove()
@@ -198,15 +198,9 @@ function showChanges(place: HTMLElement) {
     margin-top: 4px;
   }
 
+  /* As high as it is: whoever wants to allow it has gone past all of it. */
   .changes {
-    display: flex;
-    max-height: min(320px, 45vh);
     margin-top: 10px;
-  }
-
-  .changes > :global(.flab-block) {
-    flex: 1;
-    min-height: 0;
   }
 
   dl {

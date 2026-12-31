@@ -2,7 +2,9 @@
 import { type ActionValues, opensCommands } from '@forkline/flab-tool/protocol'
 import Allows from './Allows.svelte'
 import type { CommandQuestion } from './api.ts'
+import ToRead from './ToRead.svelte'
 import { steadyIn } from './talk/steady.svelte.ts'
+import { ToEnd } from './to-end.svelte.ts'
 import { quoted } from './visibly.ts'
 
 interface Props {
@@ -36,9 +38,10 @@ let dialog = $state<HTMLDialogElement>()
 let chosen: 'yes' | 'no' | 'later' = 'later'
 
 const steady = steadyIn(() => dialog)
+const read = new ToEnd()
 
 function choose(event: Event, answer: 'yes' | 'no') {
-  if (answer === 'yes' && !steady.allows(event)) return
+  if (answer === 'yes' && !(read.seen && steady.allows(event))) return
   chosen = answer
   dialog?.close()
 }
@@ -71,7 +74,9 @@ function onkeydown(event: KeyboardEvent) {
   <!-- svelte-ignore a11y_no_noninteractive_tabindex (it scrolls, so the keyboard has to reach it) -->
   <section class="all" aria-label="The command" tabindex="0">
     <Allows id="command-about" {title} {question} {values} {isConnection} {isAgents} />
+    {#key question}<div class="end" {@attach read.watch}></div>{/key}
   </section>
+  <ToRead {read}>Scroll to its end to allow it</ToRead>
 
   <p class="small quiet">
     {#if question.counts_for === 'making'}
@@ -86,7 +91,7 @@ function onkeydown(event: KeyboardEvent) {
   </p>
   <div class="buttons">
     <button class="no" onclick={(event) => choose(event, 'no')}>Don’t allow</button>
-    <button class="yes" aria-disabled={!steady.ready} onclick={(event) => choose(event, 'yes')}>Allow</button>
+    <button class="yes" aria-disabled={!steady.ready || !read.seen} onclick={(event) => choose(event, 'yes')}>Allow</button>
   </div>
 </dialog>
 
@@ -109,6 +114,10 @@ function onkeydown(event: KeyboardEvent) {
     padding: 0 20px 4px;
     overflow: auto;
     overflow-wrap: anywhere;
+  }
+
+  .end {
+    height: 1px;
   }
 
   h2,

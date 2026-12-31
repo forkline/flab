@@ -626,7 +626,7 @@ function togglePins() {
   <!-- Always there, so that a screen reader says it when it appears. -->
   <div class={['notes', !working && 'alone']} role="status">
     {#if asked}
-      <div class="note">
+      <div class="note asks">
         <span>
           This tool wants to run the command <code>{asked.question.command}</code> on your
           computer.
@@ -875,6 +875,11 @@ function togglePins() {
     overflow: auto;
   }
 
+  /* The tool waits for the answer, so all of the question has room before it. */
+  .notes:has(.asks) {
+    max-height: none;
+  }
+
   .notes.alone {
     flex: 1;
     max-height: none;
@@ -888,6 +893,23 @@ function togglePins() {
     padding: 6px var(--flab-space-frame);
     background: var(--flab-attention-fill);
     color: var(--flab-attention-text);
+  }
+
+  /* Beside the button, a small panel has only a few letters of it in a line. */
+  .asks {
+    flex-wrap: wrap;
+    gap: 2px 20px;
+    padding-block: 4px;
+
+    > span {
+      flex: 1 1 150px;
+    }
+
+    @media (pointer: fine) and (width >= 760px) {
+      > button {
+        min-height: 36px;
+      }
+    }
   }
 
   /* What a tool is called or says can be one long word. */
