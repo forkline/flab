@@ -1,18 +1,24 @@
 <script lang="ts">
-/** The step for an engine: get one, choose one that is here, or see that it answers. */
-import More from '../form/More.svelte'
+/** The step for an engine: get one, choose one that is here, or see which of them answer. */
 import Told from '../form/Told.svelte'
-import Words from '../form/Words.svelte'
 import { visibly } from '../visibly.ts'
+import EngineResults from './EngineResults.svelte'
 import type { Page } from './page.svelte.ts'
-import { engineTitle, installed, mainEngine, missingChosen } from './todos.ts'
+import { engineTitle, installed, mainEngine, missingChosen, pressToCheck } from './todos.ts'
 
 const { page }: { page: Page } = $props()
 
 const now = $derived(page.now)
 const engine = $derived(mainEngine(now))
-const others = $derived(installed(now).filter((one) => one.name !== engine?.name))
+const found = $derived(installed(now))
+/** Nothing is left that a press could try. */
+const isBusy = $derived(found.every(({ name }) => page.tries.going.has(name)))
 const missing = $derived(missingChosen(now))
+/** One that works, while the one that new conversations use doesn't. */
+const other = $derived(
+  missing.length > 0 || engine?.tried?.ok ? undefined : found.find((one) => one.tried?.ok),
+)
+const model = $derived(now.settings.values['conversation.model'])
 let looking = $state(false)
 
 async function lookAgain() {
@@ -52,28 +58,32 @@ async function lookAgain() {
   </div>
 {/each}
 {#if engine}
-  {#if engine.tried && !engine.tried.ok}
-    <div class="note" role="status">
-      <p><Words text={engine.tried.said ?? 'It didn’t answer.'} /></p>
-      {#if engine.tried.details}
-        <More label="What it said"><pre>{visibly(engine.tried.details)}</pre></More>
-      {/if}
+  <EngineResults {page} />
+  {#if other}
+    <div class="note">
+      <p role="status">
+        {visibly(other.title)} answered, but new conversations use {visibly(engine.title)}.
+        {#if model.set}Another engine also clears the model “{visibly(String(model.value))}”.{/if}
+      </p>
+      <button class="main" onclick={() => void page.use('conversation.engine', other.name)}>
+        Use {visibly(other.title)} for new conversations
+      </button>
     </div>
   {/if}
-  {#if page.wisher.refused?.at === `engine:${engine.name}`}
-    <p class="note" role="alert"><Words text={page.wisher.refused.words} /></p>
-  {/if}
-  <p>Flab starts it and opens an empty session. No model is asked.</p>
+  <p>
+    Flab starts {found.length > 1 ? 'each of them' : 'it'} and opens an empty session. No model is asked.
+    {#if found.length > 1}You can go on as soon as one answers.{/if}
+  </p>
   <div class="buttons">
-    {#each [engine, ...others] as one, index (one.name)}
-      <button
-        class={[index === 0 && missing.length === 0 && 'main']}
-        aria-disabled={!!page.trying}
-        onclick={() => void page.check(one.name)}
-      >
-        {page.trying === one.name ? 'Starting it…' : `Check ${visibly(one.title)}`}
-      </button>
-    {/each}
+    <button
+      class={[missing.length === 0 && !other && 'main']}
+      aria-disabled={isBusy}
+      onclick={() => {
+        if (!isBusy) page.checkAll()
+      }}
+    >
+      {isBusy ? 'Checking…' : pressToCheck(now)}
+    </button>
   </div>
 {:else}
   <ul class="ways">

@@ -10,6 +10,7 @@ import Icon from '../Icon.svelte'
 import type { ReadyState } from '../ready.ts'
 import { visibly } from '../visibly.ts'
 import AddProduct from './AddProduct.svelte'
+import EngineResults from './EngineResults.svelte'
 import EngineStep from './EngineStep.svelte'
 import FirstRun from './FirstRun.svelte'
 import FlabForm from './FlabForm.svelte'
@@ -17,7 +18,7 @@ import GitForm from './GitForm.svelte'
 import LocateForm from './LocateForm.svelte'
 import type { ReadyNow } from './now.svelte.ts'
 import { Page, shortPath, show } from './page.svelte.ts'
-import { byProduct, engineTitle, installed, mainEngine, type Part, runnable, toDos } from './todos.ts'
+import { byProduct, engineTitle, installed, mainEngine, othersTried, type Part, runnable, toDos } from './todos.ts'
 import '../form/form.css'
 
 interface Props {
@@ -46,8 +47,15 @@ const CLOSED = 'none'
 const todos = $derived(now ? toDos(now) : [])
 /** The first that can be done now, unless the person opened another one. */
 const first = $derived(todos.find((one) => !one.waits)?.part)
+/** The engines that were tried beside the one that works now, which people can still look at. */
+const RESULTS = 'engine-results'
+const results = $derived(now ? othersTried(now, page.tries) : undefined)
 const open = $derived(
-  page.open === CLOSED || todos.some((one) => one.part === page.open) ? page.open : first,
+  page.open === CLOSED ||
+    (page.open === RESULTS && results) ||
+    todos.some((one) => one.part === page.open)
+    ? page.open
+    : first,
 )
 /** How long somebody can still have aimed at a step that was closed, in milliseconds. */
 const MOMENT = 700
@@ -57,7 +65,7 @@ $effect(() => {
   if (open && open !== page.open) opened = performance.now()
 })
 
-function toggle(part: Part) {
+function toggle(part: Part | typeof RESULTS) {
   const isMeantToOpen = page.open !== part && performance.now() - opened < MOMENT
   page.open = open === part && !isMeantToOpen ? CLOSED : part
 }
@@ -173,7 +181,20 @@ $effect(() => {
     <ol class="card rows" aria-label="Steps">
       {#each STEPS as step (step.part)}
         {const todo = $derived(todos.find((one) => one.part === step.part))}
-        {#if !todo}
+        {#if !todo && step.part === 'engine' && results}
+          <Row
+            key={step.part}
+            title={step.title}
+            about={results}
+            value={step.value(now)}
+            mark="done"
+            open={open === RESULTS}
+            onToggle={() => toggle(RESULTS)}
+          >
+            <EngineResults {page} />
+            <div class="buttons"><a class="button" href="#settings/engines">Open the engines in Settings</a></div>
+          </Row>
+        {:else if !todo}
           <Row key={step.part} title={step.title} value={step.value(now)} mark="done" />
         {:else if todo.waits}
           <Row key={step.part} title={todo.title} value="After {todo.waits}" mark="later" />

@@ -34,6 +34,12 @@ export function mainEngine(now: ReadyState): ReadyEngine | undefined {
   )
 }
 
+/** What the button says that tries all engines that are here. */
+export function pressToCheck(now: ReadyState): string {
+  const [only, ...others] = installed(now)
+  return only && others.length === 0 ? `Check ${only.title}` : 'Check your engines'
+}
+
 export const placed = (now: ReadyState): ReadyProduct[] => now.products.filter((one) => one.folder)
 
 /**
@@ -60,6 +66,39 @@ export function hasEngine(now: ReadyState): boolean {
   const chosen = installed(now).find((one) => one.default)
   if (now.missing_engines.length || missingChosen(now).length || !chosen) return false
   return now.steps.talked || !!chosen.tried?.ok
+}
+
+/** What there is to say of the engines that were tried on this page beside the one that works now. */
+export function othersTried(
+  now: ReadyState,
+  { asked, going }: { asked: ReadonlySet<string>; going: ReadonlySet<string> },
+): string | undefined {
+  const others = installed(now).filter((one) => asked.has(one.name) && !one.default)
+  const said = (names: ReadyEngine[], one: string, more: string) =>
+    names.length === 0
+      ? []
+      : names.length === 1
+        ? [`${names[0]?.title} ${one}`]
+        : [`${names.length} others ${more}`]
+  const tried = others.filter((one) => !going.has(one.name))
+  const all = [
+    ...said(
+      others.filter((one) => going.has(one.name)),
+      'is still being checked',
+      'are still being checked',
+    ),
+    ...said(
+      tried.filter((one) => !one.tried?.ok),
+      'didn’t answer',
+      'didn’t answer',
+    ),
+    ...said(
+      tried.filter((one) => one.tried?.ok),
+      'answered too',
+      'answered too',
+    ),
+  ]
+  return all.join(' · ') || undefined
 }
 
 /** Flab gives a row for each repository of a product. These are the rows of each product. */
@@ -111,7 +150,7 @@ export function toDos(now: ReadyState): ToDo[] {
         now.missing_engines.length || missingChosen(now).length
           ? 'See the engines'
           : main
-            ? `Check ${main.title}`
+            ? pressToCheck(now)
             : 'Get an engine',
     })
   }
