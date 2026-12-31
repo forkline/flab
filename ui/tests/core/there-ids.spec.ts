@@ -197,7 +197,8 @@ test('on a phone the question fits, and the keyboard answers it', async ({ page,
   // What is hidden from the eye in a panel is placed within the panels, so it can't widen the page.
   const loose = await page.locator('.workspace:visible .slots').evaluate((slots) =>
     [...slots.querySelectorAll<HTMLElement>('*')]
-      .filter((one) => getComputedStyle(one).position === 'absolute')
+      // A panel that isn't shown on a phone takes no room at all.
+      .filter((one) => one.checkVisibility() && getComputedStyle(one).position === 'absolute')
       .filter((one) => !slots.contains(one.offsetParent))
       .map((one) => one.outerHTML),
   )

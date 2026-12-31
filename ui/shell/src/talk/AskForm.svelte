@@ -3,7 +3,7 @@ import type { Agent, OpenRequest } from '@forkline/flab-tool'
 import { untrack } from 'svelte'
 import { exactly } from '../visibly.ts'
 import { agentIn } from './asks.ts'
-import { formOf, type Value, valuesOf } from './form.ts'
+import { formOf, keptOf, type Value, valuesOf } from './form.ts'
 import type { Answer } from './source.ts'
 import type { Steady } from './steady.svelte.ts'
 
@@ -11,6 +11,8 @@ interface Props {
   id: string
   request: OpenRequest
   agents: readonly Agent[] | undefined
+  /** The name of the engine that the person talks to. */
+  engine: string
   steady: Steady
   sent: boolean
   problem: string | undefined
@@ -20,20 +22,15 @@ interface Props {
   onAnswer(answer: Answer): void
 }
 
-const { id, request, agents, steady, sent, problem, kept, onKeep, onAnswer }: Props = $props()
+const { id, request, agents, engine, steady, sent, problem, kept, onKeep, onAnswer }: Props = $props()
 
+const begun = (words: string) => words.charAt(0).toUpperCase() + words.slice(1)
 const form = $derived(formOf(request.request))
+/** Other words than the choices of a single question are for the field below. */
+const shown = $derived(form.fields.filter(({ name }) => name !== form.own))
 const locked = $derived(sent || !steady.ready)
-const given = $state<Record<string, Value>>(untrack(read))
+const given = $state<Record<string, Value>>(untrack(() => keptOf(kept)))
 let mistake = $state<string>()
-
-function read(): Record<string, Value> {
-  try {
-    return JSON.parse(kept || '{}')
-  } catch {
-    return {}
-  }
-}
 
 function set(name: string, value: Value) {
   given[name] = value
@@ -51,8 +48,8 @@ function answer(event: Event) {
   if (sent || !steady.allows(event)) return
   const made = valuesOf(form.fields, given)
   if (made.values) return onAnswer({ values: made.values })
-  const at = form.fields.findIndex(({ name }) => name === made.name)
-  const isWhole = form.fields[at]?.type === 'integer'
+  const at = shown.findIndex(({ name }) => name === made.name)
+  const isWhole = shown[at]?.type === 'integer'
   mistake = made.missing
     ? `“${exactly(made.missing)}” needs an answer.`
     : `“${exactly(made.wrong ?? '')}” needs a ${isWhole ? 'whole ' : ''}number.`
@@ -61,19 +58,22 @@ function answer(event: Event) {
 </script>
 
 <form aria-labelledby="{id}-title" onsubmit={(event) => event.preventDefault()} novalidate>
-  <h3 id="{id}-title" tabindex="-1">{agentIn(agents, request.agent)} has a question</h3>
-  {#if form.message}<p class="message">{exactly(form.message)}</p>{/if}
+  <h3 id="{id}-title" tabindex="-1">
+    <b>{begun(agentIn(agents, request.agent, engine))} asks:</b>
+    <span class="message">{form.message ? exactly(form.message) : ''}</span>
+  </h3>
   {#if request.only_skip}
     <p class="small">
       It has a field that this version of Flab doesn’t know, so you can only skip it.
     </p>
   {:else}
-    {#each form.fields as { name, title, about, type, choices, isRequired, limits, first }, index (name)}
+    {#each shown as { name, title, about, type, choices, limits, first, ownOf }, index (name)}
       {const value = $derived(given[name] ?? first)}
       {const field = $derived(`${id}-${index}`)}
-      {const hint = $derived([about && exactly(about), limits, !isRequired && 'You can leave it out']
+      {const hint = $derived([about && about !== form.message && exactly(about), limits]
         .filter(Boolean)
         .join('. '))}
+      {const isOnly = $derived(form.only?.name === name && form.message !== '')}
       {#if type === 'yes-no'}
         <label class="tick">
           <input
@@ -85,10 +85,10 @@ function answer(event: Event) {
           >
           <span>{exactly(title)}</span>
         </label>
-        {#if about}<p id="{field}-hint" class="small quiet">{exactly(about)}</p>{/if}
+        {#if about}<p id="{field}-hint" class="quiet">{exactly(about)}</p>{/if}
       {:else if choices.length > 0}
         <fieldset id={field} aria-describedby="{field}-hint">
-          <legend>{exactly(title)}</legend>
+          <legend class={{ hidden: isOnly }}>{exactly(title)}</legend>
           {#each choices as choice, at (at)}
             <label class="tick">
               <input
@@ -102,37 +102,38 @@ function answer(event: Event) {
               >
               <span>
                 {exactly(choice.title)}
-                {#if choice.title !== choice.value}
-                  <span class="quiet">sends “{exactly(choice.value)}”</span>
+                {#if choice.sends}
+                  <span class="quiet">sends “{exactly(choice.sends)}”</span>
                 {/if}
+                {#if choice.about}<small class="quiet">{exactly(choice.about)}</small>{/if}
               </span>
             </label>
           {/each}
         </fieldset>
-        {#if hint}<p id="{field}-hint" class="small quiet">{hint}</p>{/if}
+        {#if hint}<p id="{field}-hint" class="quiet">{hint}</p>{/if}
       {:else}
-        <label for={field}>{exactly(title)}</label>
+        <label for={field} class={{ hidden: isOnly || ownOf }}>{exactly(title)}</label>
         <textarea
           id={field}
           rows="1"
           inputmode={type === 'text' ? 'text' : 'decimal'}
           autocomplete="off"
+          placeholder={ownOf && 'Or in your own words'}
           value={String(value)}
           aria-describedby="{field}-hint"
           oninput={(event) => set(name, event.currentTarget.value)}
         ></textarea>
-        {#if hint}<p id="{field}-hint" class="small quiet">{hint}</p>{/if}
+        {#if hint}<p id="{field}-hint" class="quiet">{hint}</p>{/if}
       {/if}
     {/each}
   {/if}
-  <p class="small quiet">
-    The engine asks this, and not Flab. A model reads your answer, so don’t enter passwords or keys.
-  </p>
   {#if mistake ?? problem}<p class="problem" role="alert">{mistake ?? problem}</p>{/if}
   <div class="buttons">
     {#if !request.only_skip}
       <!-- The press itself says when it was, and the event of the form doesn’t. -->
-      <button type="submit" aria-disabled={locked} onclick={answer}>Send these answers</button>
+      <button type="submit" class="main" aria-disabled={locked} onclick={answer}>
+        {shown.length > 1 ? 'Send the answers' : 'Answer'}
+      </button>
     {/if}
     <button
       type="button"
@@ -144,25 +145,29 @@ function answer(event: Event) {
       Skip
     </button>
   </div>
-  {#if sent}<p class="small" role="status">Your answer is on its way.</p>{/if}
+  {#if sent}<p class="quiet" role="status">Your answer is on its way.</p>{/if}
 </form>
 
 <style>
   form {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 6px;
-    min-width: 0;
+    font-size: 13.5px;
   }
 
   h3 {
     margin: 0;
     font: inherit;
-    font-weight: 650;
     overflow-wrap: anywhere;
   }
 
   h3:focus {
     outline: none;
+  }
+
+  b {
+    font-weight: 600;
   }
 
   p {
@@ -182,7 +187,7 @@ function answer(event: Event) {
 
   legend,
   form > label {
-    margin-top: 6px;
+    margin-top: 4px;
     padding: 0;
     font-weight: 600;
     overflow-wrap: anywhere;
@@ -192,8 +197,19 @@ function answer(event: Event) {
     display: flex;
     align-items: center;
     gap: 10px;
-    min-height: 44px;
+    min-height: 34px;
+    padding: 5px 10px;
+    border-radius: 9px;
     font-weight: 400;
+    cursor: pointer;
+  }
+
+  .tick:hover {
+    background: var(--flab-quiet);
+  }
+
+  .tick:has(:checked) {
+    background: var(--flab-selected-fill);
   }
 
   .tick span {
@@ -201,25 +217,46 @@ function answer(event: Event) {
     overflow-wrap: anywhere;
   }
 
+  .tick:has(small) {
+    align-items: start;
+    padding-block: 7px;
+  }
+
+  .tick:has(small) input {
+    margin-top: 2px;
+  }
+
+  small {
+    display: block;
+    font-size: 12.5px;
+  }
+
+  .hidden {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+  }
+
   input {
     flex: none;
-    width: 20px;
-    height: 20px;
+    width: 15px;
+    height: 15px;
     margin: 0;
     accent-color: var(--flab-accent-fill);
   }
 
   textarea {
     width: 100%;
-    min-height: 44px;
+    min-height: 36px;
     max-height: 30vh;
-    padding: 9px 12px;
+    padding: 7px 12px;
     border: 1px solid var(--flab-text-quiet);
-    border-radius: var(--flab-shape-item);
+    border-radius: 10px;
     background: var(--flab-panel);
     color: inherit;
     font: inherit;
-    font-size: max(16px, var(--flab-type-size));
     field-sizing: content;
     resize: none;
   }
@@ -229,6 +266,29 @@ function answer(event: Event) {
     flex-wrap: wrap;
     gap: 8px;
     margin-top: 4px;
+  }
+
+  button {
+    min-height: 36px;
+    padding: 7px 14px;
+  }
+
+  .main {
+    background: var(--flab-accent-fill);
+    color: var(--flab-accent-text);
+  }
+
+  @media (pointer: coarse), (width < 760px) {
+    button,
+    .tick,
+    textarea {
+      min-height: 44px;
+    }
+
+    /* Smaller, and a phone makes the whole page larger when somebody writes. */
+    textarea {
+      font-size: 16px;
+    }
   }
 
   [aria-disabled='true'] {

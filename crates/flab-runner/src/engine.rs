@@ -545,13 +545,7 @@ impl Session<'_> {
     /// A mode that says of itself that it asks only about more than this.
     pub fn mode_that_asks(&self, about: &str) -> Option<String> {
         let options = self.options();
-        let choices = match &select(options.as_deref(), "mode")?.options {
-            SessionConfigSelectOptions::Ungrouped(choices) => choices.iter().collect::<Vec<_>>(),
-            SessionConfigSelectOptions::Grouped(groups) => {
-                groups.iter().flat_map(|group| &group.options).collect()
-            }
-            _ => Vec::new(),
-        };
+        let choices = choices_of(select(options.as_deref(), "mode")?);
         let asks = |choice: &&SessionConfigSelectOption| {
             let meta = choice.meta.as_ref();
             meta.and_then(|meta| meta.get("flab/asks"))
@@ -576,6 +570,11 @@ impl Session<'_> {
     /// The mode the engine says it uses.
     pub fn mode(&self) -> Option<Mode> {
         mode_of(self.options().as_deref())
+    }
+
+    /// All that it can be changed to.
+    pub fn modes(&self) -> Vec<Mode> {
+        modes_of(self.options().as_deref())
     }
 
     pub async fn set_model(&self, wanted: &str) -> acp::Result<()> {
@@ -769,6 +768,8 @@ impl Turn<'_> {
         }
         record(Event::ModeSet {
             mode: session.mode(),
+            modes: Vec::new(),
+            chosen: None,
         })?;
         if let Some(model) = &self.stage.model {
             session.set_model(model).await?;
@@ -987,36 +988,62 @@ fn current(options: Option<&[SessionConfigOption]>, name: &str) -> Option<String
     Some(select(options, name)?.current_value.to_string())
 }
 
+/// All that one of its settings can be changed to.
+fn choices_of(select: &SessionConfigSelect) -> Vec<&SessionConfigSelectOption> {
+    match &select.options {
+        SessionConfigSelectOptions::Ungrouped(options) => options.iter().collect(),
+        SessionConfigSelectOptions::Grouped(groups) => {
+            groups.iter().flat_map(|group| &group.options).collect()
+        }
+        _ => Vec::new(),
+    }
+}
+
 /// The one of the choices that is in use now.
 fn current_choice<'a>(
     options: Option<&'a [SessionConfigOption]>,
     name: &str,
 ) -> Option<&'a SessionConfigSelectOption> {
     let select = select(options, name)?;
-    let choices: Vec<_> = match &select.options {
-        SessionConfigSelectOptions::Ungrouped(options) => options.iter().collect(),
-        SessionConfigSelectOptions::Grouped(groups) => {
-            groups.iter().flat_map(|group| &group.options).collect()
-        }
-        _ => Vec::new(),
-    };
-    let mut choices = choices.into_iter();
+    let mut choices = choices_of(select).into_iter();
     choices.find(|choice| choice.value == select.current_value)
 }
 
 fn mode_of(options: Option<&[SessionConfigOption]>) -> Option<Mode> {
     let select = select(options, "mode")?;
-    let choice = current_choice(options, "mode");
-    let meta = choice.and_then(|choice| choice.meta.as_ref());
-    let meta = |key| meta.and_then(|meta| meta.get(key));
-    let short = |text: &str| text.chars().take(100).collect::<String>();
-    Some(Mode {
-        mode: short(&select.current_value.0),
-        name: choice.map(|choice| short(&choice.name)),
-        asks: meta("flab/asks").and_then(Value::as_str).map(short),
-        paid: meta("flab/paidByUse").and_then(Value::as_bool) == Some(true),
+    Some(match current_choice(options, "mode") {
+        Some(choice) => mode_from(choice),
+        None => Mode {
+            mode: short(&select.current_value.0),
+            name: None,
+            asks: None,
+            paid: false,
+        },
     })
 }
+
+fn modes_of(options: Option<&[SessionConfigOption]>) -> Vec<Mode> {
+    let choices = select(options, "mode").map(choices_of).unwrap_or_default();
+    let modes = choices.into_iter().take(MOST_MODES).map(mode_from);
+    modes.collect()
+}
+
+fn mode_from(choice: &SessionConfigSelectOption) -> Mode {
+    let meta = |key| choice.meta.as_ref().and_then(|meta| meta.get(key));
+    Mode {
+        mode: short(&choice.value.0),
+        name: Some(short(&choice.name)),
+        asks: meta("flab/asks").and_then(Value::as_str).map(short),
+        paid: meta("flab/paidByUse").and_then(Value::as_bool) == Some(true),
+    }
+}
+
+fn short(text: &str) -> String {
+    text.chars().take(100).collect()
+}
+
+/// More than a person chooses from.
+const MOST_MODES: usize = 50;
 
 /// The mode in an update of the engine's settings.
 pub fn mode_in(update: &Value) -> Option<Mode> {

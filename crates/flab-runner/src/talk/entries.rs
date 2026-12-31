@@ -7,6 +7,7 @@
 //!
 //! Every text in an entry that isn't Flab's comes from an engine and can say anything.
 
+use std::borrow::Cow;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -82,6 +83,9 @@ struct Call {
     id: String,
     at: Timestamp,
     open: bool,
+    /// It is an operation of Flab.
+    #[serde(default)]
+    own: bool,
 }
 
 /// An agent that has an entry where it began.
@@ -223,9 +227,12 @@ impl Entries {
                 let call = &request["toolCall"];
                 let mut entry = fields(json!({
                     "type": "permission", "id": id, "state": "open",
-                    "title": cut(call["title"].as_str().unwrap_or_default(), TITLE),
+                    "title": cut(&self.within(call["title"].as_str().unwrap_or_default()), TITLE),
                     "kind": call["kind"].as_str(),
                 }));
+                if let Some(command) = call["rawInput"]["command"].as_str() {
+                    entry.insert("command".into(), cut(command, TITLE).into());
+                }
                 self.add_changes(&mut entry, &call["content"], line);
                 self.ask(at, id, &request, entry, out);
             }
@@ -294,7 +301,13 @@ impl Entries {
                 stop_reason, error, ..
             } => {
                 self.silence(MAIN);
-                self.lose_calls(Some(MAIN), out);
+                // The engine said that the turn is over, because somebody wanted it to be.
+                let state = if stop_reason == "cancelled" {
+                    "stopped"
+                } else {
+                    "unknown"
+                };
+                self.end_calls(Some(MAIN), state, out);
                 // The rest is what somebody wanted.
                 if !matches!(stop_reason.as_str(), "end_turn" | "cancelled") {
                     let text = error.unwrap_or(stop_reason);
@@ -456,10 +469,32 @@ impl Entries {
         let known = self.calls.iter().rposition(same).filter(|_| !is_new);
         let mut entry = Map::new();
         if let Some(title) = update["title"].as_str() {
-            entry.insert("title".into(), cut(title, TITLE).into());
+            entry.insert("title".into(), cut(&self.within(title), TITLE).into());
+        }
+        // What it does exactly, where the title is the engine's words for it.
+        if let Some(command) = update["rawInput"]["command"].as_str() {
+            entry.insert("command".into(), cut(command, TITLE).into());
+        }
+        if let Some(path) = update["locations"][0]["path"].as_str() {
+            entry.insert("path".into(), cut(self.short(path), TITLE).into());
         }
         if let Some(kind) = update["kind"].as_str() {
             entry.insert("kind".into(), cut(kind, 40).into());
+        }
+        let names = [&update["name"], &update["title"]];
+        let own = names
+            .into_iter()
+            .find_map(|name| own_operation(name.as_str()?));
+        if let Some(operation) = own {
+            entry.insert("operation".into(), cut(operation, 40).into());
+        }
+        let is_own = own.is_some() || known.is_some_and(|index| self.calls[index].own);
+        if is_own {
+            let input = &update["rawInput"];
+            let about = input["title"].as_str().or_else(|| input["name"].as_str());
+            if let Some(about) = about {
+                entry.insert("about".into(), cut(about, 200).into());
+            }
         }
         let status = update["status"].as_str().map(|status| cut(status, 40));
         if let Some(status) = &status {
@@ -474,6 +509,9 @@ impl Entries {
             let start = (start..=output.len()).find(|at| output.is_char_boundary(*at));
             let end = &output[start.unwrap_or_default()..];
             entry.insert("output".into(), end.into());
+            if is_own {
+                entry.insert("bytes".into(), output.len().into());
+            }
             // `null` takes away what an earlier update said.
             let all = (end.len() < output.len()).then(|| self.evidence(line, "output.txt"));
             entry.insert("all_output".into(), json!(all));
@@ -498,6 +536,7 @@ impl Entries {
                     id: id.to_owned(),
                     at,
                     open: true,
+                    own: own.is_some(),
                 });
                 self.calls.len() - 1
             }
@@ -523,10 +562,14 @@ impl Entries {
         let changes = content.iter().enumerate().filter_map(|(number, one)| {
             let (path, old, new) = diff_of(one)?;
             let (added, removed) = compare(old, new).count();
-            Some(json!({
+            let mut change = json!({
                 "path": cut(self.short(path), TITLE), "added": added, "removed": removed,
                 "evidence": self.evidence(line, &format!("change-{number}.diff")),
-            }))
+            });
+            if old.is_none() {
+                change["new"] = true.into();
+            }
+            Some(change)
         });
         let changes: Vec<_> = changes.collect();
         if !changes.is_empty() {
@@ -539,6 +582,14 @@ impl Entries {
         let rest = path.strip_prefix(self.folder.as_str());
         let rest = rest.and_then(|rest| rest.strip_prefix('/'));
         rest.filter(|rest| !rest.is_empty()).unwrap_or(path)
+    }
+
+    /// A title with the paths of files in the folder as they are from there.
+    fn within<'a>(&self, title: &'a str) -> Cow<'a, str> {
+        if self.folder.is_empty() || !title.contains(&self.folder) {
+            return title.into();
+        }
+        title.replace(&format!("{}/", self.folder), "").into()
     }
 
     /// Its id says where it is in the record: see [`evidence`].
@@ -580,7 +631,7 @@ impl Entries {
     /// The engine is gone, or whoever held it. Nobody will see how these end.
     fn lose(&mut self, at: Timestamp, out: &mut Vec<Step>) {
         self.texts.clear();
-        self.lose_calls(None, out);
+        self.end_calls(None, "unknown", out);
         for (_, n) in std::mem::take(&mut self.asked) {
             let fields = fields(json!({"state": "lost"}));
             out.push(Step::Change { n, fields });
@@ -590,11 +641,11 @@ impl Entries {
     }
 
     /// Of one agent, or of all. If the engine still says something about one, that counts.
-    fn lose_calls(&mut self, agent: Option<&str>, out: &mut Vec<Step>) {
+    fn end_calls(&mut self, agent: Option<&str>, state: &str, out: &mut Vec<Step>) {
         for call in &mut self.calls {
             if call.open && agent.is_none_or(|agent| call.agent == agent) {
                 call.open = false;
-                let fields = fields(json!({"state": "unknown"}));
+                let fields = fields(json!({"state": state}));
                 out.push(Step::Change { n: call.n, fields });
             }
         }
@@ -696,6 +747,16 @@ fn is_no(what: &What) -> bool {
 fn seconds(start: Timestamp, end: Timestamp) -> Value {
     let seconds = end.duration_since(start).as_secs_f64().max(0.0);
     json!((seconds * 10.0).round() / 10.0)
+}
+
+/// The operation of Flab, if this names one as an engine does. The names that engines give them say
+/// nothing to a person.
+fn own_operation(name: &str) -> Option<&str> {
+    let operation = name
+        .strip_prefix("mcp__flab__")
+        .or_else(|| name.strip_prefix("flab_"))?;
+    let is_name = |c: char| c.is_ascii_lowercase() || c == '_';
+    (!operation.is_empty() && operation.chars().all(is_name)).then_some(operation)
 }
 
 /// At most so many bytes, with a sign that something is missing.
@@ -959,6 +1020,65 @@ mod tests {
     }
 
     #[test]
+    fn a_call_to_flab_says_which_operation_it_is_and_what_it_is_about() {
+        for name in ["mcp__flab__show_tool", "flab_show_tool"] {
+            let written = Written::new(&[
+                json!({"type": "session.opened", "session": "s"}),
+                call(
+                    json!({"sessionUpdate": "tool_call", "name": name, "title": name, "status": "pending"}),
+                ),
+                call(
+                    json!({"rawInput": {"name": "cost-by-run", "files": {}}, "status": "in_progress"}),
+                ),
+                call(json!({"status": "completed", "rawOutput": {"output": "It works."}})),
+                call(
+                    json!({"sessionUpdate": "tool_call", "name": "flab_team_find", "title": "find"}),
+                ),
+                call(
+                    json!({"sessionUpdate": "tool_call", "name": "mcp__other__show_tool", "title": "x"}),
+                ),
+            ]);
+            let [own, similar, other] = &written.read()[..] else {
+                panic!("three entries");
+            };
+            assert_eq!(
+                (&own["operation"], &own["about"], &own["bytes"]),
+                (&json!("show_tool"), &json!("cost-by-run"), &json!(9))
+            );
+            assert_eq!(similar["operation"], "team_find");
+            assert_eq!(other["operation"], Value::Null);
+        }
+    }
+
+    #[test]
+    fn a_tool_call_says_the_command_and_the_file_next_to_the_words_of_the_engine() {
+        let test = json!({"command": "cargo test\n--all"});
+        let written = Written::new(&[
+            json!({"type": "session.opened", "session": "s"}),
+            call(json!({
+                "sessionUpdate": "tool_call", "title": "Run the tests", "kind": "execute", "rawInput": test,
+            })),
+            call(json!({
+                "sessionUpdate": "tool_call", "title": "Read /shop/src/a.rs, not /shopping", "kind": "read",
+                "locations": [{"path": "/shop/src/a.rs"}],
+            })),
+            json!({"type": "permission.waiting", "id": "r1", "request": {"sessionId": "s", "toolCall": {
+                "toolCallId": "t2", "title": "Run the tests", "kind": "execute", "rawInput": test}}}),
+        ]);
+        let [ran, read, asked] = &written.read()[..] else {
+            panic!("three entries");
+        };
+        assert_eq!(ran["title"], "Run the tests");
+        assert_eq!(ran["command"], "cargo test\n--all");
+        assert_eq!(asked["command"], "cargo test\n--all");
+        assert_eq!(read["title"], "Read src/a.rs, not /shopping");
+        assert_eq!(
+            (&read["path"], &read["command"]),
+            (&json!("src/a.rs"), &Value::Null)
+        );
+    }
+
+    #[test]
     fn everything_that_a_person_sees_is_an_entry() {
         let written = Written::new(&whole());
         let entries = written.read();
@@ -993,7 +1113,7 @@ mod tests {
         let second = &entries[5];
         assert_eq!(
             (&second["title"], &second["state"]),
-            (&json!("edit"), &json!("unknown"))
+            (&json!("edit"), &json!("stopped"))
         );
         let changes = &second["changes"][0];
         assert_eq!(changes["path"], "src/a.rs");

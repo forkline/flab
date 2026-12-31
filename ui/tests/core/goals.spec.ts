@@ -4,7 +4,7 @@ import { command, resize, slot, tool } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, painted, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
-import { field, write } from './talking.ts'
+import { field, more, worksOn, write } from './talking.ts'
 import { allow, asking, connect, Forkline } from './there.ts'
 import { add, choose, item, items, itemTitle, openWork, row } from './work.ts'
 
@@ -148,14 +148,15 @@ test('the links of an item, and a conversation that starts on it', async ({ page
   await expect(around(page)).toContainText('No conversation here works on it yet.')
   await around(page).getByRole('button', { name: 'Start one' }).click()
   const strip = slot(page, 'Conversation')
-  await expect(strip).toContainText('It works on “Move billing”.')
+  await expect(strip).toContainText('It works on Move billing')
   await write(page, 'Split the billing')
   await expect(around(page)).toContainText('Split the billing')
   await expect(around(page).getByRole('button', { name: 'Start one' })).toHaveCount(0)
 
   // And it can be taken off again.
-  await strip.getByRole('button', { name: 'Place and permissions' }).click()
-  await strip.getByRole('button', { name: 'Not any more' }).click()
+  await more(page, 'About this conversation')
+  await page.getByRole('dialog').getByRole('button', { name: 'Not any more' }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
   await expect(around(page).getByRole('button', { name: 'Start one' })).toBeVisible()
 })
 
@@ -221,57 +222,59 @@ test('a goal of eleven items in two products, and the map of all that works on i
   await page.screenshot({ path: `${process.env.PICTURES ?? 'test-results'}/goal-map.png` })
 })
 
-for (const theme of ['paper', 'night']) {
-  test(`it can be read, and fits on a phone, in ${theme}`, async ({ page, create }) => {
-    await page.addInitScript((theme) => {
-      if (location.hostname === 'localhost') localStorage.setItem('theme', theme)
-    }, theme)
-    const bench = await create({ products: ['shop', 'billing'] })
-    const goal = await add(bench, 'Move billing to the new service of the company')
-    await bench.serve(undefined, [])
-    await openWork(page, bench)
-    await addBelow(page, goal, [
-      ['Change the schema of the orders, which have their currency', 'shop'],
-      ['Move the data', 'billing'],
-    ])
-    await choose(page, /^Move billing/)
-    await expect(around(page)).toContainText('Below: 0 of 2 closed')
-    await command(page, 'Links of “Move billing')
-    await dialog(page)
-      .getByLabel('Address')
-      .fill('https://docs.example/a/very/long/address/without/any/space/in/it/at/all/billing')
-    await dialog(page).getByLabel('Title').fill('Billing docs')
-    await dialog(page).getByRole('button', { name: 'Add the link' }).click()
-    await expect(dialog(page)).toContainText('Flab can’t see inside it.')
-    const check = async (target: Parameters<typeof expectReadable>[0]) => {
-      await expectReadable(target)
-      expect(await lowControls(target)).toEqual([])
-      expect(await sticksOut(target)).toEqual(fits)
-    }
-    const pictures = process.env.PICTURES ?? 'test-results'
-    await check(page)
-    await page.screenshot({ path: `${pictures}/goal-links-${theme}.png` })
-    await dialog(page).getByRole('button', { name: 'Close' }).click()
-    const one = await frameOf(page, 'Work item')
-    await check(one)
-    await check(await frameOf(page, 'Work items'))
-    await page.screenshot({ path: `${pictures}/goal-${theme}.png` })
+test.describe('with a finger', () => {
+  test.use({ hasTouch: true })
+  for (const theme of ['paper', 'night']) {
+    test(`it can be read, and fits on a phone, in ${theme}`, async ({ page, create }) => {
+      await page.addInitScript((theme) => {
+        if (location.hostname === 'localhost') localStorage.setItem('theme', theme)
+      }, theme)
+      const bench = await create({ products: ['shop', 'billing'] })
+      const goal = await add(bench, 'Move billing to the new service of the company')
+      await bench.serve(undefined, [])
+      await openWork(page, bench)
+      await addBelow(page, goal, [
+        ['Change the schema of the orders, which have their currency', 'shop'],
+        ['Move the data', 'billing'],
+      ])
+      await choose(page, /^Move billing/)
+      await expect(around(page)).toContainText('Below: 0 of 2 closed')
+      await command(page, 'Links of “Move billing')
+      await dialog(page)
+        .getByLabel('Address')
+        .fill('https://docs.example/a/very/long/address/without/any/space/in/it/at/all/billing')
+      await dialog(page).getByLabel('Title').fill('Billing docs')
+      await dialog(page).getByRole('button', { name: 'Add the link' }).click()
+      await expect(dialog(page)).toContainText('Flab can’t see inside it.')
+      const check = async (target: Parameters<typeof expectReadable>[0]) => {
+        await expectReadable(target)
+        expect(await lowControls(target)).toEqual([])
+        expect(await sticksOut(target)).toEqual(fits)
+      }
+      const pictures = process.env.PICTURES ?? 'test-results'
+      await check(page)
+      await page.screenshot({ path: `${pictures}/goal-links-${theme}.png` })
+      await dialog(page).getByRole('button', { name: 'Close' }).click()
+      const one = await frameOf(page, 'Work item')
+      await check(one)
+      await check(await frameOf(page, 'Work items'))
+      await page.screenshot({ path: `${pictures}/goal-${theme}.png` })
 
-    await resize(page, { width: 390, height: 844 })
-    const panels = page.getByRole('group', { name: 'Panels' })
-    await panels.getByRole('button', { name: 'Work item', exact: true }).click()
-    await check(one)
-    await page.screenshot({ path: `${pictures}/goal-phone-item-${theme}.png` })
-    await panels.getByRole('button', { name: 'Work items' }).click()
-    await check(await frameOf(page, 'Work items'))
-    await expect(row(page, /^Move billing/)).toBeInViewport()
-    await painted(page)
-    await page.screenshot({ path: `${pictures}/goal-phone-list-${theme}.png` })
-    await panels.getByRole('button', { name: 'Conversation' }).click()
-    await command(page, 'New conversation')
-    await page.screenshot({ path: `${pictures}/goal-phone-talk-${theme}.png` })
-  })
-}
+      await resize(page, { width: 390, height: 844 })
+      const panels = page.getByRole('group', { name: 'Panels' })
+      await panels.getByRole('button', { name: 'Work item', exact: true }).click()
+      await check(one)
+      await page.screenshot({ path: `${pictures}/goal-phone-item-${theme}.png` })
+      await panels.getByRole('button', { name: 'Work items' }).click()
+      await check(await frameOf(page, 'Work items'))
+      await expect(row(page, /^Move billing/)).toBeInViewport()
+      await painted(page)
+      await page.screenshot({ path: `${pictures}/goal-phone-list-${theme}.png` })
+      await command(page, 'New conversation')
+      await page.screenshot({ path: `${pictures}/goal-phone-talk-${theme}.png` })
+    })
+  }
+})
 
 test('the parts of a goal with the keyboard alone', async ({ page, create }) => {
   const bench = await create()
@@ -320,11 +323,9 @@ test('a conversation that is there already goes on a work item, and on another o
   await command(page, 'New conversation')
   await write(page, 'Split the billing')
   const strip = slot(page, 'Conversation')
-  await expect(strip).toContainText('Works in')
+  await expect(strip).toContainText('In a private copy')
 
-  await strip.getByRole('button', { name: 'Place and permissions' }).click()
-  await expect(strip).toContainText('It works on no work item.')
-  await strip.getByRole('button', { name: 'Put it on a work item…' }).click()
+  await more(page, 'Put it on a work item…')
   const form = dialog(page)
   await expect(form.getByRole('searchbox', { name: 'Search by title' })).toBeFocused()
   // The closed one is last.
@@ -346,7 +347,7 @@ test('a conversation that is there already goes on a work item, and on another o
   expect(await buttons()).toEqual(before)
   await form.getByRole('button', { name: 'Work on it' }).click()
   await expect(form).toHaveCount(0)
-  await expect(strip).toContainText('It works on “Move billing”.')
+  await worksOn(page, 'Move billing')
 
   await command(page, 'Put this conversation on a work item')
   await expect(form).toContainText('It works on “Move billing” now.')
@@ -354,7 +355,7 @@ test('a conversation that is there already goes on a work item, and on another o
   await form.getByRole('radio', { name: /^Fix the login/ }).check()
   await expect(form).toContainText('“Fix the login” takes the place of “Move billing”.')
   await form.getByRole('button', { name: 'Work on it' }).click()
-  await expect(strip).toContainText('It works on “Fix the login”.')
+  await worksOn(page, 'Fix the login')
   await choose(page, 'Fix the login')
   await expect(around(page)).toContainText('Split the billing')
 })

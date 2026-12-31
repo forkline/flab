@@ -1,10 +1,19 @@
 body {
-  padding: 4px 0 0;
+  /* What the shell puts around a frame doesn't count: a line begins where Flab's field below does. */
+  --side: max(var(--flab-space-frame), calc((100% - 760px) / 2 + 16px));
+}
+
+.words {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
 }
 
 #last {
   height: 100%;
-  padding: 0 var(--flab-space-frame);
+  padding: 8px var(--side);
   overflow-y: auto;
 }
 
@@ -19,14 +28,13 @@ header {
   flex: 0 1 auto;
   min-height: 0;
   max-height: 40%;
-  padding: 0 var(--flab-space-frame) 8px;
+  padding: 0 var(--side);
   overflow-y: auto;
   overflow-wrap: anywhere;
 }
 
-h1 {
-  font-size: inherit;
-  font-weight: 650;
+header > p:empty {
+  display: none;
 }
 
 .notice,
@@ -55,7 +63,7 @@ h1 {
   align-self: flex-start;
   width: auto;
   height: 44px;
-  margin: 4px var(--flab-space-frame) 8px;
+  margin: 4px var(--side) 8px;
   padding: 0 19px;
   clip-path: none;
 }
@@ -64,10 +72,16 @@ h1 {
   content: " · On";
 }
 
+/* Over the end of the messages, so that nothing moves when the keyboard comes. */
 #keys {
+  position: absolute;
+  right: 12px;
+  bottom: 6px;
   display: none;
-  flex: none;
-  padding: 4px var(--flab-space-frame);
+  padding: 2px 10px;
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-quiet);
+  pointer-events: none;
 }
 
 #keys.shown {
@@ -81,9 +95,11 @@ kbd {
 main {
   flex: 1;
   min-height: 0;
-  padding: 0 var(--flab-space-frame) 8px;
+  /* With the room of an entry itself, the first words are 14 px below the top. */
+  padding: 8px var(--side) 4px;
   overflow-y: auto;
   overflow-wrap: anywhere;
+  scrollbar-width: thin;
 }
 
 main:focus-visible {
@@ -92,19 +108,29 @@ main:focus-visible {
 
 #to-end {
   position: absolute;
-  right: 20px;
   bottom: 10px;
+  left: 50%;
+  min-height: 32px;
+  padding: 0 14px;
   border: 1px solid var(--flab-line);
+  border-radius: 999px;
   background: var(--flab-panel);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+  font-size: 13px;
+  translate: -50%;
 }
 
 /* The browser skips what isn't near. What it laid out once, it keeps. */
 article {
   /* No round corners: each of them would be cut out by itself, which makes frames late. */
   margin: 0 -6px;
-  padding: 4px 6px;
+  padding: 6px;
   content-visibility: auto;
   contain-intrinsic-height: auto 32px;
+}
+
+article[hidden] {
+  display: none;
 }
 
 article:focus-visible {
@@ -113,7 +139,7 @@ article:focus-visible {
 
 .box {
   content-visibility: auto;
-  contain-intrinsic-height: auto 3000px;
+  contain-intrinsic-height: auto 1500px;
 }
 
 /*
@@ -131,104 +157,213 @@ main > div > .box:nth-last-child(-n + 2) > article,
 }
 
 .message {
-  contain-intrinsic-height: auto 60px;
-  margin: 14px 0 8px 12%;
-  padding: 8px 14px;
-  border-radius: var(--flab-shape-item);
-  background: var(--flab-quiet);
+  contain-intrinsic-height: auto 52px;
+  width: fit-content;
+  max-width: 88%;
+  margin: 6px 0 6px auto;
+  padding: 9px 14px;
+  border-radius: min(16px, calc(var(--flab-shape-item) * 1.35))
+    min(16px, calc(var(--flab-shape-item) * 1.35)) 4px
+    min(16px, calc(var(--flab-shape-item) * 1.35));
+  background: var(--flab-selected-fill);
+}
+
+/* Its width follows from its words, so nothing in it may be as wide as there is room. */
+.message .flab-text.flab-block {
+  container-type: normal;
+}
+
+/* Where another one began to be about something else. */
+.box:not(:first-child) > .message:first-child,
+article + .message {
+  margin-top: 18px;
 }
 
 .answer {
   /* A guess that is about right makes fewer frames late than one that isn't. */
-  contain-intrinsic-height: auto 400px;
-  padding-block: 8px;
+  contain-intrinsic-height: auto 200px;
+}
+
+.answer > div:first-child {
+  max-width: 62ch;
 }
 
 :is(.message, .answer) > p:empty {
   display: none;
 }
 
-/* Tool calls are one line each, so that the answers are what somebody reads. */
-/* One plain line of text, because there are hundreds, and a box for each part takes twice as long. */
+/* A step is one line, so that the answers are what somebody reads. */
 summary {
-  /* Without the triangle of the browser, because there is one below. */
-  display: block;
-  overflow: hidden;
-  min-height: 24px;
-  color: var(--flab-text-quiet);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  cursor: default;
+  /* Without the triangle of the browser: the picture says what it is, and all of it can be pressed. */
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 10px;
+  position: relative;
+  min-height: 20px;
+  padding-left: 28px;
+  font-size: 13.5px;
+  line-height: 1.45;
+  cursor: pointer;
 }
 
 summary::before {
-  content: "▸ ";
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 1px;
+  width: 15px;
+  height: 15px;
+  background: var(--flab-text-quiet);
+  mask:
+    var(
+      --mark,
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3z'/%3E%3Cpath d='M9 9h5'/%3E%3C/svg%3E")
+    )
+    center / contain no-repeat;
 }
 
-[open] > summary::before {
-  content: "▾ ";
+[data-mark="edit"] {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l4-1L19 8l-3-3L5 16z'/%3E%3C/svg%3E");
 }
 
-.empty > summary::before {
-  visibility: hidden;
+[data-mark="run"] {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 7l5 5-5 5M12 18h7'/%3E%3C/svg%3E");
 }
 
-.title {
-  margin-right: 6px;
-  color: var(--flab-text);
+[data-mark="find"] {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='6'/%3E%3Cpath d='M15.500 15.500L20 20'/%3E%3C/svg%3E");
 }
 
-.request .title,
-[open] > summary {
-  white-space: pre-wrap;
+[data-mark="web"] {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='12' r='8'/%3E%3Cpath d='M4 12h16M12 4c5 5 5 11 0 16M12 4c-5 5-5 11 0 16'/%3E%3C/svg%3E");
 }
 
-.state,
+[data-mark="show"] {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z'/%3E%3Ccircle cx='12' cy='12' r='3'/%3E%3C/svg%3E");
+}
+
+[data-mark="agent"] {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='12' cy='8' r='4'/%3E%3Cpath d='M5 20a7 7 0 0114 0'/%3E%3C/svg%3E");
+}
+
+[data-mark="thought"] {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H9l-5 4z'/%3E%3C/svg%3E");
+}
+
+[data-mark="other"] {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4l12 8-12 8z'/%3E%3C/svg%3E");
+}
+
+.change {
+  --mark: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20l4-1L19 8l-3-3L5 16z'/%3E%3C/svg%3E");
+}
+
+.step {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+[open] > summary .step {
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+
+.name {
+  font-weight: 600;
+}
+
 .more {
-  margin-right: 6px;
+  color: var(--flab-text-quiet);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
-.state,
-.more,
-summary > :is(.added, .removed) {
-  font-size: var(--flab-type-size-small);
+summary:hover .step {
+  text-decoration: underline;
+  text-decoration-color: var(--flab-text-quiet);
+  text-underline-offset: 3px;
 }
 
-.bad {
-  color: var(--flab-bad-text);
-  font-weight: 600;
+/* What the picture says, and the small words at the right where something is wrong. */
+summary > .step > .state {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  clip-path: inset(50%);
 }
 
-.state.open {
-  padding: 1px 8px;
-  border-radius: var(--flab-shape-label);
-  background: var(--flab-attention-fill);
-  color: var(--flab-attention-text);
-  font-weight: 600;
+/* It goes on. */
+.works > details > summary::before {
+  width: 15px;
+  height: 15px;
+  border: 2px solid var(--flab-line);
+  border-top-color: var(--flab-selected-text);
+  border-radius: 50%;
+  background: none;
+  mask: none;
+  animation: turn 0.8s linear infinite;
 }
 
-.request .state:not(.open) {
+@keyframes turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .works > details > summary::before {
+    animation: none;
+  }
+}
+
+.bad > details > summary::before {
+  background: var(--flab-bad-text);
+}
+
+.asks > details > summary::before {
+  background: var(--flab-attention-text);
+}
+
+.thought summary {
   color: var(--flab-text-quiet);
 }
 
-summary > .added {
-  color: var(--flab-added-text);
+/* The browser would leave room for what is folded into its files. */
+details[hidden] {
+  display: none;
 }
 
-summary > .removed {
-  color: var(--flab-removed-text);
+.change + .change {
+  margin-top: 12px;
 }
 
 details > :not(summary) {
-  margin: 4px 0 8px 18px;
+  margin: 8px 0 4px 28px;
   width: auto;
+}
+
+/* It is as wide as its room otherwise, and the step says already which file it is. */
+details > .flab-diff {
+  width: calc(100% - 28px);
+}
+
+.flab-diff .short .row:is(.file, .file + .hunk) {
+  display: none;
+}
+
+.flab-diff .short .flab-scroller {
+  padding: 8px 0;
+  border: 1px solid var(--flab-line);
 }
 
 pre {
   max-height: 300px;
-  padding: 8px 12px;
+  padding: 9px 12px;
   overflow: auto;
-  border-radius: var(--flab-shape-item);
+  border: 1px solid var(--flab-line);
+  border-radius: calc(var(--flab-shape-item) * 0.8);
   background: var(--flab-code);
   white-space: pre-wrap;
 }
@@ -237,31 +372,132 @@ pre {
   overflow-wrap: anywhere;
 }
 
+.along summary {
+  padding-left: 0;
+}
+
+.along summary::before {
+  display: none;
+}
+
 .inside {
   padding-left: 10px;
   border-left: 2px solid var(--flab-line);
 }
 
-.note {
+/* Something between two parts: what the person decided, another model, a branch. */
+.request > p,
+.note:not(.wrong) > p {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   color: var(--flab-text-quiet);
+  font-size: 12.5px;
+  text-align: center;
+}
+
+.request > p > .title {
+  overflow: hidden;
+  max-width: 60%;
+  font: 12px var(--flab-type-code);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+:is(.request, .note:not(.wrong)) > p::before,
+:is(.request, .note:not(.wrong)) > p::after {
+  content: "";
+  flex: 1 1 12px;
+  height: 1px;
+  margin-inline: 5px;
+  background: var(--flab-line);
+}
+
+/* It is asked below, where it can be answered. */
+.request.open {
+  display: none;
+}
+
+.request.before {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  clip-path: inset(50%);
+}
+
+/* Quiet until somebody looks at that line. */
+.request > .keep {
+  display: block;
+  min-height: 32px;
+  margin: 4px auto 0;
+  font-size: 13px;
+}
+
+.request:not(:hover, :focus-within) > .keep {
+  position: absolute;
+  overflow: hidden;
+  width: 1px;
+  min-height: 0;
+  height: 1px;
+  padding: 0;
+  clip-path: inset(50%);
+}
+
+/* Beside the words, where there is room, so that nothing moves when the pointer goes by. */
+@media (width >= 620px) and (pointer: fine) {
+  .request:has(> .keep) {
+    position: relative;
+  }
+
+  .request:is(:hover, :focus-within) > .keep {
+    position: absolute;
+    top: 10px;
+    right: 0;
+    margin: 0;
+    background: var(--flab-panel);
+    transform: translateY(-50%);
+  }
+}
+
+.wrong > p {
+  position: relative;
+  padding-left: 28px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.wrong > p::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 1px;
+  width: 15px;
+  height: 15px;
+  background: var(--flab-bad-text);
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 8v5M12 17v.01M12 3l10 18H2z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
 }
 
 /* A finger needs more room than a mouse. */
 @media (pointer: coarse) {
   summary {
+    align-items: center;
     min-height: 44px;
-    line-height: 44px;
+    margin-block: -6px;
   }
 
-  [open] > summary {
-    line-height: inherit;
+  summary::before,
+  .works > details > summary::before {
+    top: calc(50% - 8px);
   }
-}
 
-/* An agent asks something below, and what was said last counts more than the title. */
-@media (height < 240px) {
-  header > :is(h1, .quiet) {
-    display: none;
+  #to-end,
+  .request > .keep {
+    min-height: 44px;
   }
 }
 
@@ -273,14 +509,27 @@ pre {
 #agents {
   flex: none;
   align-self: flex-start;
-  margin: 0 var(--flab-space-frame) 4px;
+  min-height: 32px;
+  margin: 0 calc(var(--side) - 10px) 6px;
+  padding: 0 10px;
+  background: none;
+  color: var(--flab-selected-text);
+  font-size: 13.5px;
   font-weight: 500;
 }
+
 #agents[hidden] {
   display: none;
 }
+
 #agents::after {
   content: " \203a" / "";
+}
+
+@media (pointer: coarse) {
+  #agents {
+    min-height: 44px;
+  }
 }
 
 /* A question below can leave only a line of room. Then that line is the counts. */
@@ -288,9 +537,7 @@ pre {
   body:has(#agents:not([hidden])) :is(header, main) {
     display: none;
   }
-  body:has(#agents:not([hidden])) {
-    padding-top: 0;
-  }
+
   #agents {
     min-height: min(44px, 100vh);
     margin-bottom: 0;
@@ -305,11 +552,10 @@ pre {
 }
 
 .report .link {
+  min-height: 32px;
   padding: 0 4px;
   background: none;
   color: var(--flab-selected-text);
-  text-decoration: underline;
-  text-underline-offset: 3px;
 }
 
 .message.unlisted > div:first-child {

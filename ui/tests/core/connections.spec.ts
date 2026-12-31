@@ -3,7 +3,7 @@ import { chmodSync, existsSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
-import { command, tool } from '../flab.ts'
+import { command, resize, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
@@ -306,7 +306,7 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
     const bench = await create()
     await openWithout(page, bench)
     await expectReadable(page)
-    await page.setViewportSize({ width: 390, height: 844 })
+    await resize(page, { width: 390, height: 844 })
     for (const path of ['', '/new/github']) {
       await page.evaluate((path) => {
         location.hash = `settings/connections${path}`

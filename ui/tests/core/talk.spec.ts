@@ -2,7 +2,7 @@
 import { readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import { command, resize, untilItCounts } from '../flab.ts'
+import { command, resize, slot, tool, untilItCounts } from '../flab.ts'
 import { expect, runsOf, test } from './base.ts'
 import { Bench, type Step } from './bench.ts'
 import {
@@ -11,9 +11,15 @@ import {
   choice,
   choose,
   chooseEngine,
+  choosePlace,
   click,
+  ended,
   field,
+  menu,
+  more,
+  openChoice,
   openTalk,
+  openWhere,
   press,
   ran,
   readAll,
@@ -32,7 +38,7 @@ test('a first message begins a conversation, and the answer appears as it is wri
   })
   await bench.serve()
   await openTalk(page, bench)
-  await expect(strip(page).getByRole('radio', { name: 'A private copy' })).toBeChecked()
+  await expect(press(page, 'Where it works: In a private copy')).toBeVisible()
   await write(page, 'Why is the total wrong?')
   await expect(talk(page).getByRole('article', { name: /^You, / })).toHaveText(
     'Why is the total wrong?',
@@ -55,7 +61,7 @@ test('a question for permission says exactly what is asked, and is answered once
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Run them')
-  const card = strip(page).getByRole('article', { name: /wants to/ })
+  const card = strip(page).getByRole('article', { name: /^May / })
   await expect(card.locator('pre').first()).toHaveText('cargo test⟨202E⟩ --all')
   await expect(card).toContainText('/copy')
   await click(page, 'Allow once')
@@ -74,7 +80,7 @@ test('Stop takes a waiting message back, and Stop and send lets it go', async ({
   await expect(status(page)).toHaveText('It works.')
   await expect(press(page, 'Stop and send')).toHaveCount(0)
   await write(page, 'Second')
-  await expect(strip(page).getByText('Waits to be sent')).toBeVisible()
+  await expect(strip(page).getByText('Waits until it is done')).toBeVisible()
   await click(page, 'Stop and send')
   await expect(
     talk(page)
@@ -97,10 +103,9 @@ test('before the engine has started there is no turn that “Stop and send” co
   await openTalk(page, bench)
   await write(page, 'First')
   await expect(status(page)).toContainText('starts the engine.')
-  await expect(strip(page).getByText('Waits to be sent')).toBeVisible()
+  await expect(strip(page).getByText('Waits for the engine')).toBeVisible()
   await expect(press(page, 'Stop')).toBeVisible()
   await expect(press(page, 'Stop and send')).toHaveCount(0)
-  await expect(strip(page)).not.toContainText('ends this turn')
   bench.let('go')
   await expect(status(page)).toHaveText('It works.')
 })
@@ -126,10 +131,9 @@ test('while the engine of an older conversation starts, “Stop” works and the
   await expect(status(page)).toContainText('No engine is running')
   rmSync(bench.path('go'))
   await write(page, 'Second')
-  await expect(strip(page).getByText('Waits to be sent')).toBeVisible()
+  await expect(strip(page).getByText('Waits for the engine')).toBeVisible()
   await expect(press(page, 'Stop')).toBeVisible()
   await expect(press(page, 'Stop and send')).toHaveCount(0)
-  await expect(strip(page)).not.toContainText('ends this turn')
   await click(page, 'Stop')
   await expect(field(page)).toHaveValue('Second')
   await expect(status(page)).toContainText('It’s your turn.')
@@ -249,14 +253,14 @@ for (const [what, address] of [
     await field(page).press('Enter')
     arrive()
     await expect(strip(page).getByText('Flab is loading')).toHaveCount(0)
-    await expect(strip(page).getByRole('radio', { name: 'A private copy' })).toBeChecked()
+    await expect(press(page, 'Where it works: In a private copy')).toBeVisible()
     // Neither press was kept.
     await expect(send).not.toHaveAttribute('aria-disabled', 'true')
     await expect(field(page)).toHaveValue('Too early')
     expect(await conversationsOf(bench)).toEqual([])
     await send.click()
     await expect(status(page)).toContainText('It’s your turn.')
-    await expect(strip(page)).toContainText('Works in a private copy of shop')
+    await expect(strip(page)).toContainText('In a private copy of shop')
   })
 
   test(`if ${what} can’t be loaded, it says so and keeps the text`, async ({ page, create }) => {
@@ -308,7 +312,14 @@ test('the title, the answer and a form of an engine are never HTML', async ({ pa
   await expect(strip(page).getByLabel(bad)).not.toHaveCount(0)
   await expect(answers(page).first()).toContainText('<b>bold</b>')
   for (const frame of page.frames()) {
-    expect(await frame.locator('img, b').count()).toBe(0)
+    expect(await frame.locator('img').count()).toBe(0)
+    // Flab's own words have bold ones too.
+    expect(
+      await frame
+        .locator('b')
+        .filter({ hasText: /^bold$/ })
+        .count(),
+    ).toBe(0)
   }
   await click(page, 'Skip')
   await expect(answers(page).last()).toContainText('decline')
@@ -333,13 +344,13 @@ test('a form keeps what is written, and says what is missing', async ({ page, cr
   await write(page, 'Ask me')
   await strip(page).getByLabel('There').check()
   await strip(page).getByLabel('digits').fill('two')
-  await click(page, 'Send these answers')
+  await click(page, 'Send the answers')
   await expect(strip(page).getByRole('alert')).toContainText('“digits” needs a whole number')
   await page.reload()
   await expect(strip(page).getByLabel('There')).toBeChecked()
   await expect(strip(page).getByLabel('digits')).toHaveValue('two')
   await strip(page).getByLabel('digits').fill('3')
-  await click(page, 'Send these answers')
+  await click(page, 'Send the answers')
   await expect(answers(page)).toContainText('"digits":3')
   await expect(answers(page)).toContainText('"where":"There"')
 })
@@ -360,6 +371,287 @@ test('a form shows what a choice sends, if its name says something else', async 
   await write(page, 'Ask me')
   await expect(strip(page).getByRole('radio', { name: 'Cancel sends “delete”' })).toBeVisible()
   await expect(strip(page).getByRole('radio', { name: 'Keep', exact: true })).toBeVisible()
+})
+
+test('a question has its choices with what they mean, and the field takes other words', async ({
+  page,
+  create,
+}) => {
+  const what = 'How should half a cent be rounded?'
+  const oneOf = [
+    { const: 'Up', title: 'Up: 0.005 becomes 0.01' },
+    { const: 'Even', title: 'Even: 0.005 becomes 0.00' },
+  ]
+  const fields = {
+    q0: { type: 'string', title: 'Rounding', description: what, oneOf },
+    q0_own: {
+      type: 'string',
+      title: 'Rounding, in your own words',
+      _meta: { 'flab/own_words': 'q0' },
+    },
+  }
+  const ask = { question: [what, fields] } satisfies Step
+  const bench = await create({ talk: [[ask, 'answered', ask, 'answered']] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Ask me')
+  const asks = strip(page).getByRole('region', { name: 'Flab asks you' })
+  // The question is there once, and nothing explains the form.
+  await expect(asks.getByText(what)).toHaveCount(1)
+  await expect(asks.getByRole('textbox')).toHaveCount(0)
+  await asks.getByRole('radio', { name: 'Up 0.005 becomes 0.01' }).check()
+  await press(page, 'Answer').click()
+  await expect(talk(page).getByText('"q0":"Up"')).toBeVisible()
+
+  await expect(field(page)).toHaveAttribute('placeholder', 'Or say something else')
+  await field(page).fill('Ask the bank')
+  await press(page, 'Answer with this').click()
+  await expect(talk(page).getByText('"q0_own":"Ask the bank"')).toBeVisible()
+  await expect(field(page)).toHaveValue('')
+})
+
+test('own words go together with what is ticked, where several can be chosen', async ({
+  page,
+  create,
+}) => {
+  const what = 'Which checks?'
+  const anyOf = [
+    { const: 'Lint', title: 'Lint' },
+    { const: 'Test', title: 'Test' },
+  ]
+  const fields = {
+    q0: { type: 'array', title: 'Checks', description: what, items: { anyOf } },
+    q0_own: { type: 'string', title: 'In your own words', _meta: { 'flab/own_words': 'q0' } },
+  }
+  const bench = await create({ talk: [[{ question: [what, fields] } satisfies Step, 'answered']] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Ask me')
+  await strip(page).getByRole('checkbox', { name: 'Lint' }).check()
+  await field(page).fill('and the docs')
+  await click(page, 'Answer with this')
+  const answer = talk(page).getByText('"q0_own":"and the docs"')
+  await expect(answer).toContainText('"q0":["Lint"]')
+})
+
+/** Holds what the page answers until `go`, and counts how often it does. */
+async function holdAnswers(page: Page, then: 'arrives' | 'is lost') {
+  let go = () => {}
+  const waits = new Promise<void>((done) => {
+    go = done
+  })
+  const held = { count: 0, go: () => go() }
+  await page.route(/\/answer$/, async (route) => {
+    held.count += 1
+    await waits
+    await (then === 'arrives' ? route.continue() : route.abort())
+  })
+  return held
+}
+
+test('words that are on their way with a “No” are not sent as a message too', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [
+      [asks('cargo test'), 'answered', { say: 'Done.' }],
+      [{ say: 'I use nextest.' }],
+      [{ say: 'Again.' }],
+    ],
+  })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Go')
+  await expect(press(page, 'Allow once')).toBeVisible()
+  const held = await holdAnswers(page, 'arrives')
+  await field(page).fill('Use nextest instead')
+  await expect(press(page, 'No, and send this')).not.toHaveAttribute('aria-disabled', 'true')
+  await field(page).press('Enter')
+  await expect.poll(() => held.count).toBe(1)
+  await expect(strip(page).getByText('Sending…')).toBeVisible()
+  // Longer than any button waits.
+  await page.waitForTimeout(700)
+  await expect(press(page, 'Send')).toHaveAttribute('aria-disabled', 'true')
+  await field(page).press('Enter')
+  await page.waitForTimeout(300)
+  held.go()
+  await expect(field(page)).toHaveValue('')
+  // The engine gets them once, after the “No”.
+  await ended(bench, 2)
+  // After that, the field sends again.
+  await write(page, 'And now?')
+  await ended(bench, 3)
+  const said = talk(page).getByRole('article', { name: /^You, / })
+  await expect(said).toHaveText(['Go', 'Use nextest instead', 'And now?'])
+})
+
+/** Two that wait at the same time. */
+const two = (): Step[] => {
+  const second = asks('cargo clippy') as { request: object }
+  return [asks('cargo test'), { request: { ...second.request, toolCallId: '2' } }]
+}
+
+test('an answer that did not arrive brings its question back, and the words stay its “No”', async ({
+  page,
+  create,
+}) => {
+  const turns: Step[][] = [[...two(), 'answered', 'answered', { say: 'Done.' }], [{ say: 'Yes.' }]]
+  const bench = await create({ talk: turns })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Go')
+  await expect(strip(page).getByText('1 of 2')).toBeVisible()
+  const held = await holdAnswers(page, 'is lost')
+  await field(page).fill('Not this one')
+  await expect(press(page, 'No, and send this')).not.toHaveAttribute('aria-disabled', 'true')
+  await field(page).press('Enter')
+  await expect.poll(() => held.count).toBe(1)
+  const command = strip(page).getByRole('article').locator('pre').first()
+  await expect(command).toHaveText('cargo clippy')
+  held.go()
+  await expect(command).toHaveText('cargo test')
+  await expect(strip(page).getByRole('alert')).toContainText('Flab didn’t answer')
+  await expect(field(page)).toHaveValue('Not this one')
+  // The same words answer the same question, and the engine gets them once.
+  await page.unroute(/\/answer$/)
+  await click(page, 'No, and send this')
+  await expect(command).toHaveText('cargo clippy')
+  await expect(field(page)).toHaveValue('')
+  await click(page, 'Allow once')
+  await ended(bench, 2)
+  const said = talk(page).getByRole('article', { name: /^You, / })
+  await expect(said).toHaveText(['Go', 'Not this one'])
+})
+
+test('a lost answer does not take the question away for which somebody writes', async ({
+  page,
+  create,
+}) => {
+  const turns: Step[][] = [[...two(), 'answered', 'answered', { say: 'Done.' }], [{ say: 'Yes.' }]]
+  const bench = await create({ talk: turns })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Go')
+  await expect(strip(page).getByText('1 of 2')).toBeVisible()
+  const held = await holdAnswers(page, 'is lost')
+  await click(page, 'Allow once')
+  const command = strip(page).getByRole('article').locator('pre').first()
+  await expect(command).toHaveText('cargo clippy')
+  await field(page).fill('Not that one')
+  held.go()
+  const back = strip(page).getByText('That question comes back after this one.')
+  await expect(back).toBeVisible()
+  await expect(command).toHaveText('cargo clippy')
+  await page.unroute(/\/answer$/)
+  await click(page, 'No, and send this')
+  await expect(command).toHaveText('cargo test')
+  await expect(back).toHaveCount(0)
+  await expect(strip(page).getByRole('alert')).toContainText('Flab didn’t answer')
+})
+
+test('the list of conversations comes with the first one, and is there from then on', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Done.' }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  const list = slot(page, 'Conversations')
+  await expect(list).toHaveCount(0)
+  const title = 'Tell me which checks of this product take the longest'
+  await write(page, title)
+  const row = tool(page, 'Conversations').getByRole('button', { name: new RegExp(`^${title}`) })
+  await expect(row).toBeVisible()
+  // The narrow list cuts it, and says all of it to who points at it.
+  await expect(row.getByText(title)).toHaveAttribute('title', title)
+  // After a reload it doesn't wait until the conversations are read, so nothing beside it moves.
+  let read = () => {}
+  const waits = new Promise<void>((done) => {
+    read = done
+  })
+  await page.route(/\/api\/conversations(\?|$)/, async (route) => {
+    await waits
+    await route.fallback()
+  })
+  await page.reload()
+  await expect(list).toBeVisible()
+  read()
+  await expect(row).toBeVisible()
+})
+
+test('who sends something sees it and the answer, also from further up', async ({
+  page,
+  create,
+}) => {
+  const long = Array.from({ length: 60 }, (_, n) => `Paragraph ${n}.`).join('\n\n')
+  const turns: Step[][] = [
+    [{ say: long }],
+    [{ say: `${long}\n\nThe second.` }, 'until_cancelled'],
+    [{ say: 'The third.' }],
+  ]
+  const bench = await create({ talk: turns })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Go')
+  await expect(talk(page).getByText('Paragraph 59.')).toBeInViewport()
+  await expect(status(page)).toContainText('It’s your turn.')
+  const main = talk(page).getByRole('main')
+  const toEnd = talk(page).getByRole('button', { name: 'To the end' })
+  const goUp = async () => {
+    await main.hover()
+    await page.mouse.wheel(0, -600)
+    await expect(toEnd).toBeVisible()
+  }
+  await goUp()
+  await write(page, 'And the second?')
+  await expect(talk(page).getByText('The second.')).toBeInViewport()
+  await expect(toEnd).toBeHidden()
+
+  // One that has to wait brings the end when it is sent.
+  await goUp()
+  await write(page, 'And the third?')
+  await expect(strip(page).getByText('Waits until it is done')).toBeVisible()
+  await expect(toEnd).toBeHidden()
+  // Who goes up after that reads on, also when it is its turn.
+  await goUp()
+  await click(page, 'Stop and send')
+  await ended(bench, 3)
+  await expect(talk(page).getByText('The third.')).toHaveCount(1)
+  await expect(toEnd).toBeVisible()
+})
+
+test('a message that waits for the engine is only shown as that after a moment', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  gated(bench, [[{ say: 'Done.' }], [{ say: 'Again.' }]])
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Go')
+  await expect(talk(page).getByText('Done.')).toBeVisible()
+  await expect(status(page)).toContainText('No engine is running')
+  // From here on, the next one starts when the test says so.
+  rmSync(bench.path('go'))
+  await field(page).fill('And again')
+  await expect(press(page, 'Send')).not.toHaveAttribute('aria-disabled', 'true')
+  const seen = strip(page).evaluate(
+    (strip) =>
+      new Promise<number>((done) => {
+        let since = Number.POSITIVE_INFINITY
+        strip.addEventListener('click', () => (since = performance.now()), { capture: true })
+        new MutationObserver(() => {
+          if (strip.querySelector('.waiting')) done(performance.now() - since)
+        }).observe(strip, { childList: true, subtree: true })
+        setTimeout(() => done(Number.POSITIVE_INFINITY), 5_000)
+      }),
+  )
+  await click(page, 'Send')
+  await expect(strip(page).getByText('Waits for the engine')).toBeVisible()
+  expect(await seen).toBeGreaterThan(900)
+  bench.let('go')
+  await expect(talk(page).getByText('Again.')).toBeVisible()
 })
 
 const change = (before: string, after: string) => ({
@@ -385,12 +677,13 @@ test('a card shows all of a long change, and nothing of it scrolls sideways', as
   await expect(card).toContainText('line 299')
   await expect(card).toContainText('line 0')
   await expect(card).toContainText('the very end')
-  const wider = await card.evaluate(
-    (article) =>
-      [article, ...article.querySelectorAll('*')].filter((e) => e.scrollWidth > e.clientWidth + 1)
-        .length,
+  const wider = await card.evaluate((article) =>
+    [article, ...article.querySelectorAll('*')]
+      // What only a screen reader gets is one pixel wide.
+      .filter((e) => e.clientWidth > 1 && e.scrollWidth > e.clientWidth + 1)
+      .map((e) => e.outerHTML.slice(0, 200)),
   )
-  expect(wider).toBe(0)
+  expect(wider).toEqual([])
 })
 
 test('what can’t be shown can’t be allowed', async ({ page, create }) => {
@@ -436,11 +729,11 @@ for (const [where, width, height] of [
     const card = strip(page).getByRole('article')
     const no = card.getByRole('button', { name: 'No', exact: true })
     const once = card.getByRole('button', { name: 'Allow once' })
-    const always = card.getByRole('button', { name: 'Allow here' })
+    const always = card.getByRole('button', { name: 'Allow this command here' })
     await expect(no).not.toHaveAttribute('aria-disabled', 'true')
     for (const button of [no, once, always]) expect(await isThere(button)).toBe(true)
     await expect(card.getByRole('button').first()).toHaveText('No')
-    await expect(card).toContainText('More to read')
+    await expect(card).toContainText('Scroll to its end to allow it')
     await expect(once).toHaveAttribute('aria-disabled', 'true')
     await expect(always).toHaveAttribute('aria-disabled', 'true')
     await once.click({ force: true })
@@ -449,7 +742,7 @@ for (const [where, width, height] of [
 
     // To where the answers belong, which is the end of the text.
     await readAll(page)
-    await expect(card).not.toContainText('More to read')
+    await expect(card).not.toContainText('Scroll to its end')
     for (const button of [no, once, always]) expect(await isThere(button)).toBe(true)
     await once.click()
     await expect(card).toHaveCount(0)
@@ -483,6 +776,8 @@ test('a button that was scrolled to counts at the next press', async ({ page, cr
   const bench = await create({ talk: [['answered']] })
   await bench.serve()
   await openTalk(page, bench)
+  // Its keyboard is open.
+  await resize(page, { width: 360, height: 300 })
   await field(page).fill('Run it')
   const send = strip(page).getByRole('button', { name: 'Send', exact: true })
   await expect(send).not.toHaveAttribute('aria-disabled', 'true')
@@ -518,13 +813,14 @@ for (const [width, height] of [
     const answers = [
       card.getByRole('button', { name: 'No', exact: true }),
       once,
-      card.getByRole('button', { name: 'Allow here' }),
+      card.getByRole('button', { name: 'Allow this command here' }),
     ]
     await expect(once).not.toHaveAttribute('aria-disabled', 'true')
     for (const button of answers) expect(await isThere(button)).toBe(true)
-    // In one row.
-    const tops = await Promise.all(answers.map(async (one) => (await one.boundingBox())?.y))
-    expect(new Set(tops).size).toBe(1)
+    // The first two in one row, and the one that lasts below them.
+    const tops = await Promise.all(answers.map(async (one) => (await one.boundingBox())?.y ?? 0))
+    expect(tops[0]).toBe(tops[1])
+    expect(tops[2]).toBeGreaterThan(tops[1] ?? 0)
     await expect(card.locator('pre')).toHaveText([command, 'packages/shop'])
     await expect(press(page, 'Stop')).toBeInViewport({ ratio: 1 })
     for (const part of ['h3', '.part:nth-of-type(1) pre', '.part:nth-of-type(2) pre']) {
@@ -535,10 +831,8 @@ for (const [width, height] of [
     // The field is one line, and what stops the engine stays.
     await expect(press(page, 'Stop')).toBeVisible()
     await expect(press(page, 'Send')).toBeHidden()
-    await expect(press(page, /^Place and permissions/)).toBeHidden()
     await field(page).click()
     await expect(press(page, 'Send')).toBeVisible()
-    await expect(press(page, /^Place and permissions/)).toBeVisible()
     await field(page).fill('Kept')
 
     // What was written stays, and a key on the one line sends none of it.
@@ -569,7 +863,7 @@ for (const [width, height] of [
     await asked(bench)
     await resize(page, { width, height })
     const card = strip(page).getByRole('article')
-    await expect(card).toContainText('More to read')
+    await expect(card).toContainText('Scroll to its end to allow it')
     const { seen, line } = await inSight(card, 'pre')
     expect(seen / line).toBeGreaterThanOrEqual(5)
   })
@@ -595,10 +889,13 @@ test('after a tool, what Flab opens takes keys, and a mouse counts at once', asy
   page,
   create,
 }) => {
-  const bench = await create({ talk: [[asks('make'), 'answered']] })
+  const bench = await create({ talk: [[{ say: 'Hello.' }], [asks('make'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
-  const tool = page.locator('iframe[title="Conversation"]')
+  // Their list comes with the first one.
+  await write(page, 'Good morning')
+  const tool = page.locator('iframe[title="Conversations"]')
+  await expect(tool).toBeVisible()
   await page.waitForTimeout(600)
   await tool.click()
   await command(page, 'New conversation')
@@ -620,30 +917,12 @@ test('after a tool, what Flab opens takes keys, and a mouse counts at once', asy
   await expect(strip(page).getByRole('article')).toHaveCount(0)
 })
 
-/**
- * The questions of which an answer can be pressed although their start isn't above it, by number.
- * The start is the title and the first line of what is wanted.
- */
-const unseen = (page: Page) =>
-  strip(page).evaluate((strip) =>
-    [...strip.querySelectorAll('article')].flatMap((article, number) => {
-      const start = article.querySelector('.part pre') as HTMLElement
-      const line = start.getBoundingClientRect().top + 16
-      const isEarly = [...article.querySelectorAll('.answers button')].some((button) => {
-        const { x, y, width, height, top } = button.getBoundingClientRect()
-        const hit = document.elementFromPoint(x + width / 2, y + height / 2)
-        return hit !== null && button.contains(hit) && line > top
-      })
-      return isEarly ? [number + 1] : []
-    }),
-  )
-
 for (const [width, height] of [
   [390, 844],
   [360, 640],
   [1360, 820],
 ] as const) {
-  test(`the answers of a question never come before its start, at ${width}x${height}`, async ({
+  test(`several questions come one after the other, each from its start, at ${width}x${height}`, async ({
     page,
     create,
   }) => {
@@ -662,48 +941,30 @@ for (const [width, height] of [
     await bench.serve()
     await openTalk(page, bench)
     await write(page, 'Run them')
-    const cards = strip(page).getByRole('article')
-    await expect(cards).toHaveCount(2)
-    const no = (card: Locator) => card.getByRole('button', { name: 'No', exact: true })
-    await expect(no(cards.first())).not.toHaveAttribute('aria-disabled', 'true')
-    const above = strip(page).locator('.above')
-    const frames = () =>
-      page.evaluate(
-        () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-      )
-    const end = await above.evaluate((above) => above.scrollHeight - above.clientHeight)
-    for (let at = 0; at <= end + 8; at += 8) {
-      await above.evaluate((above, at) => {
-        above.scrollTop = at
-      }, at)
-      await frames()
-      expect(await unseen(page), `scrolled by ${at}`).toEqual([])
-    }
+    const card = strip(page).getByRole('article')
+    const no = card.getByRole('button', { name: 'No', exact: true })
+    const heading = card.getByRole('heading')
+    await expect(strip(page).getByText('1 of 2')).toBeVisible()
+    await expect(card).toHaveCount(1)
+    await expect(card).toContainText('echo one')
 
-    // The keyboard goes from one question to the answers of the next, and they are then on screen.
-    await above.evaluate((above) => {
-      above.scrollTop = 0
-    })
-    // The page has to see where it is now, as it has before anybody presses a key.
-    await frames()
-    await cards.first().locator('summary').focus()
-    await frames()
-    await page.keyboard.press('Tab')
-    await expect(no(cards.last())).toBeFocused()
-    await expect.poll(() => isThere(no(cards.last()))).toBe(true)
-    expect(await unseen(page)).toEqual([])
+    // Looking at the next one answers nothing.
+    await press(page, 'The next question').click()
+    await expect(card).toContainText('echo two')
+    await press(page, 'The question before').click()
+    await expect(card).toContainText('echo one')
 
-    // After the first is answered, the second is there from its start.
-    await above.evaluate((above) => {
-      above.scrollTop = 0
-    })
-    await untilItCounts(no(cards.first()))
-    await no(cards.first()).click()
-    await expect(cards).toHaveCount(1)
-    await expect(cards.getByRole('heading')).toBeInViewport({ ratio: 1 })
-    await expect.poll(() => isThere(cards.getByRole('heading'))).toBe(true)
-    await expect.poll(() => isThere(no(cards))).toBe(true)
-    expect(await unseen(page)).toEqual([])
+    // An answer goes on to the next, from its start, and the press before doesn't count for it.
+    await untilItCounts(no)
+    await no.dblclick()
+    await expect(card).toContainText('echo two')
+    await expect(heading).toBeFocused()
+    await expect.poll(() => isThere(heading)).toBe(true)
+    await expect.poll(() => isThere(no)).toBe(true)
+    await expect(strip(page).getByText('of 2')).toHaveCount(0)
+    await untilItCounts(no)
+    await no.click()
+    await expect(card).toHaveCount(0)
   })
 }
 
@@ -717,21 +978,20 @@ test('what is allowed for the conversation is asked once, and can be taken back'
   await openTalk(page, bench)
   await write(page, 'Test it')
   await expect(strip(page)).toContainText(
-    '“Allow here”: Exactly this command, for all agents of this conversation.',
+    '“Allow this command here”: Exactly this command, for all agents of this conversation.',
   )
-  await click(page, 'Allow here')
-  await expect(talk(page).getByText('Allowed before')).toBeVisible()
+  await click(page, 'Allow this command here')
   await expect(status(page)).toContainText('It’s your turn.')
-  await press(page, 'Place and permissions (1 allowed)').click()
-  await expect(strip(page).getByRole('region', { name: 'Place and permissions' })).toContainText(
-    'make test',
-  )
-  await click(page, 'Ask me again')
-  await expect(strip(page)).toContainText('Nothing. What you allow')
+  await more(page, 'About this conversation')
+  const about = page.getByRole('dialog', { name: 'About this conversation' })
+  await expect(about).toContainText('make test')
+  await about.getByRole('button', { name: 'Ask me again' }).click()
+  await expect(about).not.toContainText('make test')
+  await about.getByRole('button', { name: 'Close' }).click()
   await write(page, 'Again')
   await expect(press(page, 'Allow once')).toBeVisible()
   await click(page, 'No')
-  await expect(talk(page).getByText('Not allowed')).toBeVisible()
+  await expect(talk(page).getByText('You didn’t allow')).toBeVisible()
 })
 
 test('what is allowed is taken back also while the agent goes on asking', async ({
@@ -744,9 +1004,9 @@ test('what is allowed is taken back also while the agent goes on asking', async 
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Test it')
-  await click(page, 'Allow here')
-  await press(page, 'Place and permissions (1 allowed)').click()
-  const back = strip(page).getByRole('button', { name: 'Ask me again' })
+  await click(page, 'Allow this command here')
+  await more(page, 'About this conversation')
+  const back = page.getByRole('button', { name: 'Ask me again' })
   await expect(back).toBeVisible()
   const allowed = async () => {
     const [{ ref }] = (await bench.flab('conversations')).conversations
@@ -767,7 +1027,7 @@ test('what is allowed is taken back also while the agent goes on asking', async 
   })
   bench.let('go')
   await page.evaluate(() => (window as unknown as { pressed: Promise<void> }).pressed)
-  await expect(strip(page)).toContainText('Nothing. What you allow')
+  await expect(back).toHaveCount(0)
   expect(await allowed()).toEqual([])
 })
 
@@ -776,9 +1036,9 @@ test('“No” can say what to do instead', async ({ page, create }) => {
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Test it')
-  await strip(page).getByText('Say what to do instead').click()
-  await strip(page).getByLabel('It becomes your next message').fill('Only the receipts')
-  await click(page, 'Say no, and send this')
+  await expect(press(page, 'Allow once')).toBeVisible()
+  await field(page).fill('Only the receipts')
+  await click(page, 'No, and send this')
   await expect(answers(page).last()).toHaveText('All right.')
   await expect(
     talk(page)
@@ -797,7 +1057,7 @@ test('Stop puts what waited back into the field, before what is written there', 
   await write(page, 'First')
   await expect(status(page)).toHaveText('It works.')
   await write(page, 'Waits')
-  await expect(strip(page).getByText('Waits to be sent')).toBeVisible()
+  await expect(strip(page).getByText('Waits until it is done')).toBeVisible()
   await field(page).fill('Newer')
   await click(page, 'Stop')
   await expect(field(page)).toHaveValue('Waits\n\nNewer')
@@ -888,9 +1148,9 @@ test('a hundred tool calls are one line each, and open to what they printed', as
   await expect(lines).toHaveCount(100)
   await expect(lines.last().locator('summary')).toContainText(/Failed.*exit 1/)
   await lines.last().locator('summary').click()
-  await expect(lines.last().locator('pre')).toHaveText('red 99')
+  await expect(lines.last().locator('pre:not(.exact)')).toHaveText('red 99')
   // All of them are found in the page, although they are folded.
-  await expect(lines.nth(3).locator('pre')).toHaveText('red 3')
+  await expect(lines.nth(3).locator('pre:not(.exact)')).toHaveText('red 3')
 })
 
 test('an engine that doesn’t start is explained, and the message isn’t lost', async ({
@@ -917,11 +1177,11 @@ test('without a product, somebody new can begin at once', async ({ page, create 
   })
   await bench.serve()
   await openTalk(page, bench)
-  await expect(talk(page).getByText('Write the first message below')).toBeVisible()
-  await expect(strip(page).getByLabel('About')).toHaveValue('')
+  await expect(strip(page).getByRole('heading', { name: 'What should be done?' })).toBeVisible()
+  await expect(press(page, 'About: No product')).toBeVisible()
   await write(page, 'Hi')
   await expect(answers(page)).toHaveText('Hello.')
-  await expect(strip(page)).toContainText('Works in an empty folder')
+  await expect(strip(page)).toContainText('In an empty folder')
 })
 
 test('only the files that somebody ticks go along', async ({ page, create }) => {
@@ -932,7 +1192,9 @@ test('only the files that somebody ticks go along', async ({ page, create }) => 
   bench.write('shop/new.txt', 'new\n')
   await bench.serve()
   await openTalk(page, bench)
-  const [greeting, other] = ['greeting.txt', 'new.txt'].map((name) => strip(page).getByLabel(name))
+  await expect(press(page, /without 2 uncommitted files$/)).toBeVisible()
+  const where = await openWhere(page)
+  const [greeting, other] = ['greeting.txt', 'new.txt'].map((name) => where.getByLabel(name))
   await expect(greeting as Locator).not.toBeChecked()
   await expect(other as Locator).not.toBeChecked()
   await other?.check()
@@ -941,29 +1203,28 @@ test('only the files that somebody ticks go along', async ({ page, create }) => 
   const [one] = (await bench.flab('conversations')).conversations
   const copy = join(bench.data, 'conversations', one.ref.id, 'worktree')
   expect(readFileSync(join(copy, 'seen'), 'utf8')).toBe('hello\nnew\n')
-  await press(page, 'Place and permissions').click()
-  await expect(strip(page)).toContainText(
-    'These went along although they weren’t committed: new.txt',
-  )
+  await more(page, 'About this conversation')
+  await expect(page.getByRole('dialog')).toContainText('Not committed, and went along: new.txt')
 })
 
-test('in my own folder, the page always says so, and who else is there', async ({
+test('in my own folder, the page says so in quiet words, and who else is there', async ({
   page,
   create,
 }) => {
   const bench = await create({ talk: [['until_cancelled']] })
   await bench.serve()
   await openTalk(page, bench)
-  await strip(page).getByLabel('My folder').check()
+  await choosePlace(page, /^In my own folder/)
   await write(page, 'First one')
-  await expect(strip(page)).toContainText(`Works in your own folder ${bench.path('shop')}`)
-  await expect(talk(page).getByRole('banner')).toContainText('It works in your own folder')
+  const line = strip(page).getByText(`In your own folder, ${bench.path('shop')}`)
+  await expect(line).toBeVisible()
+  const quiet = (one: Locator) => one.evaluate((element) => getComputedStyle(element).color)
+  expect(await quiet(line)).toBe(await quiet(choice(page)))
   await command(page, 'New conversation')
   // The next one begins in a copy again.
-  await expect(strip(page).getByLabel('A private copy')).toBeChecked()
-  await strip(page).getByLabel('My folder').check()
-  await expect(strip(page)).toContainText('Another conversation works in this folder already')
-  await expect(strip(page)).toContainText('“First one”')
+  await expect(press(page, 'Where it works: In a private copy')).toBeVisible()
+  await expect(await openWhere(page)).toContainText('“First one” works there too')
+  await page.keyboard.press('Escape')
   await choose(page, 'First one')
   await click(page, 'Stop')
   await expect(status(page)).toContainText('It’s your turn.')
@@ -979,7 +1240,6 @@ test('an interrupted one says why, and what happens next', async ({ page, create
   await choose(page, 'First')
   await expect(status(page)).toContainText('It was interrupted')
   await expect(status(page)).toContainText('Your next message starts the engine again.')
-  await expect(talk(page).getByRole('banner')).toContainText('Interrupted')
   await write(page, 'Go on')
   await expect(answers(page).last()).toHaveText('Again.')
 })
@@ -1112,39 +1372,41 @@ test('one yes is for commands that begin alike, and the question says so', async
     '“Allow cargo test here”: Commands that begin with cargo test, for all agents of this conversation.',
   )
   await click(page, 'Allow cargo test here')
-  await expect(talk(page).getByText('Allowed before')).toBeVisible()
   await expect(status(page)).toContainText('It’s your turn.')
-  await press(page, 'Place and permissions (1 allowed)').click()
-  const about = strip(page).getByRole('region', { name: 'Place and permissions' })
+  await more(page, 'About this conversation')
+  const about = page.getByRole('dialog', { name: 'About this conversation' })
   await expect(about).toContainText('Commands that begin with cargo test')
   await expect(about).toContainText('Used 2 times.')
-  await press(page, 'Place and permissions (1 allowed)').click()
+  await about.getByRole('button', { name: 'Close' }).click()
   // Another command of the same program is another question.
   await write(page, 'Publish it')
   await expect(press(page, 'Allow once')).toBeVisible()
   await click(page, 'No')
 })
 
-test('the line of a conversation says how much its engine asks, and doesn’t warn', async ({
+test('how much an engine asks is chosen where its model is, and nothing warns of it', async ({
   page,
   create,
 }) => {
   const bench = await create({ talk: [] })
-  claude(bench, {
-    mode: 'bypassPermissions',
-    key: 'ANTHROPIC_API_KEY',
-    turns: [[{ say: 'Done.' }]],
-  })
+  claude(bench, { key: 'ANTHROPIC_API_KEY', turns: [[{ say: 'One.' }], [{ say: 'Two.' }]] })
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Hello')
-  const line = strip(page).locator('div.place')
-  await expect(line).toContainText('Never asks (bypassPermissions)')
-  await expect(line).toContainText('paid by use, with an API key')
+  await expect(answers(page).last()).toHaveText('One.')
+  await openChoice(page)
+  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
+  await expect(menu(page)).toContainText('paid by use')
+  await expect(mode).toHaveValue('default')
+  await mode.selectOption({ label: 'Asks nothing' })
+  await expect(mode.locator('option:checked')).toHaveText('Asks nothing, from the next message')
   // Who chose it knows it. The colour of a warning is for what somebody has to do something about.
-  const colours = await line.evaluate((element) =>
-    [element, ...element.querySelectorAll('*')].map((one) => getComputedStyle(one).backgroundColor),
-  )
+  const colours = () =>
+    strip(page).evaluate((element) =>
+      [element, ...element.querySelectorAll('*')].map(
+        (one) => getComputedStyle(one).backgroundColor,
+      ),
+    )
   const attention = await page.evaluate(() => {
     const probe = document.body.appendChild(document.createElement('i'))
     probe.style.backgroundColor = 'var(--flab-attention-fill)'
@@ -1152,7 +1414,98 @@ test('the line of a conversation says how much its engine asks, and doesn’t wa
     probe.remove()
     return backgroundColor
   })
-  expect(colours).not.toContain(attention)
+  expect(await colours()).not.toContain(attention)
+  await page.keyboard.press('Escape')
+  await write(page, 'Go on')
+  await expect(answers(page).last()).toHaveText('Two.')
+  const [one] = await conversationsOf(bench)
+  expect((await bench.flab('show', one.ref.id)).mode.mode).toBe('bypassPermissions')
+  // The field names it, as it names the model, and says nothing more about it.
+  await expect(choice(page)).toContainText(' · Asks nothing')
+  await expect(strip(page).getByText(/never|nothing/i)).toHaveCount(1)
+  expect(await colours()).not.toContain(attention)
+
+  // A new one can begin with it.
+  await command(page, 'New conversation')
+  await openChoice(page)
+  await expect(mode).toHaveValue('')
+  await mode.selectOption({ label: 'Plan' })
+  await page.keyboard.press('Escape')
+  await write(page, 'Plan it')
+  const latest = async () => (await conversationsOf(bench))[0]?.mode?.mode
+  await expect.poll(latest).toBe('plan')
+})
+
+test('a mode counts for the new conversation that it was chosen for, and the field names it', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [] })
+  claude(bench, { turns: [[{ say: 'One.' }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Zero')
+  await ended(bench, 1)
+  await expect(choice(page)).not.toContainText('Ask')
+
+  await command(page, 'New conversation')
+  await openChoice(page)
+  await menu(page)
+    .getByRole('combobox', { name: /^Mode\b/ })
+    .selectOption({ label: 'Asks nothing' })
+  await page.keyboard.press('Escape')
+  await expect(choice(page)).toContainText(' · Asks nothing')
+  await write(page, 'First')
+  const latest = async () => {
+    const [one, ...others] = await conversationsOf(bench)
+    return [others.length + 1, one.mode?.mode]
+  }
+  await expect.poll(latest).toEqual([2, 'bypassPermissions'])
+  // Also while it goes on, and whole on a small phone.
+  const mode = choice(page).getByText('Asks nothing')
+  await expect(mode).toBeVisible()
+  const { width, height } = page.viewportSize() as { width: number; height: number }
+  await page.setViewportSize({ width: 320, height: 640 })
+  await expect(mode).toBeVisible()
+  await expect.poll(() => mode.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true)
+  await page.setViewportSize({ width, height })
+
+  await command(page, 'New conversation')
+  await expect(choice(page)).not.toContainText('Asks nothing')
+  await write(page, 'Second')
+  await expect.poll(latest).toEqual([3, 'default'])
+})
+
+test('a mode that the engine does not go back to holds the message until another is chosen', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [] })
+  // One that can't be chosen, as from settings that changed since.
+  const script = { mode: 'nope', turns: [[{ say: 'One.' }], [{ say: 'Two.' }]] }
+  claude(bench, script)
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'First')
+  await ended(bench, 1)
+  const [{ ref }] = await conversationsOf(bench)
+  await expect
+    .poll(async () => (await bench.flab('show', ref.id)).runner, { timeout: 30_000 })
+    .toBeFalsy()
+  bench.write('claude/script.json', JSON.stringify({ ...script, mode: 'bypassPermissions' }))
+  await write(page, 'Second')
+  const waiting = strip(page).getByRole('list', { name: 'Messages that wait to be sent' })
+  await expect(waiting).toContainText("doesn't go back to the mode “nope”")
+  await expect(waiting).toContainText('Choose a mode where the model is')
+  // What counts, and not what the engine would do.
+  await expect(choice(page)).toContainText(' · nope')
+  await openChoice(page)
+  await menu(page)
+    .getByRole('combobox', { name: /^Mode\b/ })
+    .selectOption({ label: 'Plan' })
+  await page.keyboard.press('Escape')
+  await expect(answers(page).last()).toHaveText('Two.')
+  await expect(choice(page)).toContainText(' · Plan')
 })
 
 /** A repository that starts and uses things, and an installed Claude Code to choose. */
@@ -1186,7 +1539,7 @@ const started = [
   '.claude/settings.local.json, and Flab can’t say all that is in it',
 ]
 
-test('what a repository starts in Claude Code is said before a conversation begins there', async ({
+test('what a repository starts in Claude Code stands where the place is chosen', async ({
   page,
   create,
 }) => {
@@ -1194,19 +1547,19 @@ test('what a repository starts in Claude Code is said before a conversation begi
   repositoryThatStarts(bench)
   await bench.serve()
   await openTalk(page, bench)
-  const form = strip(page)
-  await form.getByLabel('About').selectOption('shop')
-  const said = form.getByRole('status').filter({ hasText: 'these of the repository' })
-  await expect(form.getByRole('radio', { name: 'A private copy' })).toBeChecked()
-  await expect(said).toHaveCount(0)
   await chooseEngine(page, 'Claude Code')
-  await expect(said).toContainText('Claude Code starts or uses these of the repository')
+  // Nothing at the field says it.
+  await expect(strip(page)).not.toContainText('of the repository')
+  const where = await openWhere(page)
+  const said = where.getByRole('status').filter({ hasText: 'these of the repository' })
   await expect(said.getByRole('listitem')).toHaveText(started)
-  await form.getByRole('radio', { name: 'An empty folder' }).check()
+  await where.getByRole('radio', { name: /^In an empty folder/ }).check()
   await expect(said).toHaveCount(0)
-  await form.getByRole('radio', { name: /^My folder/ }).check()
+  await where.getByRole('radio', { name: /^In my own folder/ }).check()
   await expect(said.getByRole('listitem')).toHaveText(started)
+  await page.keyboard.press('Escape')
   await chooseEngine(page, 'OpenCode')
+  await openWhere(page)
   await expect(said).toHaveCount(0)
 })
 
@@ -1218,97 +1571,25 @@ test('the choices of a new conversation are never covered, however low the windo
   repositoryThatStarts(bench)
   await bench.serve()
   await openTalk(page, bench)
-  const form = strip(page)
-  await form.getByLabel('About').selectOption('shop')
   await chooseEngine(page, 'Claude Code')
-  await expect(form.getByRole('listitem')).toHaveText(started)
-  /** Whether a press in its middle would reach it. */
-  const uncovered = (control: Locator) =>
-    control.evaluate((element) => {
-      const { x, y, width, height } = element.getBoundingClientRect()
-      const at = document.elementFromPoint(x + width / 2, y + height / 2)
-      return element.contains(at)
-    })
   for (const [width, height] of [
     [1280, 720],
     [1440, 900],
     [390, 844],
+    // Such as with the keyboard of a phone open.
+    [390, 420],
   ] as const) {
     await resize(page, { width, height })
-    // From the top of the form, the first choices need no scrolling, and neither does the field.
-    await form.getByRole('heading', { name: 'New conversation' }).evaluate((heading) => {
-      const above = heading.closest('.above')
-      if (above) above.scrollTop = 0
-    })
-    for (const control of [
-      form.getByLabel('About'),
-      choice(page),
-      form.getByRole('button', { name: 'See them' }),
-      field(page),
-    ]) {
-      await expect(control).toBeInViewport({ ratio: 1 })
-      await expect.poll(() => uncovered(control)).toBe(true)
-    }
-    for (const control of [
-      form.getByRole('radio', { name: /^A private copy/ }),
-      form.getByRole('radio', { name: 'An empty folder' }),
-      form.getByRole('button', { name: 'Look at this repository with me' }),
-      form.getByRole('button', { name: 'Find or delete conversations' }),
-    ]) {
-      await control.scrollIntoViewIfNeeded()
-      await expect.poll(() => uncovered(control)).toBe(true)
-      await expect(field(page)).toBeInViewport({ ratio: 1 })
+    for (const name of ['About', 'Where it works'] as const) {
+      const choices = await openWhere(page, name)
+      for (const control of await choices.locator('input, button').all()) {
+        await control.scrollIntoViewIfNeeded()
+        await expect.poll(() => isThere(control)).toBe(true)
+        await expect(field(page)).toBeInViewport({ ratio: 1 })
+      }
+      await page.keyboard.press('Escape')
     }
   }
-})
-
-test('what a repository starts by itself is said at the field, and leads to the list', async ({
-  page,
-  create,
-}) => {
-  const bench = await create()
-  repositoryThatStarts(bench)
-  await bench.serve()
-  await page.setViewportSize({ width: 390, height: 844 })
-  await openTalk(page, bench)
-  const form = strip(page)
-  const see = form.getByRole('button', { name: 'See them' })
-  const said = form.getByRole('status').filter({ hasText: /this repository/ })
-  const list = form.getByRole('status').filter({ hasText: 'these of the repository' })
-  await form.getByLabel('About').selectOption('shop')
-  await expect(see).toHaveCount(0)
-
-  // Until Flab has looked, it says that it is looking.
-  const { promise, resolve: release } = Promise.withResolvers<void>()
-  await page.route(/\/place(\?|$)/, async (route) => {
-    await promise
-    await route.continue()
-  })
-  await chooseEngine(page, 'Claude Code')
-  await form.getByLabel('About').selectOption('')
-  await expect(said).toHaveCount(0)
-  await form.getByLabel('About').selectOption('shop')
-  await expect(said).toHaveText('Flab is still looking at what this repository starts by itself.')
-  await expect(see).toHaveCount(0)
-  release()
-
-  await expect(said.filter({ hasText: 'without asking you.' })).toContainText(
-    'Claude Code starts or uses 5 things of this repository',
-  )
-  await expect(said.first()).toContainText('There may be more.')
-  await expect(list).not.toBeInViewport()
-  await see.focus()
-  await page.keyboard.press('Enter')
-  await expect(list).toBeFocused()
-  await expect(list).toBeInViewport({ ratio: 0.5 })
-  await expect(field(page)).toBeInViewport({ ratio: 1 })
-
-  await form.getByRole('radio', { name: 'An empty folder' }).check()
-  await expect(said).toHaveCount(0)
-  await form.getByRole('radio', { name: 'A private copy' }).check()
-  await expect(see).toBeVisible()
-  await chooseEngine(page, 'OpenCode')
-  await expect(said).toHaveCount(0)
 })
 
 test('what a repository starts in Claude Code is said where a run is started', async ({
@@ -1424,7 +1705,7 @@ test('“Next step” starts no run before what the repository starts is to be s
   await openTalk(page, bench)
   await write(page, 'Hello')
   await expect(status(page)).toContainText('It’s your turn.')
-  await click(page, 'Next step')
+  await more(page, 'Next step…')
   const form = page.getByRole('dialog', { name: 'Next step' })
   await expect(form.getByRole('textbox', { name: 'Title' })).toBeVisible()
   const arrive = await hold(page, /\/api\/products\/shop\/place$/, 'GET')
@@ -1466,7 +1747,7 @@ test('without the list of engines, nothing starts a run, and it can be asked for
   await write(page, 'Hello')
   await expect(status(page)).toContainText('It’s your turn.')
   await page.route(fails, (route) => route.abort())
-  await click(page, 'Next step')
+  await more(page, 'Next step…')
   await dialog.getByRole('radio', { name: 'A run of a factory' }).check()
   await dialog.getByLabel('Product', { exact: true }).selectOption('shop')
   await askAgain()
@@ -1511,7 +1792,9 @@ test('a message that the engine never got is said to be not sent, and nothing el
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Deploy')
-  await expect(talk(page).getByText(/^Interrupted: Your message wasn't sent: /)).toBeVisible()
+  await expect(
+    talk(page).getByText(/^It was interrupted: Your message wasn't sent: /),
+  ).toBeVisible()
   await expect(talk(page).getByText('Nobody knows whether')).toHaveCount(0)
   await expect(strip(page).getByText('may have')).toHaveCount(0)
 })
@@ -1586,7 +1869,7 @@ test('that Claude Code isn’t signed in stays in sight on a phone', async ({ pa
   await expect(strip(page).getByText('Claude Code isn’t signed in.')).toBeInViewport({ ratio: 1 })
 })
 
-test('an installed Claude Code can be chosen, and says how it was the last time', async ({
+test('an installed Claude Code can be chosen, and its name stays at the field', async ({
   page,
   create,
 }) => {
@@ -1596,28 +1879,11 @@ test('an installed Claude Code can be chosen, and says how it was the last time'
   bench.write('claude/script.json', JSON.stringify({ turns: [[{ say: 'Done.' }]] }))
   await bench.serve()
   await openTalk(page, bench)
-  const form = strip(page)
   await chooseEngine(page, 'Claude Code')
-  await expect(form).toContainText(
-    'What it asks first: shown once it starts · Claude Code 2.1.358 · signed in',
-  )
-  await form.getByText('How Claude Code differs').click()
-  await expect(form.getByText(/hooks and MCP servers of a repository run/)).toBeVisible()
-  await form.getByText('How Claude Code differs').click()
-  // The list of engines is closed, and nothing else names the other one.
-  const said = await form.textContent()
-  expect(said).toContain('How Claude Code differs')
-  expect(said).not.toContain('OpenCode')
+  await expect(choice(page)).toContainText('Claude Code')
   await write(page, 'Hello')
-  const line = form.locator('div.place')
-  await expect(line).toContainText('Asks before changes (default)')
-  await expect(line).toContainText('costs at list price')
-  await command(page, 'New conversation')
-  await chooseEngine(page, 'Claude Code')
-  await expect(form).toContainText('Last time: Asks before changes')
-  await chooseEngine(page, 'OpenCode')
-  // The bench's own `opencode` is a script, so Flab says nothing about it.
-  await expect(form).toContainText('The engine decides what it asks you')
+  await expect(answers(page).last()).toHaveText('Done.')
+  await expect(choice(page)).toContainText('Claude Code')
 })
 
 const scripted = (name: string) =>

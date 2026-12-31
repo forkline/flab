@@ -14,6 +14,12 @@ body {
   display: none;
 }
 
+/* What says nothing takes no room either. */
+#item > :empty,
+#item > :is(div, section):not(.notice, :has(> :not([hidden]))) {
+  display: none;
+}
+
 #item > *,
 #facts > * {
   min-width: 0;
@@ -48,6 +54,17 @@ header p {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.buttons button {
+  min-height: 36px;
+  padding: 0 14px;
+}
+
+@media (pointer: coarse) {
+  .buttons button {
+    min-height: 44px;
+  }
 }
 
 .notice {

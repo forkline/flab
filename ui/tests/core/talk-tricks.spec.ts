@@ -222,7 +222,8 @@ test('a tool can’t cover Flab’s part or draw outside of its frame', async ({
       .getByRole(name === 'Message' ? 'textbox' : 'button', { name, exact: true })
       .evaluate((element) => {
         const { x, y, width, height } = element.getBoundingClientRect()
-        return document.elementFromPoint(x + width / 2, y + height / 2) === element
+        // What is drawn in a button is a part of it.
+        return element.contains(document.elementFromPoint(x + width / 2, y + height / 2))
       })
   expect(await isOnTop('Send')).toBe(true)
   expect(await isOnTop('Message')).toBe(true)
@@ -314,9 +315,7 @@ test('a text from a tool says so, and only goes into an empty field', async ({
   expect(await draft(frame, id, 'Delete it\u202e all')).toEqual({ result: 'done' })
   await expect(myField(page)).toHaveAttribute('data-pressed', 'yes')
   await expect(myField(page)).toHaveValue('Delete it⟨202E⟩ all')
-  await expect(mine(page)).toContainText(
-    'From the tool “Trickster” in tools/trickster. Read it first.',
-  )
+  await expect(mine(page)).toContainText('From the tool “Trickster” in tools/trickster')
   // Time enough for a message to arrive.
   await page.waitForTimeout(1_000)
   expect((await known(bench, url, id)).turn).toBe(1)
@@ -326,14 +325,14 @@ test('a text from a tool says so, and only goes into an empty field', async ({
   await myField(page).press('End')
   await page.keyboard.type('!')
   // It is still mostly the tool’s text.
-  await expect(mine(page)).toContainText('Read it first.')
+  await expect(mine(page)).toContainText('From the tool')
   await expect(mine(page).getByRole('button', { name: 'Send' })).not.toHaveAttribute(
     'aria-disabled',
     'true',
   )
   await myField(page).press('Enter')
   await expect.poll(async () => (await known(bench, url, id)).turn).toBe(2)
-  await expect(mine(page)).not.toContainText('Read it first.')
+  await expect(mine(page)).not.toContainText('From the tool')
 
   // Empty lines would hide what is below them.
   await clickInTool()
@@ -342,9 +341,9 @@ test('a text from a tool says so, and only goes into an empty field', async ({
   await expect(myField(page)).toHaveValue('Look\n\n⟨00A0⟩\n\nDelete it all')
   // Emptied, it is nobody’s text.
   await myField(page).fill('')
-  await expect(mine(page)).not.toContainText('Read it first.')
+  await expect(mine(page)).not.toContainText('From the tool')
   await myField(page).fill('Mine alone')
-  await expect(mine(page)).not.toContainText('Read it first.')
+  await expect(mine(page)).not.toContainText('From the tool')
 })
 
 test('a text from a tool keeps saying so when a message is taken back in front of it', async ({
@@ -380,7 +379,7 @@ test('a text from a tool keeps saying so when a message is taken back in front o
     }
     await expect(myField(page)).toHaveValue('Waits\n\nFrom the tool', { timeout: 1_000 })
   }).toPass()
-  await expect(mine(page)).toContainText('Read it first.')
+  await expect(mine(page)).toContainText('From the tool')
 })
 
 test('a press counts for what was there, and not for what just appeared', async ({
@@ -484,7 +483,7 @@ test('while the tool hangs, a person can write, stop and answer', async ({
     'true',
   )
   await myField(page).press('Enter')
-  await expect(mine(page).getByText('Waits to be sent')).toBeVisible()
+  await expect(mine(page).getByText('Waits until it is done')).toBeVisible()
   const stop = mine(page).getByRole('button', { name: 'Stop', exact: true })
   await expect(stop).not.toHaveAttribute('aria-disabled', 'true')
   await stop.click()
@@ -662,10 +661,11 @@ test('a tool that takes the keyboard in the middle of a press gets no key', asyn
       field.focus()
     })
   // With the keyboard: it is taken between the key going down and up.
-  const summary = mine(page).locator('summary')
+  const question = mine(page).getByRole('article').getByRole('heading')
   await slot(page, 'Trickster').locator('iframe').click()
   await page.waitForTimeout(600)
-  await summary.click()
+  await question.click()
+  await expect(question).toBeFocused()
   await page.keyboard.down('Space')
   await grab()
   await page.waitForTimeout(200)
@@ -992,7 +992,7 @@ test('what went wrong in one conversation isn’t said in another', async ({
   await expect(stop).not.toHaveAttribute('aria-disabled', 'true')
   await stop.click()
   await point(null)
-  await expect(mine(page)).toContainText('New conversation')
+  await expect(myField(page)).toHaveAccessibleName('First message')
   answer()
   await page.waitForTimeout(1_000)
   await expect(mine(page)).not.toContainText('may still work')
@@ -1052,6 +1052,26 @@ test('when the field below grows, the buttons above say that they wait', async (
     })
   await expect(back).toHaveAttribute('aria-disabled', 'true')
   await expect(back).not.toHaveAttribute('aria-disabled', 'true')
+})
+
+test('when the panel gets higher, the answers in it say that they wait', async ({
+  page,
+  create: make,
+}) => {
+  const bench = await make({ talk: [[asks('rm -r /copy'), 'answered']] })
+  const { url } = await create(bench)
+  const id = await bench.talk()
+  const { point } = await openTricks(page, bench)
+  await point(id)
+  const no = mine(page).getByRole('button', { name: 'No', exact: true })
+  await expect(no).not.toHaveAttribute('aria-disabled', 'true')
+  // The question moves with the bottom of the panel and keeps its size, as it does when the frame of
+  // the tool comes late.
+  const { width = 0, height = 0 } = page.viewportSize() ?? {}
+  await page.setViewportSize({ width, height: height + 120 })
+  await expect(no).toHaveAttribute('aria-disabled', 'true')
+  await sayNo(page)
+  await expect.poll(async () => (await known(bench, url, id)).state).toBe('ready')
 })
 
 /** As somebody who was asked to click fast in one place, such as by a game in a tool. */
@@ -1146,12 +1166,11 @@ test('who goes on in a card that was answered is led to the next question', asyn
     await route.continue()
   })
   await allow.click()
-  await expect(allow).toBeFocused()
+  // The next one takes its place at once, and whoever goes on with the keyboard is in that.
+  await expect(cards).toContainText('echo two')
   await page.keyboard.press('Tab')
-  await expect(allow).not.toBeFocused()
-  await expect(cards.first().locator(':focus')).toHaveCount(1)
   answer.resolve()
-  await expect(cards.nth(1).getByRole('heading')).toBeFocused()
+  await expect(cards.getByRole('heading')).toBeFocused()
   news.resolve()
   await expect(cards).toHaveCount(1)
   await expect(cards.getByRole('heading')).toBeFocused()

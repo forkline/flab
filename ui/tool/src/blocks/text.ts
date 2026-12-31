@@ -258,7 +258,7 @@ function decode(text: string) {
 
 const style = `
 .flab-text .flab-words { max-width: 75ch; }
-.flab-text .flab-answer { font-family: var(--flab-type-answer); font-size: calc(var(--flab-type-size) + 1.5px); line-height: 1.6; }
+.flab-text .flab-answer { font-family: var(--flab-type-answer); line-height: 1.5; }
 .flab-text .flab-words > * + * { margin-top: 0.75em; }
 .flab-text .flab-heading { margin: 0; font: 600 1.05em / 1.35 var(--flab-type-text); }
 .flab-text .flab-heading[data-depth='1'] { font-size: 1.3em; }

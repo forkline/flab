@@ -4,7 +4,7 @@
  */
 import { expect, type Frame, type Page } from '@playwright/test'
 import { test } from './base.ts'
-import { command, resize, tool } from './flab.ts'
+import { command, resize, slot, tool } from './flab.ts'
 
 /** How far a button may be from what it belongs to. */
 const near = 120
@@ -13,14 +13,15 @@ const near = 120
  * The buttons of one document that are further away than that. A button belongs to what is before it
  * in its line. One that begins a line belongs to what is above it. Buttons of a list that stand in one
  * column count from the widest text. Not measured are the navigation, the icons in the corner of a
- * panel, dialogs, rows of tabs, and buttons that are themselves a row of a list or a stage.
+ * panel, dialogs, rows of tabs, the row in the field of a conversation, where what a message goes to
+ * stands beside “Send”, and buttons that are themselves a row of a list or a stage.
  */
 function far(near: number) {
   const seen = (element: Element) => {
     const box = element.getBoundingClientRect()
     return box.width > 1 && box.height > 1 && getComputedStyle(element).visibility === 'visible'
   }
-  const exempt = 'nav, dialog, fieldset, table, [role=listbox], .close, .menu'
+  const exempt = 'nav, dialog, fieldset, table, [role=listbox], .close, .menu, [data-field] > .row'
   const controls = 'button, a.button, header a, input, select, textarea, summary, label'
   const found: { words: string; gap: number; column: string }[] = []
   const lists = new Map<Element, number>()
@@ -57,10 +58,14 @@ function far(near: number) {
     // Nothing is before it: it is as far as it is from where its line begins.
     if (gap === undefined) {
       const parent = button.parentElement as HTMLElement
+      const box = parent.getBoundingClientRect()
+      // In the middle, below a text that is in the middle too.
+      if (getComputedStyle(parent).justifyItems === 'center')
+        gap = Math.abs(own.left + own.right - box.left - box.right) / 2
       const begin =
         parent.getBoundingClientRect().left +
         Number.parseFloat(getComputedStyle(parent).paddingLeft)
-      gap = own.left - begin
+      gap ??= own.left - begin
     }
     const list = button.closest('ul, ol')
     let column = ''
@@ -160,7 +165,9 @@ test('nothing scrolls sideways on a phone', async ({ browser, enter, baseURL }) 
   const pages = ['today', 'work', 'runs', 'factories', 'tools', 'settings']
   for (const id of test.info().project.metadata.core ? [...pages, 'setup'] : pages) {
     await page.goto(`/#${id}`)
-    await expect(page.locator('main .workspace:visible h1')).toBeVisible()
+    // In Work, a conversation has the whole screen.
+    if (id === 'work') await expect(slot(page, 'Conversation')).toBeVisible()
+    else await expect(page.locator('main .workspace:visible h1')).toBeVisible()
     await expect.poll(overflow, id).toBe(0)
   }
   await page.close()

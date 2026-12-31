@@ -9,7 +9,7 @@ import { asks, click, field, press, strip, talk, write } from './talking.ts'
 import { add, choose, goToWork } from './work.ts'
 
 const goes = (page: Page) => strip(page).getByRole('region', { name: 'What goes along' })
-const adding = (page: Page) => goes(page).getByRole('button', { name: /^Add / })
+const adding = (page: Page) => press(page, /^Add /)
 const card = (page: Page, title: RegExp) => goes(page).getByRole('button', { name: title })
 const exact = (page: Page) => goes(page).getByRole('region', { name: /^Exact text of/ })
 
@@ -178,8 +178,8 @@ for (const [width, height] of [
     await expect(press(page, 'Send')).toBeInViewport({ ratio: 1 })
 
     bench.let('go')
-    const question = strip(page).getByRole('article', { name: /wants to/ })
-    for (const name of ['No', 'Allow once', 'Allow here'])
+    const question = strip(page).getByRole('article', { name: /^May / })
+    for (const name of ['No', 'Allow once', 'Allow this command here'])
       await expect(question.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
     await expect(field(page)).toBeInViewport({ ratio: 1 })
     await expect(press(page, 'Stop')).toBeInViewport({ ratio: 1 })
@@ -188,28 +188,13 @@ for (const [width, height] of [
       await expect(goes(page)).toBeHidden()
       const line = strip(page).getByText('1 card goes along.', { exact: true })
       await expect(line).toBeInViewport({ ratio: 1 })
-      // With the field open, “Send” is there, so how many cards it takes is in sight too.
+      // With the field open, “Send” is there, so the card that it takes is in sight too.
       await field(page).click()
       await expect(press(page, 'Send')).toBeInViewport({ ratio: 1 })
-      const count = strip(page).getByText('1 card goes along.', { exact: true })
-      await expect(count).toBeInViewport({ ratio: 1 })
+      await expect(card(page, /^Work item: Round/)).toBeInViewport({ ratio: 1 })
     }
   })
 }
-
-test('that a command gets only the numbers of the cards is said at the field', async ({
-  page,
-  create,
-}) => {
-  await begin(page, create, [])
-  const said = strip(page).getByText('the agent reads the card')
-  await field(page).fill('/greet me')
-  await expect(said).toHaveCount(0)
-  await click(page, /^Add /)
-  await expect(said).toHaveText('/greet gets only the card’s number, and the agent reads the card.')
-  await field(page).fill('Why /greet?')
-  await expect(said).toHaveCount(0)
-})
 
 test('the button names what it adds, and a tool that changes it doesn’t hold “Remove” back', async ({
   page,
@@ -229,16 +214,16 @@ test('the button names what it adds, and a tool that changes it doesn’t hold �
   await expect(remove).not.toHaveAttribute('aria-disabled', 'true')
   // What the two buttons say right when the first one names the other item. It waits only for a
   // moment, and a busy computer can be later than that to look.
-  await goes(page).evaluate((goes) => {
+  await strip(page).evaluate((strip) => {
     const atOnce = new Promise((resolve) => {
       const observer = new MutationObserver(() => {
-        const adds = goes.querySelector('button.add')
+        const adds = strip.querySelector('button.add')
         if (!adds?.textContent?.includes('Send the receipt')) return
         observer.disconnect()
-        const removes = goes.querySelector('button[aria-label^="Remove “"]')
+        const removes = strip.querySelector('button[aria-label^="Remove “"]')
         resolve([adds.getAttribute('aria-disabled'), removes?.getAttribute('aria-disabled')])
       })
-      observer.observe(goes, { subtree: true, childList: true, characterData: true })
+      observer.observe(strip, { subtree: true, childList: true, characterData: true })
     })
     Object.assign(window, { atOnce })
   })
@@ -299,34 +284,33 @@ test('several things are listed by name, and more than 10 are refused before the
 
   await select('Select 2').click()
   await expect(adding(page)).toHaveAccessibleName('Add 2 things')
-  // Also on a phone, where the names take the room of the row, it says how many cards go along.
+  // Also on a phone, both cards are in sight.
   await click(page, /^Add /)
   await resize(page, { width: 390, height: 844 })
-  await page.getByText('Conversation', { exact: true }).first().click()
-  await expect(strip(page).getByText('2 cards go along.', { exact: true })).toBeInViewport()
+  for (const title of [/^Work item: Thing 0/, /^Work item: Thing 1/])
+    await expect(card(page, title)).toBeInViewport({ ratio: 1 })
   await resize(page, { width: 1360, height: 820 })
-  const high = (await goes(page).boundingBox())?.height
+  const high = (await field(page).boundingBox())?.y
   await expect(adding(page)).toHaveAccessibleName('Add 2 things')
-  const listed = goes(page).getByRole('list', { name: 'What would be added' })
-  await expect(listed.getByRole('listitem')).toHaveText([
-    'Work item: Thing 0',
-    'Work item: Thing 1',
-  ])
+  await expect(adding(page)).toHaveAccessibleDescription('Work item: Thing 0 Work item: Thing 1')
 
   await select('Select 11').click()
-  const refused = goes(page).getByRole('button', { name: 'At most 10 at once' })
+  const refused = press(page, 'At most 10 at once')
   await expect(refused).toHaveAttribute('aria-disabled', 'true')
-  await expect(listed).toHaveText('11 things are selected')
+  await expect(refused).toHaveAccessibleDescription('11 things are selected')
   // Whatever is selected, nothing around it moves.
-  expect((await goes(page).boundingBox())?.height).toBe(high)
+  expect((await field(page).boundingBox())?.y).toBe(high)
 
-  // After a reload the card is there and nothing is selected. Selecting mustn't move it.
+  // After a reload the card is there and nothing is selected. Selecting mustn't move it. It opens
+  // the work item beside the conversation too, so with two cards there could be another line of them.
+  await click(page, 'Remove “Work item: Thing 1”')
+  await expect(card(page, /^Work item: Thing 1/)).toHaveCount(0)
   await page.reload()
   await command(page, 'New conversation')
   const kept = goes(page).getByRole('button', { name: /^Work item: Thing 0/ })
   await expect(kept).toBeVisible()
   await expect(select('Select 2')).toBeVisible()
-  await expect(goes(page).getByRole('button', { name: /^Add / })).toHaveCount(0)
+  await expect(adding(page)).toHaveCount(0)
   const before = await kept.boundingBox()
   await select('Select 2').click()
   await expect(adding(page)).toHaveAccessibleName('Add 2 things')

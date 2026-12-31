@@ -11,6 +11,7 @@ import {
   field,
   menu,
   openChoice,
+  openList,
   openTalk,
   press,
   status,
@@ -63,21 +64,21 @@ test('a new conversation takes its engine and its model in the field', async ({ 
   await bench.serve()
   await openTalk(page, bench)
   const form = strip(page)
-  await expect(form.getByLabel('About')).toBeVisible()
-  await expect(form.getByRole('radio', { name: 'A private copy' })).toBeChecked()
+  await expect(press(page, /^About: /)).toBeVisible()
+  await expect(press(page, 'Where it works: In a private copy')).toBeVisible()
   // Nothing of them is in the form any more.
   await expect(form.getByLabel('Engine', { exact: true })).toHaveCount(0)
   await expect(form.getByRole('combobox', { name: 'Model' })).toHaveCount(0)
 
-  await expect(choice(page)).toHaveText('Engine and model: OpenCode’s own')
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode')
   await chooseEngine(page, 'other')
   await ask(page)
-  await expect(choice(page)).toHaveText('Engine and model: other’s own (OpenAI Middle)')
+  await expect(choice(page)).toHaveText('Engine and model: other · OpenAI Middle')
   await take(page, /^Local Large/)
   await expect(choice(page)).toHaveText('Engine and model: other · Local Large')
   // A model of one engine is never another's.
   await chooseEngine(page, 'OpenCode')
-  await expect(choice(page)).toHaveText('Engine and model: OpenCode’s own')
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode')
   await chooseEngine(page, 'other')
   await expect(choice(page)).toHaveText('Engine and model: other · Local Large')
 
@@ -100,10 +101,10 @@ test('the engine’s own, the usual one and a chosen one can be told apart', asy
   await bench.serve()
   await openTalk(page, bench)
   await ask(page)
-  await expect(choice(page)).toHaveText('Engine and model: OpenCode’s own (OpenAI Middle)')
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · OpenAI Middle')
   await chooseEngine(page, 'other')
   await ask(page)
-  await expect(choice(page)).toHaveText('Engine and model: other · Usual: Anthropic Small')
+  await expect(choice(page)).toHaveText('Engine and model: other · Anthropic Small')
   await openChoice(page)
   await expect(menu(page).getByRole('option').first()).toHaveText('Usual: Anthropic Small✓')
   await menu(page)
@@ -112,7 +113,7 @@ test('the engine’s own, the usual one and a chosen one can be told apart', asy
   await expect(choice(page)).toHaveText('Engine and model: other · Local Small')
   // And back to the usual one, which only a new conversation can.
   await take(page, 'Usual: Anthropic Small')
-  await expect(choice(page)).toHaveText('Engine and model: other · Usual: Anthropic Small')
+  await expect(choice(page)).toHaveText('Engine and model: other · Anthropic Small')
 })
 
 test('another model counts from the next message, also while a turn works', async ({
@@ -129,7 +130,7 @@ test('another model counts from the next message, also while a turn works', asyn
   await openTalk(page, bench)
   await write(page, 'First')
   await expect(status(page)).toHaveText('It works.')
-  await expect(choice(page)).toHaveText('Engine and model: OpenCode’s own (OpenAI Middle)')
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · OpenAI Middle')
   await openChoice(page)
   await expect(menu(page).getByRole('option').first()).toHaveText(
     'OpenCode’s own (OpenAI Middle)in use',
@@ -163,9 +164,9 @@ test('another model counts from the next message, also while a turn works', asyn
   await expect.poll(async () => (await only(bench)).runner).toBe(false)
   await write(page, 'Third')
   await expect(talk(page).getByText('Three.')).toBeVisible()
-  await expect(talk(page).getByText(/^Model: /)).toHaveText('Model: anthropic/large')
+  await expect(talk(page).getByText(/ from here on$/)).toHaveText('anthropic/large from here on')
   const said = await talk(page).getByRole('main').innerText()
-  const at = ['Done.', 'Model: anthropic/large', 'Second'].map((one) => said.indexOf(one))
+  const at = ['Done.', 'anthropic/large from here on', 'Second'].map((one) => said.indexOf(one))
   expect(at).toEqual([...at].sort((a, b) => a - b))
 })
 
@@ -186,10 +187,10 @@ test('a model that is gone holds the message, and another one takes it along', a
   await expect(strip(page).getByRole('list', { name: /wait to be sent/ })).toContainText(
     'Why is the total wrong?',
   )
-  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Usual: anthropic/gone')
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · anthropic/gone')
   await take(page, /^Anthropic Large/)
   await expect(talk(page).getByText('Here it is.')).toBeVisible()
-  await expect(strip(page).getByText('Waits to be sent')).toHaveCount(0)
+  await expect(strip(page).getByText('Waits until it is done')).toHaveCount(0)
   const now = await only(bench)
   expect([now.model, now.held]).toEqual(['anthropic/large', undefined])
 })
@@ -222,7 +223,7 @@ test('nothing is sent until the engine and the model are known', async ({ page, 
   await field(page).press('Enter')
   await expect(field(page)).toHaveValue('Good morning')
   models()
-  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Usual: anthropic/small')
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · anthropic/small')
   await click(page, 'Send')
   await expect(talk(page).getByText('Hello.')).toBeVisible()
 
@@ -230,8 +231,7 @@ test('nothing is sent until the engine and the model are known', async ({ page, 
   await expect(status(page)).toContainText('It’s your turn.')
   await command(page, 'New conversation')
   const read = await hold(page, /\/api\/conversations\/[^/?]+$/, 'GET')
-  // The tool reads it the same way, so only the row is waited for.
-  const row = talk(page).getByRole('button', { name: /Good morning/ })
+  const row = (await openList(page)).getByRole('button', { name: /Good morning/ })
   await expect(row).toBeVisible()
   await page.waitForTimeout(500)
   await row.click()
@@ -278,9 +278,7 @@ test('the choice works with the keyboard, and says what it is', async ({ page, c
   await field(page).focus()
   await page.keyboard.press('Tab')
   await expect(choice(page)).toBeFocused()
-  await expect(choice(page)).toHaveAccessibleName(
-    'Engine and model: OpenCode’s own (OpenAI Middle)',
-  )
+  await expect(choice(page)).toHaveAccessibleName('Engine and model: OpenCode · OpenAI Middle')
   await expect(choice(page)).toHaveAttribute('aria-expanded', 'false')
   await page.keyboard.press('Enter')
   await expect(choice(page)).toHaveAttribute('aria-expanded', 'true')
@@ -304,7 +302,7 @@ test('the choice works with the keyboard, and says what it is', async ({ page, c
       const id = input.getAttribute('aria-activedescendant') as string
       return document.getElementById(id)?.textContent
     })
-  await expect.poll(active).toContain('OpenCode’s own')
+  await expect.poll(active).toContain('OpenCode')
   await page.keyboard.press('ArrowDown')
   await expect.poll(active).toContain('Anthropic Large')
   await page.keyboard.press('ArrowUp')
@@ -341,11 +339,14 @@ test('a key that was meant for a tool doesn’t open the choice', async ({ page,
   engines(bench, [[{ say: 'Hello.' }]])
   await bench.serve()
   await openTalk(page, bench)
+  // The list is there once there is a conversation.
+  await write(page, 'Good morning')
+  await expect(talk(page).getByText('Hello.')).toBeVisible()
+  await expect(status(page)).toContainText('It’s your turn.')
+  await command(page, 'New conversation')
   await expect(choice(page)).not.toHaveAttribute('aria-disabled', 'true')
   await page.waitForTimeout(500)
-  await talk(page)
-    .locator('body')
-    .click({ position: { x: 5, y: 5 } })
+  await (await openList(page)).locator('body').click({ position: { x: 5, y: 5 } })
   await expect(strip(page)).toContainText('Press Enter to use the keys here')
   await choice(page).press('Enter')
   await expect(
@@ -405,7 +406,7 @@ test('on a phone a long name is cut, and the list stays clear of the field', asy
       .locator('.what')
       .evaluate((words) => words.scrollWidth > words.clientWidth)
   expect(await isCut()).toBe(true)
-  await expect(choice(page)).toHaveAttribute('title', `OpenCode · Usual: ${long}`)
+  await expect(choice(page)).toHaveAttribute('title', `OpenCode · ${long}`)
   // One that fits on a line is never cut to make room for the buttons.
   await take(page, /^Anthropic Large/)
   expect(await isCut()).toBe(false)

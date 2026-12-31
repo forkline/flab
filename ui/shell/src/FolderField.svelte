@@ -20,6 +20,8 @@ interface Props {
 
 let { ready, id, label, value = $bindable(), choose, children }: Props = $props()
 
+const waiting = 'The dialog is open where Flab runs, maybe behind this window.'
+
 let folders = $state.raw<string[]>([])
 let asked = 0
 
@@ -93,9 +95,9 @@ onDestroy(() => open?.abort())
   <!-- What is said while a dialog is open takes the place of the help. -->
   <div class="below small quiet">
     <p id="{id}-help" class={['help', open && 'away']}>{@render children()}</p>
-    <p role="status">
-      {#if open}The dialog is open where Flab runs, maybe behind this window.{/if}
-    </p>
+    <p role="status">{#if open}{waiting}{/if}</p>
+    <!-- Its room is there before, so that nothing moves when it takes more lines than the help. -->
+    {#if choose}<p class="away" aria-hidden="true">{waiting}</p>{/if}
   </div>
 </div>
 <datalist id="{id}-folders">

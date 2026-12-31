@@ -83,20 +83,26 @@ export const sticksOut = (target: Page | Frame) =>
   })
 export const fits = { page: 0, main: 0, wide: [] }
 
-export const lowControls = (target: Page | Frame) =>
-  target.evaluate(() =>
-    [...document.querySelectorAll('a, button, input, summary, [role=option]')]
-      .filter((element) => {
-        const sees = window.visibleToTests ?? element.checkVisibility
-        return sees.call(element, { opacityProperty: true })
-      })
-      // A round button is as easy to hit as the line it is on.
-      .map((element) => {
-        const tick = element.matches('[type=checkbox]') && (element as HTMLInputElement).labels?.[0]
-        return tick || (element.closest('label') ?? element)
-      })
-      .filter((element) => element.getBoundingClientRect().height < 44)
-      .map((element) => element.outerHTML.slice(0, 80)),
+/** What a mouse needs, by WCAG 2.2. On a wide screen with one, Flab's own controls are lower. */
+export const forMouse = 24
+/** Controls that somebody can miss: with a finger, unless `least` says something else. */
+export const lowControls = (target: Page | Frame, least = 44) =>
+  target.evaluate(
+    (least) =>
+      [...document.querySelectorAll('a, button, input, summary, [role=option]')]
+        .filter((element) => {
+          const sees = window.visibleToTests ?? element.checkVisibility
+          return sees.call(element, { opacityProperty: true })
+        })
+        // A round button is as easy to hit as the line it is on.
+        .map((element) => {
+          const tick =
+            element.matches('[type=checkbox]') && (element as HTMLInputElement).labels?.[0]
+          return tick || (element.closest('label') ?? element)
+        })
+        .filter((element) => element.getBoundingClientRect().height < least)
+        .map((element) => element.outerHTML.slice(0, 80)),
+    least,
   )
 
 /**
