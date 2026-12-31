@@ -189,6 +189,8 @@ fn main() {
                 fake.turn(&steps.expect("a turn in the script"), key);
                 fs::write(&state_file, fake.state.to_string()).unwrap();
             }
+            // To a request that its step didn't wait for.
+            Some("control_response") => {}
             _ => panic!("unexpected {message}"),
         }
     }

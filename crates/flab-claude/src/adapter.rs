@@ -22,6 +22,9 @@ pub const TRIED: [&str; 1] = ["2.1.358"];
 const CALLS: usize = 1000;
 /// How many kinds of things that were skipped are named.
 const KINDS: usize = 50;
+/// The code of the answer to a prompt when `claude` can't be used any more. The runner sends
+/// nothing more to an adapter that says so.
+const ENDED: i32 = -32050;
 
 /// `/clear` moves `claude` on to another session, and the next start would resume the one before,
 /// with all that was cleared. So Flab doesn't pass it on, under any of its names.
@@ -1029,7 +1032,11 @@ impl Adapter {
             Some(_) => format!("Your message wasn't sent: {why}"),
             None => why.to_owned(),
         };
-        self.end_turn(Err(why));
+        // Not `end_turn`: the runner has to know that the adapter ends now, also while it hasn't
+        // seen the connection close.
+        if let Some(id) = self.prompt.take() {
+            self.refuse(&id, ENDED, &why);
+        }
     }
 
     /// Whether the session still waits for `claude` to answer for the first time.

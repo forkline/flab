@@ -5,7 +5,7 @@ use std::fs;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
-use std::thread::sleep;
+use std::thread::{panicking, sleep};
 use std::time::{Duration, Instant};
 
 use flab_runner::asker::Asker;
@@ -284,6 +284,18 @@ impl Chat {
             }
         }
         found
+    }
+}
+
+/// A scripted program that panics ends its turn with an error, which a test about something else
+/// doesn't see. It panics for a script that it can't follow.
+impl Drop for Chat {
+    fn drop(&mut self) {
+        if panicking() {
+            return;
+        }
+        let log = self.log();
+        assert!(!log.contains("panicked at"), "{log}");
     }
 }
 

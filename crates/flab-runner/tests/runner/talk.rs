@@ -306,6 +306,37 @@ fn a_message_that_the_engine_still_kept_is_said_to_be_not_sent_when_the_engine_e
     assert_eq!(interrupted["unsure"], json!([]));
 }
 
+/// Flab's adapter for Claude Code answers when its `claude` is gone. The runner can read that
+/// before the connection closes, and must not send what waits into it.
+#[test]
+fn what_waits_is_not_sent_to_an_engine_that_answered_that_it_has_ended() {
+    let chat = Chat::new(&json!([[{"think": 300}, {"gone": "the program ended"}], says("two")]));
+    chat.say("First");
+    // The runner ends once idle, so that this fails, and doesn't wait, if what waits is sent.
+    let runner = chat.runner("0.1");
+    chat.wait_for_event("message.sending", 1);
+    chat.say("And then commit it");
+    let interrupted = report(runner);
+    assert_eq!(interrupted["state"], "interrupted", "{interrupted:#}");
+    assert_eq!(interrupted["waiting"], json!(["m2"]));
+    assert_eq!(interrupted["held"], "the program ended");
+    assert_eq!(chat.arrived().0, ["First"]);
+
+    // Also with a message that it still kept, in words that say so once.
+    let keeps = json!({"send": ["session/update", {"sessionId": "s1", "update": {
+        "sessionUpdate": "session_info_update", "_meta": {"flab/queued": true},
+    }}]});
+    let gone = json!({"gone": "Your message wasn't sent: the program ended"});
+    let chat = Chat::new(&json!([[keeps, gone]]));
+    chat.say("First");
+    let interrupted = report(chat.runner("0.1"));
+    assert_eq!(
+        interrupted["reason"],
+        "Your message wasn't sent: the program ended"
+    );
+    assert_eq!(interrupted["unsure"], json!([]));
+}
+
 /// The engine passed it on, or somebody ended the runner, who may have missed that it did.
 #[test]
 fn a_message_that_may_have_arrived_is_never_said_to_be_not_sent() {
