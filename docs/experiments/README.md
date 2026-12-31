@@ -99,6 +99,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 120 | [Why did a new conversation get nothing of its goal?](0120-the-press-on-a-button-that-the-notes-pushed.md) | The test pressed “Start one” before the item showed the notes that the test had just written, and they pushed the button away under the press. |
 | 121 | [Why did a press on “Share with your team” do nothing?](0121-the-line-that-came-above-the-buttons.md) | How many a connection found came above its buttons when Flab had asked the service, and pushed them down. The sentence now has its place from the start. |
 | 122 | [Why was there no folder after “Stop”?](0122-stop-before-anything-was-fetched.md) | The test pressed “Stop” before Flab had begun to fetch. It now waits until something is half fetched. |
+| 123 | [Does “Stop” in “Check it here” hold at every step?](0123-the-stop-that-was-forgotten.md) | It was forgotten while the form read which product the pull request is of, and so was closing the form. Nothing could start a command. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

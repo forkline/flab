@@ -390,6 +390,225 @@ test('Stop takes away what was half fetched, also when Flab hears of the fetch l
   await stopFetching(page, bench)
 })
 
+/** What the page asks of Flab to get a branch, and to start something on it. */
+function asked(page: Page) {
+  const sent = { looks: 0, starts: 0 }
+  page.on('request', (request) => {
+    if (request.method() !== 'POST') return
+    const { pathname } = new URL(request.url())
+    if (pathname === '/api/branches/look') sent.looks++
+    if (pathname === '/api/runs') sent.starts++
+  })
+  return sent
+}
+
+/** Holds back Flab's requests, or what it answers once it has done all of it. */
+async function hold(page: Page, path: RegExp, isAnswered = false) {
+  const gate = Promise.withResolvers<void>()
+  const held = { count: 0, release: gate.resolve }
+  await page.route(path, async (route) => {
+    const response = isAnswered ? await route.fetch() : undefined
+    held.count++
+    await gate.promise
+    // What somebody stopped meanwhile can't be answered any more.
+    await (response ? route.fulfill({ response }) : route.continue()).catch(() => {})
+  })
+  return held
+}
+
+/** Long enough for the form to go on with an answer that it has got. */
+const settle = (page: Page) => page.waitForTimeout(1_000)
+
+const stopped = async (page: Page) => {
+  await expect(form(page).getByRole('alert')).toContainText('You stopped it')
+  await expect(runButton(page)).toHaveCount(0)
+}
+
+// Each wait between the press on a card and the commands on the screen.
+const fetching = /\/api\/branches\/look$/
+const waits = [
+  { what: 'which product it is', path: /\/api\/repositories/, sent: 0 },
+  { what: 'Flab to hear of the branch', path: fetching, sent: 1 },
+  { what: 'the branch that Flab has got', path: fetching, sent: 1, isAnswered: true },
+]
+for (const { what, path, sent, isAnswered } of waits) {
+  test(`Stop counts while the form waits for ${what}`, async ({ page, create }) => {
+    const { bench } = await prepare(create)
+    await openBoard(page, bench)
+    const to = asked(page)
+    const held = await hold(page, path, isAnswered)
+    await page.reload()
+    await check(page, 'Tidy the log')
+    // The answer is held once Flab has it, and the request before it gets there.
+    await expect.poll(() => held.count).toBeGreaterThan(0)
+    await form(page).getByRole('button', { name: 'Stop' }).press('Enter')
+    await stopped(page)
+    held.release()
+    await settle(page)
+    await stopped(page)
+    expect(to).toEqual({ looks: sent, starts: 0 })
+    expect(await runsIn(bench)).toEqual([])
+    // Asked again, it goes on as ever.
+    await form(page).getByRole('button', { name: 'Try again' }).press('Enter')
+    await expect(form(page)).toContainText('by kim')
+    expect(to).toEqual({ looks: sent + 1, starts: 0 })
+  })
+
+  for (const stopsFirst of [false, true]) {
+    const before = stopsFirst ? 'Stop and closing' : 'closing'
+    test(`after ${before} while the form waits for ${what}, the next one is new`, async ({
+      page,
+      create,
+    }) => {
+      const { bench } = await prepare(create)
+      await openBoard(page, bench)
+      const to = asked(page)
+      const held = await hold(page, path, isAnswered)
+      await page.reload()
+      await check(page, 'Tidy the log')
+      await expect.poll(() => held.count).toBeGreaterThan(0)
+      if (stopsFirst) {
+        await form(page).getByRole('button', { name: 'Stop' }).press('Enter')
+        await stopped(page)
+      }
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      // Of another pull request, while what was asked for the first one is still held.
+      await check(page, 'Take what robin wrote')
+      held.release()
+      await expect(form(page)).toContainText('the branch is in robin/shop')
+      await settle(page)
+      await expect(form(page)).not.toContainText('who is in your team')
+      expect(to).toEqual({ looks: sent + 1, starts: 0 })
+      expect(await runsIn(bench)).toEqual([])
+    })
+  }
+}
+
+// Here the form has no Stop, only its Close.
+test('closing while Flab reads the products fetches nothing', async ({ page, create }) => {
+  const { bench } = await prepare(create)
+  await openBoard(page, bench)
+  const to = asked(page)
+  const held = await hold(page, /\/api\/products$/)
+  await page.reload()
+  await check(page, 'Tidy the log')
+  await expect(form(page)).toContainText('Flab is still reading your products.')
+  await expect(form(page).getByRole('button', { name: 'Stop' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  held.release()
+  await settle(page)
+  expect(to).toEqual({ looks: 0, starts: 0 })
+  await check(page, 'Tidy the log')
+  await expect(form(page)).toContainText('by kim')
+})
+
+test('closing while a branch waits for its repository fetches nothing', async ({
+  page,
+  create,
+}) => {
+  const { bench } = await prepare(create)
+  await openBoard(page, bench)
+  const to = asked(page)
+  const held = await hold(page, /\/api\/products\/shop\/place/)
+  await command(page, 'Check a branch here')
+  await form(page).getByLabel('Branch').fill('fix/case-64')
+  await expect.poll(() => held.count).toBeGreaterThan(0)
+  await page.keyboard.press('Enter')
+  await expect(form(page).getByRole('button', { name: 'Stop' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  held.release()
+  await settle(page)
+  expect(to).toEqual({ looks: 0, starts: 0 })
+})
+
+// Before the form there is nothing to stop, and nothing is fetched.
+test('no branch is asked for before the form is there', async ({ page, create }) => {
+  const { bench } = await prepare(create)
+  await openBoard(page, bench)
+  const to = asked(page)
+  const held = await hold(page, /\/api\/connections\/[^/]+\/ticket$/)
+  const card = tool(page, people).locator('li').filter({ hasText: 'Tidy the log' })
+  await card.getByRole('button', { name: 'Check it here' }).press('Enter')
+  await expect.poll(() => held.count).toBeGreaterThan(0)
+  await settle(page)
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  expect(to).toEqual({ looks: 0, starts: 0 })
+  held.release()
+  await expect(form(page)).toContainText('by kim')
+})
+
+// The latest that a press on Stop can be: the page has the whole answer, and the form not yet. It is
+// held there, so that it also comes when the next form is open.
+test('Stop as the branch arrives leaves nothing to start, then or later', async ({
+  page,
+  create,
+}) => {
+  const { bench } = await prepare(create)
+  await openBoard(page, bench)
+  const to = asked(page)
+  const held = await hold(page, fetching, true)
+  await check(page, 'Tidy the log')
+  await expect.poll(() => held.count).toBe(1)
+  await page.evaluate(() => {
+    const json = Response.prototype.json
+    Response.prototype.json = async function () {
+      const body = await json.call(this)
+      if (this.url.endsWith('/api/branches/look') && !document.body.dataset.stopped) {
+        const buttons = [...document.querySelectorAll('dialog button')]
+        const stop = buttons.find((one) => one.textContent?.trim() === 'Stop') as HTMLElement
+        stop.click()
+        document.body.dataset.stopped = 'as it arrived'
+        await new Promise((deliver) => Object.assign(window, { deliver }))
+      }
+      return body
+    }
+  })
+  held.release()
+  await expect(page.locator('body')).toHaveAttribute('data-stopped', 'as it arrived')
+  await stopped(page)
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await check(page, 'Take what robin wrote')
+  await expect(form(page)).toContainText('the branch is in robin/shop')
+  await page.evaluate(() => (window as unknown as { deliver(): void }).deliver())
+  await settle(page)
+  await expect(form(page)).toContainText('the branch is in robin/shop')
+  await expect(form(page)).not.toContainText('who is in your team')
+  expect(to).toEqual({ looks: 2, starts: 0 })
+  expect(await runsIn(bench)).toEqual([])
+})
+
+// A moment later, the form is there and Stop is gone. The press meant for it starts nothing.
+for (const size of [...sizes, { name: 'low', width: 844, height: 390 }]) {
+  test(`a press on Stop that comes after the branch starts nothing, ${size.name}`, async ({
+    page,
+    create,
+  }) => {
+    const { bench } = await prepare(create)
+    await openBoard(page, bench)
+    await page.setViewportSize(size)
+    await page.context().route(/github\.com/, (route) => route.abort())
+    const to = asked(page)
+    const held = await hold(page, fetching, true)
+    await check(page, 'Tidy the log')
+    const stop = form(page).getByRole('button', { name: 'Stop' })
+    await stop.focus()
+    const at = await stop.boundingBox()
+    if (!at) throw new Error('Stop isn’t on the screen')
+    held.release()
+    await expect(runButton(page)).toBeVisible()
+    await page.mouse.click(at.x + at.width / 2, at.y + at.height / 2)
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Space')
+    await settle(page)
+    expect(to).toEqual({ looks: 1, starts: 0 })
+    expect(await runsIn(bench)).toEqual([])
+  })
+}
+
 test('a member of the team, the command, and Stop while it fetches', async ({ page, create }) => {
   const { bench } = await prepare(create)
   await page.setViewportSize(sizes[0])
