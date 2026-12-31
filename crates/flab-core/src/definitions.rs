@@ -35,6 +35,8 @@ pub struct Settings {
     pub idle_minutes: Option<f64>,
     /// The person's own file of a day, such as `~/notes/{year}/{month}/{day}.md`. Flab only reads it.
     pub daily_file: Option<DailyFile>,
+    /// The person's editor, by its name in the list of [`crate::editor`]. Any other name opens nothing.
+    pub editor: Option<String>,
     /// The file these came from.
     #[serde(skip)]
     file: PathBuf,
@@ -116,6 +118,12 @@ impl Settings {
     /// The Flab repository, if this machine has one.
     pub fn flab_folder(&self) -> Option<PathBuf> {
         self.flab_repository().ok().map(Path::to_owned)
+    }
+
+    /// The folders of all the repositories that are named here, and of the Flab repository.
+    pub(crate) fn folders(&self) -> impl Iterator<Item = &Path> {
+        let all = self.repositories.values().chain(&self.flab_repository);
+        all.map(PathBuf::as_path).filter(|path| path.is_absolute())
     }
 
     /// The names of the products, in order.
