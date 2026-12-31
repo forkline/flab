@@ -75,7 +75,14 @@ function placeOf(
   }
   const own = group()
   const isPinned = attended.pinned !== undefined && own !== 'Later' && own !== 'Done'
-  return { one, group: isPinned ? 'Pinned' : own, isNew, cameBack, attended, since: cameBack ?? since }
+  return {
+    one,
+    group: isPinned ? 'Pinned' : own,
+    isNew,
+    cameBack,
+    attended,
+    since: cameBack ?? since,
+  }
 }
 
 /** All of them, by group and in the order of each. */
