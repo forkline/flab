@@ -4,6 +4,7 @@
  */
 
 import type { Ref } from '@forkline/flab-tool'
+import { isPictureKept, type KeptPicture, mostPictures } from './kept-pictures.ts'
 import type { Card } from './source.ts'
 import { elsewhere } from './there.ts'
 
@@ -18,6 +19,8 @@ export interface Draft {
   from?: string
   /** The cards that go with it. */
   along?: Card[]
+  /** The pictures that go with it, which Flab has already. */
+  pictures?: KeptPicture[]
   /** The question that the words answer. Without one they are a message. */
   instead?: string
 }
@@ -35,20 +38,24 @@ const placeOf = (id: string) => `draft ${id}`
 
 function read(kept: string | null): Draft | undefined {
   try {
-    const { text, key, from, along, instead } = JSON.parse(kept ?? '{}')
+    const { text, key, from, along, pictures, instead } = JSON.parse(kept ?? '{}')
     if (typeof text !== 'string' || typeof key !== 'string') return
     const cards = Array.isArray(along) ? along.filter(isCard) : []
+    const shown = Array.isArray(pictures) ? pictures.filter(isPictureKept) : []
     return {
       text,
       key,
       ...(typeof from === 'string' && { from }),
       ...(cards.length > 0 && { along: cards }),
+      ...(shown.length > 0 && { pictures: shown }),
       ...(typeof instead === 'string' && { instead }),
     }
   } catch {
     // Something else wrote there.
   }
 }
+
+const idsOf = (draft: Draft | undefined) => (draft?.pictures ?? []).map(({ id }) => id).join(' ')
 
 const load = (id: string) => read(localStorage.getItem(placeOf(id)))
 
@@ -83,7 +90,7 @@ export class Drafts {
         return
       }
       this.#all = { ...this.#all, [id]: next }
-      if (next?.text === here?.text) return
+      if (next?.text === here?.text && idsOf(next) === idsOf(here)) return
       this.#theirs.add(id)
       this.taken = { ...this.taken, [id]: (this.taken[id] ?? 0) + 1 }
     })
@@ -104,13 +111,15 @@ export class Drafts {
     }
   }
 
-  /** Keeps what has something to keep, with a new key, because it is another message now. */
-  #make(id: string, text: string, from: string | undefined, along: Card[]) {
-    const has = text !== '' || along.length > 0
-    const instead = this.of(id)?.instead
+  /** Changes these parts. It gets a new key, because it is another message now. */
+  #make(id: string, parts: Partial<Omit<Draft, 'key'>>) {
+    const before = this.of(id)
+    const { text = '', from, along = [], pictures = [], instead } = { ...before, ...parts }
+    const has = text !== '' || along.length > 0 || pictures.length > 0
     const kept = {
       ...(from && text !== '' && { from }),
       ...(along.length > 0 && { along }),
+      ...(pictures.length > 0 && { pictures }),
       ...(instead && text.trim() && { instead }),
     }
     this.#set(id, has ? { text, key: crypto.randomUUID(), ...kept } : undefined)
@@ -118,10 +127,9 @@ export class Drafts {
 
   /** The person changed it. What a tool wrote stays in it, so it goes on saying so. */
   write(id: string, text: string) {
-    const draft = this.of(id)
-    if (draft?.text === text) return
+    if (this.of(id)?.text === text) return
     this.#theirs.delete(id)
-    this.#make(id, text, draft?.from, draft?.along ?? [])
+    this.#make(id, { text })
   }
 
   /** The words are for this question, or for none. They stay the same message, with the same key. */
@@ -136,8 +144,7 @@ export class Drafts {
    * didn't fit.
    */
   attach(id: string, cards: readonly Card[]): Card[] {
-    const draft = this.of(id)
-    const along = [...(draft?.along ?? [])]
+    const along = [...(this.of(id)?.along ?? [])]
     const left: Card[] = []
     for (const card of cards) {
       const at = along.findIndex((one) => isSame(one.about, card.about))
@@ -145,14 +152,37 @@ export class Drafts {
       else if (along.length < mostCards) along.push(card)
       else left.push(card)
     }
-    this.#make(id, draft?.text ?? '', draft?.from, along)
+    this.#make(id, { along })
     return left
   }
 
   detach(id: string, at: number) {
+    this.#make(id, { along: this.of(id)?.along?.filter((_, one) => one !== at) ?? [] })
+  }
+
+  /** Adds a picture that Flab took. False if there is no room for it any more. */
+  show(id: string, picture: KeptPicture) {
+    const pictures = this.of(id)?.pictures ?? []
+    if (pictures.length >= mostPictures) return false
+    this.#make(id, { pictures: [...pictures, picture] })
+    return true
+  }
+
+  /** Takes these pictures out. */
+  hide(id: string, ids: readonly string[]) {
+    const pictures = this.of(id)?.pictures ?? []
+    const left = pictures.filter((one) => !ids.includes(one.id))
+    if (left.length < pictures.length) this.#make(id, { pictures: left })
+  }
+
+  /** Flab doesn't have these any more. They stay in sight, and the message is still the same. */
+  lose(id: string, ids: readonly string[]) {
     const draft = this.of(id)
-    const along = draft?.along?.filter((_, one) => one !== at) ?? []
-    this.#make(id, draft?.text ?? '', draft?.from, along)
+    if (!draft?.pictures) return
+    const pictures = draft.pictures.map((one) =>
+      ids.includes(one.id) ? { ...one, gone: true } : one,
+    )
+    this.#set(id, { ...draft, pictures })
   }
 
   /**
@@ -162,20 +192,26 @@ export class Drafts {
   suggest(id: string, text: string, from: string, instead?: string) {
     const draft = this.of(id)
     if (draft?.text && !(draft.from === from && draft.text === instead)) return false
-    const along = draft?.along ? { along: draft.along } : {}
     this.#theirs.delete(id)
-    this.#set(id, { text, key: crypto.randomUUID(), from, ...along })
+    this.#make(id, { text, from, instead: undefined })
     return true
   }
 
   /**
    * Puts these in front of what is there, and their cards with it. A card that is there about the
    * same thing is newer, so it stays. Gives back the titles of the cards that didn't come back: those
-   * that a newer one replaces, and those that there is no room for.
+   * that a newer one replaces, and those that there is no room for, and the names of such pictures.
    */
-  putBack(id: string, texts: readonly string[], along: readonly Card[] = []) {
+  putBack(
+    id: string,
+    texts: readonly string[],
+    along: readonly Card[] = [],
+    pictures: readonly KeptPicture[] = [],
+  ) {
     const now = this.of(id)?.text
-    this.write(id, [...texts, ...(now?.trim() ? [now] : [])].join('\n\n'))
+    // A message can be only pictures.
+    const written = texts.filter((text) => text !== '')
+    if (written.length > 0) this.write(id, [...written, ...(now?.trim() ? [now] : [])].join('\n\n'))
     const newer = this.of(id)?.along ?? []
     const replaced: string[] = []
     let older: Card[] = []
@@ -186,11 +222,12 @@ export class Drafts {
     }
     const room = Math.max(0, mostCards - newer.length)
     const over = older.splice(0, Math.max(0, older.length - room)).map(({ title }) => title)
-    if (older.length > 0) {
-      const draft = this.of(id)
-      this.#make(id, draft?.text ?? '', draft?.from, [...older, ...newer])
-    }
-    return { replaced, over }
+    if (older.length > 0) this.#make(id, { along: [...older, ...newer] })
+    const shown = this.of(id)?.pictures ?? []
+    const back = pictures.filter(({ id }) => !shown.some((one) => one.id === id))
+    const unseen = back.splice(Math.max(0, mostPictures - shown.length)).map(({ name }) => name)
+    if (back.length > 0) this.#make(id, { pictures: [...back, ...shown] })
+    return { replaced, over, unseen }
   }
 
   /**
@@ -202,19 +239,26 @@ export class Drafts {
   carry(to: string, stays: (card: Card) => boolean, from = newOne) {
     const draft = this.of(from)
     if (!draft || this.#theirs.has(from)) return
-    const { along: cards = [], ...words } = draft
+    const { along: cards = [], pictures = [], ...words } = draft
     const along = cards.filter((card) => !stays(card))
     // Another tab may have kept another text meanwhile. That one stays.
     const kept = load(from)?.text
     if (kept !== undefined && kept !== draft.text) this.#all = { ...this.#all, [from]: undefined }
-    else this.#make(from, '', undefined, cards.filter(stays))
-    if (draft.text === '' && along.length === 0) return
+    else {
+      const left = { along: cards.filter(stays), pictures: [] }
+      this.#make(from, { text: '', from: undefined, ...left })
+    }
+    if (draft.text === '' && along.length === 0 && pictures.length === 0) return
     // Somebody may have found it in the list by now, and written there.
     if (!this.of(to)) {
-      this.#set(to, { ...words, ...(along.length > 0 && { along }) })
+      this.#set(to, {
+        ...words,
+        ...(along.length > 0 && { along }),
+        ...(pictures.length > 0 && { pictures }),
+      })
       return
     }
-    const left = this.putBack(to, draft.text ? [draft.text] : [], along)
+    const left = this.putBack(to, draft.text ? [draft.text] : [], along, pictures)
     // `putBack` keeps the mark of what is there. What came with these words goes on saying so too.
     const joined = this.of(to)
     if (joined && !joined.from && draft.from && draft.text)
@@ -276,17 +320,22 @@ export class Drafts {
    * This arrived. The field is only emptied if it holds exactly these words. A text that a person
    * typed since is left as it is, also if it begins with them.
    */
-  sent(id: string, text: string, along: readonly Card[] = []) {
+  sent(id: string, text: string, along: readonly Card[] = [], shown: readonly string[] = []) {
     const draft = this.of(id)
     if (!draft) return
     const gone = new Set(along.map((card) => JSON.stringify(card)))
     const cards = (draft.along ?? []).filter((card) => !gone.has(JSON.stringify(card)))
+    const pictures = (draft.pictures ?? []).filter(({ id }) => !shown.includes(id))
     // Another tab may have kept another text meanwhile. That one isn't sent, so it stays.
     const kept = load(id)?.text
     if (draft.text === text && kept !== undefined && kept !== text)
       this.#all = { ...this.#all, [id]: undefined }
-    else if (draft.text === text) this.#make(id, '', undefined, cards)
-    else if (cards.length < (draft.along?.length ?? 0))
-      this.#make(id, draft.text, draft.from, cards)
+    else if (draft.text === text)
+      this.#make(id, { text: '', from: undefined, along: cards, pictures })
+    else if (
+      cards.length < (draft.along?.length ?? 0) ||
+      pictures.length < (draft.pictures?.length ?? 0)
+    )
+      this.#make(id, { along: cards, pictures })
   }
 }

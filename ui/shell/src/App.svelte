@@ -104,6 +104,7 @@ import { Drafts } from './talk/drafts.svelte.ts'
 import { createGoalCards } from './talk/goal.ts'
 import { brings, bringTo } from './talk/keyboard.ts'
 import { createNotesCard } from './talk/notes-card.svelte.ts'
+import { Pictures } from './talk/pictures.svelte.ts'
 import { SET_UP, type SetUp } from './talk/set-up.ts'
 import { draftOf, isThere } from './talk/there.ts'
 import { loadTheme } from './themes.ts'
@@ -2456,11 +2457,13 @@ function draftFor(tool: Tool, target: Ref, { text = '', instead }: ActionValues 
     : refused('There is a text in the field already.')
 }
 
+const drafts = new Drafts()
 const talk: Services['talk'] = {
   get talks() {
     return api.talks
   },
-  drafts: new Drafts(),
+  drafts,
+  pictures: new Pictures(drafts, () => api.talks),
   get products() {
     return products.value ?? []
   },
