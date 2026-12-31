@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use flab_runner::asker::Turn;
 use flab_runner::run::{self, Request};
-use flab_runner::talk;
+use flab_runner::talk::{self, Makes};
 use jiff::Timestamp;
 
 use crate::folder::{self, Limit, Origin};
@@ -148,6 +148,12 @@ impl TalkAgent<'_> {
     /// Whether this engine is told that it can write `flab` blocks in its answers.
     pub fn offers_blocks(&self) -> bool {
         self.given.blocks
+    }
+
+    /// The person began this conversation to make a tool, or to change one.
+    pub fn makes(&self) -> Option<Makes> {
+        let known = self.core.conversation(&self.id).ok();
+        known.and_then(|known| known.summary.makes)
     }
 
     /// How to write one. Only if it was told that it can.

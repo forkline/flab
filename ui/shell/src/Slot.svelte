@@ -66,6 +66,7 @@ import { guardAgainst } from './preview-keyboard.ts'
 import { openRecovery } from './recovery.ts'
 import TicketSources from './TicketSources.svelte'
 import { bringTo, isIn, mayStop } from './talk/keyboard.ts'
+import type { Making } from './talk/making.ts'
 import Popped from './talk/Popped.svelte'
 import Strip from './talk/Strip.svelte'
 import type { TalkServices } from './talk/services.ts'
@@ -143,6 +144,10 @@ interface Props {
   onStatus?: ((status: Status) => void) | undefined
   /** For a preview: what fails in it now, so that somebody can have it repaired. */
   onFailures?: ((failures: Failure[]) => void) | undefined
+  /** The person talks here to have a tool made. See `talk/making.ts`. */
+  making?: Making | undefined
+  /** What is in the place of the tool before a conversation begins. */
+  before?: Snippet | undefined
 }
 
 const {
@@ -178,6 +183,8 @@ const {
   onLarge,
   onStatus,
   onFailures,
+  making,
+  before,
 }: Props = $props()
 
 let host = $state.raw<Host>()
@@ -237,6 +244,8 @@ const subject = $derived.by(() => {
 })
 
 const conversation = $derived(inputs.find(({ name }) => name === tool.talks)?.ref ?? null)
+/** The tool loads meanwhile, so that it is there with the first message. */
+const isBefore = $derived(before !== undefined && !conversation)
 /** The id of the conversation on this computer that is talked in here. */
 const talked = $derived(conversation && !isThere(conversation) ? conversation.id : undefined)
 /** The conversation here that this shows something of, whose map may miss what is elsewhere. */
@@ -538,7 +547,7 @@ function togglePins() {
         Stop
       </button>
     {/if}
-    {#if isTalk && conversation && others && !onList && !hasList}
+    {#if isTalk && conversation && others && !onList && !hasList && !making}
       <button class="others" onclick={() => onTalk?.(null)}>
         {others} more {others === 1 ? 'needs' : 'need'} you
       </button>
@@ -554,7 +563,8 @@ function togglePins() {
         {isPinned ? 'Pinned' : isPartly ? 'Pin the rest' : 'Pin'}
       </button>
     {/if}
-    {#if isTalk}
+    <!-- Nothing of what it has is there before a conversation that makes something begins. -->
+    {#if isTalk && (conversation || !making)}
       <div class="menu">
         <Popped
           id="slot-{id}-menu"
@@ -601,7 +611,7 @@ function togglePins() {
           {/snippet}
         </Popped>
       </div>
-    {:else if onMenu && (isShown || Object.keys(selections).length > 0 || tool.settings?.length)}
+    {:else if !isTalk && onMenu && (isShown || Object.keys(selections).length > 0 || tool.settings?.length)}
       <button class="menu" aria-label="More about {tool.title}" aria-haspopup="dialog" onclick={onMenu}>
         <Icon path="M5 12h.01M12 12h.01M19 12h.01" />
       </button>
@@ -616,7 +626,7 @@ function togglePins() {
   <!-- Always there, so that a screen reader says it when it appears. -->
   <div class={['notes', !working && 'alone']} role="status">
     {#if asked}
-      <div class="note">
+      <div class="note asks">
         <span>
           This tool wants to run the command <code>{asked.question.command}</code> on your
           computer.
@@ -699,6 +709,7 @@ function togglePins() {
     </div>
   {/if}
 
+  {#if isBefore}<div class="before">{@render before?.()}</div>{/if}
   {#if working && status !== 'stopped'}
     {#if src && !replaced}<iframe
       bind:this={page}
@@ -715,7 +726,7 @@ function togglePins() {
       title={tool.title}
       sandbox="allow-scripts"
       referrerpolicy="no-referrer"
-      class={{ starting: !started, flows, bare: isBare }}
+      class={{ starting: !started, flows, bare: isBare, later: isBefore }}
       style:height={flows ? `${height}px` : undefined}
     ></iframe>{/if}
     {#if preview}
@@ -780,6 +791,7 @@ function togglePins() {
       {conversation}
       selected={picked}
       asksBelowTool={idsAsked}
+      {making}
       onChoose={onTalk}
       bind:about
     />
@@ -863,6 +875,11 @@ function togglePins() {
     overflow: auto;
   }
 
+  /* The tool waits for the answer, so all of the question has room before it. */
+  .notes:has(.asks) {
+    max-height: none;
+  }
+
   .notes.alone {
     flex: 1;
     max-height: none;
@@ -876,6 +893,23 @@ function togglePins() {
     padding: 6px var(--flab-space-frame);
     background: var(--flab-attention-fill);
     color: var(--flab-attention-text);
+  }
+
+  /* Beside the button, a small panel has only a few letters of it in a line. */
+  .asks {
+    flex-wrap: wrap;
+    gap: 2px 20px;
+    padding-block: 4px;
+
+    > span {
+      flex: 1 1 150px;
+    }
+
+    @media (pointer: fine) and (width >= 760px) {
+      > button {
+        min-height: 36px;
+      }
+    }
   }
 
   /* What a tool is called or says can be one long word. */
@@ -940,6 +974,20 @@ function togglePins() {
 
   iframe.flows {
     flex: 1 0 auto;
+  }
+
+  /* It loads out of sight while something else is in its place. */
+  iframe.later {
+    flex: none;
+    height: 0;
+    visibility: hidden;
+  }
+
+  .before {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    min-height: 0;
   }
 
   /* Avoids a flash before the tool knows its theme. */

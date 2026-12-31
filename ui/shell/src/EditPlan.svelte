@@ -1,7 +1,9 @@
 <script lang="ts">
-import { diff } from '@forkline/flab-tool/diff'
 import type { Snippet } from 'svelte'
 import type { EditPlan } from './api.ts'
+import PlanFiles from './PlanFiles.svelte'
+import ToRead from './ToRead.svelte'
+import { ToEnd } from './to-end.svelte.ts'
 import { inFull, visibly } from './visibly.ts'
 
 interface Props {
@@ -37,11 +39,9 @@ const {
 let dialog = $state<HTMLDialogElement>()
 let busy = $state(false)
 let problem = $state<string>()
-
-/** A copy can have many files, and their folders say enough. */
-const most = 12
-const words = { new: 'New', changed: 'Changed', removed: 'Removed' }
-const more = $derived(plan.files.length - most)
+/** To the end of the commands. */
+const read = new ToEnd()
+const counts = $derived(!plan.runs?.length || read.seen)
 
 function show(element: HTMLDialogElement) {
   element.showModal()
@@ -49,18 +49,13 @@ function show(element: HTMLDialogElement) {
 }
 
 async function agree() {
-  if (busy) return
+  if (busy || !counts) return
   busy = true
   problem = undefined
   problem = await onAgree(plan).catch((error) => String(error))
   busy = false
 }
 
-function showDiff(place: HTMLElement) {
-  const block = diff(place, { label: 'What changes' })
-  block.show(visibly(plan.diff))
-  return () => block.remove()
-}
 </script>
 
 <dialog
@@ -76,6 +71,15 @@ function showDiff(place: HTMLElement) {
     {#if isNew}
       <p class="note" role="status">Something changed meanwhile, so nothing happened. This is what Flab would do now.</p>
     {/if}
+    <!-- First, because the button is the yes to them. -->
+    {#if plan.runs?.length}
+      <div class="note runs">
+        <p>“{yes}” is also your yes to what it runs on your computer, where it can do whatever you can:</p>
+        {#each plan.runs as command, at (at)}<pre>{inFull(command)}</pre>{/each}
+        <p>It is for all commands of this tool, also when they change. You take it back in Tools.</p>
+        {#key plan}<div class="end" {@attach read.watch}></div>{/key}
+      </div>
+    {/if}
     {#if about}<p>{about}</p>{/if}
     {@render children?.()}
     {#if plan.lost.length > 0}
@@ -87,13 +91,7 @@ function showDiff(place: HTMLElement) {
     <p>
       In your Flab repository <code>{visibly(plan.folder)}</code>:
     </p>
-    <ul>
-      {#each plan.files.slice(0, most) as { path, what } (path)}
-        <li><span class="quiet">{words[what]}</span> <code>{visibly(path)}</code></li>
-      {/each}
-      {#if more > 0}<li class="quiet">And {more} more files in the same folder.</li>{/if}
-    </ul>
-    {#if plan.diff}<div class="changes" {@attach showDiff}></div>{/if}
+    <PlanFiles {plan} />
     {#if plan.stays.length > 0}
       <p>
         This stays in the folder, because Git doesn’t keep it:
@@ -114,17 +112,11 @@ function showDiff(place: HTMLElement) {
     {#each plan.notes as note (note)}<p>{note}</p>{/each}
     <p class="quiet">Flab pushes nothing. {back}</p>
   </section>
-  {#if plan.runs?.length}
-    <div class="note runs">
-      <p>“{yes}” is also your yes to what it runs on your computer, where it can do whatever you can:</p>
-      {#each plan.runs as command, at (at)}<pre>{inFull(command)}</pre>{/each}
-      <p>It is for all commands of this tool, also when they change. You take it back in Tools.</p>
-    </div>
-  {/if}
+  <ToRead {read}>Scroll to the end of what it runs, then “{yes}” counts</ToRead>
   {#if problem}<p class="note" role="alert">{visibly(problem)}</p>{/if}
   <div class="buttons">
     <button class="no" onclick={() => dialog?.close()}>Leave it as it is</button>
-    <button class="yes" aria-disabled={busy} onclick={agree}>{busy ? 'Working…' : yes}</button>
+    <button class="yes" aria-disabled={busy || !counts} onclick={agree}>{busy ? 'Working…' : yes}</button>
   </div>
 </dialog>
 
@@ -165,22 +157,9 @@ function showDiff(place: HTMLElement) {
     list-style: decimal;
   }
 
-  .changes {
-    display: flex;
-    max-height: min(340px, 45vh);
-  }
-
-  .changes > :global(.flab-block) {
-    flex: 1;
-    min-height: 0;
-  }
-
-  /* Beside the button, whatever is above. */
-  .runs {
-    max-height: 30vh;
-    margin-top: 10px;
-    overflow: auto;
-    overflow-wrap: anywhere;
+  .end {
+    height: 1px;
+    margin-top: -6px;
   }
 
   .note {

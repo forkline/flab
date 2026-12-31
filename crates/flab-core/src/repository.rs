@@ -71,6 +71,27 @@ pub struct Now {
     half_staged: BTreeSet<String>,
 }
 
+impl Now {
+    /// Several of them as one, each file under the name of its folder.
+    pub(crate) fn of_all<'a>(all: impl IntoIterator<Item = (&'a str, &'a Now)>) -> Self {
+        let mut whole = Self {
+            files: Files::new(),
+            uncommitted: BTreeSet::new(),
+            half_staged: BTreeSet::new(),
+        };
+        for (folder, now) in all {
+            let under = |name: &String| format!("{folder}/{name}");
+            let files = now.files.iter();
+            whole
+                .files
+                .extend(files.map(|(name, file)| (under(name), file.clone())));
+            whole.uncommitted.extend(now.uncommitted.iter().map(under));
+            whole.half_staged.extend(now.half_staged.iter().map(under));
+        }
+        whole
+    }
+}
+
 pub struct Repository {
     /// The Flab repository, which can be a folder inside a bigger one.
     flab: PathBuf,
@@ -432,6 +453,16 @@ impl Repository {
             files.insert(name, File { bytes, runs });
         }
         Ok(files)
+    }
+
+    /// The files of a tool as they were right before a commit, which are none if it was the first.
+    pub(crate) fn before(&self, tool: &str, commit: &str) -> Result<Files> {
+        let commit = self.commit(commit)?;
+        let parent = format!("{commit}^^{{commit}}");
+        match self.git(&["rev-parse", "--verify", "--quiet", &parent]) {
+            Ok(parent) => self.then(tool, &line(parent)),
+            Err(_) => Ok(Files::new()),
+        }
     }
 
     /// The plain files of one folder as a commit has them, byte for byte, in the order of their

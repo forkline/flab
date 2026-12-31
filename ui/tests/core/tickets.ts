@@ -5,7 +5,7 @@
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, type Page } from '@playwright/test'
-import { command, slot, tool } from '../flab.ts'
+import { allowIt, command, slot, tool } from '../flab.ts'
 import type { Bench } from './bench.ts'
 
 const example = join(import.meta.dirname, '../../../examples/tools/tickets')
@@ -177,7 +177,7 @@ export async function allow(page: Page, title = 'My work', tool = 'Tickets') {
   await sources(page, tool)
     .getByRole('button', { name: `Look at the command of ${title}` })
     .click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 

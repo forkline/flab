@@ -7,10 +7,10 @@
 /** Shorter than a person needs from a key to a click somewhere else. */
 const letGo = 400
 /*
- * Somebody who types slowly pauses for longer than that, and the browser doesn't say whether a person
- * clicked into the tool or the tool took the keyboard. So after typing, or entering a field, Flab takes
- * it back for as long as a click in the tool counts. The click still does what it was on. It may have
- * been the person, so the keyboard goes where no key does anything, and not back into the field.
+ * Somebody who types slowly pauses for longer than that. So after typing, or entering a field, Flab
+ * takes it back for as long as a click in the tool counts, unless its page tells of a press there. A page
+ * may be too busy to tell, so it may have been the person all the same. The keyboard goes where no key
+ * does anything then, and not back into the field.
  */
 /** As long as a click counts. */
 export const rightOfClick = 5_000
@@ -28,6 +28,10 @@ export function tookIt(frame: Element, time: number) {
   times.set(frame, now)
   if (now.length >= mostTimes) stops.get(frame)?.()
 }
+
+/** It was the person after all. */
+const didNotTake = (frame: Element, time: number) =>
+  void times.set(frame, times.get(frame)?.filter((one) => one !== time) ?? [])
 
 /**
  * The tool that Flab last took the keyboard from although the person may have pressed something in it,
@@ -56,6 +60,38 @@ export function isIn(frame: Element) {
   const { activeElement } = document
   if (activeElement === frame) return true
   return taken?.frame === frame && activeElement === taken.place && performance.now() < taken.until
+}
+
+/** The last press with a mouse or a finger in a tool, as Flab's own script in the tool's page told. */
+let pressed: { frame: Element; time: number } | undefined
+/** What Flab took from a tool last. Says whether that press was the reason after all. */
+let unsure: (() => void) | undefined
+/** They want to know that the person is in the tool, although Flab wasn't sure at first. */
+const whenIn = new Set<() => void>()
+
+/** The keyboard goes there as soon as the finger is up again. */
+const untilItGoes = 1_000
+
+/**
+ * A press with a mouse or a finger, and no key: who types while a tool takes the keyboard presses that
+ * key in the tool.
+ */
+export function pressedIn(frame: Element, time: number) {
+  pressed = { frame, time }
+  unsure?.()
+}
+
+/** Whether the keyboard went into this tool at that time because the person pressed something in it. */
+export const wentIn = (frame: Element, time: number, since = -Infinity) =>
+  pressed?.frame === frame &&
+  pressed.time > Math.max(since, time - untilItGoes) &&
+  // Another clock said when, so it can seem a bit later than it was.
+  pressed.time < time + 100
+
+/** Calls this when Flab learns a moment later that the person went into a tool. */
+export function onIn(call: () => void) {
+  whenIn.add(call)
+  return () => void whenIn.delete(call)
 }
 
 /** The tool that Flab itself brings the keyboard to now. */
@@ -112,7 +148,8 @@ export function createKeyboardGuard(aside: () => HTMLElement | undefined) {
     },
     /**
      * For `blur` of the window. If the keyboard comes back now: `back` to where it was, because a
-     * tool took it, or `aside`, because nobody knows whether the person wanted to be in the tool.
+     * tool took it, or `aside`, because nobody knows whether the person wanted to be in the tool. After
+     * a press in the tool it stays there.
      */
     takeBack(event: Event): 'back' | 'aside' | undefined {
       const known = answered.get(event)
@@ -122,19 +159,33 @@ export function createKeyboardGuard(aside: () => HTMLElement | undefined) {
       const since = timeStamp - last
       if (!(frame instanceof HTMLIFrameElement) || frame === meant) return
       if (since > (writes ? rightOfClick : letGo)) return
+      if (wentIn(frame, timeStamp, last)) return
       // Only what no person can have meant counts against the tool.
       if (since <= letGo) tookIt(frame, timeStamp)
       const isAtOnce = since <= letGo
       const quiet = isAtOnce ? undefined : aside()
       const [back, then, didWrite] = [quiet ?? place, last, writes]
+      let isMoved = false
       if (quiet) remember(frame, quiet, timeStamp)
       // The browser is still handing it over, and would go on with that.
-      setTimeout(() => {
+      const timer = setTimeout(() => {
+        isMoved = true
         window.focus()
         back?.focus({ preventScroll: true })
         // Giving it back is nothing that the person did, so the time goes on from their key.
         ;[place, last, writes] = [back, then, didWrite]
       })
+      // The tool's page can tell of the press a moment later than the browser of the keyboard. It isn't
+      // worth waiting for, because a tool would have the keyboard for as long.
+      unsure = () => {
+        // Who did something in Flab since then is there.
+        if (last !== then || !wentIn(frame, timeStamp, then)) return
+        unsure = undefined
+        clearTimeout(timer)
+        if (isAtOnce) didNotTake(frame, timeStamp)
+        if (isMoved) bringTo(frame)
+        for (const call of whenIn) call()
+      }
       answered.set(event, isAtOnce ? 'back' : 'aside')
       return isAtOnce ? 'back' : 'aside'
     },

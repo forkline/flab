@@ -51,6 +51,7 @@ function noteOf(one: ConversationSummary, product: string | undefined) {
     one.state ? says[one.state] : 'Its folder can’t be read',
     one.product !== product && one.product && visibly(one.product),
     one.folder && 'in your own folder',
+    one.makes && 'makes a tool',
   ]
     .filter(Boolean)
     .join(' · ')

@@ -6,8 +6,9 @@ import { cpSync, existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { parse } from 'yaml'
+import { allowIt } from '../flab.ts'
 import type { Bench } from './bench.ts'
-import { dialog, goTo } from './forms.ts'
+import { goTo } from './forms.ts'
 
 const folder = join(import.meta.dirname, '../requests')
 
@@ -237,8 +238,7 @@ async function until(
       if (await asks.isVisible()) {
         // They are known by now. See `wrongCommands`.
         await asks.click({ timeout: 2_000 })
-        const allow = dialog(page).getByRole('button', { name: 'Allow', exact: true })
-        await allow.click({ timeout: 2_000 })
+        await allowIt(page)
       }
       const failed = preview.getByText('Error in this tool')
       if (await failed.isVisible()) return preview.getByRole('alert').first().innerText()
@@ -256,7 +256,10 @@ const writeInto = (preview: Locator, text: string) =>
   until(preview, async (body) => {
     const field = body.locator('input:not([type=checkbox], [type=radio]), textarea').first()
     if (!(await field.isVisible())) return 'there is no field to write into'
+    // As a person goes there. Flab puts the keyboard aside if a tool has it without a press.
+    await field.click({ timeout: 2_000 })
     await field.fill(text, { timeout: 2_000 })
+    if ((await field.inputValue()) !== text) return 'what is written into its field doesn’t stay'
     const form = field.locator('xpath=ancestor::form')
     const place = (await form.count()) > 0 ? form : body
     const buttons = place.getByRole('button')

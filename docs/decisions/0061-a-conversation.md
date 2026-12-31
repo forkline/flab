@@ -112,6 +112,12 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 
 Flab also asks the engine to delete its session, if it offers that, and only the one that this conversation made. If it can't, Flab says that the engine still has a copy. A conversation that works has to be stopped first. Work items and runs that came from it stay, and say that it was deleted. How this is done is in [0088](0088-finding-and-deleting.md).
 
+### What it makes
+
+**A conversation can say that it makes a tool,** `makes` in `conversation.json`, with the folder of the tool if it is about one that you have. The page writes it when a conversation begins in Tools. In the list of conversations, `tools` says which tools its agent has shown, and `?makes=true` gives only those that make something, so Tools can show what is unfinished.
+
+**It is only shown.** The agent reads it as information, and it gives no right to anything. No agent and no program can set it, and it can't be changed later.
+
 ## Alternatives
 
 | Option | Why not |

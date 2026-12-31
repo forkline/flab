@@ -18,6 +18,8 @@ export interface Draft {
   from?: string
   /** The cards that go with it. */
   along?: Card[]
+  /** The question that the words answer. Without one they are a message. */
+  instead?: string
 }
 
 const isCard = (card: unknown): card is Card =>
@@ -33,7 +35,7 @@ const placeOf = (id: string) => `draft ${id}`
 
 function read(kept: string | null): Draft | undefined {
   try {
-    const { text, key, from, along } = JSON.parse(kept ?? '{}')
+    const { text, key, from, along, instead } = JSON.parse(kept ?? '{}')
     if (typeof text !== 'string' || typeof key !== 'string') return
     const cards = Array.isArray(along) ? along.filter(isCard) : []
     return {
@@ -41,6 +43,7 @@ function read(kept: string | null): Draft | undefined {
       key,
       ...(typeof from === 'string' && { from }),
       ...(cards.length > 0 && { along: cards }),
+      ...(typeof instead === 'string' && { instead }),
     }
   } catch {
     // Something else wrote there.
@@ -104,9 +107,11 @@ export class Drafts {
   /** Keeps what has something to keep, with a new key, because it is another message now. */
   #make(id: string, text: string, from: string | undefined, along: Card[]) {
     const has = text !== '' || along.length > 0
+    const instead = this.of(id)?.instead
     const kept = {
       ...(from && text !== '' && { from }),
       ...(along.length > 0 && { along }),
+      ...(instead && text.trim() && { instead }),
     }
     this.#set(id, has ? { text, key: crypto.randomUUID(), ...kept } : undefined)
   }
@@ -117,6 +122,13 @@ export class Drafts {
     if (draft?.text === text) return
     this.#theirs.delete(id)
     this.#make(id, text, draft?.from, draft?.along ?? [])
+  }
+
+  /** The words are for this question, or for none. They stay the same message, with the same key. */
+  answers(id: string, instead: string | undefined) {
+    const { instead: before, ...draft } = this.of(id) ?? { text: '', key: '' }
+    if (before === instead || !draft.key) return
+    this.#set(id, { ...draft, ...(instead && { instead }) })
   }
 
   /**
@@ -187,15 +199,15 @@ export class Drafts {
    * new one, and stays there, and so do the cards that `stays` names. Says which cards didn't fit,
    * like `putBack`.
    */
-  carry(to: string, stays: (card: Card) => boolean) {
-    const draft = this.of(newOne)
-    if (!draft || this.#theirs.has(newOne)) return
+  carry(to: string, stays: (card: Card) => boolean, from = newOne) {
+    const draft = this.of(from)
+    if (!draft || this.#theirs.has(from)) return
     const { along: cards = [], ...words } = draft
     const along = cards.filter((card) => !stays(card))
     // Another tab may have kept another text meanwhile. That one stays.
-    const kept = load(newOne)?.text
-    if (kept !== undefined && kept !== draft.text) this.#all = { ...this.#all, [newOne]: undefined }
-    else this.#make(newOne, '', undefined, cards.filter(stays))
+    const kept = load(from)?.text
+    if (kept !== undefined && kept !== draft.text) this.#all = { ...this.#all, [from]: undefined }
+    else this.#make(from, '', undefined, cards.filter(stays))
     if (draft.text === '' && along.length === 0) return
     // Somebody may have found it in the list by now, and written there.
     if (!this.of(to)) {

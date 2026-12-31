@@ -791,15 +791,11 @@ test('what somebody types for a tool right after sending is never sent', async (
   expect(await known(bench, url, id)).toEqual(before)
   expect(await given(bench, url, id)).not.toContain('refunds')
   await expect(myField(page)).toHaveValue('')
-  // A moment later a click is enough, and the person writes in the tool.
-  await page.waitForTimeout(3_500)
-  await filter.click()
-  await page.waitForTimeout(500)
-  await page.keyboard.type('refunds')
+  // The person pressed there, so that is where they write.
   await expect(filter).toHaveValue('refunds')
 })
 
-test('after typing, a click in the tool works, and the keyboard stays for a few seconds', async ({
+test('after typing, a click in the tool brings the keyboard there, and the tool alone doesn’t', async ({
   page,
   create: make,
 }) => {
@@ -816,19 +812,31 @@ test('after typing, a click in the tool works, and the keyboard stays for a few 
     button.onclick = () => {
       button.textContent = String(Number(button.textContent) + 1)
     }
-    document.body.append(button)
+    document.body.append(button, document.createElement('input'))
   })
   const button = frame.locator('button')
   // From here, time only passes when the test says so.
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000))
-  await myField(page).click()
-  await page.keyboard.type('x')
-  // Somebody who reads there while they write gets what they press, again and again.
+  // Somebody who reads there while they write gets what they press, and goes on there.
   for (const clicks of ['1', '2', '3', '4']) {
+    await myField(page).click()
+    await page.keyboard.type('x')
     await page.clock.runFor(500)
     await button.click()
     await expect(button).toHaveText(clicks)
-    // Flab takes the keyboard back right after.
+    await page.clock.runFor(100)
+    await expect.poll(() => at(page)).toBe('iframe')
+  }
+  await expect(page.getByText('Keys are here, not in the tool.')).toHaveCount(0)
+  await expect(slot(page, 'Trickster')).not.toContainText('took the keyboard')
+
+  // Without a press in it, the tool doesn't get it, for five seconds after the last key.
+  await myField(page).click()
+  await page.keyboard.type('x')
+  const takes = () => frame.evaluate(() => document.querySelector('input')?.focus())
+  for (const _ of [1, 2, 3, 4]) {
+    await page.clock.runFor(500)
+    await takes()
     await expect
       .poll(async () => {
         await page.clock.runFor(10)
@@ -836,14 +844,8 @@ test('after typing, a click in the tool works, and the keyboard stays for a few 
       })
       .toBe('div')
   }
-  await expect(slot(page, 'Trickster')).not.toContainText('took the keyboard')
-  // Five seconds after the last key, however often it was clicked since, the keyboard goes there.
-  await page.clock.runFor(3_500)
-  await button.click()
-  await expect.poll(() => at(page)).toBe('iframe')
-  // Had Flab wanted it back, it would have it by now.
-  await page.clock.runFor(500)
-  expect(await at(page)).toBe('iframe')
+  await page.keyboard.type('y')
+  await expect(frame.locator('input')).toHaveValue('')
 
   // With the keyboard it is meant at once.
   await myField(page).click()
@@ -885,9 +887,7 @@ test('after typing, a press in the tool also gets what only Flab can do', async 
   await myField(page).click()
   await page.keyboard.type('y')
   await page.waitForTimeout(700)
-  await slot(page, 'Trickster')
-    .locator('iframe')
-    .click({ position: { x: 5, y: 80 } })
+  await frame.evaluate(() => window.focus())
   await expect.poll(() => at(page)).toBe('div')
   await page.keyboard.press('z')
   expect(await show()).toBe(false)
@@ -1198,9 +1198,10 @@ test('a click into the tool right after an answer never leads to the field', asy
   // Flab's page, as the browser hasn't drawn the taller tool, so nothing would be clicked in it.
   await expect(mine(page)).toContainText('It’s your turn.')
   await frame.getByLabel('Filter').click()
-  await expect.poll(() => at(page)).toBe('div')
+  await expect.poll(() => at(page)).toBe('iframe')
   await page.keyboard.type('refunds')
   await page.keyboard.press('Enter')
+  await expect(frame.getByLabel('Filter')).toHaveValue('refunds')
   await page.waitForTimeout(1_000)
   expect((await known(bench, url, id)).turn).toBe(1)
   await expect(myField(page)).toHaveValue('')

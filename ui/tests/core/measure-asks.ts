@@ -5,10 +5,10 @@
  */
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { chromium, type Page } from '@playwright/test'
-import { command, slot, tool } from '../flab.ts'
+import { allowIt, command, slot, tool } from '../flab.ts'
 import { counter, makes } from './asking.ts'
 import { Bench } from './bench.ts'
-import { askFor, dialog, goTo } from './forms.ts'
+import { askFor, goTo } from './forms.ts'
 
 const rounds = 10
 const manyLines = 200_000
@@ -139,7 +139,7 @@ async function press(page: Page, name: string) {
   if (name === 'stop' || isAllowed) return
   isAllowed = true
   await slot(page, 'Lines').getByRole('button', { name: 'Look at it' }).click()
-  await dialog(page).getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
 }
 
 function say(what: string, times: number[]) {

@@ -2,7 +2,7 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
-import { chooseProduct, command, selectRun, slot, tool } from '../flab.ts'
+import { allowIt, chooseProduct, command, selectRun, slot, tool } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
 import { approve, type Turns, write } from './bench.ts'
@@ -31,7 +31,7 @@ async function open(page: Page, bench: Bench, title: string) {
 
 async function allow(page: Page, title: string) {
   await slot(page, title).getByRole('button', { name: 'Look at it' }).click()
-  await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
+  await allowIt(page)
 }
 
 const product = chooseProduct

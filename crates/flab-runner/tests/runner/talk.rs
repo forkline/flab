@@ -37,6 +37,7 @@ impl Chat {
             product: None,
             place,
             automation: None,
+            makes: None,
             engine: Engine {
                 name: "test".into(),
                 command,

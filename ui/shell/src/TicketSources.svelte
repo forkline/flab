@@ -110,11 +110,9 @@ function leftOut({ left_out, wrong = [] }: About) {
   {:else if nothing}
     <!-- The place stays, because Flab asks the trackers while it's in view. -->
   {:else if look && all.length === 0 && missing.length === 0}
-    <div class="line needs">
-      <p>
-        This tool shows tickets, and Flab isn’t connected to a tracker yet, such as GitHub or a
-        Forgejo server.
-      </p>
+    <!-- Nothing is wrong, and the panel can show other things too. -->
+    <div class="line">
+      <p>Flab isn’t connected to a tracker yet.</p>
       <a class="button" href="#settings/connections">Set up a connection</a>
     </div>
   {:else if look}

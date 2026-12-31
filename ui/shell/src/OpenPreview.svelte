@@ -12,7 +12,7 @@ import { commandsOf } from './made-yes.svelte.ts'
 import { browserName } from './offline.ts'
 import { dataOf, didHang, isUnsure, madeUpData, opens, showWith } from './opening.svelte.ts'
 import Panel from './Panel.svelte'
-import Preview from './Preview.svelte'
+import Preview, { type Wired } from './Preview.svelte'
 import { requestIn } from './rights.ts'
 import type { Services } from './Slot.svelte'
 import type { Adds } from './shared.ts'
@@ -32,6 +32,8 @@ interface Props {
   tag: string
   /** In a conversation, with little room: the panel and nothing beside it. */
   small?: boolean
+  /** As high as its place, which has the words about it. */
+  fills?: boolean
   extra?: Snippet | undefined
   /** It isn't one of your tools yet, also not an older one with its name. */
   isNew?: boolean
@@ -46,6 +48,7 @@ interface Props {
   onAsks?(isAsking: boolean): void
   /** Whether there is something that can be pointed at. */
   shown?: boolean
+  wired?: Wired | undefined
   services: Services
   theme: Theme
   adds: Adds
@@ -61,6 +64,7 @@ let {
   said,
   tag,
   small = false,
+  fills = false,
   extra,
   isNew = false,
   onLarge,
@@ -70,6 +74,7 @@ let {
   onFailures,
   onAsks,
   shown = $bindable(false),
+  wired,
   services,
   theme,
   adds,
@@ -170,9 +175,11 @@ const isEarly = $derived(steady ? !steady.ready : false)
       preview={data}
       tag={data === 'made-up' ? 'Preview, made-up data' : tag}
       {small}
+      {fills}
       {extra}
       {isNew}
       {onLarge}
+      {wired}
       services={outside}
       {theme}
       {adds}
@@ -192,8 +199,8 @@ const isEarly = $derived(steady ? !steady.ready : false)
     </p>
   {/if}
 {:else}
-  <p class={['quiet', 'small', small && 'words']}>{tool && data ? said : ''}</p>
-  <div class={['slot', small && 'low']}>
+  <p class={['quiet', 'small', (small || fills) && 'words']}>{tool && data ? said : ''}</p>
+  <div class={['slot', small && 'low', fills && 'fills']}>
     <Panel title={visibly(tool?.title ?? title)} {tag} buttons={extra}>
       <div class={['ask', small && 'tight']}>
         {#if !tool}
@@ -244,6 +251,12 @@ const isEarly = $derived(steady ? !steady.ready : false)
   .slot.low {
     height: auto;
     min-height: clamp(160px, 30dvh - 60px, 320px);
+  }
+
+  .slot.fills {
+    flex: 1;
+    height: auto;
+    min-height: 0;
   }
 
   .words {

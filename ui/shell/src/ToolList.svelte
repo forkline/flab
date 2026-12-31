@@ -1,5 +1,6 @@
 <script lang="ts">
-import type { Ref, RunSummary } from '@forkline/flab-tool'
+import type { ConversationSummary, Ref, RunSummary } from '@forkline/flab-tool'
+import { onDestroy, untrack } from 'svelte'
 import AddedWaiting from './AddedWaiting.svelte'
 import type { FlabApi, FlabTool, LocalTools } from './api.ts'
 import type { Tool } from './board.svelte.ts'
@@ -12,7 +13,7 @@ import type { Shareable } from './share.ts'
 import { type Adds, titleOfKind } from './shared.ts'
 import { extensionOf, nameIn } from './tools.ts'
 import { visibly } from './visibly.ts'
-import type { Watched } from './watched.svelte.ts'
+import { type Watched, watched } from './watched.svelte.ts'
 
 interface Props {
   api: FlabApi
@@ -68,12 +69,60 @@ $effect(() => {
   )
 })
 
-/** Those that aren't finished. The others are among the runs. */
-const open = $derived(asked.filter(({ state }) => state !== 'finished'))
+const talks = untrack(() =>
+  watched(
+    api,
+    (reader) =>
+      reader.list('flab/conversation', {
+        connection: 'local',
+        // The core's word for what to look for.
+        kind: 'flab/makes',
+        id: 'true',
+      }) as Promise<ConversationSummary[]>,
+  ),
+)
+onDestroy(() => talks.close())
+
+interface Unfinished {
+  to: string
+  title: string
+  state: string
+  at: string
+}
 const states: Record<string, string> = {
   waiting: 'It’s your turn',
   unknown: 'It stopped half way',
 }
+/** What a conversation is at, or nothing if the person has kept or put away all that it made. */
+function stateOf({ state, tools = [], closing }: ConversationSummary) {
+  if (closing) return
+  if (state === 'asking') return 'It’s your turn'
+  if (state === 'working') return 'An agent works on it'
+  if (tools.some(({ decided }) => !decided)) return 'Not kept yet'
+  if (tools.length > 0) return
+  return state === 'interrupted' ? 'It stopped half way' : 'No tool yet'
+}
+/** Those that aren't finished, the newest first. The runs are those from before. */
+const open = $derived.by((): Unfinished[] => {
+  const conversations = (talks.value ?? []).flatMap((one) => {
+    const state = stateOf(one)
+    const [tool] = (one.tools ?? []).filter(({ decided }) => !decided).slice(-1)
+    const at = one.changed ?? one.started ?? ''
+    return state ? [{ to: `make/${one.ref.id}`, title: tool?.title ?? one.title, state, at }] : []
+  })
+  const runs = asked
+    .filter(({ state }) => state !== 'finished')
+    .map(({ ref, title, state }) => ({
+      to: `ask/${ref.id}`,
+      title,
+      state: states[state] ?? 'An agent works on it',
+      at: '',
+    }))
+  return [...conversations.toSorted((a, b) => Date.parse(b.at) - Date.parse(a.at)), ...runs]
+})
+/** Somebody who asked often has some that they never went back to. */
+const most = 5
+let showsAll = $state(false)
 
 /** Everything else happens with a press in the tool, or opens a form of Flab's. */
 function isAsked(tool: Tool, action: string) {
@@ -268,13 +317,16 @@ document.body.append('It works')`
           <section aria-label="What you asked for">
             <h3>What you asked for</h3>
             <ul class="removed flab-aligned">
-              {#each open as { ref, title, state } (ref.id)}
+              {#each showsAll ? open : open.slice(0, most) as { to, title, state } (to)}
                 <li>
-                  <a href="#tools/ask/{ref.id}">{visibly(title)}</a>
-                  <span class="quiet flab-act">{states[state] ?? 'An agent works on it'}</span>
+                  <a href="#tools/{to}">{visibly(title)}</a>
+                  <span class="quiet flab-act">{state}</span>
                 </li>
               {/each}
             </ul>
+            {#if open.length > most && !showsAll}
+              <button onclick={() => (showsAll = true)}>Show all {open.length}</button>
+            {/if}
           </section>
         {/if}
       {/if}

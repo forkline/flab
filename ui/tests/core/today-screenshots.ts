@@ -2,7 +2,7 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from '@playwright/test'
-import { goToRuns } from '../flab.ts'
+import { allowIt, goToRuns } from '../flab.ts'
 import { approve, Bench, write } from './bench.ts'
 import { addTickets, breakGh, setTickets, ticket } from './tickets.ts'
 import { allLoaded, asksFirst, openDraft, part, writeDay, writeItem } from './today.ts'
@@ -116,7 +116,7 @@ for (const name of days) {
         const sources = page.getByRole('region', { name: 'Where the tickets come from' })
         await sources.getByRole('button', { name: /Look at the command/ }).click()
         breakGh(bench, 'error connecting to api.github.com')
-        await page.getByRole('dialog').getByRole('button', { name: 'Allow', exact: true }).click()
+        await allowIt(page)
         await part(page, 'needs').getByText('couldn’t ask').waitFor()
       }
       await allLoaded(page)

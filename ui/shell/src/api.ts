@@ -350,6 +350,8 @@ export type Edit =
   /** What an agent made. With the `base` of an answer `changed`, also over that. */
   | ({ do: 'take'; base: string | null } & MadeIn)
   | { do: 'go_back'; commit: string }
+  /** Undoes the commit that kept this. It can be kept again after it. */
+  | { do: 'take_back'; conversation: { id: string; revision: number } }
   | { do: 'copy' }
   | { do: 'remove' }
 
@@ -443,18 +445,6 @@ export interface Maker {
   model: string | null
 }
 
-export interface NewAsk {
-  text: string
-  /** The folder of the tool that should change. A new one if it's left out. */
-  tool?: string
-  /** As in `NewRun`. */
-  key: string
-  /** Who makes it, if not the one of the settings. */
-  engine?: string
-  /** The model of that engine, as it calls it. By default, its usual one. */
-  model?: string
-}
-
 /** Changing the tools of the Flab repository. Each `tool` is the name of a folder. */
 export interface Edits {
   choices(): Promise<Choices>
@@ -463,8 +453,6 @@ export interface Edits {
   /** What an agent made. Refused with 409 if there is nothing yet, or by now something else. */
   previewOf(tool: string, from: MadeIn): Promise<Preview>
   maker(): Promise<Maker>
-  /** Has an agent make a tool, or change one. That is a run. */
-  ask(ask: NewAsk): Promise<Started>
   /** Answers with a plan, and does it if `agree` is from that plan. */
   edit(tool: string, edit: Edit, agree?: string): Promise<Edited>
   changes(tool: string): Promise<{ changes: ToolChange[]; uncommitted: boolean }>
@@ -507,6 +495,12 @@ export interface FilePanel {
   key: string
   /** The person said that the tool may start with that. */
   opened: boolean
+  /** In a draft: it wasn’t there before, or not like this. */
+  draft?: 'new' | 'changed'
+  /** In a draft: the tool of the conversation in it, which isn’t one of yours yet. */
+  shown?: { tool: string; revision: number }
+  /** In a draft: the settings that it changes, before those of the person. */
+  draft_settings?: Record<string, string>
 }
 
 /** What has one place in a column: a panel, tabs, or columns again. */
@@ -544,6 +538,74 @@ export interface FileWorkspace {
   off?: boolean
   /** It has the name of one of Flab's own, and takes its place here. */
   used?: boolean
+}
+
+/** A workspace in the making. Nothing of it is yours before it is kept. See decision 0099. */
+export interface DraftWorkspace {
+  /** Nothing for a new one until it is kept. */
+  name: string | null
+  /** Goes up with every step, which each change has to name. */
+  turn: number
+  /** The turn that it is built on. */
+  began: number
+  /** The turn of what is yours in this workspace now. */
+  seen: number
+  /** The workspace changed outside of the draft since it began. */
+  changed: boolean
+  title: string | null
+  icon: string | null
+  note: string | null
+  flows?: boolean
+  phone?: string[]
+  columns: FileColumn[]
+  taken_out: { id: string; tool?: string; title?: string }[]
+  steps: DraftStep[]
+  can_undo: boolean
+  /** The last thing was “Undo”, so there is a way forward again. */
+  can_redo: boolean
+  /** The last “Keep”, while it can be taken back. `is_now` says that nothing is new since. */
+  kept?: { turn: number; name: string; at: string; tools: string[]; is_now: boolean }
+}
+
+export interface DraftStep {
+  turn: number
+  by: 'agent' | 'person'
+  /** `tool` is another version of a tool that is in it. */
+  did: 'change' | 'tool' | 'arrange' | 'undo' | 'redo' | 'back' | 'kept' | 'taken_back'
+  at: string
+  /** The number of the entry of the conversation that it comes after. */
+  after: number
+  changes: DraftChange[]
+}
+
+interface Beside {
+  panel: string
+  title: string
+}
+
+export interface DraftChange {
+  what: 'added' | 'changed' | 'moved' | 'removed'
+  panel: string
+  title: string
+  tool?: string
+  place?: {
+    column: number
+    columns: number
+    left_of?: Beside
+    right_of?: Beside
+    above?: Beside
+    below?: Beside
+    tab?: boolean
+  }
+}
+
+export interface KeptWorkspace {
+  name: string
+  /** The folders of the tools that were kept with it. */
+  tools: string[]
+  /** Missing if none of them had to be saved. */
+  commit?: string
+  turn: number
 }
 
 /** What the person arranged in a workspace, for themselves. */

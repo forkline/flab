@@ -318,6 +318,22 @@ export class Board {
       this.setTalk(next, talked)
   }
 
+  /**
+   * A panel that would go gives its place to a new one with the same tool, such as when the one tool
+   * of a conversation becomes a part of a workspace. So what comes next finds it, and it isn't loaded
+   * again.
+   */
+  rename(next: readonly FilePanel[]) {
+    const had = new Set(this.slots.map(({ panel }) => panel?.id))
+    for (const { id, tool } of next) {
+      if (!tool || had.has(id)) continue
+      const goes = ({ panel }: Opened) =>
+        panel?.tool === tool && next.every((one) => one.id !== panel.id)
+      const slot = this.slots.find(goes)
+      if (slot?.panel) slot.panel = { ...slot.panel, id }
+    }
+  }
+
   /** Whether the tool of a panel that stays out while empty has something to show. */
   fill(tool: string, has: boolean) {
     const panels = this.#panels.filter((one) => one.hidden_when_empty && one.tool === tool)

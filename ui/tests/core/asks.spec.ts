@@ -1,4 +1,8 @@
-/** Tools that an agent makes. The agent follows a script, so no model is involved. */
+/**
+ * Tools that an agent made in a run, as before “Ask an agent” was a conversation, and tools that work
+ * together. The agent follows a script, so no model is involved. For the conversation, see
+ * `making.spec.ts`.
+ */
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Page } from '@playwright/test'
@@ -36,8 +40,6 @@ test('you ask for a panel, have it changed in your words, and keep it', async ({
   await bench.serve(undefined, [])
   await bench.waitFor(await bench.start(), 'waiting')
   await bench.open(page)
-  await goTo(page, 'tools/ask')
-  await expect(page.getByText(/This starts maker with the model that it uses anyway/)).toBeVisible()
   const run = await askFor(page, 'What does each factory cost?')
   await status(page, 'It’s your turn.')
   await expect(page.getByText('It shows <b>all</b> factories.')).toBeVisible()
@@ -90,7 +92,7 @@ test('what is new in what your tool may do is beside “Keep it…”', async ({
     'Read: Run',
   ])
   await expect(rights(page).nth(1).locator('pre')).toHaveText('ls "{folder}\\u{202e}"')
-  // Keeping it is the yes to its command, so that is beside the button once more.
+  // Keeping it is the yes to its command, so the plan begins with it.
   await page.getByRole('button', { name: 'Keep it…' }).click()
   await expect(dialog(page)).toContainText('“Keep it” is also your yes to what it runs')
   await expect(dialog(page)).toContainText('also when they change. You take it back in Tools.')
@@ -277,122 +279,6 @@ test('what you changed meanwhile isn’t overwritten without a yes', async ({ pa
   expect(bench.git('flab', 'show', 'HEAD~1:tools/cost/extension.yaml')).toContain('By hand')
 })
 
-for (const fails of [false, true]) {
-  test(`nothing is asked for while the engine and model aren’t to be seen${fails ? ', and Flab can’t say' : ''}`, async ({
-    page,
-    create,
-  }) => {
-    const bench = await create({ maker: [[{ say: 'I looked at it.' }]] })
-    await bench.serve(undefined, [])
-    const { promise, resolve: release } = Promise.withResolvers<void>()
-    await page.route('**/api/tool-maker', async (route) => {
-      await promise
-      if (fails) await route.abort()
-      else await route.continue()
-    })
-    const asked: string[] = []
-    page.on('request', (request) => {
-      if (request.url().endsWith('/tool-requests')) asked.push(request.url())
-    })
-    await bench.open(page)
-    await goTo(page, 'tools/ask')
-    const text = form(page).getByLabel('What are you missing?')
-    await text.fill('A counter')
-    const button = form(page).getByRole('button', { name: 'Ask an agent' })
-    await expect(button).toHaveAttribute('aria-disabled', 'true')
-    await expect(page.locator('main')).toContainText(
-      'Flab is loading the choices for this request.',
-    )
-    await button.click({ force: true })
-    await text.press('Control+Enter')
-    release()
-    if (fails) {
-      await expect(page.locator('main')).toContainText(
-        'Flab can’t load the choices for this request',
-      )
-      await expect(button).toHaveAttribute('aria-disabled', 'true')
-      await text.press('Control+Enter')
-      await expect(text).toHaveValue('A counter')
-      expect(asked).toEqual([])
-      return
-    }
-    await expect(page.locator('main')).toContainText('This starts maker with')
-    await expect(button).not.toHaveAttribute('aria-disabled', 'true')
-    expect(asked).toEqual([])
-    await button.click()
-    await page.waitForURL(/#tools\/ask\/.+/)
-  })
-}
-
-async function openCounter(page: Page, create: (options: object) => Promise<Bench>) {
-  const bench = await create({ maker: [[{ say: 'I looked at it.' }]] })
-  for (const [name, text] of Object.entries(counter))
-    bench.write(`flab/tools/counter/${name}`, text)
-  bench.commit('flab')
-  await bench.serve(undefined, [])
-  await bench.open(page)
-  await command(page, 'Ask for a change in Counter')
-  await expect(tool(page, 'Counter').getByRole('button', { name: 'Pressed 0' })).toBeVisible()
-  return bench
-}
-
-test('you point at a part with the mouse, and the agent gets it', async ({ page, create }) => {
-  const bench = await openCounter(page, create)
-  const inside = tool(page, 'Counter')
-  const count = inside.getByRole('button', { name: 'Pressed' })
-  await form(page).getByRole('button', { name: 'Choose a part of the tool' }).click()
-  await inside.getByRole('button', { name: 'Pressed 0' }).click()
-  await expect(form(page)).toContainText('About button: “Pressed 0 times”')
-  // The tool noticed nothing, and works again now.
-  await expect(count).toHaveText('Pressed 0 times')
-  await count.click()
-  await expect(count).toHaveText('Pressed 1 times')
-
-  await form(page).getByRole('button', { name: 'Choose another part' }).click()
-  await inside.getByText('two').click()
-  await expect(form(page)).toContainText('About table: “Numbers”, from main.ts, line 12')
-  await form(page).getByLabel('What should change?').fill('Sort this')
-  await form(page).getByRole('button', { name: 'Ask an agent' }).click()
-  await page.waitForURL(/#tools\/ask\/.+/)
-  const run = new URL(page.url()).hash.split('/')[2] as string
-  const { work_item } = JSON.parse(readFileSync(`${bench.data}/runs/${run}/run.json`, 'utf8'))
-  expect(work_item).toBe(
-    `Sort this
-
-The person chose a part of the tool on the screen, and means this one: the block "table".
-It's made in "main.ts", line 12.
-Its label: "Numbers"
-What is written there: "two 2"`,
-  )
-})
-
-test('you point at a part with the keyboard', async ({ page, create }) => {
-  await openCounter(page, create)
-  const inside = tool(page, 'Counter')
-  const count = inside.getByRole('button', { name: 'Pressed' })
-  const choose = form(page).getByRole('button', { name: 'Choose a part of the tool' })
-  await choose.focus()
-  await page.keyboard.press('Enter')
-  await expect(inside.locator('.flab-choosing')).toContainText('button: Pressed 0 times')
-  await expect(page.locator('iframe[title="Counter"]')).toBeFocused()
-  await page.keyboard.press('Tab')
-  await expect(inside.locator('.flab-choosing')).toContainText('table: Numbers')
-  await page.keyboard.press('Shift+Tab')
-  await expect(inside.locator('.flab-choosing')).toContainText('button: Pressed 0 times')
-  await page.keyboard.press('Escape')
-  await expect(inside.locator('.flab-choosing')).toHaveCount(0)
-  await expect(choose).toBeVisible()
-  await choose.focus()
-  await page.keyboard.press('Enter')
-  await expect(inside.locator('.flab-choosing')).toBeVisible()
-  await page.keyboard.press('ArrowDown')
-  await page.keyboard.press('Enter')
-  await expect(form(page)).toContainText('About table: “Numbers”')
-  await expect(count).toHaveText('Pressed 0 times')
-  await form(page).getByRole('button', { name: 'Not about a part' }).click()
-  await expect(choose).toBeVisible()
-})
-
 const ticks = (bench: Bench, pod: string) => {
   const file = bench.path(`home/${pod}.ticks`)
   return existsSync(file) ? readFileSync(file, 'utf8').length : 0
@@ -513,18 +399,6 @@ out.append(answer.result + ': ' + answer.reason)
   await expect(tool(page, 'Three').getByText('Three began')).toBeVisible()
 })
 
-test('on a phone, choosing a part brings the tool into view', async ({ page, create }) => {
-  await page.setViewportSize({ width: 390, height: 700 })
-  await openCounter(page, create)
-  const frame = page.locator('iframe[title="Counter"]')
-  await form(page).getByLabel('What should change?').click()
-  await expect(frame).not.toBeInViewport({ ratio: 0.9 })
-  await form(page).getByRole('button', { name: 'Choose a part of the tool' }).click()
-  await expect(frame).toBeInViewport({ ratio: 0.9 })
-  await tool(page, 'Counter').getByRole('button', { name: 'Pressed' }).click()
-  await expect(form(page)).toContainText('About button')
-})
-
 for (const theme of ['paper', 'night'])
   for (const width of [390, 1440])
     test(`asking fits and can be read, in ${theme} at ${width}`, async ({ page, create }) => {
@@ -548,9 +422,6 @@ for (const theme of ['paper', 'night'])
         expect(await sticksOut(page)).toEqual(fits)
         if (width < 760) expect(await lowControls(page)).toEqual([])
       }
-      await goTo(page, 'tools/change/pods')
-      await expect(slot(page, 'Pods')).toBeVisible()
-      await look()
       await askFor(page, `${long} ${long}`)
       await expect(preview(page).locator('iframe:not(.starting)')).toBeVisible()
       await look()

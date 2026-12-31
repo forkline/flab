@@ -95,10 +95,12 @@ const clock = $derived.by(() => {
   }
 
   time {
+    flex: none;
     margin-left: auto;
     color: var(--flab-text);
     font-weight: 600;
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
   @keyframes turn {

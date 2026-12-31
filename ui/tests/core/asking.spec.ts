@@ -314,7 +314,7 @@ test('after a reload a second press still takes the place of the first', async (
   )
 })
 
-test('a number is what was typed, and a press right after sending says why not', async ({
+test('a number is what was typed, and a press right after typing elsewhere counts', async ({
   page,
   create,
 }) => {
@@ -339,18 +339,23 @@ test('a number is what was typed, and a press right after sending says why not',
   await expect(field(page)).toHaveValue('')
   // More digits than a number of the program can hold.
   await number.fill('9007199254740993')
-  // Right after keys in Flab's own field, a press in the tool is refused, and says why. As above,
-  // what just appeared can't be pressed for a moment.
+  // Right after keys in Flab's own field, what the tool does without a press is refused, and says why.
+  // As above, what just appeared can't be pressed for a moment.
   await expect(async () => {
     await field(page).pressSequentially('a')
     await field(page).press('Backspace')
-    await put.click()
+    await put.evaluate((button) => (button as HTMLElement).click())
     await expect(form.locator('[role=status]').last()).toContainText(
       'Right after you typed or sent something, that takes a few seconds.',
       { timeout: 700 },
     )
   }).toPass({ intervals: [700], timeout: 20_000 })
-  await pressFor(() => put.click(), 'Copies\n- How many: 9007199254740993', page)
+  await expect(field(page)).toHaveValue('')
+  // A person's press counts at once.
+  await field(page).pressSequentially('a')
+  await field(page).press('Backspace')
+  await put.click()
+  await expect(field(page)).toHaveValue('Copies\n- How many: 9007199254740993')
 })
 
 test.describe('with a finger', () => {

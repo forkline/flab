@@ -1,7 +1,7 @@
 /** How soon the command of a tool ends when nobody waits for it. See experiment 20. */
 import { existsSync, readFileSync, rmSync } from 'node:fs'
 import { chromium, type Page } from '@playwright/test'
-import { command, slot, tool } from '../flab.ts'
+import { allowIt, command, slot, tool } from '../flab.ts'
 import { Bench } from './bench.ts'
 
 const rounds = 20
@@ -45,7 +45,7 @@ await openTasks(page)
 // One yes is for all commands of the tool. Each runs once before anything is measured.
 await press(page, 'nothing')
 await slot(page, 'Tasks').getByRole('button', { name: 'Look at it' }).click()
-await page.getByRole('button', { name: 'Allow', exact: true }).click()
+await allowIt(page)
 await page.getByRole('dialog').waitFor({ state: 'detached' })
 for (const name of ['direct', 'ticks', 'leaves']) await press(page, name)
 await slot(page, 'Tasks').getByRole('button', { name: /^Stop/ }).click()
