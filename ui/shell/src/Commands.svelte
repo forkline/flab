@@ -1,18 +1,152 @@
 <script lang="ts">
+/**
+ * Commands, and below them the conversations that have the words. The conversations come a moment
+ * later than the commands, so nothing that they bring moves a command or changes what Enter does.
+ * It is Flab's own dialog: no tool learns what somebody types here, or what is found. See
+ * `docs/decisions/0088-finding-and-deleting.md`.
+ */
+import type { Ref } from '@forkline/flab-tool'
+import { onDestroy, untrack } from 'svelte'
 import { type Command, findCommands } from './commands.ts'
+import { when } from './shared.ts'
+import type { Found, FoundIn } from './talk/source.ts'
+import { Steady } from './talk/steady.svelte.ts'
+import { nearWords, whoWrote } from './talk/words.ts'
+import { exactly, untitled, visibly } from './visibly.ts'
 
 interface Props {
   commands: Command[]
+  /** Finds conversations, the newest first. */
+  search(words: string): Promise<Found>
   onRun(): void
+  onShow(conversation: Ref): void
+  /** To the list of all conversations, with these words in its search. */
+  onFind(words: string): void
   onClose(): void
 }
 
-const { commands, onRun, onClose }: Props = $props()
+const { commands, search, onRun, onShow, onFind, onClose }: Props = $props()
+
+/** Together with their heading and a command, these fit into the list. */
+const most = 5
+
+type Row = { key: string } & (
+  | { is: 'command'; command: Command }
+  | { is: 'talk'; talk: FoundIn }
+  | { is: 'finder' }
+)
 
 let dialog = $state<HTMLDialogElement>()
+let list = $state<HTMLElement>()
+let group = $state<HTMLElement>()
 let query = $state('')
-let chosen = $state(0)
-const found = $derived(findCommands(commands, query))
+
+// The commands
+
+const matching = $derived.by(() => {
+  const seen = new Map<string, number>()
+  return findCommands(commands, query).map((command): Row => {
+    const name = JSON.stringify([command.group, command.label])
+    const number = (seen.get(name) ?? 0) + 1
+    seen.set(name, number)
+    return { key: `command ${name} ${number}`, is: 'command', command }
+  })
+})
+
+// The conversations
+
+/** What the conversations are looked for with. */
+let words = $state('')
+let found = $state.raw<Found>()
+let problem = $state('')
+/** The commands that stood there when the conversations came. */
+let stood = $state.raw<Set<string>>()
+let timer: ReturnType<typeof setTimeout> | undefined
+
+function typed() {
+  chosenKey = undefined
+  if (list) list.scrollTop = 0
+  const now = query.trim()
+  if (now === words) return
+  // What was found for other words says nothing about these.
+  words = now
+  found = stood = undefined
+  problem = ''
+  clearTimeout(timer)
+  if (now) timer = setTimeout(() => void look(now), 150)
+}
+let gone = false
+onDestroy(() => {
+  gone = true
+  clearTimeout(timer)
+})
+
+async function look(wanted: string) {
+  try {
+    const now = await search(wanted)
+    if (gone || wanted !== words) return
+    if (now.conversations.length > 0) stood = new Set(matching.map(({ key }) => key))
+    found = now
+    steady.touch()
+  } catch (error) {
+    if (!gone && wanted === words) problem = String(error)
+  }
+}
+
+/** A conversation counts once it has been at its place for a moment. A command always does. */
+const steady = new Steady(
+  () => {
+    const { left, top, width } = dialog?.getBoundingClientRect() ?? new DOMRect()
+    // Without how far the list is scrolled: the person does that.
+    return [left, top, width, group?.offsetTop ?? 0].map(Math.round).join(' ')
+  },
+  // A key that somebody holds was pressed for what was there before.
+  (event) => event instanceof KeyboardEvent && event.repeat,
+)
+
+// All of it
+
+const first = $derived(stood ? matching.filter(({ key }) => stood?.has(key)) : matching)
+const talks = $derived<Row[]>([
+  ...(found?.conversations ?? [])
+    .slice(0, most)
+    .map((talk): Row => ({ key: `talk ${talk.ref.id}`, is: 'talk', talk })),
+  ...(found && (found.more || found.conversations.length > most)
+    ? [{ key: 'finder', is: 'finder' } as const]
+    : []),
+])
+/** A tool can add a command at any moment. Above the conversations it would move them. */
+const late = $derived(stood ? matching.filter(({ key }) => !stood?.has(key)) : [])
+const rows = $derived([...first, ...talks, ...late])
+
+let chosenKey = $state<string>()
+const chosen = $derived(
+  Math.max(
+    0,
+    rows.findIndex(({ key }) => key === chosenKey),
+  ),
+)
+
+$effect(() => {
+  // A command that went away moves what is below it.
+  if (rows) untrack(() => steady.look())
+})
+
+/** Only what is known: what Flab couldn't read isn't in its search either. */
+const says = $derived.by(() => {
+  if (!words) return ''
+  const none = matching.length === 0 ? 'No command has these words. ' : ''
+  if (problem) return `${none}Flab couldn’t look through your conversations: ${visibly(problem)}`
+  if (!found) return `${none}Looking through your conversations…`
+  const number = found.conversations.length
+  if (number === 0)
+    return none
+      ? 'Flab found no command and no conversation with all of these words. Try fewer.'
+      : 'Flab found no conversation with all of these words.'
+  if (found.more) return `The newest ${most} of more than ${number} conversations with these words.`
+  if (number > most) return `The newest ${most} of ${number} conversations with these words.`
+  return number === 1 ? '1 conversation with these words.' : `${number} conversations with these words.`
+})
 
 let closed = false
 
@@ -24,27 +158,77 @@ function close() {
   onClose()
 }
 
-function run(command: Command | undefined) {
-  if (!command) return
+/** The newest place with the words. If the title has them, the conversation opens where it is. */
+const placeIn = ({ hits }: FoundIn) =>
+  hits.some(({ kind }) => kind === 'title') ? undefined : hits.at(-1)
+
+function press(row: Row | undefined, event: Event) {
+  if (!row || (row.is !== 'command' && !steady.allows(event))) return
   // Closing first gives the keyboard back, and the command may then move it.
   close()
   onRun()
-  command.run()
+  if (row.is === 'command') row.command.run()
+  else if (row.is === 'finder') onFind(words)
+  else {
+    const at = placeIn(row.talk)?.entry
+    onShow(at === undefined ? row.talk.ref : { ...row.talk.ref, at })
+  }
 }
 
 function onkeydown(event: KeyboardEvent) {
+  // Enter also ends a word in a script that is written with help.
+  if (event.isComposing) return
   const step = { ArrowDown: 1, ArrowUp: -1 }[event.key]
-  if (step && found.length) {
-    chosen = (chosen + step + found.length) % found.length
-    document.getElementById(`command-${chosen}`)?.scrollIntoView({ block: 'nearest' })
+  if (step && rows.length) {
+    const next = (chosen + step + rows.length) % rows.length
+    chosenKey = rows[next]?.key
+    document.getElementById(`command-${next}`)?.scrollIntoView({ block: 'nearest' })
   } else if (event.key === 'Enter') {
-    run(found[chosen])
+    press(rows[chosen], event)
   } else {
     return
   }
   event.preventDefault()
 }
 </script>
+
+<svelte:window onresize={() => steady.look()} />
+
+{#snippet option(row: Row, index: number)}
+  <!-- svelte-ignore a11y_click_events_have_key_events: the text field handles the keys -->
+  <!-- biome-ignore lint/a11y/useKeyWithClickEvents: the text field handles the keys -->
+  <div
+    id="command-{index}"
+    role="option"
+    tabindex="-1"
+    class={{ talk: row.is === 'talk' }}
+    aria-selected={index === chosen}
+    aria-disabled={row.is !== 'command' && !steady.ready}
+    onclick={(event) => press(row, event)}
+  >
+    {#if row.is === 'command'}
+      <span>{row.command.label}</span>
+      <small class="quiet">{row.command.group}</small>
+    {:else if row.is === 'finder'}
+      <span>More conversations with these words…</span>
+    {:else}
+      {const { title, product, changed } = $derived(row.talk)}
+      {const place = $derived(placeIn(row.talk))}
+      <span class="title"><bdi>{exactly(title) || untitled}</bdi></span>
+      <small class="quiet">
+        {#if product}<bdi>{visibly(product)}</bdi>{/if}
+        {#if product && changed}·{/if}
+        {#if changed}{when(changed)}{/if}
+      </small>
+      {#if place}
+        <small class="place">
+          <span class="quiet">{whoWrote(place)}</span>
+          <q>{#each nearWords(place.text) as piece, at (at)}{#if piece.found}<mark>{piece.text}</mark>{:else}{piece.text}{/if}{/each}</q>
+        </small>
+      {/if}
+    {/if}
+  </div>
+{/snippet}
 
 <dialog
   bind:this={dialog}
@@ -57,37 +241,41 @@ function onkeydown(event: KeyboardEvent) {
   <input
     type="text"
     role="combobox"
-    aria-label="Find a command"
+    aria-label="Find a command or a conversation"
     aria-expanded="true"
     aria-controls="commands"
-    aria-activedescendant={found.length ? `command-${chosen}` : undefined}
-    placeholder="Find a command"
+    aria-activedescendant={rows.length ? `command-${chosen}` : undefined}
+    placeholder="Find a command or a conversation"
     autocomplete="off"
     spellcheck="false"
     autofocus
     bind:value={query}
-    oninput={() => (chosen = 0)}
+    oninput={typed}
     {onkeydown}
   >
-  <div id="commands" role="listbox" aria-label="Commands">
-    {#each found as command, index (index)}
-      <!-- svelte-ignore a11y_click_events_have_key_events: the text field handles the keys -->
-      <!-- biome-ignore lint/a11y/useKeyWithClickEvents: the text field handles the keys -->
-      <div
-        id="command-{index}"
-        role="option"
-        tabindex="-1"
-        aria-selected={index === chosen}
-        onclick={() => run(command)}
-      >
-        <span>{command.label}</span>
-        <small class="quiet">{command.group}</small>
+  <!-- A press that doesn't count yet leaves the keyboard in the field. -->
+  <!-- svelte-ignore a11y_no_static_element_interactions -->
+  <div
+    bind:this={list}
+    id="commands"
+    role="listbox"
+    tabindex="-1"
+    aria-label="Commands and conversations"
+    onmousedown={(event) => event.preventDefault()}
+  >
+    {#each first as row, index (row.key)}{@render option(row, index)}{/each}
+    {#if talks.length > 0}
+      <!-- biome-ignore lint/a11y/useSemanticElements: a listbox has no fieldset in it -->
+      <div bind:this={group} role="group" aria-labelledby="commands-talks">
+        <div id="commands-talks" class="heading quiet">Conversations</div>
+        {#each talks as row, index (row.key)}{@render option(row, first.length + index)}{/each}
       </div>
+    {/if}
+    {#each late as row, index (row.key)}
+      {@render option(row, first.length + talks.length + index)}
     {/each}
   </div>
-  {#if found.length === 0}
-    <p class="quiet" role="status">No command has these words. Try fewer.</p>
-  {/if}
+  <p class="quiet" role="status">{says}</p>
 </dialog>
 
 <style>
@@ -114,7 +302,7 @@ function onkeydown(event: KeyboardEvent) {
     opacity: 1;
   }
 
-  /* The chosen command shows where the keyboard is. */
+  /* The chosen row shows where the keyboard is. */
   input:focus-visible {
     border-bottom: 2px solid var(--flab-selected-text);
     outline: none;
@@ -160,6 +348,51 @@ function onkeydown(event: KeyboardEvent) {
     cursor: default;
   }
 
+  .heading {
+    padding: 10px 12px 2px;
+    font-size: var(--flab-type-size-small);
+  }
+
+  /* The title and when it changed, and below them the place with the words. */
+  .talk {
+    flex-wrap: wrap;
+    gap: 0 12px;
+    align-content: center;
+    padding-block: 5px;
+  }
+
+  .title {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .title,
+  .place {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .place {
+    flex: 0 0 100%;
+  }
+
+  mark {
+    background: var(--flab-attention-fill);
+    color: var(--flab-attention-text);
+  }
+
+  @media (max-width: 480px) {
+    .title {
+      flex: 0 0 100%;
+    }
+  }
+
+  /* It counts in a moment. */
+  [aria-disabled='true'] {
+    color: var(--flab-text-quiet);
+  }
+
   [role='option']:hover {
     background: var(--flab-quiet);
   }
@@ -171,6 +404,11 @@ function onkeydown(event: KeyboardEvent) {
   }
 
   p {
-    padding: 8px 12px 14px;
+    padding: 8px 12px 6px;
+    font-size: var(--flab-type-size-small);
+  }
+
+  p:empty {
+    padding: 0;
   }
 </style>

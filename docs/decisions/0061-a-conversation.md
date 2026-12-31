@@ -130,7 +130,7 @@ One title, worked out from the two files each time, so that the list, the bar ab
 
 **No limits** for time, turns or cost. Tokens and cost are shown if the engine reports them. OpenCode leaves out what the agents below used, so the screen says "without its 3 agents".
 
-**Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers.
+**Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers. The command palette [finds them too](0088-finding-and-deleting.md).
 
 **Its [title](#its-title)** says something, so that you can tell two apart.
 

@@ -36,6 +36,16 @@
 
 **Everything in the private repository counts, whoever made it.** An engine can add working copies of its own to it, as Claude Code does with `EnterWorktree`. What isn't committed in one that is inside of the conversation's folder is named with its folder. A commit that no branch of your repository has is named with the branch of the private repository that has it. Where Flab can't tell, it says so. The conversation and "Leave as a branch" name those working copies, with the command that brings their commits into your repository. Their files are not in the patch and not in the branch that Flab makes.
 
+**The command palette finds conversations too.** `Ctrl+K`, a word and Enter open one, also an old one that the list doesn't show. It asks the same search as the list of all conversations.
+
+- **Commands come first, and nothing moves them.** The conversations stand below them, under a heading of their own, because their titles are words from outside and could look like a command. A command that a tool adds after that goes below the conversations, so Enter and a press do what they did.
+- **A conversation counts after half a second at its place,** like every button that has just appeared ([0057](0057-the-field-is-flabs.md)), and is pale until then. Enter before that does nothing and isn't kept for later. A command counts at once, as before.
+- **The line below the list says how far the search is,** and nothing in it can be pressed: that Flab still looks, how many it found, that it found none, or why it couldn't look. "None" is said only after an answer. What was found for other words goes with the first new letter.
+- **Five are shown, the newest first.** If there are more, the last row leads to the list of all conversations with the same words in its search. "Find or delete conversations" is a command as well.
+- **One that is found by its title opens where it is.** Otherwise its row quotes the newest place with the words and says who wrote it, and it opens at that place.
+- **Deleting stays in the list of all conversations.** A palette is for quick presses.
+- **No tool learns what you type there or what is found.** The palette is Flab's own dialog, and the search is a request of Flab's page. The conversation that you open reaches tools as any other that you open does.
+
 **All of this is in Flab's own part of the page.** A tool can't delete, and neither can an agent or a connector: the same rule as for sending a message. A program that has Flab's token can delete, as it can send messages.
 
 ## Alternatives
@@ -47,10 +57,14 @@
 | Read all files for each search | Too slow for 1,000 conversations |
 | Delete in the folder where it is | Something that the engine left running could swap a folder for a link between the check and the removal |
 | A trash folder that is emptied later | Delete has to mean it |
+| Commands and conversations in the palette ordered together, by how well they fit | What comes later would move what you are about to press |
+| The palette waits with the commands until the conversations are there | Every command would be slower, for something that is often not wanted |
+| Enter opens the first conversation as soon as it is there | You would open one that you haven't seen |
 
 ## Consequences
 
 - The first search after many changes is slower, because it brings the index up to date. See [experiment 42](../experiments/0042-searching-1000-conversations.md).
+- A conversation that Flab can't read isn't in the search, and neither the palette nor the list says so yet.
 - What a file system keeps of removed files, such as snapshots and backups, is not in Flab's hands. Neither is what an engine keeps elsewhere ([experiment 28](../experiments/0028-writing-while-agents-work.md)) or what a model's provider got.
 - What a browser kept of a deleted conversation, such as a text that was never sent, goes when that browser shows the list or the conversation again.
 - One that goes on elsewhere, on Forkline ([0084](0084-forkline-on-the-map.md)), isn't a conversation of Flab: it isn't in the list and the search doesn't find it, it can't be deleted and has no copy to remove, and a text to it stays in the browser until you send or empty it.

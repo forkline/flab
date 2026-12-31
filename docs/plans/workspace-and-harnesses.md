@@ -132,7 +132,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | W2 | The list beside the conversation shows new, failed, pinned, later and done, by product or repository, and you set them there. "New" is a group of its own. Each row names its engine and its product. "Done" offers to remove the private copy. "Done" and "Later" can be undone. | 2 parts, 700 | W1, W18 | Open |
 | W19 | [The arrangement of Work](#the-arrangement-of-work): the list on the left, the narrow bar, and room on the right for one tool. After "Arrange", one small button takes the place of the row "Arranged only on this computer". | 250 | With W2 | Open |
 | W3 | Open a file or the folder of a conversation in your editor. The button for the folder is in the title of the conversation. | 250 | 0b for its button. The core can begin now. | Open |
-| W21 | An address for each conversation, for a reload, the way back, a link and a notification. The palette finds conversations, also old ones. | 2 parts, 300 | 0b | Open |
+| W21 | An address for each conversation, for a reload, the way back, a link and a notification. The palette finds conversations, also old ones ([0088](../decisions/0088-finding-and-deleting.md)). | 2 parts, 300 | 0b | The palette is done. The address is open |
 | W4 | A notification of the system when a conversation asks or comes back, and not while you look at it. A press on it opens that conversation. | 300 | D7, W21, 0b for its message. The window can begin now. | Open |
 | H1 | The module for harnesses, and the description in the record and the API | 500 | 0b | Merged |
 | H2 | The core, the page and the terminal read the description | 400 | H1 | Merged |

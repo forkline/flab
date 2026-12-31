@@ -1,7 +1,7 @@
 /** What a conversation is doing, in words. */
 import { type Conversation, readWhen } from '@forkline/flab-tool'
 import { visibly } from '../visibly.ts'
-import type { EngineCheck } from './source.ts'
+import type { EngineCheck, FoundIn } from './source.ts'
 
 export const sizeOf = (bytes: number | undefined) => {
   if (bytes === undefined) return 'gone'
@@ -105,4 +105,24 @@ export function statusOf(talk: Conversation): string {
   if (lost) return `The engine couldn’t load this conversation again: ${reasonOf(lost)}.`
   if (!runner) return 'It’s your turn. No engine is running, and your next message starts it again.'
   return 'It’s your turn.'
+}
+
+type Hit = FoundIn['hits'][number]
+const whose = { title: 'Title', message: 'You wrote', answer: 'The engine wrote' }
+/** Whose words a search found. */
+export const whoWrote = (hit: Hit) =>
+  !hit.below ? whose[hit.kind] : hit.by ? `${visibly(hit.by)} wrote` : 'An agent below wrote'
+
+/**
+ * What a search found, for one short line: only the end of what is before the words, so that they
+ * are on the screen. Nothing in it can look like anything else.
+ */
+export function nearWords(text: Hit['text']) {
+  return text.map(({ text, found }, at) => {
+    const line = text.replace(/\s+/g, ' ')
+    const letters = [...line]
+    if (at > 0 || found || letters.length <= 24) return { text: visibly(line), found }
+    const end = letters.slice(-20).join('')
+    return { text: `…${visibly(end.slice(end.indexOf(' ') + 1))}`, found }
+  })
 }
