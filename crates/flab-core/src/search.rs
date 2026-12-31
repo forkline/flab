@@ -332,7 +332,7 @@ impl Search {
             }
             let one = found.last_mut().expect("one was added");
             // The title comes last here. Whoever shows a conversation has to know that it has them.
-            let is_title = id % EACH == 0;
+            let is_title = id.is_multiple_of(EACH);
             if is_title || one.ids.len() < HITS {
                 one.ids.push(id);
             } else {
