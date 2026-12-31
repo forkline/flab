@@ -254,11 +254,9 @@ fn a_request_comes_with_what_there_is_to_know_about_its_files() {
 fn a_record_from_before_is_still_shown() {
     let (chat, runner) = start(&[turn(&[command("make", "x", "/copy")])]);
     wait_for(&chat, "r1");
-    let file = chat.run_dir().join("events.jsonl");
-    chat.answer("r1", Choice::No).unwrap();
-    report(runner);
-    let lines = fs::read_to_string(&file).unwrap();
-    let before = lines.lines().map(|line| {
+    let file = chat.dir().join("events.jsonl");
+    let written = fs::read_to_string(&file).unwrap();
+    let before = written.lines().map(|line| {
         let mut event: Value = serde_json::from_str(line).unwrap();
         if event["type"] == "permission.waiting" {
             let shows = event.as_object_mut().unwrap().remove("shows");
@@ -266,19 +264,14 @@ fn a_record_from_before_is_still_shown() {
         }
         format!("{event}\n")
     });
-    // Up to the question, as if nobody had answered.
-    let mut text = String::new();
-    for line in before {
-        let is_question = line.contains(r#""permission.waiting""#);
-        text += &line;
-        if is_question {
-            break;
-        }
-    }
-    fs::write(&file, text).unwrap();
+    // The runner waits and writes nothing, so its record can be another one for a moment.
+    fs::write(&file, before.collect::<String>()).unwrap();
     let open = chat.look().open.remove(0);
+    fs::write(&file, written).unwrap();
     assert_eq!((open.id.as_str(), open.shows), ("r1", None));
     assert_eq!(open.request["toolCall"]["rawInput"]["command"], "make");
+    chat.answer("r1", Choice::No).unwrap();
+    report(runner);
 }
 
 /// The text of a path can stay the same while it comes to lead somewhere else.

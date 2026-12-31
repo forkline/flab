@@ -33,4 +33,5 @@ The first release.
 - Setting up a connection on the page is your yes to it. It asks again only if somebody else's change gives it another server, token or program.
 - "Update" of an extension happens at once and says what changed, with the way back. It asks first only if the new version can do more.
 - When an engine answers with an error, such as a reached limit, you get its own sentence, and how long to wait if it says so.
+- What an engine asks to do reads easily. The file stands there once, from the folder of the conversation on, and one that is outside of it keeps its whole path and is named as outside. The lines have the numbers of the file. What a setting of a tool means is said in words, and what Flab doesn't know is one press away. The question takes at most half of the window, except on a phone with its keyboard open.
 - In a question that a tool opened, the button that says yes counts after half a second. So a click that was meant for the tool allows nothing. “No” and Esc count at once.

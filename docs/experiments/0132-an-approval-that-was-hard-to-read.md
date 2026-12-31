@@ -25,7 +25,7 @@ OpenCode sends the whole file before and after by itself, so its numbers were ri
 
 ## Does the file then say what was shown?
 
-A new test lets the real engines change a file, for five changes each: some words in the middle, a text at two places, a line that goes away, the last line, and a text with spaces at its end. It compares the change on the card with the file after the yes.
+A new test lets the real engines change a file, for five changes each: some words in the middle, a text at two places, a line that goes away, the last line, and a text with spaces at its end. It compares the change on the card with the file after the yes. It was the same in all ten cases. When Claude Code takes the text of a line away, it takes the end of the line too, and the adapter knows that.
 
 ## What was considered
 
