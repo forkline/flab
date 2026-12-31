@@ -315,7 +315,7 @@ fn own_files(folder: &Path) -> (Vec<String>, usize, Option<String>, String) {
 /// doesn't prove it: a person can have one with a similar name, or with the same. So it also has to
 /// hold what Flab writes there. `sessions` are those that the engine gave this conversation.
 fn is_flabs(dir: &Path, sessions: &[String], name: &str, about: &Metadata) -> bool {
-    // Not a link, which would be followed, or a pipe, which would never be read to its end.
+    // Only an ordinary file.
     if !about.is_file() || about.len() > LARGEST_OWN {
         return false;
     }
