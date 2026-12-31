@@ -1,10 +1,10 @@
 /** Pictures of the list beside the conversation, with a fake engine. */
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, expect, type Page } from '@playwright/test'
-import { command, resize, slot } from '../flab.ts'
+import { command, resize, slot, tool } from '../flab.ts'
 import { Bench, type Step } from './bench.ts'
-import { asks, openList, openTalk, rowOf, talk } from './talking.ts'
+import { asks, openList, openTalk, rowOf, strip, talk } from './talking.ts'
 
 const folder = join(
   process.env.SCREENSHOTS ?? join(import.meta.dirname, '../../screenshots'),
@@ -125,6 +125,52 @@ try {
     }
   }
 } finally {
-  await browser.close()
+  for (const context of browser.contexts()) await context.close()
   await bench.close()
+}
+
+// A message that can't be sent: in the list, on Today, and opened.
+const unsent = await Bench.create({ talk: [[{ say: 'The cent is in the tax.' }]] })
+try {
+  const listed = async () => (await unsent.flab('conversations')).conversations
+  await unsent.talk('Why is a cent missing on some receipts?')
+  await expect.poll(async () => (await listed())[0]?.came, { timeout: 20_000 }).toBeTruthy()
+  const { engines } = JSON.parse(readFileSync(join(unsent.data, 'settings.json'), 'utf8'))
+  unsent.changeSettings({ engines: { ...engines, opencode: [unsent.path('no-such-engine')] } })
+  await unsent.talk('Round once at the end')
+  const held = async () => (await listed()).some((one: { held?: string }) => one.held)
+  await expect.poll(held, { timeout: 20_000 }).toBe(true)
+  await unsent.serve()
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+  await openTalk(page, unsent)
+  for (const theme of themes) {
+    await page.evaluate((theme) => localStorage.setItem('theme', theme), theme)
+    await page.reload()
+    for (const width of widths.filter((width) => width !== 1024)) {
+      await resize(page, { width, height: width < 500 ? 844 : 900 })
+      const shot = async (name: string) => {
+        await page.mouse.move(0, 0)
+        await page.screenshot({ path: join(folder, `${name}-${theme}-${width}.png`) })
+      }
+      await command(page, 'Go to Today')
+      const row = tool(page, 'Needs you').getByText('Your message wasn’t sent')
+      await expect(row).toBeVisible()
+      await row.scrollIntoViewIfNeeded()
+      await page.waitForTimeout(500)
+      await shot('unsent-today')
+      await command(page, 'New conversation')
+      await openList(page)
+      await expect(rowOf(page, /^Round once/)).toContainText('Your message wasn’t sent')
+      await page.waitForTimeout(700)
+      await shot('unsent-list')
+      await rowOf(page, /^Round once/).click()
+      await expect(talk(page).getByText('Round once at the end').first()).toBeVisible()
+      await expect(strip(page)).toBeVisible()
+      await page.waitForTimeout(700)
+      await shot('unsent-open')
+    }
+  }
+} finally {
+  await browser.close()
+  await unsent.close()
 }
