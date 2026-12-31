@@ -130,7 +130,7 @@ impl Tools {
                     gone.push(tool.clone());
                 }
                 let message = format!("Take back the tool {tool}");
-                let one = plan(tools, tool, now, files, message, Vec::new())?;
+                let one = plan(tools, tool, now, files, message, Vec::new(), Vec::new())?;
                 planned.extend(one.map(|one| (tool.clone(), one)));
             }
         }

@@ -438,6 +438,55 @@ fn keeping_a_tool_is_the_yes_to_its_commands() {
 }
 
 #[test]
+fn the_plan_is_shown_again_when_the_commands_are_others_by_then() {
+    const PLACE: &str = "flab/tools/pods";
+    let about = |commands: &str| format!("kind: tool\ntitle: Pods\ncommands:\n{commands}");
+    let one = about("  say: echo one\n");
+    let two = about("  say: echo one\n  more: echo two\n");
+    let three = about("  say: echo one\n  more: echo two\n  last: echo three\n");
+    let talk = Talk::begin(&[
+        ("tools/pods/extension.yaml", &one),
+        ("tools/pods/main.ts", "document.title = 'Pods'\n"),
+    ]);
+    let server = &talk.flab.server;
+    ready(server, "pods");
+    let has = |command: &str| {
+        wait_for(server, "pods", command, |tool| {
+            tool["commands"][command].is_string()
+        })
+    };
+    // The agent changes only the code.
+    let replace = json!([{"file": "main.ts", "old": "'Pods'", "new": "'My pods'"}]);
+    talk.call("show_tool", json!({"name": "pods", "replace": replace}))
+        .unwrap();
+    let (_, seen) = talk.flab.ask("pods", &talk.take(1), None);
+    let seen = &seen["plan"];
+    assert_eq!(seen["runs"], json!(["echo one"]), "{seen}");
+    assert_eq!(seen["files"].as_array().unwrap().len(), 1, "{seen}");
+
+    talk.flab
+        .bench
+        .write(&format!("{PLACE}/extension.yaml"), &two);
+    let (_, again) = talk.flab.ask("pods", &talk.take(1), Some(&seen["agree"]));
+    assert_eq!(again["result"], "plan", "{again}");
+    let again = &again["plan"];
+    assert_eq!(again["runs"], json!(["echo one", "echo two"]), "{again}");
+    let code = format!("{PLACE}/main.ts");
+    assert!(!talk.flab.read(&code).contains("My pods"));
+    assert_eq!(has("more")["allowed"], json!([]));
+
+    // The same if the code is there already, so that there is nothing left to write.
+    talk.flab
+        .bench
+        .write(&format!("{PLACE}/extension.yaml"), &three);
+    talk.flab.bench.write(&code, "document.title = 'My pods'\n");
+    let (_, same) = talk.flab.ask("pods", &talk.take(1), Some(&again["agree"]));
+    assert_eq!(same["result"], "same", "{same}");
+    assert_eq!(has("last")["allowed"], json!([]));
+    assert_eq!(talk.run("pods", None)["result"], "asks");
+}
+
+#[test]
 fn an_agent_cant_hand_over_what_isnt_a_tool() {
     let talk = Talk::begin(&[]);
     let show = |arguments: Value| talk.call("show_tool", arguments).unwrap_err();

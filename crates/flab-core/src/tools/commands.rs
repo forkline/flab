@@ -245,6 +245,13 @@ impl Approval {
 }
 
 impl Current {
+    /// Stands for all that the question of a tool shows: this command, and the others that the yes is
+    /// for too.
+    fn asked(&self) -> String {
+        let seen = serde_json::json!([self.content, self.others]);
+        hex(&Sha256::digest(seen.to_string()))
+    }
+
     fn counts_for(&self) -> CountsFor {
         match self.made_in {
             Some(_) => CountsFor::Making,
@@ -431,6 +438,7 @@ impl Tools {
         let question = self.question(name, current, None).await?;
         Ok(Question {
             others: current.others.clone(),
+            content: current.asked(),
             counts_for: Some(current.counts_for()),
             ..question
         })
@@ -479,9 +487,10 @@ impl Tools {
         let preview = preview.map(str::to_owned);
         self.blocking(tool, move |tools, tool| {
             let current = tools.current(tool, &name, preview.as_deref())?;
-            if current.content != content {
+            if current.asked() != content {
                 return Err(Error::Conflict(format!(
-                    "the command `{name}` has changed since you saw it, so it isn't allowed"
+                    "the commands of {tool} have changed since you saw them, so `{name}` isn't \
+                     allowed"
                 )));
             }
             if let Some(id) = &current.made_in {

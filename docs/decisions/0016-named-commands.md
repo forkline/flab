@@ -46,7 +46,7 @@ How a command is written, with every field and number, is in [Extending Flab](..
 - **A yes belongs to a folder.** A tool of the same name in another repository asks for itself.
 - **A preview goes by the conversation that made it.** An agent can show a new version of any tool without a question, also of one that you kept long ago. So your yes to that tool says nothing about the preview, and the yes of one conversation nothing about another. Asking for a tool on the page works like a conversation of its own.
 - **Only a page that is signed in can allow something.** A program with Flab's token can't, and neither can an agent or a page in the name of a tool. Whoever has the token can run what you allowed. The mark that says which conversation made a preview is written by Flab, and no agent can choose it.
-- **The answer names what was on the screen.** If the command is different by then, Flab shows it again.
+- **The answer names what was on the screen.** That is the command and the others that the yes is for, and beside "Keep it" all commands of the tool. If one of them is different by then, Flab shows them again, also when the tool already has all that you wanted to keep.
 - **What you allowed is in Flab's data folder and never in Git,** with when and by whom. The Tools workspace shows it, and takes it back. A yes to one command from before 29 December 2026 still counts for that command.
 
 **What runs is one version:**
@@ -65,7 +65,7 @@ How a command is written, with every field and number, is in [Extending Flab](..
 - **The line in the panel is there in full,** also if it leaves the tool little room. The tool waits anyway.
 - **"Allow" counts after half a second,** as every button that appears by itself does ([0057](0057-the-field-is-flabs.md#no-button-counts-right-after-it-appeared)). The question of an action comes right after a press in the tool, and the next press there would be on its way already. "Don't allow" and `Esc` count at once, and the way back has the focus.
 - **Without your answer, the tool waits.**
-- **After a "no", the tool gets no for that command until it's opened or loaded again,** or the command changes. So it can't ask until you give in.
+- **After a "no", the tool gets no for that command until it's opened or loaded again,** or one of its commands changes. So it can't ask until you give in.
 
 ### A command runs in a new folder and ends when nobody waits
 

@@ -237,6 +237,33 @@ fn one_yes_is_for_all_commands_of_the_tool_and_for_what_they_become() {
     question(&server, "new", &none);
 }
 
+#[test]
+fn the_question_comes_again_when_the_other_commands_are_others_by_then() {
+    let bench = with_commands("  say: echo one\n  more: echo two", &[]);
+    let server = serve(&bench);
+    ready(&server, "pods");
+    let none = json!({});
+    let page = Page::open(&bench, &server);
+    let seen = question(&server, "say", &none);
+    assert_eq!(seen["others"], json!(["echo two"]));
+
+    write_commands(
+        &bench,
+        "  say: echo one\n  more: echo two\n  last: echo three",
+    );
+    wait_for(&server, "pods", "one more command", |tool| {
+        tool["commands"]["last"].is_string()
+    });
+    let (status, refusal) = allow(&page, &seen);
+    assert_eq!(status, 409, "{refusal}");
+    assert_eq!(tool(&server, "pods")["allowed"], json!([]));
+
+    let again = question(&server, "say", &none);
+    assert_eq!(again["others"], json!(["echo two", "echo three"]));
+    assert_eq!(allow(&page, &again).0, 200);
+    assert_eq!(run(&server, "last", &none)["output"], "three\n");
+}
+
 /// Flab wrote down a yes to each command before.
 #[test]
 fn a_yes_to_one_command_from_before_still_counts_for_it() {

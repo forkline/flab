@@ -495,7 +495,7 @@ impl Tools {
                     message,
                     lost,
                 } => {
-                    let one = plan(repository, tool, now, files, message, lost)?;
+                    let one = plan(repository, tool, now, files, message, lost, Vec::new())?;
                     planned.extend(one.map(|one| (tool.clone(), one)));
                 }
                 Wanted::Changed { .. } => {
