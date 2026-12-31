@@ -6,7 +6,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium, type Page } from '@playwright/test'
 import { Bench } from './bench.ts'
-import { answers, broken, saying, waiting } from './engines-said.ts'
+import { answers, broken, saying, waiting, withClaude } from './engines-said.ts'
 import { menu, openChoice, openTalk } from './talking.ts'
 
 const folder = process.env.SCREENSHOTS ?? join(import.meta.dirname, '../../screenshots/engines')
@@ -54,6 +54,17 @@ for (const theme of ['paper', 'night']) {
     await page.getByRole('listitem', { name: 'An engine' }).locator('.line').first().click()
     await take('setup-results')
     await setup.close()
+
+    const last = await Bench.create()
+    last.standIn()
+    withClaude(last)
+    last.changeSettings({ engines: { opencode: waiting(last, 'first') }, tool_maker: undefined })
+    await last.serve()
+    await open(last, page, 'setup')
+    await page.getByRole('button', { name: 'Check your engines' }).click()
+    await page.getByText('answers too, new conversations').waitFor()
+    await take('setup-nobody-waits')
+    await last.close()
 
     const named = await Bench.create()
     named.standIn()

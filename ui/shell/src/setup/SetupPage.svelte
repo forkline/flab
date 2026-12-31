@@ -3,7 +3,7 @@
  * Setup: the few steps until Flab works, one at a time, and then a first run. What is set up is
  * changed in Settings. Only a person on Flab's page can do any of it. See `docs/decisions/0102`.
  */
-import { tick, untrack } from 'svelte'
+import { onDestroy, tick, untrack } from 'svelte'
 import type { FlabApi } from '../api.ts'
 import Row from '../form/Row.svelte'
 import Icon from '../Icon.svelte'
@@ -17,7 +17,7 @@ import FlabForm from './FlabForm.svelte'
 import GitForm from './GitForm.svelte'
 import LocateForm from './LocateForm.svelte'
 import type { ReadyNow } from './now.svelte.ts'
-import { Page, shortPath, show } from './page.svelte.ts'
+import { isLost, Page, shortPath, show } from './page.svelte.ts'
 import { byProduct, engineTitle, installed, mainEngine, othersTried, type Part, runnable, toDos } from './todos.ts'
 import '../form/form.css'
 
@@ -40,11 +40,12 @@ interface Props {
 const { api, ready, part, thenLook, onChanged, onStartRun, onSettings, onCommands }: Props = $props()
 
 const page = untrack(() => new Page(ready, onChanged, () => void next()))
+onDestroy(page.leave)
 
 const now = $derived(ready.now)
 /** The person closed the step that opens by itself. */
 const CLOSED = 'none'
-const todos = $derived(now ? toDos(now) : [])
+const todos = $derived(now ? toDos(now, page.tries.going) : [])
 /** The first that can be done now, unless the person opened another one. */
 const first = $derived(todos.find((one) => !one.waits)?.part)
 /** The engines that were tried beside the one that works now, which people can still look at. */
@@ -108,6 +109,18 @@ async function next() {
   if (open && open !== CLOSED) await show(`row-${open}`, true)
   else await show('first-run', false)
 }
+
+/** Whether the step of the engine was done, as far as this page knew. */
+let had: boolean | undefined
+$effect(() => {
+  const has = now && !todos.some((one) => one.part === 'engine')
+  untrack(() => {
+    // A try that somebody pressed finished the step, and took the button that had the keyboard along.
+    if (had === false && has && page.tries.asked.size > 0)
+      void tick().then(() => (isLost() ? next() : undefined))
+    had = has
+  })
+})
 
 /** An address named a part. What is done already is changed in Settings. */
 function go(name: string) {

@@ -4,7 +4,7 @@ import Told from '../form/Told.svelte'
 import { visibly } from '../visibly.ts'
 import EngineResults from './EngineResults.svelte'
 import type { Page } from './page.svelte.ts'
-import { engineTitle, installed, mainEngine, missingChosen, pressToCheck } from './todos.ts'
+import { engineTitle, installed, mainEngine, missingChosen, offered, pressToCheck, undecided } from './todos.ts'
 
 const { page }: { page: Page } = $props()
 
@@ -14,11 +14,12 @@ const found = $derived(installed(now))
 /** Nothing is left that a press could try. */
 const isBusy = $derived(found.every(({ name }) => page.tries.going.has(name)))
 const missing = $derived(missingChosen(now))
-/** One that works, while the one that new conversations use doesn't. */
-const other = $derived(
-  missing.length > 0 || engine?.tried?.ok ? undefined : found.find((one) => one.tried?.ok),
-)
+const other = $derived(offered(now, page.tries.going))
+/** Those whose answer would still change the engine of new conversations. */
+const waited = $derived(undecided(now, page.tries.going))
+const usual = $derived(found.find((one) => one.default))
 const model = $derived(now.settings.values['conversation.model'])
+const isNamed = $derived(now.settings.values['conversation.engine'].set || model.set)
 let looking = $state(false)
 
 async function lookAgain() {
@@ -62,7 +63,14 @@ async function lookAgain() {
   {#if other}
     <div class="note">
       <p role="status">
-        {visibly(other.title)} answered, but new conversations use {visibly(engine.title)}.
+        {#if waited.length > 0}
+          {visibly(other.title)} answered.
+          {waited.length === 1 ? `If ${visibly(waited[0]?.title ?? '')} answers too, new conversations use that one.` : 'If another one answers too, new conversations may use that one.'}
+        {:else if usual}
+          {visibly(other.title)} answered, but new conversations use {visibly(usual.title)}.
+        {:else}
+          {visibly(other.title)} answered, but new conversations don’t use it yet.
+        {/if}
         {#if model.set}Another engine also clears the model “{visibly(String(model.value))}”.{/if}
       </p>
       <button class="main" onclick={() => void page.use('conversation.engine', other.name)}>
@@ -72,7 +80,9 @@ async function lookAgain() {
   {/if}
   <p>
     Flab starts {found.length > 1 ? 'each of them' : 'it'} and opens an empty session. No model is asked.
-    {#if found.length > 1}You can go on as soon as one answers.{/if}
+    {#if found.length > 1}
+      You can go on as soon as {isNamed && usual ? visibly(usual.title) : 'one'} answers.
+    {/if}
   </p>
   <div class="buttons">
     <button

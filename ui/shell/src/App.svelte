@@ -852,7 +852,7 @@ $effect(() => {
   untrack(() => void readyNow?.read())
 })
 /** How much of what Flab needs is missing. */
-const toDo = $derived(readyNow?.now ? toDos(readyNow.now).length : 0)
+const toDo = $derived(readyNow?.now ? toDos(readyNow.now, readyNow.tries.going).length : 0)
 
 /** Flab sends no events for products and some mistakes in tools, because you change their files with your own editor. */
 function lookAgain() {

@@ -1,15 +1,27 @@
 /** Engines that wait, fail and say things about themselves, for the tests and for the pictures. */
+import { join } from 'node:path'
 import type { Page } from '@playwright/test'
 import type { Bench } from './bench.ts'
 
-/** Starts once the file `name` is there, or by itself after a while, so that nothing stays behind. */
+/**
+ * Starts once the file `name` is there, or by itself after a while, so that nothing stays behind.
+ * Writes its name into `waiting.log` as soon as Flab starts it.
+ */
 export const waiting = (bench: Bench, name: string) => [
   'sh',
   '-c',
-  `for i in $(seq 1200); do test -e '${bench.path(name)}' && break; sleep 0.02; done; exec "$@"`,
+  `echo '${name}' >> '${bench.path('waiting.log')}'; for i in $(seq 1200); do test -e '${bench.path(name)}' && break; sleep 0.02; done; exec "$@"`,
   'sh',
   ...bench.engine(name, []),
 ]
+
+/** An installed Claude Code, which Flab finds by itself, and which answers. */
+export function withClaude(bench: Bench) {
+  const target = process.env.FLAB_TARGET ?? join(import.meta.dirname, '../../../target')
+  bench.variables.FAKE_CLAUDE = bench.path('claude')
+  bench.variables.FLAB_CLAUDE = join(target, 'debug/examples/fake-claude')
+  bench.write('claude/script.json', JSON.stringify({ turns: [] }))
+}
 
 /** Never answers, and writes a line for each start. */
 export const broken = (bench: Bench) => [

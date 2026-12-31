@@ -11,7 +11,9 @@ const { page }: { page: Page } = $props()
 
 function wordFor({ name, tried }: ReadyEngine) {
   // Flab couldn't try it, or didn't let it be used. That says nothing about the engine.
-  if (page.tries.refused[name] !== undefined) return 'That didn’t work'
+  if (page.tries.elsewhere.has(name)) return 'Being tried…'
+  if (page.tries.going.has(name)) return 'Starting it…'
+  if (page.tries.why(name) !== undefined) return 'That didn’t work'
   if (!tried) return 'Not checked yet'
   return tried.ok ? 'Answered' : 'Didn’t answer'
 }
@@ -20,13 +22,13 @@ function wordFor({ name, tried }: ReadyEngine) {
 <ul class="results" aria-label="Engines on this computer">
   {#each installed(page.now) as one (one.name)}
     {const isTried = $derived(page.tries.going.has(one.name))}
-    {const refused = $derived(page.tries.refused[one.name])}
+    {const refused = $derived(page.tries.why(one.name))}
     {const hasFailed = $derived(refused !== undefined || one.tried?.ok === false)}
     <li>
       <div class="line">
         <b>{visibly(one.title)}</b>
         <span role="status" class={['small', hasFailed && !isTried ? 'label bad' : 'quiet']}>
-          {isTried ? 'Starting it…' : wordFor(one)}
+          {wordFor(one)}
         </span>
       </div>
       {#if hasFailed && !isTried}
