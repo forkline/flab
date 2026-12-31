@@ -1007,6 +1007,16 @@ impl<'a> Runner<'a> {
             }
             let model = session.model();
             self.record(Event::ModelSet { model }).map_err(internal)?;
+            // An engine can have a mode only with some models.
+            let modes = session.modes();
+            if modes != self.talk.modes() {
+                self.record(Event::ModeSet {
+                    mode: session.mode(),
+                    modes,
+                    chosen: None,
+                })
+                .map_err(internal)?;
+            }
         }
         // OpenCode doesn't pass on the main agent's words if a message comes while it goes on by
         // itself. See `docs/experiments/0028-writing-while-agents-work.md`.

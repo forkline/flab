@@ -263,6 +263,11 @@ pub(crate) trait Harness: Sync {
         None
     }
 
+    /// Why a session doesn't offer this mode, if it is one that the engine has only sometimes.
+    fn why_not_in(&self, _mode: &str) -> Option<&'static str> {
+        None
+    }
+
     /// How long a new session waits for the engine to list Flab's operations, and after that for it
     /// to read what it was told.
     fn waits_for_tools(&self) -> Option<(Duration, Duration)> {

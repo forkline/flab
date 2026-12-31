@@ -4,7 +4,9 @@
 //! The variable `FAKE_CLAUDE` names a folder. `script.json` there is `{"turns": [[step, ...]]}`,
 //! and may name a `version`, whether a resumed session forgets what it used (`forgets`), and how
 //! to fail at the start (`start`: `garbage` or `exit`). With `lingers` it doesn't end when its input
-//! closes. What it got is added to `got.jsonl`.
+//! closes. It begins with `model` and in `mode`, and `own_mode` is the one of the person's settings,
+//! if that is another, as in a session that goes on in plan mode. It refuses a mode where Claude Code
+//! does. What it got is added to `got.jsonl`.
 
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -14,6 +16,8 @@ use std::time::Duration;
 use std::{env, path::PathBuf, thread};
 
 use serde_json::{Value, json};
+
+const BYPASS: &str = "bypassPermissions";
 
 struct Fake {
     session: String,
@@ -89,9 +93,10 @@ fn main() {
         state["tokens"] = json!([0, 0, 0, 0]);
         state["cost"] = json!(0.0);
     }
+    let own_mode = script["own_mode"].as_str().or(script["mode"].as_str());
     let mut settings = json!({
         "mode": script["mode"].as_str().unwrap_or("default"),
-        "model": "claude-fake", "effort": "high",
+        "model": script["model"].as_str().unwrap_or("claude-fake"), "effort": "high",
     });
     let mut fake = Fake {
         session,
@@ -127,7 +132,8 @@ fn main() {
                         }
                         let model = |value: &str, full: &str| {
                             json!({"value": value, "resolvedModel": full, "displayName": value,
-                                "supportedEffortLevels": ["low", "high"]})
+                                "supportedEffortLevels": ["low", "high"],
+                                "supportsAutoMode": has_auto(&value.into())})
                         };
                         success(
                             id,
@@ -142,22 +148,45 @@ fn main() {
                     "get_settings" => {
                         let applied = json!({"model": settings["model"],
                             "effort": settings["effort"]});
+                        let own = json!({"secret": "s", "permissions": {"defaultMode": own_mode}});
+                        let sources = json!([{"source": "userSettings", "settings": own}]);
                         success(
                             id,
-                            &json!({"applied": applied, "effective": {"secret": "s"}}),
+                            &json!({"applied": applied, "effective": own, "sources": sources}),
                         );
                     }
-                    "set_permission_mode" if request["mode"] == "nope" => send(&json!({
-                        "type": "control_response",
-                        "response": {"subtype": "error", "request_id": id,
-                            "error": "Cannot set permission mode"},
-                    })),
+                    "set_permission_mode" if request["mode"] == "nope" => {
+                        refuse(id, "Cannot set permission mode");
+                    }
+                    "set_permission_mode"
+                        if request["mode"] == BYPASS && own_mode != Some(BYPASS) =>
+                    {
+                        refuse(
+                            id,
+                            "Cannot set permission mode to bypassPermissions because the session \
+                             was not launched with --dangerously-skip-permissions",
+                        );
+                    }
+                    "set_permission_mode"
+                        if request["mode"] == "auto" && !has_auto(&settings["model"]) =>
+                    {
+                        refuse(
+                            id,
+                            "Cannot set permission mode to auto: auto mode unavailable for this \
+                             model",
+                        );
+                    }
                     "set_permission_mode" => {
                         settings["mode"] = request["mode"].clone();
                         success(id, &json!({"mode": settings["mode"]}));
                     }
                     "set_model" => {
                         settings["model"] = request["model"].clone();
+                        if settings["mode"] == "auto" && !has_auto(&settings["model"]) {
+                            settings["mode"] = "default".into();
+                            send(&json!({"type": "system", "subtype": "status",
+                                "permissionMode": "default"}));
+                        }
                         success(id, &json!({"model": "claude-other"}));
                     }
                     "apply_flag_settings" => {
@@ -217,6 +246,18 @@ fn success(id: &Value, response: &Value) {
         "type": "control_response",
         "response": {"subtype": "success", "request_id": id, "response": response},
     }));
+}
+
+fn refuse(id: &Value, why: &str) {
+    send(&json!({
+        "type": "control_response",
+        "response": {"subtype": "error", "request_id": id, "error": why},
+    }));
+}
+
+/// The model `other` is like an older one, which has no such mode.
+fn has_auto(model: &Value) -> bool {
+    !matches!(model.as_str(), Some("other" | "claude-other"))
 }
 
 impl Fake {

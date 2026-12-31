@@ -1415,7 +1415,13 @@ test('how much an engine asks is chosen where its model is, and nothing warns of
   create,
 }) => {
   const bench = await create({ talk: [] })
-  claude(bench, { key: 'ANTHROPIC_API_KEY', turns: [[{ say: 'One.' }], [{ say: 'Two.' }]] })
+  // One that takes the mode that asks nothing, and begins in another.
+  claude(bench, {
+    key: 'ANTHROPIC_API_KEY',
+    mode: 'plan',
+    own_mode: 'bypassPermissions',
+    turns: [[{ say: 'One.' }], [{ say: 'Two.' }]],
+  })
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Hello')
@@ -1423,7 +1429,7 @@ test('how much an engine asks is chosen where its model is, and nothing warns of
   await openChoice(page)
   const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
   await expect(menu(page)).toContainText('paid by use')
-  await expect(mode).toHaveValue('default')
+  await expect(mode).toHaveValue('plan')
   await mode.selectOption({ label: 'Asks nothing' })
   await expect(mode.locator('option:checked')).toHaveText('Asks nothing, from the next message')
   // Who chose it knows it. The colour of a warning is for what somebody has to do something about.
@@ -1455,11 +1461,11 @@ test('how much an engine asks is chosen where its model is, and nothing warns of
   await command(page, 'New conversation')
   await openChoice(page)
   await expect(mode).toHaveValue('')
-  await mode.selectOption({ label: 'Plan' })
+  await mode.selectOption({ label: 'Accept edits' })
   await page.keyboard.press('Escape')
-  await write(page, 'Plan it')
+  await write(page, 'Change it')
   const latest = async () => (await conversationsOf(bench))[0]?.mode?.mode
-  await expect.poll(latest).toBe('plan')
+  await expect.poll(latest).toBe('acceptEdits')
 })
 
 test('a mode counts for the new conversation that it was chosen for, and the field names it', async ({
@@ -1467,7 +1473,12 @@ test('a mode counts for the new conversation that it was chosen for, and the fie
   create,
 }) => {
   const bench = await create({ talk: [] })
-  claude(bench, { turns: [[{ say: 'One.' }]] })
+  // One that takes the mode that asks nothing, and begins in another.
+  claude(bench, {
+    mode: 'plan',
+    own_mode: 'bypassPermissions',
+    turns: [[{ say: 'One.' }]],
+  })
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Zero')
@@ -1499,7 +1510,7 @@ test('a mode counts for the new conversation that it was chosen for, and the fie
   await command(page, 'New conversation')
   await expect(choice(page)).not.toContainText('Asks nothing')
   await write(page, 'Second')
-  await expect.poll(latest).toEqual([3, 'default'])
+  await expect.poll(latest).toEqual([3, 'plan'])
 })
 
 test('a mode that the engine does not go back to holds the message until another is chosen', async ({

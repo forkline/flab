@@ -1043,6 +1043,11 @@ impl Talk {
         self.mode.as_ref()
     }
 
+    /// Those that the record says the engine offers.
+    pub fn modes(&self) -> &[Mode] {
+        self.opened.as_ref().map_or(&[], |opened| &opened.modes)
+    }
+
     /// The mode that a person chose last, with the id of the line that says so.
     fn chosen_mode(&self) -> Option<(&str, &str)> {
         let mut lines = self.said().rev();

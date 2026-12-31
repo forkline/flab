@@ -481,6 +481,9 @@ impl Session<'_> {
         self.refuse_denied(harness::CHOOSE_MODE)?;
         let modes = available(self.options().as_deref(), "mode");
         if !modes.iter().any(|mode| mode == wanted) {
+            if let Some(why) = self.harness.why_not_in(wanted) {
+                return Err(internal(why));
+            }
             let modes = match modes.as_slice() {
                 [] => "it has none".to_owned(),
                 modes => format!("it has {}", modes.join(", ")),

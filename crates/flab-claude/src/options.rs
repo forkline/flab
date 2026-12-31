@@ -7,7 +7,8 @@ pub const BYPASS: &str = "bypassPermissions";
 
 const PLAN: &str = "plan";
 
-/// Those of Claude Code 2.1.358, which it can't be asked for: the value, the name, and for Flab how
+/// Those of Claude Code 2.1.358, which it can't be asked for. Not every session takes each one, see
+/// [`Options::takes`]. The value, the name, and for Flab how
 /// much it asks, where that can be said in one of its words.
 const MODES: [(&str, &str, Option<&str>); 6] = [
     ("default", "Ask", Some("changes")),
@@ -39,7 +40,9 @@ pub struct Options {
     pub models: Vec<Value>,
     pub mode: String,
     /// The one before plan mode, which comes back after it.
-    pub before_plan: Option<String>,
+    before_plan: Option<String>,
+    /// The person's own settings let this session ask nothing, so `claude` takes that mode too.
+    bypass: bool,
     pub model: Option<String>,
     pub effort: Option<String>,
     /// An API key is used, so the person pays for what is used.
@@ -48,7 +51,10 @@ pub struct Options {
 
 impl Options {
     pub fn list(&self) -> Value {
-        let modes = MODES.iter().map(|&(value, name, asks)| {
+        let modes = MODES
+            .iter()
+            .filter(|(value, ..)| *value == self.mode || self.takes(value));
+        let modes = modes.map(|&(value, name, asks)| {
             let mut about = json!({});
             if let Some(asks) = asks {
                 about["flab/asks"] = asks.into();
@@ -70,17 +76,58 @@ impl Options {
             Some(json!({"value": value, "name": name, "description": description}))
         });
         all.push(option("model", "Model", model, models.collect()));
-        let known = self
-            .models
-            .iter()
-            .find(|one| one["value"] == model || one["resolvedModel"] == model);
-        let levels = known.and_then(|one| one["supportedEffortLevels"].as_array());
+        let levels = self
+            .known_model()
+            .and_then(|one| one["supportedEffortLevels"].as_array());
         if let (Some(effort), Some(levels)) = (&self.effort, levels) {
             let levels = levels.iter().filter_map(Value::as_str);
             let levels = levels.map(|level| json!({"value": level, "name": level}));
             all.push(option("effort", "Effort", effort, levels.collect()));
         }
         all.into()
+    }
+
+    /// The one that is used, as `claude` listed it.
+    fn known_model(&self) -> Option<&Value> {
+        let model = self.model.as_deref().unwrap_or("default");
+        let mut models = self.models.iter();
+        models.find(|one| one["value"] == model || one["resolvedModel"] == model)
+    }
+
+    /// Whether `claude` takes this mode now, as far as it says so before.
+    fn takes(&self, mode: &str) -> bool {
+        match mode {
+            BYPASS => self.bypass,
+            "auto" => self
+                .known_model()
+                .is_none_or(|model| model["supportsAutoMode"] == true),
+            _ => true,
+        }
+    }
+
+    /// The mode in which `claude` says that it begins.
+    pub fn begins_in(&mut self, mode: String) {
+        self.bypass = mode == BYPASS;
+        self.mode = mode;
+    }
+
+    /// A session that was in plan mode begins in it again after a restart, whatever the settings
+    /// say, and still takes the mode of the settings. `claude` follows one that asks nothing only
+    /// in the person's own settings, and only if those of the project name no other.
+    pub fn read(&mut self, settings: &Value) {
+        let default = |of: &Value| of["permissions"]["defaultMode"] == BYPASS;
+        let mut sources = settings["sources"].as_array().into_iter().flatten();
+        let own = sources.any(|one| one["source"] == "userSettings" && default(&one["settings"]));
+        let off = &settings["effective"]["permissions"]["disableBypassPermissionsMode"];
+        if self.mode == PLAN && own && default(&settings["effective"]) && off != "disable" {
+            self.bypass = true;
+        }
+    }
+
+    /// The mode that comes after plan mode: the one before it, if `claude` still takes that.
+    pub fn after_plan(&self) -> String {
+        let before = self.before_plan.clone().filter(|mode| self.takes(mode));
+        before.unwrap_or_else(|| "default".to_owned())
     }
 
     /// Takes over the model that `claude` says it uses, by the name that it lists it under. It says
@@ -232,6 +279,80 @@ mod tests {
         // What a person chose stays as it was sent, because Flab compares the two.
         options.set("model", "claude-opus-5-6".to_owned(), &Value::Null);
         assert_eq!(shown(&options).0, "claude-opus-5-6");
+    }
+
+    /// The modes that can be chosen.
+    fn modes(options: &Options) -> Vec<String> {
+        let all = options.list();
+        let choices = all[0]["options"].as_array().unwrap().iter();
+        let values = choices.map(|one| one["value"].as_str().unwrap().to_owned());
+        values.collect()
+    }
+
+    const ORDINARY: [&str; 5] = ["default", "acceptEdits", "plan", "auto", "dontAsk"];
+
+    #[test]
+    fn the_mode_that_asks_nothing_is_offered_where_the_session_began_in_it() {
+        for mode in ORDINARY {
+            let mut options = Options::default();
+            options.begins_in(mode.to_owned());
+            assert_eq!(modes(&options), ORDINARY, "{mode}");
+        }
+        let mut options = Options::default();
+        options.begins_in(BYPASS.to_owned());
+        for mode in ORDINARY {
+            options.now_in(mode.to_owned());
+            assert!(modes(&options).iter().any(|one| one == BYPASS), "{mode}");
+        }
+    }
+
+    #[test]
+    fn a_session_that_goes_on_in_plan_mode_takes_the_mode_of_the_persons_settings() {
+        let with = |mode: &str| json!({"permissions": {"defaultMode": mode}});
+        let mut off = with(BYPASS);
+        off["permissions"]["disableBypassPermissionsMode"] = "disable".into();
+        for (begins, own, effective, takes) in [
+            (PLAN, with(BYPASS), with(BYPASS), true),
+            // The project's settings name another one.
+            (PLAN, with(BYPASS), with("default"), false),
+            // Only the project's settings ask for it.
+            (PLAN, with(PLAN), with(BYPASS), false),
+            (PLAN, with(BYPASS), off, false),
+            // It would have begun in it, so something else holds it back.
+            ("default", with(BYPASS), with(BYPASS), false),
+        ] {
+            let mut options = Options::default();
+            options.begins_in(begins.to_owned());
+            let sources = json!([{"source": "userSettings", "settings": own}]);
+            options.read(&json!({"effective": effective, "sources": sources}));
+            assert_eq!(options.takes(BYPASS), takes, "{begins} {own} {effective}");
+            assert_eq!(options.after_plan(), "default");
+        }
+    }
+
+    #[test]
+    fn auto_is_offered_where_the_model_has_it() {
+        let mut can = model("new", "claude-new", &[]);
+        can["supportsAutoMode"] = true.into();
+        let mut options = Options {
+            models: vec![can, model("old", "claude-old", &[])],
+            ..Options::default()
+        };
+        options.begins_in("auto".to_owned());
+        for (model, takes) in [("new", true), ("old", false), ("not listed", true)] {
+            options.model = Some(model.to_owned());
+            assert_eq!(options.takes("auto"), takes, "{model}");
+            // The one that it is in is always there, with its name.
+            assert_eq!(modes(&options), ORDINARY);
+        }
+        options.now_in(PLAN.to_owned());
+        assert_eq!(options.after_plan(), "auto");
+        options.model = Some("old".to_owned());
+        assert_eq!(
+            modes(&options),
+            ["default", "acceptEdits", "plan", "dontAsk"]
+        );
+        assert_eq!(options.after_plan(), "default");
     }
 
     #[test]

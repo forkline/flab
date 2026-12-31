@@ -749,8 +749,7 @@ impl Adapter {
         }
         let Some((main, place, folder, mode)) = self.session.as_ref().map(|session| {
             let place = session.place.clone();
-            let mode = session.options.before_plan.clone();
-            let mode = mode.unwrap_or_else(|| "default".into());
+            let mode = session.options.after_plan();
             (session.id.clone(), place, session.folder.clone(), mode)
         }) else {
             return self.deny(&id.into(), "There is no session yet.");
@@ -855,7 +854,8 @@ impl Adapter {
         let models = response["models"].as_array();
         session.options.models = models.cloned().unwrap_or_default();
         let mode = response["current_permission_mode"].as_str();
-        session.options.mode = tools::cut(mode.unwrap_or("default"), 100);
+        let mode = tools::cut(mode.unwrap_or("default"), 100);
+        session.options.begins_in(mode);
         // Only its settings say which model and effort it uses before the first answer.
         self.control(SETTINGS, json!({"subtype": "get_settings"}));
     }
@@ -863,6 +863,7 @@ impl Adapter {
     /// Only what is used is read from them. They are never passed on or written down.
     fn said_settings(&mut self, response: &Value) {
         let session = self.session.as_mut().expect("it is opening");
+        session.options.read(&response["response"]);
         let applied = &response["response"]["applied"];
         let text = |name: &str| applied[name].as_str().map(|one| tools::cut(one, 200));
         session.options.uses(text("model"));
