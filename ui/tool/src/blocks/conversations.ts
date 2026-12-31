@@ -116,9 +116,14 @@ export function conversations(
           drawn.button.onclick = () => now.onSelect?.(drawn.one)
           setAttribute(drawn.button, 'data-state', one.state ?? 'unknown')
           setAttribute(drawn.button, 'aria-current', one.ref.id === selected ? 'true' : undefined)
-          setText(drawn.title, visibly(one.title))
+          const title = visibly(one.title)
+          const note = noteOf(one, now.product)
+          setText(drawn.title, title)
           setText(drawn.time, agoOf(changedAt(one), time))
-          setText(drawn.note, noteOf(one, now.product))
+          setText(drawn.note, note)
+          // A narrow list cuts both. A screen reader has all of them anyway.
+          setAttribute(drawn.title, 'title', title)
+          setAttribute(drawn.note, 'title', note || undefined)
           next.set(one.ref.id, drawn)
         }
         rows = next

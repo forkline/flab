@@ -6,6 +6,7 @@ import {
   connect,
   conversations,
   countWords,
+  type Entry,
   mapRows,
   plain,
   type Ref,
@@ -19,7 +20,7 @@ import { arrivals } from './arriving.ts'
 import { inTheMiddle, neighbour, showAgent, showAll } from './entries.ts'
 import { gathered } from './gather.ts'
 import { make, setText } from './make.ts'
-import { replies } from './replies.ts'
+import { isPerson, replies } from './replies.ts'
 import { aboutThere, noticesOf } from './words.ts'
 
 const flab = await connect<{
@@ -226,6 +227,20 @@ function stay() {
   // What is known is enough: asking would make it lay out everything with each new word.
   else if (lastTop < 1) main.scrollTop = 1
 }
+/** The messages of the person that this page knew to wait. Missing until it knows the conversation. */
+let waited: Set<string> | undefined
+/** Who sends something wants to see it and the answer, wherever they were reading. */
+function sent() {
+  setFollowing(true)
+  stay()
+}
+/** One that waits for its turn brings the end when it is sent, and not again when it is its turn. */
+function hearWaiting({ waiting = [] }: Conversation) {
+  const mine = waiting.filter(({ by }) => isPerson(by)).map(({ id }) => id)
+  const isNew = waited && mine.some((id) => !waited?.has(id))
+  waited = new Set([...(waited ?? []), ...mine])
+  if (isNew) sent()
+}
 toEnd.onclick = () => {
   setFollowing(true)
   stay()
@@ -339,6 +354,7 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   about.textContent = ''
   notices.replaceChildren()
   setFollowing(true)
+  waited = undefined
   arriving = arrivals()
   /** What the last press put into the field, which the next one may take the place of. */
   const putKey = `put ${ref.connection} ${ref.id}`
@@ -378,7 +394,10 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
     agent: (place: HTMLElement, id: string, inside: AbortSignal) =>
       void showAgent(place, ref, id, uses, AbortSignal.any([signal, inside])),
   }
-  showAll(main, ref, uses, signal, stay).catch((error: Error) => {
+  const came = (entry: Entry) => {
+    if (entry.type === 'message' && isPerson(entry.by) && !waited?.has(entry.id)) sent()
+  }
+  showAll(main, ref, uses, signal, stay, came).catch((error: Error) => {
     if (signal.aborted) return
     main.setAttribute('aria-busy', 'false')
     main.append(make('p', 'problem', `The messages can’t be read. ${error.message}`))
@@ -416,6 +435,7 @@ async function loadHead(ref: Ref<'flab/conversation'>, view: View) {
 
 function showHead(now: Conversation) {
   lastHead = now
+  hearWaiting(now)
   for (const hear of hearHead) hear(now)
   // What a service lists is whole, or was cut there. Nothing of it still arrives.
   const goes = now.ref.connection === 'local' && (now.state === 'working' || now.state === 'asking')

@@ -40,6 +40,8 @@ export async function showAll(
   signal: AbortSignal,
   /** Goes to the end again if it was there. */
   stay: () => void,
+  /** Hears of each entry that comes while the conversation is shown. */
+  came: (entry: Entry) => void,
 ) {
   const newestOne = uses.arrivals.list(signal)
   const reply = uses.replies(signal)
@@ -72,7 +74,10 @@ export async function showAll(
         there.show(part)
         gather(there.element.parentElement)
       } else if (n < oldest && known.size > 0) ahead.set(n, part)
-      else append(add(part))
+      else {
+        append(add(part))
+        came(part)
+      }
     } else there?.add(part.add)
   }
 

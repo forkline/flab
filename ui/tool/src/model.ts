@@ -1173,12 +1173,6 @@ export interface Allows {
   rule: string
 }
 
-/** What a lasting answer covers: in a few words, such as `cargo test`, and as the exact rule. */
-export interface Allows {
-  short: string
-  rule: string
-}
-
 export interface OpenRequest {
   id: string
   at: string
