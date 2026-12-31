@@ -419,17 +419,26 @@ fn a_mode_that_cannot_be_set_again_stays_the_one_of_the_conversation() {
 #[test]
 fn a_mode_that_claude_left_by_itself_is_set_when_a_person_chooses_it_again() {
     // As when a plan is approved: Claude goes on in a mode that asks less.
-    let turns = json!([[switches_to("acceptEdits"), {"say": "One."}], say("Two.")]);
-    let chat = Chat::new(&json!({"turns": turns}));
+    let mut script = json!({"turns": []});
+    let chat = Chat::new(&script);
+    let go = chat.path("go");
+    script["turns"] = json!([
+        [switches_to("acceptEdits"), {"until": go}, {"say": "One."}],
+        say("Two."),
+    ]);
+    fs::write(chat.path("script.json"), script.to_string()).unwrap();
     chat.choose_mode("plan");
     chat.say("First");
-    let mut runner = chat.runner("3");
-    wait_until("the first turn to end", || {
-        chat.events_of("turn.ended").len() == 1
-    });
-    assert_eq!(now(&chat).0, "acceptEdits");
+    let mut runner = chat.runner("0.1");
+    let is_left = || {
+        let mode = chat.look().mode;
+        mode.is_some_and(|one| one.mode == "acceptEdits")
+    };
+    wait_until("plan mode to be left", is_left);
+    // It waits when the first turn ends, so the process isn't without use in between.
     chat.choose_mode("plan");
     chat.say("Second");
+    fs::write(go, "").unwrap();
     assert!(runner.wait().unwrap().success());
     assert_eq!(chat.words(), "One.Two.");
     assert_eq!(chat.starts().len(), 1, "it has to be the same process");

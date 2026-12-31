@@ -257,7 +257,9 @@ impl Settings {
         };
     }
 
-    /// Those of subagents have settings of their own.
+    /// Those of subagents have settings of their own. What comes before the answer that opens the
+    /// session doesn't count: while one is loaded, that is its history, and the answer says what it
+    /// uses now.
     fn hear(&self, method: &str, params: &Value) {
         let mut told = self.told();
         if method == "session/update"
@@ -1245,6 +1247,51 @@ mod tests {
 
     fn call(input: Value) -> Value {
         json!({"toolCallId": "1", "kind": "execute", "rawInput": input})
+    }
+
+    /// An update of this session, with the mode that it says.
+    fn goes_to(session: &str, mode: &str) -> Value {
+        let choices = ["plan", "build"].map(|one| json!({"value": one, "name": one}));
+        let option = json!({"id": "mode", "name": "Mode", "type": "select", "category": "mode",
+            "currentValue": mode, "options": choices});
+        let update = json!({"sessionUpdate": "config_option_update", "configOptions": [option]});
+        json!({"sessionId": session, "update": update})
+    }
+
+    fn mode_of_settings(settings: &Settings) -> Option<String> {
+        current(settings.told().options.as_deref(), "mode")
+    }
+
+    #[test]
+    fn only_the_open_session_says_what_its_settings_are() {
+        let settings = Settings::default();
+        let hear = |session: &str, mode: &str| {
+            settings.hear("session/update", &goes_to(session, mode));
+            mode_of_settings(&settings)
+        };
+        assert_eq!(hear("main", "build"), None, "nothing is open");
+        let options = options_in(&goes_to("main", "plan")["update"]);
+        settings.open("main".to_owned(), options);
+        assert_eq!(hear("agent", "build").as_deref(), Some("plan"));
+        assert_eq!(hear("main", "build").as_deref(), Some("build"));
+        // Neither another message nor another update says anything about them.
+        settings.hear("other", &goes_to("main", "plan"));
+        let mut words = goes_to("main", "plan");
+        words["update"]["sessionUpdate"] = "agent_message_chunk".into();
+        settings.hear("session/update", &words);
+        assert_eq!(mode_of_settings(&settings).as_deref(), Some("build"));
+    }
+
+    /// The history that comes while a session is loaded can name a mode of then.
+    #[test]
+    fn the_history_of_a_loaded_session_does_not_say_what_its_settings_are() {
+        let now = options_in(&goes_to("main", "plan")["update"]);
+        for (answered, expected) in [(now, Some("plan")), (None, None)] {
+            let settings = Settings::default();
+            settings.hear("session/update", &goes_to("main", "build"));
+            settings.open("main".to_owned(), answered);
+            assert_eq!(mode_of_settings(&settings).as_deref(), expected);
+        }
     }
 
     #[test]
