@@ -113,7 +113,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
 | 0a | The research page about T3 Code: the table of 80 rows, and how both connect harnesses. This page. | Docs | – | Merged |
-| 0b | The open branches are finished, as far as they are built, and merged, with the page of `fewer-questions`. Likely order: `preview-opens`, `fewer-questions` with `security-design`, `conversation-window`, `ask-agent` with `workspace-agent` | – | – | Open |
+| 0b | The open branches are finished, as far as they are built, and merged, with the page of `fewer-questions`. Likely order: `preview-opens`, `fewer-questions` with `security-design`, `conversation-window`, `ask-agent` with `workspace-agent` | – | – | Merged |
 | 0c | Tries with real engines, each with a record: [OpenCode](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) and [Claude Code](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md). What they mean for a part is said there. | Small | – | Merged |
 
 **Between the branches:**
@@ -126,7 +126,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
-| W1 | What a list says, and what you did with it: part 9 of making by talking | 400 | 0b, D6 | Open |
+| W1 | What a list says, and what you did with it: part 9 of making by talking | 400 | 0b, D6 | Merged |
 | W18 | A title that says something: the one that the engine gives, one that you give, otherwise a short form of the first message. OpenCode sends one already. | 200 | 0b | Open |
 | W20 | What the private copy holds stays in view. The line at the field counts all that nobody has kept, and not only what the last turn changed, with + and −. | 100 | 0b | Open |
 | W2 | The list beside the conversation shows new, failed, pinned, later and done, by product or repository, and you set them there. "New" is a group of its own. Each row names its engine and its product. "Done" offers to remove the private copy. "Done" and "Later" can be undone. | 2 parts, 700 | W1, W18 | Open |

@@ -132,7 +132,7 @@ It is a command of the tool that brings it ([0016](0016-named-commands.md)). `fl
 - What a tool reads besides its inputs and what it saves can still be forgotten, and is only noticed when it runs.
 - Text that is followed is up to 25 ms later than it could be. A person doesn't see that ([experiment 24](../experiments/0024-a-long-conversation-in-its-frame.md)).
 - Following has to survive a new start of the core and a lost connection. The page then asks again from the last part that it has.
-- A tool that reads a conversation gets its title, state, place and [agents](0061-a-conversation.md#decision), and not its text, and hears when one of these changes. That is all that a map of the agents needs.
+- A tool that reads a conversation gets its title, state, place and [agents](0061-a-conversation.md#decision), and not its entries, and hears when one of these changes. That is all that a map of the agents needs. A tool of your own gets no `wanted` or `came`, and only `yes` for `failed`.
 
 ## See also
 
