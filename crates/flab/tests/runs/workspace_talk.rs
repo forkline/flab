@@ -1,7 +1,7 @@
 //! The workspace of a conversation: what its agent may hand over, what reaches the person, what
 //! "Keep" writes and what takes it back. No model is involved.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 use std::{fs, thread};
 
@@ -475,6 +475,93 @@ fn a_keep_that_fails_in_the_middle_keeps_nothing() {
 
     fs::remove_file(lock).unwrap();
     assert_eq!(talk.done("/keep", &keep(1, "press"))["name"], "costs");
+}
+
+/// Where the draft of the conversation is.
+fn draft_file(talk: &Talk) -> PathBuf {
+    talk.flab.bench.talk_dir(&talk.id).join("workspace.json")
+}
+
+fn read_json(file: &Path) -> Value {
+    serde_json::from_slice(&fs::read(file).unwrap()).unwrap()
+}
+
+/// Presses "Keep", and then puts the draft back to where it was after the workspace was written.
+fn keep_half(talk: &Talk, wanted: &Value) {
+    let file = draft_file(talk);
+    let mut draft = read_json(&file);
+    talk.done("/keep", wanted);
+    let kept = read_json(&file)["kept"].clone();
+    let before = &kept["before"];
+    draft["keeping"] =
+        json!({"name": kept["name"], "file": before["file"], "marks": before["marks"]});
+    fs::write(&file, draft.to_string()).unwrap();
+}
+
+#[test]
+fn a_keep_that_didnt_get_to_its_end_goes_on_with_the_next_press() {
+    // Whether the page sends the same press again, or the person presses another time.
+    for key in ["press", "another"] {
+        let talk = Talk::begin(&[]);
+        talk.show("cost", COST).unwrap();
+        talk.workspace(COSTS, 0).unwrap();
+        keep_half(&talk, &keep(1, "press"));
+        let kept = talk.done("/keep", &keep(1, key));
+        assert_eq!((&kept["name"], &kept["turn"]), (&json!("costs"), &json!(2)));
+        assert_eq!(talk.listed("costs")["title"], "Costs");
+        assert_eq!(talk.listed("costs-2"), Value::Null);
+        assert_eq!(talk.summary()["kept"], 2);
+        talk.done("/take-back", &json!({"turn": 2, "key": "back"}));
+        assert_eq!(talk.listed("costs"), Value::Null);
+    }
+
+    // One that there is goes back to what it was before both presses.
+    let talk = Talk::begin(&[]);
+    talk.show("cost", COST).unwrap();
+    talk.workspace(COSTS, 0).unwrap();
+    talk.done("/keep", &keep(1, "first"));
+    let read = talk.read(None);
+    let more = with_column(&read.yaml(), "{ id: more, tool: flab/work-list }");
+    talk.workspace(&more, read.turn).unwrap();
+    let again = |seen: &Value, key: &str| json!({"turn": 3, "seen": seen, "base": "b", "key": key});
+    let looked = talk.draft()["seen"].clone();
+    keep_half(&talk, &again(&looked, "press"));
+    // A page that is loaded now has seen what was written.
+    let seen = talk.draft()["seen"].clone();
+    assert_ne!(seen, looked);
+    let kept = talk.done("/keep", &again(&seen, "another"));
+    assert_eq!(kept["name"], "costs");
+    assert_eq!(
+        ids(&talk.draft()),
+        [vec!["more"], vec!["runs"], vec!["cost"]]
+    );
+    talk.done("/take-back", &json!({"turn": kept["turn"], "key": "back"}));
+    let live = Read::of(&{
+        let other = talk.another("b");
+        let name = json!({"name": "costs"});
+        text_of(&call(
+            &talk.flab.bench,
+            &other["server"],
+            "read_workspace",
+            name,
+        ))
+        .to_owned()
+    });
+    assert!(!live.yaml().contains("more"), "{}", live.yaml());
+}
+
+#[test]
+fn a_workspace_that_was_arranged_after_half_a_keep_stays() {
+    let talk = Talk::begin(&[]);
+    talk.show("cost", COST).unwrap();
+    talk.workspace(COSTS, 0).unwrap();
+    keep_half(&talk, &keep(1, "press"));
+    let file = talk.flab.bench.data().join("workspaces/costs.json");
+    let mut mine = read_json(&file);
+    mine["turn"] = 7.into();
+    fs::write(&file, mine.to_string()).unwrap();
+    assert_eq!(talk.done("/keep", &keep(1, "another"))["name"], "costs-2");
+    assert_eq!(read_json(&file), mine);
 }
 
 /// Git waits the next time that it reads a file of the Flab repository, so that a test can do

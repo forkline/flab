@@ -168,12 +168,7 @@ impl Tools {
             let message = "the draft changed meanwhile. Look at it again";
             return Err(Error::Conflict(message.to_owned()));
         }
-        // One that was begun and didn't end goes on, with what it chose.
-        let resumed = draft
-            .meta
-            .keeping
-            .clone()
-            .filter(|one| one.key == wanted.key);
+        let half = self.put_half_back(&mut draft)?;
         let stem = draft.stem(id);
         let text = draft.now()?;
         let mut workspace = read(&text, &stem);
@@ -182,9 +177,9 @@ impl Tools {
         let given = wanted.title.as_deref().map(str::trim);
         let given = given.filter(|one| is_new && !one.is_empty());
         let title = given.map(str::to_owned).or_else(|| workspace.title.clone());
-        let name = match (&bound, &resumed) {
+        let name = match (&bound, &half) {
             (Some(name), _) => name.clone(),
-            (None, Some(resumed)) => resumed.name.clone(),
+            (None, Some(half)) => half.name.clone(),
             (None, None) => {
                 let title = title.as_deref().ok_or_else(|| {
                     Error::Conflict("the new workspace needs a title first".to_owned())
@@ -215,8 +210,7 @@ impl Tools {
             return Err(Error::Conflict(message.to_owned()));
         }
 
-        // What is different from the workspace as it is, which is not the case after a part of
-        // this "Keep" was done before.
+        // What is different from the workspace as it is.
         let changes_workspace = is_new || live.as_ref().is_some_and(|live| live.text != text);
         let own = drafted_of(&text, &stem, now_shown.as_ref());
         let title = title.unwrap_or_else(|| name.clone());
@@ -237,7 +231,9 @@ impl Tools {
         });
         let seen = marks(&kept);
         if let Some(next) = &next {
-            if wanted.seen != kept.turn {
+            // The page may have looked at what an earlier "Keep" had written, which is put back.
+            let is_half = half.as_ref().is_some_and(|half| half.turn == wanted.seen);
+            if wanted.seen != kept.turn && !is_half {
                 return Err(arranged_meanwhile());
             }
             // Whether it can be kept at all, before anything is written.
@@ -257,11 +253,6 @@ impl Tools {
             })
             .transpose()?;
 
-        draft.meta.keeping = Some(Keeping {
-            key: wanted.key.clone(),
-            name: name.clone(),
-        });
-        draft.save()?;
         // A new one asks for itself, whatever had its name before.
         for (tool, one) in &tools.planned {
             if one.now.files.is_empty() {
@@ -272,10 +263,19 @@ impl Tools {
         let opening = lock(&self.shared.opening);
         let swapped = match &next {
             Some(next) => {
-                let to = |kept| next.of(kept, wanted).map(Some);
-                let Some(swapped) = self.swap_kept(&opening, &name, &seen, to)? else {
-                    draft.meta.keeping = None;
+                let file = fs::read_to_string(self.kept_file(&name)).ok();
+                // Noted before it is written, for a "Keep" that doesn't get to its end.
+                let to = |kept| {
+                    let next = next.of(kept, wanted)?;
+                    draft.meta.keeping = Some(Keeping {
+                        name: name.clone(),
+                        file,
+                        marks: marks(&next),
+                    });
                     draft.save()?;
+                    Ok(Some(next))
+                };
+                let Some(swapped) = self.swap_kept(&opening, &name, &seen, to)? else {
                     return Err(arranged_meanwhile());
                 };
                 Some(swapped)
@@ -363,6 +363,31 @@ impl Tools {
             commit,
             turn,
         })
+    }
+
+    /// A "Keep" that wrote the workspace and didn't get to its end is put back, so that the next one
+    /// does all of it, whichever press that is. If somebody changed the workspace since, it is
+    /// theirs and stays.
+    fn put_half_back(&self, draft: &mut Draft) -> Result<Option<Half>> {
+        let Some(Keeping { name, file, marks }) = draft.meta.keeping.take() else {
+            return Ok(None);
+        };
+        let opening = lock(&self.shared.opening);
+        let written = self.kept(&name);
+        if self::marks(&written) != marks {
+            return Ok(None);
+        }
+        let swapped = Swapped {
+            before: file.map(String::into_bytes),
+            marks,
+        };
+        self.swap_back(&opening, &name, &swapped)?;
+        draft.save()?;
+        self.tell_about_workspaces()?;
+        Ok(Some(Half {
+            name,
+            turn: written.turn,
+        }))
     }
 
     /// Writes what the data folder has of a workspace, unless somebody arranged it since `seen`,
@@ -518,6 +543,14 @@ fn as_seen(
         ))),
         None => Ok(()),
     }
+}
+
+/// What a "Keep" that didn't get to its end had written.
+struct Half {
+    /// Of the workspace.
+    name: String,
+    /// Of what was arranged in it.
+    turn: u64,
 }
 
 /// What the data folder had of a workspace before something else was written.

@@ -158,6 +158,7 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 
 - **It keeps what you saw.** The page sends the revision of each tool that it shows, as with a single tool. If there is another one by then, nothing is kept, the page says why and shows the newer one. Until each tool is there in its newest version, "Keep" waits and says so.
 - **The tools are one commit together,** not [one each](0015-three-ways-to-make-a-tool.md#keep-with-one-press), so that a failure can't leave half of them.
+- **If Flab ends in the middle,** nothing says that it is kept, and the next press does all of it, under the same name. What was written before is noted in the draft first, with what was there, and goes back before that. If you arranged the workspace since, it is yours and stays.
 - **A panel without code and without commands goes into the workspace itself.** Settings that the agent gave become yours.
 - **"Take it back" takes back both,** the tools with a commit and the arrangement, unless something of it was changed since. The draft is there again.
 - "Save to the file" stays apart. Without "Keep", the draft waits, also for days.

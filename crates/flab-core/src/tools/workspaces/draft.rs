@@ -146,7 +146,7 @@ pub(super) struct Meta {
     /// The first is what it began from, then the newest last.
     versions: Vec<Version>,
     kept: Option<KeptMark>,
-    /// A "Keep" that was begun, and may not have ended.
+    /// What a "Keep" that hasn't ended writes.
     keeping: Option<Keeping>,
     /// What the agent read while the conversation was about no workspace, so that it can't
     /// overwrite one that changed since.
@@ -221,8 +221,13 @@ struct Before {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 struct Keeping {
-    key: String,
+    /// Of the workspace.
     name: String,
+    /// What the data folder had for it before.
+    file: Option<String>,
+    /// Of what is written.
+    #[serde(default)]
+    marks: String,
 }
 
 /// The draft of a conversation. Whoever has one holds its lock.
@@ -299,6 +304,8 @@ impl Draft {
         self.meta.turn = turn;
         self.meta.base_turn = turn;
         self.meta.base_hash = hash_of(text);
+        // It says what that "Keep" wrote, so that isn't put back any more.
+        self.meta.keeping = None;
         self.meta.versions.push(Version {
             turn,
             source: turn,
