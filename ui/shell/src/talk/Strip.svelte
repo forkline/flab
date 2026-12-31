@@ -1512,8 +1512,9 @@ $effect(() => {
                 <b>Flab can’t count what changed</b> in the private copy: {visibly(inCopy.problem)}
               {:else}
                 {#if inCopy.files > 0}
-                  <b>{inCopy.files === 1 ? '1 file changed' : `${inCopy.files} files changed`}</b>
-                  {#if inCopy.added || inCopy.removed}+{inCopy.added} −{inCopy.removed}{/if}{whereItIs}
+                  <!-- Nothing between them: without lines, a comma follows the words. -->
+                  <b>{inCopy.files === 1 ? '1 file changed' : `${inCopy.files} files changed`}</b
+                  >{inCopy.added || inCopy.removed ? ` +${inCopy.added} −${inCopy.removed}` : ''}{whereItIs}
                 {/if}
                 {#if inCopy.blocked}
                   {#if inCopy.files > 0}<br />{/if}<b>No branch can be made of it</b>: {visibly(inCopy.blocked)}

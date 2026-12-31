@@ -380,6 +380,8 @@ test('why no branch can be made is said, and not while that may be over', async 
   const line = kept(page)
   const why = 'No branch can be made of it: "sub" is a repository of its own inside the copy'
   await expect(line).toContainText(why)
+  // A repository inside the copy counts as a file, without lines.
+  await expect(line).toContainText('1 file changed, in no branch of your repository')
 
   await write(page, 'Go on')
   await expect(line).toContainText('before this turn')
