@@ -477,7 +477,7 @@ $effect(() => {
     {@render ownHeading(canArrange && !isArranging ? arrange : undefined)}
   </div>
 {:else}
-<header class={[isTalking && 'talking']} bind:this={heading}>
+<header class={[isTalking && 'talking', phone && 'on-phone']} bind:this={heading}>
   {#if crumb}
     <div class="beside">
       <h1 class="page-title"><a href="#{workspace.id}">{workspace.title}</a></h1>
@@ -847,6 +847,16 @@ $effect(() => {
 
   .actions.unseen > :global(*) {
     visibility: hidden;
+  }
+
+  /* A phone has two buttons after the title. What comes after them comes and grows as Flab answers,
+     so it has a row of its own, and can't push them. */
+  header.on-phone .actions:has(> :global(*)) {
+    display: flex;
+    flex-basis: 100%;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: inherit;
   }
 
   header p {
