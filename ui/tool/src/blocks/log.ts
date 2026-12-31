@@ -1,7 +1,7 @@
 import { visibly } from '../visibly.ts'
-import { isGap, setPrinted } from './addresses.ts'
 import { type Block, type BlockOptions, createBlock } from './block.ts'
 import { make, setText } from './dom.ts'
+import { isGap, setPrinted } from './printed.ts'
 import { maxHeight, virtualRows } from './virtual.ts'
 
 export interface LogOptions extends BlockOptions {
@@ -176,12 +176,14 @@ export function log(place: Element, options: LogOptions = {}): Log {
     },
     { passive: true },
   )
-  // Following the end would take a link away from under the keyboard.
-  scroller.addEventListener('focusin', ({ target }) => {
-    if (!(target instanceof HTMLAnchorElement)) return
+  // Following the end would take a link away from under the keyboard, or from under a press.
+  function stay({ target }: Event) {
+    if (!(target as Element).closest('a')) return
     following = false
     say()
-  })
+  }
+  scroller.addEventListener('focusin', stay)
+  scroller.addEventListener('pointerdown', stay)
   toEnd.onclick = () => {
     following = true
     if (document.activeElement === toEnd) scroller.focus()
@@ -257,8 +259,10 @@ export function clean(line: string) {
   let text = line.length > maxLine * 10 ? line.slice(0, maxLine * 10) : line
   if (text.includes('\x1b')) text = text.replace(terminalCodes, '')
   if (text.includes('\r')) {
-    // "10 %\r20 %\r" leaves the last one.
-    text = text.replace(/\r+$/, '')
+    // "10 %\r20 %\r" leaves the last one. A pattern for the ones at the end tries each of thousands.
+    let end = text.length
+    while (text[end - 1] === '\r') end--
+    text = text.slice(0, end)
     text = text.slice(text.lastIndexOf('\r') + 1)
   }
   text = visibly(text)

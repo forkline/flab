@@ -25,6 +25,8 @@ export interface Address {
 
 /** Longer than this, it isn't an address that somebody presses. */
 const longest = 2_000
+/** A longer host goes out of sight in a line, and with it where the address leads. */
+const longestHost = 100
 /** A line can be long, and a text can have many. */
 const mostInALine = 20
 const mostInAText = 200
@@ -59,7 +61,7 @@ export function addressesIn(line: string, cut: Cut = {}): Address[] {
     const length = lengthOf(run, before)
     const after = run.slice(length)
     // Some programs shorten an address with dots.
-    if (after.includes('…') || after.includes('...')) continue
+    if (after.includes('…') || after.includes('..')) continue
     const target = targetOf(run.slice(0, length))
     if (target) found.push({ from, to: from + length, target })
   }
@@ -97,6 +99,7 @@ function targetOf(address: string): string | undefined {
   const url = URL.parse(address)
   // A name before an `@` reads like the host, and isn't.
   if (!url || !web.includes(url.protocol) || url.username || url.password) return
+  if (url.hostname.length > longestHost) return
   // The scheme and the host can be written in any case. All else is as the browser reads it, or a
   // number could be another host, and `..` another page.
   const [, start = '', rest = ''] = /^([^:]+:\/\/[^/?#]*)(.*)$/.exec(address) ?? []
@@ -158,15 +161,60 @@ export function setPrinted(
     return
   }
   addStyle(style)
+  // A link that is still there stays the same element, and is never taken out, so that a press
+  // that has begun and the keyboard stay on it while a program goes on printing.
+  const there = linksOf(element, text)
+  const kept = found.map(({ from, to, target }) => {
+    const one = there.get(from)
+    return one?.href === target && one.textContent === text.slice(from, to) ? one : undefined
+  })
+  const stays = new Set<Node | undefined>(kept)
+  for (const node of [...element.childNodes]) if (!stays.has(node)) node.remove()
   let at = 0
-  const parts: (Node | string)[] = []
-  for (const { from, to, target } of found) {
+  let before: (Node | string)[] = []
+  found.forEach(({ from, to, target }, index) => {
+    before.push(text.slice(at, from))
+    at = to
+    const old = kept[index]
+    if (old) {
+      old.before(...before)
+      before = []
+      return
+    }
     const address = link(target, make('bdi', '', text.slice(from, to)), onLink)
     address.className = 'flab-address'
-    parts.push(text.slice(at, from), address)
-    at = to
+    before.push(address)
+  })
+  element.append(...before, text.slice(at))
+}
+
+/** The links that an element has, each by where it now stands in `text`. */
+function linksOf(element: Element, text: string) {
+  const found = new Map<number, HTMLAnchorElement>()
+  let at = -dropped(element.textContent ?? '', text)
+  for (const node of element.childNodes) {
+    if (node instanceof HTMLAnchorElement) found.set(at, node)
+    at += node.textContent?.length ?? 0
   }
-  element.replaceChildren(...parts, text.slice(at))
+  return found
+}
+
+/**
+ * How much of the start of `before` is gone in `now`, which goes on where `before` ended: of a long
+ * output, only the end is there.
+ */
+function dropped(before: string, now: string) {
+  if (now.startsWith(before)) return 0
+  // The first line that is left can be a part of one, which reads in another way than before.
+  const from = now.indexOf('\n') + 1
+  const rest = now.slice(from)
+  const start = rest.slice(0, 64)
+  let at = start ? before.indexOf(start) : -1
+  for (let tries = 0; at !== -1 && tries < 100; tries++) {
+    if (rest.startsWith(before.slice(at, at + 1_000))) return at - from
+    at = before.indexOf(start, at + 1)
+  }
+  return 0
 }
 
 const style = `

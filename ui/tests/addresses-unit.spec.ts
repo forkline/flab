@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
-import { addressesIn, addressesOf, type Cut } from '../tool/src/blocks/addresses.ts'
 import { clean, plain } from '../tool/src/blocks/log.ts'
+import { addressesIn, addressesOf, type Cut } from '../tool/src/blocks/printed.ts'
 
 /** What of the line is a link, in the words that stand there. */
 const linked = (line: string, cut?: Cut) =>
@@ -113,6 +113,22 @@ test('an address that could be read as another one is no link', () => {
   expect(linked(clean('\u202e http://a.example/'))).toEqual(['http://a.example/'])
 })
 
+test('a host that is too long to be seen is no link', () => {
+  const host = (length: number) => `${'a'.repeat(length - '.example'.length)}.example`
+  expect(linked(`http://${host(100)}:8080/a`)).toHaveLength(1)
+  expect(linked(`http://${host(101)}/`)).toEqual([])
+  const long = `http://accounts.good.example.${'a'.repeat(60)}.${'b'.repeat(60)}.evil.example/`
+  expect(linked(long)).toEqual([])
+})
+
+test('however a line ends in returns, what stays is the last of it', () => {
+  expect(clean('10 %\r20 %\r\r')).toBe('20 %')
+  expect(clean('\r\r')).toBe('')
+  const started = performance.now()
+  for (let row = 0; row < 40; row++) expect(clean(`${'\r'.repeat(19_999)}x`)).toBe('x')
+  expect(performance.now() - started).toBeLessThan(2_000)
+})
+
 test('only http and https', () => {
   for (const line of [
     'ftp://a.example/',
@@ -138,9 +154,18 @@ test('an address that was shortened is no link', () => {
   // Cut right after the port.
   const at = 'http://localhost:51'
   expect(linked(clean(`${'y '.repeat(990)} ${at}73/`))).toEqual([])
-  for (const line of ['http://a.example/very/lo...', 'http://a.example/very/lo…', `${at}…`]) {
+  for (const line of [
+    'http://a.example/very/lo..',
+    'http://a.example/very/lo.. done',
+    'http://a.example/very/lo...',
+    'http://a.example/very/lo…',
+    `${at}…`,
+  ]) {
     expect(linked(line), line).toEqual([])
   }
+  // Dots inside an address are a part of it.
+  const compared = 'https://example.com/compare/v1.0...v1.1'
+  expect(linked(compared)).toEqual([compared])
   // Where more may still arrive.
   expect(linked(`on ${at}`, { end: true })).toEqual([])
   expect(linked(`on ${at}.`, { end: true })).toEqual([])

@@ -69,15 +69,17 @@ What you risk: after that yes, the tool can put what it reads into addresses of 
 
 ### An address in what a command printed
 
-In an answer an address is a link, and so it is in what a command printed, such as that of a server that it started: in the output of a step of a conversation, and in the output and the log of a run's check. A press on it goes the way of every other link of a tool, so what is said above holds, and there is one place that decides where it leads. A tool of your own gets the same with `onLink` of a `log`.
+In an answer an address is a link, and so it is in what a command printed, such as that of a server that it started: in the output of a step of a conversation, and in what a run shows of a check and of what the engine reported. A press on it goes the way of every other link of a tool, so what is said above holds, and there is one place that decides where it leads. A tool of your own gets the same with `onLink` of a `log`.
 
 - **The link says exactly the address that opens.** Nothing of the output is read as markup. Colour codes of a terminal are left out before it is looked at, and with them the target of a terminal's own link.
 - **Where that isn't sure, the text stays text.** A link is `http` or `https`, in plain letters, with nothing before an `@`, and written as the browser reads it, apart from the case of the scheme and the host and the `/` of a bare one. So `http://2130706433` and `/a/../b` aren't links, and neither is an address with an invisible character or one that turns the text.
-- **An address that may be shortened isn't a link:** where a line was cut or ends in dots, at the end of output that may still grow, and at the start of output of which only the end is there.
+- **A host of more than 100 characters isn't a link,** because its end says where it leads.
+- **An address that may be shortened isn't a link:** where a line was cut or ends in two dots or more, at the end of output that may still grow, and at the start of output of which only the end is there.
 - **`0.0.0.0` opens as printed.** A server says with it that it listens on all addresses of its computer, and a browser on Linux that goes there reaches this computer. `localhost` in its place would be another text than the one that you pressed, and can be another server.
-- **Nothing is asked of an address before the press.** In a log only the lines on the screen are looked at, and at most 20 addresses of a line and 200 of a step's output become links.
+- **Flab itself asks an address nothing and loads nothing of it** before the press. A browser may look up a name ahead ([experiment 3](../experiments/0003-frames-speed-and-network.md), [13](../experiments/0013-tools-in-firefox.md)).
+- **The work is limited.** In a log only the lines on the screen are looked at, and at most 20 addresses of a line and 200 of a step's output become links.
 
-What you risk: the conversation and the run viewer are Flab's own, so an address there opens without a question, also one into which a stranger's program put what it had read. All of it is its text, but in a log a long line goes out of sight to the side.
+What you risk: the conversation and the run viewer are Flab's own, so an address there opens without a question, also one into which a stranger's program put what it had read. All of it is its text, but in a log a long line goes out of sight to the side, and with it the end of a host.
 
 ### The tool's own page says what you point at
 

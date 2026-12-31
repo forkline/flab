@@ -35,7 +35,6 @@ import type { Query, QueryAnswer } from './query.ts'
 import { applyTheme } from './theme.ts'
 
 export * from './attention.ts'
-export { setPrinted } from './blocks/addresses.ts'
 export {
   type AgentCounts,
   type AgentKind,
@@ -61,6 +60,7 @@ export * from './blocks/line.ts'
 export * from './blocks/list.ts'
 export { type Log, type LogOptions, log, plain } from './blocks/log.ts'
 export * from './blocks/number.ts'
+export { setPrinted } from './blocks/printed.ts'
 export * from './blocks/stages.ts'
 export * from './blocks/status.ts'
 export * from './blocks/table.ts'

@@ -1,7 +1,9 @@
 /** An address in what a command printed opens with a press, by mouse and by keyboard. */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { BrowserContext, Locator, Page } from '@playwright/test'
 import { expect, question, start, test, viewer } from './base.ts'
-import { write } from './bench.ts'
+import { type Step, type Turns, write } from './bench.ts'
 import { openTalk, ran, write as send, talk } from './talking.ts'
 
 /** Nothing has to listen there: the test answers for all of it, and counts what was asked. */
@@ -71,6 +73,56 @@ test('an address that a step printed opens with a press', async ({ page, create,
   await summary.focus()
   await tabTo(page, links.nth(2))
   await opens(page, `http://[::1]:${port}/a?b=c#d`, () => page.keyboard.press('Enter'))
+})
+
+test('a press opens while the server goes on printing', async ({ page, create, context }) => {
+  await elsewhere(context)
+  const bench = await create()
+  const update = (sessionUpdate: string, output: string): Step => ({
+    send: [
+      'session/update',
+      {
+        sessionId: 's1',
+        update: {
+          sessionUpdate,
+          toolCallId: '1',
+          title: 'npm run dev',
+          kind: 'execute',
+          status: 'in_progress',
+          rawOutput: { output },
+        },
+      },
+    ],
+  })
+  // Long enough that the box scrolls, and nothing on the page moves when more arrives.
+  const first = `ready on ${local}\n${'GET /\n'.repeat(40)}`
+  const turns: Turns = [
+    [
+      update('tool_call', first),
+      { until_exists: bench.path('go') },
+      update('tool_call_update', `${first}GET /after\n`),
+      { until_exists: bench.path('end') },
+    ],
+  ]
+  const { engines } = JSON.parse(readFileSync(join(bench.data, 'settings.json'), 'utf8'))
+  bench.changeSettings({ engines: { ...engines, opencode: bench.engine('talk', turns) } })
+  await bench.serve()
+  await openTalk(page, bench)
+  await send(page, 'Start the server')
+  const line = talk(page).locator('article.tool')
+  await line.locator('summary').click()
+  const output = line.locator('pre:not(.exact)')
+  const link = output.getByRole('link')
+  await expect(link).toHaveText([local])
+
+  await opens(page, local, async () => {
+    await link.hover()
+    await page.mouse.down()
+    bench.let('go')
+    await expect(output).toContainText('GET /after')
+    await page.mouse.up()
+  })
+  bench.let('end')
 })
 
 test('in all of a long output, an address opens too', async ({ page, create, context }) => {

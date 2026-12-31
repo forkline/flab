@@ -118,6 +118,57 @@ test('a log stops following its end while the keyboard is on a link', async ({ p
   await expect(link).toBeFocused()
   await page.keyboard.press('Enter')
   expect(await said(frame)).toEqual(['http://a.example/'])
+
+  // And from under a press that has begun.
+  await frame.getByRole('button', { name: '200 new, go to the end' }).click()
+  await frame.evaluate(() => window.block.add('at http://b.example/\n'))
+  const next = frame.getByRole('link', { name: 'http://b.example/' })
+  await expect(next).toBeInViewport()
+  await next.hover()
+  await page.mouse.down()
+  await frame.evaluate(() => {
+    window.block.add(Array.from({ length: 200 }, (_, n) => `last ${n}\n`).join(''))
+  })
+  await expect(frame.getByRole('button', { name: '200 new, go to the end' })).toBeVisible()
+  await page.mouse.up()
+  expect(await said(frame)).toEqual(['http://a.example/', 'http://b.example/'])
+})
+
+test('a press that has begun and the keyboard stay while more is printed', async ({ page }) => {
+  const frame = await openTry(page)
+  const printed = (from: number, to: number) =>
+    Array.from({ length: to - from }, (_, n) => `GET /page/${from + n}\n`).join('')
+  const show = (text: string) =>
+    frame.evaluate((text) => {
+      window.blocks.setPrinted(window.block, text, (target) => window.said.push(target))
+    }, text)
+  await frame.evaluate(() => {
+    window.block = document.body.appendChild(document.createElement('pre'))
+  })
+  const first = `${printed(0, 3)}on http://a.example/ and\n${printed(3, 8)}`
+  await show(first)
+  const link = frame.getByRole('link', { name: 'http://a.example/' })
+  await link.focus()
+  const element = await link.elementHandle()
+
+  // More at the end, with another address.
+  await show(`${first}on http://b.example/ too\n`)
+  await expect(frame.getByRole('link')).toHaveCount(2)
+  await expect(link).toBeFocused()
+
+  // Of a long output only the end is there, and its first line is a part of one.
+  const later = `ge/1\n${printed(2, 3)}on http://a.example/ and\n${printed(3, 8)}on http://b.example/ too\n`
+  await show(later)
+  await expect(link).toBeFocused()
+  expect(await link.evaluate((now, before) => now === before, element)).toBe(true)
+  expect(await frame.locator('pre').textContent()).toBe(later)
+
+  // Printed again between the press and the letting go.
+  await link.hover()
+  await page.mouse.down()
+  await show(`${later}${printed(9, 12)}`)
+  await page.mouse.up()
+  expect(await said(frame)).toEqual(['http://a.example/'])
 })
 
 test('without somewhere for a press to go, a log has only text', async ({ page }) => {
