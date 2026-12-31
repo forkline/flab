@@ -896,9 +896,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   // Tools have no reason to post to the shell's window, and could flood it that way.
   function rejectWindowMessage(event: MessageEvent) {
     if (event.source !== frame.contentWindow) return
+    if (noted.told(event.data)) return
     const [first] = event.ports
-    if (event.data === 'flab:presses' && first && ++messages <= maxMessagesPerBeat)
-      return noted.hear(first)
+    const [name, secret] = Array.isArray(event.data) ? event.data : []
+    if (name === 'flab:presses' && first && ++messages <= maxMessagesPerBeat)
+      return noted.hear(first, secret)
     if (event.data !== pressed) return stop('It sent a message outside its channel.')
     if (++messages > maxMessagesPerBeat) return stop('It sent too many messages.')
     // It lets this page use the press, and says nothing.

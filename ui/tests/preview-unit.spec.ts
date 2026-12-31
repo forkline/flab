@@ -279,7 +279,7 @@ async function preview(
   // What `first.js` does in the page of a tool, whose clock began ten seconds before this one's.
   const first = new MessageChannel()
   const now = () => performance.now() + 10_000
-  toWindow({ source: contentWindow, data: 'flab:presses', ports: [first.port2] })
+  toWindow({ source: contentWindow, data: ['flab:presses', 'secret'], ports: [first.port2] })
   first.port1.postMessage([now()])
   load()
   const press = (ago = 0) => first.port1.postMessage([now(), now() - ago])
@@ -306,7 +306,7 @@ async function preview(
     /** The tool sends a port of its own. */
     pretend() {
       const own = new MessageChannel()
-      toWindow({ source: contentWindow, data: 'flab:presses', ports: [own.port2] })
+      toWindow({ source: contentWindow, data: ['flab:presses', 'own'], ports: [own.port2] })
       own.port1.postMessage([now(), now()])
       return () => own.port1.close()
     },
