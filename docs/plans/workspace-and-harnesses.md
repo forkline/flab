@@ -9,7 +9,7 @@ Two tracks reach it, and they meet at each milestone:
 - **W, the workspace:** what you see and do. The list of conversations, the review of a change, Git, a terminal.
 - **H, the harnesses:** what an engine can do, and that it reaches the screen.
 
-The comparison was made by reading the code of both, with T3 Code at `35ab401` and Flab at `c0f37a9`. Of 80 things that a desktop user of T3 Code meets, Flab had 20, had 24 in part, and lacked 36. [The table](../research/t3-code.md#the-80-rows) says what each is worth and which part brings it. What it says of the two stays as it was at these commits, and is the measure for all that follows. Only its column "Part" changes, when a row is finished.
+The comparison was made by reading the code of both, with T3 Code at `35ab401` and Flab at `c0f37a9`. Of 80 things that a desktop user of T3 Code meets, Flab had 20, had 24 in part, and lacked 36. [The table](../research/t3-code.md#the-80-rows) says what each is worth and which part brings it. What it says of the two stays as it was at these commits, and is the measure for all that follows. Only its column "Part" changes, when a row is finished or the plan moves it.
 
 ## What parity means here
 
@@ -117,7 +117,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | H9 | Pictures in a message, and the field takes them. OpenCode doesn't say which models take pictures. | 500 | H2. Real | Open |
 | W17 | A menu at `/` for commands and at `@` for files and conversations, and a file that you drop or choose | 300 | H5 for the words at `/` | Open |
 
-**You can:** read a change, comment on it and send it back, with both engines, and show the agent a screenshot. H9 and W17 moved here from milestone 3 on 31 December 2026, because one misses them in nearly every message. **Then comes [the week in Flab](wave-5-living-in-it.md#step-21-a-week-in-flab).** Its list of why we left decides the order of all that follows.
+**You can:** read a change, comment on it and send it back, with both engines, and show the agent a screenshot. H9 and W17 moved here from milestone 3 on 31 December 2026, because one misses them often. **Then comes [the week in Flab](wave-5-living-in-it.md#step-21-a-week-in-flab).** Its list of why we left decides the order of all that follows.
 
 ### Milestone 3. From a conversation to a merged change
 
@@ -184,12 +184,12 @@ Each part follows the [rules for every step](README.md#rules-for-every-step).
 1. Its tasks are written down before its first part is merged, as things that a person does in a day.
 2. Somebody who built none of it does them in a running Flab, with the real Claude Code and the real OpenCode. A task that fails keeps the milestone open.
 3. They do the same in T3 Code, and write down where Flab is slower or clumsier. What weighs most is repaired first, and the rest gets a part or a reason.
-4. Somebody works with it for a day, or for the week after milestone 2, and says whether it is done.
+4. Somebody works with it for a day, and after milestone 2 for the week in Flab, and says whether it is done.
 
 | Milestone | The tasks |
 | --- | --- |
 | 1 | Start five conversations, with both engines. Look away, and be called to the one that asks. Answer it. Find the one that failed. Pin one, put one off until later, and finish one with its private copy. Open a changed file in your editor. See why an engine can't be used, and what it can't do. |
-| 2 | Read what one turn changed, and then the whole change. Comment on three lines, and send them as one message. Show the agent a screenshot. Name a file with `@` and a command with `/`, without knowing either by heart. Go through all that waits, one after the other. See how full the context is, and when a limit ends. |
+| 2 | Read what one turn changed, and then the whole change. Comment on three lines, and send them as one message. Show the agent a screenshot. Name a file with `@` and a command with `/`, without knowing either by heart. Go through all that waits, one after the other. See how full the context is. If a limit is reached and the engine says until when, see that time. |
 
 **At each milestone** the finished rows are tried in a running Flab, and corrected in the table. So are those that Flab already had:
 

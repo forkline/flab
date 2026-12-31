@@ -123,7 +123,7 @@ core → runner, one for each run or conversation → engine, its only direct ch
 
 **Compared by reading both, at `35ab401` and `c0f37a9`.** "Lacks" means that a search of Flab's code found nothing like it. **No row was tried in a running Flab yet,** also not the 20 that say "Has". They were only read, and each is tried at [the milestone that it belongs to](../plans/workspace-and-harnesses.md#the-order-of-work). When this page was written, all rows that said "Has" and about 30 others were looked up again. Two changed: row 63 from "lacks" to "in part", and row 80 from "has" to "in part".
 
-What T3 Code and Flab do stays here as it was at these commits. **"Value" is our judgement** of what a row is worth to a person who builds on their own computer. **"Part"** is where [the plan](../plans/workspace-and-harnesses.md#the-parts) has it, and changes when a row is finished:
+What T3 Code and Flab do stays here as it was at these commits. **"Value" is our judgement** of what a row is worth to a person who builds on their own computer. **"Part"** is where [the plan](../plans/workspace-and-harnesses.md#the-parts) has it, and changes when a row is finished or the plan moves it:
 
 | Part | Means |
 | --- | --- |
