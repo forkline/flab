@@ -1273,7 +1273,7 @@ Your own takes the draft's place in that panel once you set it: a message that y
 
 **In your own tool,** the rules are functions of `@forkline/flab-tool`: `readFacts`, `needsYou`, `sinceYouLooked`, `asksOf`, `comesBack`, `isDue`, `isForgotten`, `waitsFor` and `asTimePasses`. What you chose, the last look and the draft are in the small storage of each tool, so all your browsers share them.
 
-`readFacts` with `flab/connection` in the kinds has Flab ask the connections that give agents, at most every five minutes, and only while your tool is on the screen. `view.list('flab/connection', { connection: 'local', kind: 'flab/within', id: '300' })` is the same without the rest: every connection with its agents, where an answer that isn't older than so many seconds is good enough. Less than 60 counts as 60. A tool that isn't Flab's own gets no addresses and no reports of those agents, so it can't join them to pull requests.
+`readFacts` with `flab/connection` in the kinds has Flab ask the connections that give agents, at most every five minutes, and only while your tool is on the screen. `view.list('flab/connection', { connection: 'local', kind: 'flab/within', id: '300' })` is the same without the rest: every connection with its agents, where an answer that isn't older than so many seconds is good enough. Less than 60 counts as 60. With a conversation in its place, it is the agents that this conversation started there, and your tool needs `flab/conversation` in `reads` too. A tool that isn't Flab's own gets no addresses and no reports of those agents, so it can't join them to pull requests.
 
 ### Since you looked
 

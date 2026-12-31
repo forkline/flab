@@ -643,6 +643,9 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         }
       case 'list':
         declared(manifest.reads.includes(request.kind), 'reads', request.kind)
+        // What belongs to a conversation is a part of it.
+        if (request.of?.kind === 'flab/conversation')
+          declared(manifest.reads.includes(request.of.kind), 'reads', request.of.kind)
         return told(request.kind, await readerOf(request.binding)?.list(request.kind, request.of))
       case 'history':
         declared(manifest.reads.includes(request.ref.kind), 'reads', request.ref.kind)
