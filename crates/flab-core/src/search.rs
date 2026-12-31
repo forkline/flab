@@ -19,8 +19,9 @@ use crate::conversations::ConversationSummary;
 use crate::index::write;
 use crate::{Core, Error, Result};
 
-/// Goes up when the tables change. Then the index is made again.
-const VERSION: usize = 1;
+/// Goes up when the tables change, or what goes into them, such as how a title is made. Then the
+/// index is made again.
+const VERSION: usize = 2;
 const TABLES: &str = "
     CREATE TABLE indexed (
         conversation TEXT PRIMARY KEY,

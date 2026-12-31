@@ -28,6 +28,7 @@
 //! | `POST /api/conversations/{id}/change` | Another title or model, taking something back, or the work item that it works on, with [`ChangeConversation`]. Says what was taken back |
 //! | `POST /api/conversations/{id}/put-tool-away` | Says that the person doesn't want a tool that its agent shows, with its `tool` and `revision` |
 //! | `POST /api/conversations/{id}/branch` | Makes a branch out of the private copy, with [`NewBranch`] |
+//! | `GET /api/conversations/{id}/copy` | How much the private copy holds that no branch has: [`crate::InCopy`]. It counts when it's asked |
 //! | `GET /api/conversations/{id}/next` | What "Next step" begins with: [`crate::NextLook`] |
 //! | `POST /api/conversations/{id}/next` | Makes a work item, a run or a branch, from [`NewNext`] |
 //! | `POST /api/conversations/{id}/summary` | Asks the engine for a summary, with a `key` |
@@ -85,6 +86,7 @@ pub fn routes() -> Router<Core> {
         .route("/api/conversations/{id}/change", post(change))
         .route("/api/conversations/{id}/put-tool-away", post(put_tool_away))
         .route("/api/conversations/{id}/branch", post(branch))
+        .route("/api/conversations/{id}/copy", get(in_copy))
         .route("/api/conversations/{id}/next", get(next_look).post(next))
         .route("/api/conversations/{id}/summary", post(ask_for_summary))
         .route("/api/conversations/{id}/summary/{message}", get(summary))
@@ -319,6 +321,10 @@ async fn put_tool_away(
     Json(PutAway { tool, revision }): Json<PutAway>,
 ) -> Answer {
     reply(core.put_tool_away(&tool, &InTalk { id, revision }, &by)?)
+}
+
+async fn in_copy(State(core): State<Core>, Path(id): Path<String>) -> Answer {
+    reply(core.in_copy(&id).await?)
 }
 
 async fn next_look(State(core): State<Core>, Path(id): Path<String>) -> Answer {

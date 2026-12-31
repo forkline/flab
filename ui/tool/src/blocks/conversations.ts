@@ -1,5 +1,5 @@
 import type { ConversationSummary } from '../model.ts'
-import { visibly } from '../visibly.ts'
+import { untitled, visibly } from '../visibly.ts'
 import { type Block, type BlockOptions, createBlock, hasNoRows } from './block.ts'
 import { make, setAttribute, setChildren, setText } from './dom.ts'
 
@@ -123,7 +123,7 @@ export function conversations(
           setAttribute(drawn.button, 'data-state', one.state ?? 'unknown')
           setAttribute(drawn.button, 'data-held', one.held === undefined ? undefined : 'true')
           setAttribute(drawn.button, 'aria-current', one.ref.id === selected ? 'true' : undefined)
-          const title = visibly(one.title)
+          const title = visibly(one.title) || untitled
           const note = noteOf(one, now.product)
           setText(drawn.title, title)
           setText(drawn.time, agoOf(changedAt(one), time))

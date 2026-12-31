@@ -77,7 +77,7 @@ pub struct List {
     /// Only those in this state
     #[arg(long, value_parser = ["asking", "working", "ready", "interrupted"])]
     state: Option<String>,
-    /// Only those with this in the title
+    /// Only those with this in the title, or in the beginning of the first message
     #[arg(long)]
     text: Option<String>,
     /// Print the conversations as JSON

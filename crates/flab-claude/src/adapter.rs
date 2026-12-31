@@ -12,7 +12,7 @@ use crate::ask::{self, Open};
 use crate::lines::{Line, Top};
 use crate::mcp::{Servers, Writing};
 use crate::options::{BYPASS, Options};
-use crate::tally::{Tally, Tokens};
+use crate::tally::{self, Tally, Tokens};
 use crate::tools;
 
 /// The versions of Claude Code that this was tried with.
@@ -239,7 +239,7 @@ impl Adapter {
         };
         // Flab's own folder of the run or conversation.
         let kept = std::env::var_os("FLAB_RUN_DIR").map(PathBuf::from);
-        let kept = kept.map(|dir| dir.join(format!("claude-{session}.json")));
+        let kept = kept.map(|dir| dir.join(tally::file_of(&session)));
         self.session = Some(Session {
             id: session.clone(),
             tally: Tally::new(kept, resume),

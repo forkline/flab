@@ -212,8 +212,8 @@ fn is_talk(event: &Event) -> bool {
 }
 
 /// What the engine says beside its words, and a conversation shows outside of its entries: what
-/// runs after a turn, the tokens of a turn that it began by itself, its mode, its commands and how
-/// full its context is, which can come after the turn.
+/// runs after a turn, the tokens of a turn that it began by itself, its mode, its commands, its
+/// title and how full its context is, which can come after the turn.
 fn is_about_the_summary(params: &serde_json::Value) -> bool {
     let update = &params["update"];
     let meta = &update["_meta"];
@@ -224,6 +224,8 @@ fn is_about_the_summary(params: &serde_json::Value) -> bool {
             kind,
             Some("config_option_update" | "available_commands_update" | "usage_update")
         )
+        // Also with `null`, which takes the title away.
+        || kind == Some("session_info_update") && update.get("title").is_some()
 }
 
 /// Reads as much as possible. What can't be read is listed as a problem of the run.
@@ -1384,6 +1386,8 @@ mod tests {
             r#"{"sessionUpdate":"config_option_update","configOptions":[]}"#,
             r#"{"sessionUpdate":"available_commands_update","availableCommands":[]}"#,
             r#"{"sessionUpdate":"usage_update","used":1,"size":2}"#,
+            r#"{"sessionUpdate":"session_info_update","title":"Round the totals"}"#,
+            r#"{"sessionUpdate":"session_info_update","title":null}"#,
         ] {
             let now = add(&format!(
                 r#""engine.notified","method":"session/update","params":{{"update":{update}}}"#
@@ -1391,10 +1395,16 @@ mod tests {
             assert!(!only_talk(dir, &before, &now, before.length), "{update}");
             before = now;
         }
-        let words = add(
-            r#""engine.notified","method":"session/update","params":{"update":{"sessionUpdate":"agent_message_chunk"}}"#,
-        );
-        assert!(only_talk(dir, &before, &words, before.length));
+        for update in [
+            r#"{"sessionUpdate":"agent_message_chunk"}"#,
+            r#"{"sessionUpdate":"session_info_update","_meta":{"flab/queued":1}}"#,
+        ] {
+            let now = add(&format!(
+                r#""engine.notified","method":"session/update","params":{{"update":{update}}}"#
+            ));
+            assert!(only_talk(dir, &before, &now, before.length), "{update}");
+            before = now;
+        }
     }
 
     #[test]

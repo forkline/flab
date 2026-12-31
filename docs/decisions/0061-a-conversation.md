@@ -82,6 +82,22 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 - **A line in the conversation says where it changed.** The old session stays, and going back to it is one more change, with what was said since.
 - **Never while something works,** and what you allowed "in this conversation" ends, because the tools of another engine have other names.
 
+### Its title
+
+One title, worked out from the two files each time, so that the list, the bar above the conversation, search, the terminal, notes and tools all say the same (what is named after it differs on purpose, see below):
+
+1. **Yours,** if you gave one. The engine never replaces it. You give it with "Rename…" in the menu of the conversation, and emptying it gives the title back.
+2. **The engine's:** the latest that the session of the main agent sent, with ACP's `session_info_update`. An agent below it, or another session, names nothing. `null` or an empty one takes it away. OpenCode's stand-in for a missing title, `New session - ` and a date, says nothing and is passed over ([research](../research/opencode.md#titles-of-sessions)). In a new session of the conversation, the old title stays until there is another. Flab's adapter for Claude Code sends none.
+3. **The beginning of your first message** otherwise: its first line that says something, and further lines only while that is under 20 characters, at most 80 in all. The signs of a heading are left out, and a line that only opens or closes a block of code is passed over, unless the message has nothing else. No model sums it up, and nothing tries to understand it.
+
+- **Each is one line,** cut at a word, without characters that can't be seen or that turn text around. A title is text from outside. Yours and the engine's can have 200 characters, and the field for yours holds no more.
+- **A message can give nothing,** such as one of only an attached file. The list and the bar then say "Without a title".
+- **What is named after a conversation takes no more of your message than its first line.** "Next step" and a branch without a name of its own propose the title, but the first line where the title would be made of your message.
+- **A list that looks for words in titles,** such as `flab conversations --text`, also looks in the beginning of the first message, so that a title of the engine or yours takes nothing away.
+- **A title that Flab gives when it begins a conversation counts as yours,** such as "End of the day" or "A look at shop". Flab's words are the first message there, so the engine would name its own instructions. Only a person, their program or an automation that they set can begin one. No tool and no agent can name a conversation.
+- **A title moves no row.** The list stays in the order in which the conversations began.
+- **Two conversations can have the same title.** No numbers are added.
+
 ### What a list says of each one
 
 **Proposed on 28 December 2026, agreed on 30 December 2026 and built.** [The queue](0019-today.md#the-queue-one-after-the-other) needs a little more than the four states, for every conversation in the list and without opening its record again:
@@ -118,7 +134,9 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 
 **What a command does** comes with its name, in the engine's words, cut and cleaned like other text of a stranger.
 
-**Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers. The title is the first line of your first message until you change it.
+**Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers.
+
+**Its [title](#its-title)** says something, so that you can tell two apart.
 
 **They stay until you delete them.** Nothing is deleted for its age or size. The list shows how much space each takes. There are two steps:
 

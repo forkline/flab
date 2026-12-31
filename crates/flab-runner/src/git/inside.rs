@@ -131,6 +131,25 @@ pub(crate) async fn none_inside(run_dir: &Path, worktree: &Path, files: &[Differ
     }
 }
 
+/// Why no branch can be made of the copy as it is, if there is a reason: the one that making it
+/// gives. `links` are those that are new or moved, and `repositories` those that nothing links.
+pub(crate) async fn blocked(
+    run_dir: &Path,
+    worktree: &Path,
+    commit: &str,
+    links: &[Differs],
+    repositories: &[String],
+) -> Result<Option<String>> {
+    if let Some(path) = repositories.first() {
+        return Ok(Some(Why::Made.says(path)));
+    }
+    let found = match first_link(run_dir, worktree, links).await? {
+        None => first_uncommitted(run_dir, worktree, commit).await?,
+        found => found,
+    };
+    Ok(found.map(|(path, why)| why.says(&path)))
+}
+
 /// Like [`none_inside`], for a branch: also fails if a submodule of `commit` has files that the
 /// branch wouldn't get.
 pub(crate) async fn nothing_left(

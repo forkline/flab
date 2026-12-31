@@ -8,3 +8,6 @@ export const visibly = (text: string) =>
       ? character
       : `⟨${character.codePointAt(0)?.toString(16).toUpperCase().padStart(4, '0')}⟩`,
   )
+
+/** What a conversation is called where it has no title, as with only an attached file. */
+export const untitled = 'Without a title'

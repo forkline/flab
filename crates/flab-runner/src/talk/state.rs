@@ -15,10 +15,12 @@ use super::form;
 use super::said::{Card, Choice, Conversation, Place, SAID, Said, Tail, What};
 use super::same::{Covers, Same};
 use super::started::{Started, Starts};
+use super::title::{first_line, of_message, short};
 use super::wide::Wide;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
 use crate::engine;
-use crate::harness::{Description, opencode};
+use crate::harness::Description;
+use crate::harness::opencode::{self, is_placeholder_title};
 use crate::models::{LONGEST_DESCRIPTION, shown};
 use crate::record::{self, Cost, Event, Mode, Opened, Tokens};
 use crate::run::Branch;
@@ -53,7 +55,7 @@ pub enum Closing {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
     pub id: String,
-    /// The first line of the first message, until somebody changes it.
+    /// The one that you gave, else the engine's, else the beginning of your first message.
     pub title: String,
     pub state: State,
     /// Why it was interrupted.
@@ -407,6 +409,8 @@ pub struct Talk {
     model: Option<String>,
     mode: Option<Mode>,
     opened: Option<Opened>,
+    /// The title that the engine gave the session of the main agent.
+    named: Option<String>,
     /// The latest choice of a mode that the engine took.
     mode_from: Option<String>,
     runs_on: RunsOn,
@@ -536,6 +540,8 @@ pub struct Look {
     /// The messages that weren't sent yet.
     pub waiting: Vec<Said>,
     pub report: Report,
+    /// The first line of the first message, and the title that this message would give.
+    pub beginning: Option<String>,
 }
 
 /// Looks at one conversation again and again, and reads only what is new.
@@ -569,11 +575,13 @@ impl Watch {
         let key = talk.said().next().and_then(|said| said.key.clone());
         let waiting = talk.waiting().cloned().collect();
         let report = talk.report(alive);
+        let beginning = talk.beginning();
         Ok(Look {
             about: talk.about,
             key,
             waiting,
             report,
+            beginning,
         })
     }
 }
@@ -616,6 +624,7 @@ impl Talk {
             mode: None,
             mode_from: None,
             opened: None,
+            named: None,
             runs_on: RunsOn::default(),
             commands: Vec::new(),
             command_descriptions: BTreeMap::new(),
@@ -835,6 +844,12 @@ impl Talk {
                     }
                 }
                 if speaker == Speaker::Main
+                    && params["update"]["sessionUpdate"] == "session_info_update"
+                    && let Some(title) = params["update"].get("title")
+                {
+                    self.hear_title(title);
+                }
+                if speaker == Speaker::Main
                     && params["update"]["sessionUpdate"] == "available_commands_update"
                 {
                     self.lists(&params["update"]["availableCommands"]);
@@ -1000,6 +1015,17 @@ impl Talk {
         }
         if new_runner {
             (self.heard, self.heard_line) = (at, self.recorded);
+        }
+    }
+
+    /// A title in ACP's `session_info_update`, where `null` clears it.
+    fn hear_title(&mut self, title: &Value) {
+        match title {
+            Value::Null => self.named = None,
+            // A later one that says nothing doesn't take one away that says something.
+            Value::String(title) if is_placeholder_title(title) => {}
+            Value::String(title) => self.named = short(title),
+            _ => {}
         }
     }
 
@@ -1410,13 +1436,13 @@ impl Talk {
 
     /// The branch to create now if nothing works: its title, the tree that was asked for, and what
     /// an earlier runner planned.
-    pub fn next_branch(&self) -> Option<(&str, Option<&str>, Option<&Branch>)> {
+    pub fn next_branch(&self) -> Option<(String, Option<&str>, Option<&Branch>)> {
         if self.closing().is_some() {
             return None;
         }
         let (_, name, tree) = self.asked_branches().nth(self.branches.len())?;
         Some((
-            name.unwrap_or_else(|| self.title()),
+            name.map_or_else(|| self.proposal(), str::to_owned),
             tree,
             self.planned.as_ref(),
         ))
@@ -1464,7 +1490,6 @@ impl Talk {
             What::Message { text, along } if text.trim().is_empty() && along.is_empty() => {
                 invalid("the message is empty")
             }
-            What::Title { title } if title.trim().is_empty() => invalid("the title is empty"),
             What::Mode { mode } if mode.trim().is_empty() => invalid("the mode is empty"),
             What::Message { .. } | What::Title { .. } | What::Model { .. } | What::Mode { .. } => {
                 Ok(())
@@ -1562,20 +1587,46 @@ impl Talk {
         }
     }
 
-    fn title(&self) -> &str {
+    /// The one that a person gave last, unless they emptied it since. Else the engine's, else what
+    /// `form` makes of the first message.
+    fn titled(&self, form: fn(&str) -> Option<String>) -> String {
         let mut lines = self.said().rev();
-        let chosen = lines.find_map(|said| match &said.what {
-            What::Title { title } => Some(title.trim()),
+        let own = lines.find_map(|said| match &said.what {
+            What::Title { title } => Some(title),
             _ => None,
         });
-        let first = || {
-            let mut said = self.said();
-            said.find_map(|said| match &said.what {
-                What::Message { text, .. } => Some(crate::run::title(text)),
-                _ => None,
-            })
-        };
-        chosen.or_else(first).unwrap_or_default()
+        let own = own.and_then(|title| short(title));
+        own.or_else(|| self.named.clone())
+            .or_else(|| self.first_message(form))
+            .unwrap_or_default()
+    }
+
+    fn first_message(&self, form: fn(&str) -> Option<String>) -> Option<String> {
+        self.said().find_map(|said| match &said.what {
+            What::Message { text, .. } => form(text),
+            _ => None,
+        })
+    }
+
+    fn title(&self) -> String {
+        self.titled(of_message)
+    }
+
+    /// What to name after the conversation, such as a branch: its title, but only the first line
+    /// of the first message where the title would be made of that message.
+    pub(super) fn proposal(&self) -> String {
+        self.titled(first_line)
+    }
+
+    /// Words by which a list finds it also under another title. See [`Look::beginning`].
+    fn beginning(&self) -> Option<String> {
+        self.said().find_map(|said| match &said.what {
+            What::Message { text, .. } => {
+                let title = of_message(text)?;
+                Some(format!("{}\n{title}", crate::run::title(text)))
+            }
+            _ => None,
+        })
     }
 
     /// How long a person was asked. Nothing for what something said earlier decided, and for what
@@ -1784,7 +1835,7 @@ impl Talk {
             answered,
             files,
             id: self.about.id.clone(),
-            title: self.title().to_owned(),
+            title: self.title(),
             state,
             reason: self.interrupted.clone(),
             last: self.last,
@@ -2321,6 +2372,126 @@ mod tests {
         assert_eq!((report.state, report.since), (State::Ready, at(2)));
         assert_eq!(report.wanted.as_deref(), Some("Go"));
         assert_eq!(report.came.as_deref(), Some("Yes."));
+    }
+
+    fn named(session: &str, title: &Value) -> Value {
+        let update = json!({ "sessionUpdate": "session_info_update", "title": title });
+        update_of(session, &update)
+    }
+
+    fn update_of(session: &str, update: &Value) -> Value {
+        let params = json!({ "sessionId": session, "update": update });
+        line(
+            2,
+            json!({ "type": "engine.notified", "method": "session/update", "params": params }),
+        )
+    }
+
+    fn opened(session: &str) -> Value {
+        line(1, json!({ "type": "session.opened", "session": session }))
+    }
+
+    fn given(title: &str) -> Value {
+        json!({ "id": "t1", "at": at(3), "type": "title", "title": title })
+    }
+
+    fn title_of(said: &[Value], events: &[Value]) -> String {
+        read(said, events).report(false).title
+    }
+
+    #[test]
+    fn the_title_is_the_engines_and_that_of_the_first_message_until_it_has_one() {
+        let said = [message("m1", 0, "Please round\nthe totals")];
+        let mut events = vec![opened("s1"), sending(1, 1)];
+        let title = |events: &[Value]| title_of(&said, events);
+        assert_eq!(title(&events), "Please round the totals");
+        // What is named after it takes the first line only.
+        assert_eq!(read(&said, &events).proposal(), "Please round");
+
+        // What it calls a session that has no title yet says nothing.
+        for placeholder in [
+            "New session - 2026-12-31T10:15:00.000Z",
+            "Child session - 2026-12-31T10:15:00.000Z",
+            "New session - 2026-12-31T10:15:00.000Z (fork #12)",
+        ] {
+            events.push(named("s1", &json!(placeholder)));
+            assert_eq!(title(&events), "Please round the totals");
+        }
+        events.push(named("s1", &json!("Round the totals")));
+        assert_eq!(title(&events), "Round the totals");
+        assert_eq!(read(&said, &events).proposal(), "Round the totals");
+        // An update about something else, and one with a title that is none, leave it.
+        events.push(update_of(
+            "s1",
+            &json!({ "sessionUpdate": "session_info_update" }),
+        ));
+        events.push(named("s1", &json!(7)));
+        events.push(named(
+            "s1",
+            &json!("New session - 2026-12-31T11:00:00.000Z"),
+        ));
+        assert_eq!(title(&events), "Round the totals");
+        // It is text from outside.
+        events.push(named("s1", &json!("Fix\n\u{202e}the\u{1b} rounding")));
+        assert_eq!(title(&events), "Fix the rounding");
+        for own in [
+            "New session - ideas",
+            "New session - ideas (fork #1)",
+            "New session - 2026-12-31T10:15:00.000Z (copy)",
+        ] {
+            events.push(named("s1", &json!(own)));
+            assert_eq!(title(&events), own);
+        }
+        for nothing in [json!(null), json!(""), json!(" \u{200b}\n")] {
+            events.push(named("s1", &json!("Round the totals")));
+            events.push(named("s1", &nothing));
+            assert_eq!(title(&events), "Please round the totals", "{nothing}");
+        }
+    }
+
+    #[test]
+    fn only_the_session_of_the_main_agent_gives_the_title() {
+        let said = [message("m1", 0, "Go")];
+        let child = json!({
+            "sessionUpdate": "session_info_update", "title": "Of a subagent",
+            "_meta": { "opencode/child-session": { "id": "b", "parentID": "s1" } },
+        });
+        let mut events = vec![
+            opened("s1"),
+            sending(1, 1),
+            named("a", &json!("Of another session")),
+            update_of("s1", &child),
+        ];
+        assert_eq!(title_of(&said, &events), "Go");
+
+        events.push(named("s1", &json!("Of the first session")));
+        // In a new session of the same conversation, the old title stays until there is another.
+        events.push(opened("s2"));
+        events.push(named("s1", &json!("Late")));
+        assert_eq!(title_of(&said, &events), "Of the first session");
+        events.push(named("s2", &json!("Of the second")));
+        assert_eq!(title_of(&said, &events), "Of the second");
+    }
+
+    #[test]
+    fn a_title_of_yours_wins_until_you_empty_it() {
+        let first = message("m1", 0, "Go");
+        let events = [
+            opened("s1"),
+            sending(1, 1),
+            named("s1", &json!("The engine's")),
+        ];
+        let yours = [first.clone(), given(" Mine\nonly ")];
+        assert_eq!(title_of(&yours, &events), "Mine only");
+        // Also over a later one of the engine.
+        let later = [&events[..], &[named("s1", &json!("A later one"))]].concat();
+        assert_eq!(title_of(&yours, &later), "Mine only");
+        let emptied = [first.clone(), given("Mine"), given("")];
+        assert_eq!(title_of(&emptied, &later), "A later one");
+        assert_eq!(title_of(&emptied, &[]), "Go");
+        // A message that has only cards says nothing.
+        let cards = [message("m1", 0, ""), message("m2", 1, "About these")];
+        assert_eq!(title_of(&cards, &[]), "About these");
     }
 
     /// The mark as it is after each of these lines.

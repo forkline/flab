@@ -7,6 +7,7 @@
 
 use std::fs::{self, File};
 use std::io;
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::{OpenOptionsExt, symlink};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
@@ -41,6 +42,16 @@ pub(super) struct Own {
 impl Own {
     /// `like` is a hash of the repository, which says which kind of hashes it has.
     pub(super) fn new(run_dir: &Path, like: &str) -> Result<Self> {
+        Self::create(run_dir, like, true)
+    }
+
+    /// The same, but what Git writes for it stays in the folder and goes with it. It still reads
+    /// the objects of the private repository.
+    pub(super) fn keeping_nothing(run_dir: &Path, like: &str) -> Result<Self> {
+        Self::create(run_dir, like, false)
+    }
+
+    fn create(run_dir: &Path, like: &str, keeps: bool) -> Result<Self> {
         clear(run_dir);
         let folder = tempfile::Builder::new().prefix(PREFIX).tempdir_in(run_dir);
         let folder = folder.map_err(at(run_dir))?;
@@ -73,15 +84,25 @@ impl Own {
             write("info/exclude", &excluded)?;
         }
         // A filter such as Git LFS keeps what it cleaned next to the objects.
-        let lfs = theirs.join("lfs");
-        match fs::create_dir(&lfs) {
-            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
-                return Err(at(&lfs)(error));
+        let shared: &[&str] = if keeps {
+            let lfs = theirs.join("lfs");
+            match fs::create_dir(&lfs) {
+                Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                    return Err(at(&lfs)(error));
+                }
+                _ => {}
             }
-            _ => {}
-        }
-        for name in ["objects", "lfs", "shallow"] {
-            if name != "shallow" || theirs.join(name).exists() {
+            &["objects", "lfs", "shallow"]
+        } else {
+            let info = own.join("objects/info");
+            fs::create_dir_all(&info).map_err(at(&info))?;
+            let mut borrowed = theirs.join("objects").into_os_string().into_vec();
+            borrowed.push(b'\n');
+            write("objects/info/alternates", &borrowed)?;
+            &["shallow"]
+        };
+        for name in shared {
+            if *name != "shallow" || theirs.join(name).exists() {
                 let link = own.join(name);
                 symlink(theirs.join(name), &link).map_err(at(&link))?;
             }
@@ -162,13 +183,26 @@ impl Own {
     }
 
     /// A command that compares the files of the working copy with `index`, such as `diff-files`.
-    /// Each of these goes through here.
+    /// Each of these goes through here, or through the one below.
     ///
     /// Without the option, Git would start `git status` inside a repository that the index links,
     /// and run what the configuration there says, which the engine wrote.
     pub(super) fn compared(&self, worktree: &Path, index: &Path, command: &str) -> Command {
         let mut compared = self.staged(worktree, index);
         compared.args([command, "--ignore-submodules=dirty"]);
+        compared
+    }
+
+    /// The same, and it says nothing of a link that is new, on another commit or gone, whatever
+    /// `.gitmodules` says of it. Git doesn't look into any then.
+    pub(super) fn compared_apart_from_links(
+        &self,
+        worktree: &Path,
+        index: &Path,
+        command: &str,
+    ) -> Command {
+        let mut compared = self.staged(worktree, index);
+        compared.args([command, "--ignore-submodules=all"]);
         compared
     }
 
