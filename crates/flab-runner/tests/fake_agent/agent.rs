@@ -199,6 +199,11 @@ fn main() {
             }
             Some("_session/steering") => {
                 assert_eq!(params["prompt"][0]["data"], "");
+                // It said that it can be asked, and then it can't.
+                if args[2].contains("refuses_to_say") {
+                    refuse(id, "nobody knows");
+                    continue;
+                }
                 thread::sleep(Duration::from_millis(SLOW.swap(0, Ordering::SeqCst)));
                 if BUSY.load(Ordering::SeqCst) {
                     let error = json!({

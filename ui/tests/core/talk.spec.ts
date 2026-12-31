@@ -1537,9 +1537,12 @@ test('a mode that the engine does not go back to holds the message until another
   // What counts, and not what the engine would do.
   await expect(choice(page)).toContainText(' · nope')
   await openChoice(page)
-  await menu(page)
-    .getByRole('combobox', { name: /^Mode\b/ })
-    .selectOption({ label: 'Plan' })
+  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
+  await expect(mode.locator('option:checked')).toHaveText('nope, not offered now')
+  await expect(mode.locator('option:checked')).toBeDisabled()
+  // The others are those of the session that didn't take it, and not of the one before.
+  await expect(mode.locator('option', { hasText: 'Asks nothing' })).toHaveCount(1)
+  await mode.selectOption({ label: 'Plan' })
   await page.keyboard.press('Escape')
   await expect(answers(page).last()).toHaveText('Two.')
   await expect(choice(page)).toContainText(' · Plan')

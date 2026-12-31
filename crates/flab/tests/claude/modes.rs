@@ -123,6 +123,27 @@ fn a_mode_that_never_asks_is_only_offered_where_claude_code_takes_it() {
 }
 
 #[test]
+fn a_mode_that_is_refused_after_a_restart_is_not_offered_any_more() {
+    let mut script = json!({"mode": "bypassPermissions", "turns": [say("One."), say("Two.")]});
+    let chat = Chat::new(&script);
+    chat.choose_mode("plan");
+    chat.say("First");
+    chat.work();
+    change(&chat, &mut script, "mode", "default");
+    chat.choose_mode("bypassPermissions");
+    chat.say("Second");
+    chat.work();
+    let (mode, held) = now(&chat);
+    assert_eq!(mode, "plan");
+    assert!(held.expect("the message waits").contains("doesn't take"));
+    let offered = chat.look().opened.unwrap().modes;
+    assert!(
+        !offered.iter().any(|one| one.mode == "bypassPermissions"),
+        "{offered:?}"
+    );
+}
+
+#[test]
 fn a_mode_that_never_asks_holds_the_message_if_the_settings_changed_since() {
     let mut script = json!({"mode": "bypassPermissions", "turns": [say("One."), say("Two.")]});
     let chat = Chat::new(&script);
@@ -138,6 +159,13 @@ fn a_mode_that_never_asks_holds_the_message_if_the_settings_changed_since() {
     assert!(
         held.contains("doesn't go back to the mode “Asks nothing” (Claude Code asks nothing only"),
         "{held}"
+    );
+    // The page offers what can be chosen now.
+    let offered = look.opened.unwrap().modes;
+    let offered: Vec<_> = offered.iter().map(|one| one.mode.as_str()).collect();
+    assert_eq!(
+        offered,
+        ["default", "acceptEdits", "plan", "auto", "dontAsk"]
     );
     assert_eq!(chat.events_of("message.sending").len(), 1);
 }
@@ -167,6 +195,124 @@ fn a_model_without_auto_ends_that_mode_and_shows_it() {
         held.contains("doesn't have this mode with the model"),
         "{held}"
     );
+}
+
+/// What the chat's `claude` begins with from now on.
+fn change(chat: &Chat, script: &mut Value, key: &str, value: &str) {
+    script[key] = value.into();
+    fs::write(chat.path("script.json"), script.to_string()).unwrap();
+}
+
+fn choose_model(chat: &Chat, model: &str) {
+    let model = Some(model.to_owned());
+    chat.say_it(What::Model { model });
+}
+
+fn now(chat: &Chat) -> (String, Option<String>) {
+    let look = chat.look();
+    (look.mode.unwrap().mode, look.held)
+}
+
+#[test]
+fn a_mode_that_only_the_chosen_model_has_can_be_chosen_with_it() {
+    let chat = Chat::new(&json!({"model": "claude-other", "turns": [say("One.")]}));
+    choose_model(&chat, "fake");
+    chat.choose_mode("auto");
+    chat.say("First");
+    chat.work();
+    assert_eq!(now(&chat), ("auto".to_owned(), None));
+    assert_eq!(chat.look().model.as_deref(), Some("fake"));
+    assert_eq!(chat.words(), "One.");
+}
+
+#[test]
+fn a_mode_that_only_the_chosen_model_has_comes_back_after_a_restart() {
+    let mut script = json!({"turns": [say("One."), say("Two.")]});
+    let chat = Chat::new(&script);
+    choose_model(&chat, "fake");
+    chat.choose_mode("auto");
+    chat.say("First");
+    chat.work();
+    assert_eq!(now(&chat), ("auto".to_owned(), None));
+
+    // The model of the settings doesn't have it.
+    change(&chat, &mut script, "model", "claude-other");
+    chat.say("Second");
+    chat.work();
+    assert_eq!(now(&chat), ("auto".to_owned(), None));
+    assert_eq!(chat.words(), "One.Two.");
+    assert_eq!(set_in_claude(&chat), ["auto", "auto"]);
+    let models = chat.events_of("model.set").into_iter();
+    let models: Vec<Value> = models.map(|one| one["model"].clone()).collect();
+    assert_eq!(models, ["fake", "fake"], "each start says it once");
+}
+
+#[test]
+fn a_mode_that_no_model_of_the_conversation_has_holds_the_message_after_a_restart() {
+    let mut script = json!({"mode": "auto", "turns": [say("One."), say("Two.")]});
+    let chat = Chat::new(&script);
+    chat.say("First");
+    chat.work();
+    change(&chat, &mut script, "model", "claude-other");
+    change(&chat, &mut script, "mode", "default");
+    chat.say("Second");
+    chat.work();
+    let (mode, held) = now(&chat);
+    assert_eq!(mode, "auto");
+    let held = held.expect("the message waits");
+    assert!(
+        held.contains("doesn't go back to the mode “Auto”"),
+        "{held}"
+    );
+    assert_eq!(chat.words(), "One.");
+
+    // A model that has it is enough.
+    choose_model(&chat, "fake");
+    chat.work();
+    assert_eq!(now(&chat), ("auto".to_owned(), None));
+    assert_eq!(chat.words(), "One.Two.");
+}
+
+#[test]
+fn a_mode_that_cannot_be_set_again_is_kept_if_the_model_changes_the_one_of_the_engine() {
+    let mut script = json!({"mode": "bypassPermissions", "turns": [say("One."), say("Two.")]});
+    let chat = Chat::new(&script);
+    choose_model(&chat, "other");
+    chat.say("First");
+    chat.work();
+    // This one ends for the chosen model, and Claude goes on in `default`.
+    change(&chat, &mut script, "mode", "auto");
+    for text in ["Second", "Third"] {
+        chat.say(text);
+        chat.work();
+        let (mode, held) = now(&chat);
+        assert_eq!(mode, "bypassPermissions", "{text}");
+        assert!(held.expect("the message waits").contains("doesn't go back"));
+        assert_eq!(chat.words(), "One.");
+    }
+}
+
+#[test]
+fn a_mode_and_a_model_that_do_not_go_together_hold_the_message() {
+    let chat = Chat::new(&json!({"turns": [say("One.")]}));
+    chat.choose_mode("auto");
+    choose_model(&chat, "other");
+    chat.say("First");
+    chat.work();
+    let (mode, held) = now(&chat);
+    assert_eq!(mode, "default");
+    let held = held.expect("the message waits");
+    assert!(
+        held.contains("doesn't take the mode “auto” (Claude Code doesn't have this mode with"),
+        "{held}"
+    );
+    assert_eq!(chat.words(), "");
+    // It is still chosen, so nothing goes out without it.
+    assert_eq!(chat.look().chosen_mode.as_deref(), Some("auto"));
+    chat.choose_mode("plan");
+    chat.work();
+    assert_eq!(now(&chat), ("plan".to_owned(), None));
+    assert_eq!(chat.words(), "One.");
 }
 
 #[test]
@@ -266,5 +412,6 @@ fn a_mode_that_cannot_be_set_again_stays_the_one_of_the_conversation() {
     assert_eq!(chat.words(), "One.Two.Three.");
     let recorded = chat.events_of("mode.set").into_iter();
     let recorded: Vec<Value> = recorded.map(|one| one["mode"].clone()).collect();
-    assert_eq!(recorded, ["nope", "plan"]);
+    // The second is the list of the session that didn't take it.
+    assert_eq!(recorded, ["nope", "nope", "plan"]);
 }

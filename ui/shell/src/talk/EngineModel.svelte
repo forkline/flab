@@ -91,10 +91,17 @@ const what = $derived(
 )
 /** The mode too, unless it is the one that asks before changes, or nobody knows how much it asks. */
 const how = $derived.by(() => {
-  const counting = chosenMode ? modes.find((one) => one.mode === chosenMode) : mode
+  const counting = chosenMode
+    ? (modes.find((one) => one.mode === chosenMode) ?? { mode: chosenMode })
+    : mode
   const tells = modes.some(({ asks }) => asks)
   if (!counting || !tells || counting.asks === 'changes') return ''
   return visibly(counting.name ?? counting.mode)
+})
+/** The mode that counts, if the engine doesn’t offer it now. It is shown, and can’t be chosen. */
+const gone = $derived.by(() => {
+  const counting = chosenMode ? { mode: chosenMode } : mode
+  return modes.some((one) => one.mode === counting?.mode) ? undefined : counting
 })
 /** Where there is little room, only the model. */
 const before = $derived(what.startsWith(`${visibly(title)} · `) ? `${visibly(title)} · ` : '')
@@ -313,6 +320,11 @@ $effect(() => {
             onchange={(event) => onMode(event.currentTarget.value)}
           >
             {#if !conversation}<option value="">As in its settings</option>{/if}
+            {#if gone}
+              <option value={gone.mode} disabled>
+                {visibly(gone.name ?? gone.mode)}, not offered now
+              </option>
+            {/if}
             {#each modes as one (one.mode)}
               <option value={one.mode}>
                 {visibly(one.name ?? one.mode)}{one.mode === chosenMode && conversation
