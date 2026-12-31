@@ -192,12 +192,13 @@ export function coreSource(access: Access): Source {
   }
 
   return {
-    async read({ connection, kind, id }, offset = 0) {
+    async read({ connection, kind, id }, offset = 0, onlyOfRuns = false) {
       if (kind === 'flab/ticket')
         return post(pathOf('connections', connection, 'ticket'), { id }, null)
       if (kind === 'flab/evidence') {
         const [run, ...rest] = id.split('/')
-        return get(`${pathOf('runs', run, 'evidence', ...rest)}?offset=${offset}`)
+        const of = onlyOfRuns ? '&of=run' : ''
+        return get(`${pathOf('runs', run, 'evidence', ...rest)}?offset=${offset}${of}`)
       }
       if (kind === 'flab/day') return get(`${pathOf('day', id)}?${here()}`)
       // `<product>/<name>`

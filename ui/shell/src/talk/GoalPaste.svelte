@@ -21,7 +21,7 @@ let problem = $state<string>()
 let reader: ReturnType<FlabApi['reader']> | undefined
 async function look() {
   reader?.close()
-  const mine = api.reader(() => void look())
+  const mine = api.reader('flab', () => void look())
   reader = mine
   const { connection, id } = conversation
   try {
@@ -44,7 +44,7 @@ $effect(() => {
 
 async function put(goal: Work) {
   problem = undefined
-  const mine = api.reader(() => {})
+  const mine = api.reader('flab', () => {})
   try {
     const notes = goal.notes?.revision ? (await mine.notes(goal.ref)).text : ''
     onPut(wordsOfGoal(goal, notes))

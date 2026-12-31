@@ -1116,7 +1116,7 @@ function say(words: string, does: string, go: () => unknown) {
 const sayOf = (words: string, ref: Ref) => say(words, 'Open it', () => openThing(ref))
 
 async function readOnce(ref: Ref): Promise<unknown> {
-  const reader = api.reader(() => {})
+  const reader = api.reader('flab', () => {})
   try {
     return await reader.read(ref)
   } finally {
@@ -1180,7 +1180,7 @@ async function nameOfThing(ref: Ref) {
 
 /** As Flab has it now, since the list on the page can still be on its way. */
 async function productNamed(name: string) {
-  const reader = api.reader(() => {})
+  const reader = api.reader('flab', () => {})
   try {
     const all = (await reader.list('flab/product', null)) as Product[]
     return all.find((one) => one.ref.id === name)
@@ -2174,7 +2174,7 @@ async function openInstead(
   hold?: Hold,
 ): Promise<ActionResult | undefined> {
   if (withManyItems.includes(kind)) return
-  const reader = api.reader(() => {})
+  const reader = api.reader('flab', () => {})
   const all = await reader.list('flab/work', null).catch(() => [])
   reader.close()
   const isSame = ({ source }: Work) => {
@@ -2394,7 +2394,7 @@ async function takeBack(what: 'close' | 'reopen', target: Ref) {
 
 /** Opens the newest work item that was made from this. */
 async function openMadeFrom({ kind, id }: Ref, url: unknown) {
-  const reader = api.reader(() => {})
+  const reader = api.reader('flab', () => {})
   const all = (await reader.list('flab/work', null).catch(() => [])) as Work[]
   reader.close()
   const its = all.filter(

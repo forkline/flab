@@ -57,7 +57,7 @@ export function copyOf(api: FlabApi, tool: string, isNew = false): FlabApi {
     return [...added.reverse(), ...kept]
   }
 
-  function reader(changed: () => void, isSeen?: () => boolean, isTool?: boolean): Reader {
+  function reader(mayRead: 'flab' | string[], changed: () => void, isSeen?: () => boolean): Reader {
     const kinds = new Set<string>()
     let isOpen = true
     const close = () => {
@@ -73,7 +73,7 @@ export function copyOf(api: FlabApi, tool: string, isNew = false): FlabApi {
         changed()
       },
     }
-    const real = api.reader(me.tell, isSeen, isTool)
+    const real = api.reader(mayRead, me.tell, isSeen)
     readers.add(me)
     /** Before it asks, so that a change on the way is told too. */
     const reads = (kind: string) => void (isOpen && kinds.add(kind))
@@ -109,7 +109,7 @@ export function copyOf(api: FlabApi, tool: string, isNew = false): FlabApi {
   async function recordNow(ref: Ref): Promise<SharedRecord | undefined> {
     const here = records.get(keyOf(ref))
     if (here !== undefined) return here ?? undefined
-    const real = api.reader(() => {})
+    const real = api.reader([ref.kind], () => {})
     try {
       return (await real.read(ref)) as SharedRecord
     } catch {
