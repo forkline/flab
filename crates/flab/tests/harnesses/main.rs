@@ -5,6 +5,7 @@
 //!
 //! A new harness needs its entry in `ALL`, beside its adapter and its file in `harness/`.
 
+mod approval;
 mod bench;
 mod checks;
 

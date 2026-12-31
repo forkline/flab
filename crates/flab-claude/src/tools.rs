@@ -10,7 +10,7 @@ use serde_json::{Map, Value, json};
 
 /// How much of one text of a tool's input or output goes into the record. A request for permission
 /// is never cut.
-const TEXT: usize = 256 * 1024;
+pub const TEXT: usize = 256 * 1024;
 /// How deeply an input may be nested. The record is read with a limit of 128 for a whole line.
 const DEPTH: usize = 100;
 
@@ -163,7 +163,7 @@ fn left_out(path: &str) -> Value {
     json!({"type": "content", "content": {"type": "text", "text": text}})
 }
 
-/// What a `Write` would replace.
+/// What is at a path that a `Write` or an `Edit` would change.
 pub enum There {
     Nothing,
     Text(String),

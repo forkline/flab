@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::bench::{Chat, wait_until};
 
 /// A request as Claude Code 2.1.358 sends it, with what "always" would do.
-fn ask(id: &str, tool: &str, input: &Value) -> Value {
+pub fn ask(id: &str, tool: &str, input: &Value) -> Value {
     json!({"ask": {
         "id": id, "tool_name": tool, "tool_use_id": format!("use-{id}"), "input": input,
         "permission_suggestions": [

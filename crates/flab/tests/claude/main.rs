@@ -4,6 +4,7 @@
 mod agents;
 mod asking;
 mod bench;
+mod changes;
 mod modes;
 mod notes;
 mod operations;

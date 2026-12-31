@@ -4,7 +4,7 @@
 //! one thing that it sets is the mode after plan mode, to the one before it. What can't be
 //! understood is refused.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
@@ -145,6 +145,13 @@ fn permission(from: &From, id: &str, tool: &str, request: &Value) -> Value {
         call.insert("rawInput".into(), shown(input, folder).into());
     }
     call.insert("status".into(), "pending".into());
+    // A path is never cut: the page leaves the title out if it says only the tool and the path.
+    let path = call
+        .get("locations")
+        .and_then(|all| all[0]["path"].as_str());
+    if let Some(title) = path.map(|path| format!("{tool} {path}")) {
+        call.insert("title".into(), title.into());
+    }
     let mut content = Vec::new();
     let mut say = |text: String| {
         content.push(json!({"type": "content", "content": {"type": "text", "text": text}}));
@@ -167,9 +174,8 @@ fn permission(from: &From, id: &str, tool: &str, request: &Value) -> Value {
         say(format!("Claude Code says: {}", tools::cut(why, 2000)));
     }
     if let Some(path) = request["blocked_path"].as_str() {
-        say(format!("The path that it asks about: {path}"));
-        // A command doesn't name its files. As a location, this one counts when the runner compares
-        // requests, and when it looks whether a path leads elsewhere.
+        // A command doesn't name its files. As a location, this one is shown, and it counts when the
+        // runner compares requests, and when it looks whether a path leads elsewhere.
         let mut all = call.remove("locations").unwrap_or_else(|| json!([]));
         if let Some(all) = all.as_array_mut()
             && all.iter().all(|one| one["path"] != path)
@@ -181,7 +187,7 @@ fn permission(from: &From, id: &str, tool: &str, request: &Value) -> Value {
     if tool == "Write" {
         content.extend(written(input, from.place, folder));
     } else {
-        content.extend(edited(tool, input));
+        content.extend(edited(tool, input, from.place, folder));
     }
     if !content.is_empty() {
         call.insert("content".into(), content.into());
@@ -221,13 +227,7 @@ fn written(input: &Value, place: &Path, folder: Option<&str>) -> Vec<Value> {
         return Vec::new();
     };
     let mut diff = json!({"type": "diff", "path": path, "newText": new});
-    let full = Path::new(path);
-    let full = if full.is_absolute() {
-        Some(full.to_owned())
-    } else {
-        folder.map(|folder| Path::new(folder).join(full))
-    };
-    let Some(full) = full else {
+    let Some(full) = full(path, folder) else {
         return vec![text(
             "Flab can't tell whether something is at this path. Writing would replace it.",
         )];
@@ -248,15 +248,67 @@ fn written(input: &Value, place: &Path, folder: Option<&str>) -> Vec<Value> {
     }
 }
 
-/// The part that an `Edit` is asked to change.
-fn edited(tool: &str, input: &Value) -> Option<Value> {
+/// Where a path of a tool is, if that is known.
+fn full(path: &str, folder: Option<&str>) -> Option<PathBuf> {
+    let path = Path::new(path);
+    if path.is_absolute() {
+        return Some(path.to_owned());
+    }
+    folder.map(|folder| Path::new(folder).join(path))
+}
+
+/// What an `Edit` would do: the whole file before and after, as ACP has it, so that whoever shows it
+/// knows the numbers of the lines and whether the last one has an end. If the file can't be read, it
+/// is only the part that the tool was given, and it says so.
+fn edited(tool: &str, input: &Value, place: &Path, folder: Option<&str>) -> Option<Value> {
     if tool != "Edit" {
         return None;
     }
-    Some(json!({
-        "type": "diff", "path": input["file_path"].as_str()?,
-        "oldText": input["old_string"].as_str()?, "newText": input["new_string"].as_str()?,
-    }))
+    let path = input["file_path"].as_str()?;
+    let (old, new) = (input["old_string"].as_str()?, input["new_string"].as_str()?);
+    let there = full(path, folder).map(|full| tools::there(place, &full));
+    let whole = there.and_then(|there| replaced(there, old, new, input["replace_all"] == true));
+    let is_part = whole.is_none();
+    let (before, after) = whole.unwrap_or_else(|| (Some(old.to_owned()), new.to_owned()));
+    let mut diff = json!({
+        "type": "diff", "path": path, "newText": after, "_meta": {"flab/part": is_part},
+    });
+    if let Some(before) = before {
+        diff["oldText"] = before.into();
+    }
+    Some(diff)
+}
+
+/// The file before and after an `Edit`. Nothing if Claude Code would refuse it, or change something
+/// else than exactly this text, and nothing that is too long to be shown.
+fn replaced(there: There, old: &str, new: &str, all: bool) -> Option<(Option<String>, String)> {
+    let before = match there {
+        There::Nothing if old.is_empty() => return Some((None, new.to_owned())),
+        There::Text(text) => text,
+        _ => return None,
+    };
+    if old.is_empty() {
+        return before.is_empty().then(|| (Some(before), new.to_owned()));
+    }
+    let times = before.matches(old).count();
+    if times == 0 || times > 1 && !all {
+        return None;
+    }
+    // Claude Code writes new lines, and takes some away, with the ends that the file has, which can be
+    // mixed.
+    if before.contains('\r') && (new.is_empty() || new.contains('\n')) {
+        return None;
+    }
+    // Claude Code takes the end of the line away too when it takes away its text.
+    let line = format!("{old}\n");
+    let takes_line = new.is_empty() && !old.ends_with('\n') && before.contains(&line);
+    let old = if takes_line { &line } else { old };
+    // Not to build a text that is far too long first.
+    if times.saturating_mul(new.len()) > tools::TEXT {
+        return None;
+    }
+    let after = before.replace(old, new);
+    (after.len() <= tools::TEXT).then_some((Some(before), after))
 }
 
 /// The questions as fields of a form: a list to choose from, and a field for other words.
