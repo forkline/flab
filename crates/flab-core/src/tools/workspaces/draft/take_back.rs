@@ -135,9 +135,12 @@ impl Tools {
             }
         }
 
+        // Until the tools are committed too, nobody arranges what may have to go back.
+        let opening = lock(&self.shared.opening);
         let swapped = match &written {
             Some(written) => {
-                let swapped = self.swap_kept(&kept.name, written, |now| Ok(before(now)))?;
+                let swapped =
+                    self.swap_kept(&opening, &kept.name, written, |now| Ok(before(now)))?;
                 Some(swapped.ok_or_else(arranged)?)
             }
             None => None,
@@ -149,11 +152,12 @@ impl Tools {
             let message = format!("Take back the tools {names} of the workspace {}", kept.name);
             if let Err(error) = commit(whole, held, &kept.name, &planned, Some(message)) {
                 if let Some(swapped) = &swapped {
-                    self.swap_back(&kept.name, swapped)?;
+                    self.swap_back(&opening, &kept.name, swapped)?;
                 }
                 return Err(error);
             }
         }
+        drop(opening);
         drop(repository);
         for tool in &gone {
             self.forget_yes(tool)?;

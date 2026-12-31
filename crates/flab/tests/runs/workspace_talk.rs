@@ -1,7 +1,9 @@
 //! The workspace of a conversation: what its agent may hand over, what reaches the person, what
 //! "Keep" writes and what takes it back. No model is involved.
 
-use std::fs;
+use std::path::PathBuf;
+use std::time::Duration;
+use std::{fs, thread};
 
 use serde_json::{Value, json};
 
@@ -418,6 +420,145 @@ fn a_keep_that_fails_in_the_middle_keeps_nothing() {
 
     fs::remove_file(lock).unwrap();
     assert_eq!(talk.done("/keep", &keep(1, "press"))["name"], "costs");
+}
+
+/// Git waits the next time that it reads a file of the Flab repository, so that a test can do
+/// something in the middle.
+struct Pause {
+    folder: PathBuf,
+}
+
+impl Pause {
+    fn next(talk: &Talk) -> Self {
+        let folder = talk.flab.bench.path("pause");
+        fs::create_dir(&folder).unwrap();
+        let script = "cd \"$1\"\nif mv armed started 2>/dev/null; then\n  n=0\n  \
+                      while [ ! -e go ] && [ $n -lt 400 ]; do sleep 0.05; n=$((n + 1)); done\nfi\ncat\n";
+        fs::write(folder.join("wait.sh"), script).unwrap();
+        let shown = folder.display();
+        let filter = format!("sh '{shown}/wait.sh' '{shown}'");
+        talk.flab.git(&["config", "filter.wait.clean", &filter]);
+        let info = talk.flab.bench.path("flab/.git/info");
+        fs::create_dir_all(&info).unwrap();
+        fs::write(info.join("attributes"), "* filter=wait\n").unwrap();
+        fs::write(folder.join("armed"), "").unwrap();
+        Self { folder }
+    }
+
+    fn wait(&self) {
+        wait_until("Git reads a file", || self.folder.join("started").exists());
+    }
+
+    fn end(&self) {
+        fs::write(self.folder.join("go"), "").unwrap();
+    }
+}
+
+#[test]
+fn an_arrangement_made_in_the_middle_of_a_keep_stays() {
+    let talk = Talk::begin(&[]);
+    talk.show("cost", &saying("one")).unwrap();
+    talk.workspace(COSTS, 0).unwrap();
+    talk.done("/keep", &keep(1, "press"));
+    talk.show("cost", &saying("two")).unwrap();
+    let read = talk.read(None);
+    let more = with_column(&read.yaml(), "{ id: more, tool: flab/work-list }");
+    talk.workspace(&more, read.turn).unwrap();
+    let looked = talk.draft();
+    let commits = talk.flab.log().len();
+    // Git reads a file again that was written, also if it says the same.
+    let same = talk.kept("cost");
+    talk.flab
+        .bench
+        .write("flab/tools/cost/extension.yaml", &same);
+
+    let wanted = json!({"turn": looked["turn"], "seen": looked["seen"], "base": "b",
+        "tools": {"cost": 2}, "key": "later"});
+    let pause = Pause::next(&talk);
+    let mine = json!({"base": "b", "columns": [
+        {"width": 1, "panels": [{"id": "runs", "tool": "flab/run-list", "height": 1}]},
+    ]});
+    let change = json!({"seen": looked["seen"], "to": mine});
+    let (kept, arranged) = thread::scope(|scope| {
+        let kept = scope.spawn(|| talk.person("/keep", &wanted));
+        pause.wait();
+        let page = talk.flab.page();
+        let arranged = page.post("/api/workspaces/costs/arrange", None, &change);
+        pause.end();
+        (kept.join().unwrap(), arranged)
+    });
+    assert_eq!(arranged.0, 200, "{arranged:?}");
+    assert_eq!(kept.0, 409, "{kept:?}");
+    assert!(
+        kept.1.to_string().contains("arranged meanwhile"),
+        "{kept:?}"
+    );
+    let file = talk.flab.bench.data().join("workspaces/costs.json");
+    let file: Value = serde_json::from_slice(&fs::read(file).unwrap()).unwrap();
+    assert_eq!(ids(&file["yours"]), [["runs"]]);
+    assert_eq!(talk.kept("cost"), same);
+    assert_eq!(talk.flab.log().len(), commits);
+
+    // Who looked at it again keeps the draft.
+    let mut again = wanted;
+    again["seen"] = talk.draft()["seen"].clone();
+    talk.done("/keep", &again);
+    assert!(talk.kept("cost").contains("echo two"));
+}
+
+#[test]
+fn nobody_arranges_the_panels_of_a_keep_that_fails() {
+    let talk = Talk::begin(&[]);
+    talk.show("cost", COST).unwrap();
+    talk.workspace(COSTS, 0).unwrap();
+    let branch = talk.flab.git(&["symbolic-ref", "HEAD"]);
+    let lock = talk.flab.bench.path(&format!("flab/.git/{branch}.lock"));
+    fs::write(&lock, "").unwrap();
+
+    // The workspace is written, and its tool is only being committed.
+    let pause = Pause::next(&talk);
+    let change = json!({"seen": 1, "to": {"base": "b", "columns": [
+        {"width": 1, "panels": [{"id": "cost", "tool": "local/cost", "height": 1}]},
+    ]}});
+    let (kept, arranged) = thread::scope(|scope| {
+        let kept = scope.spawn(|| talk.person("/keep", &keep(1, "press")));
+        pause.wait();
+        let arranged = scope.spawn(|| {
+            let page = talk.flab.page();
+            page.post("/api/workspaces/costs/arrange", None, &change)
+        });
+        // Either it is through by then, or it waits for the end of "Keep".
+        for _ in 0..20 {
+            if arranged.is_finished() {
+                break;
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+        pause.end();
+        (kept.join().unwrap(), arranged.join().unwrap())
+    });
+    assert_ne!(kept.0, 200, "{kept:?}");
+    assert_ne!(arranged.0, 200, "{arranged:?}");
+    let bench = &talk.flab.bench;
+    assert!(!bench.path("flab/tools/cost/extension.yaml").exists());
+    assert!(!bench.data().join("workspaces/costs.json").exists());
+    assert_eq!(talk.listed("costs"), Value::Null);
+
+    fs::remove_file(lock).unwrap();
+    talk.done("/keep", &keep(1, "press"));
+}
+
+#[test]
+fn a_keep_that_names_a_tool_twice_is_refused() {
+    let talk = Talk::begin(&[]);
+    talk.show("cost", COST).unwrap();
+    talk.workspace(COSTS, 0).unwrap();
+    let twice = r#"{"turn": 1, "tools": {"cost": 2, "cost": 1}, "key": "press"}"#;
+    let page = talk.flab.page();
+    let answer = page.post_text(&talk.path("/keep"), twice);
+    assert!(answer.starts_with("HTTP/1.1 4"), "{answer}");
+    assert_eq!(talk.listed("costs"), Value::Null);
+    assert_eq!(talk.tools()[0]["decided"], Value::Null);
 }
 
 #[test]

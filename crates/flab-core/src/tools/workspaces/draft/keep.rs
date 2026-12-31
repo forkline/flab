@@ -6,12 +6,14 @@
 //! behind.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
+use std::sync::MutexGuard;
+use std::{fmt, fs};
 
 use flab_factory::{MOST_TOOL_SETTINGS, Workspace, WorkspaceFile, workspace_files};
 use flab_runner::asker::Asker;
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
+use serde::de::{Error as _, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::json;
 
 use super::{
@@ -52,11 +54,40 @@ pub struct KeepDraft {
     /// The ids of panels whose tools the person had opened.
     #[serde(default)]
     pub opened: Vec<String>,
-    /// The tools of the conversation in it, by folder, each with the revision that they saw.
-    #[serde(default)]
+    /// The tools of the conversation in it, by folder, each with the revision that they saw. One
+    /// that is there twice is refused, because nobody knows then which one they saw.
+    #[serde(default, deserialize_with = "each_once")]
     pub tools: BTreeMap<String, u64>,
     /// New for each press, and the same when it's sent again.
     pub key: String,
+}
+
+fn each_once<'de, D: Deserializer<'de>>(
+    from: D,
+) -> std::result::Result<BTreeMap<String, u64>, D::Error> {
+    struct Seen;
+    impl<'de> Visitor<'de> for Seen {
+        type Value = BTreeMap<String, u64>;
+
+        fn expecting(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+            out.write_str("tools, each with its revision")
+        }
+
+        fn visit_map<A: MapAccess<'de>>(
+            self,
+            mut map: A,
+        ) -> std::result::Result<Self::Value, A::Error> {
+            let mut seen = BTreeMap::new();
+            while let Some((name, revision)) = map.next_entry::<String, u64>()? {
+                if seen.contains_key(&name) {
+                    return Err(A::Error::custom(format!("the tool {name} is there twice")));
+                }
+                seen.insert(name, revision);
+            }
+            Ok(seen)
+        }
+    }
+    from.deserialize_map(Seen)
 }
 
 #[derive(Debug, Serialize)]
@@ -231,10 +262,18 @@ impl Tools {
             name: name.clone(),
         });
         draft.save()?;
+        // A new one asks for itself, whatever had its name before.
+        for (tool, one) in &tools.planned {
+            if one.now.files.is_empty() {
+                self.forget_yes(tool)?;
+            }
+        }
+        // Until the tools are committed too, nobody arranges what may have to go back.
+        let opening = lock(&self.shared.opening);
         let swapped = match &next {
             Some(next) => {
                 let to = |kept| next.of(kept, wanted).map(Some);
-                let Some(swapped) = self.swap_kept(&name, &seen, to)? else {
+                let Some(swapped) = self.swap_kept(&opening, &name, &seen, to)? else {
                     draft.meta.keeping = None;
                     draft.save()?;
                     return Err(arranged_meanwhile());
@@ -255,18 +294,12 @@ impl Tools {
         };
         let commit = match repository {
             Some((repository, held)) => {
-                // A new one asks for itself, whatever had its name before.
-                for (tool, one) in &tools.planned {
-                    if one.now.files.is_empty() {
-                        self.forget_yes(tool)?;
-                    }
-                }
                 match commit(&repository, &held, &name, &tools.planned, None) {
                     Ok(commit) => Some(commit),
                     Err(error) => {
                         // Nothing was committed, so the workspace goes back too.
                         if let Some(swapped) = &swapped {
-                            self.swap_back(&name, swapped)?;
+                            self.swap_back(&opening, &name, swapped)?;
                         }
                         draft.meta.keeping = None;
                         draft.save()?;
@@ -276,6 +309,7 @@ impl Tools {
             }
             None => None,
         };
+        drop(opening);
         // The page names no commands beside this "Keep", so it is no yes to them, as that of a single
         // tool is. One that the person allowed before stays allowed.
         for (tool, revision) in &tools.all {
@@ -333,14 +367,15 @@ impl Tools {
 
     /// Writes what the data folder has of a workspace, unless somebody arranged it since `seen`,
     /// which are the marks of what they looked at. Nothing is written then, and there is no answer.
-    /// `to` gets what is there now, and gives nothing if the file has to go.
+    /// `to` gets what is there now, and gives nothing if the file has to go. The caller holds
+    /// `opening` until it knows whether this stays.
     pub(super) fn swap_kept(
         &self,
+        _opening: &MutexGuard<'_, ()>,
         name: &str,
         seen: &str,
         to: impl FnOnce(Kept) -> Result<Option<Kept>>,
     ) -> Result<Option<Swapped>> {
-        let _one = lock(&self.shared.opening);
         let file = self.kept_file(name);
         let before = fs::read(&file).ok();
         let now = self.kept(name);
@@ -356,9 +391,13 @@ impl Tools {
         Ok(Some(Swapped { before, marks }))
     }
 
-    /// Puts back what was there, unless somebody arranged the workspace since.
-    pub(super) fn swap_back(&self, name: &str, swapped: &Swapped) -> Result<()> {
-        let _one = lock(&self.shared.opening);
+    /// Puts back what was there, unless another process of Flab changed the workspace since.
+    pub(super) fn swap_back(
+        &self,
+        _opening: &MutexGuard<'_, ()>,
+        name: &str,
+        swapped: &Swapped,
+    ) -> Result<()> {
         if marks(&self.kept(name)) != swapped.marks {
             return Ok(());
         }
@@ -687,19 +726,22 @@ mod tests {
         let seen = marks(&looked);
         let meanwhile = Kept { turn: 7, ..looked };
         tools.keep_workspace("mine", &meanwhile).unwrap();
-        assert!(tools.swap_kept("mine", &seen, next).unwrap().is_none());
+        let opening = lock(&tools.shared.opening);
+        let swapped = tools.swap_kept(&opening, "mine", &seen, next).unwrap();
+        assert!(swapped.is_none());
         assert_eq!(tools.kept("mine").turn, 7);
 
         // Also one that comes before a commit fails.
         let seen = marks(&meanwhile);
-        let swapped = tools.swap_kept("mine", &seen, next).unwrap().unwrap();
+        let swapped = tools.swap_kept(&opening, "mine", &seen, next).unwrap();
+        let swapped = swapped.unwrap();
         assert_eq!(tools.kept("mine").turn, 8);
         let later = Kept {
             turn: 9,
             ..meanwhile
         };
         tools.keep_workspace("mine", &later).unwrap();
-        tools.swap_back("mine", &swapped).unwrap();
+        tools.swap_back(&opening, "mine", &swapped).unwrap();
         assert_eq!(tools.kept("mine").turn, 9);
     }
 
@@ -707,14 +749,17 @@ mod tests {
     async fn what_a_kept_draft_wrote_goes_back() {
         let dir = tempfile::tempdir().unwrap();
         let (tools, looked) = arranged(dir.path());
-        let swapped = tools.swap_kept("mine", &marks(&looked), next).unwrap();
-        tools.swap_back("mine", &swapped.unwrap()).unwrap();
+        let opening = lock(&tools.shared.opening);
+        let swapped = tools.swap_kept(&opening, "mine", &marks(&looked), next);
+        let swapped = swapped.unwrap().unwrap();
+        tools.swap_back(&opening, "mine", &swapped).unwrap();
         assert_eq!(tools.kept("mine").turn, 1);
 
         let none = marks(&Kept::default());
-        let swapped = tools.swap_kept("new", &none, next).unwrap();
+        let swapped = tools.swap_kept(&opening, "new", &none, next).unwrap();
         assert!(tools.kept_file("new").exists());
-        tools.swap_back("new", &swapped.unwrap()).unwrap();
+        let swapped = swapped.unwrap();
+        tools.swap_back(&opening, "new", &swapped).unwrap();
         assert!(!tools.kept_file("new").exists());
     }
 }

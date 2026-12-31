@@ -1,6 +1,7 @@
 //! Who asked for what, for each way in.
 
 use std::fs::{self, File};
+use std::io::{BufRead, BufReader};
 use std::thread;
 use std::time::Duration;
 
@@ -45,6 +46,20 @@ impl<'a> Page<'a> {
         ];
         headers.extend(tool.map(|tool| ("Flab-Claimed-Tool", tool)));
         self.server.send("POST", path, &headers, Some(body))
+    }
+
+    /// Sends this text as it is, and gives the first line of the answer.
+    pub fn post_text(&self, path: &str, body: &str) -> String {
+        let origin = format!("http://{}", self.host);
+        let headers = [
+            ("Host", self.host.as_str()),
+            ("Origin", &origin),
+            ("Authorization", &self.key),
+        ];
+        let stream = self.server.open_with("POST", path, &headers, body);
+        let mut first = String::new();
+        BufReader::new(stream).read_line(&mut first).unwrap();
+        first
     }
 
     pub fn get(&self, path: &str, tool: Option<&str>) -> (u16, Value) {

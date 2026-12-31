@@ -485,6 +485,17 @@ impl Server {
         body: Option<&Value>,
     ) -> TcpStream {
         let body = body.map(Value::to_string).unwrap_or_default();
+        self.open_with(method, path, headers, &body)
+    }
+
+    /// Sends exactly this text.
+    pub fn open_with(
+        &self,
+        method: &str,
+        path: &str,
+        headers: &[(&str, &str)],
+        body: &str,
+    ) -> TcpStream {
         let mut request = format!("{method} {path} HTTP/1.1\r\nConnection: close\r\n");
         for (name, value) in headers {
             request += &format!("{name}: {value}\r\n");
