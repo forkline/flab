@@ -28,6 +28,8 @@ const all: [title: string, turn: Step[], state: string][] = [
 ]
 
 const browser = await chromium.launch({ channel: 'chromium' })
+// Whatever still waits then fails, and what was started here is closed.
+setTimeout(() => void browser.close(), 10 * 60_000).unref()
 const bench = await Bench.create()
 try {
   for (const [at, [title, turn, state]] of all.entries()) {

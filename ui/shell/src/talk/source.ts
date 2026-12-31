@@ -335,8 +335,11 @@ export interface EngineCheck {
   /** The program in which a person signs in. */
   sign_in_with: string
   version: string | null
-  tried: string[]
+  /** `state` is `tried`, `other` or `unknown`, and a newer Flab can know more. */
+  tried: { state: string; versions: string[] }
   signed_in: boolean | null
+  /** When that was so, if Flab found it out earlier and not for this answer. */
+  signed_in_at?: string
 }
 
 /** The editors of the person that Flab may start. See `docs/decisions/0109-open-in-your-editor.md`. */
