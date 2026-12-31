@@ -1,12 +1,13 @@
 /**
  * Pictures of pictures in a message, with a fake engine: at the field, on their way, refused, in the
- * conversation and opened large. Also says how soon a pasted one is seen.
+ * conversation, lost and opened large. Also says how soon a pasted one is seen. `BROWSER=webkit` takes
+ * them as the desktop app shows them.
  */
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
-import { type Browser, chromium, expect, type Page } from '@playwright/test'
+import { type Browser, chromium, expect, type Page, webkit } from '@playwright/test'
 import { Bench } from './bench.ts'
-import { choosePictures, type Given, give } from './making-pictures.ts'
+import { choosePictures, type Given, give, photo, vastPng } from './making-pictures.ts'
 import { click, field, openTalk, press, strip, talk } from './talking.ts'
 
 const folder = join(
@@ -69,7 +70,8 @@ async function draw(browser: Browser): Promise<Given[]> {
   }))
 }
 
-const browser = await chromium.launch({ channel: 'chromium' })
+const isWebkit = process.env.BROWSER === 'webkit'
+const browser = await (isWebkit ? webkit.launch() : chromium.launch({ channel: 'chromium' }))
 const [till, receipt, report] = (await draw(browser)) as [Given, Given, Given]
 const broken = { name: 'scan.tiff', mimeType: 'image/tiff', buffer: Buffer.from('II*') }
 
@@ -158,6 +160,38 @@ async function take(theme: string, width: number, height: number) {
   await small.click()
   await expect(talk(page).getByRole('dialog').getByRole('img')).toBeVisible()
   await shot('8-large-in-the-conversation')
+  await page.keyboard.press('Escape')
+
+  const upright = await photo(page, 'photo.jpg', 2600, 1300)
+  await choosePictures(page, [upright, vastPng('vast.png', 12_000, 12_000)])
+  await expect(rows.last().getByRole('alert')).toBeVisible()
+  await arrived(1)
+  await shot('9-a-photo-and-one-that-is-too-large')
+  await click(page, 'Remove “vast.png”')
+  const next = Promise.withResolvers<void>()
+  await page.route(/\/api\/pictures\?/, async (route) => {
+    await next.promise
+    await route.fallback()
+  })
+  await choosePictures(page, [till])
+  await click(page, 'Send')
+  await field(page).fill('Something else')
+  await shot('10-a-kept-message-that-changed')
+  next.resolve()
+  await arrived(2)
+  const given = /\/api\/conversations\/[^/]+\/pictures\//
+  await page.route(given, (route) => route.abort())
+  await click(page, 'Send')
+  await expect(strip(page).getByTitle('It couldn’t be read. Press to try again.')).toHaveCount(2)
+  await shot('11-lost-in-a-message-that-waits')
+  await page.reload()
+  await expect(
+    talk(page)
+      .getByRole('button', { name: /^Try again: / })
+      .last(),
+  ).toBeVisible()
+  await shot('12-lost-in-the-conversation')
+  await page.unroute(given)
   bench.let('go')
   await context.close()
   await bench.close()
