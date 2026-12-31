@@ -54,7 +54,8 @@ function shellPolicy(host: string) {
   return [
     "default-src 'self'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    // As the core has it. `blob:` is for pictures that the page got with its key.
+    "img-src 'self' data: blob:",
     `frame-src http://*.localhost:${port}`,
     "object-src 'none'",
     "base-uri 'none'",
