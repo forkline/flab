@@ -6,7 +6,7 @@
 
 The card of an approval says "Scroll to its end to allow it" while there is more to read. That line stood in the row of the answers, so the row was higher with it than without it, and the card was laid out anew each time that the line came or went ([0107](0107-the-line-that-kept-its-place.md)). Can the row keep its height, and does "Allow" then always go by the card as it is on the screen?
 
-**Short answer:** not known yet, because the runs with this card are still to come. The line now lies over the text and takes no room. "Allow" is meant to count once all of the text went through sight in the layout of now, and a change of the layout begins at its start again.
+**Short answer:** not settled yet, because the last runs with this card are still going. The line now lies over the text and takes no room. "Allow" counts once somebody has gone through all of the text in the layout of now, and a change of the layout begins at its start again.
 
 ## Setup
 
@@ -16,16 +16,16 @@ The card of an approval says "Scroll to its end to allow it" while there is more
 
 ## Result
 
-The runs with this card are still to come.
+The last runs with this card are still going, and the results come here after them.
 
 ## What follows
 
 - What tells somebody to scroll takes no room of its own. Then it can't change what it speaks about.
-- One rule is enough: the card notes how far down the text has been in sight without a gap, from its start on. A change of a size or of the text begins at the start again. Sizes are the width of the card, how long its text is, the height of the answers and the room in which it is seen. How far somebody scrolled, in the card or on the page, is no part of it, so whoever goes back up to read once more doesn't have to go down again.
+- One rule is enough: the card notes how far down somebody has gone through the text without a gap, from its start on. What they scroll past counts as read. A change of a size or of the text begins at the start again. Sizes are the width of the card, how long its text is, the height of the answers and the room in which it is seen. How far somebody scrolled, in the card or on the page, is no part of it, so whoever goes back up to read once more doesn't have to go down again.
 - The rule beside "Allow … here" is read in the same way.
 - A press looks at the card once more before it counts, also if the page hasn't drawn since the last change. The card has to be the same as when the finger or the key went down.
 - Text that changes is shown from its start again. The page reads the conversation anew each time that the engine says something, and the same text then changes nothing.
-- `Tab` can go from the title straight to the answers. The text in between doesn't count as read then, and the card asks for it. Other ways to jump, such as `End`, stay as they were.
+- `Tab` can go from the title straight to the answers. The text in between doesn't count as read then, and the card asks for it. What the card can't know is among the limits in [0055](../decisions/0055-where-a-conversation-works.md#what-you-see-before-you-answer).
 
 ## Repeat it
 
