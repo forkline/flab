@@ -35,7 +35,7 @@ anyhow = "1"
 axum = "0.8"
 clap = { version = "4", features = ["derive"] }
 croner = { version = "5.1", default-features = false }
-jiff = { version = "0.2", features = ["serde"] }
+jiff = { version = "1.0", features = ["serde"] }
 jiff-tzdb = "1"
 saphyr-parser = "0.4"
 serde = { version = "1", features = ["derive"] }
