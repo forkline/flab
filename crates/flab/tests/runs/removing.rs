@@ -560,6 +560,35 @@ fn a_removal_that_goes_on_later_keeps_the_patch_that_was_made() {
 }
 
 #[test]
+fn who_asks_again_hears_what_became_of_a_removal() {
+    let bench = Bench::talking(&changes());
+    let server = bench.serve();
+    let own = with_copy(&bench, &server);
+    let folder = bench.talk_dir(&own);
+    remove_it(&server, &own);
+    // As if a part of it is still there, such as after a restart.
+    fs::create_dir_all(folder.join(".removing/worktree")).unwrap();
+    fs::write(folder.join(".removing/worktree/half"), "half\n").unwrap();
+    // Who only reads the conversation sees that it isn't all gone, and changes nothing.
+    let path = format!("/api/conversations/{own}");
+    assert_eq!(server.get(&path)["copy_removed"]["unfinished"], true);
+    assert!(folder.join(".removing").exists());
+    let start = server.events(None).next().cursor;
+    let (status, answer) = remove_copy(&server, &own, None);
+    assert_eq!((status, &answer["done"]), (200, &json!(true)), "{answer}");
+    assert!(!folder.join(".removing").exists());
+    // Whoever shows the conversation hears that the last file is gone.
+    let mut events = server.events(Some(&start));
+    assert_eq!(events.next_of("conversation.changed").about, own);
+    // Then nothing is left to be done, and the conversation says since when.
+    let (status, answer) = remove_copy(&server, &own, None);
+    assert_eq!(status, 409, "{answer}");
+    let one = server.get(&path);
+    assert!(one["copy_removed"]["at"].is_string(), "{one}");
+    assert_eq!(one["copy_removed"]["unfinished"], Value::Null, "{one}");
+}
+
+#[test]
 fn nothing_is_written_through_a_link_that_lies_in_the_folder() {
     let bench = Bench::talking(&changes());
     let server = bench.serve();

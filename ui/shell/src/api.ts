@@ -20,6 +20,7 @@ import type { ActionValues, Manifest, WhichEntries } from '@forkline/flab-tool/p
 import type { Added } from './added.ts'
 import type { Connections, Looking } from './connections.ts'
 import type { Followed } from './following.ts'
+import type { Looked } from './opened.ts'
 import type { Ready } from './ready.ts'
 import type { Sharing } from './share.ts'
 import type { NewNext, RepositoryStart, Talks } from './talk/source.ts'
@@ -731,6 +732,36 @@ export interface News {
   working: boolean
 }
 
+/** What the person did with a conversation. `seen` is its `mark` as they saw it. */
+export interface Attended {
+  /** Anything after it is new. */
+  done?: { seen: number }
+  /** Put off until a moment, or until something new happens, whichever is first. */
+  later?: { seen: number; until?: string }
+  /** Since when. */
+  pinned?: string
+}
+
+/** One of them, as the page writes it. `null` takes it back. */
+export type Fact =
+  | { done: { seen: number } | null }
+  | { later: { seen: number; until?: string } | null }
+  | { pinned: boolean }
+
+/** What the person did with each conversation. Only Flab's own page reads and writes it. */
+export interface Attention {
+  read(): Promise<Record<string, Attended>>
+  /** Gives back all that is known about this one from now on. */
+  attend(id: string, fact: Fact): Promise<Attended>
+}
+
+export interface Attending extends Attention {
+  /** When each was on the screen, and which are there now. */
+  looked(): Promise<Looked>
+  /** Tells that any of this may be different, until the returned function is called. */
+  onChange(tell: () => void): () => void
+}
+
 /** Where the data comes from: the core in `core.ts`, or the sample data in `fixtures.ts`. */
 export interface Source {
   /** `onlyOfRuns`: evidence of anything else is refused, as if it weren't there. */
@@ -786,6 +817,8 @@ export interface Source {
   links?: Links | undefined
   /** What a person does in a conversation. No tool gets to it. */
   talks: Talks
+  /** Missing with sample data. */
+  attention?: Attention
   tools(): Promise<LocalTools>
   workspaces(): Promise<LocalWorkspaces>
   /** The person pressed “Open it”. Missing for the sample data. */
@@ -994,8 +1027,13 @@ export interface FlabApi {
    * `reads` says who reads: a tool, with the kinds that it may read, or Flab itself, which may read all.
    */
   reader(reads: 'flab' | string[], changed: () => void, isSeen?: () => boolean): Reader
-  /** The person has this conversation on the screen. Flab keeps when, for "Since you looked". */
-  sawConversation(id: string): void
+  /**
+   * This conversation came onto the screen of the person, or left it. Flab keeps when, for "Since
+   * you looked" and for what is new.
+   */
+  sawConversation(id: string, isOn: boolean): void
+  /** Only for Flab's own page, and never for a tool. Missing with sample data and in a preview. */
+  attention?: Attending | undefined
   act: Source['act']
   start: Source['start']
   /** Fetches a branch from elsewhere. Runs nothing of it. Aborting the signal stops it. */

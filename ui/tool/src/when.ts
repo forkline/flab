@@ -42,6 +42,22 @@ export function startOfDay(now: number, days = 0) {
   return new Date(at.getFullYear(), at.getMonth(), at.getDate() + days).getTime()
 }
 
+/** How long ago, as short as it can be said. Nothing for 0. */
+export function agoOf(at: number, now: number) {
+  if (at === 0) return ''
+  const minutes = Math.floor((now - at) / 60_000)
+  if (minutes < 1) return 'now'
+  if (minutes < 60) return `${minutes} min`
+  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`
+  const date = new Date(at)
+  if (now - at < 7 * 86_400_000) return date.toLocaleDateString('en-GB', { weekday: 'short' })
+  return date.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    ...(date.getFullYear() !== new Date(now).getFullYear() && { year: '2-digit' }),
+  })
+}
+
 /** The day of `now` where you are, as Flab writes it: `2026-12-24`. */
 export function dateOf(now: number) {
   const at = new Date(now)

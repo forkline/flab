@@ -35,6 +35,10 @@ const engineOf = (page: Page, name: string) => menu(page).getByRole('radio', { n
 const denied = (page: Page, title: string) =>
   menu(page).getByRole('button', { name: `What ${title} can’t do` })
 
+// The page asks for the engines by itself, also in the moment when a test is through. What is passed on
+// then finds no Flab any more.
+test.afterEach(async ({ page }) => await page.unrouteAll({ behavior: 'ignoreErrors' }))
+
 test('an engine that can’t be used says why as soon as the list is open', async ({
   page,
   create,

@@ -209,5 +209,7 @@ export function copyOf(api: FlabApi, tool: string, isNew = false): FlabApi {
     },
     // Looking at a preview isn't looking at a conversation.
     sawConversation: () => {},
+    // What the person did with one is nobody else's business.
+    attention: undefined,
   }
 }
