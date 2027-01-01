@@ -179,7 +179,7 @@ One title, worked out from the two files each time, so that the list, the bar ab
 
 **What a command does** comes with its name, in the engine's words, cut and cleaned like other text of a stranger. A name that couldn't be shown and sent as it is is left out.
 
-**Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers.
+**Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers. The command palette [finds them too](0088-finding-and-deleting.md).
 
 **Its [title](#its-title)** says something, so that you can tell two apart.
 

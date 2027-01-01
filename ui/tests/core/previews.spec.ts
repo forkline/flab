@@ -31,6 +31,27 @@ async function again(page: Page) {
   await choose(page, /Show my runs/)
 }
 
+/**
+ * How high the panel in the card of a preview is from now on, with each change, and 0 in a frame without
+ * it. The page itself looks, since the preview takes the place of a panel with the same name: Playwright
+ * finds the one, and it can be gone before it is measured.
+ */
+async function panelHeights(page: Page, title: string) {
+  const seen = await page.evaluateHandle((title) => {
+    const heights: number[] = []
+    const look = () => {
+      const card = document.querySelector(`section[aria-label="Preview of “${title}”"]`)
+      const panel = card?.querySelector(`section[aria-label="${title}"]`)
+      const height = panel?.getBoundingClientRect().height ?? 0
+      if (card && height !== heights.at(-1)) heights.push(height)
+      requestAnimationFrame(look)
+    }
+    look()
+    return heights
+  }, title)
+  return () => seen.jsonValue()
+}
+
 /** All that the page asked Flab to change, without what belongs to showing a preview at all. */
 function changes(page: Page) {
   const all: string[] = []
@@ -264,22 +285,19 @@ test('nothing moves for who writes when a preview comes', async ({ page, create,
   // Before that, what the page says about its engine changes, and moves the field.
   await expect(strip(page)).toContainText('It works.')
   const before = await place()
+  const heights = await panelHeights(page, 'Factory floor')
   bench.let('written')
-  // From when there is a place for it, that is as high as with the preview in it.
   await expect(card(page, 'Factory floor')).toBeVisible()
-  const height = (
-    await card(page, 'Factory floor').getByRole('region', { name: 'Factory floor' }).boundingBox()
-  )?.height
   await page.keyboard.type('two ')
   await expect(crate(page)).toBeVisible()
   await page.keyboard.type('three')
   expect(await place()).toEqual(before)
   await expect(field(page)).toHaveValue('One two three')
   await expect(field(page)).toBeFocused()
-  expect(
-    (await card(page, 'Factory floor').getByRole('region', { name: 'Factory floor' }).boundingBox())
-      ?.height,
-  ).toBe(height)
+  // From when there is a place for it, that is as high as with the preview in it.
+  const [height, ...others] = await heights()
+  expect(height).toBeGreaterThan(0)
+  expect(others).toEqual([])
   bench.let('read')
   await done(page, bench, 1)
 })

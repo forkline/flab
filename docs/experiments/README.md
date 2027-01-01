@@ -108,6 +108,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 152 | [What does it cost to count what a private copy holds?](0152-counting-what-a-private-copy-holds.md) | Git compares with an index of the paths that a branch would have, which stores nothing: about 1 s for 50,000 files of 4 kB. It grows with all files of the copy. |
 | 155 | [Where did the words go that were typed after a press in a tool?](0155-the-words-typed-after-a-press-in-a-tool.md) | Flab took the keyboard out of the tool and gave it back a moment later, and keys in between were lost. Now it hears of the press first. |
 | 156 | [Does the list beside the conversation keep up with 1,000 conversations?](0156-a-list-of-1000-on-the-page.md) | Yes: another one shows 38 ms after a press, and one that asks is in the list after 0.7 s. A reload takes 1.6 s. |
+| 157 | [Why did a preview have no height, and why was the end of a long diff out of view?](0157-a-panel-that-was-replaced-and-a-key-that-was-too-fast.md) | Both tests were at fault. One measured a panel while the preview took its place. The other pressed `End` 2 ms after the diff got the keyboard, and WebKit then doesn't bring it into view. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
