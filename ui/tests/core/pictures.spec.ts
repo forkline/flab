@@ -728,6 +728,43 @@ test('a message that waits shows its picture, and it comes back with it', async 
   expect(got(bench)).toHaveLength(1)
 })
 
+test('the picture of a message that waits is read once, also when another one joins it', async ({
+  page,
+  create,
+}) => {
+  const bench = await begin(page, create, [
+    [{ say: 'takes_pictures' }, Bench.until('go')],
+    [{ say: 'two' }],
+  ])
+  const asked: string[] = []
+  page.on('request', (request) => {
+    const id = /\/api\/conversations\/[^/]+\/pictures\/([^/?]+)/.exec(request.url())?.[1]
+    if (id) asked.push(id)
+  })
+  await write(page, 'First')
+  await expect(answers(page)).toContainText('takes_pictures')
+  const lists = strip(page).getByRole('list', { name: 'Its pictures' })
+  for (const [at, name] of ['one.png', 'two.png'].entries()) {
+    await choosePictures(page, [png(name, 80, 40)])
+    await isTaken(page, name)
+    await click(page, 'Send')
+    await expect(lists).toHaveCount(at + 1)
+    await isDrawn(lists.last().locator('img'))
+  }
+  await click(page, 'Open “one.png” large')
+  const large = page.getByRole('dialog', { name: 'one.png' })
+  await isDrawn(large.getByRole('img', { name: 'one.png' }))
+  // What comes later changes the conversation too.
+  await page.waitForTimeout(1_000)
+  const times = (id: string | undefined) => asked.filter((one) => one === id).length
+  expect(new Set(asked).size).toBe(2)
+  // Once for the small one and once for the large one.
+  expect(times(asked[0])).toBe(2)
+  expect(times(asked.find((id) => id !== asked[0]))).toBe(1)
+  await page.keyboard.press('Escape')
+  bench.let('go')
+})
+
 test('an engine that takes none says so at the button, and not before anybody knows', async ({
   page,
   create,
@@ -890,6 +927,8 @@ test('a picture that got lost is tried again, by a press or when it is seen agai
   expect(after).toBeGreaterThan(before)
   expect(after).toBeLessThanOrEqual(4)
   const again = said(page).getByRole('button', { name: 'Try again: lost.png' })
+  // Somebody goes there. Otherwise Flab takes the keyboard back to its own part.
+  await words.click({ position: { x: 4, y: 6 } })
   await again.focus()
   await again.press('Enter')
   await expect.poll(way.lost).toBe(after + 1)

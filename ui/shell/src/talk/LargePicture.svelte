@@ -1,5 +1,6 @@
 <script lang="ts">
 /** One picture, as large as the window allows. `Esc` closes it. */
+import { untrack } from 'svelte'
 import { visibly } from '../visibly.ts'
 
 interface Props {
@@ -17,7 +18,8 @@ let why = $state('')
 $effect(() => {
   let made = ''
   let isOver = false
-  whole().then(
+  // Once, also if something that it uses to read changes.
+  untrack(whole).then(
     (blob) => {
       if (isOver) return
       made = URL.createObjectURL(blob)

@@ -21,13 +21,14 @@ let isMissing = $state(false)
 let tries = $state(0)
 const reads = $derived(!small && whole !== undefined)
 $effect(() => {
-  // `whole` is a new function each time that something else at the field changes.
+  // `whole` is a new function each time that something else at the field changes, and what it uses to
+  // read changes with each word of the engine.
   void tries
   const get = reads && untrack(() => whole)
   if (!get) return
   let address = ''
   let isOver = false
-  get().then(
+  untrack(get).then(
     (blob) => {
       if (isOver) return
       address = URL.createObjectURL(blob)
