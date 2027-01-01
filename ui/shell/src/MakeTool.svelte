@@ -30,6 +30,8 @@ interface Props {
   talkTool: Tool
   /** The id of the conversation. Missing before the first message. */
   id: string | undefined
+  /** A conversation that was opened here, maybe with the place in it to go to. */
+  sought?: Ref | undefined
   /** The folder of the tool to change, before the first message. */
   change: string | undefined
   tools: LocalTool[]
@@ -53,6 +55,7 @@ const {
   product,
   talkTool,
   id,
+  sought,
   change,
   tools,
   hasPlace,
@@ -222,6 +225,7 @@ const title = $derived(
         {talkTool}
         slot={-1}
         {id}
+        at={sought?.id === id ? sought?.at : undefined}
         draft={change ? `new change ${change}` : 'new tool'}
         asks={change ? 'What should change?' : 'What are you missing? Say what you want to see.'}
         tool={change}

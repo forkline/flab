@@ -279,18 +279,18 @@ test('a sign-in that Flab kept is said with its time, and one of now without', (
 })
 
 test('a line of what was found keeps only the end of what is before the words', () => {
-  const near = (before: string) =>
-    nearWords([{ text: before }, { text: 'receipts', found: true }, { text: ' of\n May' }])
+  const near = (before: string, letters = 24) =>
+    nearWords([{ text: before }, { text: 'receipts', found: true }, { text: ' of\n May' }], letters)
   const rest = [
     { text: 'receipts', found: true },
     { text: ' of May', found: false },
   ]
-  expect(near('Only the ')).toEqual([{ text: 'the ', far: 'Only ' }, ...rest])
-  expect(near('the ')).toEqual([{ text: 'the ', far: '' }, ...rest])
-  expect(near('It looked at all of them in January, so the ')).toEqual([
-    { text: 'so the ', far: '…in January, ' },
-    ...rest,
-  ])
+  const first = (before: string, letters: number) => near(before, letters)[0]?.text
+  expect(near('Only the ')).toEqual([{ text: 'Only the ', found: false }, ...rest])
+  const long = 'It looked at all of them in January, so the '
+  expect(near(long)).toEqual([{ text: '…in January, so the ', found: false }, ...rest])
+  expect(first(long, 12)).toBe('…so the ')
+  expect(first(long, 0)).toBe('…')
   // Not even there can a letter that turns text around do so.
   expect(near('a\u202eb ')[0]?.text).toBe('a⟨202E⟩b ')
 })

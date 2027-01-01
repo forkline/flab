@@ -394,6 +394,22 @@ test('a new message that begins with the words of an earlier one is never cut', 
   await expect(box(page)).toHaveValue('Deploy not before Monday')
 })
 
+test('one that goes on elsewhere has an address too', async ({ page, context, create }) => {
+  await open(page, create, waits)
+  await expect(page).toHaveURL(/#work\/there\/fl\/r1$/)
+  const other = await context.newPage()
+  await other.goto(page.url())
+  await expect(there(other)).toBeVisible()
+  // One that the connection doesn't know, and a connection that isn't there.
+  for (const place of ['fl/made%20up', 'nobody/r1']) {
+    await other.goto(new URL(`/#work/there/${place}`, page.url()).href)
+    await expect(there(other).getByRole('textbox')).toHaveCount(0)
+    await expect(other.getByRole('link', { name: /^\s*Work/ }).first()).toBeVisible()
+  }
+  await other.goto(page.url())
+  await expect(box(other)).toBeVisible()
+})
+
 test('what one tab sent to there leaves the field of the other one', async ({
   page,
   context,
@@ -791,7 +807,10 @@ test('looking through the conversations here keeps a draft to elsewhere', async 
   await box(page).fill('Not sent yet')
   // As the page goes, because before that it writes what it shows, and would put it back.
   await page.evaluate(() => {
-    addEventListener('pagehide', () => sessionStorage.removeItem('conversation'))
+    addEventListener('pagehide', () => {
+      sessionStorage.removeItem('conversation')
+      history.replaceState(null, '', '#work')
+    })
   })
   await page.reload()
   const looked = page.waitForResponse((response) => response.url().includes('conversations?'))

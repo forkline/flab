@@ -1,6 +1,6 @@
 # 0061. A conversation is a thing of its own, and a runner holds its engine
 
-**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026.
+**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026, and [its address](#its-address) on 1 January 2027.
 
 ## Context
 
@@ -191,6 +191,33 @@ One title, worked out from the two files each time, so that the list, the bar ab
 | Delete | The whole folder, for real | One line in the journal: which one, when and who. No text, and no title. |
 
 Flab also asks the engine to delete its session, if it offers that, and only the one that this conversation made. If it can't, Flab says that the engine still has a copy. A conversation that works has to be stopped first. Work items and runs that came from it stay, and say that it was deleted. How this is done is in [0088](0088-finding-and-deleting.md).
+
+### Its address
+
+**Decided on 1 January 2027.** The address of the page names the conversation that is open:
+
+| Address | What it opens |
+| --- | --- |
+| `#work/conversation/<id>` | A conversation of this Flab |
+| `#work/there/<connection>/<id>` | One that [goes on elsewhere](0084-forkline-on-the-map.md) |
+| `#tools/make/<id>` | One that makes a tool, as before |
+
+**A notification, or anything else that leads to a conversation, goes to `#work/conversation/<id>`.** That works for each one, whatever is arranged: if its panel was closed, it opens again, and one that makes a tool is led on to Tools. In front of the `/` is the workspace. Another workspace with a place for a conversation has such addresses too, and one without leads to Work.
+
+- **Why the workspace comes first:** so it is with all addresses of the page, and a link opens what you had beside the conversation. The word `conversation` leaves room for other things in a workspace.
+- **Room for a place in it:** what comes after the id is ignored for now. A turn or a file of a change can be named there later, and an older Flab then still opens the conversation.
+- **A reload, back and forward:** each conversation that you choose is a step, and so is a new one. Back never takes text away: a draft belongs to its conversation, and the one of a new conversation stays too. The first message makes no step of its own.
+- **`#work` alone is Work as you left it.** The page then writes the whole address in its place. Where no conversation is open, `#work` stays, and the history of the browser knows that this is meant.
+- **It only shows.** Nothing in an address sends, allows, starts or changes anything, and no words for that will be added, because anybody can make a link. The id is only looked up, as one that a tool names ([0108](0108-the-desktop-app.md) says the same of the window). One elsewhere is read from its service, as with a press in the list.
+- **One that leads nowhere says so.** The panel says that the conversation isn't there any more, or that the address may be mistyped or from another Flab, with a button to all of them. If it isn't the address of a conversation at all, a line says so, and Work is as you left it.
+- **Only the id is in it.** No title and no text, since addresses are kept by the browser and get copied. A tool in its frame can't read or change the address. It can select a conversation though, also with an id that it made up. So the address gets an id only once Flab has read that conversation. What a tool selects is a step only right after a press and once a second at most. Otherwise it takes the place of the step before, so no tool can fill the way back.
+
+| Instead | Why not |
+| --- | --- |
+| `#conversation/<id>`, without a workspace | The first part is always a workspace or a page, and one from a file can have this name. Back couldn't tell in which workspace you were. |
+| `#work/<id>` | No room for anything else in a workspace, and a mistyped word would look like a conversation |
+| A path, such as `/conversations/<id>` | The server sees and answers paths. What is behind the `#` stays in the browser. |
+| The title in it, to be read by people | It is text of a conversation, and it changes |
 
 ### What it makes
 

@@ -224,6 +224,8 @@ export class Drafts {
 
   /** Everything that this browser kept of a conversation that isn't there any more. */
   forget(id: string) {
+    // Somebody can write an address with the name of another draft in the place of an id.
+    if (id === newOne || id === elsewhere || id.includes(' ')) return
     for (const [name] of Object.entries(this.#all))
       if (name === id || name.startsWith(`${id} `)) this.#set(name, undefined)
     try {

@@ -105,8 +105,8 @@ interface Props {
   /** The user selected it. A tool can also select something by itself, such as when it opens. */
   onSelectByUser(name: string): void
   onTogglePin(name: string): void
-  /** The person wants to talk in this conversation, or in a new one. */
-  onTalk?: (conversation: Ref | null) => void
+  /** The person wants to talk in this conversation, or in a new one. `isBegun`: they just began it. */
+  onTalk?: (conversation: Ref | null, isBegun?: boolean) => void
   /** On a phone: to the list that this panel came from. */
   onList?: (() => void) | undefined
   /** What it shows says what it is, so its bar is only there for a screen reader. */

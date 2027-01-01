@@ -127,22 +127,23 @@ export const whoWrote = (hit: Hit) =>
 function endOf(text: string, most: number) {
   const letters = [...text]
   if (letters.length <= most) return text
+  if (most === 0) return ''
   const end = letters.slice(-most).join('')
   return end.slice(end.indexOf(' ') + 1)
 }
 
+/** How many letters to show before the words that were found, where there is less and less room. */
+export const roomBefore = [24, 12, 6, 0] as const
+
 /**
- * What a search found, for one short line: only the end of what is before the words, so that they
- * are on the screen. `far` is the part of it that a phone has no room for either. Nothing in it can
- * look like anything else.
+ * What a search found, for one short line: of what is before the words only the end, with so many
+ * letters, so that they are on the screen. Nothing in it can look like anything else.
  */
-export function nearWords(text: Hit['text']): { text: string; found?: boolean; far?: string }[] {
+export function nearWords(text: Hit['text'], before: number): { text: string; found: boolean }[] {
   return text.map(({ text, found }, at) => {
     const line = text.replace(/\s+/g, ' ')
     if (at > 0 || found) return { text: visibly(line), found: found === true }
-    const end = endOf(line, 24)
-    const near = endOf(end, 8)
-    const far = `${end === line ? '' : '…'}${visibly(end.slice(0, end.length - near.length))}`
-    return { text: visibly(near), far }
+    const end = endOf(line, before)
+    return { text: `${end === line ? '' : '…'}${visibly(end)}`, found: false }
   })
 }
