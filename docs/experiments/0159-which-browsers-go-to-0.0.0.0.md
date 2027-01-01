@@ -11,16 +11,18 @@ Many servers print `http://0.0.0.0:port` when they start. A press on it opens th
 ## Setup
 
 - A small HTTP server in Node on `0.0.0.0` with a free port.
-- WebKit goes to that port at `127.0.0.1`, at `0.0.0.0` and at `localhost`, with a limit of 15 seconds. Chromium goes to `0.0.0.0`.
-- In Chromium, also as a press on the link in a conversation on Flab's page.
+- Each browser opens that port at `127.0.0.1`, at `0.0.0.0` and at `localhost`, each in a new page and with a limit of 15 seconds. The server writes down the host that each request names.
+- In Chromium, also a press on a link to `0.0.0.0` in a conversation on Flab's page. There the small server listened on `127.0.0.1`.
 
 ## Result
 
 | Address | Chromium | WebKit |
 | --- | --- | --- |
-| `127.0.0.1` | Not tried | Answered |
-| `localhost` | Not tried | Answered |
-| `0.0.0.0` | Answered, also from the press | No answer within 15 s, and the server was never asked |
+| `127.0.0.1` | Answered | Answered |
+| `localhost` | Answered | Answered |
+| `0.0.0.0` | Answered | No answer within 15 s, and the server was never asked |
+
+The press in Chromium reached its server too.
 
 ## What follows
 
