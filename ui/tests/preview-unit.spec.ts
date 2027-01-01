@@ -174,7 +174,7 @@ test('what it keeps and publishes stays with it', async () => {
   expect(heard).toEqual(['acme/done'])
   expect(await copy.events('acme/done')).toHaveLength(2)
   // Looking at it isn't looking at a conversation.
-  copy.sawConversation('c1')
+  copy.sawConversation('c1', true)
 })
 
 // The whole way from a message to what Flab does with it
