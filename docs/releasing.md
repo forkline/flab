@@ -82,7 +82,7 @@ For an entry in your applications menu, run `./target/release/flab desktop`. The
 
 ## Try the packages on your computer
 
-It needs Node, pnpm, Docker, `pip install cargo-zigbuild==0.24.0 ziglang==0.17.1` in a virtual environment, and for the window Ubuntu 22.04 with Rust, a compiler and `libwebkit2gtk-4.1-dev`. On another system, run `packaging/build-app.sh` in a container of it. It stops if the program that it built needs a newer glibc than that system has.
+It needs Node, pnpm, Docker, `pip install cargo-zigbuild==0.25.1 ziglang==0.17.1` in a virtual environment, and for the window Ubuntu 22.04 with Rust, a compiler and `libwebkit2gtk-4.1-dev`. On another system, run `packaging/build-app.sh` in a container of it. It stops if the program that it built needs a newer glibc than that system has.
 
 ```sh
 pnpm --dir ui install --frozen-lockfile && pnpm --dir ui build
