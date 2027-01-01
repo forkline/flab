@@ -3,6 +3,9 @@
  * else wrote, such as an answer of an agent or what a connector says to do.
  */
 
+/** What opens from a link in a tool. An answer has addresses of mail besides. */
+export const web = ['http:', 'https:']
+
 /** Whether the words say the address, so that a person who reads them knows where a press leads. */
 export function saysTarget(words: string, target: string) {
   const plain = (text: string) => text.replace(/^mailto:/, '').replace(/\/$/, '')
@@ -22,6 +25,5 @@ export const hostBehindName = ({ username, password, host }: URL) =>
  */
 export function openedByItself(address: string | undefined): URL | undefined {
   const url = URL.parse(address ?? '')
-  const isWeb = url?.protocol === 'http:' || url?.protocol === 'https:'
-  return url && isWeb && hostBehindName(url) === undefined ? url : undefined
+  return url && web.includes(url.protocol) && hostBehindName(url) === undefined ? url : undefined
 }

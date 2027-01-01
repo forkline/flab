@@ -78,6 +78,8 @@ let key = crypto.randomUUID()
 const who = $derived(look?.of.opened_by ? visibly(look.of.opened_by) : undefined)
 const isStranger = $derived(look?.is_stranger ?? false)
 const isPull = $derived(ticket !== undefined)
+/** The address comes from a connector, and the browser opens it by itself. */
+const pullPage = $derived(openedByItself(look?.of.url)?.href)
 const hasEngineFiles = $derived(isStranger && (look?.instructions.length ?? 0) > 0)
 const tooMany = $derived(isStranger && (look?.more_instructions ?? 0) > 0)
 const chosen = $derived(factory.replace(/@.*/, ''))
@@ -439,10 +441,9 @@ $effect(() => {
         {#if look.unused}
           <p class="small">{visibly(look.unused)}.</p>
         {/if}
-        <!-- The address comes from a connector, and the browser opens it by itself. -->
-        {#if openedByItself(look.of.url)}
+        {#if pullPage}
           <p class="small">
-            <a href={look.of.url} target="_blank" rel="noreferrer noopener">Open the pull request</a>
+            <a href={pullPage} target="_blank" rel="noreferrer noopener">Open the pull request</a>
           </p>
         {/if}
       </section>

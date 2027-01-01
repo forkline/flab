@@ -1,5 +1,6 @@
 import { Lexer, type MarkedToken, type Token, type Tokens } from 'marked'
-import { hostBehindName, saysTarget } from '../address.ts'
+import { hostBehindName, saysTarget, web } from '../address.ts'
+import { link } from '../printed.ts'
 import { visibly } from '../visibly.ts'
 import { type Block, type BlockOptions, createBlock } from './block.ts'
 import { make, revealHidden, setAttribute, setChildren } from './dom.ts'
@@ -171,17 +172,7 @@ function writer({ heading = 2, onLink }: TextOptions) {
     const said = words.textContent ?? ''
     const element = make('span')
     if (opens && onLink) {
-      const link = make('a')
-      link.href = target
-      link.rel = 'noreferrer'
-      link.append(words)
-      link.onclick = (event) => {
-        event.preventDefault()
-        onLink(target)
-      }
-      // The middle button would open it without asking anybody.
-      link.onauxclick = (event) => event.preventDefault()
-      element.append(link)
+      element.append(link(target, words, onLink))
     } else {
       element.append(words)
     }
@@ -246,7 +237,7 @@ function tick(checked: boolean) {
  */
 function readTarget(href: string): { target: string; opens: boolean; host?: string } {
   const url = URL.parse(decode(href))
-  if (url && ['http:', 'https:', 'mailto:'].includes(url.protocol)) {
+  if (url && [...web, 'mailto:'].includes(url.protocol)) {
     const host = hostBehindName(url)
     return { target: url.href, opens: true, ...(host !== undefined && { host }) }
   }

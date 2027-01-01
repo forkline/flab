@@ -118,6 +118,18 @@ $effect(() => {
   })
 })
 const aboutOf = (one: Known) => abouts.find(({ name }) => name === one.name)
+/**
+ * Each text with a key that is its own, also when a connector says it twice, so that what has the
+ * keyboard stays where it is when a text before it goes away.
+ */
+function keyed(texts: string[]) {
+  const seen = new Map<string, number>()
+  return texts.map((text) => {
+    const before = seen.get(text) ?? 0
+    seen.set(text, before + 1)
+    return { text, key: `${before} ${text}` }
+  })
+}
 /** Whether Flab asks it for tickets while this list is looked at. */
 const isLookedAt = (one: Known) =>
   one.allowed &&
@@ -425,11 +437,10 @@ const title = $derived.by(() => {
             {#if one.other}
               <p class="note">The shared file uses another connector than what you set, so that isn’t used.</p>
             {/if}
-            <!-- A connector can say the same twice, so only the place tells them apart. -->
-            {#each absent.length > 0 ? [] : warnings as warning, at (at)}
-              <p class="note">{visibly(warning)}</p>
+            {#each keyed(absent.length > 0 ? [] : warnings) as warning (warning.key)}
+              <p class="note">{visibly(warning.text)}</p>
             {/each}
-            {#each about?.notes ?? [] as note, at (at)}<div class="note"><Told text={note} /></div>{/each}
+            {#each keyed(about?.notes ?? []) as note (note.key)}<div class="note"><Told text={note.text} /></div>{/each}
             {#if one.ids !== undefined}
               <div class="note">
                 <p>
