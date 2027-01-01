@@ -209,7 +209,7 @@ Flab also asks the engine to delete its session, if it offers that, and only the
 
 - **Nothing is told twice, or after you dealt with it.** What you saw, were done with or put off at this `mark` isn't told. What you stopped and a question that an earlier "allow" answers never raise it. Runs, and conversations that go on elsewhere, tell nothing yet.
 - **What was there before this Flab started isn't told.** The list shows it as new.
-- **It says how things are now.** If you look at the conversation, answer, press "Done" or "Later", or it works again or is deleted, its notification goes away.
+- **It goes away when nothing waits any more.** If you look at the conversation, answer, press "Done" or "Later", or it works again or is deleted, its notification goes away.
 
 **You look at a conversation** when it has been on the screen for a second, in a page that is visible and has the keyboard. The page tells the Flab that it is from which one that is, at each change and every 15 seconds. Without a word for 40 seconds, such as after a crash, it no longer counts. Flab keeps this in memory only.
 
@@ -221,9 +221,9 @@ Flab also asks the engine to delete its session, if it offers that, and only the
 **It doesn't flood,** also if a conversation asks without an end:
 
 - Each conversation has one notification at most. A newer one takes its place.
-- At most three stand there. The others share one more, such as "4 more conversations wait for you", and a press on that opens the list.
-- As long as you don't look at a conversation, it is told at most once a minute and three times in all.
-- After twelve in all, nothing new appears until you look at a conversation. The twelfth is always the one for several, and says so. It asks your desktop to stay until you close it, and its number goes on being updated without a sound, so that no question is lost in the silence. If you close it, nothing more comes until you look.
+- At most three stand there. The others share one more, which says how many wait in all, such as "7 conversations wait for you". A press on that opens the list.
+- As long as you don't look at a conversation, it is told at most once a minute.
+- After twelve in all, nothing new appears until you look at a conversation. The twelfth is always the one for several, and says so. It asks your desktop to stay until you close it, and its number goes on being updated without a sound, also down to none, so that no question is lost in the silence. If you close it, or your desktop's service ends, nothing more comes until you look.
 
 An update without a sound is a wish to the desktop's service. One that doesn't follow it may make a sound or show the notification again.
 

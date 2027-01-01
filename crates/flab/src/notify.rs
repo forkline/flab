@@ -7,22 +7,22 @@
 //! Every call has a time limit, and nothing else of Flab waits for this.
 
 use std::collections::HashMap;
+use std::convert::Infallible;
 use std::fs::{File, TryLockError};
 use std::io;
-use std::num::NonZeroUsize;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::thread;
 use std::time::Duration;
 
+use flab_core::Core;
 use flab_core::desktop::why_no_desktop;
-use flab_core::telling::{Action, Now, Says, Spot, Standing, Telling};
-use flab_core::{Core, Looking};
+use flab_core::telling::{Action, Now, Says, Spot, Telling};
 use flab_local::app::ConversationId;
 use futures_util::StreamExt;
-use tokio::sync::{mpsc, oneshot};
-use tokio::task::{JoinHandle, spawn_blocking};
-use tokio::time::{Instant, sleep, timeout, timeout_at};
+use tokio::sync::oneshot;
+use tokio::task::spawn_blocking;
+use tokio::time::{Instant, sleep, sleep_until, timeout};
 use zbus::address::Transport;
 use zbus::message::Type;
 use zbus::{Address, Connection, DynamicType, MatchRule, Message, MessageStream, Variant, fdo};
@@ -38,12 +38,8 @@ const BUS_PATH: &str = "/org/freedesktop/DBus";
 const TO_ANSWER: Duration = Duration::from_secs(5);
 /// Until Flab tries again, where it couldn't show anything or another Flab does it.
 const AGAIN: Duration = Duration::from_secs(60);
-/// Between two looks at the conversations while one works.
-const SOON: Duration = Duration::from_secs(1);
-/// The same while none does.
-const LATER: Duration = Duration::from_secs(5);
-/// What the service said and nobody has read yet. More isn't kept: Flab connects anew then.
-const MOST_SIGNALS: usize = 1024;
+/// Between two looks at the conversations.
+const PACE: Duration = Duration::from_secs(2);
 /// What a press on all of a notification is called.
 const PRESS: &str = "default";
 
@@ -67,15 +63,13 @@ pub async fn run(core: Core, port: u16, mut ended: oneshot::Receiver<()>) {
         let lost = match desktop {
             Ok(mut desktop) => {
                 core.cannot_notify(None);
-                let lost = tokio::select! {
-                    _ = &mut ended => None,
-                    lost = desktop.tell(&core, port, &mut told) => Some(lost),
-                };
-                let Some(lost) = lost else {
-                    let _ = desktop.close_all().await;
-                    return;
-                };
-                lost
+                tokio::select! {
+                    _ = &mut ended => {
+                        let _ = desktop.close_all().await;
+                        return;
+                    }
+                    Err(lost) = desktop.keep_telling(&core, port, &mut told) => lost,
+                }
             }
             Err(lost) => lost,
         };
@@ -139,30 +133,17 @@ struct Service {
     reads_markup: bool,
 }
 
-/// What the service, or the bus about it, said.
-enum Signal {
-    /// This program is the service now, or there is none.
-    Service(Option<String>),
-    /// With what the desktop allows whoever opens something for the press that comes next.
-    Token(u32, String),
-    Pressed(u32),
-    Closed(u32),
-}
-
 struct Desktop {
     bus: Connection,
+    /// Who has the name of the service, and what the service says. Both have to be read before too
+    /// much waits in them, because that would hold up the answers to the calls.
+    changes: MessageStream,
+    signals: MessageStream,
     service: Option<Service>,
-    signals: mpsc::Receiver<Signal>,
-    listening: JoinHandle<()>,
     /// The number that the service gave each notification.
     shown: HashMap<Spot, u32>,
+    /// What the desktop allows whoever opens something for the press that comes next.
     token: Option<(u32, String)>,
-}
-
-impl Drop for Desktop {
-    fn drop(&mut self) {
-        self.listening.abort();
-    }
 }
 
 impl Desktop {
@@ -192,37 +173,28 @@ impl Desktop {
             .sender(SERVICE)
             .interface(SERVICE)
             .build();
-        let most = NonZeroUsize::new(MOST_SIGNALS);
-        let changes = MessageStream::for_match_rule(changes.map_err(lost)?, &bus, most);
+        let changes = MessageStream::for_match_rule(changes.map_err(lost)?, &bus, None);
         let changes = changes.await.map_err(lost)?;
-        let signals = MessageStream::for_match_rule(signals.map_err(lost)?, &bus, most);
+        let signals = MessageStream::for_match_rule(signals.map_err(lost)?, &bus, None);
         let signals = signals.await.map_err(lost)?;
         let service = Service::find(&bus).await?;
-        let (sender, heard) = mpsc::channel(MOST_SIGNALS);
-        let listening = listen(changes, signals, service.name.clone(), sender);
         Ok(Self {
             bus,
+            changes,
+            signals,
             service: Some(service),
-            signals: heard,
-            listening: tokio::spawn(listening),
             shown: HashMap::new(),
             token: None,
         })
     }
 
-    /// Goes on until nothing can be shown any more, and returns why.
-    async fn tell(&mut self, core: &Core, port: u16, told: &mut Option<Telling>) -> Lost {
-        match self.keep_telling(core, port, told).await {
-            Err(lost) => lost,
-        }
-    }
-
+    /// Goes on until nothing can be shown any more.
     async fn keep_telling(
         &mut self,
         core: &Core,
         port: u16,
         told: &mut Option<Telling>,
-    ) -> Result<std::convert::Infallible, Lost> {
+    ) -> Result<Infallible, Lost> {
         let _lock = loop {
             if let Some(lock) = only_teller(core.data()) {
                 break lock;
@@ -233,25 +205,27 @@ impl Desktop {
         };
         let mut is_wanted = true;
         loop {
-            let seen = Seen::read(core).await;
-            // Settings that can't be read are as they were.
-            is_wanted = seen.is_wanted.unwrap_or(is_wanted);
-            let mut pause = LATER;
-            if !is_wanted {
-                if told.take().is_some() {
-                    self.close_all().await?;
-                }
-            } else if let Some((all, looking)) = seen.all {
-                let now = Now::read();
-                let telling = told.get_or_insert_with(|| Telling::new(now));
-                for action in telling.step(&all, &looking, now) {
-                    self.act(core, telling, action).await?;
-                }
-                if telling.is_about_to_tell() || all.iter().any(Standing::works) {
-                    pause = SOON;
+            let read = {
+                let core = core.clone();
+                let read = move || (core.wants_to_be_told(), core.standings(), core.looking());
+                spawn_blocking(read).await
+            };
+            // What can't be read is as it was.
+            if let Ok((wanted, all, looking)) = read {
+                is_wanted = wanted.unwrap_or(is_wanted);
+                if !is_wanted {
+                    if told.take().is_some() {
+                        self.close_all().await?;
+                    }
+                } else if let Ok(all) = all {
+                    let now = Now::read();
+                    let telling = told.get_or_insert_with(|| Telling::new(now));
+                    for action in telling.step(&all, &looking, now) {
+                        self.act(core, telling, action).await?;
+                    }
                 }
             }
-            self.heed(core, port, told, pause).await?;
+            self.heed(core, port, told, PACE).await?;
         }
     }
 
@@ -283,10 +257,6 @@ impl Desktop {
         quiet: bool,
     ) -> Result<(), Failed> {
         let before = self.shown.get(spot).copied();
-        // It only changes one that is there.
-        if quiet && before.is_none() {
-            return Err(Failed::Refused);
-        }
         let stays = matches!(says, Says::Others { last: true, .. });
         let words = {
             let core = core.clone();
@@ -327,9 +297,6 @@ impl Desktop {
         let to = (name.as_str(), SERVICE_PATH, SERVICE);
         let shown = call(&self.bus, to, "Notify", &notification);
         let number: u32 = shown.await?.body().deserialize()?;
-        if number == 0 {
-            return Err(Failed::Refused);
-        }
         self.shown.insert(spot.clone(), number);
         Ok(())
     }
@@ -366,38 +333,75 @@ impl Desktop {
         long: Duration,
     ) -> Result<(), Lost> {
         let until = Instant::now() + long;
-        while Instant::now() < until {
-            let signal = match timeout_at(until, self.signals.recv()).await {
-                Err(_) => break,
-                Ok(None) => return Err(Lost(NO_BUS)),
-                Ok(Some(signal)) => signal,
+        loop {
+            // A new service first, and then what it says.
+            let (signal, is_change) = tokio::select! {
+                biased;
+                () = sleep_until(until) => return Ok(()),
+                change = self.changes.next() => (change, true),
+                said = self.signals.next() => (said, false),
             };
-            match signal {
-                Signal::Service(name) => {
-                    let now = self.service.as_ref().map(|service| &service.name);
-                    if now != name.as_ref() {
-                        // The next one doesn't know these numbers. It is asked what it can do when
-                        // there is something to show.
-                        self.service = None;
-                        self.shown.clear();
-                        if let Some(told) = told {
-                            told.all_are_gone();
-                        }
-                    }
-                }
-                Signal::Token(number, token) => self.token = Some((number, token)),
-                Signal::Closed(number) => {
+            let Some(Ok(signal)) = signal else {
+                return Err(Lost(NO_BUS));
+            };
+            if is_change {
+                self.change_service(&signal, told);
+            } else {
+                self.hear(&signal, core, port, told).await?;
+            }
+        }
+    }
+
+    /// Another program is the service now, or none.
+    fn change_service(&mut self, change: &Message, told: &mut Option<Telling>) {
+        let body = change.body();
+        let Ok((_, _, new)) = body.deserialize::<(&str, &str, &str)>() else {
+            return;
+        };
+        if self.service.as_ref().is_some_and(|now| now.name == new) {
+            return;
+        }
+        // The next one doesn't know these numbers. It is asked what it can do when there is something
+        // to show.
+        self.service = None;
+        self.shown.clear();
+        if let Some(told) = told {
+            told.all_are_gone();
+        }
+    }
+
+    async fn hear(
+        &mut self,
+        said: &Message,
+        core: &Core,
+        port: u16,
+        told: &mut Option<Telling>,
+    ) -> Result<(), Lost> {
+        let header = said.header();
+        let from = header.sender().map(|from| from.as_str());
+        // Any program of the bus can send this to Flab itself.
+        if from.is_none() || from != self.service.as_ref().map(|service| service.name.as_str()) {
+            return Ok(());
+        }
+        let body = said.body();
+        match header.member().map(|member| member.as_str()) {
+            Some("ActivationToken") => self.token = body.deserialize().ok(),
+            Some("NotificationClosed") => {
+                if let Ok((number, _why)) = body.deserialize::<(u32, u32)>() {
                     self.take(number, told);
                 }
-                Signal::Pressed(number) => {
+            }
+            Some("ActionInvoked") => {
+                // Any other number isn't one of Flab's, or was pressed already.
+                if let Ok((number, PRESS)) = body.deserialize::<(u32, &str)>()
+                    && let Some(spot) = self.take(number, told)
+                {
                     let token = self.token.take().filter(|(of, _)| *of == number);
-                    // Any other number isn't one of Flab's, or was pressed already.
-                    if let Some(spot) = self.take(number, told) {
-                        open_flab(core.clone(), port, spot, token.map(|(_, token)| token));
-                        self.close_number(number).await?;
-                    }
+                    open_flab(core.clone(), port, spot, token.map(|(_, token)| token));
+                    self.close_number(number).await?;
                 }
             }
+            _ => {}
         }
         Ok(())
     }
@@ -456,89 +460,6 @@ async fn call<B: serde::Serialize + DynamicType>(
 ) -> Result<Message, Failed> {
     let answer = bus.call_method(Some(name), path, Some(interface), method, body);
     Ok(answer.await?)
-}
-
-/// Passes on what the service says. It reads all the time, because what nobody reads would hold up
-/// the answers to the calls too. Where too much comes, it ends, and with it the connection.
-async fn listen(
-    mut changes: MessageStream,
-    mut signals: MessageStream,
-    service: String,
-    sender: mpsc::Sender<Signal>,
-) {
-    let mut service = Some(service);
-    loop {
-        // A new service first, and then what it says.
-        let signal = tokio::select! {
-            biased;
-            change = changes.next() => match change {
-                Some(Ok(change)) => new_service(&change).inspect(|new| service.clone_from(new))
-                    .map(Signal::Service),
-                _ => return,
-            },
-            said = signals.next() => match said {
-                Some(Ok(said)) => {
-                    let header = said.header();
-                    let from = header.sender().map(|from| from.as_str());
-                    // The bus sees to it too. This holds also where a name just went to another.
-                    let is_its_own = from.is_some() && from == service.as_deref();
-                    is_its_own.then(|| heard(&said)).flatten()
-                }
-                _ => return,
-            },
-        };
-        if let Some(signal) = signal
-            && sender.try_send(signal).is_err()
-        {
-            return;
-        }
-    }
-}
-
-fn new_service(change: &Message) -> Option<Option<String>> {
-    let body = change.body();
-    let (_, _, new): (String, String, String) = body.deserialize().ok()?;
-    Some(Some(new).filter(|new| !new.is_empty()))
-}
-
-fn heard(said: &Message) -> Option<Signal> {
-    let header = said.header();
-    let body = said.body();
-    match header.member()?.as_str() {
-        "ActivationToken" => {
-            let (number, token) = body.deserialize::<(u32, String)>().ok()?;
-            Some(Signal::Token(number, token))
-        }
-        "ActionInvoked" => {
-            let (number, pressed) = body.deserialize::<(u32, String)>().ok()?;
-            (pressed == PRESS).then_some(Signal::Pressed(number))
-        }
-        "NotificationClosed" => {
-            let (number, _why) = body.deserialize::<(u32, u32)>().ok()?;
-            Some(Signal::Closed(number))
-        }
-        _ => None,
-    }
-}
-
-/// What is read before each decision.
-struct Seen {
-    is_wanted: Option<bool>,
-    all: Option<(Vec<Standing>, Looking)>,
-}
-
-impl Seen {
-    async fn read(core: &Core) -> Self {
-        let core = core.clone();
-        let read = spawn_blocking(move || Self {
-            is_wanted: core.wants_to_be_told().ok(),
-            all: core.standings().ok().map(|all| (all, core.looking())),
-        });
-        read.await.unwrap_or(Self {
-            is_wanted: None,
-            all: None,
-        })
-    }
 }
 
 /// Several can serve the same data folder. Only whoever holds this tells. It's gone with the program.

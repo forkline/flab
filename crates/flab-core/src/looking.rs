@@ -17,8 +17,6 @@ use crate::{Core, Error, Result};
 const FRESH: Duration = Duration::from_secs(40);
 /// How long it is known that somebody looked. Whoever asks does so every few seconds.
 const KEPT: Duration = Duration::from_secs(10 * 60);
-/// More pages than anybody has in front of them.
-const MOST_PAGES: usize = 64;
 /// More conversations than fit on a screen.
 const MOST_AT_ONCE: usize = 16;
 
@@ -50,31 +48,22 @@ pub struct Looking {
     pages: HashMap<String, Page>,
     /// Until when it is certain that each one was looked at.
     until: HashMap<String, Instant>,
-    /// The same for any of them.
-    any: Option<Instant>,
 }
 
 impl Looking {
     fn heard(&mut self, new: NewLooking, now: Instant) {
+        self.pages.retain(|_, page| page.is_fresh(now));
         let before = self.pages.remove(&new.page);
-        let before = before.filter(|page| page.is_fresh(now));
         // A page that still says something was there all the time, so also what it looked at before
         // was seen until now.
         let before = before.map(|page| page.on).unwrap_or_default();
         for id in before.iter().chain(&new.conversations) {
             self.until.insert(id.clone(), now);
-            self.any = Some(now);
         }
         self.until
             .retain(|_, at| now.saturating_duration_since(*at) < KEPT);
         if new.conversations.is_empty() {
             return;
-        }
-        if self.pages.len() >= MOST_PAGES {
-            let oldest = self.pages.iter().min_by_key(|(_, page)| page.at);
-            if let Some(oldest) = oldest.map(|(name, _)| name.clone()) {
-                self.pages.remove(&oldest);
-            }
         }
         let page = Page {
             at: now,
@@ -97,7 +86,7 @@ impl Looking {
 
     /// Whether somebody looked at any conversation after `since`.
     pub(crate) fn has_seen_any(&self, since: Instant) -> bool {
-        self.any.is_some_and(|at| at > since)
+        self.until.values().any(|at| *at > since)
     }
 }
 
@@ -211,8 +200,7 @@ mod tests {
             let now = after(start, number);
             looking.hears(&format!("p{number}"), &[&format!("c{number}")], now);
         }
-        assert_eq!(looking.pages.len(), MOST_PAGES);
-        assert!(looking.pages.contains_key("p999") && !looking.pages.contains_key("p900"));
+        assert_eq!(looking.pages.len(), 40);
         assert_eq!(looking.until.len(), 600);
     }
 

@@ -19,16 +19,12 @@ use crate::{ConversationSummary, Core, Result};
 
 /// So many notifications about one conversation each stand at once. The others share one.
 const MOST_ALONE: usize = 3;
-/// How often the same conversation is told until the person looks at it.
-const MOST_TIMES: u32 = 3;
-/// The shortest time between two of them.
+/// The shortest time between two notifications about the same one that the person didn't look at.
 const BETWEEN: Duration = Duration::from_secs(60);
 /// How often Flab tells anything until the person looks at a conversation. After that it is silent.
 const MOST_IN_ALL: usize = 12;
 /// Some agents go on by themselves right after a turn.
 const GOES_ON: Duration = Duration::from_secs(5);
-/// A title can have 200 characters, and a product or an engine any number.
-const LONGEST_NAME: usize = 80;
 
 /// Why a conversation is told.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,25 +100,28 @@ impl Standing {
         }
     }
 
-    pub fn works(&self) -> bool {
-        self.how == How::Works
-    }
-
-    /// The person was done with what is there now, or put it off.
-    fn is_dealt_with(&self) -> bool {
-        let seen = self.done.max(self.later.map(|(seen, _)| seen));
-        seen.is_some_and(|seen| seen >= self.mark)
+    /// What waits here now for the person.
+    fn event(&self, now: Timestamp) -> Option<(Event, Kind)> {
+        let How::Rests(kind) = self.how else {
+            return None;
+        };
+        if self.done.is_some_and(|seen| seen >= self.mark) {
+            return None;
+        }
+        match self.later {
+            Some((seen, until)) if seen >= self.mark => {
+                let is_back = until.is_some_and(|until| until <= now);
+                is_back.then_some((Event(self.mark, until), Kind::Back))
+            }
+            _ => Some((Event(self.mark, None), kind?)),
+        }
     }
 }
 
-/// What came. The same is never told twice.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Event {
-    /// The conversation's `mark`.
-    Came(u64),
-    /// It was put off until then.
-    Back(Timestamp),
-}
+/// What came: the conversation's `mark`, and until when it was put off if it is back from that. What
+/// comes later is greater, and the same is never told twice.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+struct Event(u64, Option<Timestamp>);
 
 /// What waits for the person in one conversation.
 #[derive(Clone, Copy, Debug)]
@@ -146,54 +145,21 @@ enum Place {
 
 #[derive(Debug, Default)]
 struct Known {
-    /// Nothing up to this mark is told: it was there before, or the person saw it.
-    seen: u64,
-    /// The same for what came back at a time.
-    seen_back: Option<Timestamp>,
+    /// Nothing up to this one is told: it was there before, or the person saw it.
+    seen: Event,
     matter: Option<Matter>,
-    told: Option<Event>,
-    /// How often, and when last, since the person looked at it.
-    times: u32,
+    /// The latest that was told, and when, unless the person looked at the conversation since.
+    told: Event,
     last: Option<Instant>,
     place: Place,
-    /// What its own notification says.
-    says: Option<Kind>,
 }
 
 impl Known {
-    fn event(&self, one: &Standing, now: Timestamp, begun: Timestamp) -> Option<(Event, Kind)> {
-        let How::Rests(kind) = one.how else {
-            return None;
-        };
-        if one.done.is_some_and(|seen| seen >= one.mark) {
-            return None;
+    /// Takes its notification away.
+    fn leave(&mut self, id: &str, actions: &mut Vec<Action>) {
+        if std::mem::take(&mut self.place) == Place::Alone {
+            actions.push(Action::Close(Spot::One(id.to_owned())));
         }
-        if let Some((seen, until)) = one.later
-            && seen >= one.mark
-        {
-            let until = until?;
-            let is_back = begun < until && until <= now && self.seen_back != Some(until);
-            return is_back.then_some((Event::Back(until), Kind::Back));
-        }
-        let kind = kind?;
-        (one.mark > self.seen).then_some((Event::Came(one.mark), kind))
-    }
-
-    /// The person saw what waited here.
-    fn resolve(&mut self) {
-        match self.matter.take().map(|matter| matter.event) {
-            Some(Event::Came(mark)) => self.seen = self.seen.max(mark),
-            Some(Event::Back(until)) => self.seen_back = Some(until),
-            None => {}
-        }
-    }
-
-    fn forget_times(&mut self) {
-        (self.times, self.last) = (0, None);
-    }
-
-    fn may_tell(&self, now: Instant) -> bool {
-        self.times < MOST_TIMES && self.last.is_none_or(|last| now >= last + BETWEEN)
     }
 }
 
@@ -214,9 +180,8 @@ pub enum Says {
         kind: Kind,
     },
     Others {
+        /// All that were told and still wait, also those with one of their own.
         count: usize,
-        /// Others have one of their own.
-        more: bool,
         /// Nothing else is told until the person looks at a conversation.
         last: bool,
     },
@@ -262,14 +227,12 @@ impl Now {
 #[derive(Debug)]
 pub struct Telling {
     begun: Timestamp,
-    /// Nothing was looked at yet.
-    is_first: bool,
     known: BTreeMap<String, Known>,
     /// What the one that several share says, while it is there.
     others: Option<Says>,
     /// How many came up since the person looked at any conversation, and when the last one did.
     loud: usize,
-    last_loud: Option<Instant>,
+    last_loud: Instant,
 }
 
 impl Telling {
@@ -277,20 +240,11 @@ impl Telling {
     pub fn new(now: Now) -> Self {
         Self {
             begun: now.time,
-            is_first: true,
             known: BTreeMap::new(),
             others: None,
             loud: 0,
-            last_loud: None,
+            last_loud: now.clock,
         }
-    }
-
-    /// Whether something waits to be told, so that it's worth looking again soon.
-    pub fn is_about_to_tell(&self) -> bool {
-        self.known.values().any(|known| {
-            let event = known.matter.map(|matter| matter.event);
-            event.is_some() && event != known.told && known.times < MOST_TIMES
-        })
     }
 
     /// What to do now that the conversations stand like this.
@@ -299,45 +253,41 @@ impl Telling {
         let there: HashSet<&str> = all.iter().map(|one| one.id.as_str()).collect();
         self.known.retain(|id, known| {
             let stays = there.contains(id.as_str());
-            if !stays && known.place == Place::Alone {
-                actions.push(Action::Close(Spot::One(id.clone())));
+            if !stays {
+                known.leave(id, &mut actions);
             }
             stays
         });
         for one in all {
-            self.look_at(one, looking, now);
+            self.look_at(one, looking, now, &mut actions);
         }
-        self.is_first = false;
-        for (id, known) in &mut self.known {
-            if known.matter.is_none() && known.place != Place::Nowhere {
-                if known.place == Place::Alone {
-                    actions.push(Action::Close(Spot::One(id.clone())));
-                }
-                (known.place, known.says) = (Place::Nowhere, None);
-            }
+        if looking.has_seen_any(self.last_loud) {
+            self.loud = 0;
         }
-        if let Some(last) = self.last_loud
-            && looking.has_seen_any(last)
-        {
-            (self.loud, self.last_loud) = (0, None);
-        }
-        self.tell(looking, now, &mut actions);
+        let comes_up = self.tell(looking, now, &mut actions);
+        self.tell_others(comes_up, &mut actions);
         actions
     }
 
     /// Brings what is known of one up to date.
-    fn look_at(&mut self, one: &Standing, looking: &Looking, now: Now) {
+    fn look_at(&mut self, one: &Standing, looking: &Looking, now: Now, actions: &mut Vec<Action>) {
         // What stood before stays so until it can be read again.
         if one.how == How::Unread {
             return;
         }
-        let was_before = self.is_first || one.started.is_none_or(|at| at < self.begun);
+        let was_before = one.started.is_none_or(|at| at < self.begun);
+        let begun = self.begun;
         let known = self.known.entry(one.id.clone()).or_insert_with(|| Known {
-            seen: if was_before { one.mark } else { 0 },
+            seen: if was_before {
+                Event(one.mark, Some(begun))
+            } else {
+                Event::default()
+            },
             ..Known::default()
         });
-        let before = known.matter;
-        let event = known.event(one, now.time, self.begun);
+        let event = one.event(now.time);
+        let event = event.filter(|(event, _)| *event > known.seen);
+        let before = known.matter.take();
         known.matter = event.map(|(event, kind)| Matter {
             event,
             kind,
@@ -346,52 +296,35 @@ impl Telling {
                 _ => now.clock,
             },
         });
-        if let Some(matter) = known.matter
-            && looking.has_seen(&one.id, matter.since)
-        {
-            known.resolve();
-            known.forget_times();
+        let has_seen = |since| looking.has_seen(&one.id, since);
+        if let Some(matter) = known.matter.take_if(|matter| has_seen(matter.since)) {
+            known.seen = matter.event;
         }
-        let looked = known
-            .last
-            .is_some_and(|last| looking.has_seen(&one.id, last));
-        if looked || (known.matter.is_none() && one.is_dealt_with()) {
-            known.forget_times();
+        if known.last.is_some_and(has_seen) {
+            known.last = None;
+        }
+        if known.matter.is_none() {
+            known.leave(&one.id, actions);
         }
     }
 
-    fn alone(&self) -> usize {
+    /// Tells what is new, and says whether the one that several share comes up for it.
+    fn tell(&mut self, looking: &Looking, now: Now, actions: &mut Vec<Action>) -> bool {
+        let mut shares = false;
         let all = self.known.values();
-        all.filter(|known| known.place == Place::Alone).count()
-    }
-
-    fn tell(&mut self, looking: &Looking, now: Now, actions: &mut Vec<Action>) {
-        let is_due = |id: &str, matter: &Matter| {
-            now.clock >= matter.since + matter.kind.waits() && !looking.may_see(id, now.clock)
-        };
-        let mut due: Vec<_> = self
-            .known
-            .iter()
-            .filter_map(|(id, known)| {
-                let matter = known.matter.filter(|matter| is_due(id, matter))?;
-                let is_new = known.told != Some(matter.event) && known.may_tell(now.clock);
-                is_new.then(|| (matter.since, id.clone()))
-            })
-            .collect();
-        due.sort();
-        // Several that go into the shared one at the same time come up once.
-        let mut shared_loud = false;
-        for (_, id) in due {
-            let mut alone = self.alone();
-            let Some(known) = self.known.get_mut(&id) else {
-                continue;
-            };
+        let mut alone = all.filter(|known| known.place == Place::Alone).count();
+        for (id, known) in &mut self.known {
             let Some(matter) = known.matter else {
                 continue;
             };
-            known.told = Some(matter.event);
-            known.times += 1;
-            known.last = Some(now.clock);
+            if matter.event <= known.told
+                || now.clock < matter.since + matter.kind.waits()
+                || known.last.is_some_and(|last| now.clock < last + BETWEEN)
+                || looking.may_see(id, now.clock)
+            {
+                continue;
+            }
+            (known.told, known.last) = (matter.event, Some(now.clock));
             if self.loud >= MOST_IN_ALL {
                 // Silent: only the number of the shared one still goes up.
                 if known.place == Place::Nowhere {
@@ -399,75 +332,61 @@ impl Telling {
                 }
                 continue;
             }
+            alone -= usize::from(known.place == Place::Alone);
             // The last one is the shared one, so that it is there to go on with the number.
-            let is_last = self.loud + usize::from(shared_loud) + 1 >= MOST_IN_ALL;
-            if known.place == Place::Alone {
-                alone -= 1;
-            }
+            let is_last = self.loud + 1 == MOST_IN_ALL;
             if known.place != Place::Shared && alone < MOST_ALONE && !is_last {
                 known.place = Place::Alone;
-                known.says = Some(matter.kind);
+                alone += 1;
                 self.loud += 1;
-                self.last_loud = Some(now.clock);
+                let (id, kind) = (id.clone(), matter.kind);
                 actions.push(Action::Show {
-                    says: Says::One {
-                        id,
-                        kind: matter.kind,
-                    },
+                    says: Says::One { id, kind },
                     quiet: false,
                 });
-                continue;
+            } else {
+                known.leave(id, actions);
+                known.place = Place::Shared;
+                // Several at the same time come up once.
+                self.loud += usize::from(!shares);
+                shares = true;
             }
-            if known.place == Place::Alone {
-                actions.push(Action::Close(Spot::One(id)));
-            }
-            (known.place, known.says) = (Place::Shared, None);
-            shared_loud = true;
+            self.last_loud = now.clock;
         }
-        if shared_loud {
-            self.loud += 1;
-            self.last_loud = Some(now.clock);
-        }
-        // One that stands says how things are now, also where it may not come up again.
-        for (id, known) in &mut self.known {
-            if let Some(matter) = known.matter.filter(|matter| is_due(id, matter))
-                && known.place == Place::Alone
-                && known.says != Some(matter.kind)
-            {
-                known.says = Some(matter.kind);
-                actions.push(Action::Show {
-                    says: Says::One {
-                        id: id.clone(),
-                        kind: matter.kind,
-                    },
-                    quiet: true,
-                });
-            }
-        }
-        self.tell_others(shared_loud, actions);
+        shares
     }
 
     /// Brings the shared one up to date.
-    fn tell_others(&mut self, loud: bool, actions: &mut Vec<Action>) {
-        let all = self.known.values();
-        let count = all.filter(|known| known.place == Place::Shared).count();
-        if count == 0 {
+    fn tell_others(&mut self, comes_up: bool, actions: &mut Vec<Action>) {
+        let is_silent = self.loud >= MOST_IN_ALL;
+        let mut all = self.known.values();
+        let is_needed = all.any(|known| known.place == Place::Shared);
+        // While Flab is silent, it stays also when nothing waits, or the next question would come
+        // without any word.
+        if !is_needed && !(is_silent && self.others.is_some()) {
             if self.others.take().is_some() {
                 actions.push(Action::Close(Spot::Others));
             }
             return;
         }
+        let waits = |known: &&Known| {
+            known
+                .matter
+                .is_some_and(|matter| matter.event <= known.told)
+        };
         let says = Says::Others {
-            count,
-            more: self.alone() > 0,
-            last: self.loud >= MOST_IN_ALL,
+            count: self.known.values().filter(waits).count(),
+            last: is_silent,
         };
         // One that isn't there any more doesn't come back without a word of its own. It said that
         // Flab is silent, if it is.
         let is_old = self.others.as_ref().is_some_and(|others| *others != says);
-        if loud || is_old {
+        if comes_up || is_old {
             self.others = Some(says.clone());
-            actions.push(Action::Show { says, quiet: !loud });
+            actions.push(Action::Show {
+                says,
+                quiet: !comes_up,
+            });
         }
     }
 
@@ -476,10 +395,8 @@ impl Telling {
     pub fn is_gone(&mut self, spot: &Spot) {
         match spot {
             Spot::One(id) => {
-                if let Some(known) = self.known.get_mut(id)
-                    && known.place == Place::Alone
-                {
-                    (known.place, known.says) = (Place::Nowhere, None);
+                if let Some(known) = self.known.get_mut(id) {
+                    known.place = Place::Nowhere;
                 }
             }
             // Those in it still wait, so a next one counts them too.
@@ -491,7 +408,7 @@ impl Telling {
     pub fn all_are_gone(&mut self) {
         for known in self.known.values_mut() {
             if known.place == Place::Alone {
-                (known.place, known.says) = (Place::Nowhere, None);
+                known.place = Place::Nowhere;
             }
         }
         self.others = None;
@@ -524,12 +441,11 @@ impl Words {
         Self { title, body: below }
     }
 
-    fn of_others(count: usize, more: bool, last: bool) -> Self {
-        let more = if more { " more" } else { "" };
+    fn of_others(count: usize, last: bool) -> Self {
         let title = match count {
-            1 if more.is_empty() => "A conversation waits for you".to_owned(),
-            1 => "1 more conversation waits for you".to_owned(),
-            _ => format!("{count}{more} conversations wait for you"),
+            0 => "No conversation waits for you now".to_owned(),
+            1 => "A conversation waits for you".to_owned(),
+            _ => format!("{count} conversations wait for you"),
         };
         let body = if last {
             "Flab is silent until you look at a conversation"
@@ -557,11 +473,7 @@ fn one_line(text: &str) -> String {
     let words = text.split(|c: char| c.is_whitespace() || c.is_control());
     let words = words.map(|word| word.chars().filter(|&c| !is_unseen(c)).collect::<String>());
     let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
-    let line = words.join(" ");
-    match line.char_indices().nth(LONGEST_NAME) {
-        Some((end, _)) => format!("{}…", line[..end].trim_end()),
-        None => line,
-    }
+    words.join(" ")
 }
 
 /// The name of an engine from the settings. It is in the title, which has no way to escape what
@@ -586,10 +498,8 @@ fn below(
         let at = at.to_zoned(now.time_zone().clone());
         let form = if at.date() == now.date() {
             "begun at %H:%M"
-        } else if at.year() == now.year() {
-            "begun on %-d %b at %H:%M"
         } else {
-            "begun on %-d %b %Y at %H:%M"
+            "begun on %-d %b at %H:%M"
         };
         at.strftime(form).to_string()
     });
@@ -616,9 +526,7 @@ impl Core {
     /// its title, unless the person gave it that name on the page.
     pub fn words(&self, says: &Says) -> Result<Words> {
         let (id, kind) = match says {
-            Says::Others { count, more, last } => {
-                return Ok(Words::of_others(*count, *more, *last));
-            }
+            Says::Others { count, last } => return Ok(Words::of_others(*count, *last)),
             Says::One { id, kind } => (id, *kind),
         };
         // Only the id of one that is there is used as a path.
@@ -757,9 +665,9 @@ mod tests {
         }
     }
 
-    fn others(count: usize, more: bool, last: bool, quiet: bool) -> Action {
+    fn others(count: usize, last: bool, quiet: bool) -> Action {
         Action::Show {
-            says: Says::Others { count, more, last },
+            says: Says::Others { count, last },
             quiet,
         }
     }
@@ -832,7 +740,6 @@ mod tests {
             let mut bench = Bench::new(vec![working("a")]);
             bench.comes("a", kind);
             assert_eq!(bench.step(), []);
-            assert!(bench.telling.is_about_to_tell());
             assert_eq!(bench.wait(4), []);
             bench.works("a");
             assert_eq!(bench.wait(10), []);
@@ -840,7 +747,6 @@ mod tests {
             assert_eq!(bench.step(), []);
             assert_eq!(bench.wait(4), []);
             assert_eq!(bench.wait(1), [one("a", kind)]);
-            assert!(!bench.telling.is_about_to_tell());
         }
         for kind in [Kind::Asks, Kind::Held] {
             let mut bench = Bench::new(vec![working("a")]);
@@ -945,7 +851,7 @@ mod tests {
     }
 
     #[test]
-    fn one_that_asks_again_and_again_is_told_three_times_and_not_in_the_same_minute() {
+    fn one_that_asks_again_and_again_is_told_once_a_minute_and_not_without_an_end() {
         let mut bench = Bench::new(vec![working("a")]);
         let mut told = Vec::new();
         for second in 0..3_600 {
@@ -958,29 +864,14 @@ mod tests {
                 told.push(second);
             }
         }
-        assert_eq!(told, [0, 60, 120]);
+        let twelve: Vec<_> = (0..12).map(|minute| minute * 60).collect();
+        assert_eq!(told, twelve);
         // The person looks at it, so the next one is told.
         bench.works("a");
         bench.glances_at("a");
         bench.wait(5);
         bench.comes("a", Kind::Asks);
         assert_eq!(bench.step(), [one("a", Kind::Asks)]);
-    }
-
-    #[test]
-    fn one_that_stands_says_how_it_is_now() {
-        let mut bench = Bench::new(vec![working("a")]);
-        bench.comes("a", Kind::Asks);
-        assert_eq!(bench.step(), [one("a", Kind::Asks)]);
-        // Too soon for another one. So the same one changes, without a sound.
-        bench.comes("a", Kind::Held);
-        let says = Says::One {
-            id: "a".to_owned(),
-            kind: Kind::Held,
-        };
-        assert_eq!(bench.step(), [Action::Show { says, quiet: true }]);
-        assert_eq!(bench.wait(59), []);
-        assert_eq!(bench.wait(1), [one("a", Kind::Held)]);
     }
 
     #[test]
@@ -993,14 +884,14 @@ mod tests {
         let mut expected: Vec<_> = (0..3)
             .map(|one_of| one(&name(one_of), Kind::Asks))
             .collect();
-        expected.push(others(2, true, false, false));
+        expected.push(others(5, false, false));
         assert_eq!(bench.step(), expected);
 
         bench.comes("c05", Kind::Asks);
-        assert_eq!(bench.wait(1), [others(3, true, false, false)]);
+        assert_eq!(bench.wait(1), [others(6, false, false)]);
         // One of them goes on, so there is one less, which is no news.
         bench.works("c03");
-        assert_eq!(bench.wait(1), [others(2, true, false, true)]);
+        assert_eq!(bench.wait(1), [others(5, false, true)]);
         bench.works("c00");
         bench.works("c01");
         bench.works("c02");
@@ -1008,12 +899,12 @@ mod tests {
             close("c00"),
             close("c01"),
             close("c02"),
-            others(2, false, false, true),
+            others(2, false, true),
         ];
         assert_eq!(bench.wait(1), closed);
         // There is room again for one that is new.
         bench.comes("c06", Kind::Asks);
-        let expected = [one("c06", Kind::Asks), others(2, true, false, true)];
+        let expected = [one("c06", Kind::Asks), others(3, false, true)];
         assert_eq!(bench.wait(1), expected);
         bench.works("c04");
         bench.works("c05");
@@ -1030,23 +921,23 @@ mod tests {
         }
         let flat: Vec<_> = told.iter().flatten().cloned().collect();
         assert_eq!(loud(&flat), 12);
-        assert_eq!(told[10], [others(8, true, false, false)]);
+        assert_eq!(told[10], [others(11, false, false)]);
         // The twelfth says it, and from then on only the number changes.
-        assert_eq!(told[11], [others(9, true, true, false)]);
-        assert_eq!(told[12], [others(10, true, true, true)]);
-        assert_eq!(told[29], [others(27, true, true, true)]);
+        assert_eq!(told[11], [others(12, true, false)]);
+        assert_eq!(told[12], [others(13, true, true)]);
+        assert_eq!(told[29], [others(30, true, true)]);
         // It doesn't matter how long the person is away.
         bench.works("c00");
-        bench.wait(3_600);
+        assert_eq!(bench.wait(3_600), [close("c00"), others(29, true, true)]);
         bench.comes("c00", Kind::Asks);
-        let more = bench.wait(1);
-        assert_eq!(more, [others(28, true, true, true)]);
+        assert_eq!(bench.wait(1), [others(30, true, true)]);
 
         // One look is enough.
         let after = bench.glances_at("c01");
-        assert_eq!(after, [close("c01"), others(28, true, false, true)]);
+        assert_eq!(after, [close("c01"), others(29, false, true)]);
         bench.comes("c30", Kind::Asks);
-        assert_eq!(bench.wait(1), [one("c30", Kind::Asks),]);
+        let expected = [one("c30", Kind::Asks), others(30, false, true)];
+        assert_eq!(bench.wait(1), expected);
     }
 
     #[test]
@@ -1060,9 +951,14 @@ mod tests {
             assert_eq!(bench.wait(1), [close(&id)]);
         }
         bench.comes("c11", Kind::Asks);
-        assert_eq!(bench.wait(1), [others(1, false, true, false)]);
+        assert_eq!(bench.wait(1), [others(1, true, false)]);
+        // It stays also when nothing waits, so that the next question isn't lost in the silence.
+        bench.works("c11");
+        assert_eq!(bench.wait(600), [others(0, true, true)]);
         bench.comes("c12", Kind::Asks);
-        assert_eq!(bench.wait(1), [others(2, false, true, true)]);
+        assert_eq!(bench.wait(1), [others(1, true, true)]);
+        let after = bench.glances_at("c12");
+        assert_eq!(after, [others(1, false, true), Action::Close(Spot::Others)]);
     }
 
     #[test]
@@ -1078,7 +974,7 @@ mod tests {
         // After a look, the next one counts all that still wait.
         assert_eq!(bench.glances_at("c03"), []);
         bench.comes("c13", Kind::Asks);
-        assert_eq!(bench.wait(1), [others(10, true, false, false)]);
+        assert_eq!(bench.wait(1), [others(13, false, false)]);
     }
 
     #[test]
@@ -1126,16 +1022,15 @@ mod tests {
 
     #[test]
     fn the_shared_one_says_how_many() {
-        for (count, more, title) in [
-            (1, false, "A conversation waits for you"),
-            (1, true, "1 more conversation waits for you"),
-            (4, false, "4 conversations wait for you"),
-            (4, true, "4 more conversations wait for you"),
+        for (count, title) in [
+            (0, "No conversation waits for you now"),
+            (1, "A conversation waits for you"),
+            (4, "4 conversations wait for you"),
         ] {
-            let words = Words::of_others(count, more, false);
+            let words = Words::of_others(count, false);
             assert_eq!((words.title.as_str(), words.body.as_str()), (title, ""));
         }
-        let last = Words::of_others(4, true, true);
+        let last = Words::of_others(4, true);
         assert_eq!(last.body, "Flab is silent until you look at a conversation");
     }
 
@@ -1154,7 +1049,7 @@ mod tests {
         );
         assert_eq!(
             of(None, None, at("2026-12-31T08:00:00Z")),
-            "begun on 31 Dec 2026 at 09:00"
+            "begun on 31 Dec at 09:00"
         );
     }
 
@@ -1172,8 +1067,5 @@ mod tests {
             assert_eq!(words.escaped().body, escaped);
             assert_eq!(words.escaped().title, "Claude Code asks you something");
         }
-        let long = "ä".repeat(300);
-        let below = below(Some(&long), None, None, &now);
-        assert_eq!(below, format!("{}…", "ä".repeat(LONGEST_NAME)));
     }
 }
