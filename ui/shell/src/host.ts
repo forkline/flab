@@ -1,5 +1,7 @@
 import type {
   AddedActionResult,
+  Agent,
+  Asker,
   AutomationSource,
   CommandResult,
   ConnectionAgents,
@@ -148,6 +150,17 @@ export const inPreview = {
   open: 'line',
 } as const satisfies Record<FromTool['type'], 'happens' | 'inside' | 'press' | 'line'>
 
+/**
+ * What a tool hears about something elsewhere that it can't point at. The same words for each
+ * reason, also in the page, which looks up a ticket.
+ */
+export const outOfReach = (right: string) =>
+  `Either no look at a connection has listed this, or “reads” in extension.yaml doesn’t have ${right}.`
+
+/** What a tool hears when it asks to have something checked here that Flab doesn't check for it. */
+export const notCheckedHere =
+  'Flab can’t check this here. Either it isn’t an open pull request, or “reads” in extension.yaml doesn’t have flab/ticket.'
+
 /** Missing for what has no rule. */
 export const ruleOf = (type: string) =>
   Object.hasOwn(inPreview, type) ? inPreview[type as keyof typeof inPreview] : undefined
@@ -253,12 +266,6 @@ export interface Link {
   /** They pressed something in the tool for it. Otherwise it may have been a press on Flab's page. */
   isSure: boolean
   hold?: Hold | undefined
-}
-
-/** An agent of a connection, as its list has it. */
-type ElsewhereRow = NonNullable<ConnectionAgents['agents']>[number] & {
-  unread?: unknown
-  url?: unknown
 }
 
 /** `agreed` is whether a person was asked. `after` hears how it ended. */
@@ -517,8 +524,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       return run
     }
     if (kind === 'flab/conversation') {
-      if (Array.isArray(value)) return isOwn ? value : value.map(quietInList)
-      const one = isOwn ? (value as Conversation) : quiet(value as Conversation)
+      if (Array.isArray(value)) return isOwn ? value : value.map(plainInList)
+      const one = isOwn ? (value as Conversation) : plainConversation(value as Conversation)
       const { there } = one
       if (!there) return one
       const { service, container, seen, word, can } = there
@@ -544,7 +551,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       wait_until,
       back_days,
       more,
-      agents: agents?.map(({ why, unread, url, reports, ...agent }: ElsewhereRow) => agent),
+      agents: agents?.map((agent) => plainAgent(agent, manifest.reads)),
     })
     return Array.isArray(value) ? value.map(plain) : plain(value as ConnectionAgents)
   }
@@ -597,8 +604,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   async function mayThere(ref: Ref) {
     if (ref.kind !== 'flab/conversation' || !isThere(ref)) return
     declared(manifest.reads.includes('flab/connection'), 'reads', 'flab/connection')
-    const isShown = Object.values(inputs).some((one) => sameRef(one.ref, ref))
-    if (!isShown && !(await isListed(ref)))
+    if (!isShown(ref) && !(await isListed(ref)))
       throw new Error('No look at this connection has listed it.')
   }
 
@@ -610,11 +616,27 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       throw new Error('No look at this connection has listed this agent.')
   }
 
+  const isShown = (ref: Ref) => Object.values(inputs).some((one) => sameRef(one.ref, ref))
   const isListed = async (ref: Ref) => (await api.connections?.listed(ref)) ?? true
 
-  /** A tool can't have Flab's page ask a service for an id that it made up. */
-  const mayPoint = async (ref: Ref | null) =>
-    ref?.kind !== 'flab/conversation' || !isThere(ref) || isListed(ref)
+  /**
+   * Why a tool can't point at this, whether to show, choose or select it or to ask for something
+   * about it. A text for a field needs the right to read conversations. A check, and a work item
+   * from a ticket, need the one to read tickets. A conversation elsewhere needs the right to read
+   * connections, unless the tool shows it, and a look has to have listed it. Without the right,
+   * nothing is looked up. A press comes first, where one is needed.
+   */
+  async function notReached(ref: Ref | null, action?: string) {
+    const reads = (kind: string) => manifest.reads.includes(kind)
+    if (action === 'flab/branch.check' && !reads('flab/ticket')) return notCheckedHere
+    if (action === 'flab/work.create' && ref?.kind === 'flab/ticket' && !reads(ref.kind))
+      return outOfReach(ref.kind)
+    if (action === 'flab/conversation.draft' && !reads('flab/conversation'))
+      return '“reads” in extension.yaml doesn’t have flab/conversation.'
+    if (ref?.kind !== 'flab/conversation' || !isThere(ref)) return
+    const may = isShown(ref) || reads('flab/connection')
+    return may && (await isListed(ref)) ? undefined : outOfReach('flab/connection')
+  }
 
   async function perform(request: Request): Promise<unknown> {
     switch (request.type) {
@@ -645,6 +667,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         }
       case 'list':
         declared(manifest.reads.includes(request.kind), 'reads', request.kind)
+        // The kind is in `reads` because of an input. That is the one that is chosen, and not all.
+        if (request.kind === 'flab/repository' && !isOwn)
+          throw new Error(
+            'Refused: a tool gets the repository that is chosen, and no list of them.',
+          )
         // What belongs to a conversation is a part of it.
         if (request.of?.kind === 'flab/conversation')
           declared(manifest.reads.includes(request.of.kind), 'reads', request.of.kind)
@@ -660,8 +687,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         return readerOf(request.binding)?.notes(request.ref, request.before)
       case 'show':
         return (
-          (await mayPoint(request.ref)) &&
           (await mayGo(request.type)) &&
+          !(await notReached(request.ref)) &&
           options.onShow(request.ref)
         )
       case 'query': {
@@ -675,9 +702,10 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         const { name, ref } = request
         declared(Object.hasOwn(manifest.selects, name), 'selects', name)
         if (ref) declared(manifest.selects[name] === ref.kind, 'selects', `${name}: ${ref.kind}`)
-        if (!(await mayPoint(ref))) throw new Error('No look at this connection has listed it.')
         // The tool goes on with its own selection, and nothing around a preview hears of it.
         if (isPreview && !(await mayGo(request.type))) return
+        const why = await notReached(ref)
+        if (why) throw new Error(why)
         return onSelect(name, ref)
       }
       case 'choose': {
@@ -685,8 +713,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         declared(Object.hasOwn(manifest.inputs, input), 'inputs', input)
         if (ref) declared(manifest.inputs[input] === ref.kind, 'inputs', `${input}: ${ref.kind}`)
         // Otherwise a tool could change what you look at in another one while you do something else.
-        if (!(await mayPoint(ref))) return false
-        return (await mayGo(request.type)) && (options.onChoose?.(input, ref) ?? false)
+        if (!(await mayGo(request.type)) || (await notReached(ref))) return false
+        return options.onChoose?.(input, ref) ?? false
       }
       case 'act':
         declared(manifest.requests.includes(request.action), 'requests', request.action)
@@ -801,31 +829,31 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     target: Ref,
     values?: ActionValues,
   ): Promise<AddedActionResult> {
+    const asksPage =
+      (!isOwn && needsPress(action)) ||
+      goesThroughPage.includes(action) ||
+      // Those that a tool added have rules of their own.
+      !action.startsWith('flab/')
+    const pressed =
+      (isPreview || asksPage) && (await (isOwn && !isPreview ? hasKeyboard() : pressedNow()))
+    // Not right after somebody typed in Flab's own part, and then the tool can say why.
+    if (!isPreview && asksPage && !pressed) {
+      return {
+        result: 'refused',
+        reason:
+          'Flab only does this after a click in the tool. Right after you typed or sent something, that takes a few seconds.',
+      }
+    }
     // Whoever asks the person looks up what this is about, with no right that the tool declared.
-    if (!(await mayPoint(target)))
-      return { result: 'refused', reason: 'No look at this connection has listed it.' }
+    const why = await notReached(target, action)
+    if (why) return { result: 'refused', reason: why }
     let consent: Consent = { agreed: false }
     if (isPreview) {
-      const pressed = await pressedNow()
       consent = await whileLookedUp(pressed === true ? goes : asked, holdFor(pressed), (hold) =>
         options.onConfirm(action, target, values, hold, false),
       )
-      // Those that a tool added have rules of their own.
-    } else if (
-      (!isOwn && needsPress(action)) ||
-      goesThroughPage.includes(action) ||
-      !action.startsWith('flab/')
-    ) {
-      const isPressed = isOwn ? await hasKeyboard() : await pressedNow()
-      // Not right after somebody typed in Flab's own part, and then the tool can say why.
-      if (!isPressed) {
-        return {
-          result: 'refused',
-          reason:
-            'Flab only does this after a click in the tool. Right after you typed or sent something, that takes a few seconds.',
-        }
-      }
-      consent = await options.onConfirm(action, target, values, undefined, isPressed === true)
+    } else if (asksPage) {
+      consent = await options.onConfirm(action, target, values, undefined, pressed === true)
     }
     if ('result' in consent) return consent
     const { agreed, after } = consent
@@ -1063,18 +1091,155 @@ const plainAutomations = ({
   })),
 })
 
+type Keys<T> = T extends unknown ? keyof T : never
+type FieldOf<T, K> = T extends unknown ? (K extends keyof T ? T[K] : never) : never
 /**
- * A conversation for a tool that isn't Flab's own: without what you wanted and what came, and of
- * `failed` only that it is there.
+ * The names of the fields that a tool gets, down to the last one. `true` is a text, a number or the
+ * like, or a list of these, so an object needs the names of its own fields.
  */
-function quiet({ wanted, came, ...one }: Conversation): Conversation {
-  return { ...one, ...(one.failed !== undefined && { failed: 'yes' }) }
+type Fields<T> =
+  NonNullable<T> extends readonly (infer One)[]
+    ? Fields<One>
+    : NonNullable<T> extends object
+      ? { [K in Keys<NonNullable<T>>]?: Fields<FieldOf<NonNullable<T>, K>> }
+      : true
+type AnyFields = true | { [name: string]: AnyFields | undefined }
+
+/** Only what is named, so a new field reaches no tool before somebody adds it here. */
+function only(value: unknown, fields: AnyFields): unknown {
+  if (Array.isArray(value))
+    return value.map((one) => only(one, fields)).filter((one) => one !== undefined)
+  const isObject = typeof value === 'object' && value !== null
+  if (fields === true) return isObject ? undefined : value
+  if (!isObject) return value === null ? null : undefined
+  const given = Object.entries(value).flatMap(([name, one]) => {
+    const inside = Object.hasOwn(fields, name) && fields[name]
+    const it = inside ? only(one, inside) : undefined
+    return it === undefined ? [] : [[name, it]]
+  })
+  return Object.fromEntries(given)
 }
 
-/** In a list, of `held` too only that it is there, as a query says it. */
-function quietInList(of: Conversation): Conversation {
-  const one = quiet(of)
-  return { ...one, ...(one.held !== undefined && { held: 'yes' }) }
+const aRef = { connection: true, kind: true, id: true, revision: true, at: true } as const
+const tokens = { input: true, output: true, total: true } as const
+const cost = { amount: true, currency: true } as const
+const anAsker = {
+  who: true,
+  through: true,
+  claimed_name: true,
+  run: true,
+  stage: true,
+  visit: true,
+  attempt: true,
+  conversation: true,
+} as const satisfies Fields<Asker>
+
+/** What only a connection says of its agents. */
+type OfAConnection = 'kind' | 'since' | 'seconds' | 'container' | 'asked' | 'folded'
+/** What a tool that isn't Flab's own gets of an agent, of a conversation and of a connection. */
+const ofAgent = {
+  ref: aRef,
+  parent: aRef,
+  id: true,
+  title: true,
+  state: true,
+  kind: true,
+  started: true,
+  ended: true,
+  since: true,
+  seconds: true,
+  repository: true,
+  container: true,
+  place: true,
+  role: true,
+  stage: true,
+  word: true,
+  doing: true,
+  asks: true,
+  asked: true,
+  waits_for: true,
+  spans: { state: true, from: true, to: true },
+  tokens,
+  cost,
+  folded: true,
+  seen: true,
+  can: true,
+  cannot: { message: true, answer: true, stop: true, wake: true },
+} as const satisfies Fields<Agent> & { [K in OfAConnection]: true }
+/** With what belongs to a conversation, so it needs the right to read those too. */
+const ofAgentAndItsConversation = { ...ofAgent, session: true, task: true } as const
+
+const plainAgent = (agent: object, reads: string[]) =>
+  only(agent, reads.includes('flab/conversation') ? ofAgentAndItsConversation : ofAgent)
+
+/**
+ * What `read` and a list give of a conversation. Of a message that waits and of an open request, it
+ * is only that they are there. What an agent asks is in its `asks`, in one line, and all of it in
+ * `entries`. Of where it works, no names of files.
+ */
+const ofConversation = {
+  ref: aRef,
+  title: true,
+  state: true,
+  product: true,
+  repository: true,
+  folder: true,
+  engine: true,
+  model: true,
+  mode: { mode: true, name: true, asks: true, paid: true },
+  started: true,
+  started_by: anAsker,
+  changed: true,
+  since: true,
+  failed: true,
+  held: true,
+  mark: true,
+  answered: true,
+  files: true,
+  turns: true,
+  runner: true,
+  copy: true,
+  closing: true,
+  size: true,
+  usage: { tokens, cost, without_agents: true },
+  works_on: true,
+  work: aRef,
+  makes: { tool: true },
+  workspace: { name: true, turn: true, set_by: true, kept: true },
+  tools: {
+    name: true,
+    title: true,
+    revision: true,
+    new: true,
+    at: true,
+    decided: true,
+    commit: true,
+  },
+  problems: true,
+  turn: true,
+  reason: true,
+  opened: { at: true, mode: true },
+  waiting: { id: true, at: true, by: anAsker },
+  open: { id: true, at: true, agent: true, kind: true },
+  place: { type: true, repository: true, commit: true, path: true, flab: true },
+  branches: { id: true, name: true, commit: true, failed: true },
+  unsure: true,
+  unread: true,
+  agents: ofAgentAndItsConversation,
+  started_elsewhere: { agent: true, server: true, task: true },
+  copy_removed: { at: true, files: true },
+  there: { service: true, container: true, seen: true, word: true, can: true },
+} as const satisfies Fields<Omit<Conversation, 'agents'>> & { agents: AnyFields }
+
+/** One conversation for a tool that isn't Flab's own. */
+function plainConversation(of: Conversation): Partial<Conversation> {
+  const given = only(of, ofConversation) as Partial<Conversation>
+  return { ...given, ...(of.failed !== undefined && { failed: 'yes' }) }
+}
+
+/** The same in a list, and of `held` too only that it is there, as a query says it. */
+function plainInList(of: Conversation): Partial<Conversation> {
+  return { ...plainConversation(of), ...(of.held !== undefined && { held: 'yes' }) }
 }
 
 /** The web addresses that are all of a text in this, as the browser writes them. */

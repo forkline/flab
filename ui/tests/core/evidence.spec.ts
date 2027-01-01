@@ -1,4 +1,4 @@
-/** Which tools can read evidence: that of runs, and that of conversations. */
+/** Which tools can read evidence of runs and of conversations, and what `read` gives without it. */
 import type { Entry, Ref } from '@forkline/flab-tool'
 import type { Frame, Page } from '@playwright/test'
 import { command, selectRun } from '../flab.ts'
@@ -10,7 +10,7 @@ import { begin, done, large, mine, shows } from './previewing.ts'
 
 /** The tool puts on its window what it got each time that it looked. */
 interface Tool extends Window {
-  views?: { read(ref: Ref): Promise<unknown> }[]
+  views?: { read(ref: Ref): Promise<unknown>; list(kind: string): Promise<unknown> }[]
 }
 
 const code = (input?: string) => `import { connect } from '@forkline/flab-tool'
@@ -203,6 +203,144 @@ test('evidence of a conversation needs both rights, and that of a run only its o
     await expectNone(follows, ids, view)
     expect(await readAll(follows, [diff], view)).toEqual([expect.stringContaining('+right')])
   }
+})
+
+test('`read` and a list give a tool of yours only the named fields of a conversation', async ({
+  page,
+  create,
+}) => {
+  test.setTimeout(120_000)
+  const bench = await create({ talk: turns })
+  for (const [file, text] of Object.entries(tools.Talks))
+    bench.write(`flab/tools/talks/${file}`, text)
+  const { url } = await bench.serve(undefined, [])
+  const { ref } = await bench.flab('talk', 'Change it', '--no-wait', '--product=shop')
+  await talkedAbout(bench, url, ref.id)
+  await bench.open(page)
+  const frame = await opened(page, 'Talks')
+  await hasRead(frame)
+  const got = await frame.evaluate((ref) => (window as Tool).views?.at(-1)?.read(ref), ref)
+
+  // Each field that the core gives is here or below, so a new one is somebody's decision.
+  const whole = await askCore(bench, url, `conversations/${ref.id}`)
+  const { allowed, harness, wanted, came, opened: session, waiting, open, ...rest } = whole
+  expect([wanted, came, session.modes, waiting, open]).toEqual([
+    'And then',
+    'Change the greeting',
+    expect.arrayContaining([expect.objectContaining({ mode: 'plan' })]),
+    [expect.objectContaining({ text: 'And then', along: [{ title: 'A card' }] })],
+    [expect.objectContaining({ request: expect.anything() })],
+  ])
+  const [message] = waiting
+  const [request] = open
+  expect(got).toEqual({
+    ...rest,
+    opened: { at: session.at, mode: session.mode },
+    waiting: [{ id: message.id, at: message.at, by: message.by }],
+    open: [{ id: request.id, at: request.at, agent: request.agent, kind: 'permission' }],
+  })
+  expect(got).toMatchObject({ title: 'Change it', state: 'asking', product: 'shop' })
+  // The new text of the change, the message that waits, and the name of its card.
+  for (const words of ['proposed', 'And then', 'A card'])
+    expect(JSON.stringify(got)).not.toContain(words)
+
+  const listed = await frame.evaluate(() =>
+    (window as Tool).views?.at(-1)?.list('flab/conversation'),
+  )
+  const { conversations } = await askCore(bench, url, 'conversations')
+  const [{ harness: _, wanted: last, came: asked, opened: latest, ...summary }] = conversations
+  expect([last, asked, latest.modes]).toEqual([wanted, came, session.modes])
+  expect(listed).toEqual([{ ...summary, opened: { at: latest.at, mode: latest.mode } }])
+})
+
+/** The same, with a field in each object that no tool knows yet. */
+function grown(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(grown)
+  if (typeof value !== 'object' || value === null) return value
+  const all = Object.entries(value).map(([name, one]) => [name, grown(one)])
+  return { ...Object.fromEntries(all), added_later: { path: 'later.txt' } }
+}
+
+test('a tool of yours gets the named fields inside of a field, and no names of files', async ({
+  page,
+  create,
+}) => {
+  test.setTimeout(120_000)
+  // The engine goes on with the same script in the second conversation.
+  const bench = await create({ talk: [...turns, [{ say: 'There.' }]] })
+  for (const title of ['Talks', 'Neither'] as const)
+    for (const [file, text] of Object.entries(tools[title]))
+      bench.write(`flab/tools/${title.toLowerCase()}/${file}`, text)
+  bench.write('shop/notes.txt', 'mine\n')
+  const { url } = await bench.serve(undefined, [])
+  const begun = (type: string, more = {}) =>
+    askCore(bench, url, 'conversations', {
+      text: 'Change it',
+      product: 'shop',
+      key: crypto.randomUUID(),
+      place: { type, ...more },
+    })
+  const { ref: copy } = await begun('copy', { taken: ['notes.txt'] })
+  await talkedAbout(bench, url, copy.id)
+  const { ref: folder } = await begun('folder')
+  const core = (id: string) => askCore(bench, url, `conversations/${id}`)
+  await expect.poll(async () => (await core(folder.id)).state, { timeout: 30_000 }).toBe('ready')
+
+  const removed = { at: '2026-12-01T10:00:00Z', files: 2 }
+  await page.route(/\/api\/conversations(\/[^/?]+)?(\?|$)/, async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback()
+    const response = await route.fetch()
+    const json = await response.json()
+    const left = [{ path: 'left.txt', why: 'It is in use.' }]
+    const more = json.place?.type === 'copy' && { copy_removed: { ...removed, left } }
+    await route.fulfill({ response, json: grown({ ...json, ...more }) })
+  })
+  await bench.open(page)
+  const frame = await opened(page, 'Talks')
+  await hasRead(frame)
+  const read = (frame: Frame, ref: Ref) =>
+    frame.evaluate(async (ref) => {
+      const asked = (window as Tool).views?.at(-1)?.read(ref)
+      return asked?.catch((error: Error) => error.message)
+    }, ref) as Promise<Record<string, unknown>>
+
+  const inCopy = await core(copy.id)
+  expect(inCopy.place).toMatchObject({ type: 'copy', taken: ['notes.txt'] })
+  const { type, repository, commit } = inCopy.place
+  const { usage, agents, started_by, mode } = inCopy
+  const got = await read(frame, copy)
+  expect(got).toMatchObject({ title: 'Change it', state: 'asking' })
+  // Exactly these, so without what was added inside of them.
+  for (const [name, value] of Object.entries({
+    place: { type, repository, commit },
+    copy_removed: removed,
+    usage,
+    agents,
+    started_by,
+    mode,
+  }))
+    expect(got[name], name).toEqual(value ?? undefined)
+
+  const inFolder = await core(folder.id)
+  expect(inFolder.place).toMatchObject({ type: 'folder', changed: ['notes.txt'] })
+  const { changed, ...where } = inFolder.place
+  expect((await read(frame, folder)).place).toEqual(where)
+
+  const all = [got, await read(frame, folder)]
+  all.push(
+    (await frame.evaluate(() =>
+      (window as Tool).views?.at(-1)?.list('flab/conversation'),
+    )) as Record<string, unknown>,
+  )
+  for (const words of ['added_later', 'later.txt', 'notes.txt', 'left.txt'])
+    expect(JSON.stringify(all)).not.toContain(words)
+
+  const neither = await opened(page, 'Neither')
+  await hasRead(neither)
+  for (const ref of [copy, folder])
+    expect(await read(neither, ref)).toBe(
+      'Refused: “reads” in extension.yaml doesn’t have flab/conversation.',
+    )
 })
 
 for (const title of ['Evidence', 'Both'] as const)

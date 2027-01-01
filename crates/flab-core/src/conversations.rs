@@ -229,7 +229,7 @@ fn is_zero(count: &usize) -> bool {
     *count == 0
 }
 
-/// A card by its name only, without its text. A tool that may read a conversation gets this.
+/// A card by its name only, without its text. Flab's own tools get this.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Named {
     #[serde(default, skip_serializing_if = "Option::is_none")]
