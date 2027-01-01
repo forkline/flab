@@ -244,6 +244,11 @@
   color: var(--flab-text);
 }
 
+/* In a narrow window its words can need two lines. */
+.flab-pages .note :is(button, a.button) {
+  padding-block: 6px;
+}
+
 .flab-pages button[aria-disabled="true"] {
   background: var(--flab-quiet);
   color: var(--flab-text-quiet);
