@@ -139,14 +139,15 @@ export async function ended(bench: Bench, turns: number) {
   await expect.poll(state, { timeout: 30_000 }).toEqual({ state: 'ready', turn: turns, waiting: 0 })
 }
 
-export const asks = (command: string, cwd = '/copy'): Step => ({
+/** An engine names its own folder whole, as `cwd`. A `workdir` can be from there on. */
+export const asks = (command: string, folder = '/copy', name: 'cwd' | 'workdir' = 'cwd'): Step => ({
   request: {
     toolCallId: '1',
     name: 'shell',
     kind: 'execute',
     title: 'Run the tests',
-    locations: [{ path: cwd }],
-    rawInput: { command, cwd },
+    locations: [{ path: folder }],
+    rawInput: { command, [name]: folder },
   },
 })
 

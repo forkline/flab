@@ -859,6 +859,9 @@ test('a button that was scrolled to counts at the next press', async ({ page, cr
   await field(page).fill('Run it')
   const send = strip(page).getByRole('button', { name: 'Send', exact: true })
   await expect(send).not.toHaveAttribute('aria-disabled', 'true')
+  // A low page goes to the field by itself. Back up to the notice, which leaves little room.
+  await page.mouse.move(180, 20)
+  await page.mouse.wheel(0, -1_000)
   await expect(send).not.toBeInViewport({ ratio: 1 })
   await send.scrollIntoViewIfNeeded()
   // Longer than any button waits.
@@ -1593,8 +1596,13 @@ test('one yes is for commands that begin alike, and the question says so', async
 }) => {
   const bench = await create({
     talk: [
-      [asks('cargo test', '.'), 'answered', asks('cargo test --lib one', '.'), 'answered'],
-      [asks('cargo publish', '.'), 'answered'],
+      [
+        asks('cargo test', '.', 'workdir'),
+        'answered',
+        asks('cargo test --lib one', '.', 'workdir'),
+        'answered',
+      ],
+      [asks('cargo publish', '.', 'workdir'), 'answered'],
     ],
   })
   await bench.serve()

@@ -72,16 +72,20 @@ const grow = (card: Locator) =>
   card.locator('h3 b').evaluate((name) => name.append(' and more'.repeat(80)))
 const shrink = (card: Locator) => card.locator('h3 b').evaluate((name) => name.lastChild?.remove())
 
+/** The middle of the button, if a mouse can press it there. */
+const placeOf = (card: Locator) =>
+  once(card).evaluate((button) => {
+    const { left, top, width, height } = button.getBoundingClientRect()
+    const [x, y] = [left + width / 2, top + height / 2]
+    return button.contains(document.elementFromPoint(x, y)) ? { x, y } : undefined
+  })
+
 /**
  * A press where the button is. If it isn't in sight, as a screen reader does it: a click of the test
  * would scroll there first, and that is reading.
  */
 async function pressThere(page: Page, card: Locator) {
-  const place = await once(card).evaluate((button) => {
-    const { left, top, width, height } = button.getBoundingClientRect()
-    const [x, y] = [left + width / 2, top + height / 2]
-    return button.contains(document.elementFromPoint(x, y)) ? { x, y } : undefined
-  })
+  const place = await placeOf(card)
   if (place) await page.mouse.click(place.x, place.y)
   else await once(card).evaluate((button) => (button as HTMLElement).click())
 }
@@ -239,6 +243,8 @@ for (const how of ['the wheel', 'the keyboard alone'] as const)
       )
       const waits = card.locator('.answers [aria-disabled="true"]')
       if (how === 'the wheel') {
+        // In the lowest window, the button is higher than the room that the card has.
+        const ratio = height > 160 ? 1 : 0.5
         await expect(async () => {
           // Where the page is scrolled to moves the card.
           const { x, y } = await card.evaluate((article) => {
@@ -246,25 +252,29 @@ for (const how of ['the wheel', 'the keyboard alone'] as const)
             return { x: left + 20, y: Math.min(top + 20, innerHeight - 5) }
           })
           await page.mouse.move(x, y)
-          await page.mouse.wheel(0, 40)
-          await expect(waits).toHaveCount(0, { timeout: 700 })
+          await page.mouse.wheel(0, 30)
+          // It scrolls, and a button waits after a move. Somebody looks first, and turns on only then.
+          await page.waitForTimeout(700)
+          await expect(waits).toHaveCount(0, { timeout: 100 })
           // The text can be read before the buttons are all in sight.
-          await expect(once(card)).toBeInViewport({ ratio: 1, timeout: 100 })
-        }).toPass({ intervals: [50], timeout: 45_000 })
+          await expect(once(card)).toBeInViewport({ ratio, timeout: 100 })
+        }).toPass({ intervals: [50], timeout: 60_000 })
         // Nothing moves any more, and a button waits after a move.
         await page.waitForTimeout(800)
-        await expect(once(card)).toBeInViewport({ ratio: 1 })
+        await expect(once(card)).toBeInViewport({ ratio })
+        expect(await placeOf(card)).toBeTruthy()
         await pressThere(page, card)
       } else {
         const isAt = (name: string) =>
           page.evaluate((name) => document.activeElement?.textContent?.trim() === name, name)
-        // On the way there is a tool, and keys from there count only after this.
-        const line = 'Press Enter to use the keys here'
+        // On the way there is a tool, and keys from there count only after `Enter` on this line.
+        const line = strip(page).getByRole('group', { name: 'State of the conversation' })
+        const isOnLine = () => line.evaluate((line) => line === document.activeElement)
         for (let tabs = 0; tabs < 60 && !(await isAt('No')); tabs++) {
           await page.keyboard.press('Tab')
           // The page says so only once the keyboard is in the tool.
           await page.waitForTimeout(100)
-          if (await isAt(line)) await page.keyboard.press('Enter')
+          if (await isOnLine()) await page.keyboard.press('Enter')
         }
         expect(await isAt('No')).toBe(true)
         // On the way to the answers, the keyboard passed the text.
@@ -283,7 +293,7 @@ for (const how of ['the wheel', 'the keyboard alone'] as const)
 
 test('“Allow … here” waits for the end of its rule too', async ({ page, create }) => {
   await page.setViewportSize({ width: 390, height: 640 })
-  const card = await ask(page, create, asks('cargo test', '.'))
+  const card = await ask(page, create, asks('cargo test', '.', 'workdir'))
   const here = card.getByRole('button', { name: 'Allow cargo test here' })
   await expect(here).toHaveAttribute('aria-disabled', 'false')
   // So low that the answers come after the text, and the rule is the first of them.
