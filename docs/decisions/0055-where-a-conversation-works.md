@@ -83,7 +83,7 @@ It keeps its key, also after the page was opened again, so the core knows a mess
 
 | The same key comes with | What the core does |
 | --- | --- |
-| The same message and the same choices | Goes on with the conversation that is there. It starts its runner if none works on it. |
+| The same message, with its cards and [pictures](0061-a-conversation.md#pictures-in-a-message), and the same choices | Goes on with the conversation that is there. It starts its runner if none works on it, but not while a message is held. |
 | Anything else, or the conversation is from a version of Flab that didn't keep this | Starts nothing and makes nothing. It answers with the id of the conversation that is there. |
 
 On the second answer, the page says in which conversation the message had arrived and where that one works, and offers to open it. It opens nothing by itself, and the words stay in the field. Who presses "Send" after that wants a new conversation, so it begins one with what is chosen then.
