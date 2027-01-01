@@ -37,7 +37,7 @@ clap = { version = "4", features = ["derive"] }
 croner = { version = "5.1", default-features = false }
 jiff = { version = "0.2", features = ["serde"] }
 jiff-tzdb = "1"
-saphyr-parser = "0.4"
+saphyr-parser = "0.5"
 serde = { version = "1", features = ["derive"] }
 # What a tool saves has to come back the same: its fields in their order, and every digit of a number.
 serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }

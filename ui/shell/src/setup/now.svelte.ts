@@ -9,17 +9,25 @@ import type {
   SettingTo,
   Wish,
 } from '../ready.ts'
+import { Tries } from './tries.svelte.ts'
 
 export class ReadyNow {
   now = $state.raw<ReadyState>()
   /** Why there is nothing newer. */
   problem = $state<string>()
   readonly ready: Ready
+  /** Of all pages of this window, so that leaving one forgets no try that still goes on. */
+  readonly tries: Tries
   #going: Promise<void> | undefined
   #again = false
 
   constructor(ready: Ready) {
     this.ready = ready
+    this.tries = new Tries(
+      (name) => ready.tryEngine(name),
+      () => this.read(),
+      (name) => this.now?.engines.find((one) => one.name === name)?.tried?.at,
+    )
   }
 
   /** Reads it again. Asked twice at once, it reads once more after the first. */

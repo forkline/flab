@@ -12,8 +12,8 @@ use std::time::Duration;
 
 use tokio::process::Command;
 
-use super::REPOSITORY;
 use super::elsewhere::{ASKING, LARGEST_IN_MEMORY, Limits, Remote, THREADS, is_hash, outside};
+use super::{REPOSITORY, start};
 use crate::{Error, Result, at};
 
 /// What may come over the network for it.
@@ -84,7 +84,7 @@ async fn get_from(
     };
 
     let repository = place.join(REPOSITORY);
-    let mut init = remote.reach(outside(place));
+    let mut init = remote.reach(Command::from(start::in_a_new(place)));
     let format = if format == 64 { "sha256" } else { "sha1" };
     init.args(["init", "--quiet", "--bare", "--template="]);
     init.arg(format!("--object-format={format}"))
