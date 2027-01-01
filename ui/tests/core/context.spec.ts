@@ -30,6 +30,7 @@ const hiddenHeight = (what: Locator) =>
     (element) =>
       new Promise<number>((done) => {
         const observer = new IntersectionObserver(([seen]) => {
+          if (!seen) return
           observer.disconnect()
           done((1 - seen.intersectionRatio) * seen.boundingClientRect.height)
         })
