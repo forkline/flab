@@ -294,6 +294,9 @@ test('the agents that a conversation started need both rights', async ({ page, c
   }
   /** The agents that the tool gets for a conversation, or why not. */
   const listed = async (title: string, id: string) => {
+    // They have one place in Work, and only the one in front is seen.
+    const tabs = page.getByRole('group', { name: 'Panels here', exact: true })
+    await tabs.getByRole('button', { name: title, exact: true }).click()
     const frame = await frameOf(page, title)
     return frame.evaluate(async (id) => {
       const of = { connection: 'local', kind: 'flab/conversation', id }
@@ -321,6 +324,56 @@ test('the agents that a conversation started need both rights', async ({ page, c
   alone.push(await listed('Alone', id))
   // The same words, whether it is there or not.
   expect(alone).toEqual([refused, refused, refused])
+})
+
+test('the session and the task of an agent elsewhere need both rights', async ({
+  page,
+  create,
+}) => {
+  const fake = new Forkline()
+  stop = await fake.start()
+  two(fake)
+  fake.runs.push(run('r3', 'working', { title: 'Sort it', client_session_id: 'session-of-r3' }))
+  const bench = await create()
+  connect(bench, fake)
+  const tools = { Alone: '[flab/connection]', Both: '[flab/connection, flab/conversation]' }
+  for (const [title, reads] of Object.entries(tools)) {
+    const folder = `flab/tools/${title.toLowerCase()}`
+    bench.write(`${folder}/extension.yaml`, `kind: tool\ntitle: ${title}\nreads: ${reads}\n`)
+    bench.write(`${folder}/main.ts`, lists)
+  }
+  await bench.serve()
+  await bench.open(page)
+  await allow(page)
+  await command(page, 'Agents on Forkline')
+  await expect(row(page, /Sort it/)).toBeVisible()
+
+  type Row = Record<string, unknown>
+  for (const title of Object.keys(tools)) {
+    await command(page, `Open ${title}`)
+    await expect(tool(page, title).locator('body')).toHaveText('ready')
+  }
+  const agents = async (title: string) => {
+    const frame = await frameOf(page, title)
+    const [connection] = (await frame.evaluate(() => {
+      const of = { connection: 'local', kind: 'flab/within', id: '300' }
+      return (window as Lists).view?.list('flab/connection', of)
+    })) as { agents: Row[] }[]
+    return connection?.agents ?? []
+  }
+  const ofIt = (all: Row[]) => all.find(({ id }) => id === 'r3') ?? {}
+  const names = (all: Row[]) => [...new Set(all.flatMap((one) => Object.keys(one)))].sort()
+  // A look can end between the two.
+  await expect(async () => {
+    const alone = await agents('Alone')
+    const both = await agents('Both')
+    expect(ofIt(alone)).toMatchObject({ title: 'Sort it' })
+    expect(ofIt(both)).toMatchObject({ title: 'Sort it', session: 'session-of-r3' })
+    // The run that asks was started with this task.
+    expect(both.map(({ task }) => task)).toContain('t1')
+    expect(names(both)).toEqual([...names(alone), 'session', 'task'].sort())
+    for (const name of ['why', 'unread', 'url', 'reports']) expect(names(both)).not.toContain(name)
+  }).toPass({ timeout: 30_000 })
 })
 
 test('a connection that wants to be left alone says so, on the map of the conversation too', async ({

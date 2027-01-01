@@ -31,8 +31,9 @@ const room = {
   // board has room for three columns.
   list: 'clamp(240px, 23vw, 300px)',
   board: 'minmax(min(700px, 100%), 2fr)',
-  // What one looks at beside the conversation in Flab's own Work. The two share the rest equally.
-  beside: 'minmax(min(340px, 100%), 3fr)',
+  // What one looks at beside the conversation in Flab's own Work. The two share the rest equally. With
+  // a list that somebody brought back, all three fit into 1024.
+  beside: 'minmax(min(290px, 100%), 3fr)',
 }
 /** A list beside a conversation, which gets the room. */
 const edge = 'clamp(240px, 18.5vw, 300px)'

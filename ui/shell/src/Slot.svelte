@@ -116,6 +116,8 @@ interface Props {
   isBare?: boolean
   /** The list of all conversations is beside it, and says who needs the person. */
   hasList?: boolean
+  /** Brings that list back, where it gave way to something else. */
+  onOthers?: (() => void) | undefined
   /** What the panels here have selected, which a person can add to a message. */
   picked?: readonly Ref[]
   /** Opens what else there is to choose and do. */
@@ -171,6 +173,7 @@ const {
   onList,
   isBare = false,
   hasList = false,
+  onOthers,
   picked = [],
   onMenu,
   onReload,
@@ -572,7 +575,7 @@ function togglePins() {
       </button>
     {/if}
     {#if isTalk && conversation && others && !onList && !hasList && !making}
-      <button class="others" onclick={() => onTalk?.(null)}>
+      <button class="others" onclick={() => (onOthers ? onOthers() : onTalk?.(null))}>
         {others} more {others === 1 ? 'needs' : 'need'} you
       </button>
     {/if}
@@ -787,6 +790,7 @@ function togglePins() {
         product={inputs.find(({ name }) => name === 'product')?.ref?.id}
         selected={selections.conversation?.id}
         {flows}
+        {isBare}
         onChoose={(ref) => {
           onSelect('conversation', ref)
           onSelectByUser('conversation')

@@ -187,3 +187,23 @@ export async function readAll(page: Page) {
     await expect(card.locator('.answers [aria-disabled="true"]')).toHaveCount(0, { timeout: 100 })
   }).toPass({ intervals: [50], timeout: 30_000 })
 }
+
+/**
+ * The word for a press in a tool comes this late over the port of Flab's script, as on a busy computer.
+ * So the keyboard has to stay in the tool without it. Call it before the page opens.
+ */
+export const portIsLate = (page: Page) =>
+  page.addInitScript(() => {
+    if (window !== top) return
+    const own = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'onmessage')
+    Object.defineProperty(MessagePort.prototype, 'onmessage', {
+      ...own,
+      set(hear: (event: MessageEvent) => void) {
+        own?.set?.call(this, (event: MessageEvent) => {
+          const isPress = Array.isArray(event.data) && event.data[2] === true
+          if (isPress) setTimeout(() => hear.call(this, event), 60)
+          else hear.call(this, event)
+        })
+      },
+    })
+  })

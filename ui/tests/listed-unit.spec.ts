@@ -116,6 +116,34 @@ test('what is put off comes back at its time, or when something new comes', () =
   expect(groupOf([one('a')], open, { opened }, then * 2)).toBe('Later')
 })
 
+test('what comes back while it is on the screen is new until they leave it', () => {
+  const until = iso(10)
+  const known = { a: { later: { seen: 5, until } } } as Record<string, Attended>
+  // It was open the whole time, or was opened after it came back.
+  for (const began of [iso(30), iso(5)]) {
+    const looked = { opened: { a: iso(40) }, on: { a: began } }
+    const [row] = at([one('a')], known, looked).get('New') ?? []
+    expect(row?.since).toBe(Date.parse(until))
+  }
+  const left = at([one('a')], known, { opened: { a: iso(1) } }).get('Earlier')
+  expect(left?.[0]?.since).toBe(Date.parse(iso(60)))
+})
+
+test('one that still needs them keeps the time at which it came back, also after a look', () => {
+  const until = iso(10)
+  const known = { a: { later: { seen: 5, until } } } as Record<string, Attended>
+  const opened = { a: iso(1) }
+  for (const more of [{ state: 'asking' }, { state: 'interrupted' }] as const) {
+    const all = [one('a', more), one('b', { ...more, since: iso(20) })]
+    const rows = at(all, known, { opened }).get('Needs you')
+    expect(rows?.map((row) => row.one.title)).toEqual(['a', 'b'])
+    expect(rows?.[0]?.since).toBe(Date.parse(until))
+  }
+  // Once it asks something else, that counts.
+  const later = one('a', { state: 'asking', mark: 6, since: iso(3) })
+  expect(at([later], known, { opened }).get('Needs you')?.[0]?.since).toBe(Date.parse(iso(3)))
+})
+
 test('a pin takes one out of its group, except out of “Later” and “Done”', () => {
   const pinned = iso(5)
   const known = {

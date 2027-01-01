@@ -70,6 +70,8 @@ export interface Sides {
   lists: Opened[]
   talks: Opened | undefined
   beside: Opened[]
+  /** What is in the place of each list that the file has, by the id of its panel there. */
+  places: ReadonlyMap<string, Opened>
   /** The panels that the file has at both sides, also those that stay out while they are empty. */
   ids: { lists: string[]; beside: string[] }
 }
@@ -294,15 +296,34 @@ export class Board {
     const talks =
       this.slots.find(isIn(idsOf(this.#layout.slice(at, at + 1)))) ??
       this.slots.find(({ panel, tool }) => !panel && tool.talks)
-    const lists = this.slots.filter(isIn(ids.lists))
+    const lists: Opened[] = []
+    const places = new Map<string, Opened>()
+    for (const { id, tool } of panelsIn(this.#layout.slice(0, at))) {
+      // One that the person closed, or that stays out while empty, is a new one when they open it.
+      const slot =
+        this.slots.find(({ panel }) => panel?.id === id) ??
+        this.slots.find(
+          (one) =>
+            !one.panel &&
+            !one.over &&
+            one.tool.name === tool &&
+            one !== talks &&
+            !lists.includes(one),
+        )
+      if (!slot) continue
+      lists.push(slot)
+      places.set(id, slot)
+    }
     const beside = this.slots.filter((slot) => slot !== talks && !lists.includes(slot))
-    return { lists, talks, beside, ids }
+    return { lists, talks, beside, places, ids }
   }
 
   /** The panels in the order that one sees them. In the page they keep the order of opening. */
   ordered(): Opened[] {
-    const at = ({ panel }: Opened) => {
-      const index = panel ? this.#order.indexOf(panel.id) : -1
+    const places = [...(this.sides()?.places ?? [])]
+    const at = (slot: Opened) => {
+      const id = slot.panel?.id ?? places.find(([, one]) => one === slot)?.[0]
+      const index = id === undefined ? -1 : this.#order.indexOf(id)
       return index < 0 ? this.#order.length : index
     }
     return [...this.slots].sort((a, b) => at(a) - at(b))
@@ -1107,8 +1128,10 @@ export class Board {
       opened: false,
     })
     const written = (panel: FilePanel): FilePanel[] => {
+      const slot =
+        this.slots.find((one) => one.panel?.id === panel.id) ?? sides?.places.get(panel.id)
+      if (slot && !slot.panel) return [write(slot)]
       if (this.#closed.has(panel.id)) return []
-      const slot = this.slots.find((one) => one.panel?.id === panel.id)
       // One that stays out while empty keeps its place.
       return [slot ? write(slot, panel) : panel]
     }
@@ -1170,9 +1193,10 @@ export class Board {
       columns.splice(at < 0 ? columns.length : at + 1, 0, own)
     }
     // What was opened stays now, so the columns are written as wide as one sees them.
-    if (sides && others.some((slot) => slot !== sides.talks)) {
+    if (sides && others.some((slot) => sides.beside.includes(slot))) {
+      const lists = [...sides.ids.lists, ...sides.lists.map(key)]
       for (const { made, ids } of columns)
-        made.width = sides.ids.lists.some((id) => ids.has(id)) ? 20 : 40
+        made.width = lists.some((id) => id && ids.has(id)) ? 20 : 40
     }
     const opened = this.slots.flatMap((slot) => {
       const id = key(slot)

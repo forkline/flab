@@ -23,6 +23,8 @@ try {
   await bench.flab('add', 'Move billing to the new tax tables', '--as-is')
   await bench.flab('add', 'Answer right after a pause', '--as-is')
   await bench.talk('Why is a cent missing on some receipts?')
+  bench.write('flab/products/shop/notes/money.md', 'Amounts are integers of the smallest unit.\n')
+  bench.commit('flab')
   await bench.serve()
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
   const shot = async (name: string, theme: string, width: number) => {
@@ -59,17 +61,33 @@ try {
   await resize(page, { width: 1440, height: 900 })
   await row.click()
   await expect(slot(page, 'Work item')).toBeVisible()
+  /** On a phone, the commands and the buttons of the panels are beside the list. */
+  const goTo = async (page: Page, width: number, name: string) => {
+    if (width < 500 && (await slot(page, 'Conversation').isVisible())) await openList(page)
+    await command(page, `Open ${name}`)
+    await expect(slot(page, name)).toBeVisible()
+  }
   await each(async (page, theme, width) => {
-    // After a reload, a narrow window has the list again until somebody asks for the item. On a phone,
-    // the commands are beside the list.
-    if (width < 500) await openList(page)
-    await command(page, 'Open Work item')
+    // After a reload, a narrow window has the list again until somebody asks for the item.
+    await goTo(page, width, 'Work item')
     await shot('item', theme, width)
   })
   await resize(page, { width: 1440, height: 900 })
-  await command(page, 'Open Runs')
-  await expect(slot(page, 'Runs')).toBeVisible()
-  await each((_, theme, width) => shot('tabs', theme, width))
+  for (const name of ['Runs', 'Agents']) await goTo(page, 1440, name)
+  await each(async (page, theme, width) => {
+    await goTo(page, width, 'Runs')
+    await shot('tabs', theme, width)
+  })
+  for (const theme of themes) {
+    await page.evaluate((theme) => localStorage.setItem('theme', theme), theme)
+    await page.reload()
+    await resize(page, { width: 1024, height: 900 })
+    await goTo(page, 1024, 'Runs')
+    await expect(slot(page, 'Conversations')).toBeHidden()
+    await command(page, 'Open Conversations')
+    await expect(slot(page, 'Conversations')).toBeVisible()
+    await shot('list-back', theme, 1024)
+  }
 
   await resize(page, { width: 1440, height: 900 })
   await page.getByRole('button', { name: 'Keep', exact: true }).click()
@@ -78,11 +96,48 @@ try {
     // On a phone, the button stands above the list.
     await openList(page)
     await shot('yours', theme, width)
+    await page.getByRole('button', { name: 'Arrange', exact: true }).focus()
+    await page.keyboard.press('Tab')
+    await expect(yours(page)).toBeFocused()
+    await shot('yours-focus', theme, width)
     await yours(page).click()
     await expect(yoursMenu(page)).toBeVisible()
     await shot('yours-open', theme, width)
     await page.keyboard.press('Escape')
   })
+
+  // A note at 1024, over a work item that nobody opened.
+  await yours(page).click()
+  await yoursMenu(page).getByRole('button', { name: 'Back to Flab’s', exact: true }).click()
+  await expect(yours(page)).toHaveCount(0)
+  for (const theme of themes) {
+    await page.evaluate((theme) => localStorage.setItem('theme', theme), theme)
+    // A new tab has nothing open for now.
+    const tab = await browser.newPage({ viewport: { width: 1024, height: 900 } })
+    await bench.openToday(tab)
+    await tab.evaluate((theme) => localStorage.setItem('theme', theme), theme)
+    await tab.goto(new URL('/#work', tab.url()).href)
+    await tab.reload()
+    await expect(slot(tab, 'Conversations')).toBeVisible()
+    const picture = async (name: string) => {
+      await tab.mouse.move(0, 0)
+      await tab.waitForTimeout(800)
+      await tab.screenshot({ path: join(folder, `${name}-${theme}-1024.png`) })
+    }
+    await picture('note-before')
+    await tab
+      .frameLocator('iframe[title="Product notes"]')
+      .getByRole('button', { name: /money/ })
+      .click()
+    await expect(slot(tab, 'Product note')).toBeVisible()
+    await picture('note-opened')
+    await slot(tab, 'Product note')
+      .getByRole('button', { name: 'Close Product note', exact: true })
+      .click()
+    await expect(slot(tab, 'Conversations')).toBeVisible()
+    await picture('note-closed')
+    await tab.close()
+  }
 
   await page.goto(new URL('/#settings/appearance', page.url()).href)
   await each((_, theme, width) => shot('settings', theme, width))

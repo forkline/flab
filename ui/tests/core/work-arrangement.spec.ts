@@ -2,7 +2,7 @@
 import type { Page } from '@playwright/test'
 import { command, resize, slot } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
-import { field, openTalk } from './talking.ts'
+import { asks, field, openTalk, rowOf } from './talking.ts'
 import { doYours, yours, yoursMenu } from './yours.ts'
 
 const list = (page: Page) => slot(page, 'Conversations')
@@ -118,6 +118,203 @@ test('the keyboard goes on in what came instead of the list', async ({ page, cre
   await expect(slot(page, 'Work item')).toBeFocused()
 })
 
+test('a list that was closed comes back to its place, and leads to the detail', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  await bench.flab('add', 'Move billing', '--as-is')
+  await bench.flab('add', 'Answer the letter', '--as-is')
+  await work(page, bench, 1440)
+  await expect(slot(page, 'Work item')).toBeVisible()
+  await slot(page, 'Work items').getByRole('button', { name: 'Close Work items' }).click()
+  await expect(slot(page, 'Work items')).toHaveCount(0)
+
+  await command(page, 'Open Work items')
+  await expect(slot(page, 'Work items')).toBeVisible()
+  const isAtLeft = async () =>
+    (await box(page, 'Work items')).right <= (await box(page, 'Conversation')).left
+  expect(await isAtLeft()).toBe(true)
+  await expect(tabs(page)).toHaveCount(0)
+  await expect(slot(page, 'Work item')).toBeVisible()
+
+  await page.getByRole('button', { name: 'Keep', exact: true }).click()
+  await expect(yours(page)).toHaveText('Arranged by you')
+  await expect.poll(isAtLeft).toBe(true)
+  await expect(slot(page, 'Work items')).toHaveCount(1)
+})
+
+test('nothing in the list sticks out of the corners of its panel', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  await work(page, bench, 1440)
+  const inList = () =>
+    list(page).evaluate((panel) => {
+      const { left, right, top, bottom } = panel.getBoundingClientRect()
+      const isList = (x: number, y: number) =>
+        document.elementFromPoint(x, y)?.closest('.listed') != null
+      const corners = [
+        [left + 2, top + 2],
+        [right - 2, top + 2],
+        [left + 2, bottom - 2],
+        [right - 2, bottom - 2],
+      ] as const
+      return {
+        corners: corners.map(([x, y]) => isList(x, y)),
+        middle: isList((left + right) / 2, bottom - 2),
+      }
+    })
+  expect(await inList()).toEqual({ corners: [false, false, false, false], middle: true })
+})
+
+/** Work with a work item, which its list selects by itself, and with two conversations that ask. */
+async function busyWork(page: Page, bench: Bench, width: number) {
+  await bench.flab('add', 'Move billing', '--as-is')
+  await page.setViewportSize({ width, height: 900 })
+  for (const title of ['The first', 'The second']) {
+    const engine = bench.engine(title.replace(' ', '-'), [[asks('make'), 'answered']])
+    bench.changeSettings({ engines: { opencode: engine } })
+    await bench.talk(title)
+  }
+  const states = async () =>
+    (await bench.flab('conversations')).conversations.map(({ state }: { state: string }) => state)
+  await expect.poll(states, { timeout: 20_000 }).toEqual(['asking', 'asking'])
+  await bench.serve()
+  await openTalk(page, bench)
+  await rowOf(page, /^The first/).click()
+  await expect(rowOf(page, /^The first/)).toHaveAttribute('aria-current', 'true')
+  await itemIsThere(page)
+}
+
+/** The first work item came by itself. */
+async function itemIsThere(page: Page) {
+  await expect(
+    page.frameLocator('iframe[title="Work items"]').getByRole('button', { name: /^Move billing/ }),
+  ).toHaveAttribute('aria-current', 'true')
+  await expect(page.locator('iframe[title="Work item"]')).toHaveCount(1)
+}
+
+test('who else needs you leads back to the list that gave way', async ({ page, create }) => {
+  const bench = await create()
+  await busyWork(page, bench, 1024)
+  await command(page, 'Open Runs')
+  await expect(list(page)).toBeHidden()
+  await slot(page, 'Conversation').getByRole('button', { name: '1 more needs you' }).click()
+  await expect(list(page)).toBeVisible()
+  await expect(list(page)).toBeFocused()
+  // The conversation stays the one that it was.
+  await expect(rowOf(page, /^The first/)).toHaveAttribute('aria-current', 'true')
+})
+
+test('a list that somebody brought back stays until they open something', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await busyWork(page, bench, 1024)
+  await command(page, 'Open Runs')
+  await expect(list(page)).toBeHidden()
+  await command(page, 'Open Conversations')
+  await expect(list(page)).toBeVisible()
+  // All three have room.
+  expect((await box(page, 'Runs')).right).toBeLessThanOrEqual(1024)
+  // One press for each that waits.
+  for (const title of [/^The second/, /^The first/]) {
+    await page.waitForTimeout(600)
+    await rowOf(page, title).click()
+    await expect(rowOf(page, title)).toHaveAttribute('aria-current', 'true')
+    await expect(list(page)).toBeVisible()
+  }
+  await command(page, 'Open Agents')
+  await expect(slot(page, 'Agents')).toBeVisible()
+  await expect(list(page)).toBeHidden()
+})
+
+test('closing what is at the right gives the keyboard to what is seen', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  await bench.flab('add', 'Move billing', '--as-is')
+  await work(page, bench, 1024)
+  await itemIsThere(page)
+  const close = (name: string) =>
+    slot(page, name)
+      .getByRole('button', { name: `Close ${name}`, exact: true })
+      .press('Enter')
+
+  // The work item that nobody opened stays away.
+  await command(page, 'Open Runs')
+  await expect(slot(page, 'Runs')).toBeVisible()
+  await close('Runs')
+  await expect(slot(page, 'Runs')).toHaveCount(0)
+  await expect(list(page)).toBeVisible()
+  await expect(slot(page, 'Work item')).toBeHidden()
+  await expect(slot(page, 'Conversation')).toBeFocused()
+
+  // Of several, it is the one in front, and not the next in the page.
+  await resize(page, { width: 1440, height: 900 })
+  for (const name of ['Runs', 'Agents', 'Work item']) {
+    await command(page, `Open ${name}`)
+    await expect(slot(page, name)).toBeVisible()
+  }
+  await close('Work item')
+  await expect(slot(page, 'Agents')).toBeVisible()
+  await expect(slot(page, 'Agents')).toBeFocused()
+})
+
+test('closing a note leaves Work as it was before it was opened', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  bench.write('flab/products/shop/notes/money.md', 'Amounts are integers.\n')
+  bench.commit('flab')
+  await bench.flab('add', 'Move billing', '--as-is')
+  await work(page, bench, 1024)
+  await itemIsThere(page)
+  await page
+    .frameLocator('iframe[title="Product notes"]')
+    .getByRole('button', { name: /money/ })
+    .click()
+  await expect(slot(page, 'Product note')).toBeVisible()
+  await expect(list(page)).toBeHidden()
+
+  await slot(page, 'Product note')
+    .getByRole('button', { name: 'Close Product note', exact: true })
+    .press('Enter')
+  await expect(slot(page, 'Product note')).toHaveCount(0)
+  await expect(list(page)).toBeVisible()
+  await expect(slot(page, 'Work item')).toBeHidden()
+  // In the list that it was chosen from.
+  await expect(page.locator('iframe[title="Product notes"]')).toBeFocused()
+})
+
+test('the ring around “Arranged by you” is whole on a phone', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  await work(page, bench, 1440)
+  await command(page, 'Open Runs')
+  await page.getByRole('button', { name: 'Keep', exact: true }).click()
+  await expect(yours(page)).toBeVisible()
+  // Runs is in front there, below the row with the button.
+  await resize(page, { width: 390, height: 844 })
+  await expect(slot(page, 'Runs')).toBeVisible()
+  await page.getByRole('button', { name: 'Arrange', exact: true }).focus()
+  await page.keyboard.press('Tab')
+  await expect(yours(page)).toBeFocused()
+  // How far the ring is within the row that cuts off what sticks out, at each side.
+  const room = await yours(page).evaluate((button) => {
+    const { outlineWidth, outlineOffset } = getComputedStyle(button)
+    const ring = Number.parseFloat(outlineWidth) + Number.parseFloat(outlineOffset)
+    const row = button.closest('fieldset')?.getBoundingClientRect()
+    if (!row) throw new Error('it is in no row')
+    const { left, right, top, bottom } = button.getBoundingClientRect()
+    return {
+      ring,
+      least:
+        Math.min(left - row.left, row.right - right, top - row.top, row.bottom - bottom) - ring,
+    }
+  })
+  expect(room.ring).toBeGreaterThan(0)
+  expect(room.least).toBeGreaterThanOrEqual(0)
+})
+
 test('what somebody arranged, and where they put the bar, stays theirs', async ({
   page,
   create,
@@ -173,7 +370,7 @@ for (const width of [1440, 390]) {
     await bench.openToday(page)
     const steps = page.getByRole('region', { name: 'First steps', exact: true })
     await expect(steps).toBeVisible()
-    // On a phone, the panels of the other column come first.
+    // On a phone, Today has an order of its own, in which the agenda is second.
     const next = width < 500 ? 'Agenda' : 'Now'
     // The page may still be getting its height from what the panels say.
     await expect(async () => {
