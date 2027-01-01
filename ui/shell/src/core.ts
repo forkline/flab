@@ -526,6 +526,7 @@ export function coreSource(access: Access): Source {
       read: async () => (await get('attention')).conversations,
       attend: (id, fact) => post(pathOf('conversations', id, 'attention'), fact, null),
     },
+    looksAt: (page, conversations) => post('looking', { page, conversations }, null),
 
     tools: () => get('tools'),
     workspaces: () => get('workspaces'),
