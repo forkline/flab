@@ -1,7 +1,7 @@
 /** Pictures in a message: how they get into the field, what becomes of them, and where they stand. */
 import { readFileSync, rmSync } from 'node:fs'
 import type { Locator, Page } from '@playwright/test'
-import { allowClipboard, command, counts } from '../flab.ts'
+import { allowClipboard, command, counts, slot } from '../flab.ts'
 import { errorsOf, expect, saved, test } from './base.ts'
 import { Bench, type Turns } from './bench.ts'
 import {
@@ -24,8 +24,10 @@ import {
   field,
   menu,
   openChoice,
+  openList,
   openTalk,
   press,
+  rowOf,
   strip,
   talk,
   write,
@@ -792,6 +794,51 @@ async function lose(page: Page) {
   })
   return { lost: () => lost, end: () => page.unroute(given) }
 }
+
+test('a conversation that begins with only a picture has a name in the list', async ({
+  page,
+  create,
+}) => {
+  const bench = await begin(page, create)
+  await choosePictures(page, [png('till.png', 80, 40)])
+  await isTaken(page, 'till.png')
+  await click(page, 'Send')
+  await expect(answers(page)).toContainText('takes_pictures')
+  await openList(page)
+  await expect(rowOf(page, /^Without a title/)).toBeVisible()
+  await expect(
+    slot(page, 'Conversations').getByRole('button', { name: 'More about “Without a title”' }),
+  ).toBeAttached()
+  // The first words that somebody writes in it become its title.
+  await choose(page, /^Without a title/)
+  await write(page, 'Why is the total one cent off?')
+  await ended(bench, 2)
+  await openList(page)
+  await expect(rowOf(page, /^Why is the total one cent off/)).toBeVisible()
+  // What is added later without a word doesn't take it away.
+  await choose(page, /^Why is the total one cent off/)
+  await choosePictures(page, [png('receipt.png', 80, 40)])
+  await isTaken(page, 'receipt.png')
+  await click(page, 'Send')
+  await ended(bench, 3)
+  await openList(page)
+  await expect(rowOf(page, /^Why is the total one cent off/)).toBeVisible()
+})
+
+test('a turn that fails after a picture says what one can do', async ({ page, create }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await begin(page, create, [
+    [{ say: 'takes_pictures' }, { fail: 'this model does not support image input' }],
+  ])
+  await choosePictures(page, [png('till.png', 80, 40)])
+  await isTaken(page, 'till.png')
+  await click(page, 'Send')
+  const why = talk(page).getByRole('article', { name: /^It failed: this model does not/ })
+  await expect(why).toContainText('A picture in this conversation may be the reason')
+  await expect(why).toContainText('a new conversation goes on without it.')
+  const isWide = (body: HTMLElement) => body.scrollWidth > innerWidth
+  expect(await talk(page).locator('body').evaluate(isWide)).toBe(false)
+})
 
 test('a picture that got lost is tried again, by a press or when it is seen again', async ({
   page,

@@ -6,9 +6,10 @@
 import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { type Browser, chromium, expect, type Page, webkit } from '@playwright/test'
+import { webkit as app } from '../../playwright.config.ts'
 import { Bench } from './bench.ts'
 import { choosePictures, type Given, give, photo, vastPng } from './making-pictures.ts'
-import { click, field, openTalk, press, strip, talk } from './talking.ts'
+import { click, field, openList, openTalk, press, strip, talk } from './talking.ts'
 
 const folder = join(
   process.env.SCREENSHOTS ?? join(import.meta.dirname, '../../screenshots'),
@@ -82,7 +83,42 @@ for (const theme of process.env.THEMES?.split(',') ?? ['paper', 'night'])
     [1280, 800],
   ] as const)
     await take(theme, width, height)
+for (const [width, height] of [
+  [390, 844],
+  [1280, 800],
+] as const)
+  await takeFailed(width, height)
 await browser.close()
+
+function contextOf(width: number, height: number) {
+  return browser.newContext({
+    viewport: { width, height },
+    ...(isWebkit && { userAgent: app.userAgent }),
+    ...(width < 760 && { hasTouch: true, isMobile: true }),
+  })
+}
+
+/** A turn that failed after a picture went along, and its conversation in the list. */
+async function takeFailed(width: number, height: number) {
+  const fail = 'This model does not support image input'
+  const bench = await Bench.create({ talk: [[{ say: 'takes_pictures' }, { fail }]] })
+  await bench.serve(undefined, [])
+  const context = await contextOf(width, height)
+  const page = await context.newPage()
+  page.setDefaultTimeout(20_000)
+  await openTalk(page, bench)
+  await choosePictures(page, [till])
+  await expect(press(page, 'Remove “till.png”')).toBeVisible()
+  await click(page, 'Send')
+  await expect(talk(page).getByRole('article', { name: /^It failed/ })).toBeVisible()
+  await page.waitForTimeout(900)
+  await page.screenshot({ path: join(folder, `${width}-paper-13-failed-after-a-picture.png`) })
+  await openList(page)
+  await page.waitForTimeout(900)
+  await page.screenshot({ path: join(folder, `${width}-paper-14-in-the-list.png`) })
+  await context.close()
+  await bench.close()
+}
 
 async function take(theme: string, width: number, height: number) {
   const bench = await Bench.create({
@@ -92,10 +128,7 @@ async function take(theme: string, width: number, height: number) {
     ],
   })
   await bench.serve(undefined, [])
-  const context = await browser.newContext({
-    viewport: { width, height },
-    ...(width < 760 && { hasTouch: true, isMobile: true }),
-  })
+  const context = await contextOf(width, height)
   await context.addInitScript((theme) => {
     if (location.hostname === 'localhost') localStorage.setItem('theme', theme)
   }, theme)

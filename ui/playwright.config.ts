@@ -13,7 +13,7 @@ const chromium = { channel: 'chromium' }
  * As the desktop app: WebKit as it says who it is on Linux, with what the app adds. Without that,
  * the page warns about a browser above everything, and the app has no such warning.
  */
-const webkit = {
+export const webkit = {
   browserName: 'webkit' as const,
   userAgent:
     'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 ' +
