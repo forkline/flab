@@ -1456,8 +1456,9 @@ const tight = new MediaQuery('width < 1000px')
  * it opens, and then the field to write in would be behind it.
  */
 let visible = $state<number>()
+const low = $derived((visible ?? innerHeight) < 480)
 /** So little that only the panel fits. */
-const cramped = $derived(phone.current && (visible ?? innerHeight) < 480)
+const cramped = $derived(phone.current && low)
 
 function measure() {
   const { height = innerHeight, scale = 1 } = visualViewport ?? {}
@@ -3006,7 +3007,7 @@ $effect(() => {
   />
 {/snippet}
 
-<div class={['page', cramped && 'cramped']} style:height={phone.current && visible ? `${visible}px` : undefined}>
+<div class={['page', low && 'low', cramped && 'cramped']} style:height={phone.current && visible ? `${visible}px` : undefined}>
 <Notices connection={connection.now} {sample} {safe} />
 <div class="flab {position}">
   <button class="skip" onclick={() => main?.focus()}>Skip the navigation</button>
@@ -3380,6 +3381,17 @@ $effect(() => {
     display: flex;
     flex: 1;
     min-height: 0;
+  }
+
+  /* A notice can be as high as a low window. The page scrolls then, and below the notice all is as
+     high as without one. */
+  .low {
+    overflow-y: auto;
+  }
+
+  .low > .flab {
+    flex: none;
+    height: 100%;
   }
 
   .product {
