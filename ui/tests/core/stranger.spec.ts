@@ -39,7 +39,8 @@ interface Heard {
   text: string
   body: string
 }
-type Answer = (heard: Heard) => { status?: number; body: string } | undefined | Promise<undefined>
+type Said = { status?: number; body: string } | undefined
+type Answer = (heard: Heard) => Said | Promise<Said>
 
 const json = (body: object, status = 200) => ({ status, body: JSON.stringify(body) })
 
@@ -338,8 +339,10 @@ test('a program that keeps its connection and passes questions on hears nothing 
     // Now Flab gets its port back, and the connection that is open leads to the stranger.
     stranger.answer = async ({ text }) => {
       const answer = await askElsewhere(server.port, text)
+      // Until Flab listens again, it is as before: an answer without a proof.
+      if (!answer) return json({})
       passedOn++
-      return answer as never
+      return answer
     }
     await stranger.giveUpPort()
     await bench.serve(server.port)
@@ -354,15 +357,17 @@ test('a program that keeps its connection and passes questions on hears nothing 
   }
 })
 
-/** Sends the same bytes to whoever has the port now. */
+/** Sends the same bytes to whoever has the port now. Nothing comes back if nobody has it. */
 function askElsewhere(port: string, text: string) {
-  return new Promise<{ status: number; body: string }>((resolve, reject) => {
+  return new Promise<{ status: number; body: string } | undefined>((resolve, reject) => {
     let all = ''
     const socket = connect(Number(port), '127.0.0.1', () => socket.write(text))
     socket.on('data', (data) => {
       all += data
     })
-    socket.on('error', reject)
+    socket.on('error', (error: NodeJS.ErrnoException) =>
+      error.code === 'ECONNREFUSED' ? resolve(undefined) : reject(error),
+    )
     socket.on('close', () => {
       const [head = '', body = ''] = all.split('\r\n\r\n')
       resolve({ status: Number(head.split(' ')[1]), body })

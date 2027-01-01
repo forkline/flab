@@ -197,7 +197,7 @@ const subject = $derived(subjects.find(({ value }) => value === chosen))
                 name="{id}-place"
                 checked={type === place.type}
                 disabled={isImpossible}
-                onchange={() => wish.choose(place.type)}
+                onchange={() => wish.choose(product, place.type)}
               >
             </label>
           {/each}

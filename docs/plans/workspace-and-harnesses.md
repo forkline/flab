@@ -132,16 +132,26 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | W2 | The list beside the conversation shows new, failed, pinned, later and done, by product or repository, and you set them there. "New" is a group of its own. Each row names its engine and its product. "Done" offers to remove the private copy. "Done" and "Later" can be undone. How it works is in [0061](../decisions/0061-a-conversation.md#the-list-beside-the-conversation). | 2 parts, 700 | W1, W18 | Merged |
 | W19 | [The arrangement of Work](#the-arrangement-of-work): the list on the left, the narrow bar, and room on the right for one tool. After "Arrange", one small button takes the place of the row "Arranged only on this computer". How it works is in [0099](../decisions/0099-a-workspace-is-a-file.md#the-file-yours-and-for-now). Still open: after a reload, what was in front isn't kept, and below 1200 pixels a work item that you opened is behind the lists again. At 1440 pixels the first work item takes half of the room without anybody opening it. "… more needs you" leads to an empty new conversation if somebody closed the list of conversations altogether. Between about 1000 and 1023 pixels, the three columns may scroll sideways. | 250 | With W2 | Merged |
 | W3 | Open a file or the folder of a conversation in your editor. The button for the folder is in the title of the conversation. | 250 | 0b, W1 and W18 for its button | The core is built ([0109](../decisions/0109-open-in-your-editor.md#what-the-page-calls)). The button and the choice in Settings are open. |
-| W21 | An address for each conversation, for a reload, the way back, a link and a notification. The palette finds conversations, also old ones. | 2 parts, 300 | 0b | Open |
+| W21 | An address for each conversation, for a reload, the way back, a link and a notification. The palette finds conversations, also old ones ([0088](../decisions/0088-finding-and-deleting.md)). | 2 parts, 300 | 0b | The palette is done, up to [what is open there](#open-in-the-palette). The address is open. |
 | W4 | A notification of the system when a conversation asks or comes back, and not while you look at it. A press on it opens that conversation. | 300 | D7, W21, 0b for its message. The window can begin now. | Open |
 | H1 | The module for harnesses, and the description in the record and the API | 500 | 0b | Merged |
 | H2 | The core, the page and the terminal read the description | 400 | H1 | Merged |
 | H3 | One set of tests for all harnesses. What a description promises has to pass, and what it denies has to be refused. The checks on GitHub install OpenCode, and there a test that is skipped fails. The real `claude` takes part without an account, with a scripted model that speaks `/v1/messages`. That changes [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md), whose tests never used the real one. | 500 | H1 | Merged |
-| H4 | Version and sign-in of every engine, and how well that version was tried. Setup tries every engine that it finds, and not only one. | 380 | H1 | Open |
+| H4 | Version and sign-in of every engine, and how well that version was tried. Setup tries every engine that it finds, and not only one. | 380 | H1 | Merged |
 | H15 | The mode is in view before the first message, also in the first conversation with an engine. "As in its settings" says what it means there. | 200 | H2 | Open |
 | H16 | An approval that reads easily: the path once and from the repository on, no words that only the engine uses, a limited height, and its buttons always in view. The number of the line is the real one, and a missing line break at the end is named only where it is missing. | 200 | 0b | Open |
 
 **You can:** leave five agents working, look away, and be called to the right one.
+
+#### Open in the palette
+
+W21 left these for later:
+
+- A row doesn't say that a conversation is done, put off or asks you.
+- A long title is cut, and nothing in the palette shows the rest.
+- What was found isn't looked for again while the palette is open.
+- If Flab doesn't answer, the palette says that it still looks, without an end.
+- A conversation that makes a tool opens in Tools, and not at the place with the words.
 
 ### Milestone 2. You review a change without leaving
 
@@ -152,7 +162,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | W8 | Comments on lines. They collect as cards at the field, with file and line, go as one message together with text and pictures, and stay visible in it. Which files you have seen. | 500 | W6 | Open |
 | W22 | Reading an answer: the steps of a finished turn fold into one line, as [the conversation window](conversation-window.md#what-there-is-and-what-became-of-it) has decided, coloured code, and an answered question stands there with its answer, for both engines | 400 | 0b | Open |
 | W23 | "Keep…" shows the change first, before it asks what should become of it, and proposes a short title | 150 | W6, W18 | Open |
-| H5 | How full the context is, on a press, and by itself only when it gets full. The agent's list of tasks, and what each command does. For Claude Code the context comes from `get_context_usage`. The size that the adapter passes on today can be too large, and is repaired here. | 2 parts, 500 | H2, and D14 for the list. Real | Open |
+| H5 | How full the context is, on a press, and by itself only when it gets full. The agent's list of tasks, and what each command does. For Claude Code the context comes from `get_context_usage`. The size that the adapter passes on today can be too large, and is repaired here. | 2 parts, 500 | H2, and D14 for the list. Real | How full the context is and what each command does are built. The list of tasks waits for D14. |
 | H6 | Recordings of real sessions, without private data, that the tests play again. With scripted models, both engines can make them without an account. | 400 | H3. Real | Open |
 | H7 | "Summarized here", and "limit until 15:00" where the engine says it. Flab has to announce `session.compaction` to OpenCode, which says a limit only once it is reached. | 300 | H5. Real | Open |
 | H8 | Effort beside the model, and the mode, as far as `conversation-window` left something open | 250 | H2 | Open |

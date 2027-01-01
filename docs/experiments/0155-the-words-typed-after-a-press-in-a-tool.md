@@ -46,7 +46,7 @@ The 8 runs of the tests as they were prove little alone, since they passed nearl
 ## What follows
 
 - The script tells of a press with the mouse or a finger with a message to Flab's window too. The port stays, for the keys and in case the message is late.
-- A tool can send messages to the window as well. So the script makes a secret before anything of the tool runs, gives it to Flab with the port, and names it with each press. Any other message still stops the tool. A tool that only says that somebody pressed in it gets nothing by that, which has a test.
+- A tool can send messages to the window as well. So the script makes a secret before anything of the tool runs, gives it to Flab with the port, and names it with each press. Any other message still stops the tool, with two exceptions: the script's first message, which brings its port and the secret, and the word `flab:pressed`, with which a tool lets the page use a press to open an address ([experiment 95](0095-does-a-press-in-a-tool-open-a-window.md)). A tool can send both itself. Of the first kind only the first one counts, and that is the script's. The second gives it no keyboard and opens nothing by itself, and thousands at once stop the tool. A tool that only says that somebody pressed in it gets nothing by that, also with a secret that it tried to give Flab before. That has tests.
 - The rule stays as it was: without a person's press, a tool doesn't keep the keyboard.
 
 ## Repeat it
