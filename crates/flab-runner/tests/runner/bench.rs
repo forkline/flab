@@ -77,6 +77,7 @@ impl Bench {
             command.env(format!("GIT_{role}_NAME"), "Someone");
             command.env(format!("GIT_{role}_EMAIL"), "someone@example.com");
         }
+        command.env("XDG_RUNTIME_DIR", self.path("home/runtime"));
         for kind in ["DATA", "CONFIG", "CACHE", "STATE"] {
             let name = kind.to_lowercase();
             command.env(format!("XDG_{kind}_HOME"), self.path("home").join(name));

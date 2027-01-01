@@ -50,6 +50,7 @@
 | 3 | **The code of an extension without a page, and your computer** | A process without files, network and environment, locked before it sees the code ([0075](decisions/0075-where-typescript-runs.md)) | Its commands and programs aren't locked in |
 | 4 | **Other web pages and users, and Flab** | It listens only on this computer, checks `Host` and `Origin`, and asks for a key ([0027](decisions/0027-signing-in-a-page.md)) | Whoever has your account has Flab |
 | 5 | **Your tokens and the code of a connector** | Flab adds the token to the request, and locked code never sees it ([0070](decisions/0070-providers-and-connections.md#tokens)) | A program can read the file as you can. What a command prints is recorded as it is. |
+| 6 | **The Git settings of a folder, and Flab's Git** | Flab's Git doesn't read them. It gets the harmless ones from a closed list ([0008](decisions/0008-one-runner-per-run.md#the-settings-of-a-folder-start-nothing)). | Only the file with an SSH key counts when Flab fetches. Your own Git in a terminal reads all of them. |
 
 A way around a wall that was found is closed, and becomes a test. That holds up a release if it lets something run, send, change or read what it shouldn't. A tool of your own that is only slow doesn't.
 

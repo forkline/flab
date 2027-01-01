@@ -111,6 +111,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 155 | [Where did the words go that were typed after a press in a tool?](0155-the-words-typed-after-a-press-in-a-tool.md) | Flab took the keyboard out of the tool and gave it back a moment later, and keys in between were lost. Now it hears of the press first. |
 | 156 | [Does the list beside the conversation keep up with 1,000 conversations?](0156-a-list-of-1000-on-the-page.md) | Yes: another one shows 38 ms after a press, and one that asks is in the list after 0.7 s. A reload takes 1.6 s. |
 | 157 | [Why did a preview have no height, and why was the end of a long diff out of view?](0157-a-panel-that-was-replaced-and-a-key-that-was-too-fast.md) | Both tests were at fault. One measured a panel while the preview took its place. The other pressed `End` 2 ms after the diff got the keyboard, and WebKit then doesn't bring it into view. |
+| 158 | [Can Git work in a repository without reading its settings?](0158-git-without-the-settings-of-a-folder.md) | Yes, with a folder of its own for them and links to the rest. It costs about 2 ms. |
 | 160 | [Why didn't a place stay chosen that was chosen right after the page opened?](0160-a-place-chosen-right-after-the-page-opens.md) | The first look at the folder cleared the choice, and it waited for Flab's events. Now a choice belongs to its product, and only another product clears it. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).

@@ -236,7 +236,8 @@ impl Bench {
             .env("FLAB_CLAUDE", "")
             // Empty, unless a test writes it.
             .env("GIT_CONFIG_GLOBAL", self.path("home/gitconfig"))
-            .env("GIT_CONFIG_SYSTEM", "/dev/null");
+            .env("GIT_CONFIG_SYSTEM", "/dev/null")
+            .env("XDG_RUNTIME_DIR", self.path("home/runtime"));
         for role in ["AUTHOR", "COMMITTER"] {
             command.env(format!("GIT_{role}_NAME"), "Someone");
             command.env(format!("GIT_{role}_EMAIL"), "someone@example.com");
