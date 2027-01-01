@@ -114,6 +114,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 157 | [Why did a preview have no height, and why was the end of a long diff out of view?](0157-a-panel-that-was-replaced-and-a-key-that-was-too-fast.md) | Both tests were at fault. One measured a panel while the preview took its place. The other pressed `End` 2 ms after the diff got the keyboard, and WebKit then doesn't bring it into view. |
 | 158 | [Can Git work in a repository without reading its settings?](0158-git-without-the-settings-of-a-folder.md) | Yes, with a folder of its own for them and links to the rest. It costs about 2 ms. |
 | 160 | [Why didn't a place stay chosen that was chosen right after the page opened?](0160-a-place-chosen-right-after-the-page-opens.md) | The first look at the folder cleared the choice, and it waited for Flab's events. Now a choice belongs to its product, and only another product clears it. |
+| 161 | [What does a Git tree before and after each turn cost?](0161-what-a-tree-after-each-turn-costs.md) | At most 0.1 s with 200 files, and 0.3 to 0.5 s with 50,000, for 7.6 MB in all. Only the first one of 50,000 takes longer: 0.8 s in a private copy, and 5.4 to 5.8 s in an own folder, so the first message goes without it. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
