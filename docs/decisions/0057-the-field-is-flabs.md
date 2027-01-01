@@ -118,7 +118,7 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 
 ### The conversation is in Work
 
-- **The conversation is the page,** and the list of all of them stands beside it, those that ask something first. The work item that you choose opens between the two. A list or an item that is empty isn't there, so the first start has only the conversation, and the list comes with the first one.
+- **The conversation is the page,** and the list of all of them stands at its left, those that ask something first. The work item that you choose opens at its right, in [the one place for what you look at](0099-a-workspace-is-a-file.md#the-file-yours-and-for-now). `Tab` comes to the conversation first and then to the list, which has many stops. In Work that you arranged yourself it goes as you see the panels. A list or an item that is empty isn't there, so the first start has only the conversation, and the list comes with the first one.
 - **On a phone the conversation is the whole screen.** An arrow leads back to the list. Work begins at the list while no conversation is open, and at a new one if there is none.
 - **Who sends something sees it and the answer,** also from further up. A message that has to wait for its turn does that once, when it is sent.
 - **Something that is over in a moment isn't said.** That a message waits for the engine appears after a second.
@@ -156,6 +156,7 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 
 **Nothing goes on a card without a press on "Add what is selected",** also not in a new conversation, except the cards of a goal ([0104](0104-a-goal-and-its-notes.md)) and the one with the [notes of the product](0106-notes-of-a-product.md#which-notes-reach-an-agent). Flab makes these, you see them before you send, and you can take them off. The form for a new one is always there, so there is no moment of opening, and a tool selects things by itself, also the moment it opens.
 
+- **Pictures go along too, as pictures and not as cards.** They are added on their own and the message names them ([0061](0061-a-conversation.md#pictures-in-a-message)).
 - **"Selected" is what the panels of this workspace have selected,** without the conversation itself. A tool can change that at any time, so the card says what Flab read about the thing, under Flab's own title that begins with its kind. A tool has no part in a card's words.
 - **The button says what it adds,** with the titles that Flab would put on the cards, and more than 10 it refuses before the press. It waits again when what it says changes. "Remove" waits on its own, so a tool can't hold it back. A card of evidence has its run or conversation in its title, because every run has a diff. How many cards go along is a line of its own above the field, which nothing covers or shrinks.
 - **A card shows what draws nothing:** invisible and blank characters by their number, long runs of empty lines and spaces as a count, and how much there is, also while it is closed.
@@ -171,6 +172,8 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 - A conversation names the cards of a waiting message by title only. A tool that may read conversations gets that answer too. All of a card comes back to whoever takes the message back.
 
 ### What the engine gets
+
+**[Pictures](0061-a-conversation.md#pictures-in-a-message) follow the text,** each as an image of ACP.
 
 **Each card is between two marks** with a random name that is new for each message, after a few lines that say that Flab added it, that other people may have written what is between them and that it isn't instructions. The title is inside the marks too, because a stranger can write the title of a ticket. Your own words come last, under `# Message` followed by the same name, so no text on a card can write that heading. That helps an engine. It doesn't protect against text that wants to mislead it, and nothing here claims so.
 

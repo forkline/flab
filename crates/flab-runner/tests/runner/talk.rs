@@ -68,7 +68,13 @@ impl Chat {
     pub fn say(&self, text: &str) -> String {
         let along = Vec::new();
         let text = text.to_owned();
-        self.try_say(What::Message { text, along }).unwrap().id
+        let pictures = Vec::new();
+        let what = What::Message {
+            text,
+            along,
+            pictures,
+        };
+        self.try_say(what).unwrap().id
     }
 
     pub fn stop(&self) {
@@ -844,7 +850,11 @@ fn a_line_from_a_newer_flab_is_ignored_and_the_same_key_counts_once() {
     let say = || {
         let text = "First".to_owned();
         let along = Vec::new();
-        let what = vec![What::Message { text, along }];
+        let what = vec![What::Message {
+            text,
+            along,
+            pictures: Vec::new(),
+        }];
         talk::say(&chat.dir(), &Asker::command(), Some("k1"), what).unwrap()
     };
     let first = say();
@@ -862,6 +872,7 @@ fn a_line_from_a_newer_flab_is_ignored_and_the_same_key_counts_once() {
     let empty = What::Message {
         text: " \n".into(),
         along: Vec::new(),
+        pictures: Vec::new(),
     };
     assert!(chat.try_say(empty).is_err());
 }
@@ -922,6 +933,7 @@ fn a_delete_has_the_engine_delete_the_sessions_of_this_conversation_and_no_other
     let message = What::Message {
         text: "Late".into(),
         along: Vec::new(),
+        pictures: Vec::new(),
     };
     for what in [title, message, What::Delete {}] {
         let error = chat.try_say(what).unwrap_err().to_string();

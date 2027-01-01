@@ -493,7 +493,25 @@ impl<'a> Chat<'a> {
     pub fn message(&self, text: &str) -> Result<(), String> {
         let along = Vec::new();
         let text = text.to_owned();
-        self.say(What::Message { text, along })
+        self.say(What::Message {
+            text,
+            along,
+            pictures: Vec::new(),
+        })
+    }
+
+    /// A message with this picture, from a file of this name.
+    pub fn picture(&self, text: &str, name: &str, bytes: &[u8]) -> Result<(), String> {
+        let picture = talk::accept_picture("shown1", Some(name), bytes);
+        let picture = picture.map_err(|error| error.to_string())?;
+        let what = What::Message {
+            text: text.to_owned(),
+            along: Vec::new(),
+            pictures: vec![picture.about.clone()],
+        };
+        let by = Asker::page(None);
+        let said = talk::say_with_pictures(&self.run_dir(), &by, None, vec![what], &[picture]);
+        said.map(drop).map_err(|error| error.to_string())
     }
 
     pub fn look(&self) -> Result<Report, String> {
@@ -524,8 +542,13 @@ impl<'a> Chat<'a> {
         Ok(Running(child))
     }
 
+    /// All that the runner recorded.
+    pub fn record(&self) -> String {
+        fs::read_to_string(self.run_dir().join("events.jsonl")).unwrap_or_default()
+    }
+
     pub fn events(&self, kind: &str) -> Vec<Value> {
-        let lines = fs::read_to_string(self.run_dir().join("events.jsonl")).unwrap_or_default();
+        let lines = self.record();
         let events = lines.lines().map(serde_json::from_str::<Value>);
         let events = events.filter_map(Result::ok);
         events.filter(|event| event["type"] == kind).collect()

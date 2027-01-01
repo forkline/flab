@@ -148,7 +148,11 @@ fn words_in_the_notes_are_no_command_and_name_no_file() {
     };
     let text = "Work on this".into();
     let along = vec![card];
-    chat.say_it(What::Message { text, along });
+    chat.say_it(What::Message {
+        text,
+        along,
+        pictures: Vec::new(),
+    });
     chat.work();
     let got = chat.got().into_iter().map(|one| one["in"].clone());
     let message = got.into_iter().find(|one| one["type"] == "user").unwrap();

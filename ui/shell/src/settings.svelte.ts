@@ -9,7 +9,14 @@ export const themeChoices = {
   blueprint: 'Blueprint',
 }
 
-export const navigationChoices = { side: 'Side', top: 'Top', narrow: 'Narrow bar', dock: 'Dock' }
+/** “As it fits” is at the side, and a narrow bar in Work, which has three columns. */
+export const navigationChoices = {
+  fit: 'As it fits',
+  side: 'Side',
+  top: 'Top',
+  narrow: 'Narrow bar',
+  dock: 'Dock',
+}
 
 /** A choice that this browser remembers. The core will keep it later. */
 function remembered<T extends string>(key: string, choices: Record<T, string>, first: T) {
@@ -32,7 +39,7 @@ export const theme = remembered<keyof typeof themeChoices>('theme', themeChoices
 export const navigation = remembered<keyof typeof navigationChoices>(
   'navigation',
   navigationChoices,
-  'side',
+  'fit',
 )
 
 const dark = new MediaQuery('prefers-color-scheme: dark')

@@ -12,6 +12,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::form;
+use super::pictures::{
+    MOST_BYTES_IN_A_CONVERSATION, MOST_IN_A_CONVERSATION, MOST_IN_A_MESSAGE, Picture, megabytes,
+};
 use super::said::{Card, Choice, Conversation, Place, SAID, Said, Tail, What};
 use super::same::{Covers, Same};
 use super::started::{Started, Starts};
@@ -408,6 +411,8 @@ pub struct Talk {
     /// The ids of the "Stop"s that were done.
     stopped: HashSet<String>,
     session: Option<String>,
+    /// How many turns there were when the latest session was first opened.
+    turns_before_session: usize,
     /// All that were opened for this conversation, each once.
     sessions: Vec<String>,
     /// Those that the engine was asked to delete and nothing is known of yet.
@@ -627,6 +632,7 @@ impl Talk {
             held: None,
             stopped: HashSet::new(),
             session: None,
+            turns_before_session: 0,
             sessions: Vec::new(),
             asking_to_delete: Vec::new(),
             asked_to_delete: Vec::new(),
@@ -773,6 +779,7 @@ impl Talk {
                 }
                 if self.session.as_ref() != Some(&session) {
                     self.usage.context = None;
+                    self.turns_before_session = self.turns.len();
                 }
                 self.session = Some(session);
                 self.harness = None;
@@ -1300,6 +1307,20 @@ impl Talk {
             || asked.any(|one| one.end == AskedEnd::Open)
     }
 
+    /// Whether the turn that ends now may have failed because of a picture: one went into the
+    /// session that the engine works in, which it sends again with every message, and nobody
+    /// stopped the turn.
+    pub fn a_picture_may_be_why(&self) -> bool {
+        let turns = &self.turns[self.turns_before_session..];
+        let arrived = turns.iter().filter(|turn| !turn.unsent);
+        let messages: HashSet<&str> = arrived.map(|turn| turn.message.as_str()).collect();
+        let pictured = self.said().any(|one| {
+            matches!(&one.what, What::Message { pictures, .. } if !pictures.is_empty())
+                && messages.contains(one.id.as_str())
+        });
+        pictured && !self.is_stopping(None)
+    }
+
     /// The session to go on with. One that never got a message holds nothing worth continuing.
     pub fn session(&self) -> Option<&str> {
         self.session.as_deref().filter(|_| !self.turns.is_empty())
@@ -1513,13 +1534,16 @@ impl Talk {
             }
         }
         match what {
-            What::Message { text, along } if text.trim().is_empty() && along.is_empty() => {
+            What::Message {
+                text,
+                along,
+                pictures,
+            } if text.trim().is_empty() && along.is_empty() && pictures.is_empty() => {
                 invalid("the message is empty")
             }
+            What::Message { pictures, .. } => self.check_pictures(pictures),
             What::Mode { mode } if mode.trim().is_empty() => invalid("the mode is empty"),
-            What::Message { .. } | What::Title { .. } | What::Model { .. } | What::Mode { .. } => {
-                Ok(())
-            }
+            What::Title { .. } | What::Model { .. } | What::Mode { .. } => Ok(()),
             What::TakeBack { message } => {
                 if self.waiting().any(|said| said.id == *message) {
                     Ok(())
@@ -1596,6 +1620,63 @@ impl Talk {
                 }
             }
         }
+    }
+
+    /// Whether these pictures can go with another message.
+    fn check_pictures(&self, pictures: &[Picture]) -> Result<()> {
+        if pictures.is_empty() {
+            return Ok(());
+        }
+        if pictures.len() > MOST_IN_A_MESSAGE {
+            return Err(Error::Invalid(format!(
+                "one message takes {MOST_IN_A_MESSAGE} pictures at most"
+            )));
+        }
+        let mut new = HashSet::new();
+        if !pictures.iter().all(|one| new.insert(one.id.as_str())) {
+            let message = "the message names a picture twice";
+            return Err(Error::Invalid(message.to_owned()));
+        }
+        // What the engine said last. Before its first session, nothing is known.
+        let harness = self.harness.as_ref();
+        if let Some(why) = harness.and_then(|harness| harness.cannot(harness::TAKE_PICTURES)) {
+            return Err(Error::Refused(why.to_owned()));
+        }
+        // Those of the messages that the engine got or is still to get. One that was taken back, or
+        // that didn't arrive, costs no later turn anything.
+        let arrived = self.turns.iter().filter(|turn| !turn.unsent);
+        let counted: HashSet<&str> = arrived
+            .map(|turn| turn.message.as_str())
+            .chain(self.waiting().map(|said| said.id.as_str()))
+            .collect();
+        let said = self.said().filter_map(|said| match &said.what {
+            What::Message { pictures, .. } if counted.contains(said.id.as_str()) => Some(pictures),
+            _ => None,
+        });
+        // Each counts once, however often it was sent.
+        let all: BTreeMap<&str, u64> = said
+            .flatten()
+            .chain(pictures)
+            .map(|one| (one.id.as_str(), one.bytes))
+            .collect();
+        if all.len() > MOST_IN_A_CONVERSATION {
+            return Err(Error::Refused(format!(
+                "a conversation takes {MOST_IN_A_CONVERSATION} pictures at most: begin a new \
+                 conversation for this one"
+            )));
+        }
+        let bytes = all
+            .values()
+            .fold(0_u64, |sum, &one| sum.saturating_add(one));
+        if bytes > MOST_BYTES_IN_A_CONVERSATION {
+            return Err(Error::Refused(format!(
+                "the pictures of a conversation can have {} together, and these would be {}: begin a \
+                 new conversation, which starts without them",
+                megabytes(MOST_BYTES_IN_A_CONVERSATION),
+                megabytes(bytes)
+            )));
+        }
+        Ok(())
     }
 
     /// Finds a question that still can be answered.

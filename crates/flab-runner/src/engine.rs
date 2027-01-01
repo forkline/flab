@@ -14,12 +14,14 @@ use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
     CancelNotification, ClientCapabilities, ContentBlock, DeleteSessionRequest,
-    ElicitationCapabilities, ElicitationFormCapabilities, EnvVariable, InitializeRequest,
-    LoadSessionRequest, McpServer, McpServerStdio, Meta, NewSessionRequest, PermissionOptionKind,
-    PromptRequest, RequestPermissionRequest, SessionConfigKind, SessionConfigOption,
-    SessionConfigSelect, SessionConfigSelectOption, SessionConfigSelectOptions,
-    SetSessionConfigOptionRequest, StopReason, SubagentCapabilities,
+    ElicitationCapabilities, ElicitationFormCapabilities, EnvVariable, ImageContent,
+    InitializeRequest, LoadSessionRequest, McpServer, McpServerStdio, Meta, NewSessionRequest,
+    PermissionOptionKind, PromptRequest, RequestPermissionRequest, SessionConfigKind,
+    SessionConfigOption, SessionConfigSelect, SessionConfigSelectOption,
+    SessionConfigSelectOptions, SetSessionConfigOptionRequest, StopReason, SubagentCapabilities,
 };
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::oneshot;
@@ -32,6 +34,7 @@ use crate::models;
 use crate::process::{self, Process};
 use crate::record::{Cost, Event, Mode, Recorder, Settled, Stopped, Tokens, Usage};
 use crate::rest::Live;
+use crate::talk::WithBytes;
 use crate::{CancellationToken, Error, Permissions, Result, Stage};
 
 /// How long an engine may take to exit once its connection is closed.
@@ -204,8 +207,9 @@ impl Engine<'_> {
                     if !replay {
                         live.hear(&message.method, &message.params);
                     }
-                    let (method, params) = message.into_parts();
+                    let (method, mut params) = message.into_parts();
                     told.hear(&method, &params);
+                    leave_out_pictures(&mut params);
                     let event = Event::EngineNotified {
                         method,
                         params,
@@ -269,6 +273,29 @@ impl Settings {
         {
             told.options = Some(options);
         }
+    }
+}
+
+/// What a message is for the engine: the words, then the pictures.
+fn content(text: &str, pictures: &[WithBytes]) -> Vec<ContentBlock> {
+    // Claude takes no empty text.
+    let words = (!text.is_empty() || pictures.is_empty()).then(|| ContentBlock::from(text));
+    let pictures = pictures.iter().map(|picture| {
+        let data = BASE64.encode(&picture.bytes);
+        ContentBlock::Image(ImageContent::new(data, picture.about.mime.clone()))
+    });
+    words.into_iter().chain(pictures).collect()
+}
+
+/// An engine can repeat your message with its pictures, each time that it loads the session. Flab
+/// has them, so the record keeps what was said without their bytes, or it would grow by all of
+/// them again with each start.
+fn leave_out_pictures(params: &mut Value) {
+    let Some(update) = params.get_mut("update") else {
+        return;
+    };
+    if update["sessionUpdate"] == "user_message_chunk" && update["content"]["type"] == "image" {
+        update["content"]["data"] = "".into();
     }
 }
 
@@ -728,10 +755,20 @@ impl Session<'_> {
             .send_notification(CancelNotification::new(self.id.clone()))
     }
 
+    /// Why it can't be sent pictures, if it didn't say that it takes them.
+    pub fn takes_pictures(&self) -> std::result::Result<(), &str> {
+        self.description.require(harness::TAKE_PICTURES)
+    }
+
     /// Sends a prompt and waits for the end of the turn. Other agents may work on after it. `typed`
     /// is said to the engine, which must not take other words for a command.
-    pub async fn prompt(&self, text: &str, typed: bool) -> acp::Result<TurnEnd> {
-        let prompt = PromptRequest::new(self.id.clone(), vec![ContentBlock::from(text)]);
+    pub async fn prompt(
+        &self,
+        text: &str,
+        typed: bool,
+        pictures: &[WithBytes],
+    ) -> acp::Result<TurnEnd> {
+        let prompt = PromptRequest::new(self.id.clone(), content(text, pictures));
         let mut prompt = serde_json::to_value(prompt).map_err(internal)?;
         if typed {
             prompt["_meta"] = json!({"flab/typed": true});
@@ -868,7 +905,7 @@ impl Turn<'_> {
             record(Event::PromptSending {
                 text: prompt.clone(),
             })?;
-            let end = session.prompt(&prompt, false).await?;
+            let end = session.prompt(&prompt, false, &[]).await?;
             record(Event::TurnEnded {
                 stop_reason: end.reason(),
                 error: None,
@@ -1249,6 +1286,34 @@ mod tests {
     use super::*;
 
     const CHECK: &str = "'/opt/flab/flab' check tools/x";
+
+    #[test]
+    fn a_picture_goes_after_the_words_and_is_not_recorded_when_it_comes_back() {
+        let picture = crate::talk::accept_picture("a1", None, &crate::talk::tests_gif(2, 1));
+        let picture = [picture.unwrap()];
+        let sent = serde_json::to_value(content("Look", &picture)).unwrap();
+        assert_eq!(sent[0], json!({"type": "text", "text": "Look"}));
+        assert_eq!(sent[1]["type"], "image");
+        assert_eq!(sent[1]["mimeType"], "image/gif");
+        assert_eq!(sent[1]["data"], BASE64.encode(&picture[0].bytes));
+        // No empty words beside a picture, and words alone stay as they were.
+        let alone = serde_json::to_value(content("", &picture)).unwrap();
+        assert_eq!(alone.as_array().unwrap().len(), 1);
+        let words = serde_json::to_value(content("", &[])).unwrap();
+        assert_eq!(words, json!([{"type": "text", "text": ""}]));
+
+        let repeated = |update: &str| {
+            let mut params = json!({"update": {
+                "sessionUpdate": update,
+                "content": {"type": "image", "mimeType": "image/gif", "data": "R0lG"},
+            }});
+            leave_out_pictures(&mut params);
+            params["update"]["content"]["data"].take()
+        };
+        assert_eq!(repeated("user_message_chunk"), "");
+        // What an engine says itself stays as it came.
+        assert_eq!(repeated("agent_message_chunk"), "R0lG");
+    }
 
     fn call(input: Value) -> Value {
         json!({"toolCallId": "1", "kind": "execute", "rawInput": input})

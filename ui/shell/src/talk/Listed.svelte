@@ -49,6 +49,8 @@ interface Props {
   selected: string | undefined
   /** It is as high as what is in it, up to a limit. */
   flows: boolean
+  /** Nothing is above it in its panel. */
+  isBare: boolean
   /** `null` is the form for a new one. */
   onChoose(conversation: Ref | null): void
   /** Goes to one that is shown elsewhere, beside what it makes. */
@@ -57,8 +59,19 @@ interface Props {
   onRead(): void
 }
 
-const { id, api, attention, services, product, selected, flows, onChoose, onShow, onRead }: Props =
-  $props()
+const {
+  id,
+  api,
+  attention,
+  services,
+  product,
+  selected,
+  flows,
+  isBare,
+  onChoose,
+  onShow,
+  onRead,
+}: Props = $props()
 const { talks } = untrack(() => services)
 
 // What there is
@@ -612,7 +625,7 @@ function open(one: ConversationSummary) {
   </li>
 {/snippet}
 
-<div class={['listed', { flows }]}>
+<div class={['listed', { flows, bare: isBare }]}>
   {#if repositories.length > 1}
     <div class="head">
       <select
@@ -760,7 +773,7 @@ function open(one: ConversationSummary) {
 {/if}
 
 <style>
-  /* What is said at the end has a color, which stays inside of the panel's corners. */
+  /* The row of the open one and what is said at the end have a color, which stays inside of the corners. */
   .listed {
     container-type: inline-size;
     overflow: clip;
@@ -770,6 +783,10 @@ function open(one: ConversationSummary) {
     flex-direction: column;
     min-height: 0;
     color: var(--flab-text);
+  }
+
+  .bare {
+    border-radius: var(--flab-shape-panel);
   }
 
   /* As high as a tool can be there. */

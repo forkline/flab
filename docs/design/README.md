@@ -163,12 +163,13 @@ The difference is 100 times the distance in the OKLab colour space. Two is barel
 
 ## Navigation and width
 
-Where the navigation sits is a setting of its own: side, top, narrow bar or dock.
+Where the navigation sits is a setting of its own: as it fits, side, top, narrow bar or dock. "As it fits" is the default: it is at the side, and the narrow bar in Work, whose three columns need the room. Whoever chose a place has it everywhere.
 
 | Width | What changes |
 | --- | --- |
-| 1000 px or more | Nothing |
-| 760 to 999 px | The side navigation becomes the narrow bar |
+| 1200 px or more | Nothing |
+| 1000 to 1199 px | In Work, the lists give way while something that you opened is at the right of the conversation |
+| 760 to 999 px | The same, and the side navigation becomes the narrow bar |
 | Below 760 px | Navigation at the bottom with Today, Work and Runs. One tool at a time. Selecting something opens the tool that shows it. Factories, Tools, Setup and Settings are in the commands. Today has a link to Setup while something is left there, and then to Settings, where one part is a page. |
 
 ## Rules
