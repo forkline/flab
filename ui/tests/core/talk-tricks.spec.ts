@@ -3,12 +3,12 @@
  * and it tries everything that a page in a frame can try.
  */
 import type { Frame, Locator, Page } from '@playwright/test'
-import { command, oneProcess, slot, untilItCounts } from '../flab.ts'
+import { command, oneProcess, slot, tool, untilItCounts } from '../flab.ts'
 import { frameOf } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
 import { askCore } from './following.ts'
-import { asks, strip } from './talking.ts'
+import { asks, portIsLate, strip } from './talking.ts'
 
 /** What the tools below put on their window. */
 interface Flab {
@@ -259,6 +259,54 @@ test('a tool can’t take the keyboard away while somebody writes', async ({
   await expect(myField(page)).toBeFocused()
   await type()
   await expect(myField(page)).toHaveValue(text)
+})
+
+test('a tool puts a text into a field if it reads conversations, also by an input', async ({
+  page,
+  create: make,
+}) => {
+  const bench = await make({ talk: [[{ say: 'One.' }]] })
+  for (const [title, rest] of [
+    ['Without', ''],
+    ['Follower', 'inputs: { conversation: flab/conversation }\n'],
+  ] as const) {
+    const rights = `${rest}requests: [flab/conversation.draft]\n`
+    bench.write(
+      `flab/tools/${title.toLowerCase()}/extension.yaml`,
+      `kind: tool\ntitle: ${title}\n${rights}`,
+    )
+    bench.write(`flab/tools/${title.toLowerCase()}/main.ts`, chooser['main.ts'])
+  }
+  await create(bench)
+  const id = await bench.talk()
+  const { point } = await openTricks(page, bench)
+  await point(id)
+  await expect(myField(page)).toBeVisible()
+  /** What a request says that comes right after a click in this tool. */
+  const suggest = async (title: string, id: string) => {
+    const frame = await frameOf(page, title)
+    let answer: object = {}
+    await expect(async () => {
+      await slot(page, title).locator('iframe').click()
+      answer = await draft(frame, id, 'Hello')
+      expect(JSON.stringify(answer)).not.toContain('after a click')
+    }).toPass({ intervals: [3_100] })
+    return answer
+  }
+
+  await command(page, 'Open Without')
+  await expect(tool(page, 'Without').locator('body')).toHaveText('ready')
+  for (const one of [id, 'made-up'])
+    expect(await suggest('Without', one)).toEqual({
+      result: 'refused',
+      reason: '“reads” in extension.yaml doesn’t have flab/conversation.',
+    })
+  await expect(myField(page)).toHaveValue('')
+
+  await command(page, 'Open Follower')
+  await expect(tool(page, 'Follower').locator('body')).toHaveText('ready')
+  expect(await suggest('Follower', id)).toEqual({ result: 'done' })
+  await expect(myField(page)).toHaveValue('Hello')
 })
 
 test('a text from a tool says so, and only goes into an empty field', async ({
@@ -916,6 +964,38 @@ test('who writes and then goes elsewhere in Flab has the keyboard in the tool th
   // It isn't taken away a moment later either.
   await page.waitForTimeout(500)
   expect(await at(page)).toBe('iframe')
+})
+
+test('who writes and then goes back to another workspace types in the tool they press there', async ({
+  page,
+  create: make,
+}) => {
+  await portIsLate(page)
+  const bench = await make({ talk: [[{ say: 'One.' }]] })
+  bench.write('flab/tools/notes/extension.yaml', 'kind: tool\ntitle: Notes\n')
+  bench.write(
+    'flab/tools/notes/main.ts',
+    `import { connect } from '@forkline/flab-tool'
+await connect()
+document.body.append(document.createElement('input'))
+`,
+  )
+  await create(bench)
+  const id = await bench.talk()
+  const { point } = await openTricks(page, bench)
+  await point(id)
+  await page.goto(new URL('/#today', page.url()).href)
+  await command(page, 'Open Notes')
+  const field = tool(page, 'Notes').locator('input')
+  await expect(field).toBeVisible()
+  await page.goto(new URL('/#runs', page.url()).href)
+  await myField(page).click()
+  await page.keyboard.type('x')
+  // The browser's own way back is neither a key nor a press on Flab's page.
+  await page.goBack()
+  await field.click()
+  await page.keyboard.type('Ada', { delay: 30 })
+  await expect(field).toHaveValue('Ada')
 })
 
 /** Writes and sends a message that never gets to the core, and nobody answers for it. */
