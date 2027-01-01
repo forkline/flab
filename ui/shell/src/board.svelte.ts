@@ -19,7 +19,17 @@ import { quoted, visibly } from './visibly.ts'
  * thing. `before` is what it followed until then.
  */
 export type Source = { follow: string } | { about: 'product' | 'repository' } | Pinned
-type Pinned = { pin: Ref | null; before?: Source }
+type Pinned = { pin: Ref | null; before?: Source; left?: Left }
+
+/**
+ * What it followed was closed, and nobody pinned it: the selection, its tool, and the newest panel
+ * then. It follows that tool again once somebody opens it.
+ */
+interface Left {
+  tool: string
+  name: string
+  newest: number
+}
 
 /** Something that an input can follow. */
 export interface Choice {
@@ -668,6 +678,10 @@ export class Board {
       for (const [name, source] of Object.entries(slot.inputs)) {
         // One that a person pinned knows what it followed before.
         if (!('pin' in source) || source.before) continue
+        if (source.left && source.pin && name !== slot.tool.talks) {
+          this.#followAgain(slot, name, source.left, $state.snapshot(source.pin))
+          continue
+        }
         // The conversation that is talked in goes along to a list that comes later.
         const talking = slot.panel && name === slot.tool.talks ? source.pin : null
         if (source.pin && !talking) continue
@@ -679,6 +693,24 @@ export class Board {
         if (talking) this.#put(follow, $state.snapshot(talking))
       }
     }
+  }
+
+  /**
+   * Follows the tool again that was closed and is open again now. That one selects what is shown here,
+   * so nothing changes by it.
+   */
+  #followAgain(slot: Opened, input: string, { tool, name, newest }: Left, shown: Ref) {
+    const kind = slot.tool.inputs[input]
+    const again = this.ordered().find((other) => {
+      if (other.id <= newest || other.tool.name !== tool || other.tool.selects[name] !== kind)
+        return false
+      const selected = this.#selections[`${other.id}/${name}`]
+      return (!selected || isSameRef(selected, shown)) && !this.#dependsOn(other, slot)
+    })
+    if (!again) return
+    const follow = `${again.id}/${name}`
+    slot.inputs[input] = { follow }
+    if (!this.#selections[follow]) this.#put(follow, shown)
   }
 
   /** A new input follows the first open selection of the right kind. */
@@ -861,15 +893,21 @@ export class Board {
   }
 
   /**
-   * Whatever followed one of these keeps showing what it shows now. In a workspace from a file,
-   * one that showed nothing isn't connected to something else by itself.
+   * Whatever followed one of these keeps showing what it shows now, until the same tool is opened
+   * again. In a workspace from a file, one that showed nothing isn't connected to something else by
+   * itself.
    */
   #stopFollowing(gone: (follow: string) => boolean) {
     const before = this.wiring === undefined ? undefined : { pin: null }
     for (const slot of this.slots) {
       for (const [name, source] of Object.entries(slot.inputs)) {
-        if ('follow' in source && gone(source.follow)) {
-          slot.inputs[name] = { pin: this.resolve(source), ...(before && { before }) }
+        if (!('follow' in source) || !gone(source.follow)) continue
+        const tool = this.#slotOf(source.follow)?.tool.name
+        const selection = source.follow.slice(source.follow.indexOf('/') + 1)
+        const left = tool && { tool, name: selection, newest: lastId }
+        slot.inputs[name] = {
+          pin: this.resolve(source),
+          ...(before ? { before } : left && { left }),
         }
       }
     }
