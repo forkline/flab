@@ -4,7 +4,7 @@
 
 ## Question
 
-The test “in my own folder, the page says so in quiet words” in [talk.spec.ts](../../ui/tests/core/talk.spec.ts) failed once on GitHub. It had chosen a place, and the conversation worked in the default one. Did the page forget the choice?
+The test “in my own folder, the page says so in quiet words” in [talk.spec.ts](../../ui/tests/core/talk.spec.ts) failed once on GitHub. It had chosen a place before. Did the page forget the choice?
 
 **Short answer:** yes. One can choose as soon as the page knows the products. What is in the folder is asked only once Flab's events come, and the first look cleared what had been chosen until then.
 
@@ -24,13 +24,16 @@ The test “in my own folder, the page says so in quiet words” in [talk.spec.t
 - The form took the first look at a folder for a change to another product, because it had looked at none before.
 - That this is what happened on GitHub is inferred. The page looked like it, and nothing else that was tried brings it about.
 
+- Reading the code for other ways to the same fault found three. The repository went back to the product's first one when Flab had been away. What was known of one product counted for the next one until the events came. And a first message that nobody had answered for went out again with the earlier choice, also if another one was made meanwhile.
+
 ## What follows
 
-- A choice belongs to the product that it was made for. Only a change to another product clears it, and not the first look.
-- The tests hold the events back, choose, and then send. Another one changes the product.
+- A choice belongs to the product that it was made for. Only a change to another product clears it, and not the first look. The repository stays too.
+- What the page sends by itself is only what it still shows ([0055](../decisions/0055-where-a-conversation-works.md#what-you-chose-stays-chosen)).
+- There is a test for each of them. They hold answers of Flab back, or stop it and start it again.
 
 ## Repeat it
 
-In `ui/`: `FLAB_WEBKIT=1 pnpm exec playwright test tests/core/talk.spec.ts --project=core --project=webkit -g "a place chosen"`. Without the change in `ui/shell/src/talk/wish.svelte.ts`, the one for “In my own folder” fails.
+In `ui/`: `FLAB_WEBKIT=1 pnpm exec playwright test tests/core/talk.spec.ts --project=core --project=webkit -g "stays? chosen|first message"`.
 
 **Not tested:** Firefox, and how long the events take to come on a slow connection to Flab.

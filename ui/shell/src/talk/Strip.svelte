@@ -33,7 +33,7 @@ import RenameForm from './RenameForm.svelte'
 import ShownTools from './ShownTools.svelte'
 import type { TalkServices } from './services.ts'
 import { FLAB, type SetUp, titleOf, wordsFor } from './set-up.ts'
-import type { Answer, Card, How, InCopy, TakenBack, Talked } from './source.ts'
+import type { Answer, Card, How, InCopy, NewTalk as New, TakenBack, Talked } from './source.ts'
 import type { TalkAbout } from './talk-about.ts'
 import WorkOnForm from './WorkOnForm.svelte'
 import { Wish } from './wish.svelte.ts'
@@ -154,6 +154,8 @@ const product = $derived.by(() => {
 })
 /** It is to work in your Flab repository, without a product. */
 const inFlab = $derived(wish.chosen === FLAB)
+/** What Flab found there, and nothing of the product before. */
+const foundHere = $derived(wish.at(inFlab ? FLAB : product))
 $effect(() => {
   if (conversation || !live) return
   const name = inFlab ? FLAB : product
@@ -166,8 +168,7 @@ $effect(() => {
 function lookAgain() {
   if (document.visibilityState !== 'visible') return
   if (conversation) cameBack += 1
-  else if (product || inFlab)
-    void wish.look(inFlab ? FLAB : product, wish.where?.repository || undefined)
+  else if (product || inFlab) void wish.look(inFlab ? FLAB : product)
 }
 
 // The engine and the model, which are chosen in the field
@@ -374,8 +375,8 @@ function prepare() {
   const words = lookPrompt.trim()
   if (wish.problem) {
     lookSaid = `Flab can’t look at the folder of this product: ${visibly(wish.problem)}`
-  } else if (wish.where?.no_copy !== undefined) {
-    lookSaid = `This works in a private copy, and one isn’t possible here: ${visibly(wish.where.no_copy)}`
+  } else if (foundHere?.no_copy !== undefined) {
+    lookSaid = `This works in a private copy, and one isn’t possible here: ${visibly(foundHere.no_copy)}`
   } else if (suggest(words)) {
     wish.choose(product, 'copy')
   }
@@ -396,7 +397,7 @@ $effect(() => {
 })
 
 $effect(() => {
-  if (!looking || conversation || !product || (!wish.where && !wish.problem)) return
+  if (!looking || conversation || !product || (!foundHere && !wish.problem)) return
   untrack(() => {
     looking = false
     prepare()
@@ -437,16 +438,25 @@ const unknown = $derived.by(() => {
   const known = talk?.commands
   return name !== undefined && known !== undefined && !known.includes(name) ? name : undefined
 })
-/** What was sent and not answered yet. */
-let outgoing = $state.raw<{
+/** The first message of a new one, as the person chose what it is for. */
+interface Begins {
+  wanted: New
+  sign: string
+  files: string
+  folder: string | undefined
+}
+interface Outgoing {
   id: string
   text: string
   along: Card[]
   key: string
-  /** It is the first message of a new one. */
-  begins?: boolean
+  begins?: Begins
   send(): Promise<Talked>
-}>()
+}
+/** What was sent and not answered yet. */
+let outgoing = $state.raw<Outgoing>()
+/** First messages that may have arrived, because nobody answered for them. */
+let unanswered: Outgoing[] = []
 let phase = $state<'writing' | 'sending' | 'unknown'>('writing')
 /**
  * A message is on its way to this conversation, so what the line said before may be over. Not while
@@ -832,7 +842,8 @@ const reasonFor = (result: Exclude<Talked, { result: 'done' }>) =>
 function send(event: Event) {
   if (phase === 'sending' || adding || isAnswering || !sends.allows(event)) return
   // The one that nobody answered comes first.
-  if (phase === 'unknown' && outgoing && isStill(outgoing)) return void deliver()
+  if (phase === 'unknown' && outgoing && isStill(outgoing) && !changedSince(outgoing))
+    return void deliver()
   if (!draft?.text.trim()) return focusField()
   // The line about the field says why.
   if (!isKnown) return
@@ -851,7 +862,9 @@ function send(event: Event) {
   if (!place) {
     report(
       fresh,
-      wish.where?.no_copy
+      wish.gone !== undefined && foundHere
+        ? 'Choose where it works first. The repository that you chose isn’t there any more.'
+        : foundHere?.no_copy !== undefined
         ? 'Choose where it works first. A private copy isn’t possible here.'
         : inFlab
           ? wish.problem
@@ -865,7 +878,8 @@ function send(event: Event) {
   }
   const { engine, model, mode } = wish
   const work = making ? undefined : services.workOn?.ref.id
-  const wanted = {
+  // The key stays the same wherever it goes: if this arrived before, Flab gives that one back.
+  const wanted: New = {
     text,
     key,
     place,
@@ -881,7 +895,13 @@ function send(event: Event) {
     ...(making && { makes: { ...(making.tool && { tool: making.tool }) } }),
     ...(making?.workspace && { workspace: { name: making.workspace } }),
   }
-  outgoing = { id: fresh, text, along, key, begins: true, send: () => talks.begin(wanted) }
+  const begins = {
+    wanted,
+    sign: wish.sign(product),
+    files: wish.files(product),
+    folder: foundHere?.folder,
+  }
+  outgoing = { id: fresh, text, along, key, begins, send: () => talks.begin(wanted) }
   void deliver()
 }
 
@@ -891,16 +911,40 @@ const isStill = ({ id, text, along }: { id: string; text: string; along: Card[] 
   drafts.of(id)?.text === text &&
   JSON.stringify(drafts.of(id)?.along ?? []) === JSON.stringify(along)
 
-// What the person replaced is never sent after them.
+/** What isn't as it was when a first message went out. The next one is for what the page shows now. */
+function changedSince({ begins }: Outgoing) {
+  if (!begins) return
+  if (begins.sign !== wish.sign(product)) return 'What you chose below isn’t the same any more'
+  if (begins.files !== wish.files(product)) return 'The files that it would get have changed since'
+}
+
+// What the person replaced is never sent after them, and nothing goes to another place by itself.
 $effect(() => {
-  if (phase !== 'unknown' || !outgoing || outgoing.id !== draftId || isStill(outgoing)) return
+  if (phase !== 'unknown' || !outgoing || outgoing.id !== draftId) return
+  const isSame = isStill(outgoing)
+  const changed = changedSince(outgoing)
+  if (isSame && !changed) return
   outgoing = undefined
   phase = 'writing'
   report(
     draftId,
-    'Flab didn’t answer for your first message, so it may have arrived or not. Flab doesn’t send it again. Look above before you send this one.',
+    isSame
+      ? `Flab didn’t answer, so your message may have arrived or not. ${changed}, so Flab doesn’t send it again by itself. Look below, and send it if that’s right. That can’t send it twice.`
+      : 'Flab didn’t answer for your first message, so it may have arrived or not. Flab doesn’t send it again. Look above before you send this one.',
   )
 })
+
+/** Whether the conversation has what this message was to begin it with, as far as it says. */
+function isFrom({ place, engine, model }: Conversation, { begins }: Outgoing) {
+  if (!begins || !place) return false
+  const { wanted, folder } = begins
+  if (wanted.engine && wanted.engine !== engine) return false
+  if (wanted.model && wanted.model !== model) return false
+  if (place.type === 'copy' && wanted.place.type === 'copy')
+    return place.commit === wanted.place.commit
+  const type = wanted.place.type === 'flab' ? 'folder' : wanted.place.type
+  return place.type === type && (place.type !== 'folder' || place.path === folder)
+}
 
 async function deliver() {
   const mine = outgoing
@@ -908,6 +952,7 @@ async function deliver() {
   phase = 'sending'
   report(mine.id)
   const result = await mine.send()
+  if (mine.begins && result.result === 'unknown') unanswered.push(mine)
   if (outgoing !== mine) return
   if (result.result === 'done') {
     outgoing = undefined
@@ -918,6 +963,12 @@ async function deliver() {
       return
     }
     const made = result.conversation.ref
+    const earlier = unanswered.some((one) => one.key === mine.key && isFrom(result.conversation, one))
+    const before =
+      earlier && !isFrom(result.conversation, mine)
+        ? 'Your message had arrived the first time. So this one works with what you had chosen then.'
+        : ''
+    unanswered = unanswered.filter((one) => one.key !== mine.key)
     // Somebody writes another new one, such as in another workspace. What is there stays with it.
     const at = document.activeElement?.closest('.strip.new')
     const isElsewhere = !making && !!at && at !== root
@@ -939,13 +990,24 @@ async function deliver() {
       // Words that changed under somebody's fingers aren't sent by the next `Enter`.
       if (!goes && left) sends.touch()
     }
-    if (left) report(made.id, notPutBack(left))
+    const said = [before, left && notPutBack(left)].filter(Boolean).join(' ')
+    if (said) report(made.id, said)
     await tick()
     if (hadKeyboard) focusField()
     return
   }
   phase = result.result === 'unknown' ? 'unknown' : 'writing'
-  report(mine.id, reasonFor(result))
+  // The product is another one now, and a message begins one conversation and no second one.
+  const isThere =
+    result.result === 'refused' &&
+    unanswered.some((one) => one.key === mine.key) &&
+    /key was already used in conversation/i.test(result.reason)
+  report(
+    mine.id,
+    isThere
+      ? 'Your message had arrived the first time, with what you had chosen then. Look for it in your conversations. It isn’t sent a second time.'
+      : reasonFor(result),
+  )
   if (phase === 'unknown') return
   outgoing = undefined
   // Such as a file that isn't there any more. The person sees what there is now.
@@ -959,7 +1021,7 @@ $effect(() => {
   else if (phase === 'unknown' && !askedAgain) {
     askedAgain = true
     // Only what the person still sees. Otherwise they decide, with Send.
-    untrack(() => outgoing && isStill(outgoing) && void deliver())
+    untrack(() => outgoing && isStill(outgoing) && !changedSince(outgoing) && void deliver())
   }
 })
 
@@ -971,21 +1033,6 @@ $effect(() => {
   goesNow = ''
   showsAbout = false
   madeNow = ''
-})
-// Another place or engine is another wish.
-let lastWish = ''
-$effect(() => {
-  const sign = conversation ? '' : wish.sign(product)
-  untrack(() => {
-    if (lastWish && sign && lastWish !== sign && phase !== 'sending') {
-      drafts.renew(fresh)
-      if (outgoing?.begins) {
-        outgoing = undefined
-        phase = 'writing'
-      }
-    }
-    lastWish = sign
-  })
 })
 
 // On a small screen, a question gets the room

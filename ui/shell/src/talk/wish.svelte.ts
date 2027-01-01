@@ -20,7 +20,10 @@ export class Wish {
   #type = $state.raw<{ product: string; type: PlaceType }>()
   /** The files to take along. None is ticked at first. */
   readonly taken = new SvelteSet<string>()
+  /** What Flab found where it looked last, which can be at another product: see `at`. */
   where = $state.raw<Where>()
+  /** The repository that the page was about, which its product doesn't have any more. */
+  gone = $state<string>()
   problem = $state<string>()
   engines = $state.raw<string[]>([])
   engine = $state('')
@@ -37,6 +40,8 @@ export class Wish {
   /** Goes up each time that it looks. */
   #turn = 0
   #product = $state('')
+  /** The repository of that product, once the person chose one or saw which one it is. */
+  #repository: string | undefined
 
   constructor(talks: Talks, usual?: Usual) {
     this.#talks = talks
@@ -107,13 +112,24 @@ export class Wish {
     return this.#product === FLAB
   }
 
-  /** Looks at the folder of the product, or your Flab repository, which changes nothing in it. */
+  /** What is known of this product, and nothing of the one before it. */
+  at(product: string): Where | undefined {
+    return this.#product === product ? this.where : undefined
+  }
+
+  /**
+   * Looks at the folder of the product, or your Flab repository, which changes nothing in it.
+   * Without a `repository` it stays the one that it was.
+   */
   async look(product: string, repository?: string) {
     const mine = ++this.#turn
     // Nothing of the last one counts any more.
     if (product !== this.#type?.product) this.#type = undefined
-    if (product !== this.#product || (repository && repository !== this.where?.repository)) {
+    if (product !== this.#product || (repository && repository !== this.#repository)) {
       this.where = undefined
+      this.#repository = repository
+      this.gone = undefined
+      // A file of the same name in another repository is another file.
       this.taken.clear()
     }
     this.#product = product
@@ -123,8 +139,16 @@ export class Wish {
       const where =
         product === FLAB
           ? await this.#talks.flabPlace()
-          : await this.#talks.where(product, repository)
+          : await this.#find(product, this.#repository)
       if (mine !== this.#turn) return
+      if (product !== FLAB) {
+        if (this.#repository && this.#repository !== where.repository) {
+          this.gone = this.#repository
+          this.#type = undefined
+          this.taken.clear()
+        }
+        this.#repository = where.repository
+      }
       this.where = where
       const known = new Set(where.changed.filter(({ stays }) => !stays).map(({ path }) => path))
       for (const path of this.taken) if (!known.has(path)) this.taken.delete(path)
@@ -133,16 +157,30 @@ export class Wish {
     }
   }
 
+  /** The first repository of the product only if it has this one no more. */
+  async #find(product: string, repository: string | undefined): Promise<Where> {
+    try {
+      return await this.#talks.where(product, repository)
+    } catch (error) {
+      const first = repository && (await this.#talks.where(product).catch(() => undefined))
+      if (!first || first.repositories.includes(repository)) throw error
+      return first
+    }
+  }
+
   /** What is chosen. A place that isn't possible is never replaced by another one without a word. */
   type(product: string): PlaceType | undefined {
     if (this.chosen === FLAB) return 'flab'
     if (!product) return 'empty'
-    if (this.#type?.product === product) return this.#type.type
-    return this.where?.no_copy ? undefined : 'copy'
+    const isGone = this.gone !== undefined && this.#product === product
+    const usual = isGone ? undefined : 'copy'
+    const type = this.#type?.product === product ? this.#type.type : usual
+    return type === 'copy' && this.at(product)?.no_copy !== undefined ? undefined : type
   }
 
   choose(product: string, type: PlaceType) {
     this.#type = { product, type }
+    this.gone = undefined
   }
 
   place(product: string): NewPlace | undefined {
@@ -150,8 +188,9 @@ export class Wish {
     if (type === 'empty') return { type }
     // Only once the person can see which folder it is.
     if (type === 'flab') return this.looksAtFlab && this.where ? { type } : undefined
-    if (!this.where || !type) return
-    const { repository, commit, included } = this.where
+    const where = this.at(product)
+    if (!where || !type) return
+    const { repository, commit, included } = where
     if (type === 'folder') return { type, repository }
     return {
       type,
@@ -163,9 +202,17 @@ export class Wish {
     }
   }
 
-  /** Changes when a message would go somewhere else. */
+  /** Changes when a message would go somewhere else, or to another engine. */
   sign(product: string) {
-    return JSON.stringify([product, this.place(product), this.engine, this.model, this.mode])
+    const place = this.place(product)
+    const repository = place && 'repository' in place ? place.repository : undefined
+    const { engine, model, mode } = this
+    return JSON.stringify([product, place?.type, repository, engine, model, mode])
+  }
+
+  /** Changes when other files would be there, such as after a commit. */
+  files(product: string) {
+    return JSON.stringify(this.place(product))
   }
 
   /** The next conversation begins with the default again. */
@@ -173,5 +220,7 @@ export class Wish {
     this.#type = undefined
     this.#mode = { engine: '', name: '' }
     this.taken.clear()
+    this.where = undefined
+    this.#repository = undefined
   }
 }

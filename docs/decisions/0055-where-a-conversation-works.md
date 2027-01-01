@@ -71,12 +71,18 @@ Flab makes no copy, no commit and no branch, and can't take anything back. It no
 
 Two conversations in "my folder" are allowed. Where you choose the place, and in "About this conversation", stands which other one works there. Flab can't keep them apart, just as it can't keep an engine apart from your editor.
 
+### What you chose stays chosen
+
+What you choose is for the product that it was chosen for, also before Flab has looked there. A file that you ticked is one of that repository, and never the one of the same name in another.
+
+If nobody answers for a first message, the page sends it again by itself only while the place, the engine, the model, the mode and the commit are what they were. Otherwise it says what changed, keeps the message, and waits until you press "Send", which sends it with what the page shows then. It keeps its key, so a message that had arrived doesn't begin a second conversation. You get the one that is there, and the page says if it isn't where you chose last.
+
 ### When there is no copy
 
 | Case | What Flab does |
 | --- | --- |
 | The product isn't a Git repository, or has no commit yet | Says why, and offers "my folder" or an empty one |
-| The product has several repositories | You choose one. The first is the default. |
+| The product has several repositories | You choose one. The first is the default. Yours stays chosen as long as the product has it. If it hasn't any more, the page says so, and you choose again where it works. |
 | Making the copy fails, for example in a partial clone | Shows what Git said. Your message stays in the field. |
 | A large repository | Works. 50,000 files with 440 MB took 3.5 s, and as much space for each conversation ([experiment 25](../experiments/0025-what-a-conversation-needs.md)). The screen says that it's copying. |
 

@@ -32,11 +32,10 @@ const {
   onLook,
 }: Props = $props()
 
-const where = $derived(wish.where)
+const where = $derived(wish.at(wish.chosen === FLAB ? FLAB : product))
 const type = $derived(wish.type(product))
 const inFlab = $derived(wish.chosen === FLAB)
-/** What is known of the Flab repository, and not of the product before. */
-const flab = $derived(inFlab && wish.looksAtFlab ? where : undefined)
+const flab = $derived(inFlab ? where : undefined)
 const about = $derived(wish.about[wish.engine])
 const count = $derived(where?.changed.length ?? 0)
 const left = $derived(count - wish.taken.size)

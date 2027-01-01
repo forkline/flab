@@ -250,7 +250,7 @@ export class Drafts {
     return [...ids]
   }
 
-  /** The same text for something else, such as another place, so it needs another key. */
+  /** The same text for something else, so it needs another key. */
   renew(id: string) {
     const draft = this.of(id)
     if (draft) this.#set(id, { ...draft, key: crypto.randomUUID() })
