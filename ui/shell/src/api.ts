@@ -1110,10 +1110,13 @@ export class Refusal extends Error {
   status: number
   /** Of what was refused because it changed: the revision that it is at, where Flab says it. */
   revision: number | undefined
-  constructor(status: number, message: string, revision?: number) {
+  /** The one that an earlier request with the same key made, with other choices. */
+  conversation: string | undefined
+  constructor(status: number, message: string, revision?: number, conversation?: string) {
     super(message)
     this.status = status
     this.revision = revision
+    this.conversation = conversation
   }
   override toString() {
     return this.message

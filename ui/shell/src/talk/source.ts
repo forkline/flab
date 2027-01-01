@@ -202,12 +202,13 @@ export interface TakenBack {
 }
 
 /**
- * - `refused`: nothing happened, and `reason` says why.
+ * - `refused`: nothing happened, and `reason` says why. With a `conversation`, the message had arrived
+ *   there, and was sent again with other choices.
  * - `unknown`: nobody can tell. Asking again with the same `key` is safe.
  */
 export type Talked =
   | { result: 'done'; conversation: Conversation; taken_back?: TakenBack[] }
-  | { result: 'refused'; reason: string }
+  | { result: 'refused'; reason: string; conversation?: string | undefined }
   | { result: 'unknown'; reason?: string | undefined }
 
 /** A conversation with the places where the words are. Every `text` in it is data. */
@@ -346,6 +347,8 @@ export interface EngineCheck {
 export interface Talks {
   /** All of them, the newest first, with what each takes on the disk. */
   all(): Promise<{ conversations: ConversationSummary[]; more: boolean; left?: LeftOver[] }>
+  /** This one as it is now. Nothing if nobody can say it. */
+  one(id: string): Promise<Conversation | undefined>
   /** Whether there is surely no conversation with this id. */
   isGone(id: string): Promise<boolean>
   /** How far removing its private copy is. It only looks. Nothing if Flab doesn't say it. */
@@ -426,7 +429,7 @@ export function talksOf({ get, post, pathOf }: Core): Talks {
     } catch (error) {
       // Flab says no before it does anything. When it fails, it may have done a part.
       if (error instanceof Refusal && error.status < 500)
-        return { result: 'refused', reason: error.message }
+        return { result: 'refused', reason: error.message, conversation: error.conversation }
       return { result: 'unknown', reason: error instanceof Refusal ? error.message : undefined }
     }
   }
@@ -463,6 +466,7 @@ export function talksOf({ get, post, pathOf }: Core): Talks {
       }
     },
     all: () => get('conversations?sizes=true&limit=500') as ReturnType<Talks['all']>,
+    one: (id) => (get(pathOf('conversations', id)) as Promise<Conversation>).catch(() => undefined),
     async isGone(id) {
       try {
         await get(pathOf('conversations', id))
@@ -577,6 +581,7 @@ export const noTalks: Talks = {
   begin: refused,
   all: async () => ({ conversations: [], more: false }),
   search: async () => ({ conversations: [], more: false }),
+  one: async () => undefined,
   isGone: async () => false,
   copyRemoval: async () => undefined,
   remove: async () => ({ result: 'refused', reason }),

@@ -18,7 +18,7 @@ The process that holds an engine must not be the page or the core, or a restart 
 
 | File | What is in it | Who writes it |
 | --- | --- | --- |
-| `conversation.json` | What doesn't change: when, who, product, place, commit, engine | The core, once |
+| `conversation.json` | What doesn't change: when, who, product, place, commit, engine, and [what it was asked for with](0055-where-a-conversation-works.md#what-you-chose-stays-chosen) | The core, once |
 | `said.jsonl` | What people did: messages with what went along, answers to requests, "Stop", titles | The core, a line each |
 | `events.jsonl` | What happened: the engine's messages as they came, starts, ends, the use of remembered answers | The runner |
 | `repo.git`, `worktree` or `files` | The private copy, or the empty folder | |

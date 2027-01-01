@@ -105,7 +105,13 @@ export class Drafts {
   }
 
   /** Keeps what has something to keep, with a new key, because it is another message now. */
-  #make(id: string, text: string, from: string | undefined, along: Card[]) {
+  #make(
+    id: string,
+    text: string,
+    from: string | undefined,
+    along: Card[],
+    key: string = crypto.randomUUID(),
+  ) {
     const has = text !== '' || along.length > 0
     const instead = this.of(id)?.instead
     const kept = {
@@ -113,7 +119,7 @@ export class Drafts {
       ...(along.length > 0 && { along }),
       ...(instead && text.trim() && { instead }),
     }
-    this.#set(id, has ? { text, key: crypto.randomUUID(), ...kept } : undefined)
+    this.#set(id, has ? { text, key, ...kept } : undefined)
   }
 
   /** The person changed it. What a tool wrote stays in it, so it goes on saying so. */
@@ -133,9 +139,10 @@ export class Drafts {
 
   /**
    * Adds these cards. One about the same thing takes the place of the earlier one. Says which ones
-   * didn't fit.
+   * didn't fit. With `byItself`, Flab does it and not the person. So it stays their message, with its
+   * key, and if it had arrived with other cards, Flab can say so.
    */
-  attach(id: string, cards: readonly Card[]): Card[] {
+  attach(id: string, cards: readonly Card[], byItself = false): Card[] {
     const draft = this.of(id)
     const along = [...(draft?.along ?? [])]
     const left: Card[] = []
@@ -145,14 +152,15 @@ export class Drafts {
       else if (along.length < mostCards) along.push(card)
       else left.push(card)
     }
-    this.#make(id, draft?.text ?? '', draft?.from, along)
+    this.#make(id, draft?.text ?? '', draft?.from, along, byItself ? draft?.key : undefined)
     return left
   }
 
-  detach(id: string, at: number) {
+  /** `byItself` is as for `attach`. */
+  detach(id: string, at: number, byItself = false) {
     const draft = this.of(id)
     const along = draft?.along?.filter((_, one) => one !== at) ?? []
-    this.#make(id, draft?.text ?? '', draft?.from, along)
+    this.#make(id, draft?.text ?? '', draft?.from, along, byItself ? draft?.key : undefined)
   }
 
   /**

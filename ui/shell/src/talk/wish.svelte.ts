@@ -41,7 +41,9 @@ export class Wish {
   #turn = 0
   #product = $state('')
   /** The repository of that product, once the person chose one or saw which one it is. */
-  #repository: string | undefined
+  #repository = $state<string>()
+  /** All of that product, which stay known while Flab looks at one and when it can't. */
+  #repositories = $state.raw<string[]>([])
 
   constructor(talks: Talks, usual?: Usual) {
     this.#talks = talks
@@ -117,6 +119,15 @@ export class Wish {
     return this.#product === product ? this.where : undefined
   }
 
+  /** The repositories to choose from, and the one that is chosen, whether Flab can look at it or not. */
+  repositories(product: string) {
+    return this.#product === product ? this.#repositories : []
+  }
+
+  isRepository(name: string) {
+    return this.#repository === name
+  }
+
   /**
    * Looks at the folder of the product, or your Flab repository, which changes nothing in it.
    * Without a `repository` it stays the one that it was.
@@ -132,6 +143,7 @@ export class Wish {
       // A file of the same name in another repository is another file.
       this.taken.clear()
     }
+    if (product !== this.#product) this.#repositories = []
     this.#product = product
     this.problem = undefined
     if (!product) return
@@ -148,6 +160,7 @@ export class Wish {
           this.taken.clear()
         }
         this.#repository = where.repository
+        this.#repositories = where.repositories
       }
       this.where = where
       const known = new Set(where.changed.filter(({ stays }) => !stays).map(({ path }) => path))

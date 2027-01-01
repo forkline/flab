@@ -75,14 +75,25 @@ Two conversations in "my folder" are allowed. Where you choose the place, and in
 
 What you choose is for the product that it was chosen for, also before Flab has looked there. A file that you ticked is one of that repository, and never the one of the same name in another.
 
-If nobody answers for a first message, the page sends it again by itself only while the place, the engine, the model, the mode and the commit are what they were. Otherwise it says what changed, keeps the message, and waits until you press "Send", which sends it with what the page shows then. It keeps its key, so a message that had arrived doesn't begin a second conversation. You get the one that is there, and the page says if it isn't where you chose last.
+If nobody answers for a first message, the page sends it again by itself only while the place, the engine, the model, the mode and the commit are what they were. Otherwise it says what changed, keeps the message, and waits until you press "Send", which sends it with what the page shows then.
+
+It keeps its key, also after the page was opened again, so the core knows a message that had arrived. The core keeps what each conversation was asked for with: the place with its repository, commit and files, the engine, the model and the mode, as they came. It compares that, and not what became of it, because a default or the checkout can have moved on since.
+
+| The same key comes with | What the core does |
+| --- | --- |
+| The same message and the same choices | Goes on with the conversation that is there. It starts its runner if none works on it. |
+| Anything else, or the conversation is from a version of Flab that didn't keep this | Starts nothing and makes nothing. It answers with the id of the conversation that is there. |
+
+On the second answer, the page says in which conversation the message had arrived and where that one works, and offers to open it. It opens nothing by itself, and the words stay in the field. Who presses "Send" after that wants a new conversation, so it begins one with what is chosen then.
+
+"Send" waits for half a second when the choices or the files that would go along have changed, so nothing goes along that appeared only as you pressed.
 
 ### When there is no copy
 
 | Case | What Flab does |
 | --- | --- |
 | The product isn't a Git repository, or has no commit yet | Says why, and offers "my folder" or an empty one |
-| The product has several repositories | You choose one. The first is the default. Yours stays chosen as long as the product has it. If it hasn't any more, the page says so, and you choose again where it works. |
+| The product has several repositories | You choose one. The first is the default. Yours stays chosen as long as the product has it. If it hasn't any more, the page says so, and you choose again where it works. If Flab can't look at yours, the others stay there to choose from. |
 | Making the copy fails, for example in a partial clone | Shows what Git said. Your message stays in the field. |
 | A large repository | Works. 50,000 files with 440 MB took 3.5 s, and as much space for each conversation ([experiment 25](../experiments/0025-what-a-conversation-needs.md)). The screen says that it's copying. |
 

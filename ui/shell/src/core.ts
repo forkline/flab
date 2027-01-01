@@ -90,7 +90,8 @@ export function coreSource(access: Access): Source {
     const answer = await response.json().catch(() => {
       throw new NoReply()
     })
-    throw new Refusal(response.status, sentence(String(answer.error)), answer.revision)
+    const { error, revision, conversation } = answer
+    throw new Refusal(response.status, sentence(String(error)), revision, conversation)
   }
 
   async function get(path: string) {

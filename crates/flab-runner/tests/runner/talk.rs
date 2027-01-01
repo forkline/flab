@@ -38,6 +38,7 @@ impl Chat {
             place,
             automation: None,
             makes: None,
+            asked: None,
             engine: Engine {
                 name: "test".into(),
                 command,

@@ -8,7 +8,7 @@ import { onDestroy, tick, untrack } from 'svelte'
 import { type FlabApi, Refusal } from '../api.ts'
 import { type KnownModels, ModelsOf, nameOfModel } from '../form/models.svelte.ts'
 import Icon from '../Icon.svelte'
-import { exactly, untitled, visibly } from '../visibly.ts'
+import { exactly, quoted, untitled, visibly } from '../visibly.ts'
 import { type Watched, watched } from '../watched.svelte.ts'
 import About from './About.svelte'
 import AddSelected from './AddSelected.svelte'
@@ -438,25 +438,17 @@ const unknown = $derived.by(() => {
   const known = talk?.commands
   return name !== undefined && known !== undefined && !known.includes(name) ? name : undefined
 })
-/** The first message of a new one, as the person chose what it is for. */
-interface Begins {
-  wanted: New
-  sign: string
-  files: string
-  folder: string | undefined
-}
 interface Outgoing {
   id: string
   text: string
   along: Card[]
   key: string
-  begins?: Begins
+  /** For the first message of a new one: what was chosen for it. */
+  begins?: { sign: string; files: string }
   send(): Promise<Talked>
 }
 /** What was sent and not answered yet. */
 let outgoing = $state.raw<Outgoing>()
-/** First messages that may have arrived, because nobody answered for them. */
-let unanswered: Outgoing[] = []
 let phase = $state<'writing' | 'sending' | 'unknown'>('writing')
 /**
  * A message is on its way to this conversation, so what the line said before may be over. Not while
@@ -466,10 +458,11 @@ const isSending = $derived(
   phase === 'sending' && live && conversation !== null && outgoing?.id === conversation.id,
 )
 /** What went wrong, by conversation. It is only said where it happened. */
-let problems = $state.raw<Record<string, string | undefined>>({})
+let problems = $state.raw<Record<string, { text: string; opens?: string | undefined } | undefined>>({})
 const problem = $derived(problems[draftId])
-function report(id: string, text?: string) {
-  problems = { ...problems, [id]: text }
+/** With `opens`, the person can go to that conversation from there. */
+function report(id: string, text?: string, opens?: string) {
+  problems = { ...problems, [id]: text ? { text, opens } : undefined }
 }
 let showsAbout = $state(false)
 /** All conversations, over everything, and what is asked about first. */
@@ -644,7 +637,9 @@ const askSign = $derived(
 const sendSign = $derived(
   JSON.stringify([
     conversation?.id,
-    conversation ? [talk?.chosen_model, talk?.chosen_mode] : wish.sign(product),
+    conversation
+      ? [talk?.chosen_model, talk?.chosen_mode]
+      : [wish.sign(product), wish.files(product)],
     conversation ? '' : services.workOn?.ref.id,
     conversation ? '' : isShown,
     cards.map(({ title, text }) => [title, text]),
@@ -871,14 +866,14 @@ function send(event: Event) {
             ? 'Flab can’t use your Flab repository. Set it up, or choose something else below the field.'
             : 'Flab is still looking at your Flab repository. Send it again in a moment.'
           : wish.problem
-            ? 'Flab can’t look at the folder of this product. Choose an empty folder, or no product.'
+            ? `Flab can’t look at the folder of this product. Choose ${wish.repositories(product).length > 1 ? 'another repository, ' : ''}an empty folder, or no product.`
           : 'Flab is still looking at the folder of this product. Send it again in a moment.',
     )
     return
   }
   const { engine, model, mode } = wish
   const work = making ? undefined : services.workOn?.ref.id
-  // The key stays the same wherever it goes: if this arrived before, Flab gives that one back.
+  // The key stays the same wherever it goes. If this arrived before with other choices, Flab says so.
   const wanted: New = {
     text,
     key,
@@ -895,12 +890,7 @@ function send(event: Event) {
     ...(making && { makes: { ...(making.tool && { tool: making.tool }) } }),
     ...(making?.workspace && { workspace: { name: making.workspace } }),
   }
-  const begins = {
-    wanted,
-    sign: wish.sign(product),
-    files: wish.files(product),
-    folder: foundHere?.folder,
-  }
+  const begins = { sign: wish.sign(product), files: wish.files(product) }
   outgoing = { id: fresh, text, along, key, begins, send: () => talks.begin(wanted) }
   void deliver()
 }
@@ -921,7 +911,10 @@ function changedSince({ begins }: Outgoing) {
 // What the person replaced is never sent after them, and nothing goes to another place by itself.
 $effect(() => {
   if (phase !== 'unknown' || !outgoing || outgoing.id !== draftId) return
-  const isSame = isStill(outgoing)
+  // Flab can have put other cards with a first message, for what was chosen since.
+  const isSame = outgoing.begins
+    ? drafts.of(draftId)?.key === outgoing.key
+    : isStill(outgoing)
   const changed = changedSince(outgoing)
   if (isSame && !changed) return
   outgoing = undefined
@@ -934,16 +927,29 @@ $effect(() => {
   )
 })
 
-/** Whether the conversation has what this message was to begin it with, as far as it says. */
-function isFrom({ place, engine, model }: Conversation, { begins }: Outgoing) {
-  if (!begins || !place) return false
-  const { wanted, folder } = begins
-  if (wanted.engine && wanted.engine !== engine) return false
-  if (wanted.model && wanted.model !== model) return false
-  if (place.type === 'copy' && wanted.place.type === 'copy')
-    return place.commit === wanted.place.commit
-  const type = wanted.place.type === 'flab' ? 'folder' : wanted.place.type
-  return place.type === type && (place.type !== 'folder' || place.path === folder)
+/**
+ * This message had arrived, and with other choices than it was sent with now. Nothing began. Whoever
+ * presses “Send” after reading that wants a new one, so the same words are another message then.
+ */
+async function hadArrived(mine: Outgoing, there: string) {
+  const one = await talks.one(there)
+  if (outgoing !== mine) return
+  outgoing = undefined
+  phase = 'writing'
+  if (drafts.of(mine.id)?.key === mine.key) drafts.renew(mine.id)
+  sends.touch()
+  const engine = [one?.engine, one?.model].filter(Boolean).join(', ')
+  const where = one?.place && placeIn(one).replace(/^I/, 'i')
+  const says = one
+    ? `, in ${quoted(one.title || untitled)}.${where ? ` That conversation works ${where}${engine && `, with ${visibly(engine)}`}.` : ''}`
+    : ' in another conversation.'
+  report(
+    mine.id,
+    `Your message had already arrived${says} Nothing new began. Send it again to begin a new one with what you chose below.`,
+    there,
+  )
+  // The person sees what would go along now.
+  lookAgain()
 }
 
 async function deliver() {
@@ -952,7 +958,6 @@ async function deliver() {
   phase = 'sending'
   report(mine.id)
   const result = await mine.send()
-  if (mine.begins && result.result === 'unknown') unanswered.push(mine)
   if (outgoing !== mine) return
   if (result.result === 'done') {
     outgoing = undefined
@@ -963,12 +968,6 @@ async function deliver() {
       return
     }
     const made = result.conversation.ref
-    const earlier = unanswered.some((one) => one.key === mine.key && isFrom(result.conversation, one))
-    const before =
-      earlier && !isFrom(result.conversation, mine)
-        ? 'Your message had arrived the first time. So this one works with what you had chosen then.'
-        : ''
-    unanswered = unanswered.filter((one) => one.key !== mine.key)
     // Somebody writes another new one, such as in another workspace. What is there stays with it.
     const at = document.activeElement?.closest('.strip.new')
     const isElsewhere = !making && !!at && at !== root
@@ -990,24 +989,16 @@ async function deliver() {
       // Words that changed under somebody's fingers aren't sent by the next `Enter`.
       if (!goes && left) sends.touch()
     }
-    const said = [before, left && notPutBack(left)].filter(Boolean).join(' ')
+    const said = left && notPutBack(left)
     if (said) report(made.id, said)
     await tick()
     if (hadKeyboard) focusField()
     return
   }
+  if (mine.begins && result.result === 'refused' && result.conversation)
+    return hadArrived(mine, result.conversation)
   phase = result.result === 'unknown' ? 'unknown' : 'writing'
-  // The product is another one now, and a message begins one conversation and no second one.
-  const isThere =
-    result.result === 'refused' &&
-    unanswered.some((one) => one.key === mine.key) &&
-    /key was already used in conversation/i.test(result.reason)
-  report(
-    mine.id,
-    isThere
-      ? 'Your message had arrived the first time, with what you had chosen then. Look for it in your conversations. It isn’t sent a second time.'
-      : reasonFor(result),
-  )
+  report(mine.id, reasonFor(result))
   if (phase === 'unknown') return
   outgoing = undefined
   // Such as a file that isn't there any more. The person sees what there is now.
@@ -1311,17 +1302,17 @@ function hintFor() {
 }
 
 const help = $derived(talk?.held ? helpFor(talk.held) : undefined)
+/** Where this one was begun to work. */
+function placeIn({ place, product }: Conversation) {
+  if (place?.type === 'copy') return `In a private copy${product ? ` of ${visibly(product)}` : ''}`
+  return place?.type === 'folder'
+    ? `In your ${place.flab ? 'Flab repository' : 'own folder'}, ${visibly(place.path)}`
+    : 'In an empty folder'
+}
 /** Where it works and how much it asks, in one line below the field. */
 const whereIs = $derived.by(() => {
   if (!talk?.place) return ''
-  const { place, product, copy_removed: isRemoved } = talk
-  const where = isRemoved
-    ? 'Its private copy was removed'
-    : place.type === 'copy'
-      ? `In a private copy${product ? ` of ${visibly(product)}` : ''}`
-      : place.type === 'folder'
-        ? `In your ${place.flab ? 'Flab repository' : 'own folder'}, ${visibly(place.path)}`
-        : 'In an empty folder'
+  const where = talk.copy_removed ? 'Its private copy was removed' : placeIn(talk)
   return talk.closing ? `${where} · ${visibly([talk.engine, talk.model].filter(Boolean).join(', '))}` : where
 })
 const isOwn = $derived(talk?.place?.type === 'folder')
@@ -1602,7 +1593,19 @@ $effect(() => {
           </span>
         </p>
       {/if}
-      {#if problem}<p class="one problem wrong" role="alert"><span>{problem}</span></p>{/if}
+      {#if problem}
+        <div class="one problem wrong" role="alert">
+          <span>{problem.text}</span>
+          {#if problem.opens}
+            {const id = $derived(problem.opens)}
+            <button
+              onclick={() => onChoose({ connection: 'local', kind: 'flab/conversation', id })}
+            >
+              Open it
+            </button>
+          {/if}
+        </div>
+      {/if}
       {#if comesBack}
         <p class="one problem wrong" role="alert">
           <span>Something went wrong with your answer before. That question comes back after this one.</span>

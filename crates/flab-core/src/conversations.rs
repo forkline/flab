@@ -3,7 +3,7 @@
 //! Whoever writes to an engine, or allows it something, can run commands with your user account. So
 //! every operation here that changes something begins with [`may_talk`].
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, PoisonError, Weak};
@@ -17,7 +17,7 @@ use flab_runner::talk::{
 };
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 use tokio::sync::{OnceCell, watch};
 
 use crate::definitions::{Settings, checked_model};
@@ -306,7 +306,8 @@ pub struct NewConversation {
     /// One that counts as yours. Without one, the engine's title, or the beginning of the message.
     pub title: Option<String>,
     /// Any text that is new for each conversation a person wants. Asking twice with the same key
-    /// makes one, so a client that got no reply can safely ask again.
+    /// makes one, so a client that got no reply can safely ask again. With another message, place,
+    /// engine, model or mode it is refused, and the refusal names the conversation that is there.
     pub key: Option<String>,
     /// The id of the work item that it works on. Only a person on Flab's page can say that.
     pub works_on: Option<String>,
@@ -1037,6 +1038,9 @@ impl Core {
         if first != Some(message(new.text.clone(), new.along.clone()))
             || conversation.summary.product != new.product
             || conversation.summary.makes != new.makes
+            // What was asked for, and not what came of it: a default or the checkout can have
+            // moved on since, and the same request is still the same.
+            || talk::Conversation::load(&dir)?.asked != Some(asked(new))
             || new.workspace.as_ref().is_some_and(|wish| {
                 let bound = conversation.summary.workspace.as_ref();
                 bound.is_none_or(|bound| wish.name.is_some() && bound.name != wish.name)
@@ -1044,7 +1048,7 @@ impl Core {
         {
             return Err(used_before(id));
         }
-        // The earlier one may have ended before it came to this.
+        // The earlier request may have ended before it came to this.
         self.have_runner(id).await?;
         self.conversation(id)
     }
@@ -1087,6 +1091,7 @@ impl Core {
                 mode: new.mode.clone(),
             },
             makes: new.makes.clone(),
+            asked: Some(asked(new)),
         })
     }
 
@@ -1399,10 +1404,33 @@ fn message(text: String, along: Vec<Card>) -> What {
     What::Message { text, along }
 }
 
+/// The choices of a request. Files are the same ones in any order.
+fn asked(new: &NewConversation) -> Value {
+    let sorted = |paths: &[String]| paths.iter().cloned().collect::<BTreeSet<_>>();
+    let place = new.place.as_ref().map(|place| match place {
+        NewPlace::Copy {
+            repository,
+            commit,
+            taken,
+            included,
+        } => json!({
+            "type": "copy",
+            "repository": repository,
+            "commit": commit,
+            "taken": sorted(taken),
+            "included": included.as_deref().map(sorted),
+        }),
+        NewPlace::Folder { repository } => json!({"type": "folder", "repository": repository}),
+        NewPlace::Flab {} => json!({"type": "flab"}),
+        NewPlace::Empty {} => json!({"type": "empty"}),
+    });
+    json!({"place": place, "engine": new.engine, "model": new.model, "mode": new.mode})
+}
+
 fn used_before(id: &str) -> Error {
-    Error::Conflict(format!(
-        "the key was already used in conversation {id}, for something else"
-    ))
+    Error::UsedBefore {
+        conversation: id.to_owned(),
+    }
 }
 
 fn check_key(key: Option<&str>) -> Result<()> {
@@ -1650,6 +1678,67 @@ mod tests {
         assert_eq!(starts[1].name, "Third");
         assert_eq!(starts[1].starts[0].file, "third.json");
         assert_eq!(starts[0].starts[0].file, ".mcp.json");
+    }
+
+    /// The conversation is there, and its message waits. It must not begin where nobody wants it now.
+    #[tokio::test]
+    async fn another_place_starts_nothing_where_an_earlier_request_found_no_runner() {
+        let dir = tempfile::tempdir().unwrap();
+        let (data, shop) = (dir.path().join("data"), dir.path().join("shop"));
+        let product = dir.path().join("flab/products/shop");
+        for folder in [&shop, &product] {
+            fs::create_dir_all(folder).unwrap();
+        }
+        let about = "name: shop\nrepositories: [example.com/shop]\n";
+        fs::write(product.join("product.yaml"), about).unwrap();
+        fs::DirBuilder::new().mode(0o700).create(&data).unwrap();
+        let settings = json!({
+            "flab_repository": dir.path().join("flab"),
+            "repositories": {"example.com/shop": shop},
+            "engines": {"opencode": ["true"]},
+        });
+        fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+        // Counts its starts, and fails until `works` is there.
+        let script = format!(
+            "cd '{}'; echo x >> starts; test -e works",
+            dir.path().display()
+        );
+        let runner = ["sh", "-c", &script].map(Into::into).to_vec();
+        let core = Core::open(&data, runner).unwrap();
+        let starts = || fs::read_to_string(dir.path().join("starts")).unwrap();
+
+        let ask = |place: NewPlace| {
+            let new = NewConversation {
+                text: "Go".to_owned(),
+                product: Some("shop".to_owned()),
+                place: Some(place),
+                key: Some("once".to_owned()),
+                ..NewConversation::default()
+            };
+            let core = &core;
+            async move { core.talk(new, &Asker::page(None)).await }
+        };
+        let folder = || NewPlace::Folder { repository: None };
+        let failed = ask(folder()).await.unwrap_err();
+        assert!(matches!(failed, Error::Failed(_)), "{failed}");
+        assert_eq!(starts(), "x\n");
+        let list = core
+            .list_conversations(&ConversationFilter::default())
+            .unwrap();
+        let [there] = list.conversations.as_slice() else {
+            panic!("{list:?}")
+        };
+
+        fs::write(dir.path().join("works"), "").unwrap();
+        match ask(NewPlace::Empty {}).await {
+            Err(Error::UsedBefore { conversation }) => assert_eq!(conversation, there.reference.id),
+            other => panic!("{other:?}"),
+        }
+        assert_eq!(starts(), "x\n");
+
+        let same = ask(folder()).await.unwrap();
+        assert_eq!(same.summary.reference.id, there.reference.id);
+        assert_eq!(starts(), "x\nx\n");
     }
 
     #[tokio::test]

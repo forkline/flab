@@ -23,8 +23,7 @@ The test “in my own folder, the page says so in quiet words” in [talk.spec.t
 
 - The form took the first look at a folder for a change to another product, because it had looked at none before.
 - That this is what happened on GitHub is inferred. The page looked like it, and nothing else that was tried brings it about.
-
-- Reading the code for other ways to the same fault found three. The repository went back to the product's first one when Flab had been away. What was known of one product counted for the next one until the events came. And a first message that nobody had answered for went out again with the earlier choice, also if another one was made meanwhile.
+- Reading the code found three other ways in which a choice could be replaced. What counts now is in [0055](../decisions/0055-where-a-conversation-works.md#what-you-chose-stays-chosen).
 
 ## What follows
 
