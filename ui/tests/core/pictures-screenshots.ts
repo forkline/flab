@@ -139,10 +139,9 @@ async function take(theme: string, width: number, height: number) {
     await page.waitForTimeout(900)
     await page.screenshot({ path: join(folder, `${width}-${theme}-${what}.png`) })
   }
-  const rows = strip(page)
-    .getByRole('list', { name: 'Pictures that go along' })
-    .getByRole('listitem')
-  const arrived = (count: number) => expect(rows.filter({ hasText: ' × ' })).toHaveCount(count)
+  const along = strip(page).getByRole('list', { name: 'Pictures that go along' })
+  const rows = along.getByRole('listitem')
+  const arrived = (count: number) => expect(along.locator('li.there')).toHaveCount(count)
 
   await openTalk(page, bench)
   await field(page).fill('Why is the total of this refund one cent off?')

@@ -232,7 +232,7 @@ test('the words of Flab’s core are shown, and one that can work later is tried
   )
   await choosePictures(page, [png('later.png', 80, 40)])
   await expect(row(page, 'later.png').getByRole('alert')).toHaveText(
-    'too much waits ⟨202E⟩<b>already</b>',
+    'Too much waits ⟨202E⟩<b>already</b>.',
   )
   await page.unroute(/\/api\/pictures\?/)
   await click(page, 'Try again: “later.png”')
@@ -306,7 +306,7 @@ test('a kept “Send” ends with a line when the model changes', async ({ page,
   arrive()
   await isTaken(page, 'slow.png')
   change.resolve()
-  await expect(choice(page)).toHaveText(/Anthropic Large$/)
+  await expect(choice(page)).toHaveText(/Anthropic Large\s*$/)
   await expect(strip(page).getByText(changed)).toBeVisible()
   await expect(field(page)).toHaveValue('Second')
   await click(page, 'Send')
@@ -460,47 +460,59 @@ test('a photo that lies on its side stands upright, as it is and made smaller', 
   }
 })
 
-test('what is see-through stays so, also when a picture loses some detail', async ({
-  page,
-  create,
-  browserName,
-}) => {
-  const bench = await begin(page, create)
-  // The left quarter is see-through. The rest is flat, or has more detail than fits without loss.
-  const isThere = (x: number) => (x < 600 ? 0 : 255)
-  let last = 1
-  const any = () => {
-    last = (last * 48_271) % 2_147_483_647
-    return 90 + (last % 60)
+/** As in Safari, which gives a PNG when a page asks for WebP. */
+function writeNoWebp() {
+  const { toBlob, toDataURL } = HTMLCanvasElement.prototype
+  const instead = (type?: string) => (type === 'image/webp' ? 'image/png' : type)
+  HTMLCanvasElement.prototype.toBlob = function (done, type, quality) {
+    toBlob.call(this, done, instead(type), quality)
   }
-  const flat = paintedPng('flat.png', 2400, 1200, (x) => [40, 90, 200, isThere(x)])
-  const rich = paintedPng('rich.png', 2400, 1200, (x) => [any(), any(), any(), isThere(x)])
-  expect(rich.buffer.length).toBeGreaterThan(3_750_000)
-  await choosePictures(page, [flat, rich])
-  await expect(row(page, 'flat.png')).toContainText('Made smaller, from 2,400 × 1,200.')
-  await expect(row(page, 'rich.png')).toContainText('Made smaller, from 2,400 × 1,200.')
-  await click(page, 'Send')
-  await expect(answers(page)).toContainText('takes_pictures')
-  // WebKit writes no WebP, and JPEG has nothing for what is see-through, so it stands on white.
-  const isWebkit = browserName === 'webkit'
-  const [plain, detailed] = got(bench)
-  expect(plain?.mimeType).toBe('image/png')
-  expect(detailed?.mimeType).toBe(isWebkit ? 'image/jpeg' : 'image/webp')
-  expect(Buffer.from(detailed?.data ?? '', 'base64').length).toBeLessThanOrEqual(1_000_000)
-  for (const [given, behind] of [
-    [plain, 0],
-    [detailed, isWebkit ? 255 : 0],
-  ] as const) {
-    const { pixels } = await pixelsOf(page, given, [
-      [0.1, 0.5],
-      [0.9, 0.5],
-    ])
-    const [left, right] = pixels
-    expect(left?.[3]).toBe(behind)
-    if (behind) expect(Math.min(...(left ?? []))).toBeGreaterThan(245)
-    expect(right?.[3]).toBe(255)
+  HTMLCanvasElement.prototype.toDataURL = function (type, quality) {
+    return toDataURL.call(this, instead(type), quality)
   }
-})
+}
+
+for (const writesWebp of [true, false])
+  test(`what is see-through ${writesWebp ? 'stays so, also when a picture loses some detail' : 'stands on white where the browser writes no WebP'}`, async ({
+    page,
+    create,
+  }) => {
+    if (!writesWebp) await page.addInitScript(writeNoWebp)
+    const bench = await begin(page, create)
+    // The left quarter is see-through. The rest is flat, or has more detail than fits without loss.
+    const isThere = (x: number) => (x < 600 ? 0 : 255)
+    let last = 1
+    const any = () => {
+      last = (last * 48_271) % 2_147_483_647
+      return 90 + (last % 60)
+    }
+    const flat = paintedPng('flat.png', 2400, 1200, (x) => [40, 90, 200, isThere(x)])
+    const rich = paintedPng('rich.png', 2400, 1200, (x) => [any(), any(), any(), isThere(x)])
+    expect(rich.buffer.length).toBeGreaterThan(3_750_000)
+    await choosePictures(page, [flat, rich])
+    await expect(row(page, 'flat.png')).toContainText('Made smaller, from 2,400 × 1,200.')
+    await expect(row(page, 'rich.png')).toContainText('Made smaller, from 2,400 × 1,200.')
+    await click(page, 'Send')
+    await expect(answers(page)).toContainText('takes_pictures')
+    // JPEG has nothing for what is see-through, so there it stands on white.
+    const [plain, detailed] = got(bench)
+    expect(plain?.mimeType).toBe('image/png')
+    expect(detailed?.mimeType).toBe(writesWebp ? 'image/webp' : 'image/jpeg')
+    expect(Buffer.from(detailed?.data ?? '', 'base64').length).toBeLessThanOrEqual(1_000_000)
+    for (const [given, behind] of [
+      [plain, 0],
+      [detailed, writesWebp ? 0 : 255],
+    ] as const) {
+      const { pixels } = await pixelsOf(page, given, [
+        [0.1, 0.5],
+        [0.9, 0.5],
+      ])
+      const [left, right] = pixels
+      expect(left?.[3]).toBe(behind)
+      if (behind) expect(Math.min(...(left ?? []))).toBeGreaterThan(245)
+      expect(right?.[3]).toBe(255)
+    }
+  })
 
 test('one that would fill the memory is refused before it is opened', async ({ page, create }) => {
   await page.addInitScript(() => {
@@ -563,8 +575,8 @@ test('the name of a Mac’s screenshot reads the same at the field and in the me
   // A narrow space stands before “PM” there.
   const name = 'Screenshot 2026-12-31 at 3.04.05\u202fPM.png'
   await choosePictures(page, [png(name, 80, 40)])
-  await isTaken(page, name)
-  expect(await rows(page).locator('.words').first().textContent()).toBe(name)
+  await isTaken(page, 'Screenshot 2026-12-31')
+  expect(await rows(page).locator('.name').textContent()).toBe(name)
   await click(page, 'Send')
   const inMessage = said(page).getByRole('button', { name: /^Picture “Screenshot/ })
   await expect(inMessage).toHaveAttribute('title', name)
@@ -771,8 +783,10 @@ test('several stand in their message, and no address of one is kept', async ({ p
   const images = said(page).locator('img')
   await expect(images).toHaveCount(2)
   for (const image of await images.all()) await isDrawn(image)
-  // All of the wide one is seen, although the one beside it is higher.
+  // All of the wide one is seen, although the one beside it is higher, and large enough to tell what
+  // it is, although no words make the message wide.
   const wide = await images.first().boundingBox()
+  expect(wide?.width).toBeGreaterThan(200)
   expect((wide?.width ?? 0) / (wide?.height ?? 1)).toBeCloseTo(300 / 200, 1)
   await said(page)
     .getByRole('button', { name: /^Picture “two.png”/ })
