@@ -108,7 +108,9 @@ cd .. && exec git-upload-pack served.git
 `,
   )
   chmodSync(bench.path('home/fake-ssh'), 0o755)
-  bench.git('shop', 'config', 'core.sshCommand', bench.path('home/fake-ssh'))
+  // In the person's own settings: a checkout can't name a program for it.
+  bench.write('home/gitconfig', `[core]\n\tsshCommand = ${bench.path('home/fake-ssh')}\n`)
+  bench.variables.GIT_CONFIG_GLOBAL = bench.path('home/gitconfig')
   bench.git('shop', 'remote', 'add', 'origin', 'git@github.com:ana/shop.git')
 
   const commits: Pulls = {
@@ -755,4 +757,77 @@ test('a stranger’s branch takes no note of the product unless it is ticked', a
   await expect(dialog.getByText('Notes that go along: cents')).toBeVisible()
   await dialog.getByLabel('cents').scrollIntoViewIfNeeded()
   await picture(page, 'notes-stranger')
+})
+
+test('what the checkout says about signing in and isn’t used is said', async ({ page, create }) => {
+  const { bench } = await prepare(create)
+  bench.git('shop', 'config', 'http.proxy', 'http://robin:secret@example.com')
+  await page.setViewportSize(sizes[0])
+  await openBoard(page, bench)
+  await check(page, 'Round to the nearest cent')
+  const dialog = form(page)
+  await expect(dialog).toContainText("Flab doesn't use `http.proxy`")
+  await expect(dialog).toContainText('git config --global')
+  await expect(dialog).not.toContainText('secret')
+  await look(page, 'unused')
+})
+
+test('a tool has a pull request checked here if it reads tickets', async ({ page, create }) => {
+  const { bench } = await prepare(create)
+  const main = `import { connect } from '@forkline/flab-tool'
+const flab = await connect()
+const said = document.body.appendChild(document.createElement('p'))
+for (const id of ['ana/shop#61', 'ana/shop#999']) {
+  const button = document.body.appendChild(document.createElement('button'))
+  button.textContent = 'Check ' + id
+  button.onclick = async () => {
+    const ref = { connection: 'requests', kind: 'flab/ticket', id }
+    const { result, reason } = await flab.request('flab/branch.check', ref)
+    said.textContent += result + ': ' + reason + '; '
+  }
+}
+`
+  for (const [title, reads] of [
+    ['Asker', ''],
+    ['Reader', 'reads: [flab/ticket]\n'],
+  ] as const) {
+    const rights = `${reads}requests: [flab/branch.check]\n`
+    bench.write(
+      `flab/tools/${title.toLowerCase()}/extension.yaml`,
+      `kind: tool\ntitle: ${title}\n${rights}`,
+    )
+    bench.write(`flab/tools/${title.toLowerCase()}/main.ts`, main)
+  }
+  const board = await openBoard(page, bench)
+  await expect(board.locator('li').filter({ hasText: 'Round to the nearest cent' })).toBeVisible()
+  const out =
+    'refused: Flab can’t check this here. Either it isn’t an open pull request, or “reads” in extension.yaml doesn’t have flab/ticket.; '
+  const press = async (title: string, id: string) => {
+    await tool(page, title)
+      .getByRole('button', { name: `Check ${id}`, exact: true })
+      .click()
+  }
+  const open = async (title: string) => {
+    await command(page, `Open ${title}`)
+    await expect(tool(page, title).getByRole('button').first()).toBeVisible()
+    // So long after typing in Flab's own field that the press counts.
+    await page.waitForTimeout(6_500)
+  }
+
+  await open('Asker')
+  await press('Asker', 'ana/shop#61')
+  await expect(tool(page, 'Asker').locator('p')).toHaveText(out)
+  // A tool does two things in three seconds at most.
+  await page.waitForTimeout(3_100)
+  await press('Asker', 'ana/shop#999')
+  await expect(tool(page, 'Asker').locator('p')).toHaveText(out + out)
+  await expect(form(page)).toHaveCount(0)
+
+  await open('Reader')
+  await press('Reader', 'ana/shop#999')
+  await expect(tool(page, 'Reader').locator('p')).toHaveText(out)
+  await page.waitForTimeout(3_100)
+  await press('Reader', 'ana/shop#61')
+  await expect(form(page)).toContainText('a pull request by robin')
+  expect(await runsIn(bench)).toEqual([])
 })

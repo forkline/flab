@@ -17,6 +17,7 @@ import type {
   Work,
 } from '@forkline/flab-tool'
 import { isPullRequest } from '@forkline/flab-tool'
+import { hostBehindName } from '@forkline/flab-tool/address'
 import {
   type ActionValues,
   type Manifest,
@@ -61,7 +62,7 @@ import DayEndRun from './DayEndRun.svelte'
 import { eodChanges } from './eod.svelte.ts'
 import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
-import { type Consent, type Hold, valuesOf, type Would } from './host.ts'
+import { type Consent, type Hold, notCheckedHere, outOfReach, valuesOf, type Would } from './host.ts'
 import LinksForm, { type LinkWords } from './LinksForm.svelte'
 import { latePanels } from './late-automations.svelte.ts'
 import { add, addInSight, panelsIn, type Spot } from './layout.ts'
@@ -101,6 +102,7 @@ import { type Adds, actionsOn, isSameRef, rowOf, titleOfKind } from './shared.ts
 import ThingView from './ThingView.svelte'
 import ToolsRoom from './ToolsRoom.svelte'
 import { Drafts } from './talk/drafts.svelte.ts'
+import Finder from './talk/Finder.svelte'
 import { createGoalCards } from './talk/goal.ts'
 import { brings, bringTo } from './talk/keyboard.ts'
 import { createNotesCard } from './talk/notes-card.svelte.ts'
@@ -852,7 +854,7 @@ $effect(() => {
   untrack(() => void readyNow?.read())
 })
 /** How much of what Flab needs is missing. */
-const toDo = $derived(readyNow?.now ? toDos(readyNow.now).length : 0)
+const toDo = $derived(readyNow?.now ? toDos(readyNow.now, readyNow.tries.going).length : 0)
 
 /** Flab sends no events for products and some mistakes in tools, because you change their files with your own editor. */
 function lookAgain() {
@@ -1320,8 +1322,9 @@ const tight = new MediaQuery('width < 1000px')
  * it opens, and then the field to write in would be behind it.
  */
 let visible = $state<number>()
+const low = $derived((visible ?? innerHeight) < 480)
 /** So little that only the panel fits. */
-const cramped = $derived(phone.current && (visible ?? innerHeight) < 480)
+const cramped = $derived(phone.current && low)
 
 function measure() {
   const { height = innerHeight, scale = 1 } = visualViewport ?? {}
@@ -1528,6 +1531,7 @@ async function putPanel(id: string, made: MadePanel) {
 
 let dialog = $state<
   | 'commands'
+  | 'finder'
   | 'start'
   | 'check'
   | 'new-work'
@@ -1540,6 +1544,8 @@ let dialog = $state<
   | 'new-workspace'
   | 'workspaces'
 >()
+/** What the list of all conversations looks for when it opens. */
+let findWords = $state('')
 /** The pull request to check here, or a branch that the person names. `answer` as in `startFrom`. */
 let checking = $state.raw<{ ticket?: Ticket; answer?: (started: boolean) => void }>({})
 /** What the form for the end of the day begins with. */
@@ -1604,6 +1610,7 @@ const commands = $derived<Command[]>([
     : []),
   { label: 'New product note', group: 'Work', run: () => void editNote({}) },
   { label: 'New conversation', group: 'Conversation', run: () => showTalk(null) },
+  { label: 'Find or delete conversations', group: 'Conversation', words: 'all old search', run: () => findTalk('') },
   { label: 'Look at this repository with me', group: 'Conversation', run: () => lookAt(product?.name) },
   ...(Object.keys(SET_UP) as SetUp[]).map((what) => ({
     label: SET_UP[what].command,
@@ -1768,6 +1775,11 @@ async function setUpEod() {
   if (dialog) return
   eodOwn = found?.own
   dialog = 'eod-form'
+}
+
+function findTalk(words: string) {
+  findWords = words
+  dialog = 'finder'
 }
 
 /** What had the keyboard before a dialog opened. */
@@ -2086,7 +2098,7 @@ function checkHere(ticket?: Ticket, answer?: (started: boolean) => void) {
 /** Flab's own form is the question here: it says whose code it is, and only the person starts it. */
 async function checkForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   const pull = await pullOf(target)
-  if (!pull) return { result: 'refused', reason: 'Flab can’t check this here. It isn’t an open pull request.' }
+  if (!pull) return { result: 'refused', reason: notCheckedHere }
   if (isWithoutProduct()) {
     return { result: 'refused', reason: 'There is no product yet. Add one in Setup.' }
   }
@@ -2220,7 +2232,7 @@ async function askForNewWork(
   if (kind === 'flab/ticket') {
     const ticket = (await readOnce(target).catch(() => undefined)) as Ticket | undefined
     // The item keeps the address, and it's what finds the item again.
-    if (!ticket) return { result: 'refused', reason: 'Flab doesn’t have this ticket any more.' }
+    if (!ticket) return { result: 'refused', reason: outOfReach(kind) }
     if (ticket.url !== url)
       return { result: 'refused', reason: 'The `url` has to be the address of the ticket.' }
   }
@@ -2298,6 +2310,8 @@ async function askForOther(
   values: ActionValues,
   way: Way,
 ): Promise<ActionResult | undefined> {
+  // Before anything is read, so that the answer is the same for each thing of another kind.
+  if (target.kind !== 'flab/run') return { result: 'refused', reason: 'This needs a run.' }
   let run: Run
   try {
     run = (await readOnce(target)) as Run
@@ -2305,7 +2319,6 @@ async function askForOther(
     return { result: 'refused', reason: String(error) }
   }
   const who = `The tool ${quoted(tool.title)} in ${folderOf(tool)} wants to do this.`
-  if (target.kind !== 'flab/run') return { result: 'refused', reason: 'This needs a run.' }
   if (action === 'flab/run.resume') {
     if (run.state !== 'unknown') return { result: 'refused', reason: 'The run doesn’t need this.' }
     return askOr({
@@ -2614,12 +2627,14 @@ const services: Services = {
     // Taken back in Tools, it doesn't count any more in a tool that is open either.
     const known = local.value?.tools.find(({ name }) => name === tool.name)
     const isAllowed = isOwn || isGiven(url.href) || known?.opens?.includes(url.origin) === true
+    // A name before the host reads like the host, so such an address is always shown first.
+    const isNamed = hostBehindName(url) !== undefined
     // Where it can have been a press beside the tool, Flab asks, as for all that happens at once.
-    const isNow = !hold && isAllowed && isSure
+    const isNow = !hold && isAllowed && isSure && !isNamed
     if (isNow && !(isOwn ? !isBusy() : mayInterrupt())) return false
     if (isNow && open(url.href)) return true
     // What comes too late or is in doubt needs one more press, and what isn't allowed yet a yes.
-    const lasts = !hold && !isAllowed && api.links !== undefined
+    const lasts = !hold && !isAllowed && !isNamed && api.links !== undefined
     const agreed = await askIn(hold, {
       title: lasts ? `Open links to ${url.host} from this tool?` : `Open ${url.host}?`,
       text: `The tool ${quoted(tool.title)} wants to open this address in ${inApp ? 'your browser' : 'a new tab'}. Whoever is there can read all of it.${lasts ? ` After your yes, Flab doesn’t ask again for ${url.host} and this tool, and the tool can put what it reads into such an address.` : ''}`,
@@ -2852,7 +2867,7 @@ $effect(() => {
   />
 {/snippet}
 
-<div class={['page', cramped && 'cramped']} style:height={phone.current && visible ? `${visible}px` : undefined}>
+<div class={['page', low && 'low', cramped && 'cramped']} style:height={phone.current && visible ? `${visible}px` : undefined}>
 <Notices connection={connection.now} {sample} {safe} />
 <div class="flab {position}">
   <button class="skip" onclick={() => main?.focus()}>Skip the navigation</button>
@@ -3009,7 +3024,22 @@ $effect(() => {
     onClose={() => closed('workspaces')}
   />
 {:else if dialog === 'commands'}
-  <Commands {commands} onRun={() => (askedAt = [])} onClose={() => closed('commands')} />
+  <Commands
+    {commands}
+    search={(words) => talk.talks.search(words)}
+    onRun={() => (askedAt = [])}
+    onShow={(conversation) => void showTalk(conversation)}
+    onFind={findTalk}
+    onClose={() => closed('commands')}
+  />
+{:else if dialog === 'finder'}
+  <Finder
+    services={talk}
+    words={findWords}
+    shown={talkInFront?.id}
+    onShow={(conversation) => void showTalk(conversation)}
+    onClose={() => closed('finder')}
+  />
 {:else if dialog === 'workspace-file' && onFile && api.workspaceFiles}
   {const room = $derived(rooms.find(({ workspace }) => workspace.id === onFile?.id))}
   {#if room}
@@ -3207,6 +3237,17 @@ $effect(() => {
     display: flex;
     flex: 1;
     min-height: 0;
+  }
+
+  /* A notice can be as high as a low window. The page scrolls then, and below the notice all is as
+     high as without one. */
+  .low {
+    overflow-y: auto;
+  }
+
+  .low > .flab {
+    flex: none;
+    height: 100%;
   }
 
   .product {

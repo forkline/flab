@@ -8,6 +8,7 @@ mod place;
 #[path = "../program/mod.rs"]
 mod program;
 mod run;
+mod settings;
 mod stage;
 mod talk;
 mod turns;

@@ -7,6 +7,7 @@ import {
   repositoryOf,
   type Ticket,
 } from '@forkline/flab-tool'
+import { openedByItself } from '@forkline/flab-tool/address'
 import { onDestroy, tick, untrack } from 'svelte'
 import { type BranchLook, type FlabApi, type NewLook, NoReply, Refusal } from './api.ts'
 import NotesList from './NotesGoing.svelte'
@@ -435,7 +436,11 @@ $effect(() => {
             </dd>
           {/if}
         </dl>
-        {#if look.of.url && /^https?:/.test(look.of.url)}
+        {#if look.unused}
+          <p class="small">{visibly(look.unused)}.</p>
+        {/if}
+        <!-- The address comes from a connector, and the browser opens it by itself. -->
+        {#if openedByItself(look.of.url)}
           <p class="small">
             <a href={look.of.url} target="_blank" rel="noreferrer noopener">Open the pull request</a>
           </p>

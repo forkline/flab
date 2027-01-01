@@ -6,6 +6,7 @@ import { oneProcess, slot, tool } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import { Bench as Benches } from './bench.ts'
+import { line as fullLine, uses } from './contexts.ts'
 import { dialog, form } from './forms.ts'
 import {
   begin,
@@ -29,6 +30,27 @@ import { click, ended, field, more, press, strip, write } from './talking.ts'
 async function again(page: Page) {
   await page.reload()
   await choose(page, /Show my runs/)
+}
+
+/**
+ * How high the panel in the card of a preview is from now on, with each change, and 0 in a frame without
+ * it. The page itself looks, since the preview takes the place of a panel with the same name: Playwright
+ * finds the one, and it can be gone before it is measured.
+ */
+async function panelHeights(page: Page, title: string) {
+  const seen = await page.evaluateHandle((title) => {
+    const heights: number[] = []
+    const look = () => {
+      const card = document.querySelector(`section[aria-label="Preview of “${title}”"]`)
+      const panel = card?.querySelector(`section[aria-label="${title}"]`)
+      const height = panel?.getBoundingClientRect().height ?? 0
+      if (card && height !== heights.at(-1)) heights.push(height)
+      requestAnimationFrame(look)
+    }
+    look()
+    return heights
+  }, title)
+  return () => seen.jsonValue()
 }
 
 /** All that the page asked Flab to change, without what belongs to showing a preview at all. */
@@ -264,22 +286,19 @@ test('nothing moves for who writes when a preview comes', async ({ page, create,
   // Before that, what the page says about its engine changes, and moves the field.
   await expect(strip(page)).toContainText('It works.')
   const before = await place()
+  const heights = await panelHeights(page, 'Factory floor')
   bench.let('written')
-  // From when there is a place for it, that is as high as with the preview in it.
   await expect(card(page, 'Factory floor')).toBeVisible()
-  const height = (
-    await card(page, 'Factory floor').getByRole('region', { name: 'Factory floor' }).boundingBox()
-  )?.height
   await page.keyboard.type('two ')
   await expect(crate(page)).toBeVisible()
   await page.keyboard.type('three')
   expect(await place()).toEqual(before)
   await expect(field(page)).toHaveValue('One two three')
   await expect(field(page)).toBeFocused()
-  expect(
-    (await card(page, 'Factory floor').getByRole('region', { name: 'Factory floor' }).boundingBox())
-      ?.height,
-  ).toBe(height)
+  // From when there is a place for it, that is as high as with the preview in it.
+  const [height, ...others] = await heights()
+  expect(height).toBeGreaterThan(0)
+  expect(others).toEqual([])
   bench.let('read')
   await done(page, bench, 1)
 })
@@ -383,7 +402,7 @@ test('where a tool can send what it reads, Flab asks once for each conversation'
   test.skip(browserName === 'webkit', 'It is the window of Flab, which keeps tools offline itself')
   await page.addInitScript(noAllowlist)
   const { bench } = await begin(page, create, [
-    [shows('floor', floor), { say: 'Here it is.' }],
+    [shows('floor', floor), { say: 'Here it is.' }, uses(85_000)],
     [shows('another', floor), { say: 'And another one.' }],
     [shows('floor', floor), { say: 'In the second conversation.' }],
   ])
@@ -393,7 +412,12 @@ test('where a tool can send what it reads, Flab asks once for each conversation'
   )
   await expect(page.getByTitle('Factory floor', { exact: true })).toHaveCount(0)
   await expectReadable(page)
+  // That the context gets full gives way to the question.
+  const heard = strip(page).getByRole('status').filter({ hasText: 'The context gets full.' })
+  await expect(heard).toHaveCount(1)
+  await expect(fullLine(page)).toHaveCount(0)
   await click(page, 'With made-up data')
+  await expect(fullLine(page)).toBeVisible()
   const crates = tool(page, 'Factory floor').getByRole('button')
   await expect(crates.first()).toBeVisible()
   await expect(card(page, 'Factory floor')).toContainText('Preview, made-up data')

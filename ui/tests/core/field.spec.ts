@@ -1,6 +1,6 @@
 /** The engine and the model of a conversation, chosen in the field on Flab's page. */
 import type { Locator, Page } from '@playwright/test'
-import { command, resize } from '../flab.ts'
+import { command, resize, slot } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench, type Turns } from './bench.ts'
 import { withModels } from './setup-states.ts'
@@ -14,6 +14,7 @@ import {
   openList,
   openTalk,
   press,
+  rowOf,
   status,
   strip,
   talk,
@@ -231,7 +232,8 @@ test('nothing is sent until the engine and the model are known', async ({ page, 
   await expect(status(page)).toContainText('It’s your turn.')
   await command(page, 'New conversation')
   const read = await hold(page, /\/api\/conversations\/[^/?]+$/, 'GET')
-  const row = (await openList(page)).getByRole('button', { name: /Good morning/ })
+  await openList(page)
+  const row = rowOf(page, /Good morning/)
   await expect(row).toBeVisible()
   await page.waitForTimeout(500)
   await row.click()
@@ -339,14 +341,18 @@ test('a key that was meant for a tool doesn’t open the choice', async ({ page,
   engines(bench, [[{ say: 'Hello.' }]])
   await bench.serve()
   await openTalk(page, bench)
-  // The list is there once there is a conversation.
   await write(page, 'Good morning')
   await expect(talk(page).getByText('Hello.')).toBeVisible()
   await expect(status(page)).toContainText('It’s your turn.')
   await command(page, 'New conversation')
   await expect(choice(page)).not.toHaveAttribute('aria-disabled', 'true')
   await page.waitForTimeout(500)
-  await (await openList(page)).locator('body').click({ position: { x: 5, y: 5 } })
+  await command(page, 'Open Runs')
+  // A workspace out of sight can have one too.
+  await slot(page, 'Runs')
+    .frameLocator('iframe')
+    .locator('body')
+    .click({ position: { x: 5, y: 5 } })
   await expect(strip(page)).toContainText('Press Enter to use the keys here')
   await choice(page).press('Enter')
   await expect(

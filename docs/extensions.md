@@ -125,7 +125,7 @@ show: bars
 
 It shows what the runs of each factory cost, for the product that you select. When a run gets further, it updates by itself.
 
-**Repositories.** Tickets, work items, conversations, runs and agents have the fact `repository`, a list of addresses such as `github.com/acme/shop`. `where: { repository: github.com/acme/shop }` takes every way of writing it, and capital letters don't count. A tool with code takes `inputs: { repository: flab/repository }`: the `id` of what it gets is the address, and `isIn(thing, id)` says whether a thing is there. A connector gives `repository` for an agent with the host, or not at all.
+**Repositories.** Tickets, work items, conversations, runs and agents have the fact `repository`, a list of addresses such as `github.com/acme/shop`. `where: { repository: github.com/acme/shop }` takes every way of writing it, and capital letters don't count. A tool with code takes `inputs: { repository: flab/repository }`: the `id` of what it gets is the address, and `isIn(thing, id)` says whether a thing is there. It gets the one that is chosen, and can't list the others. A connector gives `repository` for an agent with the host, or not at all.
 
 **What starts by itself.** A tool with `reads: [flab/automation]` lists where it is read, each with its `automations`: your own, those of connections and the declared ones ([the types](../ui/tool/src/model.ts)). Listing it has Flab ask those connections. A tool that isn't Flab's gets no address, reason or note.
 
@@ -1198,10 +1198,35 @@ See [0017](decisions/0017-tools-communicate-through-flab.md#when-something-a-too
 - **`entries` gives the newest first,** and its `end` says how far the record went at that moment. `follow` goes on from there, until the input points at something else or the tool closes.
 - **There is no connection for each conversation.** While a conversation is working and a page follows it, the core looks at the size of that one file every 25 ms. If it grew, the page's stream says `conversation.grew` with the id, and the page asks for the parts after the last one that it has: `GET /api/conversations/{id}/entries?since=…`.
 - **After a new start of the core or a lost connection,** the page asks again from the last part that it has.
-- **`read` gives a conversation's title, state, place and agents,** and not its entries. A tool of your own gets no `wanted` or `came`, and only `yes` for `failed`. `watch` runs again when one of these changes.
-- **A list says of each one** since when it is in its state (`since`), that the latest turn ended without an answer (`failed`), that a message of yours can't be sent (`held`), your last message (`wanted`), what came back (`came`), and a number that grows when something comes for you (`mark`). See [what each one is](decisions/0061-a-conversation.md#what-a-list-says-of-each-one). In a list and a query, a tool of your own gets no `wanted` and no `came`, and only `yes` for `failed` and `held`.
+- **`read` gives a conversation's title, state, place and agents,** and not its entries. A tool of your own gets [the fields below](#what-read-gives-of-a-conversation), without `wanted` and `came`, and only `yes` for `failed`. `watch` runs again when one of these changes.
+- **A list says of each one** since when it is in its state (`since`), that the latest turn ended without an answer (`failed`), that a message of yours can't be sent (`held`), your last message (`wanted`), what came back (`came`), and a number that grows when something comes for you (`mark`). See [what each one is](decisions/0061-a-conversation.md#what-a-list-says-of-each-one). In a list, a tool of your own gets [the same fields as with `read`](#what-read-gives-of-a-conversation), as far as a list has them. In a list and a query, it gets no `wanted` and no `came`, and only `yes` for `failed` and `held`.
 
 See [0017](decisions/0017-tools-communicate-through-flab.md#a-tool-can-follow-something-that-grows-and-gets-only-what-is-new).
+
+### What `read` gives of a conversation
+
+This is all that a tool that isn't Flab's own gets, also in a list. A field that isn't here isn't given, also when it is new, and also inside of another one.
+
+| About | Fields |
+| --- | --- |
+| What it is | `ref`, `title`, `product`, `repository`, `folder`, `work`, `works_on`, `makes` with `tool`, `workspace` with `name`, `turn`, `set_by` and `kept`, `tools`: of each one `name`, `title`, `revision`, `new`, `at`, `decided` and `commit` |
+| Its engine | `engine`, `model`, `mode` with `mode`, `name`, `asks` and `paid`, `runner`, `opened` with `at` and `mode` |
+| Its state | `state`, `reason`, `turn`, `turns`, `started`, `started_by`, `changed`, `since`, `closing`, `held`, `failed` with only `yes`, `mark`, `unread`, `answered`, `problems`, `unsure` |
+| Its place | `place` with `type`, `repository`, `commit`, `path` and `flab`, `copy`, `copy_removed` with `at` and `files`, `branches`: of each one `id`, `name`, `commit` and `failed`, `files`, `size` |
+| Its agents | `agents`: of each one the same as [of an agent of a connection](#what-a-tool-gets-of-an-agent), `started_elsewhere`: of each one `agent`, `server` and `task`, `there`, `usage` with `tokens`, `cost` and `without_agents` |
+| Messages that wait | `waiting`: of each one `id`, `at` and `by` |
+| Open requests | `open`: of each one `id`, `at`, `agent` and `kind` |
+
+- **Of what a request asks for, `agents` has one line:** `asks` is up to 300 characters of it. All of it is in `entries`, and the text of a change is evidence, which needs `flab/evidence` too.
+- **`doing` of an agent is its latest tool call,** until that ends.
+- **What a message says is in `entries`** as soon as it is sent.
+- **In the types, `text` of a message that waits and `request` and `only_skip` of an open request can be missing,** because only Flab's own tools get them. So a strict type check wants you to handle that.
+- **To point at a conversation elsewhere, a tool needs `flab/connection` in `reads`,** and a look at that connection has to have listed it, or you opened it. That counts for `flab.show`, `flab.select`, `flab.choose` and every request about it. For what it shows as one of its inputs, a tool needs no `flab/connection`, for as long as it shows it. It still has to be listed, or opened lately. `flab/work.create` on a ticket needs `flab/ticket` in the same way. Whether the right or the look is missing, the answer is the same: `show` and `choose` give `false`, and the others one sentence that names both. If Flab needs a press for it and there was none, it says that first.
+- **`flab/conversation.draft` needs `flab/conversation` in `reads`,** which an input of that kind puts there. Without it, the request is refused for every conversation in the same words.
+- **`flab/branch.check` needs `flab/ticket` in `reads`.** Without it, the answer is the same as for something that isn't an open pull request.
+- `there` is only in a conversation elsewhere, and has `service`, `container`, `seen`, `word` and `can`.
+- **`folder` and `place` have whole paths** on this computer. Neither names a file: which ones went along into the copy or weren't committed is only for Flab's own tools, and `files` is how many there are.
+- **Who did something** (`started_by`, and `by` of a message that waits) has `who`, `through`, `claimed_name`, `run`, `stage`, `visit`, `attempt` and `conversation`, as far as they are known.
 
 ## Themes
 
@@ -1277,6 +1302,10 @@ Your own takes the draft's place in that panel once you set it: a message that y
 **In your own tool,** the rules are functions of `@forkline/flab-tool`: `readFacts`, `needsYou`, `sinceYouLooked`, `asksOf`, `comesBack`, `isDue`, `isForgotten`, `waitsFor` and `asTimePasses`. What you chose, the last look and the draft are in the small storage of each tool, so all your browsers share them.
 
 `readFacts` with `flab/connection` in the kinds has Flab ask the connections that give agents, at most every five minutes, and only while your tool is on the screen. `view.list('flab/connection', { connection: 'local', kind: 'flab/within', id: '300' })` is the same without the rest: every connection with its agents, where an answer that isn't older than so many seconds is good enough. Less than 60 counts as 60. With a conversation in its place, it is the agents that this conversation started there, and your tool needs `flab/conversation` in `reads` too. A tool that isn't Flab's own gets no addresses and no reports of those agents, so it can't join them to pull requests.
+
+#### What a tool gets of an agent
+
+This is all that a tool that isn't Flab's own gets of each one, of a conversation and of a connection: `ref`, `parent`, `id`, `title`, `state`, `kind`, `started`, `ended`, `since`, `seconds`, `repository`, `container`, `place`, `role`, `stage`, `word`, `doing`, `asks`, `asked`, `waits_for`, `spans` with `state`, `from` and `to`, `tokens` with `input`, `output` and `total`, `cost` with `amount` and `currency`, `folded`, `seen`, `can` and `cannot`. `session` and `task` say to which conversation it belongs, so they are there only if `flab/conversation` is in `reads` too.
 
 ### Since you looked
 

@@ -12,6 +12,7 @@ import type {
 import { createLooking } from './connections.ts'
 import { createFollowing } from './following.ts'
 import { createGate } from './gate.ts'
+import { createOpened } from './opened.ts'
 import { createDelivery } from './shared.ts'
 import { isThere } from './talk/there.ts'
 
@@ -96,10 +97,6 @@ const mostAgain = { all: 20, there: 5 }
 const mostAgainForTools = { all: 4, there: 2 }
 /** Nobody has the services asked more often than this, whatever a tool says is good enough. */
 const leastWithin = 60
-/** Under which name the page keeps when each conversation was last on the screen. */
-const opened = ['flab/opened', 'conversations'] as const
-/** So many are kept. */
-const mostOpened = 500
 /** How long an answer stays without a reader. Whoever is told of a change reads again right after. */
 const patience = 1_000
 /** Flab doesn't tell everything about these, such as a folder with a name that can't be used. */
@@ -260,34 +257,23 @@ export function createData(source: Source): FlabApi {
       agents: [],
     }))
 
-  async function openedConversations(): Promise<Record<string, string>> {
-    const kept = await source.load(...opened).catch(() => null)
-    return kept === null ? {} : JSON.parse(kept)
+  /** Who shows what the person did with each conversation. It is only Flab's own page. */
+  const attending = new Set<() => void>()
+  const attended = () => {
+    for (const tell of attending) tell()
   }
-
-  /** One after the other, so that none overwrites what another one added. */
-  let keeping = Promise.resolve()
-
-  function sawConversation(id: string) {
-    keeping = keeping
-      .then(async () => {
-        const all = { ...(await openedConversations()), [id]: new Date().toISOString() }
-        const newest = Object.entries(all).sort(([, a], [, b]) => b.localeCompare(a))
-        const kept = Object.fromEntries(newest.slice(0, mostOpened))
-        await source.save(...opened, JSON.stringify(kept))
-        for (const entry of entries.values()) {
-          if (entry.kind === 'flab/conversation' && entry.id === undefined) outdated(entry)
-        }
-      })
-      // Then it shows as not opened, which only shows it once more.
-      .catch(() => {})
-  }
+  const opened = createOpened(source, () => {
+    for (const entry of entries.values()) {
+      if (entry.kind === 'flab/conversation' && entry.id === undefined) outdated(entry)
+    }
+    attended()
+  })
 
   /** A conversation also says when the person last had it on the screen. */
   async function queried(query: Query) {
     const found = await source.query(query)
     if (query.from !== 'flab/conversation') return found
-    const seen = await openedConversations()
+    const seen = await opened.read()
     const rows = found.rows.map((row) => {
       const at = row.ref && seen[row.ref.id]
       return at ? { ...row, data: { ...row.data, opened: at } } : row
@@ -331,8 +317,8 @@ export function createData(source: Source): FlabApi {
     changed(event, ref) {
       const [, what] = event.split('.')
       if (event === 'event.published') return delivery.look()
-      // Nothing that is read here has what you did with a conversation, so no tool learns that you did.
-      if (event === 'attention.changed') return
+      // Nothing that a tool reads has what you did with a conversation, so none learns that you did.
+      if (event === 'attention.changed') return attended()
       if (ref.kind === 'flab/connection') {
         for (const entry of entries.values())
           if (entry.kind === 'flab/connection' || entry.kind === 'flab/repository') outdated(entry)
@@ -370,6 +356,7 @@ export function createData(source: Source): FlabApi {
     },
     reset() {
       delivery.look()
+      attended()
       looking?.soon()
       following.wake()
       for (const entry of entries.values()) outdated(entry)
@@ -380,6 +367,7 @@ export function createData(source: Source): FlabApi {
       // What failed meanwhile can work now. Changes come as events, or as a reset.
       if (back) {
         delivery.look()
+        attended()
         following.wake()
         for (const entry of entries.values()) {
           const failed = [...entry.readers.values()].some((got) => got?.startsWith('failed'))
@@ -534,7 +522,15 @@ export function createData(source: Source): FlabApi {
 
   return {
     reader,
-    sawConversation,
+    sawConversation: opened.saw,
+    attention: source.attention && {
+      ...source.attention,
+      looked: opened.looked,
+      onChange(tell) {
+        attending.add(tell)
+        return () => void attending.delete(tell)
+      },
+    },
     act: source.act,
     start: source.start,
     look: source.look,

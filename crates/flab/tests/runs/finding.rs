@@ -115,6 +115,41 @@ fn words_are_found_in_titles_messages_and_answers_and_lead_to_their_entry() {
 }
 
 #[test]
+fn a_title_with_the_words_is_said_however_often_they_come_later() {
+    let turn = json!([{"say": "Done"}]);
+    let bench = Bench::talking(&json!([turn, turn, turn, turn, turn]));
+    let server = bench.serve();
+    let own = start(&server, "Marmalade", "0", None);
+    let places = || {
+        let found = find(&server, "text=marmalade");
+        let one = &found["conversations"][0];
+        let hits = one["hits"].as_array().unwrap().iter();
+        let texts: Vec<_> = hits.map(shown).collect();
+        let kind = one["hits"][0]["kind"].clone();
+        (kind, texts, one["more_hits"] == true)
+    };
+    let (title, first) = ("[Marmalade]".to_owned(), "[Marmalade]".to_owned());
+    assert_eq!(places(), (json!("title"), vec![title, first], false));
+    for turn in 1..=4 {
+        let message = json!({"text": format!("Marmalade {turn}"), "key": turn.to_string()});
+        server.post(&format!("/api/conversations/{own}/messages"), &message);
+        wait_until("the end of the turn", || {
+            let now = server.get(&format!("/api/conversations/{own}"));
+            now["state"] == "ready" && now["turn"] == turn + 1
+        });
+    }
+    // The first message had them too, so there are more before the last three.
+    let last = [
+        "[Marmalade]",
+        "[Marmalade] 2",
+        "[Marmalade] 3",
+        "[Marmalade] 4",
+    ];
+    let last = last.map(str::to_owned).to_vec();
+    assert_eq!(places(), (json!("title"), last, true));
+}
+
+#[test]
 fn what_an_agent_below_wrote_is_said_to_be_by_the_name_that_the_map_has() {
     let update = json!({"sessionUpdate": "agent_message_chunk",
         "content": {"type": "text", "text": "A platypus"}});

@@ -82,7 +82,7 @@ For an entry in your applications menu, run `./target/release/flab desktop`. The
 
 ## Try the packages on your computer
 
-It needs Node, pnpm, Docker, `pip install cargo-zigbuild==0.24.0 ziglang==0.17.1` in a virtual environment, and for the window Ubuntu 22.04 with Rust, a compiler and `libwebkit2gtk-4.1-dev`. On another system, run `packaging/build-app.sh` in a container of it. It stops if the program that it built needs a newer glibc than that system has.
+It needs Node, pnpm, Docker, `pip install cargo-zigbuild==0.25.1 ziglang==0.17.1` in a virtual environment, and for the window Ubuntu 22.04 with Rust, a compiler and `libwebkit2gtk-4.1-dev`. On another system, run `packaging/build-app.sh` in a container of it. It stops if the program that it built needs a newer glibc than that system has.
 
 ```sh
 pnpm --dir ui install --frozen-lockfile && pnpm --dir ui build
@@ -103,7 +103,7 @@ On GitHub, in the repository's settings:
 
 1. The environment `npm`: under deployment branches, allow only the branch `main`. Name a required reviewer if each publish should wait; `latest` then waits too.
 2. Under General, "Allow auto-merge".
-3. A branch ruleset for `main`, with no bypass for anybody: require a pull request, with no approvals needed, require the status check `All checks`, block force pushes and restrict deletions.
+3. A branch ruleset for `main`, with a bypass for admins only, for a change whose checks passed on their own computer: require a pull request, with no approvals needed, require the status check `All checks`, block force pushes and restrict deletions.
 4. A tag ruleset "Release tags stay" for `v*`: restrict updates and deletions, with a bypass for admins only. No rule restricts who creates them, because the workflow does.
 
 On npmjs.com, for each of the three packages, under Settings, Trusted publishing, the GitHub Actions publisher:

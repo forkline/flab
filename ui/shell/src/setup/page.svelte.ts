@@ -2,6 +2,8 @@
 import { tick } from 'svelte'
 import type { Ready, ReadyState, SettingChange, Wish } from '../ready.ts'
 import { type ReadyNow, takingBack, Wisher } from './now.svelte.ts'
+import { hasEngine, installed } from './todos.ts'
+import type { Tries } from './tries.svelte.ts'
 
 /** The keyboard has no place on the page, because what had it is gone. */
 export const isLost = () => !document.activeElement || document.activeElement === document.body
@@ -23,8 +25,8 @@ export class Page {
   open = $state<string>()
   /** How often the form of a line was saved, so that the next one begins with what is there then. */
   readonly saved = $state<Record<string, number>>({})
-  /** The engine that is being checked. */
-  trying = $state<string>()
+  readonly tries: Tries
+  #isLeft = false
   /** The engine that was just chosen, which can be undone. */
   used = $state.raw<{ name: string; change: SettingChange }>()
   readonly wisher: Wisher
@@ -37,6 +39,7 @@ export class Page {
     this.#ready = ready
     this.#changed = changed
     this.#settle = settle
+    this.tries = ready.tries
     this.wisher = new Wisher(ready, changed, (wish) => void this.#after(() => this.#keyOf(wish)))
   }
 
@@ -49,8 +52,14 @@ export class Page {
     return this.#ready.ready
   }
 
+  /** Somebody went elsewhere, so nothing that ends later leads the keyboard here. */
+  leave = () => {
+    this.#isLeft = true
+  }
+
   toggle = (key: string) => {
     this.wisher.forget()
+    this.tries.allowAll()
     this.open = this.open === key ? undefined : key
   }
 
@@ -68,28 +77,30 @@ export class Page {
     this.#changed()
   }
 
+  /** Tries one engine, and is over once its result is there. */
   check = async (engine: string) => {
-    if (this.trying) return
     this.wisher.forget()
-    this.trying = engine
-    try {
-      await this.ready.tryEngine(engine)
-    } catch (error) {
-      this.wisher.fail(`engine:${engine}`, error)
-    }
-    this.trying = undefined
-    await this.#ready.read()
-    await this.#after(() => `engine-${engine}`)
+    const had = hasEngine(this.now)
+    await this.tries.start(engine)
+    // Only a result that changes what is left to do.
+    if (hasEngine(this.now) !== had) await this.#after(() => `engine-${engine}`)
+  }
+
+  /** Tries all that are on this computer. */
+  checkAll = () => {
+    this.wisher.forget()
+    for (const { name } of installed(this.now)) void this.tries.start(name)
   }
 
   /** One of the engines of `settings.json`, with what can be taken back. */
   use = async (name: 'conversation.engine' | 'tool_maker.engine', engine: string) => {
     this.wisher.forget()
     this.used = undefined
+    this.tries.allow(engine)
     try {
       this.used = { name: engine, change: await this.ready.set({ name, value: engine }) }
     } catch (error) {
-      this.wisher.fail(`engine:${engine}`, error)
+      this.tries.refuse(engine, error)
     }
     await this.lookAgain()
     await this.#after(() => `engine-${engine}`)
@@ -103,14 +114,14 @@ export class Page {
       // Only if it is still what was chosen here.
       await this.ready.set(takingBack(last.change))
     } catch (error) {
-      this.wisher.fail(`engine:${last.name}`, error)
+      this.tries.refuse(last.name, error)
     }
     await this.lookAgain()
   }
 
   async #after(key: () => string) {
     await tick()
-    if (isLost()) this.#settle(key())
+    if (!this.#isLeft && isLost()) this.#settle(key())
   }
 
   /** The line that says what a wish made. */

@@ -8,6 +8,8 @@
     'config:recommended',
   ],
   configMigration: true,
+  // Each rebase runs all checks again, so a pull request is rebased only when it can't be merged.
+  rebaseWhen: 'conflicted',
   customManagers: [
     {
       customType: 'regex',

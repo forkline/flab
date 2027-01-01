@@ -252,15 +252,24 @@ fn are_inside(call: &Value, folder: &Path) -> bool {
     same::paths(call).is_some_and(|all| all.iter().all(|one| is_inside(Path::new(one), folder)))
 }
 
-/// Whether nothing is there but the command, words about it, and a folder inside of `folder`.
+/// Whether nothing is there but the command, words about it, and a folder that is known to be inside
+/// of `folder`. Without one it is `folder` itself, where the conversation was started.
 fn is_plain_run(input: &Map<String, Value>, folder: &Path) -> bool {
     input.iter().all(|(name, value)| match name.as_str() {
         "command" | "description" => value.is_string(),
         "timeout" => value.is_number(),
         "background" | "run_in_background" => value.is_boolean(),
-        "cwd" | "workdir" => value
-            .as_str()
-            .is_some_and(|path| is_inside(Path::new(path), folder)),
+        // The folder that the request names, with the whole path. Anything else is none that Flab
+        // knows, such as `unknown` of its adapter for Claude Code.
+        "cwd" => value.as_str().is_some_and(|path| {
+            let path = Path::new(path);
+            path.is_absolute() && is_inside(path, folder)
+        }),
+        // The model chose it, and it can be from the folder on. One with a colon isn't known to be.
+        "workdir" => value.as_str().is_some_and(|text| {
+            let path = Path::new(text);
+            (path.is_absolute() || !text.contains(':')) && is_inside(path, folder)
+        }),
         _ => false,
     })
 }
@@ -713,7 +722,8 @@ mod tests {
         for input in [
             json!({"command": "cargo test a"}),
             json!({"command": "cargo test", "workdir": "/work/sub", "timeout": 9}),
-            json!({"command": "cargo test", "cwd": "sub", "background": true}),
+            json!({"command": "cargo test", "cwd": "/work/sub", "background": true}),
+            json!({"command": "cargo test", "workdir": "sub", "cwd": "/work"}),
         ] {
             assert_eq!(of(input.clone()), expected, "{input}");
         }
@@ -721,6 +731,12 @@ mod tests {
             json!({"command": "cargo test", "cwd": "/other"}),
             json!({"command": "cargo test", "cwd": "/work/../other"}),
             json!({"command": "cargo test", "cwd": "/work2"}),
+            json!({"command": "cargo test", "cwd": "unknown"}),
+            json!({"command": "cargo test", "cwd": "sub"}),
+            json!({"command": "cargo test", "cwd": ""}),
+            json!({"command": "cargo test", "workdir": "box:/work"}),
+            json!({"command": "cargo test", "workdir": "box:~/work", "cwd": "/work"}),
+            json!({"command": "cargo test", "workdir": "box:work"}),
             json!({"command": "cargo test", "env": {"RUSTC_WRAPPER": "x"}}),
             json!({"command": "cargo test", "dangerouslyDisableSandbox": true}),
             json!({"command": ["cargo", "test"]}),

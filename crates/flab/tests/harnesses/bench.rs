@@ -225,12 +225,19 @@ impl<'a> Served<'a> {
         named.collect()
     }
 
-    /// Whether [`Self::running`] finds a process that has this home, or it could never find one.
+    /// Whether [`Self::running`] finds a process that has this home, or it could never find one. Linux
+    /// lets a program's parent go on before others can read the program's environment, so for a moment
+    /// there can be nothing to find. Anything else that is found counts at once.
     pub fn finds_what_runs(&self) -> Result<(), String> {
         let mut command = Command::new("cat");
         command.env("HOME", &self.home).stdin(Stdio::piped());
         let mut witness = Running(command.spawn().map_err(|error| error.to_string())?);
-        let found = self.running();
+        let start = Instant::now();
+        let mut found = self.running();
+        while found.is_empty() && start.elapsed() < Duration::from_secs(5) {
+            sleep(Duration::from_millis(10));
+            found = self.running();
+        }
         drop(witness.0.stdin.take());
         witness.exit()?;
         if found == [format!("{} cat", witness.0.id())] {

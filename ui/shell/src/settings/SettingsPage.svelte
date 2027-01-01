@@ -4,7 +4,7 @@
  * one part only. See `docs/decisions/0102`.
  */
 import type { ConnectionAgents, Ref } from '@forkline/flab-tool'
-import { tick, untrack } from 'svelte'
+import { onDestroy, tick, untrack } from 'svelte'
 import { MediaQuery } from 'svelte/reactivity'
 import type { FlabApi } from '../api.ts'
 import Icon from '../Icon.svelte'
@@ -56,6 +56,7 @@ const {
 const page = untrack(
   () => ready && new Page(ready, () => api.lookAgain(), (key) => void show(`row-${key}`)),
 )
+onDestroy(() => page?.leave())
 const values = untrack(() => ready && new Values(ready))
 
 /** The parts are beside each other, or on a small window one after another. */

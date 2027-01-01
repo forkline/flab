@@ -228,7 +228,7 @@ fn is_zero(count: &usize) -> bool {
     *count == 0
 }
 
-/// A card by its name only, without its text. A tool that may read a conversation gets this.
+/// A card by its name only, without its text. Flab's own tools get this.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Named {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1576,7 +1576,7 @@ pub(crate) fn read(
         commands: report.commands,
         command_descriptions: report.command_descriptions,
         elsewhere: flab_runner::talk::elsewhere(dir),
-        copy_removed: removal::copy_removed(dir),
+        copy_removed: removal::copy_removed_so_far(dir),
         kept_diff: removal::kept_diff(dir, id),
     };
     let more = Some(more);

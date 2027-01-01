@@ -383,6 +383,8 @@ for (const title of [
         expect(await places(), `${count} found at ${width}`).toEqual(before)
       }
     }
+    // The page asks again by itself, and the core stops after the test.
+    await page.unrouteAll({ behavior: 'wait' })
   })
 }
 
@@ -413,6 +415,34 @@ test('a line says that Flab can’t ask, and its buttons stay', async ({ page, c
   await expect(added.locator('.line')).toContainText('Not known')
   await expect(added).not.toContainText('Asking…')
   expect(await share.boundingBox()).toEqual(before)
+})
+
+test('an address with a name before its host is no link in what a connector says', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  await openWithout(page, bench)
+  await command(page, 'Connections')
+  await add(page, 'GitHub')
+  await saysWhatItMayDo(page)
+  await main(page).getByRole('button', { name: 'Add', exact: true }).click()
+  const added = line(page, 'Issues assigned to me')
+  await expect(added).toContainText('1 found')
+  // It says its note twice, with one address twice and one that reads like another place.
+  const note =
+    'See https://a.example/help or https://a.example/help, not https://a.example@evil.example/x.'
+  await page.route('**/api/connections/look', async (route) => {
+    const response = await route.fetch()
+    const look = await response.json()
+    for (const one of look.connections) Object.assign(one, { notes: [note, note] })
+    await route.fulfill({ response, json: look })
+  })
+  await page.reload()
+  await openLine(page, 'Issues assigned to me')
+  await expect(added.getByRole('link', { name: 'a.example/help' })).toHaveCount(4)
+  await expect(added.getByRole('link', { name: /evil\.example/ })).toHaveCount(0)
+  await expect(added.getByText('https://a.example@evil.example/x')).toHaveCount(2)
 })
 
 /** Flab does what it is asked, and the answer to the yes never arrives. */

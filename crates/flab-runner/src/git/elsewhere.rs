@@ -20,7 +20,8 @@ use flab_factory::{repository_address, same_repository};
 use tokio::process::Command;
 
 use super::own::Own;
-use super::{REPOSITORY, clone, git, output, printed, resolve};
+use super::view::Settings;
+use super::{REPOSITORY, View, clone, output, printed, start};
 use crate::{Error, Result, at, process};
 
 /// What a branch may bring along.
@@ -49,6 +50,10 @@ const MOST_AUTHORS: usize = 20;
 const WAYS_IN: [&str; 2] = ["http.", "credential."];
 const SSH_COMMAND: &str = "core.sshcommand";
 const SSH_VARIANT: &str = "ssh.variant";
+/// Otherwise SSH also tries the keys of an agent.
+const ONLY_THIS_KEY: &str = "-o IdentitiesOnly=yes";
+/// So many settings that weren't used are named.
+const MOST_UNUSED: usize = 10;
 
 /// A repository elsewhere, and how the person signs in there. It can hold secrets, so nothing shows
 /// it but [`Remote::address`].
@@ -58,8 +63,9 @@ pub struct Remote {
     /// What the checkout calls it, such as `origin`.
     name: String,
     pub(super) url: String,
-    /// The person's own, as they count in the checkout.
+    /// The person's own, as they count in the checkout, and the key that the checkout names.
     settings: Vec<(String, String)>,
+    said: Said,
 }
 
 /// What a remote has now.
@@ -121,6 +127,7 @@ pub fn address_of(url: &str) -> Option<String> {
     (!rest.starts_with('-') && !host.starts_with('-') && !path.starts_with('-')).then_some(address)
 }
 
+/// Takes only the full name of a branch or of a pull request, and nothing in it that Git or a program
 /// could take for something else.
 pub fn check_ref(name: &str) -> Result<()> {
     let wrong = |why: &str| Err(Error::Invalid(format!("{name:?} {why}")));
@@ -164,13 +171,14 @@ pub fn check_ref(name: &str) -> Result<()> {
 pub async fn remote(checkout: &Path, address: &str) -> Result<Remote> {
     let read = repository_address(address);
     let address = read.as_deref().unwrap_or(address);
-    let mut names = git(checkout, checkout);
+    let view = View::get(checkout).await?;
+    let mut names = view.git();
     names.arg("remote");
     let names = output(names).await?;
     let mut found = None;
     let mut others = Vec::new();
     for name in names.lines() {
-        let mut ask = git(checkout, checkout);
+        let mut ask = view.git();
         // This also does what `insteadOf` in the person's settings says.
         ask.args(["remote", "get-url", "--end-of-options", name]);
         let Ok(url) = output(ask).await else {
@@ -198,11 +206,16 @@ pub async fn remote(checkout: &Path, address: &str) -> Result<Remote> {
             checkout.display()
         )));
     };
+    let said = Said::by(view.place().settings());
+    // Of the settings of the checkout, the view has none of this kind.
+    let mut settings = settings_in(view.git()).await?;
+    settings.extend_from_slice(&said.used);
     Ok(Remote {
         address: address.to_owned(),
         name,
         url,
-        settings: settings(checkout).await?,
+        settings,
+        said,
     })
 }
 
@@ -215,7 +228,8 @@ pub async fn unmerged(
     defaults: &BTreeSet<String>,
     commit: &str,
 ) -> Result<HashSet<String>> {
-    let mut list = git(checkout, checkout);
+    let view = View::get(checkout).await?;
+    let mut list = view.git();
     list.args(["rev-list", "--end-of-options", commit]);
     for address in addresses {
         let Ok(remote) = remote(checkout, address).await else {
@@ -223,7 +237,10 @@ pub async fn unmerged(
         };
         for branch in defaults.iter().map(String::as_str).chain(["HEAD"]) {
             let name = format!("refs/remotes/{}/{branch}", remote.name);
-            if resolve(checkout, &name).await.is_ok() {
+            let mut ask = view.git();
+            ask.args(["rev-parse", "--verify", "--quiet", "--end-of-options"]);
+            ask.arg(format!("{name}^{{commit}}"));
+            if output(ask).await.is_ok() {
                 list.arg(format!("^{name}"));
             }
         }
@@ -253,38 +270,122 @@ async fn is_alias(url: &str, actual: &str, address: &str) -> bool {
     real.is_some_and(|real| real.trim().eq_ignore_ascii_case(host))
 }
 
-/// The person's settings that say how to get to a remote, as they count in the checkout: also those
-/// that are only in its own configuration, or only for folders like it.
-async fn settings(checkout: &Path) -> Result<Vec<(String, String)>> {
-    settings_in(git(checkout, checkout)).await
+/// Of the person's own settings, those that say how to get to a remote.
+async fn settings_in(mut list: std::process::Command) -> Result<Vec<(String, String)>> {
+    list.args(["config", "--list", "-z", "--includes"]);
+    let all = Settings::parse(&printed(list).await?);
+    let ways = all.iter().filter(|(name, _)| is_way_in(name));
+    Ok(ways
+        .map(|(name, value)| (name.to_owned(), value.to_owned()))
+        .collect())
 }
 
-async fn settings_in(mut list: Command) -> Result<Vec<(String, String)>> {
-    list.args(["config", "--list", "-z", "--includes"]);
-    let listed = printed(list).await?;
-    let listed = String::from_utf8_lossy(&listed);
-    let entries = listed.split_terminator('\0').map(|entry| {
-        // One without a value means yes.
-        let (name, value) = entry.split_once('\n').unwrap_or((entry, "true"));
-        (name.to_owned(), value.to_owned())
-    });
-    let counts = |name: &str| {
-        name == SSH_COMMAND
-            || name == SSH_VARIANT
-            || WAYS_IN.iter().any(|way| name.starts_with(way))
+/// The one place that says which settings are about getting to a remote.
+pub fn is_way_in(name: &str) -> bool {
+    name == SSH_COMMAND || name == SSH_VARIANT || WAYS_IN.iter().any(|way| name.starts_with(way))
+}
+
+/// The file with a key, if this command for SSH says nothing but to use it: `ssh -i <file>`, also
+/// with `-o IdentitiesOnly=yes`. Nothing else that a folder says about signing in counts, and no
+/// shell ever gets its words.
+pub fn key_in(command: &str) -> Option<PathBuf> {
+    let rest = command.trim().strip_prefix("ssh ")?.trim_start();
+    let rest = rest.strip_prefix(ONLY_THIS_KEY).unwrap_or(rest);
+    let rest = rest.trim_start().strip_prefix("-i ")?.trim_start();
+    let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''));
+    let (file, after) = match quote {
+        Some(quote) => rest[1..].split_once(quote)?,
+        None => rest.split_at(rest.find(' ').unwrap_or(rest.len())),
     };
-    Ok(entries.filter(|(name, _)| counts(name)).collect())
+    let is_end = after.is_empty() || after.starts_with(' ');
+    if !is_end || !matches!(after.trim(), "" | ONLY_THIS_KEY) {
+        return None;
+    }
+    // SSH and a shell would read something else into other signs, such as `%` and `$`.
+    let is_plain =
+        |c: char| c.is_alphanumeric() || "/._-+@,:=~".contains(c) || (c == ' ' && quote.is_some());
+    if !file.chars().all(is_plain) {
+        return None;
+    }
+    let path = match file.strip_prefix("~/") {
+        Some(rest) => std::env::home_dir()?.join(rest),
+        None => PathBuf::from(file),
+    };
+    let is_file = || fs::metadata(&path).is_ok_and(|about| about.is_file());
+    (path.is_absolute() && is_file()).then_some(path)
+}
+
+/// What the settings of a checkout say about getting to a remote.
+#[derive(Default)]
+struct Said {
+    /// The only thing that counts, as settings that Flab wrote.
+    used: Vec<(String, String)>,
+    /// The names of the others. Without the address in the middle, which can have a password.
+    unused: BTreeSet<String>,
+    /// They name other files, which Flab doesn't read.
+    has_more: bool,
+}
+
+impl Said {
+    fn by(settings: &Settings) -> Self {
+        let key = settings.get(SSH_COMMAND).and_then(key_in);
+        // Only its own signs are in there, so it is one word.
+        let command = key.map(|key| format!("ssh -i {} {ONLY_THIS_KEY}", quoted(&key)));
+        let used: Vec<_> = command
+            .into_iter()
+            .flat_map(|command| [(SSH_COMMAND, command), (SSH_VARIANT, "ssh".to_owned())])
+            .map(|(name, value)| (name.to_owned(), value))
+            .collect();
+        let is_used = |name: &str| used.iter().any(|(one, _)| one == name);
+        let names = settings.iter().map(|(name, _)| name);
+        let unused = names.filter(|name| is_way_in(name) && !is_used(name));
+        let short = unused.filter_map(|name| {
+            let (section, rest) = name.split_once('.')?;
+            let key = rest.rsplit_once('.').map_or(rest, |(_, key)| key);
+            Some(format!("{section}.{key}"))
+        });
+        Self {
+            unused: short.collect(),
+            has_more: settings.has_more_elsewhere(),
+            used,
+        }
+    }
+
+    fn words(&self, also_others: bool) -> Option<String> {
+        let mut names: Vec<_> = self.unused.iter().map(|name| format!("`{name}`")).collect();
+        let more = names.len().saturating_sub(MOST_UNUSED);
+        names.truncate(MOST_UNUSED);
+        if more > 0 {
+            names.push(format!("{more} more"));
+        }
+        if also_others && self.has_more {
+            names.push("the files that they include".to_owned());
+        }
+        if names.is_empty() {
+            return None;
+        }
+        Some(format!(
+            "From the Git settings of this checkout, Flab doesn't use {}. What you need of it for \
+             signing in belongs in your own settings, with `git config --global`. Of the checkout's, \
+             only an SSH key counts: `core.sshCommand` with `ssh -i <file>`",
+            names.join(", ")
+        ))
+    }
+}
+
+/// One word for a shell.
+fn quoted(path: &Path) -> String {
+    format!("'{}'", path.display().to_string().replace('\'', r"'\''"))
 }
 
 /// What the remote has now. `folder` is for what Git writes meanwhile, and stays as it was.
 pub async fn tips(remote: &Remote, folder: &Path, name: &str) -> Result<Tips> {
     check_ref(name)?;
     let place = tempfile::tempdir_in(folder).map_err(at(folder))?;
-    let mut ask = git(folder, place.path());
+    // It works without a repository, and one around the folder isn't asked for its settings.
+    let mut ask = outside(place.path());
     ask.args(["ls-remote", "--symref", "--end-of-options"]);
     ask.args([&remote.url, "HEAD", name]);
-    // It works without a repository, and one around the folder isn't asked for its settings.
-    ask.env("GIT_CEILING_DIRECTORIES", folder);
     let limits = Limits {
         time: ASKING,
         bytes: LARGEST_ANSWER,
@@ -321,10 +422,8 @@ pub(super) fn is_hash(text: &str) -> bool {
 
 /// Whether the checkout was cloned without some of its objects, to be fetched when they are needed.
 pub async fn is_partial(checkout: &Path) -> bool {
-    let mut ask = git(checkout, checkout);
-    ask.args(["config", "--get-regexp"]);
-    ask.arg(r"^(extensions\.partialclone|remote\..*\.(promisor|partialclonefilter))$");
-    output(ask).await.is_ok()
+    let view = View::get(checkout).await;
+    view.is_ok_and(|view| view.place().settings().is_partial())
 }
 
 /// Gets a branch into a new private repository in `folder`, which has to be empty. The checkout is
@@ -349,13 +448,9 @@ async fn fetch_within(
     let gone = || Error::Invalid(format!("{} has no {name} any more", remote.address));
     tips.commit.ok_or_else(gone)?;
     clone(checkout, folder, &folder.join("worktree")).await?;
-    let mut format = git(folder, checkout);
-    format.args(["rev-parse", "--show-object-format"]);
-    let zeros = if output(format).await?.trim() == "sha256" {
-        64
-    } else {
-        40
-    };
+    let view = View::for_run(folder, checkout).await?;
+    let format = view.place().settings().get("extensions.objectformat");
+    let zeros = if format == Some("sha256") { 64 } else { 40 };
     let own = Own::new(folder, &"0".repeat(zeros))?;
 
     let mut fetch = own.owned(folder);
@@ -508,7 +603,8 @@ impl Remote {
             address,
             name: String::new(),
             url,
-            settings: settings_in(outside(folder)).await?,
+            settings: settings_in(start::outside(folder)).await?,
+            said: Said::default(),
         })
     }
 
@@ -520,7 +616,13 @@ impl Remote {
             name: String::new(),
             url: url.to_owned(),
             settings: vec![(SSH_COMMAND.to_owned(), ssh.to_owned())],
+            said: Said::default(),
         }
+    }
+
+    /// What the checkout says about signing in and Flab doesn't use, in words that say what to do.
+    pub fn unused(&self) -> Option<String> {
+        self.said.words(false)
     }
 
     /// Makes a command of Git reach this remote as the person would, but without a question, and with
@@ -558,7 +660,7 @@ impl Remote {
             .or_else(|| {
                 // This one is a program and not a line for a shell.
                 let program = set("GIT_SSH")?.into_string().ok()?;
-                Some(format!("'{}'", program.replace('\'', r"'\''")).into())
+                Some(quoted(Path::new(&program)).into())
             });
         let mut command = command.unwrap_or_else(|| "ssh".into());
         // Another program may not know the option.
@@ -582,7 +684,7 @@ impl Remote {
             Some((at, _)) => &said[at..],
             None => &said,
         };
-        Error::Git(if has(&["Host key verification failed"]) {
+        let why = if has(&["Host key verification failed"]) {
             format!(
                 "your SSH doesn't know the host of {address} yet, and Flab doesn't answer that for \
                  you. Connect to it once in a terminal, such as with `git fetch` in your checkout"
@@ -601,14 +703,18 @@ impl Remote {
             )
         } else {
             format!("Git can't get it from {address}: {said}")
+        };
+        Error::Git(match self.said.words(true) {
+            Some(unused) => format!("{why}. {unused}"),
+            None => why,
         })
     }
 }
 
 /// Git in a folder that is no repository, whatever there is above it.
 pub(super) fn outside(folder: &Path) -> Command {
-    let mut command = git(folder, folder);
-    command.env("GIT_CEILING_DIRECTORIES", folder.parent().unwrap_or(folder));
+    let mut command = Command::from(start::outside(folder));
+    command.env(process::RUN_DIR, folder).kill_on_drop(true);
     command
 }
 
@@ -708,6 +814,7 @@ impl Limits {
         folder: &Path,
         input: Option<File>,
     ) -> Result<Ended> {
+        start::check(command.as_std())?;
         let place = tempfile::Builder::new().prefix(".said-").tempdir_in(folder);
         let place = place.map_err(at(folder))?;
         let file = |name: &str| {
@@ -822,10 +929,7 @@ mod tests {
                           echo \"$*\" >> \"${0%/*}/asked\"\n\
                           cd \"${0%/*}\" && unset GIT_ALLOC_LIMIT && exec git-upload-pack there\n";
             bench.ssh(script);
-            bench.run(
-                "git -C here remote set-url origin git@example.com:acme/shop.git \
-                 && git -C here config core.sshCommand \"$PWD/fake-ssh\"",
-            );
+            bench.run("git -C here remote set-url origin git@example.com:acme/shop.git");
             bench
         }
 
@@ -852,8 +956,12 @@ mod tests {
             String::from_utf8(output.stdout).unwrap().trim().to_owned()
         }
 
+        /// As if the program in the place of SSH was in the person's own settings.
         async fn remote(&self) -> Remote {
-            remote(&self.path("here"), ADDRESS).await.unwrap()
+            let mut remote = remote(&self.path("here"), ADDRESS).await.unwrap();
+            let ssh = self.path("fake-ssh").display().to_string();
+            remote.settings.push((SSH_COMMAND.to_owned(), ssh));
+            remote
         }
 
         /// A new folder with what was fetched into it.
@@ -998,6 +1106,8 @@ mod tests {
              && git config diff.trap.command \"touch $PWD/../ran\" \
              && git config core.fsmonitor \"touch $PWD/../ran\" \
              && git config core.alternateRefsCommand \"touch $PWD/../ran\" \
+             && git config core.sshCommand \"touch $PWD/../ran\" \
+             && git config credential.helper \"!touch $PWD/../ran\" \
              && git config core.askPass \"$PWD/../ran\" \
              && git config remote.origin.uploadpack \"touch $PWD/../ran\" \
              && git config fetch.prune true && git config fetch.recurseSubmodules true \
@@ -1076,7 +1186,7 @@ mod tests {
              && git -C there add long && git -C there commit -qm long \
              && git clone -q --no-checkout --filter=blob:none file://$PWD/there cut \
              && git -C cut remote set-url origin git@example.com:acme/shop.git \
-             && git -C cut config core.sshCommand \"$PWD/fake-ssh\" && rm -r here && mv cut here \
+             && rm -r here && mv cut here \
              && echo more >> there/long && git -C there commit -qam more",
         );
         let before = bench.here();
@@ -1151,6 +1261,131 @@ mod tests {
         let error = remote(&here, ADDRESS).await.err().unwrap().to_string();
         assert!(error.contains("origin, which is short/shop"), "{error}");
         assert!(!error.contains("secret"), "{error}");
+    }
+
+    #[test]
+    fn only_a_key_is_read_from_a_command_for_ssh() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path().canonicalize().unwrap();
+        let key = folder.join("id_work");
+        let spaced = folder.join("my key");
+        fs::write(&key, "").unwrap();
+        fs::write(&spaced, "").unwrap();
+        let (file, spaced_file) = (key.display(), spaced.display());
+        for command in [
+            format!("ssh -i {file}"),
+            format!(" ssh  -i  {file} "),
+            format!("ssh -i '{file}'"),
+            format!("ssh -i \"{file}\" -o IdentitiesOnly=yes"),
+            format!("ssh -o IdentitiesOnly=yes -i {file}"),
+        ] {
+            assert_eq!(key_in(&command).as_ref(), Some(&key), "{command}");
+        }
+        let command = format!("ssh -i '{spaced_file}'");
+        assert_eq!(key_in(&command), Some(spaced.clone()));
+        fs::write(folder.join("a$b"), "").unwrap();
+        fs::write(folder.join("a%h"), "").unwrap();
+        for command in [
+            "ssh".to_owned(),
+            String::new(),
+            "ssh -i".to_owned(),
+            "ssh -i ''".to_owned(),
+            format!("ssh -i {file}x"),
+            format!("ssh -i {}", folder.display()),
+            "ssh -i id_work".to_owned(),
+            format!("ssh -i {spaced_file}"),
+            format!("ssh -i '{file}"),
+            format!("ssh -i '{file}'x"),
+            format!("ssh -i {file}; touch x"),
+            format!("ssh -i {file};touch x"),
+            format!("ssh -i {file}\ntouch x"),
+            format!("ssh -i {file} -i {file}"),
+            format!("ssh -i {file} -o ProxyCommand=x"),
+            format!("ssh -i {file} -o IdentitiesOnly=yes -v"),
+            format!("ssh -i {file} -F /dev/null"),
+            format!("ssh -i '{}/a$b'", folder.display()),
+            format!("ssh -i {}/a%h", folder.display()),
+            format!("ssh -i $(echo {file})"),
+            format!("/usr/bin/ssh -i {file}"),
+            format!("./ssh -i {file}"),
+            format!("x ssh -i {file}"),
+            format!("sshx -i {file}"),
+        ] {
+            assert_eq!(key_in(&command), None, "{command}");
+        }
+    }
+
+    #[tokio::test]
+    async fn of_a_checkout_only_a_key_counts_and_the_rest_is_named() {
+        let bench = Bench::new();
+        let here = bench.path("here");
+        assert_eq!(remote(&here, ADDRESS).await.unwrap().unused(), None);
+
+        bench.run("touch 'my key' && git -C here config core.sshCommand \"ssh -i '$PWD/my key'\"");
+        let found = remote(&here, ADDRESS).await.unwrap();
+        let key = bench.path("my key");
+        let command = format!("ssh -i '{}' -o IdentitiesOnly=yes", key.display());
+        let settings = [(SSH_COMMAND.to_owned(), command.clone())];
+        assert!(found.settings.ends_with(&[
+            settings[0].clone(),
+            (SSH_VARIANT.to_owned(), "ssh".to_owned())
+        ]));
+        assert_eq!(found.unused(), None);
+
+        bench.run(
+            "cd here && git config core.sshCommand 'ssh -v' && git config http.proxy http://x \
+             && git config http.sslVerify false && git config http.sslCAInfo x \
+             && git config http.https://robin:secret@example.com/.extraHeader 'A: secret' \
+             && git config http.cookieFile x && git config http.curloptResolve x \
+             && git config credential.helper x && git config credential.https://example.com.helper x",
+        );
+        let found = remote(&here, ADDRESS).await.unwrap();
+        let of_checkout = ["x", "http://x", "A: secret", "ssh -v", "false"];
+        for (name, value) in &found.settings {
+            assert!(!of_checkout.contains(&value.as_str()), "{name}");
+        }
+        let said = found.unused().unwrap();
+        for name in [
+            "core.sshcommand",
+            "http.proxy",
+            "http.sslverify",
+            "http.sslcainfo",
+            "http.extraheader",
+            "http.cookiefile",
+            "http.curloptresolve",
+            "credential.helper",
+        ] {
+            assert!(said.contains(&format!("`{name}`")), "{name}: {said}");
+        }
+        assert!(said.contains("git config --global"), "{said}");
+        assert!(!said.contains("secret"), "{said}");
+        // Who doesn't get in reads it too.
+        let why = found.trouble("Permission denied (publickey).").to_string();
+        assert!(
+            why.contains("needs a sign-in") && why.contains(&said),
+            "{why}"
+        );
+    }
+
+    /// Git asks the helpers that it gets, in their order.
+    #[tokio::test]
+    async fn the_persons_own_helper_signs_in_and_the_one_of_the_checkout_does_not() {
+        let bench = Bench::new();
+        bench.run(
+            "git -C here config credential.helper \"!touch $PWD/ran; echo password=theirs; :\"",
+        );
+        let mut found = remote(&bench.path("here"), ADDRESS).await.unwrap();
+        let own = "!f() { test \"$1\" = get && echo username=robin && echo password=mine; }; f";
+        let own = ("credential.helper".to_owned(), own.to_owned());
+        found.settings.insert(0, own);
+        let asked = bench.path("asked-for");
+        fs::write(&asked, "protocol=https\nhost=example.com\n\n").unwrap();
+        let mut fill = found.reach(outside(&bench.path("")));
+        fill.args(["credential", "fill"]);
+        fill.stdin(File::open(&asked).unwrap());
+        let answer = output(fill).await.unwrap();
+        assert!(answer.contains("password=mine"), "{answer}");
+        assert!(!bench.path("ran").exists());
     }
 
     #[tokio::test]
