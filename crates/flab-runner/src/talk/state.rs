@@ -409,6 +409,8 @@ pub struct Talk {
     /// The ids of the "Stop"s that were done.
     stopped: HashSet<String>,
     session: Option<String>,
+    /// How many turns there were when the latest session was first opened.
+    turns_before_session: usize,
     /// All that were opened for this conversation, each once.
     sessions: Vec<String>,
     /// Those that the engine was asked to delete and nothing is known of yet.
@@ -627,6 +629,7 @@ impl Talk {
             held: None,
             stopped: HashSet::new(),
             session: None,
+            turns_before_session: 0,
             sessions: Vec::new(),
             asking_to_delete: Vec::new(),
             asked_to_delete: Vec::new(),
@@ -770,6 +773,7 @@ impl Talk {
                 }
                 if self.session.as_ref() != Some(&session) {
                     self.usage.context = None;
+                    self.turns_before_session = self.turns.len();
                 }
                 self.session = Some(session);
                 self.harness = None;
@@ -1286,6 +1290,20 @@ impl Talk {
             || self.runs_on()
             || self.agents.work()
             || asked.any(|one| one.end == AskedEnd::Open)
+    }
+
+    /// Whether the turn that ends now may have failed because of a picture: one went into the
+    /// session that the engine works in, which it sends again with every message, and nobody
+    /// stopped the turn.
+    pub fn a_picture_may_be_why(&self) -> bool {
+        let turns = &self.turns[self.turns_before_session..];
+        let arrived = turns.iter().filter(|turn| !turn.unsent);
+        let messages: HashSet<&str> = arrived.map(|turn| turn.message.as_str()).collect();
+        let pictured = self.said().any(|one| {
+            matches!(&one.what, What::Message { pictures, .. } if !pictures.is_empty())
+                && messages.contains(one.id.as_str())
+        });
+        pictured && !self.is_stopping(None)
     }
 
     /// The session to go on with. One that never got a message holds nothing worth continuing.

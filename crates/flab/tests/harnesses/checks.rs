@@ -158,6 +158,25 @@ fn take_pictures(case: &Case, can: Result<(), &str>) -> Result<(), String> {
     require(
         !chat.record().contains(&data),
         "the record has the picture again",
+    )?;
+    refused_with_a_picture(case)
+}
+
+/// A model that refuses a conversation with a picture in it: the person gets its words, and what
+/// they can do.
+fn refused_with_a_picture(case: &Case) -> Result<(), String> {
+    let words = "this model does not support image input";
+    // An engine tries again, also with other models, before it gives up.
+    let chat = Chat::new(case.harness, vec![Reply::Refuse(words.into()); 40])?;
+    chat.picture("What is this?", "shot.png", SQUARE)?;
+    let mut runner = chat.runner()?;
+    chat.wait(&mut runner, "the turn to fail", || {
+        Ok(!chat.events("turn.ended").is_empty())
+    })?;
+    let error = last(&chat, "turn.ended")["error"].to_string();
+    require(
+        error.contains(words) && error.contains("A picture in this conversation may be the reason"),
+        format!("the person reads {error}"),
     )
 }
 

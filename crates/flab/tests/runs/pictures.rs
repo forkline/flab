@@ -450,3 +450,53 @@ fn an_engine_that_takes_no_pictures_gets_none_and_the_person_is_told() {
     let got: Value = serde_json::from_slice(&got).unwrap();
     assert_eq!(got["prompts"].as_array().map_or(0, Vec::len), 0, "{got}");
 }
+
+#[test]
+fn a_turn_that_fails_says_of_a_picture_only_after_one_went_along() {
+    let words = "the model is overloaded";
+    let fails = json!([{"say": "takes_pictures"}, {"fail": words}]);
+    let bench = Bench::talking(&json!([fails, [{"say": "takes_pictures"}], fails, fails]));
+    let server = bench.serve();
+    let failed = |own: &str, turns: usize| {
+        let mut errors = Vec::new();
+        wait_until("the turn to fail", || {
+            let path = format!("/api/conversations/{own}/entries");
+            let entries = server.get(&path);
+            let all = entries["entries"].as_array().unwrap().iter();
+            let notes = all.filter(|one| one["what"] == "turn_failed");
+            errors = notes
+                .map(|one| one["text"].as_str().unwrap().to_owned())
+                .collect();
+            errors.len() == turns
+        });
+        wait_for(&server, own, "ready");
+        errors.pop().unwrap()
+    };
+
+    let new = json!({"text": "No picture", "key": "k1"});
+    let own = id(&server.post("/api/conversations", &new));
+    assert_eq!(failed(&own, 1), words);
+
+    let path = format!("/api/conversations/{own}/messages");
+    let picture = add(&server, &gif(5, 5));
+    server.post(
+        &path,
+        &json!({"text": "Look", "pictures": [picture], "key": "k2"}),
+    );
+    wait_until("the picture to be there", || engine_got(&bench).len() == 1);
+    wait_for(&server, &own, "ready");
+
+    // A later message has none, and the engine sends the earlier one again with it.
+    server.post(&path, &json!({"text": "And now?", "key": "k3"}));
+    let said = failed(&own, 2);
+    assert!(
+        said.starts_with(&format!(
+            "{words}. A picture in this conversation may be the reason"
+        )),
+        "{said}"
+    );
+    assert!(
+        said.ends_with("a new conversation goes on without it."),
+        "{said}"
+    );
+}
