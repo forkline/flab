@@ -47,7 +47,7 @@ tokio.workspace = true
 url = "2.5"
 # The message bus of the desktop, for notifications. Pinned, because a new one could bring another
 # runtime or other protections of the connection. Without the default features it uses Flab's tokio.
-zbus = { version = "=6.12.0", default-features = false, features = ["tokio"] }
+zbus = { version = "=6.9.0", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
 hmac = "0.13"
