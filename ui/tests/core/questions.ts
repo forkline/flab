@@ -111,23 +111,27 @@ export const kinds: [what: string, last: string, step: (bench: Bench) => Step][]
   [
     'a file behind a link that leads out of the folder',
     '"on": true',
-    (bench) => edit(bench.path('shop/linked/settings.json'), '{}\n', '{ "on": true }\n'),
+    (bench) => {
+      const settings = Array.from({ length: 8 }, (_, at) => `  "setting-${at + 1}": ${at},\n`)
+      const after = `{\n${settings.join('')}  "on": true }\n`
+      return edit(bench.path('shop/linked/settings.json'), '{}\n', after)
+    },
   ],
   ['a part of a file', 'two', (bench) => partOf(bench.path('shop/src/receipt.ts'))],
   [
     'a file that stays as it is',
     'The file stays as it is.',
-    (bench) => edit(bench.path('shop/src/receipt.ts'), file, file),
+    (bench) => edit(bench.path('shop/src/receipt.ts'), file, file, { content: file }),
   ],
   [
     'files that are deleted',
     'settings.json',
-    (bench) =>
-      remove(
-        ['shop/src', 'shop/src/receipt.ts', 'another/settings.json'].map((name) =>
-          bench.path(name),
-        ),
-      ),
+    (bench) => {
+      const more = ['one', 'two', 'three'].map((name) => `shop/src/${name}.ts`)
+      for (const name of more) bench.write(name, file)
+      const all = ['shop/src', 'shop/src/receipt.ts', ...more, 'another/settings.json']
+      return remove(all.map((name) => bench.path(name)))
+    },
   ],
   [
     'a command with settings and what Flab doesn’t know',

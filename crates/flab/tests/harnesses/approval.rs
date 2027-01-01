@@ -156,7 +156,8 @@ fn shows_what_it_does(harness: &Harness, edit: &Edit) -> Result<(), String> {
         let content = event["params"]["update"]["content"].as_array().cloned();
         content.unwrap_or_default()
     });
-    let done = done.filter(|part| part["type"] == "diff").last();
+    let mut done = done.filter(|part| part["type"] == "diff");
+    let done = done.next_back();
     let done = done.ok_or("it didn't show the change that it made")?;
     // An engine can say it without the ends that the lines have in the file.
     let plain = |text: &str| text.replace("\r\n", "\n");

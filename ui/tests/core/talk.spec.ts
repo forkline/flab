@@ -1076,7 +1076,7 @@ test('a command that is a little too long still has to be scrolled to its end', 
 }) => {
   await page.setViewportSize({ width: 390, height: 640 })
   // One line more than there is room for, also without the line about scrolling.
-  const command = 'pnpm test receipts --reporter=dot && git diff --stat\ngit status'
+  const command = 'pnpm test receipts --reporter=dot && git diff --stat\ngit status\ngit log'
   const bench = await create({ talk: [[asks(command, 'packages/shop'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
