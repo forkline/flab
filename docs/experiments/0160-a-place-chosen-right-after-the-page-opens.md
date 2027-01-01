@@ -4,7 +4,7 @@
 
 ## Question
 
-The test “in my own folder, the page says so in quiet words” in [talk.spec.ts](../../ui/tests/core/talk.spec.ts) failed once on GitHub. It had chosen a place, and the conversation worked in the default one. Did the page forget the choice?
+The test “in my own folder, the page says so in quiet words” in [talk.spec.ts](../../ui/tests/core/talk.spec.ts) failed once on GitHub. It had chosen a place. Did the page forget the choice?
 
 **Short answer:** yes. One can choose as soon as the page knows the products. What is in the folder is asked only once Flab's events come, and the first look cleared what had been chosen until then.
 

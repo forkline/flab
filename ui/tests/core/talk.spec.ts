@@ -1519,6 +1519,23 @@ test('a place chosen for one product isn’t the one for another', async ({ page
   await expect(copy).toBeVisible()
 })
 
+test('a private copy that turns out not to be possible is said, also if it was chosen', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  rmSync(bench.path('shop/.git'), { recursive: true })
+  await bench.serve()
+  await openTalk(page, bench)
+  const release = await hold(page, /\/api\/events(\?|$)/, 'GET')
+  await page.reload()
+  await choosePlace(page, /^In my own folder/)
+  await choosePlace(page, /^In a private copy/)
+  release()
+  await expect(strip(page)).toContainText('A private copy isn’t possible')
+  await expect(press(page, 'Where it works: Choose where it works')).toBeVisible()
+})
+
 test('an interrupted one says why, and what happens next', async ({ page, create }) => {
   const bench = await create({ talk: [[{ say: 'Half' }], [{ say: 'Again.' }]] })
   const id = await bench.talk('First')

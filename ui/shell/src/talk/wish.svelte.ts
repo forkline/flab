@@ -137,8 +137,8 @@ export class Wish {
   type(product: string): PlaceType | undefined {
     if (this.chosen === FLAB) return 'flab'
     if (!product) return 'empty'
-    if (this.#type?.product === product) return this.#type.type
-    return this.where?.no_copy ? undefined : 'copy'
+    const type = this.#type?.product === product ? this.#type.type : 'copy'
+    return type === 'copy' && this.where?.no_copy !== undefined ? undefined : type
   }
 
   choose(product: string, type: PlaceType) {
