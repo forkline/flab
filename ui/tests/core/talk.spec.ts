@@ -1,5 +1,5 @@
 /** A person talks to an engine on Flab's page. The engine follows a script. */
-import { readFileSync, rmSync } from 'node:fs'
+import { readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
 import { command, resize, slot, untilItCounts } from '../flab.ts'
@@ -11,6 +11,7 @@ import {
   asks,
   choice,
   choose,
+  chooseAbout,
   chooseEngine,
   choosePlace,
   click,
@@ -1459,6 +1460,63 @@ test('in my own folder, the page says so in quiet words, and who else is there',
   await choose(page, 'First one')
   await click(page, 'Stop')
   await expect(status(page)).toContainText('It’s your turn.')
+})
+
+for (const [title, chosen, works] of [
+  ['In my own folder', 'In your own folder', 'In your own folder, '],
+  ['In an empty folder', 'In an empty folder', 'In an empty folder'],
+] as const)
+  test(`a place chosen right after the page opens stays chosen: ${title}`, async ({
+    page,
+    create,
+  }) => {
+    const bench = await create({ talk: [[{ run: 'ls > seen' }, { say: 'Here.' }]] })
+    await bench.serve()
+    await openTalk(page, bench)
+    // Until its events come, the page doesn't ask what is in the folder. The choice is there already.
+    const release = await hold(page, /\/api\/events(\?|$)/, 'GET')
+    await page.reload()
+    await choosePlace(page, new RegExp(`^${title}`))
+    await expect(press(page, `Where it works: ${chosen}`)).toBeVisible()
+    const looked = page.waitForResponse(/\/api\/products\/shop\/place$/)
+    release()
+    await (await looked).finished()
+    await write(page, 'Look')
+    await expect(answers(page)).toHaveText('Here.')
+    const isMine = title === 'In my own folder'
+    const shop = bench.path('shop')
+    await expect(strip(page).locator('.where')).toContainText(isMine ? `${works}${shop}` : works)
+    // And it did work there.
+    const [one] = (await bench.flab('conversations')).conversations
+    const { place } = await bench.flab('show', one.ref.id)
+    expect(place.type).toBe(isMine ? 'folder' : 'empty')
+    expect(readdirSync(shop).includes('seen')).toBe(isMine)
+  })
+
+test('a place chosen for one product isn’t the one for another', async ({ page, create }) => {
+  const bench = await create({ products: ['shop', 'mail'] })
+  await bench.serve()
+  await openTalk(page, bench)
+  const release = await hold(page, /\/api\/events(\?|$)/, 'GET')
+  await page.reload()
+  const mine = press(page, /^Where it works: In your own folder/)
+  const copy = press(page, 'Where it works: In a private copy')
+  await chooseAbout(page, 'shop')
+  await choosePlace(page, /^In my own folder/)
+  await expect(mine).toBeVisible()
+  // Flab has looked at neither of them yet.
+  await chooseAbout(page, 'mail')
+  await expect(copy).toBeVisible()
+  release()
+  await choosePlace(page, /^In my own folder/)
+  await expect(
+    press(page, `Where it works: In your own folder, ${bench.path('mail')}`),
+  ).toBeVisible()
+  await chooseAbout(page, 'shop')
+  await expect(copy).toBeVisible()
+  // Going back is a new choice too.
+  await chooseAbout(page, 'mail')
+  await expect(copy).toBeVisible()
 })
 
 test('an interrupted one says why, and what happens next', async ({ page, create }) => {

@@ -16,7 +16,8 @@ export class Wish {
    * the person chooses, and then it is the one of the page.
    */
   chosen = $state<string>()
-  #type = $state<PlaceType>()
+  /** The place that the person chose, and for which product. It can be before Flab looked there. */
+  #type = $state.raw<{ product: string; type: PlaceType }>()
   /** The files to take along. None is ticked at first. */
   readonly taken = new SvelteSet<string>()
   where = $state.raw<Where>()
@@ -110,7 +111,7 @@ export class Wish {
   async look(product: string, repository?: string) {
     const mine = ++this.#turn
     // Nothing of the last one counts any more.
-    if (product !== this.#product) this.#type = undefined
+    if (product !== this.#type?.product) this.#type = undefined
     if (product !== this.#product || (repository && repository !== this.where?.repository)) {
       this.where = undefined
       this.taken.clear()
@@ -136,12 +137,12 @@ export class Wish {
   type(product: string): PlaceType | undefined {
     if (this.chosen === FLAB) return 'flab'
     if (!product) return 'empty'
-    if (this.#type) return this.#type
+    if (this.#type?.product === product) return this.#type.type
     return this.where?.no_copy ? undefined : 'copy'
   }
 
-  choose(type: PlaceType) {
-    this.#type = type
+  choose(product: string, type: PlaceType) {
+    this.#type = { product, type }
   }
 
   place(product: string): NewPlace | undefined {

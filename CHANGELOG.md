@@ -29,6 +29,7 @@ The first release.
 - What you type right after a press into a tool arrives there, also if you wrote in Flab's field just before. With WebKit, as in Flab's window and in Safari, letters could get lost or land in Flab's field. Reload a page of Flab that was open before the update.
 - A link of a ticket opens at once in any tool. For an address that a tool put together, Flab asks once for the tool and the server, and you take that back in “Tools”. In Firefox and Safari it asks each time.
 - A place or a mode that you chose isn't shown in the colour of a warning any more.
+- A place that you choose for a conversation stays chosen.
 - A yes for the conversation, such as “Allow cargo test here”, also covers the same command with other arguments, other files of the folder and other pages of a server, and never more than the engine would remember itself. What it covers stands directly above the button. A conversation with Claude Code stays in the mode that you chose, also after a restart and after a plan.
 - A run goes on when something was refused: the agent is told to do the rest without it. With Claude Code, a worker that names no mode has your own if that is `auto` or `bypassPermissions`. On a branch from elsewhere it doesn't.
 - Setting up a connection on the page is your yes to it. It asks again only if somebody else's change gives it another server, token or program.
