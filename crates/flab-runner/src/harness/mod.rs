@@ -43,9 +43,12 @@ pub const SAY_IF_WORKING: &str = "say_if_working";
 pub const SHOW_AGENTS: &str = "show_agents";
 pub const CHOOSE_MODEL: &str = "choose_model";
 pub const CHOOSE_MODE: &str = "choose_mode";
+/// Take pictures with a message.
+pub const TAKE_PICTURES: &str = "take_pictures";
 
 const CANT_CONTINUE: &str = "this engine can't continue a session";
 const CANT_DELETE: &str = "this engine doesn't offer to delete a session";
+const CANT_SEE: &str = "this engine doesn't say that it takes pictures";
 const NOT_KNOWN: &str = "Flab doesn't know whether this engine can do that";
 const CANNOT: &str = "this engine can't do that";
 
@@ -170,6 +173,12 @@ impl Description {
             }) => Err(reason.as_deref().unwrap_or(CANNOT)),
             _ => Err(NOT_KNOWN),
         }
+    }
+
+    /// Why the engine can't do this, only if it said that it can't.
+    pub fn cannot(&self, operation: &str) -> Option<&str> {
+        let one = self.operations.get(operation)?;
+        (one.state == Can::Cannot).then(|| one.reason.as_deref().unwrap_or(CANNOT))
     }
 
     fn set(&mut self, operation: &str, can: Result<(), &str>) {
@@ -566,6 +575,8 @@ pub(crate) fn describe(about: &InitializeResponse) -> (&'static dyn Harness, Des
     description.set(CONTINUE_SESSION, load);
     let delete = capabilities.session_capabilities.delete.is_some();
     description.set(DELETE_SESSION, can(delete, CANT_DELETE));
+    let pictures = capabilities.prompt_capabilities.image;
+    description.set(TAKE_PICTURES, can(pictures, CANT_SEE));
     harness.initialized(about, &mut description);
     (harness, description)
 }

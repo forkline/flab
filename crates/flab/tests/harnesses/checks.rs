@@ -7,11 +7,13 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::Command;
 use std::time::Duration;
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use flab_fake_model::Reply;
 use flab_runner::Description;
 use flab_runner::harness::{
     CHOOSE_MODE, CHOOSE_MODEL, CONTINUE_SESSION, DELETE_SESSION, Holder, SAY_IF_WORKING,
-    SHOW_AGENTS,
+    SHOW_AGENTS, TAKE_PICTURES,
 };
 use flab_runner::talk::{Choice, State, What};
 use serde_json::{Value, json};
@@ -23,14 +25,22 @@ use crate::bench::{Chat, Harness, StartMode, folder, until};
 type Check = fn(&Case, Result<(), &str>) -> Result<(), String>;
 
 /// By the names that the descriptions use. An operation of a description without a line here fails.
-const CHECKS: [(&str, Check); 6] = [
+const CHECKS: [(&str, Check); 7] = [
     (CONTINUE_SESSION, continue_session),
     (DELETE_SESSION, delete_session),
     (SAY_IF_WORKING, say_if_working),
     (SHOW_AGENTS, show_agents),
     (CHOOSE_MODEL, choose_model),
     (CHOOSE_MODE, choose_mode),
+    (TAKE_PICTURES, take_pictures),
 ];
+
+/// A red square of 16 pixels, and the same as a request names it.
+const SQUARE: &[u8] =
+    b"\x89PNG\x0d\x0a\x1a\x0a\x00\x00\x00\x0dIHDR\x00\x00\x00\x10\x00\x00\x00\x10\
+    \x08\x02\x00\x00\x00\x90\x91\x68\x36\x00\x00\x00\x16IDAT\x78\xda\x63\x38\xa0\xa0\x40\x12\x62\
+    \x18\xd5\x30\xaa\x61\xf8\x6a\x00\x00\xba\x08\x00\x10\xc5\xbb\x6c\x24\x00\x00\x00\x00IEND\xae\
+    \x42\x60\x82";
 
 /// More modes than an engine of the tests has.
 const MOST_MODES: usize = 20;
@@ -114,6 +124,60 @@ fn text(text: &str) -> Reply {
 /// The last line of this kind in the record, or nothing.
 fn last(chat: &Chat, kind: &str) -> Value {
     chat.events(kind).pop().unwrap_or_default()
+}
+
+/// The picture of a message reaches the model as it is, without its name, also later in the
+/// conversation, and Flab's record doesn't keep a second copy of it.
+fn take_pictures(case: &Case, can: Result<(), &str>) -> Result<(), String> {
+    let chat = Chat::new(case.harness, [text("A square."), text("Red.")])?;
+    chat.picture("What is this?", "holiday-square.png", SQUARE)?;
+    if let Err(reason) = can {
+        return refused(&chat, reason, "message.sending");
+    }
+    let data = BASE64.encode(SQUARE);
+    let mut runner = chat.runner()?;
+    chat.turn(&mut runner)?;
+    drop(runner);
+    chat.message("Which color is it?")?;
+    let mut runner = chat.runner()?;
+    chat.turn(&mut runner)?;
+    let requests = chat.model().requests();
+    require(requests.len() >= 2, "the model wasn't asked twice")?;
+    // In the turn of the picture, and in the last one.
+    for request in [&requests[0], &requests[requests.len() - 1]] {
+        let sent = request["messages"].to_string();
+        require(
+            sent.contains(&data),
+            "the picture didn't reach the model as it was",
+        )?;
+        require(
+            !sent.contains("holiday-square"),
+            "its name reached the model",
+        )?;
+    }
+    require(
+        !chat.record().contains(&data),
+        "the record has the picture again",
+    )?;
+    refused_with_a_picture(case)
+}
+
+/// A model that refuses a conversation with a picture in it: the person gets its words, and what
+/// they can do.
+fn refused_with_a_picture(case: &Case) -> Result<(), String> {
+    let words = "this model does not support image input";
+    // An engine tries again, also with other models, before it gives up.
+    let chat = Chat::new(case.harness, vec![Reply::Refuse(words.into()); 40])?;
+    chat.picture("What is this?", "shot.png", SQUARE)?;
+    let mut runner = chat.runner()?;
+    chat.wait(&mut runner, "the turn to fail", || {
+        Ok(!chat.events("turn.ended").is_empty())
+    })?;
+    let error = last(&chat, "turn.ended")["error"].to_string();
+    require(
+        error.contains(words) && error.contains("A picture in this conversation may be the reason"),
+        format!("the person reads {error}"),
+    )
 }
 
 /// A message that Flab holds back, with the reason of the description, after it asked nothing.
