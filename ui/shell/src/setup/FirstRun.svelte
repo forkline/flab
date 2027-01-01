@@ -30,11 +30,13 @@ const known = $derived(models.of(engine))
  * of a factory has to name one.
  */
 const usual = $derived(known.list?.usual)
-let model = $derived(
-  usual
-    ? ''
-    : (known.list?.own ?? now.engines.find((one) => one.name === engine)?.tried?.model ?? ''),
-)
+/** What the person chose for this engine. What Flab hears of the engines later doesn't change it. */
+let chosen = $state.raw<{ engine: string; model: string }>()
+const model = $derived.by(() => {
+  if (chosen?.engine === engine) return chosen.model
+  if (usual) return ''
+  return known.list?.own ?? now.engines.find((one) => one.name === engine)?.tried?.model ?? ''
+})
 $effect(() => void untrack(() => models.read()))
 
 let missing = $state(false)
@@ -46,10 +48,10 @@ function start(event: Event) {
   event.preventDefault()
   missing = !usual && !model.trim()
   if (missing) return void leadTo(`${id}-model`)
-  const chosen = product
+  const its = product
   const wish = { what: 'first_run', product, engine, ...(model && { model }) } as const
   void wisher.wish(id, wish, (factory) => {
-    if (factory) onStartRun(chosen, factory)
+    if (factory) onStartRun(its, factory)
   })
 }
 </script>
@@ -83,7 +85,7 @@ function start(event: Event) {
     error={missing && !model ? 'Choose a model.' : undefined}
     onAsk={known.list && !known.list.at ? () => void models.ask(engine) : undefined}
     onChange={(value) => {
-      model = value
+      chosen = { engine, model: value }
       wisher.edited(id)
     }}
   />

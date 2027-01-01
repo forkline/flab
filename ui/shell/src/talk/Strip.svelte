@@ -16,11 +16,12 @@ import Along from './Along.svelte'
 import AskCard from './AskCard.svelte'
 import AskForm from './AskForm.svelte'
 import { agentIn, askedOf } from './asks.ts'
+import { isOldIn } from './context.ts'
 import { mostCards, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
-import { shownAs } from './engines.ts'
 import Finder from './Finder.svelte'
 import { formOf, withOwn } from './form.ts'
+import GetsFull from './GetsFull.svelte'
 import { createGuard } from './guard.svelte.ts'
 import lookPrompt from './look.md?raw'
 import Made from './Made.svelte'
@@ -195,6 +196,11 @@ const fromNext = $derived.by(() => {
   const from = waiting.length > 0 ? 'the message that waits' : 'your next message'
   return `From ${from} on: ${next}.${isWorking ? ` This turn goes on with ${now}.` : ''}`
 })
+/** Another model has another size, which nobody knows before it answers. */
+const context = $derived(
+  !talk?.chosen_model || talk.chosen_model === talk.model ? talk?.usage.context : undefined,
+)
+const isOld = $derived(talk !== undefined && isOldIn(talk))
 
 function chooseMode(mode: string) {
   if (conversation) return change({ mode })
@@ -241,9 +247,9 @@ const isShown = $derived(
 )
 /** The engine and the model are in the field, so a message can go to them. */
 const isKnown = $derived(conversation ? talk !== undefined && !choosing : isShown)
-// When Flab is back, it is asked again.
+// When Flab is back, it is asked again, and in a conversation until it is known.
 $effect(() => {
-  if (!conversation && live) untrack(() => wish.learn())
+  if (live && (!conversation || !wish.learned)) untrack(() => wish.learn())
 })
 
 // “Look at this repository with me”
@@ -377,7 +383,7 @@ function prepare() {
   } else if (wish.where?.no_copy !== undefined) {
     lookSaid = `This works in a private copy, and one isn’t possible here: ${visibly(wish.where.no_copy)}`
   } else if (suggest(words)) {
-    wish.choose('copy')
+    wish.choose(product, 'copy')
   }
 }
 
@@ -1648,13 +1654,21 @@ $effect(() => {
             <EngineModel
               bind:this={chooser}
               id="{id}-engine"
-              engine={shownAs(engine, wish.about[engine], wish.checks[engine], talk?.harness)}
+              engine={wish.shown(engine, talk?.harness)}
               engines={conversation
                 ? undefined
-                : wish.engines.map((name) => shownAs(name, wish.about[name], wish.checks[name]))}
+                : wish.engines.map((name) => wish.shown(name))}
               {known}
               chosen={conversation ? talk?.chosen_model : wish.model || undefined}
-              conversation={conversation ? { model: talk?.model } : undefined}
+              conversation={conversation
+                ? {
+                    model: talk?.model,
+                    context,
+                    isOld,
+                    commands: talk?.commands ?? [],
+                    descriptions: talk?.command_descriptions,
+                  }
+                : undefined}
               loading={conversation ? !talk || !(wish.learned || wish.unlearned) : !hasEngine}
               {refused}
               closeOn={`${draftId} ${questions}`}
@@ -1669,6 +1683,7 @@ $effect(() => {
               onMode={chooseMode}
               onOpen={() => {
                 void models?.read()
+                wish.learn()
                 for (const name of conversation ? [engine] : wish.engines)
                   if (!wish.about[name]?.missing) wish.check(name)
               }}
@@ -1722,6 +1737,14 @@ $effect(() => {
         {/if}
       </p>
       {#if madeNow}<p class="one" role="status"><span>{madeNow}</span></p>{/if}
+      {#if talk && !talk.closing}
+        <GetsFull
+          {context}
+          engine={engineName}
+          {isOld}
+          isAsked={open.length > 0 || asksBelowTool || previewAsks}
+        />
+      {/if}
       <!-- One that makes something works in a folder of its own, which nobody chooses. -->
       {#if making}
         <!-- Its page says what it is about. -->

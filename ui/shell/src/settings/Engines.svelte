@@ -1,6 +1,6 @@
 <script lang="ts">
 /** The programs that talk to a model: which are here, which one is used for what, and when they end. */
-import { untrack } from 'svelte'
+import { onDestroy, untrack } from 'svelte'
 import type { FlabApi } from '../api.ts'
 import ModelField from '../form/ModelField.svelte'
 import More from '../form/More.svelte'
@@ -11,8 +11,8 @@ import Words from '../form/Words.svelte'
 import type { ReadyEngine } from '../ready.ts'
 import type { Page } from '../setup/page.svelte.ts'
 import { engineTitle, installed } from '../setup/todos.ts'
-import type { EngineCheck } from '../talk/source.ts'
-import { checkOf } from '../talk/words.ts'
+import { Checks } from '../talk/checks.svelte.ts'
+import { signInOf, versionOf } from '../talk/says.ts'
 import { visibly } from '../visibly.ts'
 import Saved from './Saved.svelte'
 import Setting from './Setting.svelte'
@@ -29,22 +29,27 @@ $effect(() => {
 })
 const said = $derived(now.settings.values)
 /** The version and the sign-in, of those that Flab can ask. */
-const about = $state<Record<string, EngineCheck>>({})
+const checks = untrack(() => new Checks(api.talks))
+onDestroy(() => checks.close())
 const names = $derived(installed(now).map(({ name }) => name).join(' '))
 
 function ask() {
-  for (const name of names.split(' ').filter(Boolean)) {
-    api.talks.engine(name).then(
-      (check) => {
-        if (check) about[name] = check
-      },
-      () => {},
-    )
-  }
+  for (const name of names.split(' ').filter(Boolean)) void checks.ask(name)
 }
 $effect(() => {
   if (names) untrack(ask)
 })
+
+/** After a press that started it: only then does Flab ask some engines whether somebody is signed in. */
+function askAgain(name: string) {
+  const { tried } = now.engines.find((one) => one.name === name) ?? {}
+  void (tried?.ok ? checks.follow(name) : checks.ask(name, true))
+}
+async function check(name: string) {
+  if (page.tries.going.has(name)) return
+  await page.check(name)
+  askAgain(name)
+}
 
 /** One that nobody uses doesn't need anything, also if it isn't here. */
 const isUsed = ({ name }: ReadyEngine) =>
@@ -54,7 +59,7 @@ const isUsed = ({ name }: ReadyEngine) =>
 
 function stateOf(engine: ReadyEngine): [string | undefined, Tone] {
   if (engine.missing) return isUsed(engine) ? ['Not installed', 'attention'] : [undefined, 'quiet']
-  if (about[engine.name]?.signed_in === false) return ['Not signed in', 'attention']
+  if (checks.all[engine.name]?.signed_in === false) return ['Not signed in', 'attention']
   if (engine.tried) return engine.tried.ok ? [undefined, 'quiet'] : ['Didn’t answer', 'bad']
   // Whether one works that nobody uses needn't be known.
   return isUsed(engine) ? ['Not checked yet', 'attention'] : [undefined, 'quiet']
@@ -112,6 +117,9 @@ async function lookAgain() {
 }
 </script>
 
+<!-- Somebody may have signed in meanwhile, in a terminal. Asking starts no server of an engine. -->
+<svelte:window onfocus={ask} />
+
 {#snippet engine(name: 'conversation.engine' | 'tool_maker.engine', title: string)}
   {const saving = $derived(values.saving(name))}
   <Setting id={name} {title} {saving}>
@@ -135,9 +143,10 @@ async function lookAgain() {
     {const { title } = $derived(engine)}
     {const [state, tone] = $derived(stateOf(engine))}
     {const key = $derived(`engine-${engine.name}`)}
+    {const why = $derived(page.tries.why(engine.name))}
     <Row {key} {title} value={nowOf(engine)} {state} {tone} open={page.open === key} onToggle={() => page.toggle(key)}>
-      {#if page.wisher.refused?.at === `engine:${engine.name}`}
-        <p class="note" role="alert"><Words text={page.wisher.refused.words} /></p>
+      {#if why}
+        <div class="note" role="alert"><p><Words text={why} /></p></div>
       {/if}
       {#if engine.missing}
         <Told text={engine.install ?? `Flab can’t find ${engine.missing}.`} />
@@ -159,14 +168,34 @@ async function lookAgain() {
             It answered on {at(engine.tried.at)}{engine.tried.model ? `, with ${visibly(engine.tried.model)}` : ''}.
           </p>
         {/if}
+        {const says = $derived(checks.of(engine.name))}
+        {#if says}
+          <dl class="facts">
+            <dt>Version</dt>
+            <dd>
+              {#if says === 'asking'}Flab asks for it…{:else if says === 'cannot'}It isn’t known: Flab can’t ask
+                this engine.{:else if says === 'unheard'}It isn’t known: Flab couldn’t ask just now.{:else}{versionOf(says)}{/if}
+            </dd>
+            <dt>Sign-in</dt>
+            <dd>
+              {#if says === 'asking'}Flab asks for it…{:else if says === 'cannot' || says === 'unheard'}Whether somebody is
+                signed in isn’t known.{:else}
+                {signInOf(says)}
+                {#if says.signed_in === false}
+                  Run <code>{visibly(says.sign_in_with)}</code> in a terminal, and sign in there.
+                {/if}
+              {/if}
+            </dd>
+          </dl>
+        {/if}
         <div class="buttons">
           <button
             class={[!engine.tried && isUsed(engine) && 'main']}
             aria-label="Check that {title} answers"
-            aria-disabled={!!page.trying}
-            onclick={() => void page.check(engine.name)}
+            aria-disabled={page.tries.going.has(engine.name)}
+            onclick={() => void check(engine.name)}
           >
-            {page.trying === engine.name ? 'Starting it…' : engine.tried ? 'Check again' : 'Check that it answers'}
+            {page.tries.elsewhere.has(engine.name) ? 'Being tried…' : page.tries.going.has(engine.name) ? 'Starting it…' : engine.tried ? 'Check again' : 'Check that it answers'}
           </button>
         </div>
         {const name = $derived(`models.${engine.name}` as const)}
@@ -183,7 +212,7 @@ async function lookAgain() {
               help={usual.set || usual.value === null ? undefined : 'From an older setting for conversations.'}
               error={saving.problem}
               // To ask is also to check the engine, which its line says.
-              onAsk={() => void models.ask(engine.name).then(page.lookAgain)}
+              onAsk={() => void models.ask(engine.name).then(page.lookAgain).then(() => askAgain(engine.name))}
               onChange={(value) => void (value ? values.save(name, value) : values.ownModel(engine.name))}
             />
             <Saved {saving} title="the usual model of {title}" />
@@ -198,7 +227,6 @@ async function lookAgain() {
                 <a href={engine.asks_link} target="_blank" rel="noopener noreferrer">Change what it asks first</a>
               {/if}
             </dd>
-            {#if about[engine.name]}<dt>Version</dt><dd>{checkOf(about[engine.name] as EngineCheck)}</dd>{/if}
             <dt>Command</dt>
             <dd><code>{visibly(engine.command.join(' '))}</code>{engine.in_file ? ', from settings.json' : ''}</dd>
             {#if engine.path}<dt>Program</dt><dd><code>{visibly(engine.path)}</code></dd>{/if}
