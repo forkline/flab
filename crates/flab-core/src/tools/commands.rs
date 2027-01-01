@@ -27,7 +27,7 @@ use super::{NEW, Tools, full_name, hex, is_added, is_off, lock, reference};
 use crate::error::at;
 use crate::interface::read_inside;
 use crate::model::Ref;
-use crate::{Error, Result, index, may_change};
+use crate::{Core, Error, Result, index, may_change};
 
 /// The files of the commands, in the folder of a version.
 const FILES: &str = "commands";
@@ -725,13 +725,7 @@ impl Tools {
 
     /// Without a file that can be read, nothing is allowed.
     pub(super) fn approvals(&self, tool: &str) -> BTreeMap<String, Approval> {
-        let file = fs::read(self.approvals_file(tool)).ok();
-        let approvals = file.and_then(|json| serde_json::from_slice(&json).ok());
-        approvals.unwrap_or_default()
-    }
-
-    fn approvals_file(&self, tool: &str) -> PathBuf {
-        file_of(self.shared.core.data(), tool)
+        approvals_in(self.shared.core.data(), tool)
     }
 
     /// `event` is what everybody hears if this changes something.
@@ -741,26 +735,9 @@ impl Tools {
         event: (&str, &Ref),
         change: impl FnOnce(&mut BTreeMap<String, Approval>),
     ) -> Result<()> {
-        // Only one process at a time does this.
-        let mut index = self.shared.core.unsynced_index();
-        let lock = index::write(&mut index.db)?;
-        let mut approvals = self.approvals(tool);
-        let before = approvals.clone();
-        change(&mut approvals);
-        if approvals == before {
-            return Ok(());
+        if change_approvals_in(&self.shared.core, tool, event, change)? {
+            self.shared.news.send_replace(());
         }
-        let path = self.approvals_file(tool);
-        let folder = path.parent().expect("it is in a folder");
-        fs::create_dir_all(folder).map_err(at(folder))?;
-        let new = tempfile::NamedTempFile::new_in(folder).map_err(at(folder))?;
-        serde_json::to_writer_pretty(&new, &approvals)
-            .map_err(|error| Error::Failed(error.to_string()))?;
-        new.persist(&path).map_err(|error| at(&path)(error.error))?;
-        index::announce(&lock, event.0, event.1)?;
-        lock.commit()?;
-        drop(index);
-        self.shared.news.send_replace(());
         Ok(())
     }
 
@@ -836,6 +813,40 @@ fn typed(tool: &str) -> String {
 
 fn file_of(data: &Path, name: &str) -> PathBuf {
     data.join("approvals").join(format!("{name}.json"))
+}
+
+fn approvals_in(data: &Path, tool: &str) -> BTreeMap<String, Approval> {
+    let file = fs::read(file_of(data, tool)).ok();
+    let approvals = file.and_then(|json| serde_json::from_slice(&json).ok());
+    approvals.unwrap_or_default()
+}
+
+/// Whether it changed something. Without a change, the file stays as it is.
+pub(super) fn change_approvals_in(
+    core: &Core,
+    tool: &str,
+    event: (&str, &Ref),
+    change: impl FnOnce(&mut BTreeMap<String, Approval>),
+) -> Result<bool> {
+    // Only one process at a time does this.
+    let mut index = core.unsynced_index();
+    let lock = index::write(&mut index.db)?;
+    let mut approvals = approvals_in(core.data(), tool);
+    let before = approvals.clone();
+    change(&mut approvals);
+    if approvals == before {
+        return Ok(false);
+    }
+    let path = file_of(core.data(), tool);
+    let folder = path.parent().expect("it is in a folder");
+    fs::create_dir_all(folder).map_err(at(folder))?;
+    let new = tempfile::NamedTempFile::new_in(folder).map_err(at(folder))?;
+    serde_json::to_writer_pretty(&new, &approvals)
+        .map_err(|error| Error::Failed(error.to_string()))?;
+    new.persist(&path).map_err(|error| at(&path)(error.error))?;
+    index::announce(&lock, event.0, event.1)?;
+    lock.commit()?;
+    Ok(true)
 }
 
 /// The conversation is deleted, and what it may run goes with it.

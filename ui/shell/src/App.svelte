@@ -62,7 +62,7 @@ import DayEndRun from './DayEndRun.svelte'
 import { eodChanges } from './eod.svelte.ts'
 import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
-import { type Consent, type Hold, valuesOf, type Would } from './host.ts'
+import { type Consent, type Hold, notCheckedHere, outOfReach, valuesOf, type Would } from './host.ts'
 import LinksForm, { type LinkWords } from './LinksForm.svelte'
 import { latePanels } from './late-automations.svelte.ts'
 import { add, addInSight, panelsIn, type Spot } from './layout.ts'
@@ -2087,7 +2087,7 @@ function checkHere(ticket?: Ticket, answer?: (started: boolean) => void) {
 /** Flab's own form is the question here: it says whose code it is, and only the person starts it. */
 async function checkForTool(tool: Tool, target: Ref): Promise<ActionResult> {
   const pull = await pullOf(target)
-  if (!pull) return { result: 'refused', reason: 'Flab can’t check this here. It isn’t an open pull request.' }
+  if (!pull) return { result: 'refused', reason: notCheckedHere }
   if (isWithoutProduct()) {
     return { result: 'refused', reason: 'There is no product yet. Add one in Setup.' }
   }
@@ -2221,7 +2221,7 @@ async function askForNewWork(
   if (kind === 'flab/ticket') {
     const ticket = (await readOnce(target).catch(() => undefined)) as Ticket | undefined
     // The item keeps the address, and it's what finds the item again.
-    if (!ticket) return { result: 'refused', reason: 'Flab doesn’t have this ticket any more.' }
+    if (!ticket) return { result: 'refused', reason: outOfReach(kind) }
     if (ticket.url !== url)
       return { result: 'refused', reason: 'The `url` has to be the address of the ticket.' }
   }
@@ -2299,6 +2299,8 @@ async function askForOther(
   values: ActionValues,
   way: Way,
 ): Promise<ActionResult | undefined> {
+  // Before anything is read, so that the answer is the same for each thing of another kind.
+  if (target.kind !== 'flab/run') return { result: 'refused', reason: 'This needs a run.' }
   let run: Run
   try {
     run = (await readOnce(target)) as Run
@@ -2306,7 +2308,6 @@ async function askForOther(
     return { result: 'refused', reason: String(error) }
   }
   const who = `The tool ${quoted(tool.title)} in ${folderOf(tool)} wants to do this.`
-  if (target.kind !== 'flab/run') return { result: 'refused', reason: 'This needs a run.' }
   if (action === 'flab/run.resume') {
     if (run.state !== 'unknown') return { result: 'refused', reason: 'The run doesn’t need this.' }
     return askOr({
