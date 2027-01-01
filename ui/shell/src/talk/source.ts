@@ -343,9 +343,22 @@ export interface EngineCheck {
   signed_in_at?: string
 }
 
+/** The editors of the person that Flab may start. See `docs/decisions/0109-open-in-your-editor.md`. */
+export interface EditorsHere {
+  editors: { id: string; name: string }[]
+  /** The one that opens. */
+  usual: string | null
+  /** Why none can. */
+  problem: string | null
+}
+
 export interface Talks {
   /** All of them, the newest first, with what each takes on the disk. */
   all(): Promise<{ conversations: ConversationSummary[]; more: boolean; left?: LeftOver[] }>
+  /** Only looks, and starts nothing. */
+  editors(): Promise<EditorsHere>
+  /** Opens its folder. Only for a press on Flab's own button, and never for a tool that asks. */
+  openInEditor(id: string): Promise<Outcome<{ editor: string }>>
   /** Whether there is surely no conversation with this id. */
   isGone(id: string): Promise<boolean>
   /** How far removing its private copy is. It only looks. Nothing if Flab doesn't say it. */
@@ -463,6 +476,8 @@ export function talksOf({ get, post, pathOf }: Core): Talks {
       }
     },
     all: () => get('conversations?sizes=true&limit=500') as ReturnType<Talks['all']>,
+    editors: () => get('editors') as Promise<EditorsHere>,
+    openInEditor: (id) => outcome(of(id, 'open-in-editor'), {}),
     async isGone(id) {
       try {
         await get(pathOf('conversations', id))
@@ -577,6 +592,8 @@ export const noTalks: Talks = {
   begin: refused,
   all: async () => ({ conversations: [], more: false }),
   search: async () => ({ conversations: [], more: false }),
+  editors: async () => ({ editors: [], usual: null, problem: null }),
+  openInEditor: async () => ({ result: 'refused', reason }),
   isGone: async () => false,
   copyRemoval: async () => undefined,
   remove: async () => ({ result: 'refused', reason }),

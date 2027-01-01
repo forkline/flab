@@ -5,12 +5,22 @@ import { sentence } from '../api.ts'
 import Row from '../form/Row.svelte'
 import { navigation, navigationChoices, theme, themeChoices } from '../settings.svelte.ts'
 import type { ReadyNow } from '../setup/now.svelte.ts'
+import type { YourEditor } from '../talk/your-editor.svelte.ts'
 import { type ThemeId, variablesOf } from '../themes.ts'
 import { visibly } from '../visibly.ts'
+import Editor from './Editor.svelte'
 import Setting from './Setting.svelte'
 import { Saving } from './saving.svelte.ts'
+import type { Values } from './values.svelte.ts'
 
-const { ready }: { ready: ReadyNow | undefined } = $props()
+interface Props {
+  /** Missing, as the values, where nothing of the computer can be read. */
+  ready: ReadyNow | undefined
+  values: Values | undefined
+  yours: YourEditor
+}
+
+const { ready, values, yours }: Props = $props()
 
 /** On a phone the navigation is at the bottom, so there is nothing to choose. */
 const phone = new MediaQuery('width < 760px')
@@ -122,6 +132,7 @@ let open = $state(false)
     </Setting>
   {/if}
 </div>
+{#if ready?.now && values}<Editor {ready} {values} {yours} />{/if}
 {#if menu}
   <ul class="card rows">
     <Row

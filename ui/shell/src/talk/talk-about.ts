@@ -1,3 +1,5 @@
+import type { Folder } from './your-editor.svelte.ts'
+
 /** What the bar of a panel says of the conversation in it, and what its menu can offer. */
 export interface TalkAbout {
   /** Empty while it is read. */
@@ -6,6 +8,8 @@ export interface TalkAbout {
   canGoOn: boolean
   /** It has a private copy that can be removed. */
   hasCopy: boolean
+  /** Where it works, if that is a folder that can be opened. */
+  folder: Folder | undefined
   /** It works on a work item. */
   hasWork: boolean
   /** More can be said in it. */

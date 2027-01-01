@@ -11,6 +11,7 @@ import Icon from '../Icon.svelte'
 import type { ReadyNow } from '../setup/now.svelte.ts'
 import { isLost, Page, show } from '../setup/page.svelte.ts'
 import { byProduct, hasEngine, toDos } from '../setup/todos.ts'
+import { yourEditor } from '../talk/your-editor.svelte.ts'
 import { visibly } from '../visibly.ts'
 import Agents from './Agents.svelte'
 import Connections from './Connections.svelte'
@@ -197,7 +198,7 @@ $effect(() => {
       {:else}
         <h2 bind:this={heading} class="part" tabindex="-1">{PARTS[place.part]}</h2>
         {#if place.part === 'look'}
-          <Look {ready} />
+          <Look {ready} {values} yours={yourEditor(api.talks)} />
         {:else if place.part === 'engines'}
           {#if ready?.now && page && values}<Engines {api} {page} {values} />{/if}
           {#if api.agentBlocks}<Agents blocks={api.agentBlocks} />{/if}
