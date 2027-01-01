@@ -128,10 +128,10 @@ const detail = (page: Page) =>
 
 /** The item that the list selected by itself and the detail shows, and the one that it doesn't. */
 async function shownFirst(page: Page) {
-  await expect(slot(page, 'Work item')).toBeVisible()
   await expect(detail(page)).toHaveText(/^(Move billing|Answer the letter)$/)
-  const was = (await detail(page).innerText()).trim()
-  return { was, other: was === items[0] ? items[1] : items[0] }
+  // In a narrow window it is there and not seen.
+  const was = (await detail(page).textContent())?.trim()
+  return was === items[0] ? { was: items[0], other: items[1] } : { was: items[1], other: items[0] }
 }
 
 test('a list that was closed comes back to its place, and leads to the detail', async ({
@@ -158,21 +158,30 @@ test('a list that was closed comes back to its place, and leads to the detail', 
   await expect(detail(page)).toHaveText(was)
   await inList(page, other).click()
   await expect(detail(page)).toHaveText(other)
-  // Also where the detail takes the place of the lists.
-  await resize(page, { width: 1024, height: 900 })
-  await command(page, 'Open Work items')
-  await expect(slot(page, 'Work items')).toBeFocused()
-  await expect(slot(page, 'Work item')).toBeHidden()
-  await inList(page, was).click()
-  await expect(slot(page, 'Work item')).toBeVisible()
-  await expect(detail(page)).toHaveText(was)
-  await expect(slot(page, 'Work items')).toBeHidden()
-  await resize(page, { width: 1440, height: 900 })
 
   await page.getByRole('button', { name: 'Keep', exact: true }).click()
   await expect(yours(page)).toHaveText('Arranged by you')
   await expect.poll(isAtLeft).toBe(true)
   await expect(slot(page, 'Work items')).toHaveCount(1)
+})
+
+test('in a narrow window, a press in a list that was closed and opened shows the detail', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  for (const title of items) await bench.flab('add', title, '--as-is')
+  await work(page, bench, 1024)
+  const { was, other } = await shownFirst(page)
+  await slot(page, 'Work items').getByRole('button', { name: 'Close Work items' }).click()
+  await expect(slot(page, 'Work items')).toHaveCount(0)
+  await command(page, 'Open Work items')
+  await expect(inList(page, was)).toHaveAttribute('aria-current', 'true')
+  await expect(slot(page, 'Work item')).toBeHidden()
+  await inList(page, other).click()
+  await expect(slot(page, 'Work item')).toBeVisible()
+  await expect(detail(page)).toHaveText(other)
+  await expect(slot(page, 'Work items')).toBeHidden()
 })
 
 test('a list that “Put back” brings leads to the detail too', async ({ page, create }) => {
