@@ -3,6 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { command, selectRun, slot, title, tool } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
+import { doYours } from './yours.ts'
 
 const file = (title: string, ...panels: string[]) =>
   `title: ${title}\nlayout:\n  columns:\n${panels.map((one) => `    - panels: [${one}]\n`).join('')}`
@@ -34,11 +35,11 @@ test('yours counts before the file, and going back can be undone', async ({ page
   await expect(slot(page, 'Work items')).toBeVisible()
   await expect(slot(page, 'Run')).toHaveCount(0)
   await expect(line(page)).toContainText('The file changed. You see yours.')
-  await line(page).getByRole('button', { name: 'Show the difference' }).click()
+  await doYours(page, 'Show the difference')
   await expect(page.getByRole('dialog')).toContainText('1: Work items')
   await expect(page.getByRole('dialog')).toContainText('2: Run')
   await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click()
-  await line(page).getByRole('button', { name: 'Use the file' }).click()
+  await doYours(page, 'Use the file')
   await expect(slot(page, 'Run')).toBeVisible()
   await line(page).getByRole('button', { name: 'Bring it back' }).click()
   await expect(slot(page, 'Work items')).toBeVisible()
@@ -51,7 +52,7 @@ test('one of Flab’s own can be yours, without any file', async ({ page, create
   await expect(slot(page, 'Runs')).toBeVisible()
   await expect(slot(page, 'Conversation')).toHaveCount(0)
   await expect(line(page)).toContainText('Flab’s own one is different now.')
-  await line(page).getByRole('button', { name: 'Back to Flab’s' }).click()
+  await doYours(page, 'Back to Flab’s')
   await expect(slot(page, 'Conversation')).toBeVisible()
   await expect(slot(page, 'Runs')).toHaveCount(0)
 })
@@ -86,7 +87,7 @@ test('two tabs, and nobody but Flab’s page', async ({ page, create }) => {
     bench.write('home/data/flab/workspaces/work.json', kept(2, 'flab/factory-list'))
     await route.continue()
   })
-  await line(page).getByRole('button', { name: 'Back to Flab’s' }).click()
+  await doYours(page, 'Back to Flab’s')
   await expect(page.getByText('Another tab arranged this workspace first.')).toBeVisible()
   expect(readFileSync(bench.path('home/data/flab/workspaces/work.json'), 'utf8')).toContain(
     'factory-list',
@@ -170,7 +171,7 @@ test('Keep makes it yours without loading a panel again, and it’s there in ano
   await other.goto(page.url())
   await expect(slot(other, 'Work items')).toBeVisible()
   await expect(slot(other, 'Run')).toHaveCount(0)
-  await line(other).getByRole('button', { name: 'Back to Flab’s' }).click()
+  await doYours(other, 'Back to Flab’s')
   await expect(slot(other, 'Run')).toBeVisible()
   // This tab hears of it, and what stays isn't loaded again.
   await expect(slot(page, 'Run')).toBeVisible()
