@@ -116,6 +116,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 157 | [Why did a preview have no height, and why was the end of a long diff out of view?](0157-a-panel-that-was-replaced-and-a-key-that-was-too-fast.md) | Both tests were at fault. One measured a panel while the preview took its place. The other pressed `End` 2 ms after the diff got the keyboard, and WebKit then doesn't bring it into view. |
 | 158 | [Can Git work in a repository without reading its settings?](0158-git-without-the-settings-of-a-folder.md) | Yes, with a folder of its own for them and links to the rest. It costs about 2 ms. |
 | 160 | [Why didn't a place stay chosen that was chosen right after the page opened?](0160-a-place-chosen-right-after-the-page-opens.md) | The first look at the folder cleared the choice, and it waited for Flab's events. Now a choice belongs to its product, and only another product clears it. |
+| 163 | [Where does the time of a page job go, and would a cache help?](0163-where-the-time-of-a-page-job-goes.md) | Mostly into the tests, and about a quarter into compiling Rust. A cache would save at most 2 of a job's 6 to 16 minutes. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
