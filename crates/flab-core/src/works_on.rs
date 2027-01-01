@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::conversations::{Conversation, may_talk};
 use crate::lines::{self, to_line};
-use crate::{Core, Error, Result, work_file};
+use crate::{Core, Error, Result};
 
 pub const FILE: &str = "works_on.jsonl";
 const CHANGED: &str = "works_on.changed";
@@ -51,7 +51,7 @@ pub(crate) fn read(dir: &Path) -> Option<String> {
     let mut known = lines.filter_map(|line| serde_json::from_slice::<Line>(line).ok());
     let last = known.rfind(|line| line.kind == CHANGED)?;
     // It becomes a reference, and a file can say anything.
-    last.work.filter(|id| work_file::is_id(id))
+    last.work.filter(|id| flab_local::is_id(id))
 }
 
 /// Runs `act` with the item that the conversation in this folder works on, and nobody can put it on
@@ -76,7 +76,7 @@ fn sure(bytes: &[u8]) -> Option<String> {
     let mut lines = bytes.split(|byte| *byte == b'\n');
     let last = lines.rfind(|line| !line.trim_ascii().is_empty())?;
     let last: Line = serde_json::from_slice(last).ok()?;
-    let work = last.work.filter(|id| work_file::is_id(id));
+    let work = last.work.filter(|id| flab_local::is_id(id));
     work.filter(|_| last.kind == CHANGED)
 }
 

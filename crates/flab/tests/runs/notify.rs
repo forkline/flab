@@ -18,6 +18,7 @@ use zbus::{Connection, Message, MessageStream, OwnedVariant};
 
 use crate::asked::Page;
 use crate::bench::{Bench, Server, id, wait_until};
+use crate::sign_in::{browser, code_in_browser};
 
 const SERVICE: &str = "org.freedesktop.Notifications";
 const SERVICE_PATH: &str = "/org/freedesktop/Notifications";
@@ -244,16 +245,17 @@ fn serve(bench: &Bench, bus: &Bus) -> Server {
     server
 }
 
-/// The engine asks first and answers then.
+/// The engine asks first and answers then, in each of two conversations.
 fn asking() -> Value {
-    json!([[
+    let turn = json!([
         {"request": {
             "toolCallId": "1", "name": "shell", "kind": "execute", "title": "Run hidden-title",
             "locations": [{"path": "/copy"}],
             "rawInput": {"command": "echo hidden-command", "cwd": "/copy"},
         }},
         {"say": "hidden-answer"},
-    ]])
+    ]);
+    json!([turn, turn])
 }
 
 fn answering() -> Value {
@@ -261,10 +263,14 @@ fn answering() -> Value {
 }
 
 fn start(server: &Server, product: &str) -> String {
+    start_as(server, product, "first")
+}
+
+fn start_as(server: &Server, product: &str, key: &str) -> String {
     let place = json!({"type": "folder"});
     id(&server.post(
         "/api/conversations",
-        &json!({"text": "hidden-words", "key": "first", "product": product, "place": place}),
+        &json!({"text": "hidden-words", "key": key, "product": product, "place": place}),
     ))
 }
 
@@ -360,14 +366,14 @@ fn lines(bench: &Bench, name: &str) -> Vec<Value> {
 }
 
 #[test]
-fn a_press_opens_flab_once_and_only_the_service_can_say_it() {
+fn a_press_opens_the_conversation_once_and_only_the_service_can_say_it() {
     let bench = Bench::talking(&asking());
     let Some(bus) = Bus::start(&bench) else {
         return;
     };
     let desk = Desk::start(&bus, ALL, None);
     let server = serve(&bench, &bus);
-    start(&server, "shop");
+    let first = start(&server, "shop");
     let number = desk.waits_for("OpenCode asks you something").number;
 
     // Another program of the same bus, a number that isn't Flab's, and another action.
@@ -398,9 +404,46 @@ fn a_press_opens_flab_once_and_only_the_service_can_say_it() {
     let started = lines(&bench, "started");
     assert_eq!(started.len(), 1, "{started:?}");
     assert_eq!(started[0]["token"], "from-the-desktop");
-    let port = started[0]["args"].as_array().unwrap();
-    assert!(port.contains(&json!(server.port())), "{port:?}");
+    let args = started[0]["args"].as_array().unwrap();
+    for (name, value) in [
+        ("--port", server.port()),
+        ("--conversation", first.as_str()),
+    ] {
+        let at = args.iter().position(|arg| arg == name);
+        let at = at.unwrap_or_else(|| panic!("{name}: {args:?}"));
+        assert_eq!(args[at + 1], value);
+    }
     assert!(lines(&bench, "asked").is_empty());
+
+    // The app runs now, so it is asked.
+    let second = start_as(&server, "shop", "second");
+    wait_until("the other one", || desk.shown().len() == 2);
+    desk.says("ActionInvoked", &(desk.shown()[1].number, "default"));
+    wait_until("the question", || !lines(&bench, "asked").is_empty());
+    let asked = json!([{"folder": null, "conversation": second, "token": null}]);
+    assert_eq!(json!(lines(&bench, "asked")), asked);
+    assert_eq!(lines(&bench, "started").len(), 1);
+}
+
+#[test]
+fn without_a_window_a_press_opens_the_conversation_in_the_browser() {
+    let bench = Bench::talking(&asking());
+    let Some(bus) = Bus::start(&bench) else {
+        return;
+    };
+    let desk = Desk::start(&bus, ALL, None);
+    let mut command = command(&bench, &bus.address);
+    command.env("FLAB_APP", "");
+    command.env("FLAB_BROWSER", browser(&bench, "browser", "exit 0"));
+    let server = bench.serve_as(command);
+    sleep(Duration::from_secs(1));
+    let own = start(&server, "shop");
+    let number = desk.waits_for("OpenCode asks you something").number;
+    desk.says("ActionInvoked", &(number, "default"));
+    let link = code_in_browser(&bench, &server);
+    let (code, place) = link.split_once('/').unwrap();
+    assert_eq!(code.len(), 64, "{link}");
+    assert_eq!(place, format!("work/conversation/{own}"));
 }
 
 /// A product can't have such a name. Its name is escaped all the same, which `flab_core::telling`

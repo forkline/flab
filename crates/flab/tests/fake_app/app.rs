@@ -9,7 +9,7 @@ use std::process::ExitCode;
 use std::time::Duration;
 use std::{env, thread};
 
-use flab_local::app::{Place, Reply, Wish};
+use flab_local::app::{Place, Reply};
 use serde_json::json;
 
 const PORT: u16 = 7373;
@@ -71,8 +71,8 @@ fn main() -> ExitCode {
     loop {
         let (wish, asked) = claim.next().unwrap();
         say(home, "asked", &serde_json::to_string(&wish).unwrap());
-        let Wish { folder, .. } = wish;
-        asked.answer(&match open.insert(folder) {
+        let is_new = wish.conversation.is_none() && open.insert(wish.folder);
+        asked.answer(&match is_new {
             true => Reply::Opened { port: PORT },
             false => Reply::Focused { port: PORT },
         });

@@ -7,7 +7,7 @@ use std::sync::{Arc, mpsc};
 use std::thread;
 use std::time::Duration;
 
-use flab_local::app::{Claim, Reply, Wish};
+use flab_local::app::{Claim, ConversationId, Reply, Wish};
 use flab_local::serving;
 use gtk::gio;
 use gtk::glib::{self, MainContext, Priority};
@@ -62,6 +62,14 @@ impl Drop for Turn {
     }
 }
 
+/// A conversation is shown in the window without a folder, unless another one has it open.
+fn window_for(wish: &Wish) -> Shows {
+    match &wish.folder {
+        Some(folder) if wish.conversation.is_none() => Shows::Folder(folder.clone()),
+        _ => Shows::Plain,
+    }
+}
+
 pub fn spawn(work: impl Future<Output = ()> + 'static) {
     MainContext::default().spawn_local(work);
 }
@@ -81,7 +89,7 @@ impl App {
         server: Server,
         engine: Engine,
         claim: Arc<Claim>,
-        folder: Option<String>,
+        wish: Wish,
     ) {
         let app = Rc::new(Self {
             tauri,
@@ -102,8 +110,9 @@ impl App {
         app.watch_server();
         memory::watch_app(|| engine::pages().unwrap_or_default(), Self::took_too_much);
         spawn(async move {
-            match app.open(folder.map_or(Shows::Plain, Shows::Folder)).await {
-                Ok(_) => {
+            match app.open(window_for(&wish)).await {
+                Ok(window) => {
+                    app.lead(&window, wish.conversation);
                     report(&Reply::Opened { port: app.port() });
                     app.quiet();
                     app.listen();
@@ -253,18 +262,39 @@ impl App {
     }
 
     async fn show(self: &Rc<Self>, wish: Wish) -> Reply {
-        let shows = wish.folder.map_or(Shows::Plain, Shows::Folder);
+        let token = wish.token.as_deref();
         let port = self.port();
-        if let Some(window) = self.window_that(&shows) {
-            window.to_front(wish.token.as_deref());
-            return Reply::Focused { port };
-        }
-        match self.open(shows).await {
-            Ok(window) => {
-                window.to_front(wish.token.as_deref());
-                Reply::Opened { port }
+        if let Some(conversation) = &wish.conversation {
+            let windows = self.windows.borrow();
+            let has_it = windows
+                .iter()
+                .find(|one| conversation.is_at(&one.here()))
+                .cloned();
+            drop(windows);
+            if let Some(window) = has_it {
+                window.to_front(token);
+                return Reply::Focused { port };
             }
-            Err(problem) => Reply::Problem(problem),
+        }
+        let shows = window_for(&wish);
+        let (window, reply) = match self.window_that(&shows) {
+            Some(window) => (window, Reply::Focused { port }),
+            None => match self.open(shows).await {
+                Ok(window) => (window, Reply::Opened { port }),
+                Err(problem) => return Reply::Problem(problem),
+            },
+        };
+        window.to_front(token);
+        self.lead(&window, wish.conversation);
+        reply
+    }
+
+    /// To the conversation, if somebody asked for one. One that this Flab doesn't have changes nothing
+    /// on the page.
+    fn lead(&self, window: &Rc<Window>, conversation: Option<ConversationId>) {
+        let known = conversation.filter(|it| it.is_in(&self.flab.data));
+        if let Some(conversation) = known {
+            window.go_to(conversation.place());
         }
     }
 

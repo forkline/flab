@@ -18,13 +18,22 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, bail};
 use flab_core::desktop::{APP, app_program};
 use flab_core::{Core, DATA_DIR};
-use flab_local::app::{CACHE, Place, Reply, TO_START, Wish, place_of};
+use flab_local::app::{CACHE, ConversationId, Place, Reply, TO_START, Wish, place_of};
 
 /// How long the app gives the Flab that it started to end.
 const TO_END_ITS_FLAB: Duration = Duration::from_secs(10);
 
 /// Where a program finds the token for its window: on Wayland, and on X11 or for older programs.
 const TOKENS: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
+
+/// What the window is to show.
+pub enum About<'a> {
+    /// Flab, in the window without a folder.
+    Flab,
+    Folder(&'a Path),
+    /// Where it is open already, or else in the window without a folder.
+    Conversation(&'a ConversationId),
+}
 
 /// What became of it.
 pub enum Shown {
@@ -39,22 +48,27 @@ pub enum Shown {
     Not(Option<String>),
 }
 
-/// Opens the window of this folder, or the one without a folder. If it is open already, it comes to
-/// the front as far as the desktop allows that, for which there is the token.
+/// Opens the window for it. If it is open already, it comes to the front as far as the desktop allows
+/// that, for which there is the token.
 pub fn show(
     core: &Core,
     port: Option<u16>,
-    folder: Option<&Path>,
+    about: &About<'_>,
     token: Option<String>,
 ) -> anyhow::Result<Shown> {
     let program = match program() {
         Ok(program) => program,
         Err(why) => return Ok(Shown::Not(why)),
     };
-    let wish = Wish {
-        folder: folder.map(|folder| named(core, folder)).transpose()?,
+    let mut wish = Wish {
         token,
+        ..Wish::default()
     };
+    match about {
+        About::Flab => {}
+        About::Folder(folder) => wish.folder = Some(named(core, folder)?),
+        About::Conversation(id) => wish.conversation = Some((*id).clone()),
+    }
     let place = Place::new(core.data())?;
     // Two that start at the same moment take turns, and the second one finds the app of the first.
     let Some(_alone) = place.start_alone(TO_START * 2)? else {
@@ -188,6 +202,10 @@ fn start(
     }
     if let Some(folder) = &wish.folder {
         command.arg("--folder").arg(folder);
+    }
+    if let Some(conversation) = &wish.conversation {
+        command.arg("--conversation");
+        command.arg(String::from(conversation.clone()));
     }
     if let Some(cache) = env::var_os(CACHE) {
         command.arg("--cache").arg(cache);

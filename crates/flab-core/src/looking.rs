@@ -7,10 +7,10 @@
 use std::collections::{BTreeSet, HashMap};
 use std::time::{Duration, Instant};
 
+use flab_local::is_id;
 use flab_runner::asker::{Asker, Through, Who};
 use serde::Deserialize;
 
-use crate::work_file::is_id;
 use crate::{Core, Error, Result};
 
 /// How long the word of a page counts. Longer than it takes the page to say it again, twice.

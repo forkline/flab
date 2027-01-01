@@ -9,7 +9,7 @@ use std::time::Instant;
 use anyhow::anyhow;
 use flab_core::{Core, LINK_LIFE, Link};
 
-use crate::window::{self, Shown};
+use crate::window::{self, About, Shown};
 use crate::{desktop, open, serve};
 
 // Not a doc comment: clap would take it for what `flab` says about itself.
@@ -56,7 +56,8 @@ pub async fn run(core: &Core, args: &Args, folder: Option<&OsString>) -> anyhow:
     // A build without a page has nothing to show.
     let has_page = running.is_some() || serve::has_page();
     if !args.browser && !args.no_browser && !args.until_stdin_closes && has_page {
-        match window::show(core, args.port, folder.as_deref(), window::token())? {
+        let about = folder.as_deref().map_or(About::Flab, About::Folder);
+        match window::show(core, args.port, &about, window::token())? {
             Shown::Not(Some(why)) => {
                 let instead = format!("Flab opens in your browser, not in its own window: {why}.");
                 match args.from_menu {

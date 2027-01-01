@@ -18,6 +18,7 @@ use std::time::Duration;
 use flab_core::desktop::why_no_desktop;
 use flab_core::telling::{Action, Now, Says, Spot, Standing, Telling};
 use flab_core::{Core, Looking};
+use flab_local::app::ConversationId;
 use futures_util::StreamExt;
 use tokio::sync::{mpsc, oneshot};
 use tokio::task::{JoinHandle, spawn_blocking};
@@ -27,7 +28,7 @@ use zbus::message::Type;
 use zbus::{Address, Connection, DynamicType, MatchRule, Message, MessageStream, Variant, fdo};
 
 use crate::open;
-use crate::window::{self, Shown};
+use crate::window::{self, About, Shown};
 
 const SERVICE: &str = "org.freedesktop.Notifications";
 const SERVICE_PATH: &str = "/org/freedesktop/Notifications";
@@ -391,8 +392,8 @@ impl Desktop {
                 Signal::Pressed(number) => {
                     let token = self.token.take().filter(|(of, _)| *of == number);
                     // Any other number isn't one of Flab's, or was pressed already.
-                    if self.take(number, told) {
-                        open_flab(core.clone(), port, token.map(|(_, token)| token));
+                    if let Some(spot) = self.take(number, told) {
+                        open_flab(core.clone(), port, spot, token.map(|(_, token)| token));
                         self.close_number(number).await?;
                     }
                 }
@@ -401,17 +402,15 @@ impl Desktop {
         Ok(())
     }
 
-    /// Forgets the notification of this number. Whether there was one.
-    fn take(&mut self, number: u32, told: &mut Option<Telling>) -> bool {
+    /// Forgets the notification of this number, and says what it was about if there was one.
+    fn take(&mut self, number: u32, told: &mut Option<Telling>) -> Option<Spot> {
         let of = self.shown.iter().find(|(_, shown)| **shown == number);
-        let Some(spot) = of.map(|(spot, _)| spot.clone()) else {
-            return false;
-        };
+        let spot = of.map(|(spot, _)| spot.clone())?;
         self.shown.remove(&spot);
         if let Some(told) = told {
             told.is_gone(&spot);
         }
-        true
+        Some(spot)
     }
 }
 
@@ -553,19 +552,30 @@ fn only_teller(data: &Path) -> Option<File> {
     }
 }
 
-/// Opens Flab as `flab` does.
-fn open_flab(core: Core, port: u16, token: Option<String>) {
+/// Opens Flab as `flab` does, at the conversation that the notification was about.
+fn open_flab(core: Core, port: u16, spot: Spot, token: Option<String>) {
     // Not with tokio, which would wait for this when the program ends.
     thread::spawn(move || {
-        if let Err(error) = open_here(&core, port, token) {
+        if let Err(error) = open_here(&core, port, spot, token) {
             eprintln!("flab: a press on a notification opened nothing: {error:#}");
         }
     });
 }
 
-fn open_here(core: &Core, port: u16, token: Option<String>) -> anyhow::Result<()> {
-    if let Shown::Not(_) = window::show(core, Some(port), None, token.clone())? {
-        let link = core.new_link(port)?;
+fn open_here(core: &Core, port: u16, spot: Spot, token: Option<String>) -> anyhow::Result<()> {
+    let conversation = match spot {
+        Spot::One(id) => Some(ConversationId::try_from(id).map_err(anyhow::Error::msg)?),
+        // The list has those that need somebody at its top.
+        Spot::Others => None,
+    };
+    let about = conversation
+        .as_ref()
+        .map_or(About::Flab, About::Conversation);
+    if let Shown::Not(_) = window::show(core, Some(port), &about, token.clone())? {
+        let mut link = core.new_link(port)?;
+        if let Some(conversation) = &conversation {
+            link = link.at(&conversation.place());
+        }
         open::browser(core.data(), &link, token.as_deref())?.wait()?;
     }
     Ok(())

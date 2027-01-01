@@ -860,7 +860,7 @@ fn put_work(index: &Connection, work: &Work, stamp: &str) -> Result<()> {
 fn restore(index: &Connection, folders: &Folders, work: &WorkThen) -> Result<bool> {
     let id = &work.reference.id;
     // The engine can write to the folder of its run, so this can be anything.
-    if !work_file::is_id(id) {
+    if !flab_local::is_id(id) {
         return Ok(false);
     }
     let query = "SELECT count(*) > 0 FROM work_item WHERE id = ?";

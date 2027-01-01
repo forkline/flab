@@ -53,7 +53,7 @@ What WebKit keeps, such as the key of the signed-in page, is in `app/webkit/` in
 - **It is the desktop's own dialog where there is a portal.** GTK 3 asks the XDG desktop portal for it only with `GTK_USE_PORTAL=1`, which Flab sets for this process, and shows its own where there is none.
 - **Where `flab-app` isn't there or can't start,** such as without a library, `zenity` or `kdialog` shows the dialog, on KDE `kdialog` first. Without any of them there is no button.
 - **It ends with whoever asked.** `flab-app` ends when its input closes, so also if Flab is killed. `zenity` and `kdialog` don't look at that: Flab ends them, and after a crash of Flab they stay until you close them.
-- **It isn't tied to the window.** The desktop decides where it appears, and it can be behind the window, or on the screen of the computer that runs Flab when the page is on another one, so the page says both and offers to stop waiting. To put it in front, the app would have to tell Flab the window's number through its socket, which takes one message and gets no other for this, and on Wayland the window would have to export a handle.
+- **It isn't tied to the window.** The desktop decides where it appears, and it can be behind the window, or on the screen of the computer that runs Flab when the page is on another one, so the page says both and offers to stop waiting. To put it in front, the app would have to tell Flab the window's number through its socket, which only takes what to show and gets no other message for this, and on Wayland the window would have to export a handle.
 - **Tried with GTK's own dialog and with the GTK portal** ([90](../experiments/0090-a-folder-dialog-from-flab.md)). Not on KDE or GNOME.
 
 ### A notification, besides the window
@@ -70,11 +70,12 @@ What WebKit keeps, such as the key of the signed-in page, is in `app/webkit/` in
 
 **A press goes the way that `flab` goes.** Flab remembers which conversation each notification is about. From the bus it takes only the number of a notification that it got from this service itself, and each counts once.
 
-1. **If the app runs,** its [socket](#one-app-for-each-data-folder) is asked to show the conversation. The window that has it open already comes to the front, or else the one without a folder, which opens if it isn't there. It goes to `#work/conversation/<id>`.
-2. **Otherwise, if a page is open in a browser,** a new tab opens with that address. The address has no code in it, because this browser is signed in.
-3. **Otherwise** Flab opens as with `flab`, at that conversation.
+1. **If the app runs,** its [socket](#one-app-for-each-data-folder) is asked to show the conversation. The window that has it open already comes to the front, or else the one without a folder, which opens if it isn't there. That one goes to `#work/conversation/<id>` without loading again, so what you typed stays.
+2. **Otherwise Flab opens as with `flab`,** at that conversation: in its window, or in the browser with [a link that leads there](0027-signing-in-a-page.md#signing-in). That is so also if a page is open in a browser already. It can be on another computer, and Flab can't tell, so the browser here might not be signed in.
 
-**So the socket learns to show a second thing:** a conversation, besides a folder. The message stays one, with one more field, in which only an id fits. It still only shows, and it tells nothing but whether that worked. A page and a tool don't reach the socket, and whoever does could open the same address in any way.
+The notification for several conversations opens Flab, where the list has those that need you first.
+
+**So the socket learns to show a second thing:** a conversation, besides a folder. The message stays one, with one more field. Only an id fits in it: the app refuses an address, a path and everything else, and puts the address together itself. An id that this Flab doesn't know only shows the window. The socket still tells nothing but whether that worked. A page and a tool don't reach it, and whoever does could open the same address in any way.
 
 The desktop gives each press a permission to bring a window to the front, which Flab passes on. So this should work on Wayland too, where a terminal has none. It has to be tried.
 
@@ -112,7 +113,7 @@ It stays as [0027](0027-signing-in-a-page.md) has it. The app asks `flab open` f
 
 ### One app for each data folder
 
-A socket in the data folder reaches the running app. It takes one message, "show this folder", with what the desktop gave to bring a window to the front. There is no secret in it and nothing else to ask for. The folder and the socket are only for you, the app checks who is on the other end, and a message has a largest size and one time limit for all of it. If the app runs and doesn't answer within 15 seconds, `flab` opens the browser and says why. A lock decides who the app is, so a socket that a crash left behind is nobody. Two `flab` at the same moment take turns.
+A socket in the data folder reaches the running app. It takes one message, "show this folder" or "show [this conversation](#a-notification-besides-the-window)", with what the desktop gave to bring a window to the front. There is no secret in it and nothing else to ask for. The folder and the socket are only for you, the app checks who is on the other end, and a message has a largest size and one time limit for all of it. If the app runs and doesn't answer within 15 seconds, `flab` opens the browser and says why. A lock decides who the app is, so a socket that a crash left behind is nobody. Two `flab` at the same moment take turns.
 
 **One window for each folder,** and one without. The folders of a product count as one, however they are written, and so does a repository that is no product yet. The window opens `#folder/<folder>`, and the page does the rest.
 
