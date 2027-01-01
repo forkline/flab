@@ -246,10 +246,13 @@ for (const how of ['the wheel', 'the keyboard alone'] as const)
         // In the lowest window, the button is higher than the room that the card has.
         const ratio = height > 160 ? 1 : 0.5
         await expect(async () => {
-          // Where the page is scrolled to moves the card.
+          // First above the card, until the page has brought all of its room into sight. Then in it.
           const { x, y } = await card.evaluate((article) => {
-            const { left, top } = (article.closest('.above') as HTMLElement).getBoundingClientRect()
-            return { x: left + 20, y: Math.min(top + 20, innerHeight - 5) }
+            const room = (article.closest('.above') as HTMLElement).getBoundingClientRect()
+            const page = document.querySelector('.page') as HTMLElement
+            const isAtEnd = page.scrollTop >= page.scrollHeight - page.clientHeight - 1
+            const y = room.bottom <= innerHeight + 1 || isAtEnd ? room.top + 20 : room.top - 5
+            return { x: room.left + 20, y: Math.min(y, innerHeight - 5) }
           })
           await page.mouse.move(x, y)
           await page.mouse.wheel(0, 30)
