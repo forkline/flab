@@ -448,6 +448,148 @@ fn neither_hooks_nor_signing_run_and_the_plan_says_so() {
     assert!(!ran.exists());
 }
 
+/// What the repository's settings say isn't the person's own word.
+#[test]
+fn programs_in_the_settings_of_the_repository_do_not_run() {
+    let flab = Flab::new();
+    let ran = flab.bench.path("ran");
+    let program = format!("touch '{}'; cat", ran.display());
+    flab.git(&["config", "core.fsmonitor", &program]);
+    flab.git(&["config", "hook.x.event", "reference-transaction"]);
+    flab.git(&["config", "hook.x.command", &program]);
+    flab.git(&["config", "diff.x.textconv", &program]);
+    flab.git(&["config", "filter.x.clean", &program]);
+    flab.edit("cost", &flab.save(&cost()));
+    assert!(!ran.exists());
+
+    // Nobody can say what a file with this filter would be in Git.
+    let attributes = "flab/.git/info/attributes";
+    flab.bench.write(attributes, "* diff=x filter=x\n");
+    let said = flab.refused("cost", &flab.save(&titled("Two")));
+    assert!(said.contains("tools/cost/extension.yaml"), "{said}");
+    assert!(said.contains("git config --global"), "{said}");
+    let changes = flab.server.get("/api/tools/cost/changes");
+    assert_eq!(changes["changes"].as_array().unwrap().len(), 1, "{changes}");
+    assert!(!ran.exists());
+
+    // The person's own filter with this name is theirs.
+    let clean = "sed s/Two/Three/";
+    flab.git(&["config", "--global", "filter.x.clean", clean]);
+    flab.edit("cost", &flab.save(&titled("Two")));
+    let kept = flab.git(&["cat-file", "-p", "HEAD:tools/cost/extension.yaml"]);
+    assert!(kept.contains("Three"), "{kept}");
+    assert!(!ran.exists());
+}
+
+#[test]
+fn settings_that_lead_to_another_folder_are_refused() {
+    let flab = Flab::new();
+    let other = flab.bench.path("other");
+    fs::create_dir(&other).unwrap();
+    flab.git(&["config", "core.worktree", other.to_str().unwrap()]);
+    let said = flab.refused("cost", &flab.save(&cost()));
+    assert!(said.contains("core.worktree"), "{said}");
+    assert_eq!(fs::read_dir(&other).unwrap().count(), 0);
+}
+
+/// Agrees to a change that can't be made, and says why.
+fn not_done(flab: &Flab, edit: &Value) -> String {
+    let plan = flab.plan("cost", edit);
+    let (status, answer) = flab.ask("cost", edit, Some(&plan["agree"]));
+    assert_eq!(status, 400, "{answer}");
+    answer["error"].as_str().unwrap().to_owned()
+}
+
+/// Each link leads out of the repository, and is on the way to something that a change writes.
+#[test]
+fn a_change_is_not_written_through_a_link() {
+    let flab = Flab::new();
+    let head = flab.git(&["rev-parse", "HEAD"]);
+    flab.bench.write("profile", "mine\n");
+    fs::create_dir(flab.bench.path("theirs")).unwrap();
+    for (name, to) in [
+        ("logs/HEAD", "profile"),
+        ("logs/refs/heads/main", "profile"),
+        ("logs/refs/heads", "theirs"),
+        ("refs/heads", "theirs"),
+        ("objects/00", "theirs"),
+        ("objects/pack", "theirs"),
+    ] {
+        // Git finds the branch also if its folder is a link.
+        flab.git(&["pack-refs", "--all"]);
+        let link = flab.bench.path("flab/.git").join(name);
+        let aside = flab.bench.path("aside");
+        let had_one = fs::rename(&link, &aside).is_ok();
+        symlink(flab.bench.path(to), &link).unwrap();
+        let said = not_done(&flab, &flab.save(&cost()));
+        assert!(said.contains("is a link"), "{name}: {said}");
+        assert_eq!(flab.read("profile"), "mine\n", "{name}");
+        let theirs = fs::read_dir(flab.bench.path("theirs")).unwrap();
+        assert_eq!(theirs.count(), 0, "{name}");
+        assert!(!flab.bench.path(FILE).exists(), "{name}");
+        fs::remove_file(&link).unwrap();
+        if had_one {
+            fs::rename(&aside, &link).unwrap();
+        }
+    }
+    assert_eq!(flab.git(&["rev-parse", "HEAD"]), head);
+    flab.edit("cost", &flab.save(&cost()));
+}
+
+#[test]
+fn the_log_of_the_branch_has_only_words_of_flab() {
+    let flab = Flab::new();
+    flab.edit("cost", &flab.save(&titled("Chosen")));
+    for name in ["HEAD", "refs/heads/main"] {
+        let log = flab.read(&format!("flab/.git/logs/{name}"));
+        let last = log.lines().last().unwrap();
+        let (who, reason) = last.split_once('\t').unwrap();
+        assert!(who.contains(" Flab <flab@localhost> "), "{name}: {last}");
+        assert_eq!(reason, "flab", "{name}: {last}");
+    }
+    // The commit is the person's.
+    let who = flab.git(&["log", "-1", "--format=%an %cn"]);
+    assert_eq!(who, "Someone Someone");
+}
+
+/// It has settings of its own, and Git would go by them to see what changed in there.
+#[test]
+fn programs_in_the_settings_of_a_repository_inside_do_not_run() {
+    let flab = Flab::new();
+    flab.edit("cost", &flab.save(&cost()));
+    let inside = "flab/tools/cost/inside";
+    flab.bench.write(&format!("{inside}/a"), "a\n");
+    flab.bench.git(inside, &["init", "--quiet"]);
+    flab.bench.commit(inside);
+    flab.bench.commit("flab");
+    let ran = flab.bench.path("ran");
+    let program = format!("touch '{}'; cat", ran.display());
+    let set = ["config", "filter.x.clean", &program];
+    flab.bench.git(inside, &set);
+    flab.bench
+        .write(&format!("{inside}/.git/info/attributes"), "* filter=x\n");
+    flab.bench.write(&format!("{inside}/a"), "b\n");
+
+    for path in [
+        "/api/tools",
+        "/api/tools/cost/draft",
+        "/api/tools/other/draft",
+        "/api/tools/cost/changes",
+    ] {
+        flab.server.get(path);
+        assert!(!ran.exists(), "{path}");
+    }
+    for tool in ["cost", "other"] {
+        let edit = json!({"do": "save", "draft": titled("Two"), "base": flab.base(tool)});
+        let (_, answer) = flab.ask(tool, &edit, None);
+        flab.ask(tool, &edit, Some(&answer["plan"]["agree"]));
+        assert!(!ran.exists(), "{tool}: {answer}");
+    }
+    // Git itself does start it, so the test can tell.
+    flab.git(&["status", "--porcelain"]);
+    assert!(ran.exists());
+}
+
 fn make_executable(path: &Path) {
     use std::os::unix::fs::PermissionsExt;
     fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
