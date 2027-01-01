@@ -1,5 +1,5 @@
 /** Conversations in the palette: below the commands, found by their words, and never in the way. */
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { command, slot } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut, unseen } from '../look.ts'
 import { expect, test } from './base.ts'
@@ -19,6 +19,23 @@ async function type(page: Page, words: string) {
   await expect(palette(page)).toBeVisible()
   await page.keyboard.type(words)
 }
+
+/**
+ * How many pixels of its height nobody can see. WebKit takes the part of a list in view in whole
+ * pixels, and a list with lines of text can end between two. So its last row can miss less than one.
+ */
+const hiddenHeight = (what: Locator) =>
+  what.evaluate(
+    (element) =>
+      new Promise<number>((done) => {
+        const observer = new IntersectionObserver(([seen]) => {
+          if (!seen) return
+          observer.disconnect()
+          done((1 - seen.intersectionRatio) * seen.boundingClientRect.height)
+        })
+        observer.observe(element)
+      }),
+  )
 
 /** Holds back what the search for these words answers until it is let go. */
 async function hold(page: Page, words: string) {
@@ -291,7 +308,7 @@ test('five are shown, and the rest is in the list of all of them', async ({ page
   await page.keyboard.press('ArrowUp')
   const rest = option(page, 'More conversations with these words')
   await expect(rest).toHaveAttribute('aria-selected', 'true')
-  await expect(rest).toBeInViewport({ ratio: 1 })
+  await expect.poll(() => hiddenHeight(rest)).toBeLessThan(1)
   await expect(rest).toHaveAttribute('aria-disabled', 'false')
   await page.keyboard.press('Enter')
   const finder = page.getByRole('dialog', { name: 'All conversations' })
