@@ -157,7 +157,7 @@ function place() {
   const { right } = button.getBoundingClientRect()
   panel.style.width = `${wide}px`
   panel.style.left = `${Math.max(8, Math.min(right - wide, innerWidth - wide - 8))}px`
-  panel.style.maxHeight = `${Math.max(0, Math.min(440, isBelow ? below : above))}px`
+  panel.style.maxHeight = `${Math.max(0, Math.min(480, isBelow ? below : above))}px`
   panel.style.top = isBelow ? `${around.bottom + 4}px` : 'auto'
   panel.style.bottom = isBelow ? 'auto' : `${innerHeight - around.top + 4}px`
 }

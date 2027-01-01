@@ -236,9 +236,9 @@ test('“First steps” end by themselves, and are not shown with what is closed
   await expect(steps).toContainText('Finish a run of a factory after the steps above')
   // One step has a button, and the other button closes all of it.
   await expect(steps.getByRole('button')).toHaveCount(2)
-  await steps.getByRole('button', { name: 'Check OpenCode' }).click()
+  await steps.getByRole('button', { name: 'Check your engines' }).click()
   await expect(heading(page)).toHaveText('Setup')
-  await step(page, 'An engine').getByRole('button', { name: 'Check OpenCode' }).click()
+  await step(page, 'An engine').getByRole('button', { name: 'Check your engines' }).click()
   await expect(heading(page)).toHaveText('Flab is ready')
   await expect(firstRun(page)).toBeVisible()
   await command(page, 'Go to Today')
@@ -458,7 +458,7 @@ test('a product with several repositories has one row, and Setup opens', async (
   await pair.locator('.line').click()
   await expect(pair.getByRole('form', { name: 'Change pair' })).toBeVisible()
   await goTo(page, 'setup')
-  await step(page, 'An engine').getByRole('button', { name: 'Check OpenCode' }).click()
+  await step(page, 'An engine').getByRole('button', { name: 'Check your engines' }).click()
   // With one product to run on, there is nothing to choose.
   await expect(firstRun(page).getByRole('combobox', { name: 'Model' })).toBeVisible()
   await expect(firstRun(page).getByRole('combobox', { name: 'Product' })).toHaveCount(0)

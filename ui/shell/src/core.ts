@@ -40,8 +40,20 @@ export function coreSource(access: Access): Source {
   let asking: { key: string; pass: Promise<string> } | undefined
 
   /** What to send instead of the key. Fails unless Flab is there. */
-  function passFor(key: string, mustAsk: boolean): Promise<string> {
-    if (live && !mustAsk && last?.key === key) return Promise.resolve(last.pass)
+  async function passFor(key: string, mustAsk: boolean): Promise<string> {
+    if (live && !mustAsk && last?.key === key) return last.pass
+    const joins = asking?.key === key
+    try {
+      return await question(key)
+    } catch (error) {
+      // That one was asked before, and its time can have been nearly over. So it says nothing about
+      // now, and one that only joined it asks once more.
+      if (joins && error instanceof NoReply) return question(key)
+      throw error
+    }
+  }
+
+  function question(key: string): Promise<string> {
     if (asking?.key === key) return asking.pass
     const mine = { key, pass: ask(key) }
     asking = mine
