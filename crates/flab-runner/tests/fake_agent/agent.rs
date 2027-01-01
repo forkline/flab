@@ -57,8 +57,9 @@ enum Step {
     UntilExists(String),
     /// Works until the turn is cancelled, and says so.
     UntilCancelled,
-    /// Answers the prompt with an error.
-    Fail(String),
+    /// Answers the prompt with an error: with these words, or with all of it, as an engine sends
+    /// one that says in fields what it is.
+    Fail(Value),
     /// Answers it as Flab's adapter for Claude Code does when its `claude` is gone, and stays, so
     /// that the answer is surely read before the connection closes.
     Gone(String),
@@ -317,7 +318,10 @@ fn main() {
                             ended = true;
                         } else if let Step::Fail(error) = step {
                             BUSY.store(false, Ordering::SeqCst);
-                            refuse(&id, &error);
+                            match error.as_str() {
+                                Some(why) => refuse(&id, why),
+                                None => send(json!({"jsonrpc": "2.0", "id": id, "error": error})),
+                            }
                             ended = true;
                         } else if let Step::Gone(error) = step {
                             refuse_as(&id, -32050, &error);
