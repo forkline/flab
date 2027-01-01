@@ -509,6 +509,15 @@ const listOf = (lists: Opened[], { inputs }: Opened) =>
     }),
   )
 
+/**
+ * Brings the button that a key went to into sight with its whole ring. The browser leaves one where it
+ * is that is seen in part. Nothing moves under a press.
+ */
+function wholeInRow({ target }: FocusEvent) {
+  if (target instanceof HTMLElement && target.matches(':focus-visible'))
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
 /** The list again, for those who read in the conversation that somebody else waits. */
 async function bringBack(id: number) {
   show(id)
@@ -748,7 +757,7 @@ $effect(() => {
   {@render instead()}
 {:else}
   {#if hasTabs && !isArranging}
-    <fieldset aria-label="Panels">
+    <fieldset aria-label="Panels" onfocusin={wholeInRow}>
       {#each inTabs as slot (slot.id)}
         <button
           aria-pressed={slot.id === shown?.id}
