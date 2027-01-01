@@ -198,48 +198,37 @@ Flab also asks the engine to delete its session, if it offers that, and only the
 
 **What it tells** is what raises [`mark`](#what-a-list-says-of-each-one), so it agrees with the list:
 
-| It | It says | When |
-| --- | --- | --- |
-| Asks | "Claude Code asks you something" | At once |
-| Answered | "Claude Code has answered" | After 5 seconds in which it didn't go on by itself |
-| Failed | "Claude Code stopped without an answer" | The same |
-| Was interrupted | "A conversation was interrupted" | The same |
-| Holds your message | "Your message to Claude Code couldn't be sent" | At once |
-| Was put off until now | "A conversation that you put off is back" | At its time |
+| It | It says |
+| --- | --- |
+| Asks | "Claude Code asks you something" |
+| Answered | "Claude Code has answered" |
+| Failed, was interrupted, or can't send your message | "Claude Code couldn't go on" |
 
-- **Nothing is told twice, or after you dealt with it.** What you saw, were done with or put off at this `mark` isn't told. What you stopped and a question that an earlier "allow" answers never raise it. Runs, and conversations that go on elsewhere, tell nothing yet.
+- **A conversation is told once,** until you look at it or deal with it in another way: you answer, write, stop it, or press "Done" or "Later". So there are never more notifications than conversations that wait, also if one asks without an end. If it asks or answers anew meanwhile, the notification that stands there changes its words, without a sound.
+- **What you stopped tells nothing,** and neither does a question that an earlier "allow" answers, what you put off when its time comes, a run, or a conversation that goes on elsewhere. The list shows them.
 - **What was there before this Flab started isn't told.** The list shows it as new.
-- **It goes away when nothing waits any more.** If you look at the conversation, answer, press "Done" or "Later", or it works again or is deleted, its notification goes away.
+- **It goes away** once you looked at the conversation or dealt with it, when it is deleted, and when Flab ends.
 
-**You look at a conversation** when it has been on the screen for a second, in a page that is visible and has the keyboard. The page tells the Flab that it is from which one that is, at each change and every 15 seconds. Without a word for 40 seconds, such as after a crash, it no longer counts. Flab keeps this in memory only.
+**You look at a conversation** when it is on the screen, in a page that is visible and has the keyboard. The page tells the Flab that it is from which one that is, at each change and every 15 seconds. Without a word for 40 seconds, such as after a crash, it no longer counts. Flab keeps this in memory only.
 
 - **A tool's frame counts as the page.** Who types in the conversation's own field looks at it.
 - **One page that looks is enough,** whichever window, tab or browser it is in. That holds for a page on another computer too, because Flab can't tell it from one here.
 - **Everything else isn't looking:** a hidden or minimised window, another tab in front, another conversation in the same window, or a window that you see while you type in another program.
 - **Whoever leaves the computer with the conversation open gets no notification.** Flab doesn't watch whether somebody is there. The answer is on the screen when they come back.
 
-**It doesn't flood,** also if a conversation asks without an end:
-
-- Each conversation has one notification at most. A newer one takes its place.
-- At most three stand there. The others share one more, which says how many wait in all, such as "7 conversations wait for you". A press on that opens the list.
-- As long as you don't look at a conversation, it is told at most once a minute.
-- After twelve in all, nothing new appears until you look at a conversation. The twelfth is always the one for several, and says so. It asks your desktop to stay until you close it, and its number goes on being updated without a sound, also down to none, so that no question is lost in the silence. If you close it, or your desktop's service ends, nothing more comes until you look.
-
-An update without a sound is a wish to the desktop's service. One that doesn't follow it may make a sound or show the notification again.
-
 **What it shows of the conversation** is never its text: no message, answer, question, command or file, also not in part. So it can't show [the title](#its-title) as the list does, because that can be the beginning of your first message, or the engine's summary of it. Below Flab's own sentence is:
 
 1. The title, if you gave it with "Rename…" on Flab's page. Those are words that you chose as a name.
-2. Otherwise the product and when the conversation began, such as "shop · begun at 14:05", or only when it began.
+2. Otherwise the product and when the conversation began, such as "shop · begun on 1 Jan at 14:05", or only when it began.
 
 The name of the engine is Flab's own for it, and not what the engine calls itself. Signs that a desktop could read as markup are escaped.
 
-**You switch it off** in "Settings", under "Your day", or with `"notifications": false` in `settings.json`. It is on by default where there is a desktop. What your desktop has set for Flab's notifications counts as well. Where none can be shown, it says there why, in place of the switch.
+**You switch it off** in "Settings", under "Your day", or with `"notifications": false` in `settings.json`. It is on by default where there is a desktop. What your desktop has set for Flab's notifications counts as well. Where Flab can't show any, "Settings" says so.
 
 **Nobody else can cause one with words of their own, or keep one back:**
 
 - **A tool** has no operation for it and can't say what you look at: Flab takes that only from its own page, and refuses it for a tool, an agent, the command line and a program with the token. A tool can select a conversation, but that counts only once it is on your screen.
-- **An engine or an agent** can ask as often as it likes. It gets Flab's sentence, within the limits above.
+- **An engine or an agent** can ask as often as it likes. It gets Flab's sentence, once.
 - **A program of your account** could always show notifications in any name, and read Flab's data ([what is trusted](../security.md#what-is-trusted)). It gains nothing here.
 
 | Instead | Why not |
@@ -247,8 +236,8 @@ The name of the engine is Flab's own for it, and not what the engine calls itsel
 | The title as in the list | It can be text of the conversation, and a notification can be on a locked screen |
 | Only "A conversation asks you something" | With three at work, nobody knows which one |
 | Any visible page counts as looking | On a large screen Flab is often visible beside what you work in |
-| Tell each answer at once | Some agents go on by themselves right after a turn. T3 Code waits five seconds too ([research](../research/t3-code.md)). |
-| No limits, and leave it to the desktop | Not every desktop has any |
+| Wait a few seconds after an answer, as [T3 Code](../research/t3-code.md) does | Flab already counts work in the background as working |
+| Tell each question anew | One that asks without an end would flood you, and not every desktop has a limit |
 
 ### How full the context is
 

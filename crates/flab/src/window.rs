@@ -26,15 +26,6 @@ const TO_END_ITS_FLAB: Duration = Duration::from_secs(10);
 /// Where a program finds the token for its window: on Wayland, and on X11 or for older programs.
 const TOKENS: [&str; 2] = ["XDG_ACTIVATION_TOKEN", "DESKTOP_STARTUP_ID"];
 
-/// What the window is to show.
-pub enum About<'a> {
-    /// Flab, in the window without a folder.
-    Flab,
-    Folder(&'a Path),
-    /// Where it is open already, or else in the window without a folder.
-    Conversation(&'a ConversationId),
-}
-
 /// What became of it.
 pub enum Shown {
     Opened {
@@ -48,27 +39,45 @@ pub enum Shown {
     Not(Option<String>),
 }
 
-/// Opens the window for it. If it is open already, it comes to the front as far as the desktop allows
-/// that, for which there is the token.
-pub fn show(
+/// Opens the window of this folder, or the one without a folder. If it is open already, it comes to
+/// the front as far as the desktop allows that.
+pub fn show(core: &Core, port: Option<u16>, folder: Option<&Path>) -> anyhow::Result<Shown> {
+    show_wish(core, port, || {
+        Ok(Wish {
+            folder: folder.map(|folder| named(core, folder)).transpose()?,
+            token: token(),
+            conversation: None,
+        })
+    })
+}
+
+/// Shows a conversation in the window where it is open already, or else in the one without a folder.
+/// With the token, it can come to the front.
+pub fn show_conversation(
+    core: &Core,
+    port: u16,
+    conversation: ConversationId,
+    token: Option<String>,
+) -> anyhow::Result<Shown> {
+    show_wish(core, Some(port), || {
+        Ok(Wish {
+            folder: None,
+            token,
+            conversation: Some(conversation),
+        })
+    })
+}
+
+fn show_wish(
     core: &Core,
     port: Option<u16>,
-    about: &About<'_>,
-    token: Option<String>,
+    wish: impl FnOnce() -> anyhow::Result<Wish>,
 ) -> anyhow::Result<Shown> {
     let program = match program() {
         Ok(program) => program,
         Err(why) => return Ok(Shown::Not(why)),
     };
-    let mut wish = Wish {
-        token,
-        ..Wish::default()
-    };
-    match about {
-        About::Flab => {}
-        About::Folder(folder) => wish.folder = Some(named(core, folder)?),
-        About::Conversation(id) => wish.conversation = Some((*id).clone()),
-    }
+    let wish = wish()?;
     let place = Place::new(core.data())?;
     // Two that start at the same moment take turns, and the second one finds the app of the first.
     let Some(_alone) = place.start_alone(TO_START * 2)? else {
@@ -162,21 +171,10 @@ fn program() -> Result<PathBuf, Option<String>> {
 
 /// What the desktop gave to whoever pressed something, if that was how this started. A terminal
 /// usually has none.
-pub fn token() -> Option<String> {
+fn token() -> Option<String> {
     TOKENS
         .into_iter()
         .find_map(|name| env::var(name).ok().filter(|token| !token.is_empty()))
-}
-
-/// Gives a program this token, and not the one that this program was started with: each is for one
-/// press.
-pub fn pass_on(token: Option<&str>, command: &mut Command) {
-    for name in TOKENS {
-        match token {
-            Some(token) => command.env(name, token),
-            None => command.env_remove(name),
-        };
-    }
 }
 
 /// Starts the app and waits until its window is there. The app makes a session of its own, so it goes
@@ -217,7 +215,13 @@ fn start(
             command.env_remove(name);
         }
     }
-    pass_on(wish.token.as_deref(), &mut command);
+    // Each is for one press, so never the one that this program was started with for another.
+    for name in TOKENS {
+        match &wish.token {
+            Some(token) => command.env(name, token),
+            None => command.env_remove(name),
+        };
+    }
     // It would keep the folder of the terminal in use.
     command.current_dir("/");
     let child = command

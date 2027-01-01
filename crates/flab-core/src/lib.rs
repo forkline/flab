@@ -16,7 +16,6 @@
 //! app/              what Flab's own window keeps. See `docs/decisions/0108-the-desktop-app.md`.
 //!                   `menu.log` there says what went wrong when Flab was started from the menu
 //! serving/          the ports that Flab is served on
-//! telling           locked by the Flab that shows notifications, so that no other does too
 //! work/<id>.jsonl   everything about one work item, a line for each change
 //! notes/<id>.jsonl  the notes of a goal, with every version. See [`notes`]
 //! entries.db        an index of the entries of conversations
@@ -106,6 +105,7 @@ use std::fs::{self, DirBuilder};
 use std::ops::{Deref, DerefMut};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use flab_factory::Limits;
@@ -216,8 +216,8 @@ struct Shared {
     choosing: Arc<tokio::sync::Mutex<()>>,
     /// What the pages that are open here say that the person looks at.
     looking: Mutex<Looking>,
-    /// Why Flab can show no notifications, once it knows.
-    no_notifications: Mutex<Option<String>>,
+    /// Flab reaches a program that shows notifications.
+    can_notify: AtomicBool,
 }
 
 /// Which runs to list. Without a filter, all of them.
@@ -369,7 +369,7 @@ impl Core {
                 checking: tokio::sync::Mutex::default(),
                 choosing: Arc::default(),
                 looking: Mutex::default(),
-                no_notifications: Mutex::default(),
+                can_notify: AtomicBool::default(),
             }),
         })
     }

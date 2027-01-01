@@ -279,13 +279,14 @@ fn looks_at(page: &Page, conversations: &[&str]) -> (u16, Value) {
     page.post("/api/looking", None, &body)
 }
 
-/// What "Settings" says.
-fn reason(page: &Page) -> Value {
-    page.get("/api/ready", None).1["no_notifications"].clone()
+/// For "Settings".
+fn can_notify(page: &Page) -> bool {
+    let ready = page.get("/api/ready", None).1;
+    ready["can_notify"].as_bool().unwrap()
 }
 
 #[test]
-fn a_question_is_told_without_its_text_until_somebody_looks() {
+fn a_question_is_told_without_its_text_until_somebody_looks_or_flab_ends() {
     let bench = Bench::talking(&asking());
     let Some(bus) = Bus::start(&bench) else {
         return;
@@ -293,7 +294,7 @@ fn a_question_is_told_without_its_text_until_somebody_looks() {
     let desk = Desk::start(&bus, ALL, None);
     let server = serve(&bench, &bus);
     let page = Page::open(&bench, &server);
-    assert_eq!(reason(&page), Value::Null);
+    assert!(can_notify(&page));
     let own = start(&server, "shop");
 
     let shown = desk.waits_for("OpenCode asks you something");
@@ -320,6 +321,12 @@ fn a_question_is_told_without_its_text_until_somebody_looks() {
     assert_eq!(looks_at(&page, &[&own]).0, 200);
     desk.waits_for_the_end_of(shown.number);
     assert_eq!(desk.shown().len(), 1);
+
+    start_as(&server, "shop", "second");
+    wait_until("the other one", || desk.shown().len() == 2);
+    let second = desk.shown()[1].number;
+    server.stop();
+    assert_eq!(desk.heard.lock().unwrap().closed, [shown.number, second]);
 }
 
 #[test]
@@ -337,8 +344,8 @@ fn what_somebody_looks_at_is_not_told() {
     wait_until("the answer", || {
         server.get(&format!("/api/conversations/{own}"))["state"] == "ready"
     });
-    // Longer than an answer waits for more.
-    sleep(Duration::from_secs(8));
+    // Flab looks every 2 seconds.
+    sleep(Duration::from_secs(5));
     assert!(desk.shown().is_empty(), "{:?}", desk.shown());
 }
 
@@ -476,59 +483,50 @@ fn a_name_that_somebody_gave_is_never_markup() {
 
 #[test]
 fn flab_goes_on_where_nobody_shows_notifications() {
-    const NOBODY: &str = "No program on this desktop shows notifications.";
-    const SLOW: &str = "The program that shows notifications on this desktop doesn't answer.";
-    const NO_BUS: &str = "The desktop has no message bus that Flab can reach.";
-    for (has_bus, silent_at, why) in [
-        (false, None, NO_BUS),
-        (true, None, NOBODY),
-        (true, Some("GetCapabilities"), SLOW),
-        (true, Some("Notify"), SLOW),
-    ] {
+    for silent_at in [None, Some("GetCapabilities"), Some("Notify")] {
         let bench = Bench::talking(&answering());
         let Some(bus) = Bus::start(&bench) else {
             return;
         };
-        let _desk = silent_at.map(|at| Desk::start(&bus, ALL, Some(at)));
-        let server = match has_bus {
-            true => serve(&bench, &bus),
-            false => bench.serve_as(command(&bench, "unix:path=/nonexistent")),
-        };
+        let desk = silent_at.map(|at| Desk::start(&bus, ALL, Some(at)));
+        let server = serve(&bench, &bus);
         let page = Page::open(&bench, &server);
+        assert_eq!(can_notify(&page), silent_at == Some("Notify"));
         let own = start(&server, "shop");
         wait_until("the answer", || {
             server.get(&format!("/api/conversations/{own}"))["state"] == "ready"
         });
         // Also while a call to the service waits for its answer.
-        wait_until(why, || {
+        let until = Instant::now() + Duration::from_secs(8);
+        while Instant::now() < until {
             let before = Instant::now();
             server.get("/api/conversations");
-            assert!(before.elapsed() < Duration::from_secs(3), "{why}");
-            reason(&page) == why
-        });
+            assert!(before.elapsed() < Duration::from_secs(3), "{silent_at:?}");
+            sleep(Duration::from_millis(200));
+        }
+        assert!(!can_notify(&page), "{silent_at:?}");
         let before = Instant::now();
         server.stop();
-        assert!(before.elapsed() < Duration::from_secs(10), "{why}");
+        assert!(before.elapsed() < Duration::from_secs(10), "{silent_at:?}");
+        drop(desk);
     }
 }
 
-/// Over SSH, in WSL and on a server there is no desktop, so the message bus isn't even looked for.
+/// Such as over SSH. There, the message bus isn't even looked for.
 #[test]
-fn without_a_desktop_nothing_is_told_and_it_says_why() {
-    for (variable, value, word) in [
-        ("SSH_CONNECTION", "192.0.2.1 1 192.0.2.2 22", "SSH"),
-        ("WSL_DISTRO_NAME", "Some", "WSL"),
-        ("DISPLAY", "", "without a desktop"),
-    ] {
-        let bench = Bench::talking(&json!([]));
-        let mut command = command(&bench, "unix:path=/nonexistent");
-        command.env(variable, value).env_remove("WAYLAND_DISPLAY");
-        let server = bench.serve_as(command);
-        let page = Page::open(&bench, &server);
-        wait_until(word, || {
-            reason(&page).as_str().is_some_and(|why| why.contains(word))
-        });
-    }
+fn without_a_desktop_nothing_is_told() {
+    let bench = Bench::talking(&answering());
+    let Some(bus) = Bus::start(&bench) else {
+        return;
+    };
+    let desk = Desk::start(&bus, ALL, None);
+    let mut command = command(&bench, &bus.address);
+    command.env("SSH_CONNECTION", "192.0.2.1 1 192.0.2.2 22");
+    let server = bench.serve_as(command);
+    let page = Page::open(&bench, &server);
+    start(&server, "shop");
+    sleep(Duration::from_secs(5));
+    assert!(desk.shown().is_empty() && !can_notify(&page));
 }
 
 #[test]
@@ -546,25 +544,6 @@ fn switched_off_it_takes_its_notifications_away() {
 
     // What stood before it was switched on again isn't told.
     bench.change_settings(|settings| settings["notifications"] = json!(true));
-    sleep(Duration::from_secs(7));
+    sleep(Duration::from_secs(5));
     assert_eq!(desk.shown().len(), 1);
-}
-
-#[test]
-fn one_flab_tells_for_a_data_folder_and_takes_it_away_at_its_end() {
-    let bench = Bench::talking(&asking());
-    let Some(bus) = Bus::start(&bench) else {
-        return;
-    };
-    let desk = Desk::start(&bus, ALL, None);
-    let server = serve(&bench, &bus);
-    let second = serve(&bench, &bus);
-    start(&second, "shop");
-    let number = desk.waits_for("OpenCode asks you something").number;
-    sleep(Duration::from_secs(6));
-    assert_eq!(desk.shown().len(), 1);
-    second.stop();
-    assert!(desk.heard.lock().unwrap().closed.is_empty());
-    server.stop();
-    assert_eq!(desk.heard.lock().unwrap().closed, [number]);
 }

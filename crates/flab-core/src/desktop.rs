@@ -106,25 +106,12 @@ pub(crate) fn is_program(path: &Path) -> bool {
 /// Whether there is a desktop here that somebody can see, as far as Flab can tell, so one with an
 /// applications menu and with windows. Over SSH and in WSL there is none.
 pub fn has_desktop() -> bool {
-    why_no_desktop().is_none()
-}
-
-/// Why there is none, in a sentence.
-pub fn why_no_desktop() -> Option<&'static str> {
     let set = |name: &str| env::var_os(name).is_some_and(|value| !value.is_empty());
-    if !cfg!(target_os = "linux") {
-        return Some("Flab knows only the desktops of Linux.");
-    }
-    if set("SSH_CONNECTION") {
-        return Some("Flab was started over SSH, so it has no desktop here.");
-    }
-    if ["WSL_DISTRO_NAME", "WSL_INTEROP"].into_iter().any(set) {
-        return Some("Flab runs in WSL, where it has no desktop.");
-    }
-    if !["DISPLAY", "WAYLAND_DISPLAY"].into_iter().any(set) {
-        return Some("Flab was started without a desktop.");
-    }
-    None
+    cfg!(target_os = "linux")
+        && ["DISPLAY", "WAYLAND_DISPLAY"].into_iter().any(set)
+        && !["SSH_CONNECTION", "WSL_DISTRO_NAME", "WSL_INTEROP"]
+            .into_iter()
+            .any(set)
 }
 
 impl Menu {

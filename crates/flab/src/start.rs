@@ -9,7 +9,7 @@ use std::time::Instant;
 use anyhow::anyhow;
 use flab_core::{Core, LINK_LIFE, Link};
 
-use crate::window::{self, About, Shown};
+use crate::window::{self, Shown};
 use crate::{desktop, open, serve};
 
 // Not a doc comment: clap would take it for what `flab` says about itself.
@@ -56,8 +56,7 @@ pub async fn run(core: &Core, args: &Args, folder: Option<&OsString>) -> anyhow:
     // A build without a page has nothing to show.
     let has_page = running.is_some() || serve::has_page();
     if !args.browser && !args.no_browser && !args.until_stdin_closes && has_page {
-        let about = folder.as_deref().map_or(About::Flab, About::Folder);
-        match window::show(core, args.port, &about, window::token())? {
+        match window::show(core, args.port, folder.as_deref())? {
             Shown::Not(Some(why)) => {
                 let instead = format!("Flab opens in your browser, not in its own window: {why}.");
                 match args.from_menu {
@@ -127,7 +126,7 @@ pub fn running(core: &Core, port: u16, browser: bool, from_menu: bool) -> anyhow
     let mut out = io::stdout();
     let already = format!("Flab is already running at http://localhost:{port}.");
     if browser && open::has_desktop() {
-        match open::browser(core.data(), &link, window::token().as_deref()) {
+        match open::browser(core.data(), &link) {
             Ok(_) => return Ok(writeln!(out, "{already} Opening it in your browser.")?),
             Err(error) if from_menu => return Err(nowhere(&error)),
             Err(error) => eprintln!("Couldn't start a browser: {error:#}"),
@@ -181,7 +180,7 @@ fn sign_in(
 ) -> anyhow::Result<()> {
     let mut out = io::stdout();
     if browser && open::has_desktop() {
-        match open::browser(core.data(), &link, window::token().as_deref()) {
+        match open::browser(core.data(), &link) {
             Ok(child) => {
                 writeln!(
                     out,

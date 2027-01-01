@@ -64,16 +64,13 @@ What WebKit keeps, such as the key of the signed-in page, is in `app/webkit/` in
 
 - **Each call has a time limit,** and no conversation, page or run waits for it.
 - **Without a press where the service has none.** Some services only show text.
-- **None where there is no desktop:** over SSH, in WSL, on a server, in a service that doesn't know the session's display, and where nothing answers on the bus. "Settings" says which of these it is. The list on the page shows everything as before. Flab [runs on Linux only](0107-distribution-name-and-licence.md) so far, so macOS and Windows have to be decided with Flab for them.
-- **One Flab tells for each data folder.** If several serve it, a lock decides which one.
+- **None where there is no desktop:** over SSH, in WSL, on a server, in a service that doesn't know the session's display, and where nothing answers on the bus. "Settings" says that there are none. The list on the page shows everything as before. Flab [runs on Linux only](0107-distribution-name-and-licence.md) so far, so macOS and Windows have to be decided with Flab for them.
 - **It ends with Flab.** Closing the last window ends the Flab that the app started, so nothing tells you about a conversation that goes on after that. Who wants it runs `flab serve`. Flab takes its notifications away when it ends. One that a crash left behind does nothing when you press it.
 
 **A press goes the way that `flab` goes.** Flab remembers which conversation each notification is about. From the bus it takes only the number of a notification that it got from this service itself, and each counts once.
 
 1. **If the app runs,** its [socket](#one-app-for-each-data-folder) is asked to show the conversation. The window that has it open already comes to the front, or else the one without a folder, which opens if it isn't there. That one goes to `#work/conversation/<id>` without loading again, so what you typed stays.
 2. **Otherwise Flab opens as with `flab`,** at that conversation: in its window, or in the browser with [a link that leads there](0027-signing-in-a-page.md#signing-in). That is so also if a page is open in a browser already. It can be on another computer, and Flab can't tell, so the browser here might not be signed in.
-
-The notification for several conversations opens Flab, where the list has those that need you first.
 
 **So the socket learns to show a second thing:** a conversation, besides a folder. The message stays one, with one more field. Only an id fits in it: the app refuses an address, a path and everything else, and puts the address together itself. An id that this Flab doesn't know only shows the window. The socket still tells nothing but whether that worked. A page and a tool don't reach it, and whoever does could open the same address in any way.
 

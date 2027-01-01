@@ -212,8 +212,8 @@ export interface ReadyState {
   connectors: ReadyConnector[]
   /** Flab in the applications menu. `null` where there is no desktop with one. */
   menu: ReadyMenu | null
-  /** Why no notification can say that a conversation waits, in a sentence. `null` if one can. */
-  no_notifications: string | null
+  /** Flab reaches a program on its computer that shows notifications. */
+  can_notify: boolean
   /** A folder dialog can open on the computer that runs Flab. */
   choose_folder: boolean
   steps: { product: boolean; talked: boolean; ran: boolean; closed: boolean }

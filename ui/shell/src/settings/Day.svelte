@@ -22,7 +22,6 @@ const saving = $derived(values.saving('daily_file'))
 
 const telling = $derived(values.saving('notifications'))
 const tells = $derived(page.now.settings.values.notifications.value === true)
-const silent = $derived(page.now.no_notifications)
 
 async function tell(box: HTMLInputElement) {
   await values.save('notifications', box.checked)
@@ -33,27 +32,23 @@ async function tell(box: HTMLInputElement) {
 
 <div class="card">
   <div class="setting" id="setting-notifications">
-    {#if silent}
-      <h3>Notifications</h3>
-      <p class="help small quiet">{visibly(silent)} So none says that a conversation waits for you.</p>
-    {:else}
-      <label class="choice">
-        <input
-          id="notifications"
-          type="checkbox"
-          checked={tells}
-          aria-describedby="notifications-help"
-          onchange={(event) => void tell(event.currentTarget)}
-        >
-        Notifications
-      </label>
-      <p id="notifications-help" class="help small quiet">
-        When a conversation asks or comes back while you don’t look at it, on the computer that runs
-        Flab. Without its text.
-      </p>
-      <Saved saving={telling} title="the notifications" />
-      {#if telling.problem}<p class="note" role="alert">{visibly(telling.problem)}</p>{/if}
-    {/if}
+    <label class="choice">
+      <input
+        id="notifications"
+        type="checkbox"
+        checked={tells}
+        aria-describedby="notifications-help"
+        onchange={(event) => void tell(event.currentTarget)}
+      >
+      Notifications
+    </label>
+    <p id="notifications-help" class="help small quiet">
+      When a conversation asks or comes back while you don’t look at it, on the computer that runs
+      Flab. Without its text.
+      {#if !page.now.can_notify}Flab can’t show any there now.{/if}
+    </p>
+    <Saved saving={telling} title="the notifications" />
+    {#if telling.problem}<p class="note" role="alert">{visibly(telling.problem)}</p>{/if}
   </div>
   <Setting
     id="daily_file"

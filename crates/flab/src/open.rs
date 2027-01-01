@@ -8,8 +8,6 @@ use std::{env, fs};
 use anyhow::{Context, bail};
 use flab_core::{Core, LINK_LIFE, Link};
 
-use crate::window::{pass_on, token};
-
 /// Open Flab in your browser
 ///
 /// Flab has to be running: `flab` starts it and opens it in one step. The browser gets a link that
@@ -36,7 +34,7 @@ pub fn run(core: &Core, args: &Args) -> anyhow::Result<()> {
     let desktop = has_desktop();
     if !args.no_browser
         && desktop
-        && let Err(error) = browser(core.data(), &link, token().as_deref())
+        && let Err(error) = browser(core.data(), &link)
     {
         eprintln!("Couldn't start a browser: {error:#}");
     }
@@ -110,18 +108,16 @@ pub fn choose(ports: &[u16], wanted: Option<u16>) -> anyhow::Result<u16> {
     }
 }
 
-/// Starts the browser and doesn't wait for it. The token lets its window come to the front.
+/// Starts the browser and doesn't wait for it.
 ///
 /// Every user of this computer can see the arguments of a program. So the browser gets a file that
 /// only this user can read, and the file leads to the link.
-pub fn browser(data: &Path, link: &Link, token: Option<&str>) -> anyhow::Result<Child> {
+pub fn browser(data: &Path, link: &Link) -> anyhow::Result<Child> {
     let page = write_page(&data.join("opening"), &link.url)?;
     let browser = env::var_os("FLAB_BROWSER").filter(|browser| !browser.is_empty());
     let browser = browser.unwrap_or_else(|| OsString::from("xdg-open"));
-    let mut command = Command::new(&browser);
-    pass_on(token, &mut command);
     // Ctrl-C in this terminal doesn't reach a process group of its own.
-    let child = command
+    let child = Command::new(&browser)
         .arg(page)
         .stdin(Stdio::null())
         .stdout(Stdio::null())

@@ -120,24 +120,14 @@ test('a conversation that begins is looked at from its first message', async ({ 
   await expect.poll(() => last(words)).toHaveLength(1)
 })
 
-test('notifications are switched off in Settings, where there can be any', async ({
-  page,
-  create,
-}) => {
+test('notifications are switched off in Settings', async ({ page, create }) => {
   const bench = await create()
   await bench.serve()
   await bench.openToday(page)
   await goTo(page, 'settings/day')
   const part = page.locator('#setting-notifications')
   // The tests have no desktop.
-  await expect(part).toContainText(/without a desktop|over SSH|runs in WSL/)
-  await expect(part.getByRole('checkbox')).toHaveCount(0)
-
-  await page.route('**/api/ready', async (route) => {
-    const answer = await route.fetch()
-    await route.fulfill({ response: answer, json: { ...(await answer.json()), no_notifications: null } })
-  })
-  await page.reload()
+  await expect(part).toContainText('Flab can’t show any there now.')
   const box = part.getByRole('checkbox', { name: 'Notifications' })
   await expect(box).toBeChecked()
   const kept = () =>

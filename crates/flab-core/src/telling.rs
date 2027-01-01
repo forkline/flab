@@ -1,11 +1,11 @@
-//! When Flab tells the person with a notification that a conversation asks or came back, and in
-//! which words. See `docs/decisions/0061-a-conversation.md#when-it-tells-you`.
+//! When Flab tells the person with a notification that a conversation waits for them, and in which
+//! words. See `docs/decisions/0061-a-conversation.md#when-it-tells-you`.
 //!
-//! [`Telling`] decides, and shows nothing itself: it gets how the conversations stand and the time,
-//! and returns what there is to do. Whoever does it is `notify.rs` in `flab`.
+//! [`Telling`] decides, and shows nothing itself. `notify.rs` in `flab` does what it returns.
 
 use std::collections::{BTreeMap, HashSet};
-use std::time::{Duration, Instant};
+use std::sync::atomic::Ordering::Relaxed;
+use std::time::Instant;
 
 use flab_factory::is_unseen;
 use flab_runner::harness;
@@ -17,401 +17,161 @@ use crate::attention::Attended;
 use crate::looking::Looking;
 use crate::{ConversationSummary, Core, Result};
 
-/// So many notifications about one conversation each stand at once. The others share one.
-const MOST_ALONE: usize = 3;
-/// The shortest time between two notifications about the same one that the person didn't look at.
-const BETWEEN: Duration = Duration::from_secs(60);
-/// How often Flab tells anything until the person looks at a conversation. After that it is silent.
-const MOST_IN_ALL: usize = 12;
-/// Some agents go on by themselves right after a turn.
-const GOES_ON: Duration = Duration::from_secs(5);
-
-/// Why a conversation is told.
+/// What a notification says of a conversation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Asks,
     Answered,
-    Failed,
-    Interrupted,
-    /// A message of the person can't be sent.
-    Held,
-    /// The person put it off until now.
-    Back,
-}
-
-impl Kind {
-    fn waits(self) -> Duration {
-        match self {
-            Self::Asks | Self::Held | Self::Back => Duration::ZERO,
-            Self::Answered | Self::Failed | Self::Interrupted => GOES_ON,
-        }
-    }
-}
-
-/// How a conversation is, as far as it matters here.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum How {
-    /// Nobody can say, because its folder can't be read.
-    Unread,
-    Works,
-    /// Nothing works. Without a kind, there is nothing that it came back with, such as after "Stop".
-    Rests(Option<Kind>),
+    /// It failed or was interrupted, or a message can't be sent.
+    Stuck,
 }
 
 /// How one conversation stands.
 #[derive(Clone, Debug)]
 pub struct Standing {
     id: String,
-    how: How,
-    /// It only grows, whenever something comes for the person.
-    mark: u64,
+    /// What waits in it for the person. Nothing while it works, or after "Stop".
+    kind: Option<Kind>,
+    /// It only grows, whenever something comes for the person. Missing if nobody can say, because its
+    /// folder can't be read.
+    mark: Option<u64>,
     started: Option<Timestamp>,
-    /// The mark up to which the person is done with it.
-    done: Option<u64>,
-    /// The mark up to which they put it off, and until when.
-    later: Option<(u64, Option<Timestamp>)>,
+    /// The mark up to which the person pressed "Done" or "Later".
+    dealt: u64,
+    /// How often a person answered, wrote or stopped it. See [`ConversationSummary::replies`].
+    replies: usize,
 }
 
 impl Standing {
     fn of(one: &ConversationSummary, attended: Option<&Attended>) -> Self {
         let kind = match one.state {
-            _ if one.held.is_some() => Some(Kind::Held),
+            _ if one.closing.is_some() => None,
             Some(State::Asking) => Some(Kind::Asks),
-            Some(State::Interrupted) => Some(Kind::Interrupted),
-            _ if one.failed.is_some() => Some(Kind::Failed),
-            _ if one.answered.is_some() => Some(Kind::Answered),
-            _ => None,
-        };
-        let how = match one.state {
-            None => How::Unread,
-            Some(_) if one.closing.is_some() => How::Rests(None),
-            Some(State::Working) if one.held.is_none() => How::Works,
-            Some(_) => How::Rests(kind),
+            _ if one.held.is_some() => Some(Kind::Stuck),
+            None | Some(State::Working) => None,
+            Some(State::Interrupted) => Some(Kind::Stuck),
+            _ if one.failed.is_some() => Some(Kind::Stuck),
+            _ => one.answered.map(|_| Kind::Answered),
         };
         let done = attended.and_then(|one| one.done.as_ref());
         let later = attended.and_then(|one| one.later.as_ref());
+        let dealt = done.map(|done| done.seen).max(later.map(|one| one.seen));
         Self {
             id: one.reference.id.clone(),
-            how,
-            mark: one.mark,
+            kind,
+            mark: one.state.map(|_| one.mark),
             started: one.started,
-            done: done.map(|done| done.seen),
-            later: later.map(|later| (later.seen, later.until)),
-        }
-    }
-
-    /// What waits here now for the person.
-    fn event(&self, now: Timestamp) -> Option<(Event, Kind)> {
-        let How::Rests(kind) = self.how else {
-            return None;
-        };
-        if self.done.is_some_and(|seen| seen >= self.mark) {
-            return None;
-        }
-        match self.later {
-            Some((seen, until)) if seen >= self.mark => {
-                let is_back = until.is_some_and(|until| until <= now);
-                is_back.then_some((Event(self.mark, until), Kind::Back))
-            }
-            _ => Some((Event(self.mark, None), kind?)),
+            dealt: dealt.unwrap_or(0),
+            replies: one.replies,
         }
     }
 }
 
-/// What came: the conversation's `mark`, and until when it was put off if it is back from that. What
-/// comes later is greater, and the same is never told twice.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
-struct Event(u64, Option<Timestamp>);
-
-/// What waits for the person in one conversation.
-#[derive(Clone, Copy, Debug)]
-struct Matter {
-    event: Event,
-    kind: Kind,
-    /// Since when Flab knows it.
-    since: Instant,
-}
-
-/// Where a conversation is told.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Place {
-    #[default]
-    Nowhere,
-    /// In a notification of its own.
-    Alone,
-    /// In the one that several share.
-    Shared,
-}
-
-#[derive(Debug, Default)]
+#[derive(Debug)]
 struct Known {
-    /// Nothing up to this one is told: it was there before, or the person saw it.
-    seen: Event,
-    matter: Option<Matter>,
-    /// The latest that was told, and when, unless the person looked at the conversation since.
-    told: Event,
-    last: Option<Instant>,
-    place: Place,
-}
-
-impl Known {
-    /// Takes its notification away.
-    fn leave(&mut self, id: &str, actions: &mut Vec<Action>) {
-        if std::mem::take(&mut self.place) == Place::Alone {
-            actions.push(Action::Close(Spot::One(id.to_owned())));
-        }
-    }
-}
-
-/// Which notification.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub enum Spot {
-    /// The one of this conversation.
-    One(String),
-    /// The one that several share.
-    Others,
-}
-
-/// What a notification says.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Says {
-    One {
-        id: String,
-        kind: Kind,
-    },
-    Others {
-        /// All that were told and still wait, also those with one of their own.
-        count: usize,
-        /// Nothing else is told until the person looks at a conversation.
-        last: bool,
-    },
-}
-
-impl Says {
-    pub fn spot(&self) -> Spot {
-        match self {
-            Self::One { id, .. } => Spot::One(id.clone()),
-            Self::Others { .. } => Spot::Others,
-        }
-    }
+    /// Nothing up to this mark is told: it was there before, or the person dealt with it.
+    seen: u64,
+    mark: u64,
+    /// Since when Flab knows this mark.
+    since: Instant,
+    /// What the person was told, until they deal with it.
+    told: Option<Kind>,
+    replies: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    /// In the place of the one that is in this spot.
-    Show {
-        says: Says,
-        /// Without a sound and without coming up once more, as far as the desktop can do that.
-        quiet: bool,
+    Tell {
+        id: String,
+        kind: Kind,
     },
-    Close(Spot),
+    /// Other words in the one that still stands there, without a sound.
+    Change {
+        id: String,
+        kind: Kind,
+    },
+    Close(String),
 }
 
-/// The two clocks: one that only counts, and the one of the day.
-#[derive(Clone, Copy, Debug)]
-pub struct Now {
-    pub clock: Instant,
-    pub time: Timestamp,
-}
-
-impl Now {
-    pub fn read() -> Self {
-        Self {
-            clock: Instant::now(),
-            time: Timestamp::now(),
-        }
-    }
-}
-
-/// What was told, and what still has to be.
+/// What was told. Each conversation is told once, until the person looks at it or deals with it in
+/// another way. So there are never more notifications than conversations that wait.
 #[derive(Debug)]
 pub struct Telling {
     begun: Timestamp,
     known: BTreeMap<String, Known>,
-    /// What the one that several share says, while it is there.
-    others: Option<Says>,
-    /// How many came up since the person looked at any conversation, and when the last one did.
-    loud: usize,
-    last_loud: Instant,
 }
 
 impl Telling {
-    /// What is there now isn't told. The list shows it.
-    pub fn new(now: Now) -> Self {
+    /// What is there at `begun` isn't told. The list shows it.
+    pub fn new(begun: Timestamp) -> Self {
         Self {
-            begun: now.time,
+            begun,
             known: BTreeMap::new(),
-            others: None,
-            loud: 0,
-            last_loud: now.clock,
         }
     }
 
     /// What to do now that the conversations stand like this.
-    pub fn step(&mut self, all: &[Standing], looking: &Looking, now: Now) -> Vec<Action> {
+    pub fn step(&mut self, all: &[Standing], looking: &Looking, now: Instant) -> Vec<Action> {
         let mut actions = Vec::new();
-        let there: HashSet<&str> = all.iter().map(|one| one.id.as_str()).collect();
+        let there: HashSet<_> = all.iter().map(|one| one.id.as_str()).collect();
         self.known.retain(|id, known| {
             let stays = there.contains(id.as_str());
-            if !stays {
-                known.leave(id, &mut actions);
+            if !stays && known.told.is_some() {
+                actions.push(Action::Close(id.clone()));
             }
             stays
         });
         for one in all {
-            self.look_at(one, looking, now, &mut actions);
+            actions.extend(self.step_one(one, looking, now));
         }
-        if looking.has_seen_any(self.last_loud) {
-            self.loud = 0;
-        }
-        let comes_up = self.tell(looking, now, &mut actions);
-        self.tell_others(comes_up, &mut actions);
         actions
     }
 
-    /// Brings what is known of one up to date.
-    fn look_at(&mut self, one: &Standing, looking: &Looking, now: Now, actions: &mut Vec<Action>) {
+    fn step_one(&mut self, one: &Standing, looking: &Looking, now: Instant) -> Vec<Action> {
+        let mut actions = Vec::new();
         // What stood before stays so until it can be read again.
-        if one.how == How::Unread {
-            return;
-        }
+        let Some(mark) = one.mark else {
+            return actions;
+        };
         let was_before = one.started.is_none_or(|at| at < self.begun);
-        let begun = self.begun;
         let known = self.known.entry(one.id.clone()).or_insert_with(|| Known {
-            seen: if was_before {
-                Event(one.mark, Some(begun))
-            } else {
-                Event::default()
-            },
-            ..Known::default()
+            seen: if was_before { mark } else { 0 },
+            mark,
+            since: now,
+            told: None,
+            replies: one.replies,
         });
-        let event = one.event(now.time);
-        let event = event.filter(|(event, _)| *event > known.seen);
-        let before = known.matter.take();
-        known.matter = event.map(|(event, kind)| Matter {
-            event,
-            kind,
-            since: match before {
-                Some(before) if before.event == event => before.since,
-                _ => now.clock,
-            },
-        });
-        let has_seen = |since| looking.has_seen(&one.id, since);
-        if let Some(matter) = known.matter.take_if(|matter| has_seen(matter.since)) {
-            known.seen = matter.event;
-        }
-        if known.last.is_some_and(has_seen) {
-            known.last = None;
-        }
-        if known.matter.is_none() {
-            known.leave(&one.id, actions);
-        }
-    }
-
-    /// Tells what is new, and says whether the one that several share comes up for it.
-    fn tell(&mut self, looking: &Looking, now: Now, actions: &mut Vec<Action>) -> bool {
-        let mut shares = false;
-        let all = self.known.values();
-        let mut alone = all.filter(|known| known.place == Place::Alone).count();
-        for (id, known) in &mut self.known {
-            let Some(matter) = known.matter else {
-                continue;
-            };
-            if matter.event <= known.told
-                || now.clock < matter.since + matter.kind.waits()
-                || known.last.is_some_and(|last| now.clock < last + BETWEEN)
-                || looking.may_see(id, now.clock)
-            {
-                continue;
+        // While the same still waits, such as a question beside a new message, nobody dealt with it.
+        let goes_on = one.kind.is_none() || mark > known.mark;
+        let replied = one.replies > known.replies && goes_on;
+        // This is about what Flab knew until now. What came since is new.
+        if replied || one.dealt >= known.mark || looking.has_seen(&one.id, known.since) {
+            known.seen = known.mark;
+            known.replies = one.replies;
+            if known.told.take().is_some() {
+                actions.push(Action::Close(one.id.clone()));
             }
-            (known.told, known.last) = (matter.event, Some(now.clock));
-            if self.loud >= MOST_IN_ALL {
-                // Silent: only the number of the shared one still goes up.
-                if known.place == Place::Nowhere {
-                    known.place = Place::Shared;
-                }
-                continue;
-            }
-            alone -= usize::from(known.place == Place::Alone);
-            // The last one is the shared one, so that it is there to go on with the number.
-            let is_last = self.loud + 1 == MOST_IN_ALL;
-            if known.place != Place::Shared && alone < MOST_ALONE && !is_last {
-                known.place = Place::Alone;
-                alone += 1;
-                self.loud += 1;
-                let (id, kind) = (id.clone(), matter.kind);
-                actions.push(Action::Show {
-                    says: Says::One { id, kind },
-                    quiet: false,
-                });
-            } else {
-                known.leave(id, actions);
-                known.place = Place::Shared;
-                // Several at the same time come up once.
-                self.loud += usize::from(!shares);
-                shares = true;
-            }
-            self.last_loud = now.clock;
         }
-        shares
-    }
-
-    /// Brings the shared one up to date.
-    fn tell_others(&mut self, comes_up: bool, actions: &mut Vec<Action>) {
-        let is_silent = self.loud >= MOST_IN_ALL;
-        let mut all = self.known.values();
-        let is_needed = all.any(|known| known.place == Place::Shared);
-        // While Flab is silent, it stays also when nothing waits, or the next question would come
-        // without any word.
-        if !is_needed && !(is_silent && self.others.is_some()) {
-            if self.others.take().is_some() {
-                actions.push(Action::Close(Spot::Others));
-            }
-            return;
+        known.seen = known.seen.max(one.dealt);
+        if mark > known.mark {
+            (known.mark, known.since) = (mark, now);
         }
-        let waits = |known: &&Known| {
-            known
-                .matter
-                .is_some_and(|matter| matter.event <= known.told)
+        let Some(kind) = one.kind else {
+            return actions;
         };
-        let says = Says::Others {
-            count: self.known.values().filter(waits).count(),
-            last: is_silent,
-        };
-        // One that isn't there any more doesn't come back without a word of its own. It said that
-        // Flab is silent, if it is.
-        let is_old = self.others.as_ref().is_some_and(|others| *others != says);
-        if comes_up || is_old {
-            self.others = Some(says.clone());
-            actions.push(Action::Show {
-                says,
-                quiet: !comes_up,
-            });
-        }
-    }
-
-    /// The one in this spot is gone: the person closed or pressed it, its time was over, or it
-    /// couldn't be shown. What it said isn't told again.
-    pub fn is_gone(&mut self, spot: &Spot) {
-        match spot {
-            Spot::One(id) => {
-                if let Some(known) = self.known.get_mut(id) {
-                    known.place = Place::Nowhere;
-                }
+        let id = one.id.clone();
+        match known.told {
+            None if mark > known.seen && !looking.may_see(&id, now) => {
+                known.told = Some(kind);
+                actions.push(Action::Tell { id, kind });
             }
-            // Those in it still wait, so a next one counts them too.
-            Spot::Others => self.others = None,
-        }
-    }
-
-    /// The same for all of them, such as when nobody shows notifications any more.
-    pub fn all_are_gone(&mut self) {
-        for known in self.known.values_mut() {
-            if known.place == Place::Alone {
-                known.place = Place::Nowhere;
+            Some(told) if told != kind => {
+                known.told = Some(kind);
+                actions.push(Action::Change { id, kind });
             }
+            _ => {}
         }
-        self.others = None;
+        actions
     }
 }
 
@@ -423,95 +183,49 @@ pub struct Words {
 }
 
 impl Words {
-    fn of_one(kind: Kind, engine: Option<&str>, below: String) -> Self {
-        let engine = engine.map(|name| name_of(&harness::title_of(name)));
-        let engine = engine.filter(|engine| !engine.is_empty());
-        let it = engine.as_deref().unwrap_or("A conversation");
+    fn of(kind: Kind, engine: &str, below: String) -> Self {
+        // The name is from the person's settings. Nothing in a title can be escaped, and some
+        // desktops read markup there.
+        let engine = harness::title_of(engine);
+        let is_plain = |c: &char| !matches!(c, '<' | '>' | '&') && !c.is_control() && !is_unseen(*c);
+        let engine: String = engine.chars().filter(is_plain).collect();
         let title = match kind {
-            Kind::Asks => format!("{it} asks you something"),
-            Kind::Answered => format!("{it} has answered"),
-            Kind::Failed => format!("{it} stopped without an answer"),
-            Kind::Interrupted => "A conversation was interrupted".to_owned(),
-            Kind::Held => match &engine {
-                Some(engine) => format!("Your message to {engine} couldn't be sent"),
-                None => "Your message couldn't be sent".to_owned(),
-            },
-            Kind::Back => "A conversation that you put off is back".to_owned(),
+            Kind::Asks => format!("{engine} asks you something"),
+            Kind::Answered => format!("{engine} has answered"),
+            Kind::Stuck => format!("{engine} couldn't go on"),
         };
         Self { title, body: below }
     }
 
-    fn of_others(count: usize, last: bool) -> Self {
-        let title = match count {
-            0 => "No conversation waits for you now".to_owned(),
-            1 => "A conversation waits for you".to_owned(),
-            _ => format!("{count} conversations wait for you"),
-        };
-        let body = if last {
-            "Flab is silent until you look at a conversation"
-        } else {
-            ""
-        };
-        Self {
-            title,
-            body: body.to_owned(),
-        }
-    }
-
     /// The same for a desktop that reads markup in the body, which then shows it as it is.
-    pub fn escaped(&self) -> Self {
+    pub fn escaped(mut self) -> Self {
         let body = self.body.replace('&', "&amp;");
-        Self {
-            title: self.title.clone(),
-            body: body.replace('<', "&lt;").replace('>', "&gt;"),
-        }
+        self.body = body.replace('<', "&lt;").replace('>', "&gt;");
+        self
     }
-}
-
-/// A name that somebody gave, on one line and without what can't be seen.
-fn one_line(text: &str) -> String {
-    let words = text.split(|c: char| c.is_whitespace() || c.is_control());
-    let words = words.map(|word| word.chars().filter(|&c| !is_unseen(c)).collect::<String>());
-    let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
-    words.join(" ")
-}
-
-/// The name of an engine from the settings. It is in the title, which has no way to escape what
-/// some desktops read as markup there.
-fn name_of(engine: &str) -> String {
-    one_line(&engine.replace(['<', '>', '&'], ""))
 }
 
 /// What is below the sentence: a name that the person gave, or else where and when it began. Never
 /// anything of its text.
-fn below(
-    named: Option<&str>,
-    product: Option<&str>,
-    started: Option<Timestamp>,
-    now: &Zoned,
-) -> String {
-    let named = named.map(one_line).filter(|name| !name.is_empty());
-    if let Some(named) = named {
-        return named;
-    }
-    let began = started.map(|at| {
-        let at = at.to_zoned(now.time_zone().clone());
-        let form = if at.date() == now.date() {
-            "begun at %H:%M"
-        } else {
-            "begun on %-d %b at %H:%M"
-        };
-        at.strftime(form).to_string()
-    });
-    let product = product.map(one_line).filter(|name| !name.is_empty());
-    let parts: Vec<_> = [product, began].into_iter().flatten().collect();
-    parts.join(" · ")
+fn below(named: Option<String>, product: Option<&str>, started: &Zoned) -> String {
+    named.unwrap_or_else(|| {
+        let began = started.strftime("begun on %-d %b at %H:%M");
+        match product {
+            Some(product) => format!("{product} · {began}"),
+            None => began.to_string(),
+        }
+    })
 }
 
 impl Core {
     /// Whether the person wants notifications.
     pub fn wants_to_be_told(&self) -> Result<bool> {
         Ok(self.settings()?.notifications.unwrap_or(true))
+    }
+
+    /// Whether Flab can show any here, for "Settings".
+    pub fn can_notify(&self, can: bool) {
+        self.shared.can_notify.store(can, Relaxed);
     }
 
     /// How all conversations stand.
@@ -524,84 +238,46 @@ impl Core {
 
     /// The words for a notification. They have nothing of what was said in a conversation, also not
     /// its title, unless the person gave it that name on the page.
-    pub fn words(&self, says: &Says) -> Result<Words> {
-        let (id, kind) = match says {
-            Says::Others { count, last } => return Ok(Words::of_others(*count, *last)),
-            Says::One { id, kind } => (id, *kind),
-        };
+    pub fn words(&self, id: &str, kind: Kind) -> Result<Words> {
         // Only the id of one that is there is used as a path.
         let dir = self.conversation_folder(id)?;
         let look = talk::Watch::default().look(&dir)?;
-        let now = Timestamp::now().to_zoned(TimeZone::system());
-        let below = below(
-            look.named.as_deref(),
-            look.about.product.as_deref(),
-            Some(look.about.at),
-            &now,
-        );
-        Ok(Words::of_one(kind, Some(&look.about.engine.name), below))
-    }
-
-    /// Says why Flab can show no notifications here, for "Settings". Nothing if it can.
-    pub fn cannot_notify(&self, why: Option<String>) {
-        *self.cannot_notify_why() = why;
-    }
-
-    pub(crate) fn why_no_notifications(&self) -> Option<String> {
-        self.cannot_notify_why().clone()
-    }
-
-    fn cannot_notify_why(&self) -> std::sync::MutexGuard<'_, Option<String>> {
-        let why = self.shared.no_notifications.lock();
-        why.expect("nobody panics while it is held")
+        let started = look.about.at.to_zoned(TimeZone::system());
+        let below = below(look.named, look.about.product.as_deref(), &started);
+        Ok(Words::of(kind, &look.about.engine.name, below))
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::time::Duration;
+
     use super::*;
 
-    /// The conversations of a test, and its clocks.
+    /// The conversations of a test, and its clock.
     struct Bench {
         telling: Telling,
         looking: Looking,
-        begun: Now,
-        now: Now,
+        now: Instant,
         all: Vec<Standing>,
     }
 
     impl Bench {
         fn new(all: Vec<Standing>) -> Self {
-            let now = Now {
-                clock: Instant::now(),
-                time: "2027-01-01T12:00:00Z".parse().unwrap(),
-            };
             let mut bench = Self {
-                telling: Telling::new(now),
+                telling: Telling::new("2027-01-01T12:00:00Z".parse().unwrap()),
                 looking: Looking::default(),
-                begun: now,
-                now,
+                now: Instant::now(),
                 all,
             };
             assert_eq!(bench.step(), [], "what was there before isn't told");
             bench
         }
 
-        /// What there is to do right now.
+        /// What there is to do a second later.
         fn step(&mut self) -> Vec<Action> {
+            self.now += Duration::from_secs(1);
             self.telling.step(&self.all, &self.looking, self.now)
-        }
-
-        /// What there is to do from now until then, looking each second.
-        fn wait(&mut self, seconds: u64) -> Vec<Action> {
-            let mut actions = Vec::new();
-            for _ in 0..seconds {
-                let second = Duration::from_secs(1);
-                self.now.clock += second;
-                self.now.time += second;
-                actions.extend(self.step());
-            }
-            actions
         }
 
         fn one(&mut self, id: &str) -> &mut Standing {
@@ -611,461 +287,162 @@ mod tests {
         /// Something comes in it.
         fn comes(&mut self, id: &str, kind: Kind) {
             let one = self.one(id);
-            one.mark += 10;
-            one.how = How::Rests(Some(kind));
-        }
-
-        fn works(&mut self, id: &str) {
-            self.one(id).how = How::Works;
+            one.mark = one.mark.map(|mark| mark + 10);
+            one.kind = Some(kind);
         }
 
         /// The person looks at it in a page, or at nothing.
         fn looks_at(&mut self, conversations: &[&str]) {
-            self.looking.hears("page", conversations, self.now.clock);
-        }
-
-        /// The person had a short look at it.
-        fn glances_at(&mut self, id: &str) -> Vec<Action> {
-            self.looks_at(&[id]);
-            let mut actions = self.wait(1);
-            self.looks_at(&[]);
-            actions.extend(self.step());
-            actions
-        }
-
-        fn time_in(&self, seconds: u64) -> Timestamp {
-            self.now.time + Duration::from_secs(seconds)
+            self.looking.hears("page", conversations, self.now);
         }
     }
 
     fn working(id: &str) -> Standing {
         Standing {
             id: id.to_owned(),
-            how: How::Works,
-            mark: 0,
+            kind: None,
+            mark: Some(0),
             started: Some("2027-01-01T09:00:00Z".parse().unwrap()),
-            done: None,
-            later: None,
+            dealt: 0,
+            replies: 1,
         }
     }
 
-    fn many(count: usize) -> Vec<Standing> {
-        (0..count).map(|number| working(&name(number))).collect()
-    }
-
-    fn name(number: usize) -> String {
-        format!("c{number:02}")
-    }
-
-    fn one(id: &str, kind: Kind) -> Action {
+    fn tell(id: &str, kind: Kind) -> Action {
         let id = id.to_owned();
-        Action::Show {
-            says: Says::One { id, kind },
-            quiet: false,
-        }
-    }
-
-    fn others(count: usize, last: bool, quiet: bool) -> Action {
-        Action::Show {
-            says: Says::Others { count, last },
-            quiet,
-        }
+        Action::Tell { id, kind }
     }
 
     fn close(id: &str) -> Action {
-        Action::Close(Spot::One(id.to_owned()))
-    }
-
-    fn loud(actions: &[Action]) -> usize {
-        let is_loud = |action: &&Action| matches!(action, Action::Show { quiet: false, .. });
-        actions.iter().filter(is_loud).count()
+        Action::Close(id.to_owned())
     }
 
     #[test]
-    fn what_comes_is_told_once_and_goes_away_when_it_goes_on() {
+    fn a_conversation_is_told_once_until_somebody_deals_with_it() {
+        let deals: [fn(&mut Bench); 4] = [
+            |bench| {
+                bench.looks_at(&["a"]);
+                bench.now += Duration::from_secs(1);
+                bench.looks_at(&[]);
+            },
+            // "Done" or "Later".
+            |bench| bench.one("a").dealt = bench.one("a").mark.unwrap(),
+            // Such as with `flab answer`.
+            |bench| {
+                bench.one("a").replies += 1;
+                bench.one("a").kind = None;
+            },
+            // The next question is there before Flab looks again.
+            |bench| {
+                bench.one("a").replies += 1;
+                bench.comes("a", Kind::Asks);
+            },
+        ];
+        for (number, deal) in deals.into_iter().enumerate() {
+            let mut bench = Bench::new(vec![working("a")]);
+            bench.comes("a", Kind::Asks);
+            assert_eq!(bench.step(), [tell("a", Kind::Asks)]);
+            // It goes on by itself and asks again and again.
+            for _ in 0..100 {
+                bench.one("a").kind = None;
+                assert_eq!(bench.step(), []);
+                bench.comes("a", Kind::Asks);
+                assert_eq!(bench.step(), []);
+            }
+            // A message doesn't answer the question that is open.
+            bench.one("a").replies += 1;
+            assert_eq!(bench.step(), []);
+
+            deal(&mut bench);
+            if number < 3 {
+                assert_eq!(bench.step(), [close("a")], "{number}");
+                assert_eq!(bench.step(), [], "{number}");
+                bench.comes("a", Kind::Asks);
+                assert_eq!(bench.step(), [tell("a", Kind::Asks)], "{number}");
+            } else {
+                assert_eq!(bench.step(), [close("a"), tell("a", Kind::Asks)]);
+            }
+        }
+    }
+
+    #[test]
+    fn the_one_that_stands_there_changes_its_words() {
         let mut bench = Bench::new(vec![working("a")]);
         bench.comes("a", Kind::Asks);
-        assert_eq!(bench.step(), [one("a", Kind::Asks)]);
-        assert_eq!(bench.wait(600), []);
-        // Somebody answered it, such as with the command.
-        bench.works("a");
-        assert_eq!(bench.step(), [close("a")]);
-        assert_eq!(bench.wait(600), []);
-    }
-
-    #[test]
-    fn what_was_there_before_is_not_told() {
-        let mut old = working("a");
-        old.mark = 30;
-        old.how = How::Rests(Some(Kind::Asks));
-        let mut bench = Bench::new(vec![old.clone()]);
-        assert_eq!(bench.wait(60), []);
-
-        // It couldn't be read at first, and began long ago.
-        let mut unread = old.clone();
-        unread.how = How::Unread;
-        unread.mark = 0;
-        unread.started = None;
-        let mut bench = Bench::new(vec![unread]);
-        bench.all = vec![old];
-        assert_eq!(bench.wait(60), []);
-
-        // One that began since is new, also if it asks already when Flab first sees it.
-        let mut new = working("b");
-        new.started = Some(bench.begun.time);
-        bench.all.push(new);
-        bench.comes("b", Kind::Asks);
-        assert_eq!(bench.step(), [one("b", Kind::Asks)]);
-    }
-
-    #[test]
-    fn one_that_cannot_be_read_for_a_moment_stays_as_it_was() {
-        let mut bench = Bench::new(vec![working("a")]);
-        bench.comes("a", Kind::Asks);
-        assert_eq!(bench.step(), [one("a", Kind::Asks)]);
-        let before = bench.all.clone();
-        bench.one("a").how = How::Unread;
-        bench.one("a").mark = 0;
-        assert_eq!(bench.wait(10), []);
-        bench.all = before;
-        assert_eq!(bench.wait(10), []);
+        assert_eq!(bench.step(), [tell("a", Kind::Asks)]);
+        bench.comes("a", Kind::Answered);
+        let change = Action::Change {
+            id: "a".to_owned(),
+            kind: Kind::Answered,
+        };
+        assert_eq!(bench.step(), [change]);
         // Deleted.
         bench.all.clear();
         assert_eq!(bench.step(), [close("a")]);
     }
 
     #[test]
-    fn an_answer_waits_until_it_is_clear_that_the_agent_does_not_go_on() {
-        for kind in [Kind::Answered, Kind::Failed, Kind::Interrupted] {
-            let mut bench = Bench::new(vec![working("a")]);
-            bench.comes("a", kind);
-            assert_eq!(bench.step(), []);
-            assert_eq!(bench.wait(4), []);
-            bench.works("a");
-            assert_eq!(bench.wait(10), []);
-            bench.comes("a", kind);
-            assert_eq!(bench.step(), []);
-            assert_eq!(bench.wait(4), []);
-            assert_eq!(bench.wait(1), [one("a", kind)]);
-        }
-        for kind in [Kind::Asks, Kind::Held] {
-            let mut bench = Bench::new(vec![working("a")]);
-            bench.comes("a", kind);
-            assert_eq!(bench.step(), [one("a", kind)]);
-        }
-    }
-
-    #[test]
-    fn what_comes_without_anything_for_the_person_is_not_told() {
-        let mut bench = Bench::new(vec![working("a")]);
-        // Such as after "Stop", which raises no mark.
-        bench.one("a").how = How::Rests(Some(Kind::Answered));
-        assert_eq!(bench.wait(10), []);
-        // Or it is being deleted.
-        bench.one("a").mark = 5;
-        bench.one("a").how = How::Rests(None);
-        assert_eq!(bench.wait(10), []);
-    }
-
-    #[test]
-    fn what_the_person_looks_at_is_not_told() {
-        let mut bench = Bench::new(vec![working("a"), working("b")]);
-        bench.looks_at(&["a"]);
-        bench.wait(1);
-        bench.comes("a", Kind::Asks);
-        bench.comes("b", Kind::Asks);
-        assert_eq!(bench.step(), [one("b", Kind::Asks)]);
-        // The page says it once more, so the person saw the question.
-        assert_eq!(bench.wait(14), []);
-        bench.looks_at(&["a"]);
-        assert_eq!(bench.wait(1), []);
-        // Away from it, it isn't told later either.
-        bench.looks_at(&["b"]);
-        assert_eq!(bench.wait(1), []);
-        bench.looks_at(&["b"]);
-        assert_eq!(bench.step(), [close("b")]);
-        assert_eq!(bench.wait(600), []);
-    }
-
-    #[test]
-    fn a_page_that_is_gone_keeps_nothing_back_for_long() {
-        let mut bench = Bench::new(vec![working("a")]);
-        bench.looks_at(&["a"]);
-        bench.wait(5);
-        bench.comes("a", Kind::Asks);
-        // The browser crashed before the page said anything else.
-        assert_eq!(bench.wait(34), []);
-        assert_eq!(bench.wait(1), [one("a", Kind::Asks)]);
-    }
-
-    #[test]
-    fn done_and_later_take_it_away() {
-        let mut bench = Bench::new(vec![working("a"), working("b")]);
-        bench.comes("a", Kind::Asks);
-        bench.comes("b", Kind::Asks);
-        assert_eq!(bench.step().len(), 2);
-        bench.one("a").done = Some(10);
-        bench.one("b").later = Some((10, None));
-        assert_eq!(bench.step(), [close("a"), close("b")]);
-        assert_eq!(bench.wait(3_600), []);
-        // Something new is told again, for both.
-        bench.comes("a", Kind::Asks);
-        bench.comes("b", Kind::Asks);
-        assert_eq!(bench.step(), [one("a", Kind::Asks), one("b", Kind::Asks)]);
-    }
-
-    #[test]
-    fn what_was_put_off_is_told_at_its_time() {
-        let mut bench = Bench::new(vec![working("a"), working("b")]);
-        for id in ["a", "b"] {
-            bench.comes(id, Kind::Answered);
-            let until = bench.time_in(100);
-            bench.one(id).later = Some((10, Some(until)));
-        }
-        assert_eq!(bench.wait(99), []);
-        bench.one("b").done = Some(10);
-        assert_eq!(bench.wait(1), [one("a", Kind::Back)]);
-        assert_eq!(bench.wait(100), []);
-        // Once more, until another time.
-        let until = bench.time_in(50);
-        bench.one("a").later = Some((10, Some(until)));
-        assert_eq!(bench.step(), [close("a")]);
-        assert_eq!(bench.wait(49), []);
-        assert_eq!(bench.wait(1), [one("a", Kind::Back)]);
-        assert_eq!(bench.glances_at("a"), [close("a")]);
-        assert_eq!(bench.wait(600), []);
-    }
-
-    #[test]
-    fn what_came_back_before_flab_started_is_not_told() {
+    fn what_was_there_before_is_not_told() {
         let mut old = working("a");
-        old.mark = 10;
-        old.how = How::Rests(Some(Kind::Answered));
-        old.later = Some((10, Some("2027-01-01T11:00:00Z".parse().unwrap())));
-        let mut bench = Bench::new(vec![old]);
-        assert_eq!(bench.wait(60), []);
-        // But what comes back after that is, also if it was put off before.
-        let until = bench.time_in(30);
-        bench.one("a").later = Some((10, Some(until)));
-        assert_eq!(bench.wait(30), [one("a", Kind::Back)]);
+        old.mark = Some(30);
+        old.kind = Some(Kind::Asks);
+        // This one can't be read at first.
+        let mut unread = old.clone();
+        unread.id = "b".to_owned();
+        (unread.mark, unread.kind, unread.started) = (None, None, None);
+        let mut bench = Bench::new(vec![old.clone(), unread]);
+        old.id = "b".to_owned();
+        bench.all[1] = old.clone();
+        assert_eq!(bench.step(), []);
+
+        // One that began since is new, also if it asks already when Flab first sees it.
+        old.id = "c".to_owned();
+        old.started = Some("2027-01-01T12:00:00Z".parse().unwrap());
+        bench.all.push(old);
+        assert_eq!(bench.step(), [tell("c", Kind::Asks)]);
+        // One that can't be read for a moment stays as it was.
+        let before = bench.one("c").clone();
+        (bench.one("c").mark, bench.one("c").kind) = (None, None);
+        assert_eq!(bench.step(), []);
+        *bench.one("c") = before;
+        assert_eq!(bench.step(), []);
     }
 
     #[test]
-    fn one_that_asks_again_and_again_is_told_once_a_minute_and_not_without_an_end() {
-        let mut bench = Bench::new(vec![working("a")]);
-        let mut told = Vec::new();
-        for second in 0..3_600 {
-            if second % 2 == 0 {
-                bench.comes("a", Kind::Asks);
-            } else {
-                bench.works("a");
-            }
-            if loud(&bench.wait(1)) > 0 {
-                told.push(second);
-            }
-        }
-        let twelve: Vec<_> = (0..12).map(|minute| minute * 60).collect();
-        assert_eq!(told, twelve);
-        // The person looks at it, so the next one is told.
-        bench.works("a");
-        bench.glances_at("a");
-        bench.wait(5);
+    fn what_somebody_looks_at_is_not_told_while_their_page_is_there() {
+        let mut bench = Bench::new(vec![working("a"), working("b")]);
+        bench.looks_at(&["a", "b"]);
         bench.comes("a", Kind::Asks);
-        assert_eq!(bench.step(), [one("a", Kind::Asks)]);
-    }
-
-    #[test]
-    fn more_than_three_share_one() {
-        let mut bench = Bench::new(many(7));
-        for number in 0..5 {
-            bench.comes(&name(number), Kind::Asks);
-        }
-        // All at once: three, and one for the others.
-        let mut expected: Vec<_> = (0..3)
-            .map(|one_of| one(&name(one_of), Kind::Asks))
-            .collect();
-        expected.push(others(5, false, false));
-        assert_eq!(bench.step(), expected);
-
-        bench.comes("c05", Kind::Asks);
-        assert_eq!(bench.wait(1), [others(6, false, false)]);
-        // One of them goes on, so there is one less, which is no news.
-        bench.works("c03");
-        assert_eq!(bench.wait(1), [others(5, false, true)]);
-        bench.works("c00");
-        bench.works("c01");
-        bench.works("c02");
-        let closed = [
-            close("c00"),
-            close("c01"),
-            close("c02"),
-            others(2, false, true),
-        ];
-        assert_eq!(bench.wait(1), closed);
-        // There is room again for one that is new.
-        bench.comes("c06", Kind::Asks);
-        let expected = [one("c06", Kind::Asks), others(3, false, true)];
-        assert_eq!(bench.wait(1), expected);
-        bench.works("c04");
-        bench.works("c05");
-        assert_eq!(bench.wait(1), [Action::Close(Spot::Others)]);
-    }
-
-    #[test]
-    fn after_twelve_it_is_silent_and_the_number_still_goes_up() {
-        let mut bench = Bench::new(many(40));
-        let mut told = Vec::new();
-        for number in 0..30 {
-            bench.comes(&name(number), Kind::Asks);
-            told.push(bench.wait(1));
-        }
-        let flat: Vec<_> = told.iter().flatten().cloned().collect();
-        assert_eq!(loud(&flat), 12);
-        assert_eq!(told[10], [others(11, false, false)]);
-        // The twelfth says it, and from then on only the number changes.
-        assert_eq!(told[11], [others(12, true, false)]);
-        assert_eq!(told[12], [others(13, true, true)]);
-        assert_eq!(told[29], [others(30, true, true)]);
-        // It doesn't matter how long the person is away.
-        bench.works("c00");
-        assert_eq!(bench.wait(3_600), [close("c00"), others(29, true, true)]);
-        bench.comes("c00", Kind::Asks);
-        assert_eq!(bench.wait(1), [others(30, true, true)]);
-
-        // One look is enough.
-        let after = bench.glances_at("c01");
-        assert_eq!(after, [close("c01"), others(29, false, true)]);
-        bench.comes("c30", Kind::Asks);
-        let expected = [one("c30", Kind::Asks), others(30, false, true)];
-        assert_eq!(bench.wait(1), expected);
-    }
-
-    #[test]
-    fn the_twelfth_is_the_shared_one_also_if_there_is_room() {
-        let mut bench = Bench::new(many(13));
-        for number in 0..11 {
-            let id = name(number);
-            bench.comes(&id, Kind::Asks);
-            assert_eq!(bench.wait(1), [one(&id, Kind::Asks)]);
-            bench.works(&id);
-            assert_eq!(bench.wait(1), [close(&id)]);
-        }
-        bench.comes("c11", Kind::Asks);
-        assert_eq!(bench.wait(1), [others(1, true, false)]);
-        // It stays also when nothing waits, so that the next question isn't lost in the silence.
-        bench.works("c11");
-        assert_eq!(bench.wait(600), [others(0, true, true)]);
-        bench.comes("c12", Kind::Asks);
-        assert_eq!(bench.wait(1), [others(1, true, true)]);
-        let after = bench.glances_at("c12");
-        assert_eq!(after, [others(1, false, true), Action::Close(Spot::Others)]);
-    }
-
-    #[test]
-    fn a_shared_one_that_the_person_closed_does_not_come_back_by_itself() {
-        let mut bench = Bench::new(many(20));
-        for number in 0..12 {
-            bench.comes(&name(number), Kind::Asks);
-            bench.wait(1);
-        }
-        bench.telling.is_gone(&Spot::Others);
-        bench.comes("c12", Kind::Asks);
-        assert_eq!(bench.wait(600), []);
-        // After a look, the next one counts all that still wait.
-        assert_eq!(bench.glances_at("c03"), []);
-        bench.comes("c13", Kind::Asks);
-        assert_eq!(bench.wait(1), [others(13, false, false)]);
-    }
-
-    #[test]
-    fn one_that_is_gone_is_not_told_again() {
-        let mut bench = Bench::new(vec![working("a")]);
-        bench.comes("a", Kind::Asks);
-        assert_eq!(bench.step(), [one("a", Kind::Asks)]);
-        bench.telling.is_gone(&Spot::One("a".to_owned()));
-        assert_eq!(bench.wait(600), []);
-        bench.works("a");
-        assert_eq!(bench.wait(1), [], "there is nothing to close");
-        bench.comes("a", Kind::Asks);
-        assert_eq!(bench.step(), [one("a", Kind::Asks)]);
-    }
-
-    fn words(kind: Kind, engine: Option<&str>) -> String {
-        Words::of_one(kind, engine, String::new()).title
+        assert_eq!(bench.step(), []);
+        // The page says it once more, so the person saw the question. Then they go.
+        bench.now += Duration::from_secs(15);
+        bench.looks_at(&["b"]);
+        assert_eq!(bench.step(), []);
+        // The browser crashes, so this is the last word of the page.
+        bench.comes("b", Kind::Asks);
+        bench.now += Duration::from_secs(37);
+        assert_eq!(bench.step(), []);
+        assert_eq!(bench.step(), [tell("b", Kind::Asks)]);
     }
 
     #[test]
     fn it_says_what_happened_in_flabs_own_words() {
-        for (kind, title) in [
-            (Kind::Asks, "Claude Code asks you something"),
-            (Kind::Answered, "Claude Code has answered"),
-            (Kind::Failed, "Claude Code stopped without an answer"),
-            (Kind::Interrupted, "A conversation was interrupted"),
-            (Kind::Held, "Your message to Claude Code couldn't be sent"),
-            (Kind::Back, "A conversation that you put off is back"),
+        for (kind, engine, title) in [
+            (Kind::Asks, "claude", "Claude Code asks you something"),
+            (Kind::Answered, "claude", "Claude Code has answered"),
+            (Kind::Stuck, "claude", "Claude Code couldn't go on"),
+            (Kind::Asks, "<b>my\u{202e}</b>\n&", "bmy/b asks you something"),
         ] {
-            assert_eq!(words(kind, Some("claude")), title);
+            assert_eq!(Words::of(kind, engine, String::new()).title, title);
         }
-        assert_eq!(words(Kind::Asks, None), "A conversation asks you something");
-        assert_eq!(words(Kind::Held, None), "Your message couldn't be sent");
-        // The name of an engine is from the person's settings.
-        let strange = "<b>my\n\u{202e}engine</b> & co";
-        assert_eq!(
-            words(Kind::Asks, Some(strange)),
-            "bmy engine/b co asks you something"
-        );
-        assert_eq!(
-            words(Kind::Asks, Some("<>")),
-            "A conversation asks you something"
-        );
-    }
-
-    #[test]
-    fn the_shared_one_says_how_many() {
-        for (count, title) in [
-            (0, "No conversation waits for you now"),
-            (1, "A conversation waits for you"),
-            (4, "4 conversations wait for you"),
-        ] {
-            let words = Words::of_others(count, false);
-            assert_eq!((words.title.as_str(), words.body.as_str()), (title, ""));
-        }
-        let last = Words::of_others(4, true);
-        assert_eq!(last.body, "Flab is silent until you look at a conversation");
-    }
-
-    #[test]
-    fn below_is_the_name_that_the_person_gave_or_where_and_when_it_began() {
-        let now: Zoned = "2027-01-03T15:00[Europe/Berlin]".parse().unwrap();
-        let at = |time: &str| Some(time.parse::<Timestamp>().unwrap());
-        let today = at("2027-01-03T13:05:00Z");
-        let of = |named, product, started| below(named, product, started, &now);
-        assert_eq!(of(Some("The shop"), Some("shop"), today), "The shop");
-        assert_eq!(of(None, Some("shop"), today), "shop · begun at 14:05");
-        assert_eq!(of(Some(" \n"), None, today), "begun at 14:05");
-        assert_eq!(
-            of(None, Some("shop"), at("2027-01-01T23:30:00Z")),
-            "shop · begun on 2 Jan at 00:30"
-        );
-        assert_eq!(
-            of(None, None, at("2026-12-31T08:00:00Z")),
-            "begun on 31 Dec at 09:00"
-        );
-    }
-
-    #[test]
-    fn a_name_is_shown_as_it_is_and_never_read_as_markup() {
-        let now: Zoned = "2027-01-03T15:00[UTC]".parse().unwrap();
-        let strange = "<a href=\"https://example.com\">R&amp;D</a>\n\u{200b}\u{202e}\0next";
-        let shown = "<a href=\"https://example.com\">R&amp;D</a> next";
-        let escaped = "&lt;a href=\"https://example.com\"&gt;R&amp;amp;D&lt;/a&gt; next";
-        // A name from "Rename…", and the name of a product.
-        for (named, product) in [(Some(strange), None), (None, Some(strange))] {
-            let below = below(named, product, None, &now);
-            let words = Words::of_one(Kind::Asks, Some("claude"), below);
-            assert_eq!(words.body, shown);
-            assert_eq!(words.escaped().body, escaped);
-            assert_eq!(words.escaped().title, "Claude Code asks you something");
-        }
+        let at: Zoned = "2027-01-02T09:05[UTC]".parse().unwrap();
+        let named = "<i>Mine</i> & yours";
+        let below_it = below(Some(named.to_owned()), Some("shop"), &at);
+        assert_eq!(below_it, named);
+        let escaped = Words::of(Kind::Asks, "claude", below_it).escaped();
+        assert_eq!(escaped.body, "&lt;i&gt;Mine&lt;/i&gt; &amp; yours");
+        let began = "begun on 2 Jan at 09:05";
+        assert_eq!(below(None, Some("shop"), &at), format!("shop · {began}"));
+        assert_eq!(below(None, None, &at), began);
     }
 }

@@ -18,7 +18,7 @@ use super::started::{Started, Starts};
 use super::title::{first_line, of_message, short};
 use super::wide::Wide;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
-use crate::asker::Asker;
+use crate::asker::{Asker, Who};
 use crate::engine;
 use crate::harness::opencode::is_placeholder_title;
 use crate::harness::{self, Description};
@@ -75,6 +75,9 @@ pub struct Report {
     pub files: usize,
     /// The number of the latest turn, which "Stop" has to name. Zero before the first.
     pub turn: u32,
+    /// How often a person wrote, answered or stopped it, on the page or with the command. Nothing that
+    /// a tool or an agent said counts.
+    pub replies: usize,
     /// A runner works on it. Without one, nobody sends what waits.
     pub runner: bool,
     /// The engine can't say whether agents of the latest turn still work.
@@ -1821,6 +1824,22 @@ impl Talk {
         why.map(|why| first_of(why, CAME))
     }
 
+    /// See [`Report::replies`].
+    fn replies(&self) -> usize {
+        let by_person = |said: &&Said| {
+            let by = said.by.as_ref().map(|by| &by.who);
+            matches!(by, Some(Who::Person | Who::Account))
+                && matches!(
+                    said.what,
+                    What::Message { .. }
+                        | What::Answer { .. }
+                        | What::Form { .. }
+                        | What::Stop { .. }
+                )
+        };
+        self.said().filter(by_person).count()
+    }
+
     pub fn report(&self, alive: bool) -> Report {
         let below = self.agents.list().cloned().map(|mut agent| {
             agent.parent.get_or_insert_with(|| MAIN.to_owned());
@@ -1885,6 +1904,7 @@ impl Talk {
             reason: self.interrupted.clone(),
             last: self.last,
             turn: self.turn(),
+            replies: self.replies(),
             runner: alive,
             unasked: self.unasked,
             waiting: self.waiting().map(|said| said.id.clone()).collect(),
@@ -2648,6 +2668,33 @@ mod tests {
         let mut began = title(person, "Receipts");
         began["key"] = json!("k1");
         assert_eq!(of(&[began]), None);
+    }
+
+    #[test]
+    fn only_what_a_person_says_to_go_on_counts_as_a_reply() {
+        let replies = |by: &Value| {
+            let mut said = [
+                message("m1", 0, "Go"),
+                json!({ "id": "a1", "at": at(1), "type": "answer", "request": "r1", "answer": "once" }),
+                json!({ "id": "f1", "at": at(2), "type": "form", "request": "r2" }),
+                json!({ "id": "s1", "at": at(3), "type": "stop", "turn": 1 }),
+                json!({ "id": "t1", "at": at(4), "type": "title", "title": "Receipts" }),
+            ];
+            for one in &mut said {
+                one["by"] = by.clone();
+            }
+            read(&said, &[]).report(false).replies
+        };
+        assert_eq!(replies(&json!({"who": "person", "through": "page"})), 4);
+        assert_eq!(replies(&json!({"who": "account", "through": "command"})), 4);
+        for by in [
+            json!({"who": "tool", "claimed_name": "flab/conversation", "through": "page"}),
+            json!({"who": "agent", "conversation": "c1", "through": "mcp"}),
+            json!({"who": "flab"}),
+            Value::Null,
+        ] {
+            assert_eq!(replies(&by), 0, "{by}");
+        }
     }
 
     #[test]

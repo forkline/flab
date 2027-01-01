@@ -13,10 +13,9 @@ use serde::Deserialize;
 
 use crate::{Core, Error, Result};
 
-/// How long the word of a page counts. Longer than it takes the page to say it again, twice.
+/// How long the word of a page counts, and how long it is known that somebody looked. Longer than it
+/// takes the page to say it again, twice.
 const FRESH: Duration = Duration::from_secs(40);
-/// How long it is known that somebody looked. Whoever asks does so every few seconds.
-const KEPT: Duration = Duration::from_secs(10 * 60);
 /// More conversations than fit on a screen.
 const MOST_AT_ONCE: usize = 16;
 
@@ -46,7 +45,7 @@ impl Page {
 #[derive(Clone, Debug, Default)]
 pub struct Looking {
     pages: HashMap<String, Page>,
-    /// Until when it is certain that each one was looked at.
+    /// When each one was certainly looked at last.
     until: HashMap<String, Instant>,
 }
 
@@ -61,7 +60,7 @@ impl Looking {
             self.until.insert(id.clone(), now);
         }
         self.until
-            .retain(|_, at| now.saturating_duration_since(*at) < KEPT);
+            .retain(|_, at| now.saturating_duration_since(*at) < FRESH);
         if new.conversations.is_empty() {
             return;
         }
@@ -82,11 +81,6 @@ impl Looking {
     pub(crate) fn may_see(&self, id: &str, now: Instant) -> bool {
         let mut pages = self.pages.values();
         pages.any(|page| page.is_fresh(now) && page.on.contains(id))
-    }
-
-    /// Whether somebody looked at any conversation after `since`.
-    pub(crate) fn has_seen_any(&self, since: Instant) -> bool {
-        self.until.values().any(|at| *at > since)
     }
 }
 
@@ -139,69 +133,29 @@ impl Looking {
 mod tests {
     use super::*;
 
-    fn after(start: Instant, seconds: u64) -> Instant {
-        start + Duration::from_secs(seconds)
-    }
-
     #[test]
     fn what_a_page_looked_at_counts_until_its_next_word() {
         let start = Instant::now();
-        let mut looking = Looking::default();
-        looking.hears("one", &["a"], start);
-        assert!(looking.may_see("a", after(start, 39)));
-        assert!(!looking.may_see("b", after(start, 1)));
-        // It may have crashed since, so nothing is certain yet.
-        assert!(!looking.has_seen("a", start));
-
-        // Another conversation in the same page: the first one was seen until now, and no longer is.
-        looking.hears("one", &["b"], after(start, 10));
-        assert!(looking.has_seen("a", after(start, 9)));
-        assert!(!looking.has_seen("a", after(start, 10)));
-        assert!(!looking.may_see("a", after(start, 10)));
-        assert!(looking.may_see("b", after(start, 10)));
-
-        // The person went to another program.
-        looking.hears("one", &[], after(start, 20));
-        assert!(!looking.may_see("b", after(start, 20)));
-        assert!(looking.has_seen("b", after(start, 19)));
-        assert!(looking.has_seen_any(after(start, 19)));
-        // From then on its word is about nothing.
-        looking.hears("one", &[], after(start, 30));
-        assert!(!looking.has_seen_any(after(start, 20)));
-    }
-
-    #[test]
-    fn a_page_that_says_nothing_any_more_does_not_count() {
-        let start = Instant::now();
-        let mut looking = Looking::default();
-        looking.hears("one", &["a"], start);
-        assert!(!looking.may_see("a", after(start, 40)));
-        // It comes back after the computer slept. Nobody knows about the time between.
-        looking.hears("one", &["b"], after(start, 100));
-        assert!(!looking.has_seen("a", start));
-    }
-
-    #[test]
-    fn one_page_that_looks_is_enough() {
-        let start = Instant::now();
+        let after = |seconds| start + Duration::from_secs(seconds);
         let mut looking = Looking::default();
         looking.hears("one", &["a"], start);
         looking.hears("two", &["a", "b"], start);
-        looking.hears("one", &[], after(start, 1));
-        assert!(looking.may_see("a", after(start, 1)));
-        assert!(looking.may_see("b", after(start, 1)));
-    }
+        // It may have crashed since, so nothing is certain yet.
+        assert!(looking.may_see("a", after(39)) && !looking.may_see("a", after(40)));
+        assert!(!looking.has_seen("a", start));
 
-    #[test]
-    fn what_is_kept_has_an_end() {
-        let start = Instant::now();
-        let mut looking = Looking::default();
-        for number in 0..1_000 {
-            let now = after(start, number);
-            looking.hears(&format!("p{number}"), &[&format!("c{number}")], now);
-        }
-        assert_eq!(looking.pages.len(), 40);
-        assert_eq!(looking.until.len(), 600);
+        // Another conversation in the same page: the first one was seen until now. One page that
+        // looks is enough.
+        looking.hears("two", &["b"], after(10));
+        assert!(looking.has_seen("a", after(9)) && !looking.has_seen("a", after(10)));
+        assert!(looking.may_see("a", after(10)));
+        looking.hears("one", &[], after(11));
+        assert!(!looking.may_see("a", after(11)) && looking.may_see("b", after(11)));
+
+        // It comes back after the computer slept. Nobody knows about the time between.
+        looking.hears("two", &[], after(100));
+        assert!(!looking.has_seen("b", after(10)));
+        assert!(looking.pages.is_empty() && looking.until.is_empty());
     }
 
     #[test]
