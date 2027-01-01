@@ -830,6 +830,9 @@ test('several stand in their message, and no address of one is kept', async ({ p
     .click()
   const second = talk(page).getByRole('dialog', { name: 'two.png' })
   await isDrawn(second.getByRole('img', { name: 'two.png' }))
+  // All of the ring around "Close" is seen.
+  const clips = (header: HTMLElement) => getComputedStyle(header).overflow
+  expect(await second.locator('header').evaluate(clips)).toBe('visible')
   await second.getByRole('button', { name: 'Close' }).click()
   await expect(second).toHaveCount(0)
   await expect.poll(() => addresses(page)).toBe(0)
@@ -896,17 +899,28 @@ test('a picture that got lost is tried again, by a press or when it is seen agai
   create,
 }) => {
   const long = Array.from({ length: 120 }, (_, line) => `Line ${line}`).join('\n\n')
-  await begin(page, create, [[{ say: `takes_pictures\n\n${long}` }]])
+  const bench = await begin(page, create, [[{ say: `takes_pictures\n\n${long}` }]])
   await choosePictures(page, [png('lost.png', 80, 40)])
   await isTaken(page, 'lost.png')
   const way = await lose(page)
   await click(page, 'Send')
   const words = said(page).getByText('Picture “lost.png”, 80 × 40. It can’t be shown here.')
-  const top = () => said(page).evaluate((one) => one.scrollIntoView())
+  // What the conversation still adds can keep it at the end for a moment.
+  const top = () =>
+    expect
+      .poll(() =>
+        said(page).evaluate(async (one) => {
+          one.scrollIntoView()
+          for (let frame = 0; frame < 3; frame++) await new Promise(requestAnimationFrame)
+          return Math.abs(one.getBoundingClientRect().top) < 100
+        }),
+      )
+      .toBe(true)
   const bottom = () =>
     talk(page)
       .getByText('Line 119', { exact: true })
       .evaluate((one) => one.scrollIntoView())
+  await ended(bench, 1)
   await bottom()
   await top()
   await expect(words).toBeVisible()

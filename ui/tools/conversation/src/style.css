@@ -246,8 +246,11 @@ main > div > .box:nth-last-child(-n + 2) > article,
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  max-height: none;
   margin-bottom: 8px;
   padding: 0;
+  /* The ring around "Close" is outside of it. */
+  overflow: visible;
 }
 
 .large h2 {
