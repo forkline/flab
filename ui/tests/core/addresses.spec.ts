@@ -39,7 +39,12 @@ async function tabTo(page: Page, link: Locator) {
   }).toPass({ intervals: [50], timeout: 20_000 })
 }
 
-test('an address that a step printed opens with a press', async ({ page, create, context }) => {
+test('an address that a step printed opens with a press', async ({
+  page,
+  create,
+  context,
+  browserName,
+}) => {
   const asked = await elsewhere(context)
   const printed = [
     `  Local:   \x1b[36mhttp://localhost:\x1b[1m${port}\x1b[22m/\x1b[0m`,
@@ -60,16 +65,30 @@ test('an address that a step printed opens with a press', async ({ page, create,
   await expect(links).toHaveText([local, `http://0.0.0.0:${port}/`, `http://[::1]:${port}/a?b=c#d`])
   // It reads, and copies, as it did without links.
   await expect(output).toContainText(`  Network: http://0.0.0.0:${port}/.`)
+  // Beside it, the same text without links. A browser leaves out the break at the very end.
   const selected = await output.evaluate((element) => {
-    const selection = element.ownerDocument.getSelection()
-    selection?.selectAllChildren(element)
-    return [selection?.toString(), element.textContent]
+    const read = (of: Element) => {
+      const selection = of.ownerDocument.getSelection()
+      selection?.selectAllChildren(of)
+      return selection?.toString()
+    }
+    const plain = element.cloneNode() as Element
+    plain.textContent = element.textContent
+    element.after(plain)
+    const both = [read(element), read(plain)]
+    plain.remove()
+    return both
   })
   expect(selected[0]).toBe(selected[1])
+  expect(selected[0]).toContain(`(http://[::1]:${port}/a?b=c#d)\nNot these: http://localhost@`)
   expect(asked).toEqual([])
 
   await opens(page, local, () => links.first().click())
-  await opens(page, `http://0.0.0.0:${port}/`, () => links.nth(1).click())
+  // WebKit goes nowhere at 0.0.0.0 (experiment 159), so no page opens there to look at.
+  await expect(links.nth(1)).toHaveAttribute('href', `http://0.0.0.0:${port}/`)
+  if (browserName !== 'webkit') {
+    await opens(page, `http://0.0.0.0:${port}/`, () => links.nth(1).click())
+  }
   await summary.focus()
   await tabTo(page, links.nth(2))
   await opens(page, `http://[::1]:${port}/a?b=c#d`, () => page.keyboard.press('Enter'))
