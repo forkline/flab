@@ -405,6 +405,7 @@ const megabytes = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`
         answer={(text, message) => answer(run?.question?.id as number, text, message)}
         message={messages[run.ref.id] ?? ''}
         onMessage={(text) => keepMessage(run?.ref.id as string, text)}
+        onOpen={(address) => void flab.open(address)}
       />
     {/key}
   {/if}
@@ -492,7 +493,12 @@ const megabytes = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`
         </p>
       {/if}
       {#each outputs as item (item.id)}
-        <Evidence {item} {view} growing={visit.state === 'running'} />
+        <Evidence
+          {item}
+          {view}
+          growing={visit.state === 'running'}
+          onOpen={(address) => void flab.open(address)}
+        />
       {/each}
       {#if visit.answer}
         <p>

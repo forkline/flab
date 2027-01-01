@@ -35,6 +35,7 @@ Read and tried on 23 December 2026 with version 2.6.6, and again on 30 December 
 | `_session/steering` with an empty image changes nothing, and its answer says whether a session works | [Experiment 26](../experiments/0026-what-opencode-says-about-subagents.md) |
 | `session/cancel` doesn't stop subagents | [Experiment 26](../experiments/0026-what-opencode-says-about-subagents.md) |
 | If a prompt comes while the main agent goes on by itself, the client doesn't get the rest of its words | [Experiment 28](../experiments/0028-writing-while-agents-work.md) |
+| `_session/steering` can say that nothing works before the client has got the last words | [Experiment 141](../experiments/0141-words-of-opencode-that-a-message-cuts-off.md) |
 | `session/delete` also deletes the sessions of the subagents | [Experiment 28](../experiments/0028-writing-while-agents-work.md) |
 | "Always allow" also counts in later sessions, and "Reject" ends the turn | [ACP research](acp.md#permissions) |
 | The tokens of a turn come in a field that ACP has dropped | [ACP research](acp.md#token-counts) |

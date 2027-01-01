@@ -322,8 +322,14 @@ test('a tool of yours gets the named fields inside of a field, and no names of f
     expect(got[name], name).toEqual(value ?? undefined)
 
   const inFolder = await core(folder.id)
-  expect(inFolder.place).toMatchObject({ type: 'folder', changed: ['notes.txt'] })
-  const { changed, ...where } = inFolder.place
+  expect(inFolder.place).toMatchObject({
+    type: 'folder',
+    changed: ['notes.txt'],
+    top: expect.stringMatching(/\/shop$/),
+    git: expect.stringMatching(/\/shop\/\.git$/),
+  })
+  // The repository that the folder is in is for Flab alone.
+  const { changed, top, git, ...where } = inFolder.place
   expect((await read(frame, folder)).place).toEqual(where)
 
   const all = [got, await read(frame, folder)]

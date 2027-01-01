@@ -42,11 +42,12 @@ import type { ActionValues, Part, Settings, Theme } from '@forkline/flab-tool/pr
 import { type Snippet, untrack } from 'svelte'
 import AskCommand from './AskCommand.svelte'
 import AskIds from './AskIds.svelte'
-import type { ActionAsks, FlabApi, Place } from './api.ts'
+import { type ActionAsks, type FlabApi, type Place, sentence } from './api.ts'
 import { type Chosen, type Failure, mostFailures } from './asked.ts'
 import type { Tool } from './board.svelte.ts'
 import DayEnd from './DayEnd.svelte'
 import DayFile from './DayFile.svelte'
+import Words from './form/Words.svelte'
 import {
   type Consent,
   type Hold,
@@ -68,12 +69,14 @@ import TicketSources from './TicketSources.svelte'
 import { bringTo, isIn, mayStop } from './talk/keyboard.ts'
 import Listed from './talk/Listed.svelte'
 import type { Making } from './talk/making.ts'
+import OpenFolder from './talk/OpenFolder.svelte'
 import Popped from './talk/Popped.svelte'
 import Strip from './talk/Strip.svelte'
 import type { TalkServices } from './talk/services.ts'
 import ThereStrip from './talk/ThereStrip.svelte'
 import type { TalkAbout } from './talk/talk-about.ts'
 import { isThere } from './talk/there.ts'
+import { yourEditor } from './talk/your-editor.svelte.ts'
 import { type Asked, CommandRuns } from './tool-commands.svelte.ts'
 import { extensionOf, frameOf, isAdded, keyOf, placesIn } from './tools.ts'
 import { inFull, visibly } from './visibly.ts'
@@ -271,6 +274,13 @@ const ask = (what: 'next' | 'work-on' | 'find' | 'about' | 'rename', detail?: st
   panel?.querySelector('.strip')?.dispatchEvent(new CustomEvent(`flab:${what}`, { detail }))
 /** There the shell shows it, and so do its panels. */
 const isHere = $derived(!conversation || !isThere(conversation))
+
+const yours = untrack(() => yourEditor(services.api.talks))
+/** A preview is code that nobody has read, so nothing that starts a program is around it. */
+const folder = $derived(isTalk && talked && !preview ? about?.folder : undefined)
+$effect(() => {
+  if (folder) untrack(() => void yours.read())
+})
 
 const commands = untrack(() => new CommandRuns(services.api.commands, tool.name))
 const asked = $derived(commands.asked[0])
@@ -580,6 +590,9 @@ function togglePins() {
         {isPinned ? 'Pinned' : isPartly ? 'Pin the rest' : 'Pin'}
       </button>
     {/if}
+    {#if folder && talked}
+      <OpenFolder id="slot-{id}-editor" conversation={talked} {folder} {yours} />
+    {/if}
     <!-- Nothing of what it has is there before a conversation that makes something begins. -->
     {#if isTalk && (conversation || !making)}
       <div class="menu">
@@ -613,6 +626,10 @@ function togglePins() {
               {#if isHere && about?.isThere}{@render row('Rename…', () => ask('rename'))}{/if}
               {#if about?.isThere}{@render row('About this conversation', () => ask('about'))}{/if}
               {@render row('New conversation', () => onTalk?.(null))}
+            {/if}
+            {#if folder && yours.here?.problem && yours.here.editors.length === 0}
+              <!-- Who wants no editor finds it only here. -->
+              <p class="no-editor"><Words text={sentence(yours.here.problem)} /></p>
             {/if}
             {#if isHere}
               {@render row('Find or delete conversations', () => ask('find'))}
@@ -843,6 +860,8 @@ function togglePins() {
   />
 {/if}
 
+<svelte:window onfocus={() => folder && void yours.read()} />
+
 <style>
   button {
     padding: 0 10px;
@@ -891,6 +910,11 @@ function togglePins() {
 
   div.menu {
     width: auto;
+  }
+
+  .no-editor {
+    color: var(--flab-text-quiet);
+    font-size: 12.5px;
   }
 
   .back {
