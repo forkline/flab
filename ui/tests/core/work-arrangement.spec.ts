@@ -221,23 +221,34 @@ test('what somebody pinned stays when its list is closed and opened again', asyn
 test('nothing in the list sticks out of the corners of its panel', async ({ page, create }) => {
   const bench = await create({ talk: [[{ say: 'Yes.' }]] })
   await work(page, bench, 1440)
-  const inList = () =>
-    list(page).evaluate((panel) => {
-      const { left, right, top, bottom } = panel.getBoundingClientRect()
-      const isList = (x: number, y: number) =>
-        document.elementFromPoint(x, y)?.closest('.listed') != null
-      const corners = [
-        [left + 2, top + 2],
-        [right - 2, top + 2],
-        [left + 2, bottom - 2],
-        [right - 2, bottom - 2],
-      ] as const
-      return {
-        corners: corners.map(([x, y]) => isList(x, y)),
-        middle: isList((left + right) / 2, bottom - 2),
-      }
-    })
-  expect(await inList()).toEqual({ corners: [false, false, false, false], middle: true })
+  const box = await list(page).boundingBox()
+  if (!box) throw new Error("The list isn't seen")
+  const { x, y, width, height } = box
+  const [right, bottom] = [x + width - 4, y + height - 4]
+  const places = [
+    [x, y],
+    [right, y],
+    [x, bottom],
+    [right, bottom],
+    [x + width / 2, bottom - 2],
+  ] as const
+  const pictures = async () => {
+    const all: string[] = []
+    for (const [x, y] of places) {
+      const clip = { x: Math.round(x), y: Math.round(y), width: 4, height: 4 }
+      all.push((await page.screenshot({ animations: 'disabled', clip })).toString('base64'))
+    }
+    return all
+  }
+  // By what is painted, and not by `elementFromPoint`: for that, WebKit takes what scrolls in a
+  // round clip as if the clip had square corners, although it paints round ones.
+  const before = await pictures()
+  await page.addStyleTag({
+    content: '.listed, .listed > * { background: rgb(224, 0, 122) !important }',
+  })
+  const after = await pictures()
+  const isColored = after.map((picture, at) => picture !== before[at])
+  expect(isColored).toEqual([false, false, false, false, true])
 })
 
 /** Work with a work item, which its list selects by itself, and with two conversations that ask. */
