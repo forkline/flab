@@ -4,26 +4,32 @@
 //! Nothing here writes into the checkout, its index or its `.git`. Git gets an index of its own, and
 //! its objects go to the private repository.
 
-use std::collections::HashSet;
-use std::ffi::OsStr;
+use std::collections::{BTreeSet, HashSet};
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Component, Path, PathBuf};
-use std::process::Stdio;
+use std::process::Command;
+use std::sync::Arc;
 
 use serde::Serialize;
-use tokio::io::AsyncWriteExt;
-use tokio::process::Command;
 
-use super::{REPOSITORY, add_worktree, clone, commit_result, git, output, printed, tree_of};
+use super::start::{fed, output, printed};
+use super::view::apart;
+use super::{
+    Place, REPOSITORY, RULES, View, add_worktree, clone, commit_result, git, linked, rules_in,
+    tree_of,
+};
 use crate::{Error, Result, at};
 
 /// Names ignored files that go along. Other tools read it too.
 const INCLUDE: &str = ".worktreeinclude";
 /// What the commit is called that has the files that were taken along.
 const TAKEN: &str = "Your changes that weren't committed";
+/// How deep Flab looks into repositories that are inside of others.
+const DEEPEST: usize = 5;
 
 /// What a checkout looks like now.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -68,6 +74,9 @@ pub enum Stays {
     Repository,
     /// The name isn't UTF-8.
     Name,
+    /// Only the settings of the repository name the program that Git would send its content through,
+    /// and Flab starts none that is named there. So it may also not have changed at all.
+    Filter,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -91,52 +100,54 @@ pub(crate) struct Copied {
 /// can be copied.
 pub async fn look(folder: &Path) -> Result<Checkout> {
     let cannot = |why: &str| Error::Invalid(format!("{} {why}", folder.display()));
-    let mut top = git(folder, folder);
-    top.args(["rev-parse", "--show-toplevel"]);
-    // The words below are English.
-    top.env("LC_ALL", "C");
-    let mut top = printed(top).await.map_err(|error| match error {
-        Error::Git(reason) if reason.contains("work tree") => {
-            cannot("is a Git repository without files")
-        }
-        Error::Git(reason) if reason.contains("not a git repository") => {
-            cannot("isn't in a Git repository")
-        }
-        error => error,
-    })?;
-    top.truncate(top.len().saturating_sub(1));
-    let top = PathBuf::from(OsStr::from_bytes(&top));
-    let mut head = git(&top, &top);
-    head.args(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
-    let commit = output(head)
-        .await
-        .map_err(|_| cannot("has no commit yet"))?;
+    let view = Arc::new(View::get(folder).await?);
+    let Some(top) = view.place().top().map(Path::to_owned) else {
+        return Err(cannot("is a Git repository without files"));
+    };
+    let commit = view.commit().await?;
+    let commit = commit.ok_or_else(|| cannot("has no commit yet"))?;
 
-    let changed = changed(&top).await?;
-    let names = included(&top).await?.into_iter();
+    let changed = changed(&view, &top).await?;
+    let names = included(&view, &top).await?.into_iter();
     let included = names.filter_map(|path| {
         let size = fs::symlink_metadata(top.join(&path)).ok()?.size();
         Some(Included { path, size })
     });
+    let included = included.collect();
+    view.place().still()?;
     Ok(Checkout {
-        commit: commit.trim().to_owned(),
+        commit,
         changed,
-        included: included.collect(),
+        included,
         repository: top,
     })
 }
 
-async fn changed(top: &Path) -> Result<Vec<Changed>> {
-    let mut status = git(top, top);
+/// Asks what differs from the commit. Git doesn't look into repositories inside this one: it would
+/// go by their settings there.
+fn status(view: &View) -> Command {
+    let mut status = view.git();
     // An index that is refreshed would be written.
     status.args(["--no-optional-locks", "status", "--porcelain=v2", "-z"]);
-    status.args(["--untracked-files=all", "--no-renames", "--no-ahead-behind"]);
+    status.args(["--no-renames", "--no-ahead-behind"]);
+    status.arg("--ignore-submodules=dirty");
+    status
+}
+
+async fn changed(view: &Arc<View>, top: &Path) -> Result<Vec<Changed>> {
+    let mut status = status(view);
+    status.arg("--untracked-files=all");
     let listed = printed(status).await?;
+    let inside = inside(view).await?;
     let mut changed = Vec::new();
     for entry in listed.split(|byte| *byte == 0) {
         let Some((change, is_repository, path)) = parse(entry) else {
             continue;
         };
+        let is_left = |one: &&Inside| one.path.as_bytes() == path && one.ignore == Ignore::All;
+        if is_repository && inside.iter().any(|one| is_left(&one)) {
+            continue;
+        }
         let about = match change {
             Change::Removed => None,
             _ => fs::symlink_metadata(top.join(OsStr::from_bytes(path))).ok(),
@@ -156,7 +167,133 @@ async fn changed(top: &Path) -> Result<Vec<Changed>> {
             stays,
         });
     }
+    for one in inside {
+        let path = one.path.to_string_lossy().into_owned();
+        let folder = top.join(&one.path);
+        if !changed.iter().any(|known| known.path == path) && has_changes(&folder, &one, 1).await {
+            changed.push(Changed {
+                path,
+                change: Change::Changed,
+                size: fs::symlink_metadata(folder).ok().map(|about| about.size()),
+                stays: Some(Stays::Repository),
+            });
+        }
+    }
+    changed.sort_by(|a, b| a.path.cmp(&b.path));
+
+    let free = changed.iter().filter(|one| one.stays.is_none());
+    let free: Vec<_> = free
+        .filter(|one| one.change != Change::Removed)
+        .map(|one| one.path.clone())
+        .collect();
+    let unfiltered = unfiltered(view, free).await?;
+    for one in &mut changed {
+        if unfiltered.contains(&one.path) {
+            one.stays = Some(Stays::Filter);
+        }
+    }
     Ok(changed)
+}
+
+/// Those of these files that Git would send through a program that only the repository names.
+async fn unfiltered(view: &Arc<View>, names: Vec<String>) -> Result<BTreeSet<String>> {
+    let view = Arc::clone(view);
+    apart(move || view.unfiltered(&names)).await
+}
+
+/// What the person said to leave out of the changes of a repository inside this one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Ignore {
+    Nothing,
+    /// Files that are new.
+    New,
+    /// All files. Only another commit counts.
+    Files,
+    All,
+}
+
+/// A repository that a commit links.
+struct Inside {
+    path: OsString,
+    ignore: Ignore,
+}
+
+/// The repositories that the index links, with what `.gitmodules` and the settings say of them.
+async fn inside(view: &View) -> Result<Vec<Inside>> {
+    let mut list = view.git();
+    list.args(["ls-files", "-z", "--stage"]);
+    let paths = linked(&printed(list).await?);
+    if paths.is_empty() {
+        return Ok(Vec::new());
+    }
+    let file = view.place().folder().join(".gitmodules");
+    let mut rules = Vec::new();
+    if fs::symlink_metadata(&file).is_ok_and(|about| about.is_file()) {
+        let mut read = view.git();
+        read.args(["config", "-z", "--no-includes", "--file"]);
+        read.arg(file).args(["--get-regexp", RULES]);
+        // It fails if there is none.
+        rules = rules_in(&printed(read).await.unwrap_or_default());
+    }
+    let settings = view.place().settings();
+    let ignore = |path: &OsStr| {
+        let rule = rules.iter().find(|rule| rule.path == path)?;
+        let own = String::from_utf8_lossy(&rule.name).into_owned() + ".ignore";
+        let own = settings.get(&own).map(str::as_bytes);
+        match own.or(rule.ignore.as_deref())? {
+            b"all" => Some(Ignore::All),
+            b"dirty" => Some(Ignore::Files),
+            b"untracked" => Some(Ignore::New),
+            _ => None,
+        }
+    };
+    let all = paths.into_iter().map(|path| Inside {
+        ignore: ignore(&path).unwrap_or(Ignore::Nothing),
+        path,
+    });
+    Ok(all.collect())
+}
+
+/// Whether a repository inside another one has files that aren't committed there. It gets a view of
+/// its own, because its settings count as little. One that can't be read has changes: nobody can say
+/// that it has none.
+async fn has_changes(folder: &Path, how: &Inside, depth: usize) -> bool {
+    if matches!(how.ignore, Ignore::Files | Ignore::All) {
+        return false;
+    }
+    let dir = folder.to_owned();
+    let view = apart(move || {
+        let Ok(real) = fs::canonicalize(&dir) else {
+            return Ok(None);
+        };
+        let place = Place::at(&real)?;
+        place.map(View::open).transpose()
+    });
+    let view = match view.await {
+        Ok(Some(view)) => view,
+        // Nobody got it yet.
+        Ok(None) => return false,
+        Err(_) => return true,
+    };
+    let mut status = status(&view);
+    status.arg(match how.ignore {
+        Ignore::New => "--untracked-files=no",
+        _ => "--untracked-files=normal",
+    });
+    if printed(status).await.is_ok_and(|listed| listed.is_empty()) {
+        let Ok(inside) = inside(&view).await else {
+            return true;
+        };
+        for one in inside {
+            // Deeper ones aren't looked at.
+            let folder = folder.join(&one.path);
+            if depth < DEEPEST && Box::pin(has_changes(&folder, &one, depth + 1)).await {
+                return true;
+            }
+        }
+        return false;
+    }
+    true
 }
 
 /// An entry of `git status --porcelain=v2`: what happened, whether it is a repository, and the path.
@@ -190,16 +327,16 @@ fn parse(entry: &[u8]) -> Option<(Change, bool, &[u8])> {
 
 /// The files that Git ignores and [`INCLUDE`] names. Without links, and without names that can't be
 /// written into a list of ignored files.
-async fn included(top: &Path) -> Result<Vec<String>> {
+async fn included(view: &View, top: &Path) -> Result<Vec<String>> {
     let list = top.join(INCLUDE);
     if !fs::symlink_metadata(&list).is_ok_and(|about| about.is_file()) {
         return Ok(Vec::new());
     }
-    let mut named = git(top, top);
+    let mut named = view.git();
     named.args(["ls-files", "-z", "--others", "--ignored"]);
     named.arg("--exclude-from").arg(&list);
     let named = names(&printed(named).await?);
-    let ignored = ignored(git(top, top), &named).await?;
+    let ignored = ignored(view.git(), &named).await?;
     let files = ignored.into_iter().filter(|name| {
         let is_file = |about: fs::Metadata| about.is_file();
         fs::symlink_metadata(top.join(name)).is_ok_and(is_file) && !name.contains(['\n', '\r'])
@@ -208,7 +345,11 @@ async fn included(top: &Path) -> Result<Vec<String>> {
 }
 
 /// Those of these files that Git ignores. One that is committed isn't ignored.
-async fn ignored(mut check: Command, names: &[String]) -> Result<Vec<String>> {
+async fn ignored(
+    check: impl Into<tokio::process::Command>,
+    names: &[String],
+) -> Result<Vec<String>> {
+    let mut check = check.into();
     if names.is_empty() {
         return Ok(Vec::new());
     }
@@ -224,33 +365,6 @@ fn names(list: &[u8]) -> Vec<String> {
     names
         .filter_map(|name| Some(str::from_utf8(name).ok()?.to_owned()))
         .collect()
-}
-
-/// Gives a command a list of names, each with a zero after it, and returns what it prints.
-async fn fed(mut command: Command, names: &[String], good: &[i32]) -> Result<Vec<u8>> {
-    let failed = |error: io::Error| Error::Git(error.to_string());
-    command.stdin(Stdio::piped()).stdout(Stdio::piped());
-    let mut child = command.stderr(Stdio::piped()).spawn().map_err(failed)?;
-    let mut stdin = child.stdin.take().expect("it was piped");
-    let write = async move {
-        for name in names {
-            stdin.write_all(name.as_bytes()).await?;
-            stdin.write_all(b"\0").await?;
-        }
-        stdin.shutdown().await
-    };
-    // Both at once, because it may print while it still reads. If it ended early, it says why.
-    let (_, output) = tokio::join!(write, child.wait_with_output());
-    let output = output.map_err(failed)?;
-    if output
-        .status
-        .code()
-        .is_some_and(|code| good.contains(&code))
-    {
-        return Ok(output.stdout);
-    }
-    let message = String::from_utf8_lossy(&output.stderr);
-    Err(Error::Git(message.trim().to_owned()))
 }
 
 /// Creates the private copy of a conversation, replacing one that was left half made: the commit,
@@ -287,11 +401,29 @@ async fn take_along(
     take: &[String],
     run_dir: &Path,
 ) -> Result<String> {
+    let view = Arc::new(View::for_run(run_dir, checkout).await?);
+    let there = take
+        .iter()
+        .filter(|name| fs::symlink_metadata(checkout.join(name)).is_ok());
+    let unfiltered = unfiltered(&view, there.cloned().collect()).await?;
+    if let Some(name) = unfiltered.first() {
+        return Err(Error::Invalid(format!(
+            "{name:?} can't be taken along: only the settings of the repository name the program that \
+             Git sends it through, and Flab starts none that is named there"
+        )));
+    }
+    // Git LFS keeps what it cleans in the checkout, where the copy finds it.
+    let (here, names) = (Arc::clone(&view), take.to_vec());
+    apart(move || {
+        here.place().still()?;
+        here.prepare_filters(&names)
+    })
+    .await?;
     let index = run_dir.join("taken.index");
     let repository = run_dir.join(REPOSITORY);
-    // In the checkout, so that its settings count, such as for line ends.
+    // In the checkout, so that what it says of line ends counts.
     let in_checkout = || {
-        let mut command = git(run_dir, checkout);
+        let mut command = view.git_in(checkout);
         // Otherwise a part of the index could go into the checkout's `.git`.
         command.args(["-c", "core.splitIndex=false"]);
         command
@@ -322,6 +454,7 @@ async fn take_along(
     let tree = output(write).await?.trim().to_owned();
     fs::rename(&aside, &borrows).map_err(at(&borrows))?;
     fs::remove_file(&index).map_err(at(&index))?;
+    view.place().still()?;
 
     // Looked at in the result, because a file can become a link at any moment.
     let mut compare = git(run_dir, &repository);
@@ -353,7 +486,8 @@ async fn copy_ignored(
         return Ok(Vec::new());
     }
     let wanted: HashSet<_> = include.iter().collect();
-    let mut names = included(checkout).await?;
+    let view = View::for_run(run_dir, checkout).await?;
+    let mut names = included(&view, view.place().folder()).await?;
     names.retain(|name| wanted.contains(name) && stays_inside(worktree, Path::new(name)));
 
     let info = run_dir.join(REPOSITORY).join("info");

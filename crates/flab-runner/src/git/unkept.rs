@@ -15,7 +15,7 @@ use std::process::Stdio;
 use serde::Serialize;
 
 use super::own::Own;
-use super::{REPOSITORY, git, links_of};
+use super::{REPOSITORY, View, links_of};
 use crate::{Error, Result, at};
 
 /// How many of each are named.
@@ -476,9 +476,13 @@ async fn lost_tags(
     if tags.is_empty() {
         return Ok(());
     }
-    let mut named_there = git(from, theirs);
-    named_there.args(["for-each-ref", "--format=%(objectname)"]);
-    let there = match own.output(named_there).await {
+    let there = async {
+        let view = View::for_run(from, theirs).await?;
+        let mut named_there = view.git();
+        named_there.args(["for-each-ref", "--format=%(objectname)"]);
+        own.output(named_there.into()).await
+    };
+    let there = match there.await {
         Ok(there) => there,
         // Then all of them are named, which may be more than are lost.
         Err(error) => {
@@ -516,14 +520,16 @@ async fn not_theirs(
     theirs: &Path,
     hashes: Vec<String>,
 ) -> Result<(Vec<String>, Option<Error>)> {
-    let mut there = git(from, theirs);
-    // What a partial clone doesn't have isn't fetched for this.
-    there.env("GIT_NO_LAZY_FETCH", "1");
+    let view = match View::for_run(from, theirs).await {
+        Ok(view) => view,
+        // Then all of them are named, which may be more than are lost.
+        Err(error) => return Ok((hashes, Some(error))),
+    };
+    let mut there = view.git();
     there.args(["cat-file", "--batch-check=%(objectname)"]);
     there.stdin(listed(own, &hashes)?);
-    let there = match own.output(there).await {
+    let there = match own.output(there.into()).await {
         Ok(there) => there,
-        // Then all of them are named, which may be more than are lost.
         Err(error) => return Ok((hashes, Some(error))),
     };
     let (gone, here): (Vec<_>, Vec<_>) = there.lines().partition(|line| line.ends_with(" missing"));
@@ -534,12 +540,11 @@ async fn not_theirs(
     // Being there isn't enough: Git removes what no branch has.
     let mut why = None;
     if !here.is_empty() {
-        let mut reach = git(from, theirs);
-        reach.env("GIT_NO_LAZY_FETCH", "1");
+        let mut reach = view.git();
         reach.args(["rev-list", "--stdin", "--not", "--all"]);
         let here: Vec<_> = here.into_iter().map(str::to_owned).collect();
         reach.stdin(listed(own, &here)?);
-        match own.output(reach).await {
+        match own.output(reach.into()).await {
             Ok(alone) => lost.extend(
                 here.into_iter()
                     .filter(|hash| alone.lines().any(|one| one == hash)),

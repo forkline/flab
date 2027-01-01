@@ -1055,7 +1055,7 @@ impl Tools {
         };
         Ok(Some((
             planned,
-            How::Commit(repository, Box::new(now), edits),
+            How::Commit(Box::new(repository), Box::new(now), edits),
         )))
     }
 
@@ -1155,7 +1155,10 @@ impl Tools {
             .map(|(path, file)| (path, Some(file)))
             .collect();
         repository.check_edits("", &now, &edits)?;
-        Ok((planned, How::Commit(repository, Box::new(now), edits)))
+        Ok((
+            planned,
+            How::Commit(Box::new(repository), Box::new(now), edits),
+        ))
     }
 
     /// The connections that stop working without an extension.
@@ -1183,7 +1186,7 @@ struct Planned {
 }
 
 enum How {
-    Commit(Repository, Box<crate::repository::Now>, Edits),
+    Commit(Box<Repository>, Box<crate::repository::Now>, Edits),
     Write(PathBuf, String),
 }
 

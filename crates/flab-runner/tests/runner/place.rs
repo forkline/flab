@@ -17,7 +17,7 @@ use crate::program;
 use crate::talk::Chat;
 
 /// What Flab says about a checkout.
-fn look(bench: &Bench, folder: &Path) -> Result<Value, String> {
+pub fn look(bench: &Bench, folder: &Path) -> Result<Value, String> {
     let mut command = bench.command(env!("CARGO_BIN_EXE_flab-runner"));
     let output = command.arg("checkout").arg(folder).output().unwrap();
     if output.status.success() {
@@ -26,7 +26,7 @@ fn look(bench: &Bench, folder: &Path) -> Result<Value, String> {
     Err(String::from_utf8(output.stderr).unwrap())
 }
 
-fn names(list: &Value) -> Vec<String> {
+pub fn names(list: &Value) -> Vec<String> {
     let names = list.as_array().unwrap().iter();
     names
         .map(|one| one["path"].as_str().unwrap().to_owned())
@@ -34,13 +34,13 @@ fn names(list: &Value) -> Vec<String> {
 }
 
 /// A copy with all that can be taken along.
-fn everything(checkout: &Value) -> Place {
+pub fn everything(checkout: &Value) -> Place {
     let list = checkout["changed"].as_array().unwrap().iter();
     let can = list.filter(|one| one.get("stays").is_none()).cloned();
     copy(checkout, names(&can.collect()))
 }
 
-fn copy(checkout: &Value, taken: Vec<String>) -> Place {
+pub fn copy(checkout: &Value, taken: Vec<String>) -> Place {
     Place::Copy {
         repository: checkout["repository"].as_str().unwrap().into(),
         commit: checkout["commit"].as_str().unwrap().to_owned(),
@@ -80,7 +80,7 @@ fn assert_same_content(bench: &Bench, before: &[Snapshot; 2]) {
 }
 
 /// Starts a conversation there with one turn of these steps, and waits until it is done.
-fn talk(bench: Bench, place: Place, steps: &Value) -> (Chat, Value) {
+pub fn talk(bench: Bench, place: Place, steps: &Value) -> (Chat, Value) {
     let command = bench.engine(&json!([steps, [{"say": "Again"}], [{"say": "Again"}]]));
     let chat = Chat::with(bench, command, None, place);
     chat.say("Fix the rounding");
@@ -97,7 +97,7 @@ fn in_copy(chat: &Chat, args: &[&str]) -> String {
     String::from_utf8(output.stdout).unwrap()
 }
 
-fn branch(chat: &Chat, name: Option<&str>) -> Value {
+pub fn branch(chat: &Chat, name: Option<&str>) -> Value {
     let name = name.map(str::to_owned);
     chat.try_say(What::Branch { name, tree: None }).unwrap();
     let report = chat.work();
