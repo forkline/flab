@@ -86,6 +86,7 @@ pub use automations::Automations;
 pub use changes::{Answer as ChangeAnswer, NewChange, Presses};
 pub use commands::{CountsFor, Prepared, Question, Ran, Ready, StoppedBy, Values};
 pub(crate) use commands::{forget_maker, text_of};
+pub(crate) use connections::forget_ids_of;
 pub use connections::{
     Agents, Look, Mine, Named, NewConnection, ReadyConnection, ReadyConnector, ReadyProgram,
     Repository, Saved, SetUp, Share, Wanted, WouldAllow,

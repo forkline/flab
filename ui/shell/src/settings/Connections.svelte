@@ -425,10 +425,11 @@ const title = $derived.by(() => {
             {#if one.other}
               <p class="note">The shared file uses another connector than what you set, so that isn’t used.</p>
             {/if}
-            {#each absent.length > 0 ? [] : warnings as warning (warning)}
+            <!-- A connector can say the same twice, so only the place tells them apart. -->
+            {#each absent.length > 0 ? [] : warnings as warning, at (at)}
               <p class="note">{visibly(warning)}</p>
             {/each}
-            {#each about?.notes ?? [] as note (note)}<div class="note"><Told text={note} /></div>{/each}
+            {#each about?.notes ?? [] as note, at (at)}<div class="note"><Told text={note} /></div>{/each}
             {#if one.ids !== undefined}
               <div class="note">
                 <p>
