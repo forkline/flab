@@ -1576,7 +1576,7 @@ pub(crate) fn read(
         commands: report.commands,
         command_descriptions: report.command_descriptions,
         elsewhere: flab_runner::talk::elsewhere(dir),
-        copy_removed: removal::copy_removed(dir),
+        copy_removed: removal::copy_removed_so_far(dir),
         kept_diff: removal::kept_diff(dir, id),
     };
     let more = Some(more);

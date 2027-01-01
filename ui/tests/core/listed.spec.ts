@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { command, slot, tool } from '../flab.ts'
 import { expect, test } from './base.ts'
 import type { Step } from './bench.ts'
-import { more, openTalk, write } from './talking.ts'
+import { more, openTalk, rowOf, write } from './talking.ts'
 
 const peek = `kind: tool
 title: Peek
@@ -51,11 +51,10 @@ test('a message that can’t be sent is under “Needs you”, and a tool of you
   await expect(needs.getByText('Not sent', { exact: true })).toBeVisible()
   await expect(needs.getByText('Stopped')).toBeHidden()
   await openTalk(page, bench)
-  const list = tool(page, 'Conversations').getByRole('list', { name: 'Needs you' })
-  await expect(list.getByRole('button', { name: /Book the hall/ })).toContainText(
-    'Your message wasn’t sent',
-  )
-  await expect(list.getByRole('button')).toHaveCount(1)
+  const list = slot(page, 'Conversations').getByRole('list', { name: 'Needs you' })
+  await expect(list.getByRole('listitem')).toHaveCount(1)
+  await expect(list.getByRole('listitem')).toContainText('Book the hall')
+  await expect(list.getByRole('listitem')).toContainText('Your message wasn’t sent')
 
   bench.write('flab/tools/peek/extension.yaml', peek)
   bench.write('flab/tools/peek/main.ts', code)
@@ -114,8 +113,7 @@ test('the engine’s title arrives by itself, and yours is set from the keyboard
   await expect(bar('Why is a cent missing?')).toBeVisible()
   bench.let('go')
   await expect(bar('Round the totals')).toBeVisible()
-  const list = tool(page, 'Conversations')
-  await expect(list.getByRole('button', { name: /Round the totals/ })).toBeVisible()
+  await expect(rowOf(page, /Round the totals/)).toBeVisible()
 
   await page.setViewportSize({ width: 320, height: 640 })
   const form = page.getByRole('dialog', { name: 'Rename the conversation' })
@@ -174,8 +172,7 @@ test('a conversation whose message shows nothing says in the list and the bar th
   await bench.serve()
   await bench.talk('\u200b')
   await openTalk(page, bench)
-  const list = tool(page, 'Conversations')
-  await list.getByRole('button', { name: /Without a title/ }).click()
+  await rowOf(page, /Without a title/).click()
   const bar = slot(page, 'Conversation').getByRole('heading', { name: 'Without a title' })
   await expect(bar).toBeVisible()
 })
