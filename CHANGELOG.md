@@ -34,6 +34,7 @@ The first release.
 - A link of a ticket opens at once in any tool. For an address that a tool put together, Flab asks once for the tool and the server, and you take that back in “Tools”. In Firefox and Safari it asks each time.
 - `Ctrl+K`, a word and Enter open a conversation, also an old one: by its title, by what you wrote or by an answer. Commands come first, and what is found below them never moves them. “Find or delete conversations” is a command too.
 - A place or a mode that you chose isn't shown in the colour of a warning any more.
+- “Open in VS Code” in the title of a conversation opens its folder in your editor, on the computer where Flab runs. It knows VS Code, VS Code Insiders and VSCodium, and you choose among them in “Settings”. With a private copy or an empty folder that Flab made, it says what holds if your editor trusts your home folder.
 - A place that you choose for a conversation stays chosen.
 - A yes for the conversation, such as “Allow cargo test here”, also covers the same command with other arguments, other files of the folder and other pages of a server, and never more than the engine would remember itself. What it covers stands directly above the button. A conversation with Claude Code stays in the mode that you chose, also after a restart and after a plan.
 - A run goes on when something was refused: the agent is told to do the rest without it. With Claude Code, a worker that names no mode has your own if that is `auto` or `bypassPermissions`. On a branch from elsewhere it doesn't.
