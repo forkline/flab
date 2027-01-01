@@ -303,8 +303,16 @@ const tricks = {
 }
 const code = `import '@forkline/flab-tool/base.css'
 import { connect } from '@forkline/flab-tool'
-const heard = []
-addEventListener('message', ({ data }) => heard.push(JSON.stringify(data)))
+const heard: string[] = []
+// Flab only asks with a ping whether the tool is still there.
+const hear = ({ data }: MessageEvent) => {
+  if (data?.type !== 'ping') heard.push(JSON.stringify(data))
+}
+addEventListener('message', (event) => {
+  hear(event)
+  // What Flab says after its first message comes through here.
+  event.ports[0]?.addEventListener('message', hear)
+})
 addEventListener('resize', () => heard.push('resize'))
 const flab = await connect()
 Object.assign(window, { flab, heard })
@@ -314,7 +322,7 @@ document.body.append('ready')
 async function openTricks(page: Page, bench: Bench) {
   for (const [name, manifest] of Object.entries(tricks)) {
     bench.write(`flab/tools/${name}/extension.yaml`, `kind: tool\n${manifest}`)
-    bench.write(`flab/tools/${name}/main.js`, code)
+    bench.write(`flab/tools/${name}/main.ts`, code)
   }
   const { url } = await bench.serve(undefined, [])
   const id = await bench.talk()
@@ -341,6 +349,11 @@ test('a tool can’t open an editor, and learns nothing of one', async ({ page, 
   const { url, id, ref, trickster } = await openTricks(page, bench)
   const button = opener(page, 'VS Code', 'Trickster')
   await counts(button)
+  const heard = () => trickster.evaluate(() => (window as unknown as Trick).heard)
+  // It hears of the conversation, and nothing of an editor. Later, answers repeat its own words.
+  const told = (await heard()).join(' ')
+  expect(told).toContain(id)
+  expect(told).not.toMatch(/VS Code|vscode|editor/i)
   const tried = await trickster.evaluate(
     async ([ref, id, url]) => {
       const results: Record<string, string> = {}
@@ -384,12 +397,10 @@ test('a tool can’t open an editor, and learns nothing of one', async ({ page, 
 
   // A real press opens it, and the tool hears nothing at all, not even that it has another size.
   await counts(button)
-  const heard = () => trickster.evaluate(() => (window as unknown as Trick).heard)
   const before = await heard()
   await button.click()
   await expect(button).toHaveAccessibleName('Opened in VS Code')
   await expect(button).toHaveAccessibleName('Open in VS Code')
   expect(desk.starts()).toHaveLength(1)
   expect(await heard()).toEqual(before)
-  expect((await heard()).join(' ')).not.toMatch(/VS Code|vscode|editor/)
 })
