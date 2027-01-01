@@ -3,7 +3,8 @@ import { createServer } from 'node:http'
 import type { Page } from '@playwright/test'
 import { command, resize, tool } from '../flab.ts'
 import { expect, test } from './base.ts'
-import type { Bench as Options } from './bench.ts'
+import type { Bench as Options, Step } from './bench.ts'
+import { line, uses } from './contexts.ts'
 import { openTalk, talk, write } from './talking.ts'
 import { startCall } from './there.ts'
 
@@ -66,7 +67,12 @@ function connect(bench: Options, url: string) {
 }
 
 /** With `listed`, the first turn also starts a task that the service lists by itself. */
-async function open(page: Page, create: typeof Options.create, listed: string[] = []) {
+async function open(
+  page: Page,
+  create: typeof Options.create,
+  listed: string[] = [],
+  more: Step[] = [],
+) {
   const tasks = await service(listed)
   const bench = await create({
     talk: [
@@ -74,6 +80,7 @@ async function open(page: Page, create: typeof Options.create, listed: string[] 
         ...listed.flatMap((id) => startCall(`f${id}`, id)),
         ...startCall('f1', 't1'),
         { say: 'Started it.' },
+        ...more,
       ],
       [...startCall('f2', 't2'), { say: 'Started another.' }],
     ],
@@ -222,6 +229,19 @@ test('on a phone the question fits, and the keyboard answers it', async ({ page,
   await press(page, 'Always allow', () => page.keyboard.press('Enter'))
   await expect(questions(page)).toHaveCount(0)
   await expect.poll(() => tasks.ids(), { timeout: 20_000 }).toEqual(['/task/t1'])
+})
+
+test('that the context gets full gives way to the question', async ({ page, create }) => {
+  await open(page, create, [], [uses(85_000)])
+  await expect(questions(page)).toHaveCount(1)
+  // Flab knows it, and doesn't say it now.
+  await expect(page.getByRole('status').filter({ hasText: 'The context gets full.' })).toHaveCount(
+    1,
+  )
+  await expect(line(page)).toHaveCount(0)
+  await press(page, 'Allow in this conversation')
+  await expect(questions(page)).toHaveCount(0)
+  await expect(line(page)).toBeVisible()
 })
 
 /** The same conversation in another tab. */

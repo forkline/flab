@@ -383,6 +383,8 @@ for (const title of [
         expect(await places(), `${count} found at ${width}`).toEqual(before)
       }
     }
+    // The page asks again by itself, and the core stops after the test.
+    await page.unrouteAll({ behavior: 'wait' })
   })
 }
 
