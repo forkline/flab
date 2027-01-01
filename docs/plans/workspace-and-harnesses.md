@@ -132,7 +132,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | W2 | The list beside the conversation shows new, failed, pinned, later and done, by product or repository, and you set them there. "New" is a group of its own. Each row names its engine and its product. "Done" offers to remove the private copy. "Done" and "Later" can be undone. How it works is in [0061](../decisions/0061-a-conversation.md#the-list-beside-the-conversation). | 2 parts, 700 | W1, W18 | Merged |
 | W19 | [The arrangement of Work](#the-arrangement-of-work): the list on the left, the narrow bar, and room on the right for one tool. After "Arrange", one small button takes the place of the row "Arranged only on this computer". | 250 | With W2 | Open |
 | W3 | Open a file or the folder of a conversation in your editor. The button for the folder is in the title of the conversation. | 250 | 0b, W1 and W18 for its button | The core is built ([0109](../decisions/0109-open-in-your-editor.md#what-the-page-calls)). The button and the choice in Settings are open. |
-| W21 | An address for each conversation, for a reload, the way back, a link and a notification. The palette finds conversations, also old ones. | 2 parts, 300 | 0b | Open |
+| W21 | An address for each conversation, for a reload, the way back, a link and a notification. The palette finds conversations, also old ones ([0088](../decisions/0088-finding-and-deleting.md)). | 2 parts, 300 | 0b | The palette is done, up to [what is open there](#open-in-the-palette). The address is open. |
 | W4 | A notification of the system when a conversation asks or comes back, and not while you look at it. A press on it opens that conversation. | 300 | D7, W21, 0b for its message. The window can begin now. | Open |
 | H1 | The module for harnesses, and the description in the record and the API | 500 | 0b | Merged |
 | H2 | The core, the page and the terminal read the description | 400 | H1 | Merged |
@@ -142,6 +142,16 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | H16 | An approval that reads easily: the path once and from the repository on, no words that only the engine uses, a limited height, and its buttons always in view. The number of the line is the real one, and a missing line break at the end is named only where it is missing. | 200 | 0b | Open |
 
 **You can:** leave five agents working, look away, and be called to the right one.
+
+#### Open in the palette
+
+W21 left these for later:
+
+- A row doesn't say that a conversation is done, put off or asks you.
+- A long title is cut, and nothing in the palette shows the rest.
+- What was found isn't looked for again while the palette is open.
+- If Flab doesn't answer, the palette says that it still looks, without an end.
+- A conversation that makes a tool opens in Tools, and not at the place with the words.
 
 ### Milestone 2. You review a change without leaving
 
