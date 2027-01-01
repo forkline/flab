@@ -20,9 +20,9 @@ Flab can't always know. Programs of yours can read Flab's token. A command looks
 
 ### Signing in
 
-1. **`flab` and `flab open` make a link** such as `http://localhost:7373/#sign-in=<code>`. The code is random, works once and expires after two minutes. Browsers don't send what follows `#`.
+1. **`flab` and `flab open` make a link** such as `http://localhost:7373/#sign-in=<code>`. The code is random, works once and expires after two minutes. Browsers don't send what follows `#`. After the code there can be a `/` and a place on the page, such as `#sign-in=<code>/work/conversation/<id>`, where the page goes then. [A notification](0108-the-desktop-app.md#a-notification-besides-the-window) uses that. It is an address that anybody can open without a code, so it lets nobody do more.
 2. **The browser gets a file, not the link.** The file is in Flab's data folder, which only you can open, and it leads to the link. The link is also printed, for when the browser can't read the file.
-3. **The page removes the code from the address** and exchanges it for a key of its own with `POST /api/sign-in`. Only a page on `http://localhost:<port>` may do that. The page keeps the key in `localStorage`, which belongs to that address and port. A key works for 30 days. The page never sends it: [see below](#before-the-page-sends-anything).
+3. **The page removes the code from the address,** keeps only the place if there is one, and exchanges it for a key of its own with `POST /api/sign-in`. Only a page on `http://localhost:<port>` may do that. The page keeps the key in `localStorage`, which belongs to that address and port. A key works for 30 days. The page never sends it: [see below](#before-the-page-sends-anything).
 4. **If a link is used twice, the key from the first time stops working.** One of the two may have stolen the link, and Flab can't tell which. The real user sees why, and opens Flab again.
 5. **Codes and keys are in the database**, so any process of yours can make a link, and a restart signs nobody out.
 6. **`flab serve` takes the port on both addresses**, or doesn't start. So no other program can answer for `localhost` while Flab runs.

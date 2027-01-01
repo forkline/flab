@@ -29,6 +29,17 @@ test('the page says how to sign in, and goes on once somebody did', async ({
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today')
 })
 
+test('a link can lead to a place, and only the place stays in the address', async ({
+  create,
+  page,
+}) => {
+  const bench = await create()
+  await bench.serve()
+  await page.goto(`${await bench.link()}/settings/day`)
+  await expect(page.getByRole('heading', { name: 'Your day' })).toBeVisible()
+  await expect(page).toHaveURL(/^http:\/\/localhost:\d+\/#settings\/day$/)
+})
+
 test('an expired link says what to do', async ({ create, page }) => {
   const bench = await create()
   await bench.serve()

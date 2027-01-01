@@ -63,13 +63,14 @@ function keep(next: string) {
 
 /**
  * Uses the link of `flab` or `flab open`, if this page was opened with one. The desktop app writes the
- * same address, `#sign-in=<code>`, to sign its window in.
+ * same address, `#sign-in=<code>`, to sign its window in. After the code there can be a `/` and where the
+ * page goes then, which is nothing but an address that anybody can open.
  */
 export async function signIn() {
-  const code = /^#sign-in=(.+)$/.exec(location.hash)?.[1]
+  const [, code, to] = /^#sign-in=([^/]+)(?:\/(.+))?/.exec(location.hash) ?? []
   if (code === undefined) return
   // First of all, so that it isn't in the address any more whatever happens next.
-  history.replaceState(null, '', location.pathname + location.search)
+  history.replaceState(null, '', location.pathname + location.search + (to ? `#${to}` : ''))
   problem = undefined
   try {
     const flab = await askFlab(code, port)
