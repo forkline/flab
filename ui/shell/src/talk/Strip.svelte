@@ -383,7 +383,7 @@ function prepare() {
   } else if (wish.where?.no_copy !== undefined) {
     lookSaid = `This works in a private copy, and one isn’t possible here: ${visibly(wish.where.no_copy)}`
   } else if (suggest(words)) {
-    wish.choose('copy')
+    wish.choose(product, 'copy')
   }
 }
 
