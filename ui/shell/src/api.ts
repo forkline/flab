@@ -63,6 +63,8 @@ export interface BranchLook {
   more_files: number
   diff?: { text: string; shortened: boolean }
   commits_say: string[]
+  /** What the checkout says about signing in and Flab didn't use. */
+  unused?: string
   notes: NotesBefore
 }
 

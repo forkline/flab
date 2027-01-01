@@ -630,6 +630,8 @@ test('a map that the person pinned is gone to, and never moved', async ({ page, 
   await expect(maps).toHaveCount(2)
   const shown = (at: number) => maps.nth(at).contentFrame().getByRole('tree')
   await expect(shown(0)).toContainText('Beta helper')
+  // Both have the one place beside the conversation, so the pinned one is a tab behind it.
+  await page.getByRole('group', { name: 'Panels here' }).getByRole('button').nth(1).click()
   await expect(shown(1)).toContainText('Alpha helper')
 })
 

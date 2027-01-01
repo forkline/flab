@@ -118,7 +118,7 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 
 ### The conversation is in Work
 
-- **The conversation is the page,** and the list of all of them stands beside it, those that ask something first. The work item that you choose opens between the two. A list or an item that is empty isn't there, so the first start has only the conversation, and the list comes with the first one.
+- **The conversation is the page,** and the list of all of them stands at its left, those that ask something first. The work item that you choose opens at its right, in [the one place for what you look at](0099-a-workspace-is-a-file.md#the-file-yours-and-for-now). `Tab` comes to the conversation first and then to the list, which has many stops. In Work that you arranged yourself it goes as you see the panels. A list or an item that is empty isn't there, so the first start has only the conversation, and the list comes with the first one.
 - **On a phone the conversation is the whole screen.** An arrow leads back to the list. Work begins at the list while no conversation is open, and at a new one if there is none.
 - **Who sends something sees it and the answer,** also from further up. A message that has to wait for its turn does that once, when it is sent.
 - **Something that is over in a moment isn't said.** That a message waits for the engine appears after a second.
@@ -245,7 +245,7 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 
 ### Flab's Git and what an engine left in the copy
 
-- **Flab's Git doesn't read the settings of a private copy.** The engine can write anything into them, also commands that Git runs, such as a filter. So Flab works in a Git folder of its own each time. This counts for runs too. Your own settings count as everywhere, so a filter such as Git LFS works as before. What an engine sets in its copy, such as `core.autocrlf`, doesn't count for Flab.
+- **Flab's Git doesn't read the settings of a private copy,** as little as [those of any other folder](0008-one-runner-per-run.md#the-settings-of-a-folder-start-nothing). The engine can write anything into them, also commands that Git runs, such as a filter. So Flab works in a Git folder of its own each time. This counts for runs too. Your own settings count as everywhere, so a filter such as Git LFS works as before. What an engine sets in its copy, such as `core.autocrlf`, doesn't count for Flab.
 - **Flab's Git goes into no repository inside the copy,** because it would run what the settings there say. `git add` leaves every linked path alone, whether there is a repository or not, because one can appear at any moment.
 - **What is wrong with the copy stops only what comes out of it.** Git can't add some things, such as a repository inside the copy without a commit, or a file that nobody can read. A link that was put in place of the copy's folder is refused too, because Git would follow it. A repository inside with a commit would only get into a branch as a link, so Flab refuses that too. The form says why, and a work item and a run from your commit still work.
 - **Git has five minutes.** Something in a copy can keep it from going on, such as a named pipe in place of `.gitattributes`. Then Flab stops the process that it started and says why. Hundreds of MB take seconds, so a slow computer has room.

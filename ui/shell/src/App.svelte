@@ -1323,8 +1323,9 @@ const tight = new MediaQuery('width < 1000px')
  * it opens, and then the field to write in would be behind it.
  */
 let visible = $state<number>()
+const low = $derived((visible ?? innerHeight) < 480)
 /** So little that only the panel fits. */
-const cramped = $derived(phone.current && (visible ?? innerHeight) < 480)
+const cramped = $derived(phone.current && low)
 
 function measure() {
   const { height = innerHeight, scale = 1 } = visualViewport ?? {}
@@ -1339,7 +1340,9 @@ $effect(() => {
 
 const position = $derived.by(() => {
   if (phone.current) return 'phone'
-  return tight.current && navigation.value === 'side' ? 'narrow' : navigation.value
+  const { value } = navigation
+  if (value !== 'fit') return tight.current && value === 'side' ? 'narrow' : value
+  return tight.current || current === 'work' ? 'narrow' : 'side'
 })
 /** Without the page of one repository, which is reached by choosing it. */
 /** In your order, without the page of one repository and Tools. */
@@ -2776,10 +2779,13 @@ $effect(() => {
 {/snippet}
 
 <!-- Today is about everything, so it only leads to one repository. -->
-{#snippet todayAbove()}
+{#snippet firstSteps()}
   {#if readyNow}
     <FirstSteps ready={readyNow} onLook={() => lookAt(product?.name)} onSetUp={openSetup} />
   {/if}
+{/snippet}
+
+{#snippet todayAbove()}
   {#if api.endOfDay}<DayEndBand {api} onRead={() => (bandRead = true)} />{/if}
   <AddedWaiting />
 {/snippet}
@@ -2869,7 +2875,7 @@ $effect(() => {
   />
 {/snippet}
 
-<div class={['page', cramped && 'cramped']} style:height={phone.current && visible ? `${visible}px` : undefined}>
+<div class={['page', low && 'low', cramped && 'cramped']} style:height={phone.current && visible ? `${visible}px` : undefined}>
 <Notices connection={connection.now} {sample} {safe} />
 <div class="flab {position}">
   <button class="skip" onclick={() => main?.focus()}>Skip the navigation</button>
@@ -2950,6 +2956,7 @@ $effect(() => {
                   : 'Choose a repository at the top.'
                 : { today: todaysNote, runs: runsNote }[workspace.id]}
             above={{ today: todayAbove, factories: factoriesAbove }[workspace.id]}
+            after={workspace.id === 'today' ? { panel: 'needs-you', content: firstSteps } : undefined}
             isRead={workspace.id !== 'today' || todayIsRead}
             isHeadingRead={headingIsRead &&
               // On a phone, Today's heading also has the link to Setup, with how much is missing.
@@ -3239,6 +3246,17 @@ $effect(() => {
     display: flex;
     flex: 1;
     min-height: 0;
+  }
+
+  /* A notice can be as high as a low window. The page scrolls then, and below the notice all is as
+     high as without one. */
+  .low {
+    overflow-y: auto;
+  }
+
+  .low > .flab {
+    flex: none;
+    height: 100%;
   }
 
   .product {

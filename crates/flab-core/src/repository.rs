@@ -3,34 +3,19 @@
 //!
 //! All of this blocks, for some hundredths of a second.
 
-use std::borrow::BorrowMut;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs::{self, OpenOptions, Permissions};
 use std::io::{self, Write as _};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 
+use flab_runner::git::{Place, REASON, View, ask, in_a_new, in_the_persons_name, outside};
 use serde::Serialize;
 
 use crate::error::at;
 use crate::{Error, Result};
 
-/// Would make git look somewhere else than in the folder that it's started in.
-const PLACES: [&str; 12] = [
-    "GIT_DIR",
-    "GIT_WORK_TREE",
-    "GIT_IMPLICIT_WORK_TREE",
-    "GIT_INDEX_FILE",
-    "GIT_OBJECT_DIRECTORY",
-    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
-    "GIT_COMMON_DIR",
-    "GIT_NAMESPACE",
-    "GIT_PREFIX",
-    "GIT_SHALLOW_FILE",
-    "GIT_GRAFT_FILE",
-    "GIT_REPLACE_REF_BASE",
-];
 /// As many as the page shows of the history of a tool.
 const MOST_CHANGES: &str = "--max-count=200";
 /// What a new commit replaces if there is none yet.
@@ -96,6 +81,8 @@ pub struct Repository {
     /// The Flab repository, which can be a folder inside a bigger one.
     flab: PathBuf,
     top: PathBuf,
+    /// How Git sees it, without the programs that its settings name.
+    view: View,
     /// Where the Flab repository is in the bigger one, such as `flab/`, or nothing.
     prefix: String,
     index: PathBuf,
@@ -189,6 +176,8 @@ impl Repository {
             "-z",
             "--no-renames",
             "--untracked-files=all",
+            // Not into a repository inside this one.
+            "--ignore-submodules=dirty",
             "--",
             &place,
         ])?;
@@ -201,28 +190,35 @@ impl Repository {
     }
 
     fn open_for(flab: &Path, root: &'static str) -> Result<Self> {
-        let mut repository = Self {
-            root,
-            flab: flab.to_owned(),
-            top: flab.to_owned(),
-            prefix: String::new(),
-            index: PathBuf::new(),
-        };
         if !flab.is_dir() {
             return Err(refused(format!("there is no folder {}", flab.display())));
         }
-        if repository.git(&["rev-parse", "--git-dir"]).is_err() {
-            return Err(refused(format!(
+        let place = Place::of(flab).map_err(|error| refused(error.to_string()))?;
+        let found = place.and_then(|place| Some((place.top()?.to_owned(), place)));
+        let (top, place) = found.ok_or_else(|| {
+            refused(format!(
                 "your Flab repository isn't a Git repository yet, so there would be no way back. Run \
                  `git init` in {}",
                 flab.display()
-            )));
-        }
-        let top = repository.git(&["rev-parse", "--show-toplevel"])?;
-        repository.prefix = line(repository.git(&["rev-parse", "--show-prefix"])?);
-        repository.top = PathBuf::from(line(top));
-        repository.index = repository.git_path("index")?;
-        Ok(repository)
+            ))
+        })?;
+        let real = fs::canonicalize(flab).map_err(at(flab))?;
+        let inside = real.strip_prefix(&top).unwrap_or(Path::new(""));
+        let inside = inside.to_str().ok_or_else(|| {
+            let shown = flab.display();
+            Error::Invalid(format!("the path of {shown} isn't text"))
+        })?;
+        Ok(Self {
+            root,
+            flab: flab.to_owned(),
+            prefix: match inside {
+                "" => String::new(),
+                inside => format!("{inside}/"),
+            },
+            index: place.git_dir().join("index"),
+            view: View::open(place)?,
+            top,
+        })
     }
 
     /// The Flab repository.
@@ -240,13 +236,13 @@ impl Repository {
             ("REVERT_HEAD", "revert"),
             ("BISECT_LOG", "bisect"),
         ] {
-            if self.git_path(file)?.exists() {
+            if self.view.place().git_dir().join(file).exists() {
                 return Err(refused(format!(
                     "your Flab repository is in the middle of a {what}. Finish it first"
                 )));
             }
         }
-        if self.git(&["symbolic-ref", "--quiet", "HEAD"]).is_err() {
+        if self.at_top(&["symbolic-ref", "--quiet", "HEAD"]).is_err() {
             return Err(refused(
                 "your Flab repository is on no branch, so a commit would belong to nothing. Switch to \
                  a branch first. `git switch -c <new name>` makes one here and keeps all. \
@@ -254,7 +250,7 @@ impl Repository {
             ));
         }
         let is_on = |name| {
-            let value = self.git(&["config", "--type=bool", "--get", name]);
+            let value = self.at_top(&["config", "--type=bool", "--get", name]);
             value.is_ok_and(|value| line(value) == "true")
         };
         if is_on("core.sparseCheckout") {
@@ -263,10 +259,8 @@ impl Repository {
             ));
         }
         for who in ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"] {
-            if self
-                .git(&["-c", "user.useConfigOnly=true", "var", who])
-                .is_err()
-            {
+            let who = self.at_top(&["-c", "user.useConfigOnly=true", "var", who]);
+            if who.is_err() {
                 return Err(refused(
                     "Git doesn't know who you are, and a commit needs that. Run `git config --global \
                      user.name \"Your name\"` and `git config --global user.email you@example.com`",
@@ -278,7 +272,7 @@ impl Repository {
 
     /// The name and the e-mail that a commit of yours would have, if Git knows them.
     pub fn author(&self) -> Option<(String, String)> {
-        let ident = self.git(&["var", "GIT_AUTHOR_IDENT"]).ok()?;
+        let ident = self.at_top(&["var", "GIT_AUTHOR_IDENT"]).ok()?;
         let (name, rest) = ident.split_once(" <")?;
         let email = rest.split_once('>')?.0;
         Some((name.to_owned(), email.to_owned()))
@@ -287,29 +281,61 @@ impl Repository {
     /// The same, only if somebody told it to Git: no address that it makes up from the names of the
     /// user and the computer.
     pub fn configured_author(&self) -> Option<(String, String)> {
-        self.git(&["-c", "user.useConfigOnly=true", "var", "GIT_AUTHOR_IDENT"])
+        self.at_top(&["-c", "user.useConfigOnly=true", "var", "GIT_AUTHOR_IDENT"])
             .ok()?;
         self.author()
     }
 
     /// Where it is pushed to and fetched from, as the settings have it.
     pub fn remotes(&self) -> Vec<String> {
-        let listed = self.git(&["config", "--get-regexp", r"^remote\..*url$"]);
+        let settings = self.view.place().settings();
+        let is_it = |name: &str| name.starts_with("remote.") && name.ends_with("url");
+        let own = settings.iter().filter(|(name, _)| is_it(name));
+        let mut all: Vec<_> = own.map(|(_, url)| url.to_owned()).collect();
+        // The person's own settings can have some too.
+        let listed = self.at_top(&["config", "--get-regexp", r"^remote\..*url$"]);
         let listed = listed.unwrap_or_default();
-        let values = listed.lines().filter_map(|line| line.split_once(' '));
-        values.map(|(_, url)| url.to_owned()).collect()
+        for (_, url) in listed.lines().filter_map(|line| line.split_once(' ')) {
+            if !all.iter().any(|known| known == url) {
+                all.push(url.to_owned());
+            }
+        }
+        all
+    }
+
+    /// The folder with the hooks that `git commit` would run here.
+    fn hooks(&self) -> Option<PathBuf> {
+        let place = self.view.place();
+        if let Some(named) = place.settings().get("core.hookspath") {
+            let home = named.strip_prefix("~/").zip(std::env::home_dir());
+            return Some(match home {
+                Some((rest, home)) => home.join(rest),
+                None => self.top.join(named),
+            });
+        }
+        // Each with where it's from, because Flab's own is among them.
+        let all = [
+            "config",
+            "-z",
+            "--show-scope",
+            "--type=path",
+            "--get-all",
+            "core.hooksPath",
+        ];
+        let all = self.at_top(&all).unwrap_or_default();
+        let all: Vec<_> = parts(&all).collect();
+        let own = all.as_chunks::<2>().0.iter();
+        let mut own = own.filter(|one| matches!(one[0], "system" | "global"));
+        let own = own.next_back().map(|one| self.top.join(one[1]));
+        Some(own.unwrap_or_else(|| place.common_dir().join("hooks")))
     }
 
     /// What `git commit` would do in this repository, and Flab doesn't.
     pub fn left_out(&self) -> Vec<&'static str> {
         let mut left_out = Vec::new();
-        let hooks = self.command(false, &["rev-parse", "--git-path", "hooks"]);
-        let hooks = run(hooks, None).map(|path| self.flab.join(line(text(path))));
+        let hooks = self.hooks();
         let is_there = |name| {
-            let about = hooks
-                .as_ref()
-                .ok()
-                .map(|hooks| fs::metadata(hooks.join(name)));
+            let about = hooks.as_ref().map(|hooks| fs::metadata(hooks.join(name)));
             about.is_some_and(|about| {
                 about.is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o111 != 0)
             })
@@ -323,8 +349,15 @@ impl Repository {
         if names.into_iter().any(is_there) {
             left_out.push("Your repository has hooks for commits. Flab doesn’t run them.");
         }
-        let signs = self.git(&["config", "--type=bool", "--get", "commit.gpgSign"]);
-        if signs.is_ok_and(|value| line(value) == "true") {
+        let settings = self.view.place().settings();
+        let signs = match settings.get("commit.gpgsign") {
+            Some(_) => settings.is_on("commit.gpgsign"),
+            None => {
+                let own = self.at_top(&["config", "--type=bool", "--get", "commit.gpgSign"]);
+                own.is_ok_and(|value| line(value) == "true")
+            }
+        };
+        if signs {
             left_out.push("Your commits are signed. The ones that Flab makes aren’t.");
         }
         left_out
@@ -391,6 +424,7 @@ impl Repository {
             "-z",
             "--no-renames",
             "--untracked-files=all",
+            "--ignore-submodules=dirty",
             "--",
         ];
         arguments.extend(places.iter().map(String::as_str));
@@ -447,8 +481,9 @@ impl Repository {
                 }
             };
             // As a checkout would write it.
+            self.check_filters(&[path.to_owned()])?;
             let object = format!("{commit}:{path}");
-            let bytes = self.command(true, &["cat-file", "--filters", &object]);
+            let bytes = self.command(&["cat-file", "--filters", &object]);
             let bytes = run(bytes, None)?;
             files.insert(name, File { bytes, runs });
         }
@@ -459,7 +494,7 @@ impl Repository {
     pub(crate) fn before(&self, tool: &str, commit: &str) -> Result<Files> {
         let commit = self.commit(commit)?;
         let parent = format!("{commit}^^{{commit}}");
-        match self.git(&["rev-parse", "--verify", "--quiet", &parent]) {
+        match self.at_top(&["rev-parse", "--verify", "--quiet", &parent]) {
             Ok(parent) => self.then(tool, &line(parent)),
             Err(_) => Ok(Files::new()),
         }
@@ -492,7 +527,7 @@ impl Repository {
         // One process for all of them.
         let mut asked = objects.join("\n");
         asked.push('\n');
-        let bytes = self.command(true, &["cat-file", "--batch"]);
+        let bytes = self.command(&["cat-file", "--batch"]);
         let answer = run(bytes, Some(asked.as_bytes()))?;
         let mut rest = answer.as_slice();
         let broken = || Error::Failed("Git didn't answer as expected".to_owned());
@@ -524,8 +559,22 @@ impl Repository {
             return Ok(None);
         }
         let object = format!("{head}:{path}");
-        let bytes = self.command(true, &["cat-file", "--filters", &object]);
+        self.check_filters(&[path])?;
+        let bytes = self.command(&["cat-file", "--filters", &object]);
         run(bytes, None).map(Some)
+    }
+
+    /// Fails if only the settings of the repository name the program that Git sends one of these
+    /// files through. Flab starts none that is named there, so it would take one content for another.
+    fn check_filters(&self, paths: &[String]) -> Result<()> {
+        if let Some(path) = self.view.unfiltered(paths)?.first() {
+            return Err(refused(format!(
+                "Git sends {path} through a program that only the settings of your Flab repository \
+                 name, and Flab starts none that is named there. If you trust the program, name it in \
+                 your own settings, with `git config --global`"
+            )));
+        }
+        Ok(())
     }
 
     fn commit(&self, commit: &str) -> Result<String> {
@@ -533,7 +582,8 @@ impl Repository {
         let known = is_hash
             .then(|| {
                 let name = format!("{commit}^{{commit}}");
-                self.git(&["rev-parse", "--verify", "--quiet", &name]).ok()
+                self.at_top(&["rev-parse", "--verify", "--quiet", &name])
+                    .ok()
             })
             .flatten();
         known
@@ -542,7 +592,7 @@ impl Repository {
     }
 
     fn head(&self) -> Option<String> {
-        let head = self.git(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
+        let head = self.at_top(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
         head.ok().map(line)
     }
 
@@ -580,7 +630,7 @@ impl Repository {
             .iter()
             .map(|change| format!("{}:{place}\n", change.commit))
             .collect();
-        let kinds = self.command(true, &["cat-file", "--batch-check=%(objecttype)"]);
+        let kinds = self.command(&["cat-file", "--batch-check=%(objecttype)"]);
         let kinds = text(run(kinds, Some(asked.as_bytes()))?);
         for (change, kind) in changes.iter_mut().zip(kinds.lines()) {
             // A folder of a tool, or one file.
@@ -599,6 +649,7 @@ impl Repository {
             "-z",
             "--no-renames",
             "--untracked-files=all",
+            "--ignore-submodules=dirty",
             "--",
             &place,
         ])?;
@@ -703,16 +754,17 @@ impl Repository {
         if new.is_empty() {
             return Ok(());
         }
+        self.check_filters(&new)?;
         let asked = new.join("\0");
-        let mut ignored = self.command(true, &["check-ignore", "--verbose", "-z", "--stdin"]);
+        let mut ignored = self.command(&["check-ignore", "--verbose", "-z", "--stdin"]);
         // This command takes paths as they are, and refuses to be told so.
         ignored.env_remove("GIT_LITERAL_PATHSPECS");
-        let (code, ignored, said) = output(&mut ignored, Some(asked.as_bytes()))?;
+        let answer = ask(ignored, Some(asked.as_bytes()))?;
         // 1 means that there are none.
-        if !matches!(code, Some(0 | 1)) {
-            return Err(failed(&said));
-        }
-        let ignored = text(ignored);
+        let ignored = match answer.code {
+            Some(1) => String::new(),
+            _ => text(answer.good()?),
+        };
         let mut fields = ignored.split('\0');
         if let (Some(file), Some(line), Some(rule), Some(path)) =
             (fields.next(), fields.next(), fields.next(), fields.next())
@@ -735,6 +787,7 @@ impl Repository {
         edits: &Edits,
         [keep, message]: [&str; 2],
     ) -> Result<String> {
+        self.view.check_for_writing("HEAD")?;
         let folder = self.flab.join(self.root).join(tool);
         let git_dir = self.index.parent().expect("it is a file in a folder");
         let scratch = tempfile::Builder::new().prefix("flab-").tempdir_in(git_dir);
@@ -750,13 +803,13 @@ impl Repository {
             let tree = line(self.with_index(&own, &["write-tree"], None)?);
             let mut arguments = vec!["commit-tree", "--no-gpg-sign", &tree];
             if let Some(parent) = &last {
-                let before = self.git(&["rev-parse", &format!("{parent}^{{tree}}")])?;
+                let before = self.at_top(&["rev-parse", &format!("{parent}^{{tree}}")])?;
                 if line(before) == tree {
                     return Ok(());
                 }
                 arguments.extend(["-p", parent]);
             }
-            let made = run(self.command(true, &arguments), Some(message.as_bytes()))?;
+            let made = run(self.command(&arguments), Some(message.as_bytes()))?;
             last = Some(line(text(made)));
             Ok(())
         };
@@ -783,10 +836,10 @@ impl Repository {
             Some(&entries),
         )?;
 
+        self.view.check_for_writing("HEAD")?;
         let done = write_files(&folder, edits).and_then(|()| {
             let old = head.as_deref().unwrap_or(NOTHING);
-            let reason = format!("flab: {message}");
-            self.git(&["update-ref", "-m", &reason, "HEAD", &last, old])
+            self.at_top(&["update-ref", "-m", REASON, "HEAD", &last, old])
         });
         if let Err(error) = done {
             let before = edits.keys().map(|name| {
@@ -797,18 +850,23 @@ impl Repository {
             return Err(error);
         }
         fs::rename(&theirs, &self.index).map_err(at(&self.index))?;
+        self.view.place().still()?;
         Ok(last)
     }
 
     /// Stores the files, and returns the lines that put them into an index.
     fn entries(&self, tool: &str, edits: &Edits) -> Result<String> {
+        let stored = edits.iter().filter(|(_, file)| file.is_some());
+        let stored: Vec<_> = stored.map(|(name, _)| self.path_of(tool, name)).collect();
+        self.check_filters(&stored)?;
+        self.view.prepare_filters(&stored)?;
         let mut entries = String::new();
         for (name, file) in edits {
             let path = self.path_of(tool, name);
             match file {
                 Some(File { bytes, runs }) => {
                     let at = format!("--path={path}");
-                    let store = self.command(true, &["hash-object", "-w", "--stdin", &at]);
+                    let store = self.command(&["hash-object", "-w", "--stdin", &at]);
                     let hash = line(text(run(store, Some(bytes))?));
                     let mode = if *runs { "100755" } else { "100644" };
                     entries += &format!("{mode} {hash}\t{path}\0");
@@ -854,40 +912,23 @@ impl Repository {
         Ok(now)
     }
 
-    fn git_path(&self, file: &str) -> Result<PathBuf> {
-        let path = self.git(&["rev-parse", "--git-path", file])?;
-        Ok(self.flab.join(line(path)))
-    }
-
-    fn git(&self, arguments: &[&str]) -> Result<String> {
-        let mut command = self.command(true, arguments);
-        run(command.current_dir(&self.flab), None).map(text)
-    }
-
     pub(crate) fn at_top(&self, arguments: &[&str]) -> Result<String> {
-        run(self.command(true, arguments), None).map(text)
+        run(self.command(arguments), None).map(text)
     }
 
     fn with_index(&self, index: &Path, arguments: &[&str], input: Option<&str>) -> Result<String> {
-        let mut command = self.command(true, arguments);
+        let mut command = self.command(arguments);
         let input = input.map(str::as_bytes);
-        run(command.env("GIT_INDEX_FILE", index), input).map(text)
+        command.env("GIT_INDEX_FILE", index);
+        run(command, input).map(text)
     }
 
-    fn command(&self, without_hooks: bool, arguments: &[&str]) -> Command {
-        let mut command = Command::new("git");
-        if without_hooks {
-            command.args(["-c", "core.hooksPath=/dev/null"]);
-        }
-        command
-            .args(["-c", "core.fsmonitor=false"])
-            .args(arguments)
-            .current_dir(&self.top)
-            .env("GIT_LITERAL_PATHSPECS", "1")
-            .env("GIT_OPTIONAL_LOCKS", "0")
-            .env("GIT_TERMINAL_PROMPT", "0");
-        for name in PLACES {
-            command.env_remove(name);
+    fn command(&self, arguments: &[&str]) -> Command {
+        let mut command = self.view.git();
+        command.args(arguments).env("GIT_LITERAL_PATHSPECS", "1");
+        // A commit has the name of the person, and the log of a branch has Flab's.
+        if arguments.contains(&"commit-tree") || arguments.contains(&"var") {
+            in_the_persons_name(&mut command);
         }
         command
     }
@@ -895,26 +936,35 @@ impl Repository {
 
 /// Makes a repository of the files in a folder, with one commit in the name of Flab.
 pub fn begin(folder: &Path) -> Result<()> {
-    let repository = Repository {
-        root: TOOLS,
-        flab: folder.to_owned(),
-        top: folder.to_owned(),
-        prefix: String::new(),
-        index: PathBuf::new(),
-    };
-    repository.git(&["init", "--quiet", "--initial-branch=main", "--template="])?;
+    init(folder)?;
+    let config = folder.join(".git/config");
     for (name, value) in [
         ("user.name", "Flab"),
         ("user.email", "flab@localhost"),
         ("commit.gpgSign", "false"),
         ("core.autocrlf", "false"),
     ] {
-        repository.git(&["config", name, value])?;
+        let mut set = outside(folder);
+        set.args(["config", "--file"]).arg(&config);
+        set.args([name, value]);
+        run(set, None)?;
     }
-    // Whatever the person's own settings leave out belongs to it too.
-    repository.git(&["add", "--all", "--force"])?;
-    repository.git(&["commit", "--quiet", "--message=Start"])?;
+    for arguments in [
+        // Whatever the person's own settings leave out belongs to it too.
+        ["add", "--all", "--force"].as_slice(),
+        &["commit", "--quiet", "--no-gpg-sign", "--message=Start"],
+    ] {
+        let mut command = in_a_new(folder);
+        command.args(arguments);
+        run(command, None)?;
+    }
     Ok(())
+}
+
+fn init(folder: &Path) -> Result<()> {
+    let mut init = in_a_new(folder);
+    init.args(["init", "--quiet", "--initial-branch=main", "--template="]);
+    run(init, None).map(drop)
 }
 
 /// Makes a repository of the files in a folder that is given away, with one commit by this author,
@@ -928,8 +978,8 @@ pub(crate) fn begin_shared(
 ) -> Result<String> {
     let date = format!("{} +0000", jiff::Timestamp::now().as_second());
     let git = |arguments: &[&str]| {
-        let mut command = Command::new("git");
-        command.env_clear().current_dir(folder);
+        let mut command = in_a_new(folder);
+        command.env_clear();
         if let Some(path) = std::env::var_os("PATH") {
             command.env("PATH", path);
         }
@@ -952,7 +1002,8 @@ pub(crate) fn begin_shared(
         ] {
             command.args(["-c", setting]);
         }
-        run(command.args(arguments), None).map(|printed| line(text(printed)))
+        command.args(arguments);
+        run(command, None).map(|printed| line(text(printed)))
     };
     git(&["init", "--quiet", "--initial-branch=main", "--template="])?;
     git(&["add", "--all", "--force"])?;
@@ -962,39 +1013,8 @@ pub(crate) fn begin_shared(
 }
 
 /// Runs a git command that has to succeed, and gives back what it printed.
-fn run(mut command: impl BorrowMut<Command>, input: Option<&[u8]>) -> Result<Vec<u8>> {
-    match output(command.borrow_mut(), input)? {
-        (Some(0), printed, _) => Ok(printed),
-        (_, _, said) => Err(failed(&said)),
-    }
-}
-
-/// Runs a git command to its end. Returns its code, what it printed, and its complaints.
-fn output(command: &mut Command, input: Option<&[u8]>) -> Result<(Option<i32>, Vec<u8>, Vec<u8>)> {
-    let broken = |error: io::Error| Error::Failed(format!("git: {error}"));
-    command.stdout(Stdio::piped()).stderr(Stdio::piped());
-    command.stdin(if input.is_some() {
-        Stdio::piped()
-    } else {
-        Stdio::null()
-    });
-    let mut child = command.spawn().map_err(broken)?;
-    let stdin = child.stdin.take();
-    let output = std::thread::scope(|scope| {
-        scope.spawn(move || {
-            // If git doesn't want all of it, it says why.
-            let _ = stdin
-                .zip(input)
-                .map(|(mut stdin, input)| stdin.write_all(input));
-        });
-        child.wait_with_output()
-    });
-    let output = output.map_err(broken)?;
-    Ok((output.status.code(), output.stdout, output.stderr))
-}
-
-fn failed(said: &[u8]) -> Error {
-    Error::Failed(format!("git: {}", String::from_utf8_lossy(said).trim()))
+fn run(command: Command, input: Option<&[u8]>) -> Result<Vec<u8>> {
+    Ok(ask(command, input)?.good()?)
 }
 
 fn text(bytes: Vec<u8>) -> String {

@@ -1237,7 +1237,7 @@ Every workspace has the layout that suits its work, and all of them share one th
 - **Paper** (light) and **Night** (dark) are the default. They are one design and follow the system setting.
 - **Ink** and **Blueprint** are optional.
 - Each kind of thing, such as a run or a product, has its own colour in every theme.
-- Where the navigation sits (side, top, narrow bar or dock) is a separate setting. The default is the side.
+- Where the navigation sits (as it fits, side, top, narrow bar or dock) is a separate setting. The default is as it fits: the side, and the narrow bar in Work.
 
 ## The default view
 
