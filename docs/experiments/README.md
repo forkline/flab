@@ -107,6 +107,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 151 | [How do T3 Code and Flab compare in use?](0151-a-walk-through-t3-code-and-flab.md) | One walk through both with small tasks. T3 Code shows more without a press, and a change is easier to read. Flab is ahead in private copies, messages that wait, and approvals that show the change. |
 | 152 | [What does it cost to count what a private copy holds?](0152-counting-what-a-private-copy-holds.md) | Git compares with an index of the paths that a branch would have, which stores nothing: about 1 s for 50,000 files of 4 kB. It grows with all files of the copy. |
 | 155 | [Where did the words go that were typed after a press in a tool?](0155-the-words-typed-after-a-press-in-a-tool.md) | Flab took the keyboard out of the tool and gave it back a moment later, and keys in between were lost. Now it hears of the press first. |
+| 156 | [Does the list beside the conversation keep up with 1,000 conversations?](0156-a-list-of-1000-on-the-page.md) | Yes: another one shows 38 ms after a press, and one that asks is in the list after 0.7 s. A reload takes 1.6 s. |
 | 159 | [Which browsers go to `http://0.0.0.0`?](0159-which-browsers-go-to-0.0.0.0.md) | Chromium does, WebKit doesn't: it asks the server for nothing. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).

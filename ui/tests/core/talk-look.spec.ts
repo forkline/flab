@@ -1,7 +1,7 @@
 /** The conversation on a phone, in both themes, with other agents, and as a copy of your own. */
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
-import { command, slot, tool } from '../flab.ts'
+import { command, slot } from '../flab.ts'
 import { expectReadable, fits, frameOf, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Step } from './bench.ts'
@@ -14,6 +14,7 @@ import {
   openTalk,
   press,
   readAll,
+  rowOf,
   status,
   strip,
   talk,
@@ -37,7 +38,7 @@ test('the list that comes with the first conversation marks it, and opens it aga
   await openTalk(page, bench)
   await expect(slot(page, 'Conversations')).toHaveCount(0)
   await write(page, 'Good morning')
-  const row = tool(page, 'Conversations').getByRole('button', { name: /^Good morning/ })
+  const row = rowOf(page, /^Good morning/)
   await expect(row).toHaveAttribute('aria-current', 'true')
   await expect(talk(page).getByText('Hello.')).toBeVisible()
   await command(page, 'New conversation')
@@ -73,7 +74,7 @@ test.describe('on a phone', () => {
     await page.goBack()
     await expect(page.getByRole('heading', { name: 'Runs', level: 1 })).toBeVisible()
     await work.tap()
-    const row = tool(page, 'Conversations').getByRole('button', { name: /^Test it/ })
+    const row = rowOf(page, /^Test it/)
     await expect(row).toBeVisible()
     await expect(slot(page, 'Conversation')).toBeHidden()
     await page.reload()
@@ -162,9 +163,9 @@ test('the conversation and the list of Work are next to each other on a small la
   await page.setViewportSize({ width: 1280, height: 720 })
   await openTalk(page, bench)
   await write(page, 'Hello')
-  await expect(page.locator('main iframe:visible')).toHaveCount(2)
+  await expect(rowOf(page, /^Hello/)).toBeVisible()
+  await expect(page.locator('main iframe:visible')).toHaveCount(1)
   expect(await sticksOut(page)).toEqual(fits)
-  expect(await sticksOut(await frameOf(page, 'Conversations'))).toEqual(fits)
   expect(await sticksOut(await frameOf(page, 'Conversation'))).toEqual(fits)
 })
 

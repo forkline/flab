@@ -9,6 +9,7 @@ import type { ConversationSummary, Ref } from '@forkline/flab-tool'
 import { onDestroy, tick, untrack } from 'svelte'
 import { when } from '../shared.ts'
 import { exactly, untitled, visibly } from '../visibly.ts'
+import { becameOf } from './removing.ts'
 import type { TalkServices } from './services.ts'
 import type { Found, FoundIn, How, LeftOver, Removal } from './source.ts'
 import { Steady } from './steady.svelte.ts'
@@ -167,31 +168,25 @@ function said(how: How, removal: Removal) {
 }
 
 /**
- * What takes longer than a request waits for goes on without it, so this asks until it is done.
- * Without `sure`, asking changes nothing that wasn't decided. It ends with this page, or with the
- * next thing that is removed.
+ * What takes longer than a request waits for goes on without it, so this asks until it is done. It
+ * ends with this page, or with the next thing that is removed.
  */
 let waits = 0
 onDestroy(() => waits++)
 async function askAgain(id: string, how: How) {
   const mine = ++waits
-  while (mine === waits) {
-    await new Promise((again) => setTimeout(again, 2000))
-    if (mine !== waits) return
-    const outcome = await talks.remove(id, how)
-    if (mine !== waits) return
-    let removal = outcome.result === 'done' ? outcome.value : undefined
-    // It isn't there to be asked about, or has no copy that could be removed any more.
-    if (outcome.result === 'refused' && (how === 'remove-copy' || (await talks.isGone(id))))
-      removal = { done: true }
-    if (!removal || removal.going_on) continue
-    // With `loses`, nothing was decided, so there is nothing to wait for.
-    if (removal.done) notice = said(how, removal)
-    else notice = ''
-    void load()
-    void search()
-    return
+  const became = await becameOf(talks, id, how, () => mine !== waits)
+  if (mine !== waits) return
+  if (!became || ('going_on' in became && became.going_on))
+    notice += ' That takes long. Open this list again later to see if it is done.'
+  else if ('refused' in became) {
+    notice = ''
+    problem = became.refused
   }
+  // With `loses`, nothing was decided, so there is nothing to wait for.
+  else notice = became.done ? said(how, became) : ''
+  void load()
+  void search()
 }
 
 async function confirm(event: MouseEvent) {
@@ -612,8 +607,10 @@ function show(ref: Ref, at?: number) {
     overflow-wrap: anywhere;
   }
 
+  /* Without a radius of its own, the ring around a long title would be cut into its words. */
   .title {
     min-height: 32px;
+    border-radius: var(--flab-shape-item);
     font-weight: 600;
   }
 
