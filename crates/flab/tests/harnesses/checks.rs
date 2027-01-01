@@ -10,8 +10,8 @@ use std::time::Duration;
 use flab_fake_model::Reply;
 use flab_runner::Description;
 use flab_runner::harness::{
-    CHOOSE_MODE, CHOOSE_MODEL, CONTINUE_SESSION, DELETE_SESSION, Holder, SAY_IF_WORKING,
-    SHOW_AGENTS,
+    CHOOSE_MODE, CHOOSE_MODEL, CONTINUE_SESSION, DELETE_SESSION, Holder, LIST_TASKS,
+    SAY_IF_WORKING, SHOW_AGENTS,
 };
 use flab_runner::talk::{Choice, State, What};
 use serde_json::{Value, json};
@@ -23,13 +23,14 @@ use crate::bench::{Chat, Harness, StartMode, folder, until};
 type Check = fn(&Case, Result<(), &str>) -> Result<(), String>;
 
 /// By the names that the descriptions use. An operation of a description without a line here fails.
-const CHECKS: [(&str, Check); 6] = [
+const CHECKS: [(&str, Check); 7] = [
     (CONTINUE_SESSION, continue_session),
     (DELETE_SESSION, delete_session),
     (SAY_IF_WORKING, say_if_working),
     (SHOW_AGENTS, show_agents),
     (CHOOSE_MODEL, choose_model),
     (CHOOSE_MODE, choose_mode),
+    (LIST_TASKS, list_tasks),
 ];
 
 /// More modes than an engine of the tests has.
@@ -314,6 +315,38 @@ fn say_if_working(case: &Case, can: Result<(), &str>) -> Result<(), String> {
             )
         }
     }
+}
+
+/// The list that the model sets is the conversation's, and an empty one takes it away. Where the
+/// description says that it can't, there is none.
+fn list_tasks(case: &Case, can: Result<(), &str>) -> Result<(), String> {
+    let all = [("Read the file", "completed"), ("Answer", "in_progress")];
+    let tasks = case.harness.tasks;
+    let script = [tasks(&all), text("Set."), tasks(&[]), text("Emptied.")];
+    let chat = Chat::new(case.harness, script)?;
+    chat.message("Keep a list.")?;
+    let mut runner = chat.runner()?;
+    chat.turn(&mut runner)?;
+    let list = || -> Result<Vec<_>, String> {
+        let entries = chat.look()?.tasks.entries.into_iter();
+        Ok(entries.map(|one| (one.text, one.status)).collect())
+    };
+    let first = list()?;
+    if can.is_err() {
+        return require(first.is_empty(), format!("there is a list: {first:?}"));
+    }
+    let expected = all.map(|(content, status)| (content.to_owned(), status.to_owned()));
+    require(
+        first == expected,
+        format!("the list that the model set reads as {first:?}"),
+    )?;
+    chat.message("Empty it.")?;
+    chat.turn(&mut runner)?;
+    let then = list()?;
+    require(
+        then.is_empty(),
+        format!("after it was emptied it is {then:?}"),
+    )
 }
 
 /// The subagent is on the map, and done.

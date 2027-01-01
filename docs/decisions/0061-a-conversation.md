@@ -206,6 +206,19 @@ While a turn works, and after one that was cut off or failed, it adds that the n
 
 **By itself Flab says it only from 80% on,** in [one quiet line below the field](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field). Engines make a summary of what was said earlier before the context is full: Claude Code at 92 to 97% of it in [experiment 133](../experiments/0133-how-full-an-engine-says-its-context-is.md). Details can get lost then, so the line says that, and names the engine as the one that does it. There is no line from an unsure size. A screen reader hears once that the context gets full, and gets the numbers as the description of the list.
 
+### The agent's list of tasks
+
+**Built on 1 January 2027.** An agent can keep a list of what it has to do, where its engine has one ([0007](0007-acp-for-engines.md#a-harness-describes-itself)). A conversation gives it as `tasks`: `entries` with `text` and `status`, and `left_out` for those that are too many. It is missing while there is none. It follows from the record, so it is the same after a reload and after a restart. A tool of your own doesn't get it.
+
+**You see how far it is in the field,** on a button such as "Tasks 2/5", beside "+": those that are completed, of those that weren't cancelled. A press opens the list.
+
+- **Nothing moves when it arrives, grows or ends.** The row of the field is always there and has one height, and the button is on the side where nothing else gives way. Above the field, a list would push what you read and the answers of a question. A line of its own below would move the field when it arrives. In a narrow window the button has no word, only a sign and the numbers.
+- **Where a narrow or low window shows the field as one line, while a question is open,** the button isn't there, like "+".
+- **The open list keeps its size,** and what is added to it scrolls. If the agent empties it while you look, it says so, and the button goes once you close it. A question that arrives closes it, so that it doesn't cover the answers.
+- **Each status has a sign and words for a screen reader.** What is in progress or cancelled says so in words too, and a status that Flab doesn't know is shown as the engine calls it.
+- **It is the list as the agent left it.** A task can stay "in progress" after the turn ended.
+- **A screen reader hears once that there is a list,** and gets how far it is as the name of the button.
+
 ### What each command does
 
 The list of the engine and the model has all of the engine's commands behind one press, until there is a menu at `/` ([W17](../plans/workspace-and-harnesses.md#the-parts)). It says that the words are the engine's or the repository's and not Flab's, and shows them as text only. That sentence stays in view, however long the list is. A command without a description says so.

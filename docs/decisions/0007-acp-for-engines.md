@@ -1,6 +1,6 @@
 # 0007. Engines connect over ACP, isolation is theirs, and Flab asks them when a turn has ended
 
-**Accepted** on 23 December 2026. When a turn has ended was added on 24 December 2026, and the description of a harness on 31 December 2026.
+**Accepted** on 23 December 2026. When a turn has ended was added on 24 December 2026, the description of a harness on 31 December 2026, and the list of tasks on 1 January 2027.
 
 ## Context
 
@@ -59,6 +59,17 @@ It comes from the command, the answer to `initialize` and the answer that opens 
 
 - **OpenCode says 200,000 for a model whose size nobody told it,** and a model can have exactly that. So this one size comes with `size_unsure: true`: show `used`, and warn of nothing from it. After a summary that went through, OpenCode says nothing until the next turn, so what it said before is dropped ([experiment 133](../experiments/0133-how-full-an-engine-says-its-context-is.md)).
 - **For Claude Code only what the adapter marks as said of the session counts** ([0100](0100-claude-code-through-an-adapter-of-flabs-own.md#what-building-it-settled)). Records from before have a size that can be too large.
+
+**The agent's list of tasks goes through the harness too** ([D14](../plans/workspace-and-harnesses.md), agreed on 1 January 2027). Both engines have it switched off, and switching it on gives the model a tool that it lacks otherwise. What a person sees of it is in [0061](0061-a-conversation.md#the-agents-list-of-tasks).
+
+- **Only for a conversation.** The same code starts the engine of a stage of a run and of "Try it". Those get the engine as it was.
+- **It is a variable of the engine's process,** which the harness of the command names. Flab writes into no settings of yours. What your environment sets counts, and Flab adds only what it leaves open.
+- **For Claude Code** the variables are in [0100](0100-claude-code-through-an-adapter-of-flabs-own.md#what-building-it-settled).
+- **For OpenCode** it is `todo`, added to your `OPENCODE_FLAGS`. `experimental.todo` in `OPENCODE_CONFIG_CONTENT` switches the same, but OpenCode reads all of its experimental settings from the one source that wins, so the others of yours would stop counting ([research](../research/opencode.md#settings-that-it-calls-experimental)). The variable also wins over `experimental.todo: false` in a file, so Flab adds nothing if a file that OpenCode reads says that.
+- **The description says whether a session got it,** as `list_tasks`: it can, or it can't, such as because of what you set. In a run, and for an engine that Flab doesn't know, it says nothing. The page shows a list where there is one, and asks no name.
+- **There is one shape, ACP's `plan`:** entries with a text and a status, and the whole list each time. Claude Code's adapter is Flab's own and sends that. OpenCode never does: its list is in the input of an ordinary tool call, and its harness reads it from there once that call ran to its end. Both are translated when the record is read, like [how full the context is](#a-harness-describes-itself). The record keeps what the engine said, so a newer Flab can read more of it.
+- **The list is the latest of the main agent, in its session.** An empty one is a list too: it takes the one before away. A new session, and one that is lost, have none.
+- **It is a stranger's text:** cleaned, at most 100 entries of 500 characters each, and how many were left out is said. A status that Flab doesn't know stays as it is.
 
 **It survives a newer Flab.** Fields, operations and values that a version doesn't know are kept when it reads and writes them again. A field or an operation whose value has another type than the version expects counts as unknown, and isn't written again. The rest stays. Neither makes a line of the record unreadable. If what is there isn't a description at all, only the description is left out.
 

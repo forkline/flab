@@ -53,6 +53,16 @@ pub fn call(id: &str, tool: &str, input: &Value) -> Map<String, Value> {
     call
 }
 
+/// The list that `TodoWrite` sets, as the entries of ACP's `plan`. Each needs a priority there, which
+/// Claude Code's tasks don't have.
+pub fn plan(input: &Value) -> Option<Value> {
+    let todos = input["todos"].as_array()?;
+    let entries = todos.iter().map(
+        |one| json!({"content": one["content"], "priority": "medium", "status": one["status"]}),
+    );
+    Some(entries.collect())
+}
+
 /// Keeps the beginning and the end, and says how much is missing.
 pub fn cut(text: &str, most: usize) -> String {
     if text.len() <= most {

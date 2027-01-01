@@ -209,6 +209,9 @@ pub struct Details {
     /// isn't in here. The text is the engine's, cut and cleaned.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub command_descriptions: BTreeMap<String, String>,
+    /// The main agent's list of tasks, the latest one. Missing while there is none.
+    #[serde(default, skip_serializing_if = "flab_runner::talk::Tasks::is_empty")]
+    pub tasks: flab_runner::talk::Tasks,
     /// Working copies that the engine made beside Flab's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elsewhere: Vec<flab_runner::talk::Elsewhere>,
@@ -1575,6 +1578,7 @@ pub(crate) fn read(
         unasked: report.unasked,
         commands: report.commands,
         command_descriptions: report.command_descriptions,
+        tasks: report.tasks,
         elsewhere: flab_runner::talk::elsewhere(dir),
         copy_removed: removal::copy_removed_so_far(dir),
         kept_diff: removal::kept_diff(dir, id),

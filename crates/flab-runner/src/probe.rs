@@ -64,6 +64,7 @@ pub async fn try_engine(
         forms: false,
         blocks: false,
         keeps,
+        lists: false,
     };
     let live = Live::default();
     // Nothing is sent to it, so it has nothing to ask.

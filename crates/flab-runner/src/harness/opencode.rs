@@ -2,7 +2,9 @@
 //! `docs/research/opencode.md`.
 
 use std::collections::HashSet;
-use std::path::Path;
+use std::fs::File;
+use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use agent_client_protocol as acp;
@@ -15,11 +17,11 @@ use serde_json::{Value, json};
 use tokio::process::Command;
 
 use super::{
-    BuiltIn, Check, Checking, Description, Harness, Holder, LONGEST_VERSION, SAY_IF_WORKING,
-    SHOW_AGENTS, SigningIn,
+    BuiltIn, Check, Checking, Description, Harness, Holder, LONGEST_VERSION, ListCalls, ListSwitch,
+    SAY_IF_WORKING, SHOW_AGENTS, SigningIn, Theirs, plan_in,
 };
 use crate::models::shown;
-use crate::talk::ContextUse;
+use crate::talk::{ContextUse, Tasks};
 
 /// Its own notification about a subagent.
 pub(crate) const CHILD_UPDATE: &str = "opencode/session/child_update";
@@ -45,6 +47,15 @@ const TOOLS_READ: Duration = Duration::from_millis(500);
 const ASK_LIMIT: Duration = Duration::from_secs(10);
 /// As much of each of those answers is read.
 const MOST_SAID: usize = 1 << 20;
+/// Its tool that sets its list of tasks, which it calls experimental. As many calls of it are
+/// remembered until they end.
+const LIST_TOOL: &str = "todowrite";
+const LIST_CALLS: usize = 8;
+/// Its flags, with commas between them. `todo` switches that tool on, and `-todo` off. See
+/// `docs/research/opencode.md`.
+const FLAGS: &str = "OPENCODE_FLAGS";
+/// As much of a settings file is read.
+const MOST_SETTINGS: u64 = 1 << 20;
 /// Settings of its own that a person's environment can name.
 const SETTINGS_FROM: [&str; 4] = [
     "OPENCODE_CONFIG",
@@ -134,6 +145,71 @@ impl Harness for OpenCode {
             said.size_unsure = said.size == TAKEN_SIZE;
             Some(said)
         })
+    }
+
+    /// A flag in a variable, added to the person's own flags. Its settings could switch it on too,
+    /// but what Flab passed there would take the place of all experimental settings of theirs.
+    fn list_of_tasks(&self, folder: &Path, theirs: Theirs) -> Option<ListSwitch> {
+        let switch = |variables: Vec<(&'static str, String)>, gives| {
+            Some(ListSwitch {
+                of: self.id(),
+                variables,
+                gives,
+            })
+        };
+        let flags = theirs(FLAGS).unwrap_or_default();
+        let Some(flags) = flags.to_str() else {
+            return switch(Vec::new(), Err("Flab can’t read your OPENCODE_FLAGS"));
+        };
+        let named = || flags.split(',').map(str::trim);
+        if named().any(|one| one == "-todo") {
+            let why = "your OPENCODE_FLAGS keeps its list of tasks off";
+            return switch(Vec::new(), Err(why));
+        }
+        if named().any(|one| one == "todo") {
+            return switch(Vec::new(), Ok(()));
+        }
+        if says_no(folder, theirs) {
+            let why = "a settings file of yours for OpenCode keeps its list of tasks off";
+            return switch(Vec::new(), Err(why));
+        }
+        let all = match flags.trim() {
+            "" => "todo".to_owned(),
+            theirs => format!("{theirs},todo"),
+        };
+        switch(vec![(FLAGS, all)], Ok(()))
+    }
+
+    /// It never sends `plan`. The list is the input of a call of its tool, and counts once that ran
+    /// to its end: one that failed or that was refused changed nothing. Only the start of a call
+    /// names the tool.
+    fn tasks_in(&self, update: &Value, calls: &mut ListCalls) -> Option<Tasks> {
+        let id = update["toolCallId"].as_str();
+        let set = || Tasks::said(&update["rawInput"]["todos"]);
+        match (update["sessionUpdate"].as_str(), id) {
+            (Some("tool_call"), Some(id)) if update["name"] == LIST_TOOL => {
+                if calls.len() >= LIST_CALLS {
+                    calls.remove(0);
+                }
+                calls.push((id.to_owned(), set()));
+                None
+            }
+            (Some("tool_call_update"), Some(id)) => {
+                let at = calls.iter().position(|(one, _)| one == id)?;
+                if let Some(said) = set() {
+                    calls[at].1 = Some(said);
+                }
+                match update["status"].as_str() {
+                    Some("completed") => calls.remove(at).1,
+                    Some("failed") => {
+                        calls.remove(at);
+                        None
+                    }
+                    _ => None,
+                }
+            }
+            _ => plan_in(update),
+        }
     }
 
     fn client_option(&self) -> Option<&'static str> {
@@ -227,6 +303,98 @@ impl Harness for OpenCode {
             only_installed: None,
         })
     }
+}
+
+/// Whether a settings file that it reads for this folder says `experimental.todo: false`. Any one
+/// counts, also one that another file would count over: then Flab leaves it to OpenCode.
+fn says_no(folder: &Path, theirs: Theirs) -> bool {
+    let named = |name| {
+        let value = theirs(name).filter(|value| !value.is_empty());
+        value.map(PathBuf::from)
+    };
+    let config = named("XDG_CONFIG_HOME").filter(|config| config.is_absolute());
+    let config = config.or_else(|| Some(named("HOME")?.join(".config")));
+    let mut folders: Vec<_> = config
+        .map(|config| config.join("opencode"))
+        .into_iter()
+        .collect();
+    folders.extend(named("OPENCODE_CONFIG_DIR"));
+    folders.push("/etc/opencode".into());
+    let own = folder.ancestors();
+    folders.extend(own.flat_map(|one| [one.to_owned(), one.join(".opencode")]));
+    let files = folders.iter();
+    let files =
+        files.flat_map(|one| ["opencode.json", "opencode.jsonc"].map(|name| one.join(name)));
+    let mut files = files.chain(named("OPENCODE_CONFIG").map(|file| folder.join(file)));
+    let content = theirs("OPENCODE_CONFIG_CONTENT");
+    let content = content.as_ref().and_then(|content| content.to_str());
+    content.is_some_and(keeps_off)
+        || files.any(|file| settings(&file).is_some_and(|text| keeps_off(&text)))
+}
+
+/// Only of a file, so that a link of a repository to a device doesn't take all memory or for ever.
+fn settings(file: &Path) -> Option<String> {
+    if !file.metadata().is_ok_and(|about| about.is_file()) {
+        return None;
+    }
+    let mut text = String::new();
+    let open = File::open(file).ok()?;
+    open.take(MOST_SETTINGS).read_to_string(&mut text).ok()?;
+    Some(text)
+}
+
+fn keeps_off(text: &str) -> bool {
+    let read: Result<Value, _> = serde_json::from_str(&plain_json(text));
+    read.is_ok_and(|all| all["experimental"]["todo"] == false)
+}
+
+/// JSON with comments and with commas before an end, as OpenCode takes its settings, without them.
+fn plain_json(text: &str) -> String {
+    let mut plain = String::with_capacity(text.len());
+    let mut all = text.trim_start_matches('\u{feff}').chars().peekable();
+    let mut in_text = false;
+    // Where a comma is that only space and comments followed.
+    let mut comma = None;
+    while let Some(c) = all.next() {
+        if in_text {
+            plain.push(c);
+            match c {
+                '\\' => plain.extend(all.next()),
+                '"' => in_text = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '/' if all.peek() == Some(&'/') => {
+                all.by_ref().find(|&c| c == '\n');
+                plain.push('\n');
+            }
+            '/' if all.peek() == Some(&'*') => {
+                all.next();
+                let mut star = false;
+                all.by_ref().find(|&c| {
+                    let ends = star && c == '/';
+                    star = c == '*';
+                    ends
+                });
+                plain.push(' ');
+            }
+            ']' | '}' => {
+                if let Some(at) = comma.take() {
+                    plain.replace_range(at..=at, " ");
+                }
+                plain.push(c);
+            }
+            c if c.is_whitespace() => plain.push(c),
+            c => {
+                comma = (c == ',').then_some(plain.len());
+                in_text = c == '"';
+                plain.push(c);
+            }
+        }
+    }
+    plain
 }
 
 /// What the program prints, if it then ends well.
@@ -365,6 +533,122 @@ mod tests {
             .sign_in_on_press(&command, folder.path())
             .unwrap()
             .await
+    }
+
+    /// Outside of the home folder: the folders above one that an engine works in are looked at for
+    /// settings, and those of the person stay unread.
+    fn outside() -> tempfile::TempDir {
+        tempfile::tempdir_in("/tmp").unwrap()
+    }
+
+    /// What is added to the flags, and whether the session has the list, with these variables.
+    fn switched(folder: &Path, theirs: &[(&str, &str)]) -> (Option<String>, bool) {
+        let read = |name: &str| {
+            let one = theirs.iter().find(|(one, _)| *one == name);
+            one.map(|(_, value)| std::ffi::OsString::from(value))
+        };
+        let mut switch = OpenCode.list_of_tasks(folder, &read).unwrap();
+        assert!(switch.variables.iter().all(|(name, _)| *name == FLAGS));
+        let added = switch.variables.pop().map(|(_, value)| value);
+        (added, switch.gives.is_ok())
+    }
+
+    #[test]
+    fn its_list_of_tasks_is_a_flag_beside_the_persons_own() {
+        let folder = outside();
+        let folder = folder.path();
+        for (theirs, added, gives) in [
+            (None, Some("todo"), true),
+            (Some(" "), Some("todo"), true),
+            (
+                Some("artifacts,-media_blob"),
+                Some("artifacts,-media_blob,todo"),
+                true,
+            ),
+            (Some("all"), Some("all,todo"), true),
+            (Some("a, todo"), None, true),
+            (Some("all,-todo"), None, false),
+        ] {
+            let flags: Vec<_> = theirs.map(|flags| (FLAGS, flags)).into_iter().collect();
+            let expected = (added.map(str::to_owned), gives);
+            assert_eq!(switched(folder, &flags), expected, "{theirs:?}");
+        }
+    }
+
+    #[test]
+    fn a_settings_file_that_says_no_counts() {
+        let temporary = outside();
+        let root = temporary.path();
+        let work = root.join("repository/deeper");
+        let home = root.join("home");
+        fs::create_dir_all(&work).unwrap();
+        let home_variable = home.display().to_string();
+        let theirs = [("HOME", &*home_variable)];
+        let no = "// mine\n{\"experimental\": {\"todo\": false, /* not yet */ },}";
+        for file in [
+            "home/.config/opencode/opencode.json",
+            "repository/opencode.jsonc",
+            "repository/deeper/.opencode/opencode.json",
+        ] {
+            let file = root.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(&file, no).unwrap();
+            assert_eq!(switched(&work, &theirs), (None, false), "{file:?}");
+            let other = r#"{"experimental": {"todo": true}, "a": "todo\": false // ,}"}"#;
+            fs::write(&file, other).unwrap();
+            assert!(switched(&work, &theirs).1, "{file:?}");
+            fs::remove_file(&file).unwrap();
+        }
+        let content = [("HOME", &*home_variable), ("OPENCODE_CONFIG_CONTENT", no)];
+        assert_eq!(switched(&work, &content), (None, false));
+        fs::write(root.join("named.json"), no).unwrap();
+        let named = root.join("named.json").display().to_string();
+        let named = [("HOME", &*home_variable), ("OPENCODE_CONFIG", &*named)];
+        assert_eq!(switched(&work, &named), (None, false));
+    }
+
+    #[test]
+    fn its_list_counts_once_the_call_that_sets_it_ran_to_its_end() {
+        let mut calls = ListCalls::new();
+        let mut heard = |update: Value| OpenCode.tasks_in(&update, &mut calls);
+        let begins = |id: &str, name: &str| {
+            json!({"sessionUpdate": "tool_call", "toolCallId": id, "name": name,
+                "title": name, "status": "pending", "rawInput": {}})
+        };
+        let then = |id: &str, status: &str, more: Value| {
+            let mut update = json!({"sessionUpdate": "tool_call_update", "toolCallId": id,
+                "status": status});
+            for (name, value) in more.as_object().into_iter().flatten() {
+                update[name] = value.clone();
+            }
+            update
+        };
+        let input = |todos: Value| json!({"rawInput": {"todos": todos}});
+        let one = json!([{"content": "Read", "status": "completed"}]);
+
+        assert_eq!(heard(begins("c1", "todowrite")), None);
+        assert_eq!(heard(then("c1", "in_progress", input(one.clone()))), None);
+        let done = then("c1", "completed", json!({"rawOutput": {}}));
+        assert_eq!(heard(done.clone()), Tasks::said(&one));
+        // It ended, so nothing more is said of it.
+        assert_eq!(heard(done), None);
+
+        // One that was refused, or failed, changed nothing.
+        assert_eq!(heard(begins("c2", "todowrite")), None);
+        assert_eq!(heard(then("c2", "in_progress", input(one.clone()))), None);
+        assert_eq!(heard(then("c2", "failed", input(one.clone()))), None);
+
+        // An empty list is one.
+        assert_eq!(heard(begins("c1", "todowrite")), None);
+        assert_eq!(heard(then("c1", "in_progress", input(json!([])))), None);
+        assert_eq!(
+            heard(then("c1", "completed", json!({}))),
+            Some(Tasks::default())
+        );
+
+        // Another tool with such an input is none of it.
+        assert_eq!(heard(begins("c3", "shop_todowrite")), None);
+        assert_eq!(heard(then("c3", "completed", input(one.clone()))), None);
     }
 
     #[tokio::test]

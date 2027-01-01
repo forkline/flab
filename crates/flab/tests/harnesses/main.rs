@@ -59,6 +59,13 @@ const OPENCODE: Harness = Harness {
         name: "subagent".into(),
         arguments: json!({"agent": "general", "description": title, "prompt": task}),
     },
+    tasks: |all| {
+        let one = |(content, status): &(&str, &str)| json!({"content": content, "status": status});
+        Reply::Tool {
+            name: "todowrite".into(),
+            arguments: json!({"todos": all.iter().map(one).collect::<Vec<_>>()}),
+        }
+    },
     denies: &[],
     tried_in: "TRIED in crates/flab-runner/src/harness/opencode.rs",
     quiet: |_| Vec::new(),
@@ -108,6 +115,14 @@ const CLAUDE: Harness = Harness {
         arguments: json!({
             "description": title, "prompt": task, "subagent_type": "general-purpose",
         }),
+    },
+    tasks: |all| {
+        // It asks for the words of a task that is under way too.
+        let one = |(content, status): &(&str, &str)| json!({"content": content, "status": status, "activeForm": content});
+        Reply::Tool {
+            name: "TodoWrite".into(),
+            arguments: json!({"todos": all.iter().map(one).collect::<Vec<_>>()}),
+        }
     },
     denies: &["delete_session", "say_if_working"],
     tried_in: "TRIED in crates/flab-claude/src/adapter.rs",
@@ -265,6 +280,7 @@ const SCRIPTED: Harness = Harness {
     only_from_the_start: None,
     shell: |_| Reply::Text(String::new()),
     subagent: |_, _| Reply::Text(String::new()),
+    tasks: |_| Reply::Text(String::new()),
     denies: &[],
     tried_in: "",
     quiet: |_| Vec::new(),

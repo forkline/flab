@@ -50,6 +50,8 @@ pub struct Harness {
     pub shell: fn(&str) -> Reply,
     /// The model starts a subagent, with a title and a task.
     pub subagent: fn(&str, &str) -> Reply,
+    /// The model sets its list of tasks to these, each with its status.
+    pub tasks: fn(&[(&str, &str)]) -> Reply,
     /// The operations that it is known to lack. A promise that turns into a "no" isn't missed.
     pub denies: &'static [&'static str],
     /// Where the versions that Flab was tried with are listed.

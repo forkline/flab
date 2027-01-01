@@ -347,6 +347,7 @@ impl<'a> Runner<'a> {
             forms: false,
             blocks: false,
             keeps: None,
+            lists: false,
         };
         let shutdown = self.shutdown.clone();
         let stop = async {
@@ -533,6 +534,7 @@ impl<'a> Runner<'a> {
             forms: true,
             blocks,
             keeps: data.as_deref(),
+            lists: true,
         };
         let live = Live::default();
         let turn = self.talk.turn();

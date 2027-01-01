@@ -109,8 +109,8 @@ pub struct Adapter {
     cancelled: bool,
     /// The message whose words arrive in pieces, and whether any did.
     message: Option<(String, bool)>,
-    /// Tool calls that didn't end, with the tool of each.
-    calls: VecDeque<(String, String)>,
+    /// Tool calls that didn't end, with the tool of each, and the list of tasks that it sets.
+    calls: VecDeque<(String, String, Option<Value>)>,
     /// The client can show forms.
     forms: bool,
     /// The client can show subagents.
@@ -709,7 +709,6 @@ impl Adapter {
         if self.calls.len() >= CALLS {
             self.calls.pop_front();
         }
-        self.calls.push_back((id.to_owned(), tool.to_owned()));
         // Where these go to isn't in any message that was recorded, so only the next turn says.
         if let ("EnterWorktree" | "ExitWorktree", None, Some(session)) =
             (tool, &self.speaker, &mut self.session)
@@ -721,6 +720,8 @@ impl Adapter {
         } else {
             tools::shortened(&block["input"])
         };
+        let list = (tool == "TodoWrite").then(|| tools::plan(&input)).flatten();
+        self.calls.push_back((id.to_owned(), tool.to_owned(), list));
         let mut update = tools::call(id, tool, &input);
         update.insert("sessionUpdate".into(), "tool_call".into());
         update.insert("status".into(), "in_progress".into());
@@ -734,11 +735,14 @@ impl Adapter {
                 continue;
             }
             let id = block["tool_use_id"].as_str().unwrap_or_default();
-            let Some(known) = self.calls.iter().position(|(call, _)| call == id) else {
+            let Some(known) = self.calls.iter().position(|(call, ..)| call == id) else {
                 self.skip("a result of a tool call that isn't open");
                 continue;
             };
-            let tool = self.calls.remove(known).map(|(_, tool)| tool);
+            let (tool, list) = match self.calls.remove(known) {
+                Some((_, tool, list)) => (Some(tool), list),
+                None => (None, None),
+            };
             let failed = block["is_error"] == true;
             let status = if failed { "failed" } else { "completed" };
             let output = tools::output(&block["content"]);
@@ -753,6 +757,10 @@ impl Adapter {
                 update.insert("content".into(), json!([change]));
             }
             self.update(Value::Object(update));
+            // One that failed or was refused changed nothing.
+            if let Some(entries) = list.filter(|_| !failed) {
+                self.update(json!({"sessionUpdate": "plan", "entries": entries}));
+            }
         }
     }
 
@@ -1230,6 +1238,40 @@ mod tests {
         ] {
             assert_eq!(without_leave(text, &names), wanted);
         }
+    }
+
+    #[test]
+    fn a_list_of_tasks_is_sent_as_a_plan_once_the_call_that_set_it_succeeded() {
+        let mut adapter = open();
+        let a = &mut adapter;
+        prompt(a, 2);
+        a.to_client.clear();
+        let mut set = |id: &str, input: Value, failed: bool| {
+            claude(
+                a,
+                &json!({"type": "assistant", "message": {"id": id, "content":
+                    [{"type": "tool_use", "id": id, "name": "TodoWrite", "input": input}]}}),
+            );
+            claude(
+                a,
+                &json!({"type": "user", "message": {"content":
+                    [{"type": "tool_result", "tool_use_id": id, "content": "ok",
+                        "is_error": failed}]}}),
+            );
+            let told = a.to_client.drain(..);
+            let updates = told.map(|message| message["params"]["update"].clone());
+            let plans = updates.filter(|update| update["sessionUpdate"] == "plan");
+            plans
+                .map(|plan| plan["entries"].clone())
+                .collect::<Vec<_>>()
+        };
+        let todos = json!({"todos":
+            [{"content": "Read", "status": "in_progress", "activeForm": "Reading"}]});
+        let entries = json!([{"content": "Read", "priority": "medium", "status": "in_progress"}]);
+        assert_eq!(set("t1", todos.clone(), false), [entries]);
+        assert_eq!(set("t2", todos, true), [] as [Value; 0]);
+        assert_eq!(set("t3", json!({"todos": []}), false), [json!([])]);
+        assert_eq!(set("t4", json!({"todos": "none"}), false), [] as [Value; 0]);
     }
 
     /// The usage that the client was told, as `used`, `size`, cost and what the numbers are.

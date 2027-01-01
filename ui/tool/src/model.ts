@@ -1066,6 +1066,16 @@ export interface Card {
   lost?: number
 }
 
+/** One task of the list that an agent keeps, in its words. */
+export interface Task {
+  text: string
+  /**
+   * `pending`, `in_progress`, `completed`, `cancelled`, or what else the engine calls it. Empty if it
+   * says nothing.
+   */
+  status: string
+}
+
 export interface ConversationDetails {
   /** The work that its agents started at a service, as far as its record has it. */
   started_elsewhere?: { agent: string; server: string; task?: string }[]
@@ -1122,6 +1132,11 @@ export interface ConversationDetails {
   commands?: string[]
   /** What they do, by name, in the words of the engine or of the repository. Not each one says it. */
   command_descriptions?: Record<string, string>
+  /**
+   * The main agent’s list of tasks, the latest one. Missing while there is none. `left_out` counts
+   * those of it that aren’t in `entries`. Only for Flab’s own tools.
+   */
+  tasks?: { entries: Task[]; left_out?: number }
   /** Working copies that the engine made beside Flab’s own, and a command that brings their commits. */
   elsewhere?: { folder: string; get?: string }[]
   /** Since when the private copy is gone. What couldn't be removed is in `left`. */

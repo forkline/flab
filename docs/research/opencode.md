@@ -50,6 +50,15 @@ Read and tried on 23 December 2026 with version 2.6.6, and again on 30 December 
 | A command such as `auth list` starts the background service, which stays. With `--standalone` it has a server of its own, which ends with it and loads the plugins and MCP servers of the settings. | [Experiment 131](../experiments/0131-what-opencode-says-about-itself.md) |
 | It looks for skills in the folders above the project too, past the root of the repository | [Experiment 96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) |
 
+## Settings that it calls experimental
+
+Read on 1 January 2027 in the source of the tag `v2.6.6`.
+
+- `experimental.todo: true` gives the model the tool `todowrite`, which takes the whole list each time, with `content` and `status` of each entry: `pending`, `in_progress`, `completed` or `cancelled` ([`todo.ts`](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/tool/plugin/todo.ts)). It asks for the permission `todowrite` like other tools.
+- `OPENCODE_FLAGS=todo` switches the same on. It is a list with commas, a name with `-` before it switches one off, and the variable wins over every settings file ([`resolve.ts`](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/flag/resolve.ts)). `all` leaves `todo` out ([`flag.ts`](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/schema/src/config/flag.ts)).
+- **All experimental settings are read from one source,** the highest that has `experimental` at all, and the content of `OPENCODE_CONFIG_CONTENT` is above the files of a project ([`config.ts`](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/core/src/config.ts)). So an `experimental` block there takes the place of the person's own.
+- Over ACP, the call of a tool has its `name` when it begins, its input while it runs, and at its end only its id and its outcome ([`tool.ts`](https://github.com/anomalyco/opencode/blob/v2.6.6/packages/cli/src/acp/tool.ts)).
+
 ## Titles of sessions
 
 Read on 31 December 2026 in the source of the tag `v2.6.6`, and not tried.
