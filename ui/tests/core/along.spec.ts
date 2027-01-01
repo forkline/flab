@@ -9,7 +9,7 @@ import { asks, click, field, press, strip, talk, write } from './talking.ts'
 import { add, choose, goToWork } from './work.ts'
 
 const goes = (page: Page) => strip(page).getByRole('region', { name: 'What goes along' })
-const adding = (page: Page) => press(page, /^Add /)
+const adding = (page: Page) => press(page, /^Add (?!a picture)/)
 const card = (page: Page, title: RegExp) => goes(page).getByRole('button', { name: title })
 const exact = (page: Page) => goes(page).getByRole('region', { name: /^Exact text of/ })
 
@@ -43,7 +43,7 @@ test('what is added is seen word for word, and goes to the engine as it was seen
   // Nothing goes along by itself, although something is selected.
   await expect(adding(page)).toBeVisible()
   await expect(goes(page).getByRole('listitem')).toHaveCount(0)
-  await click(page, /^Add /)
+  await click(page, /^Add (?!a picture)/)
   await expect(strip(page).getByRole('status').filter({ hasText: 'Added: ' })).toHaveText(
     /^Added: Work item: Round/,
   )
@@ -57,7 +57,7 @@ test('what is added is seen word for word, and goes to the engine as it was seen
   const seen = await exact(page).locator('pre').textContent()
   await expect(goes(page)).toContainText('marked as information')
   // Adding it again doesn't make a second card.
-  await click(page, /^Add /)
+  await click(page, /^Add (?!a picture)/)
   await expect(goes(page).getByRole('listitem')).toHaveCount(1)
 
   await page.reload()
@@ -120,7 +120,7 @@ test('who writes while a card is on its way goes on writing', async ({ page, cre
     await route.continue()
   })
   const asked = page.waitForRequest('**/api/along')
-  await click(page, /^Add /)
+  await click(page, /^Add (?!a picture)/)
   await asked
   await field(page).click()
   await page.keyboard.type('Why is ')
@@ -137,7 +137,7 @@ test('a click that comes too early adds nothing', async ({ page, create }) => {
   await adding(page).click({ force: true })
   await page.waitForTimeout(800)
   await expect(goes(page).getByRole('listitem')).toHaveCount(0)
-  await click(page, /^Add /)
+  await click(page, /^Add (?!a picture)/)
   await expect(goes(page).getByRole('listitem')).toHaveCount(1)
 })
 
@@ -148,7 +148,7 @@ test('a message that waits keeps its cards, and they come back with it', async (
   await begin(page, create, [[Bench.until('go'), { say: 'done' }]])
   await write(page, 'First')
   await expect(press(page, 'Stop')).toBeVisible()
-  await click(page, /^Add /)
+  await click(page, /^Add (?!a picture)/)
   await expect(goes(page).getByRole('listitem')).toHaveCount(1)
   await write(page, 'Second')
   const waiting = strip(page).getByRole('list', { name: 'Messages that wait to be sent' })
@@ -172,7 +172,7 @@ for (const [width, height] of [
     await write(page, 'First')
     await expect(press(page, 'Stop')).toBeVisible()
     await page.setViewportSize({ width, height })
-    await click(page, /^Add /)
+    await click(page, /^Add (?!a picture)/)
     await card(page, /^Work item: Round/).click()
     await expect(field(page)).toBeInViewport({ ratio: 1 })
     await expect(press(page, 'Send')).toBeInViewport({ ratio: 1 })
@@ -209,7 +209,7 @@ test('the button names what it adds, and a tool that changes it doesn’t hold �
   await choose(page, /Round each/)
   await command(page, 'New conversation')
   await expect(adding(page)).toHaveAccessibleName('Add Work item: Round each line')
-  await click(page, /^Add /)
+  await click(page, /^Add (?!a picture)/)
   const remove = goes(page).getByRole('button', { name: /^Remove “/ })
   await expect(remove).not.toHaveAttribute('aria-disabled', 'true')
   // What the two buttons say right when the first one names the other item. It waits only for a
@@ -285,7 +285,7 @@ test('several things are listed by name, and more than 10 are refused before the
   await select('Select 2').click()
   await expect(adding(page)).toHaveAccessibleName('Add 2 things')
   // Also on a phone, both cards are in sight.
-  await click(page, /^Add /)
+  await click(page, /^Add (?!a picture)/)
   await resize(page, { width: 390, height: 844 })
   for (const title of [/^Work item: Thing 0/, /^Work item: Thing 1/])
     await expect(card(page, title)).toBeInViewport({ ratio: 1 })
@@ -338,7 +338,7 @@ test('nothing hides on a card, and Flab says outside of the text what isn’t sh
   // A long title is cut, on the button and on the card, and all of both is in sight.
   await resize(page, { width: 390, height: 844 })
   await expect(adding(page)).toBeInViewport({ ratio: 1 })
-  await click(page, /^Add /)
+  await click(page, /^Add (?!a picture)/)
   const title = card(page, /^Work item: Look/)
   await expect(title).toBeInViewport({ ratio: 1 })
   // The title has the width, and how much there is comes below it.
@@ -362,11 +362,11 @@ test('a card that doesn’t come back is named, and the newer one stays', async 
   await begin(page, create, [[Bench.until('go'), { say: 'done' }]])
   await write(page, 'First')
   await expect(press(page, 'Stop')).toBeVisible()
-  await click(page, /^Add /)
+  await click(page, /^Add (?!a picture)/)
   await expect(goes(page).getByRole('listitem')).toHaveCount(1)
   await write(page, 'Second')
   await expect(goes(page).getByRole('listitem')).toHaveCount(0)
-  await click(page, /^Add /)
+  await click(page, /^Add (?!a picture)/)
   await expect(goes(page).getByRole('listitem')).toHaveCount(1)
   await expect(async () => {
     // Taking back may only be late, and then there is no button for a second press.
