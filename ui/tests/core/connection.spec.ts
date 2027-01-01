@@ -5,6 +5,8 @@ import { expect, list, press, question, runsOf, start, state, test, viewer } fro
 import { approve, Bench, write } from './bench.ts'
 
 const signInTitle = (page: Page) => page.getByRole('heading', { name: 'Sign in to Flab' })
+/** The address after a link to `settings/day`. */
+const onlyItsPlace = /^http:\/\/localhost:\d+\/#settings\/day$/
 const gone = (page: Page) => page.getByText('Flab isn’t answering.')
 
 test('the page says how to sign in, and goes on once somebody did', async ({
@@ -37,7 +39,58 @@ test('a link can lead to a place, and only the place stays in the address', asyn
   await bench.serve()
   await page.goto(`${await bench.link()}/settings/day`)
   await expect(page.getByRole('heading', { name: 'Your day' })).toBeVisible()
-  await expect(page).toHaveURL(/^http:\/\/localhost:\d+\/#settings\/day$/)
+  await expect(page).toHaveURL(onlyItsPlace)
+})
+
+test('a place that signs in itself is dropped, so that no code stays in the address', async ({
+  create,
+  page,
+}) => {
+  const bench = await create()
+  await bench.serve()
+  const another = (await bench.link()).split('#')[1]
+  for (const place of [another, `settings/${another}`]) {
+    // Without what the time before left in the address.
+    await page.goto('about:blank')
+    await page.goto(`${await bench.link()}/${place}`)
+    await expect(page.getByRole('heading', { level: 1 })).toHaveText('Today')
+    await expect(page).toHaveURL(/^http:\/\/localhost:\d+\/$/)
+  }
+})
+
+test('an expired link to a place says so, and the page goes there once somebody signed in', async ({
+  create,
+  page,
+  context,
+}) => {
+  const bench = await create()
+  await bench.serve()
+  const link = await bench.link()
+  bench.database('UPDATE sign_in_link SET expires = 0')
+  await page.goto(`${link}/settings/day`)
+  await expect(signInTitle(page)).toBeVisible()
+  await expect(page.getByRole('alert')).toContainText('This link has expired')
+  await expect(page).toHaveURL(onlyItsPlace)
+
+  // As `flab` does it, in a tab of its own.
+  await bench.open(await context.newPage())
+  await expect(page.getByRole('heading', { name: 'Your day' })).toBeVisible()
+  await expect(page).toHaveURL(onlyItsPlace)
+})
+
+test('a page that is signed in goes to the place of a link that has expired', async ({
+  create,
+  page,
+}) => {
+  const bench = await create()
+  await bench.serve()
+  await bench.open(page)
+  const link = await bench.link()
+  bench.database('UPDATE sign_in_link SET expires = 0')
+  await page.goto(`${link}/settings/day`)
+  await expect(page.getByRole('heading', { name: 'Your day' })).toBeVisible()
+  await expect(page).toHaveURL(onlyItsPlace)
+  await expect(signInTitle(page)).toHaveCount(0)
 })
 
 test('an expired link says what to do', async ({ create, page }) => {
