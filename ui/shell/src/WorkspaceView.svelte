@@ -1040,11 +1040,15 @@ $effect(() => {
     gap: 6px;
     min-width: 0;
     /* Room for the outline of the button that has the keyboard, which this would cut off. */
-    margin: -4px;
-    padding: 4px;
+    margin: -5px;
+    padding: 5px;
     overflow-x: auto;
-    scroll-padding: 4px;
     border: 0;
+  }
+
+  /* Also for the last one, which another component draws. On the row, `scroll-padding` does nothing. */
+  fieldset :global(button) {
+    scroll-margin: 5px;
   }
 
   fieldset button {
