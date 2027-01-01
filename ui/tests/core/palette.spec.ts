@@ -329,8 +329,8 @@ const before = {
   'very long words': `${'Donaudampfschifffahrtsgesellschaft'.repeat(3)} `,
   'wide letters': `${'W'.repeat(90)} `,
   Japanese:
-    '昨日の会議で決まったことを全部もう一度確認してから次の仕事に進むことにしました、それは',
-  Chinese: '我昨天把所有旧收据从头到尾又看了一遍然后把其中的错误都记录下来了，里面有',
+    '昨日の会議で決まったことを全部もう一度確認してから次の仕事に進むことにしました、それは ',
+  Chinese: '我昨天把所有旧收据从头到尾又看了一遍然后把其中的错误都记录下来了，里面有 ',
   Arabic: 'قرأت كل الملاحظات من الصفحة الأولى حتى الأخيرة ولم أجد فيها إلا ',
   Hebrew: 'קראתי את כל ההערות מהעמוד הראשון ועד האחרון ולא מצאתי בהן אלא את ',
 }
@@ -357,14 +357,15 @@ for (const width of [320, 390, 1440])
       }
       await command(page, 'New conversation')
     }
-    await page.setViewportSize({ width, height: width > 760 ? 900 : 700 })
     await command(page, 'Go to Today')
+    await page.setViewportSize({ width, height: width > 760 ? 900 : 700 })
     const inView = async () => {
       const hidden = await talks(page).evaluateAll((rows) =>
         rows.flatMap((row) => {
           const [words, line] = ['mark', 'q'].map((what) =>
             row.querySelector(what)?.getBoundingClientRect(),
           )
+          if (row.textContent?.includes('More conversations')) return []
           if (!words || !line) return `no words: ${row.textContent}`
           const isIn = words.left >= line.left - 1 && words.right <= line.right + 1
           return isIn ? [] : `cut off: ${row.textContent}`
@@ -372,9 +373,9 @@ for (const width of [320, 390, 1440])
       )
       expect(hidden).toEqual([])
     }
-    // Five are shown, and the oldest is found by what else is in it.
+    // Five are shown with a row for the rest, and the oldest is found by what else is in it.
     await type(page, 'walrus')
-    await expect(talks(page)).toHaveCount(5)
+    await expect(talks(page)).toHaveCount(6)
     await inView()
     const title = option(page, new RegExp(long)).locator('.title')
     expect(

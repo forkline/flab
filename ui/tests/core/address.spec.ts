@@ -158,6 +158,18 @@ for (const [width, height] of [
     })
   })
 
+/**
+ * What the page sends wherever somebody looks: questions that only need a body, and when they last had
+ * a conversation or the finished runs on the screen.
+ */
+const looking = [
+  'here',
+  'query',
+  'connections/look',
+  'stored/flab/opened',
+  'stored/flab/finished',
+].map((path) => `/api/${path}`)
+
 test('opening an address only shows, and changes nothing', async ({ page, create }) => {
   const bench = await create({ talk: [[asks('rm -r /copy'), 'answered']] })
   await bench.serve()
@@ -172,7 +184,8 @@ test('opening an address only shows, and changes nothing', async ({ page, create
   const before = await state()
   const sent: string[] = []
   page.on('request', (request) => {
-    if (request.method() !== 'GET') sent.push(`${request.method()} ${request.url()}`)
+    const { pathname } = new URL(request.url())
+    if (request.method() !== 'GET' && !looking.includes(pathname)) sent.push(pathname)
   })
   for (const more of ['', '/allow/once', '/send', '?answer=once']) {
     await to(page, `work/conversation/${id}${more}`)
@@ -196,7 +209,9 @@ test('an address with the name of another draft takes none away', async ({ page,
   await saved(page)
   for (const place of ['work/conversation/new', 'tools/make/new', 'work/conversation/there']) {
     await to(page, place)
-    await expect(page.getByText('This conversation isn’t there any more.').first()).toBeVisible()
+    // Work stays in the page behind Tools, and says the same.
+    const said = page.getByText('This conversation isn’t there any more.')
+    await expect(said.filter({ visible: true })).toHaveCount(1)
   }
   await command(page, 'New conversation')
   await expect(field(page)).toHaveValue('My long first message')
@@ -247,10 +262,10 @@ layout:
   columns:
     - width: 6
       panels:
-        - { id: choose, tool: chooser }
+        - { id: choose, tool: local/chooser }
     - width: 8
       panels:
-        - { id: talk, tool: flab/conversation, inputs: { conversation: { from: choose.conversation } } }
+        - { id: talk, tool: flab/conversation, inputs: { conversation: { follow: choose.conversation } } }
 `
 
 test('a tool can’t put text into the address, read it, or fill the way back', async ({

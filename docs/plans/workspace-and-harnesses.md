@@ -149,6 +149,7 @@ W21 left these for later:
 
 - A row doesn't say that a conversation is done, put off or asks you.
 - What was found isn't looked for again while the palette is open.
+- A word in the middle of Japanese or Chinese text isn't found, here and in the list of all conversations. There are no spaces around it, so the search takes it for a part of a longer word.
 
 ### Milestone 2. You review a change without leaving
 
