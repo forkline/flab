@@ -8,8 +8,22 @@ import { join } from 'node:path'
 import { type Browser, chromium, expect, type Page, webkit } from '@playwright/test'
 import { webkit as app } from '../../playwright.config.ts'
 import { Bench } from './bench.ts'
-import { choosePictures, type Given, give, photo, vastPng } from './making-pictures.ts'
-import { click, field, openList, openTalk, press, strip, talk } from './talking.ts'
+import { line, uses } from './contexts.ts'
+import { answers } from './engines-said.ts'
+import { choosePictures, type Given, gif, give, photo, vastPng } from './making-pictures.ts'
+import { withModels } from './setup-states.ts'
+import {
+  click,
+  field,
+  menu,
+  openChoice,
+  openList,
+  openTalk,
+  press,
+  strip,
+  talk,
+  write,
+} from './talking.ts'
 
 const folder = join(
   process.env.SCREENSHOTS ?? join(import.meta.dirname, '../../screenshots'),
@@ -88,6 +102,13 @@ for (const [width, height] of [
   [1280, 800],
 ] as const)
   await takeFailed(width, height)
+for (const [width, height] of [
+  [320, 640],
+  [390, 844],
+  [1280, 800],
+] as const)
+  await takeTogether(width, height)
+await takeLow()
 await browser.close()
 
 function contextOf(width: number, height: number) {
@@ -116,6 +137,48 @@ async function takeFailed(width: number, height: number) {
   await openList(page)
   await page.waitForTimeout(900)
   await page.screenshot({ path: join(folder, `${width}-paper-14-in-the-list.png`) })
+  await context.close()
+  await bench.close()
+}
+
+/** With a context that gets full, and with what the engine says of itself. */
+async function takeTogether(width: number, height: number) {
+  const bench = await Bench.create()
+  const turns = [[{ say: 'A total is rounded once. (takes_pictures)' }, uses(82_000)]]
+  bench.changeSettings({ engines: { opencode: withModels(bench, 'opencode', turns) } })
+  await bench.serve()
+  const context = await contextOf(width, height)
+  const page = await context.newPage()
+  page.setDefaultTimeout(20_000)
+  await page.route(/\/api\/engines\/opencode$/, (route) => route.fulfill({ json: answers.other }))
+  await openTalk(page, bench)
+  await write(page, 'How do we round?')
+  await line(page).waitFor()
+  await choosePictures(page, [report, broken])
+  await expect(strip(page).getByRole('alert')).toBeVisible()
+  await expect(strip(page).locator('li.there')).toHaveCount(1)
+  await page.waitForTimeout(900)
+  await page.screenshot({ path: join(folder, `${width}-paper-15-with-a-full-context.png`) })
+  await openChoice(page)
+  await expect(menu(page)).toContainText('82% full')
+  await page.waitForTimeout(900)
+  await page.screenshot({ path: join(folder, `${width}-paper-16-with-the-engine-open.png`) })
+  await context.close()
+  await bench.close()
+}
+
+/** The longest reason, in a new conversation on a small phone. */
+async function takeLow() {
+  const bench = await Bench.create({ talk: [[{ say: 'takes_pictures' }]] })
+  await bench.serve(undefined, [])
+  const context = await contextOf(320, 568)
+  const page = await context.newPage()
+  page.setDefaultTimeout(20_000)
+  await openTalk(page, bench)
+  await choosePictures(page, [till, gif('wide.gif', 3100, 40, 2)])
+  await expect(strip(page).getByRole('alert')).toBeVisible()
+  await page.waitForTimeout(900)
+  await page.screenshot({ path: join(folder, '320-paper-17-the-longest-reason.png') })
   await context.close()
   await bench.close()
 }

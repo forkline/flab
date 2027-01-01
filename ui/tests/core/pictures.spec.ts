@@ -4,6 +4,8 @@ import type { Locator, Page } from '@playwright/test'
 import { allowClipboard, command, counts, slot } from '../flab.ts'
 import { errorsOf, expect, saved, test } from './base.ts'
 import { Bench, type Turns } from './bench.ts'
+import { line, uses } from './contexts.ts'
+import { answers as saidOf } from './engines-said.ts'
 import {
   choosePictures,
   type Given,
@@ -563,6 +565,47 @@ test('on a narrow screen all of a reason is in sight', async ({ page, create }) 
   for (const part of [field(page), press(page, 'Send'), press(page, 'Add a picture')])
     await expect(part).toBeInViewport({ ratio: 1 })
 })
+
+for (const [width, height] of [
+  [320, 640],
+  [390, 844],
+  [1280, 800],
+] as const)
+  test(`pictures, a full context and what the engine says fit together at ${width} px`, async ({
+    page,
+    create,
+  }) => {
+    await page.setViewportSize({ width, height })
+    await page.route(/\/api\/engines\/opencode$/, (route) => route.fulfill({ json: saidOf.other }))
+    const bench = await create()
+    const turns: Turns = [[{ say: 'takes_pictures' }, uses(82_000)], [{ say: 'two' }]]
+    bench.changeSettings({ engines: { opencode: withModels(bench, 'opencode', turns) } })
+    await bench.serve()
+    await openTalk(page, bench)
+    await write(page, 'How do we round?')
+    await ended(bench, 1)
+    await expect(line(page)).toBeVisible()
+
+    const bad = { name: 'scan.tiff', mimeType: 'image/tiff', buffer: Buffer.from('II*') }
+    await choosePictures(page, [png('good.png', 80, 40), bad])
+    await isTaken(page, 'good.png')
+    const reason = row(page, 'scan.tiff').getByRole('alert')
+    await expect(reason).toContainText('can’t read it')
+    for (const part of [reason, field(page), press(page, 'Send'), line(page)])
+      await expect(part).toBeInViewport({ ratio: 1 })
+    await openChoice(page)
+    await expect(menu(page)).toContainText('Version 2.0.0-nightly.20261231')
+    await expect(menu(page)).toContainText('Context: 82% full')
+    await page.keyboard.press('Escape')
+    await expect(rows(page)).toHaveCount(2)
+    const wider = () => document.documentElement.scrollWidth - innerWidth
+    expect(await page.evaluate(wider)).toBeLessThanOrEqual(0)
+
+    await click(page, 'Remove “scan.tiff”')
+    await write(page, 'And here?')
+    await ended(bench, 2)
+    expect(got(bench)).toHaveLength(1)
+  })
 
 test('a name is a stranger’s text, at the field and in the message', async ({ page, create }) => {
   await begin(page, create)

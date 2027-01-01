@@ -52,15 +52,18 @@ $effect(() => {
   <ul class="pictures" aria-label="Pictures that go along" bind:this={root}>
     {#each list as one, at (one.key)}
       <li class={one.state}>
-        <Thumb
-          name={one.name}
-          small={one.small}
-          whole={one.whole}
-          {refuses}
-          onOpen={() => {
-            if (one.whole) pictures.large = { name: one.name, whole: one.whole }
-          }}
-        />
+        <!-- An empty one would only take room from the reason. -->
+        {#if one.state !== 'refused' || one.small || one.whole}
+          <Thumb
+            name={one.name}
+            small={one.small}
+            whole={one.whole}
+            {refuses}
+            onOpen={() => {
+              if (one.whole) pictures.large = { name: one.name, whole: one.whole }
+            }}
+          />
+        {/if}
         <div class="about">
           <span class="name" title={visibly(one.name)}>{visibly(one.name)}</span>
           <span class="says" role={one.state === 'refused' ? 'alert' : undefined}>{one.says}</span>
@@ -103,9 +106,10 @@ $effect(() => {
     overflow-y: auto;
   }
 
-  /* Its reason has to be read, all of it, also on a narrow screen. */
+  /* Its reason has to be read, all of it, also on a narrow screen. In a low window, what stands above
+     and below the list takes about 420px. */
   .pictures:has(.refused) {
-    max-height: min(200px, 34dvh);
+    max-height: min(200px, max(24dvh, 100dvh - 420px));
   }
 
   :global(.along:has(li)) + .pictures {
