@@ -108,7 +108,9 @@ cd .. && exec git-upload-pack served.git
 `,
   )
   chmodSync(bench.path('home/fake-ssh'), 0o755)
-  bench.git('shop', 'config', 'core.sshCommand', bench.path('home/fake-ssh'))
+  // In the person's own settings: a checkout can't name a program for it.
+  bench.write('home/gitconfig', `[core]\n\tsshCommand = ${bench.path('home/fake-ssh')}\n`)
+  bench.variables.GIT_CONFIG_GLOBAL = bench.path('home/gitconfig')
   bench.git('shop', 'remote', 'add', 'origin', 'git@github.com:ana/shop.git')
 
   const commits: Pulls = {
@@ -755,6 +757,19 @@ test('a stranger’s branch takes no note of the product unless it is ticked', a
   await expect(dialog.getByText('Notes that go along: cents')).toBeVisible()
   await dialog.getByLabel('cents').scrollIntoViewIfNeeded()
   await picture(page, 'notes-stranger')
+})
+
+test('what the checkout says about signing in and isn’t used is said', async ({ page, create }) => {
+  const { bench } = await prepare(create)
+  bench.git('shop', 'config', 'http.proxy', 'http://robin:secret@example.com')
+  await page.setViewportSize(sizes[0])
+  await openBoard(page, bench)
+  await check(page, 'Round to the nearest cent')
+  const dialog = form(page)
+  await expect(dialog).toContainText("Flab doesn't use `http.proxy`")
+  await expect(dialog).toContainText('git config --global')
+  await expect(dialog).not.toContainText('secret')
+  await look(page, 'unused')
 })
 
 test('a tool has a pull request checked here if it reads tickets', async ({ page, create }) => {

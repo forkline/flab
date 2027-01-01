@@ -579,7 +579,9 @@ impl Pause {
         fs::write(folder.join("wait.sh"), script).unwrap();
         let shown = folder.display();
         let filter = format!("sh '{shown}/wait.sh' '{shown}'");
-        talk.flab.git(&["config", "filter.wait.clean", &filter]);
+        // The person's own, because one of the repository doesn't run.
+        let set = ["config", "--global", "filter.wait.clean", &filter];
+        talk.flab.git(&set);
         let info = talk.flab.bench.path("flab/.git/info");
         fs::create_dir_all(&info).unwrap();
         fs::write(info.join("attributes"), "* filter=wait\n").unwrap();

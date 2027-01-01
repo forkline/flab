@@ -335,7 +335,7 @@ The check also finds three mistakes that a build lets through and that would onl
 - **An agent can't get a file into the Flab repository without a person who agreed to its plan.**
 - Flab shows rights, and can't judge what the code does with them.
 - The commit says who you are in Git. It doesn't say that it came from the page. Two commits can come from one click: yours, and the change.
-- Filters that you set up for files, such as for line ends, still run, as with `git add`. Without them the files would look changed.
+- Filters that you set up for files in your own settings still run, as with `git add`. Without them the files would look changed. One that only the settings of the repository name [doesn't run](0008-one-runner-per-run.md#the-settings-of-a-folder-start-nothing), and Flab refuses to change a file that has it.
 - A crash at the wrong moment can leave `index.lock` behind, as with Git itself. Flab names the file and doesn't remove it.
 - A comment above a part that you remove stays, and may talk about something that is gone.
 - Building a preview takes about as long as building a saved panel. Of the 407 ms from a key to the new preview, 350 are waiting for the next key and 24 are checking and building ([experiment 22](../experiments/0022-changing-tools-by-hand.md)).

@@ -133,6 +133,7 @@ impl Checkout {
                 "--name-status",
                 "-z",
                 "-M",
+                "--ignore-submodules=dirty",
                 "--no-ext-diff",
                 "--no-textconv",
                 "--end-of-options",

@@ -7,11 +7,12 @@ use std::fs;
 use std::path::Path;
 
 use flab_factory::{Factory, FactoryVersion, Product, Work};
+use flab_runner::git::{Place, View};
 use serde_json::{Map, Value};
 
 use super::{
-    Act, Change1, How, Kind, NewCheck, Planned, changeable, git, need_identity, no_room,
-    read_or_none, said,
+    Act, Change1, How, Kind, NewCheck, Planned, changeable, need_identity, no_room, read_or_none,
+    said,
 };
 use crate::definitions::{Settings, is_name};
 use crate::error::at;
@@ -68,8 +69,17 @@ fn version(flab: &Path, chosen: &str) -> Result<String> {
         return Err(Error::Invalid(format!("`{chosen}` isn't a factory")));
     }
     let at_commit = commit.as_deref().unwrap_or("HEAD");
+    let view =
+        View::open(Place::of(flab)?.ok_or_else(|| {
+            Error::Invalid(format!("{} isn't a Git repository", flab.display()))
+        })?)?;
+    let git = |arguments: &[&str]| {
+        let mut command = view.git_in(flab);
+        command.args(arguments);
+        said(command)
+    };
     let file = format!("{at_commit}:./factories/{name}/factory.yaml");
-    if said(git(flab, &["cat-file", "-e", &file])).is_err() {
+    if git(&["cat-file", "-e", &file]).is_err() {
         return Err(Error::Invalid(match commit {
             Some(commit) => format!("there is no factory `{name}` at the commit {commit}"),
             None => format!("there is no committed factory `{name}`. Save it first"),
@@ -77,7 +87,7 @@ fn version(flab: &Path, chosen: &str) -> Result<String> {
     }
     let commit = match commit {
         Some(commit) => commit,
-        None => said(git(flab, &["rev-parse", "--short", "HEAD"])).map_err(Error::Failed)?,
+        None => git(&["rev-parse", "--short", "HEAD"]).map_err(Error::Failed)?,
     };
     Ok(format!("{name}@{commit}"))
 }
