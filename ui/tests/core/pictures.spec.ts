@@ -551,6 +551,19 @@ test('ten go with a message, and the others are counted', async ({ page, create 
     await expect(part).toBeInViewport({ ratio: 1 })
 })
 
+test('on a narrow screen all of a reason is in sight', async ({ page, create }) => {
+  await page.setViewportSize({ width: 320, height: 568 })
+  await begin(page, create)
+  const before = Array.from({ length: 3 }, (_, number) => png(`${number + 1}.png`, 20, 20))
+  // The longest reason of the page itself.
+  await choosePictures(page, [...before, gif('wide.gif', 3100, 40, 2)])
+  const reason = row(page, 'wide.gif').getByRole('alert')
+  await expect(reason).toContainText('Add a picture of the moment that counts.')
+  await expect(reason).toBeInViewport({ ratio: 1 })
+  for (const part of [field(page), press(page, 'Send'), press(page, 'Add a picture')])
+    await expect(part).toBeInViewport({ ratio: 1 })
+})
+
 test('a name is a stranger’s text, at the field and in the message', async ({ page, create }) => {
   await begin(page, create)
   const name = '<img src=x>\u202egnp.png'

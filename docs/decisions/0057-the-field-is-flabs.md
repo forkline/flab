@@ -179,7 +179,7 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 **Each one has a small picture above the field at once,** with its name, how large it is and a button to take it out. The name is a stranger's text, so invisible characters are shown. Once the core has the picture, it has the name that the core keeps, which is without them, so it is the same at the field and in the message. A narrow space, as in the names of a Mac's screenshots, stays a space in both. One without a name is called "Picture without a name".
 
 - **While it is on its way, it says so.** A press on "Send" is kept, and the message goes when all of them are there. It doesn't go by itself if one was refused, or if anything of the message or the model changed since the press. Then the field says so, and "Send" is pressed again.
-- **One that is refused stays with its reason,** in the core's own words, and holds the message until you take it out or try again. The text and the other pictures stay as they are.
+- **One that is refused stays with its reason,** in the core's own words and with all of it in sight, and holds the message until you take it out or try again. The text and the other pictures stay as they are.
 - **After a message that got no answer,** a picture that is added makes another message of it, also while it is on its way. The page doesn't send the old one again by itself then, as when its words are changed.
 - **One that no message names lasts a day** at the core. After that it says so in its place, and has to be added again.
 

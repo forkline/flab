@@ -31,12 +31,20 @@ async function remove(event: MouseEvent, key: string, at: number) {
   next?.focus({ preventScroll: true })
 }
 
-/** One that was just added is in sight. */
+/** One that was just added is in sight, and once more when its reason makes it taller. */
 let before = 0
+const told = new Set<string>()
 $effect(() => {
   const now = list.length
   if (now > before) root?.lastElementChild?.scrollIntoView({ block: 'nearest' })
   before = now
+  for (const [at, { key, state }] of list.entries()) {
+    if (state !== 'refused') told.delete(key)
+    else if (!told.has(key)) {
+      told.add(key)
+      root?.children[at]?.scrollIntoView({ block: 'nearest' })
+    }
+  }
 })
 </script>
 
@@ -95,6 +103,11 @@ $effect(() => {
     overflow-y: auto;
   }
 
+  /* Its reason has to be read, all of it, also on a narrow screen. */
+  .pictures:has(.refused) {
+    max-height: min(200px, 34dvh);
+  }
+
   :global(.along:has(li)) + .pictures {
     margin-top: 6px;
   }
@@ -110,7 +123,6 @@ $effect(() => {
     background: var(--flab-quiet);
   }
 
-  /* Its reason has to be read. */
   li.refused {
     flex: 1 1 100%;
   }
