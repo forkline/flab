@@ -246,14 +246,16 @@ for (const how of ['the wheel', 'the keyboard alone'] as const)
         // In the lowest window, the button is higher than the room that the card has.
         const ratio = height > 160 ? 1 : 0.5
         await expect(async () => {
-          // First above the card, until the page has brought all of its room into sight. Then in it.
-          const { x, y } = await card.evaluate((article) => {
+          // In the lowest window, only a few pixels of the card are in sight at first. There the wheel turns
+          // above it, until the page has brought its room into sight. In the others it turns in the card.
+          const { x, y } = await card.evaluate((article, isLowest) => {
             const room = (article.closest('.above') as HTMLElement).getBoundingClientRect()
             const page = document.querySelector('.page') as HTMLElement
             const isAtEnd = page.scrollTop >= page.scrollHeight - page.clientHeight - 1
-            const y = room.bottom <= innerHeight + 1 || isAtEnd ? room.top + 20 : room.top - 5
+            const isInCard = !isLowest || room.bottom <= innerHeight + 1 || isAtEnd
+            const y = isInCard ? room.top + 20 : room.top - 5
             return { x: room.left + 20, y: Math.min(y, innerHeight - 5) }
-          })
+          }, height <= 160)
           await page.mouse.move(x, y)
           await page.mouse.wheel(0, 30)
           // It scrolls, and a button waits after a move. Somebody looks first, and turns on only then.
