@@ -19,7 +19,6 @@ use std::io;
 use std::path::Path;
 
 use flab_runner::asker::{Asker, Who};
-use flab_runner::talk::State;
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -133,10 +132,6 @@ impl Core {
                 let message = "`seen` is the `mark` of the conversation as you saw it";
                 return Err(Error::Invalid(message.to_owned()));
             }
-        }
-        if matches!(fact, Fact::Done(Some(_))) && summary.state == Some(State::Working) {
-            let message = "it's still working, so there is nothing to be done with yet";
-            return Err(Error::Conflict(message.to_owned()));
         }
 
         // Only one process at a time does this.
