@@ -1342,12 +1342,17 @@ impl Core {
         if talk::has_runner(&dir)? || self.conversation(id)?.summary.closing.is_some() {
             return Ok(());
         }
-        let idle = match self.settings()?.idle_minutes {
+        let settings = self.settings()?;
+        let idle = match settings.idle_minutes {
             Some(minutes) => (minutes * 60.0).to_string(),
             None => "never".to_owned(),
         };
+        let mut args = vec!["talk", "--idle", &idle];
+        if !settings.lists_tasks() {
+            args.push("--no-task-lists");
+        }
         // If another one is faster, this one leaves it alone and ends.
-        runner::launch(&self.shared.runner, &dir, &["talk", "--idle", &idle], "").await
+        runner::launch(&self.shared.runner, &dir, &args, "").await
     }
 }
 

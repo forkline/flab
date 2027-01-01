@@ -52,8 +52,8 @@ pub struct Engine<'a> {
     pub blocks: bool,
     /// Flab's data folder, to keep there which models it offers. See [`crate::models`].
     pub keeps: Option<&'a Path>,
-    /// It is the engine of a conversation, whose model gets a list of tasks. See
-    /// [`harness::list_of_tasks`].
+    /// It is the engine of a conversation, and its model gets a list of tasks: the switch for
+    /// that in Flab's settings isn't off. See [`harness::list_of_tasks`].
     pub lists: bool,
 }
 
@@ -109,9 +109,7 @@ impl Engine<'_> {
             log: self.log.clone(),
             blocks: self.blocks,
         })?;
-        let list = self
-            .lists
-            .then(|| harness::list_of_tasks(self.command, self.folder));
+        let list = self.lists.then(|| harness::list_of_tasks(self.command));
         let list = list.flatten();
         let mut command = process::command(&now[0], run_dir, self.folder);
         let added = list.iter().flat_map(|list| &list.variables);
@@ -1279,7 +1277,7 @@ mod tests {
                 "echo \"${{{tools}-none}} ${{{single}-none}}\" > '{}'",
                 got.display()
             );
-            // As Claude Code's adapter is started, which reads no settings of the person here.
+            // As Claude Code's adapter is started.
             let program = harness::scripted(dir.path(), "engine", &body);
             let command = [program, "claude-acp".to_owned()];
             let recorder = Recorder::open(dir.path()).unwrap();

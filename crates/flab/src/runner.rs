@@ -35,6 +35,10 @@ pub enum Command {
         /// How long an engine stays that nobody uses, in seconds, or `never` to keep it
         #[arg(long, value_parser = idle)]
         idle: Idle,
+        /// Leave the engine's list of tasks as the engine has it, as `task_lists` in the settings
+        /// says
+        #[arg(long)]
+        no_task_lists: bool,
     },
 }
 
@@ -83,12 +87,14 @@ pub async fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Talk {
             dir,
             idle: Idle(idle),
+            no_task_lists,
         } => {
             let context = talk::Context {
                 look: talk::LOOK,
                 shutdown,
                 idle,
                 server: Some(server(&dir)?),
+                lists: !no_task_lists,
             };
             talk::work(&dir, &context).await
         }

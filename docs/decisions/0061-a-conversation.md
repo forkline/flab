@@ -208,7 +208,7 @@ While a turn works, after one that was cut off or failed, and after one that end
 
 ### The agent's list of tasks
 
-**Built on 1 January 2027.** An agent can keep a list of what it has to do, where its engine has one ([0007](0007-acp-for-engines.md#a-harness-describes-itself)). A conversation gives it as `tasks`: `entries` with `text` and `status`, and `left_out` for those that are too many. It is missing while there is none. It follows from the record, so it is the same after a reload and after a restart. A tool of your own doesn't get it.
+**Built on 1 January 2027.** An agent can keep a list of what it has to do, where its engine has one ([0007](0007-acp-for-engines.md#a-harness-describes-itself)). A conversation gives it as `tasks`: `entries` with `text` and `status`, and `left_out` for those that are too many. It is missing while there is none. It follows from the record, so it is the same after a reload and after a restart. A tool of your own doesn't get it. Flab switches the engine's list on for its conversations, unless you [switched that off in Settings](0007-acp-for-engines.md#a-harness-describes-itself).
 
 **You see how far it is in the field,** on a button such as "Tasks 2/5", beside "+": those that are completed, of those that weren't cancelled. A press opens the list.
 

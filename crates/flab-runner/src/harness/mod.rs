@@ -351,9 +351,9 @@ fn plan_in(update: &Value) -> Option<Tasks> {
 }
 
 /// See [`Harness::list_of_tasks`]. For the engine of a conversation only.
-pub(crate) fn list_of_tasks(command: &[String], folder: &Path) -> Option<ListSwitch> {
+pub(crate) fn list_of_tasks(command: &[String]) -> Option<ListSwitch> {
     let harness = by_command(command).harness;
-    harness.list_of_tasks(folder, &|name| std::env::var_os(name))
+    harness.list_of_tasks(&|name| std::env::var_os(name))
 }
 
 /// Says in the description of a session whether it has its list. Nothing if the engine that answered
@@ -451,9 +451,9 @@ pub(crate) trait Harness: Sync {
         (update["sessionUpdate"] == "usage_update").then(|| ContextUse::said(update))
     }
 
-    /// What switches its list of tasks on for a conversation in this folder, for an engine that
-    /// has it off by itself.
-    fn list_of_tasks(&self, _folder: &Path, _theirs: Theirs) -> Option<ListSwitch> {
+    /// What switches its list of tasks on for a conversation, for an engine that has it off by
+    /// itself.
+    fn list_of_tasks(&self, _theirs: Theirs) -> Option<ListSwitch> {
         None
     }
 

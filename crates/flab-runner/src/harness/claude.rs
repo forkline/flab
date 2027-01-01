@@ -117,7 +117,7 @@ impl Harness for Claude {
 
     /// Two variables, which `claude` gets from the adapter. One that the person set stays, and so
     /// does what the `env` of their settings says, which counts over both.
-    fn list_of_tasks(&self, _folder: &Path, theirs: Theirs) -> Option<ListSwitch> {
+    fn list_of_tasks(&self, theirs: Theirs) -> Option<ListSwitch> {
         let set = |name| theirs(name).map(|value| value.to_string_lossy().to_ascii_lowercase());
         let (tools, single) = (set(LIST_TOOLS), set(SINGLE_TASKS));
         let is_one_of = |value: &Option<String>, all: [&str; 4]| {
@@ -289,7 +289,7 @@ mod tests {
                 let one = theirs.iter().find(|(one, _)| *one == name);
                 one.map(|(_, value)| std::ffi::OsString::from(value))
             };
-            let switch = Claude.list_of_tasks(Path::new("/"), &read).unwrap();
+            let switch = Claude.list_of_tasks(&read).unwrap();
             let variables = switch.variables.iter();
             let variables: Vec<_> = variables.map(|(name, value)| (*name, &**value)).collect();
             assert_eq!(
