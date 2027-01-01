@@ -116,6 +116,9 @@ try {
   for (const theme of themes) {
     await page.evaluate((theme) => localStorage.setItem('theme', theme), theme)
     await page.reload()
+    // Its row says that it is the open one.
+    await openList(page)
+    await rowOf(page, /^Why is a cent/).click()
     for (const width of widths) await each(page, theme, width)
     await command(page, 'New conversation')
   }
@@ -165,6 +168,8 @@ try {
         await page.mouse.move(0, 0)
         await page.screenshot({ path: join(folder, `${name}-${theme}-${width}.png`) })
       }
+      // On a phone, the conversation from the last round has the whole screen, without the commands.
+      if (await slot(page, 'Conversation').isVisible()) await openList(page)
       await command(page, 'Go to Today')
       const row = tool(page, 'Needs you').getByText('Your message wasn’t sent')
       await expect(row).toBeVisible()

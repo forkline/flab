@@ -2,7 +2,7 @@
 import type { Theme } from '@forkline/flab-tool/protocol'
 import type { Snippet } from 'svelte'
 import { tick, untrack } from 'svelte'
-import { SvelteSet } from 'svelte/reactivity'
+import { MediaQuery, SvelteSet } from 'svelte/reactivity'
 import Arrange from './Arrange.svelte'
 import type { FileColumn, FilePlace, Problem } from './api.ts'
 import { type Arranger, idOf } from './arranging.svelte.ts'
@@ -11,7 +11,7 @@ import Cover from './Cover.svelte'
 import ForNow from './ForNow.svelte'
 import Held from './Held.svelte'
 import Icon from './Icon.svelte'
-import { type Cell, type Column, place, type Spot, stack } from './layout.ts'
+import { type Cell, type Column, panelsIn, place, type Spot, stack } from './layout.ts'
 import Overlay from './Overlay.svelte'
 import type { Wired } from './Preview.svelte'
 import ProblemList from './ProblemList.svelte'
@@ -22,6 +22,7 @@ import { brings } from './talk/keyboard.ts'
 import { settingsOf, valuesOf } from './tool-settings.ts'
 import { quoted } from './visibly.ts'
 import { isFlabs, type Workspace } from './workspaces.ts'
+import YoursButton from './YoursButton.svelte'
 import YoursLine from './YoursLine.svelte'
 
 interface Draft {
@@ -55,6 +56,8 @@ interface Props {
   instead?: Snippet
   /** Between the title and the panels. */
   above?: Snippet
+  /** On a page that flows, right after this panel, or on top if it isn't there. */
+  after?: { panel: string; content: Snippet } | undefined
   /** Below the panels. */
   below?: Snippet
   /** What the heading and the part above the panels say is known, or can't be. */
@@ -108,6 +111,7 @@ const {
   shareAt,
   instead,
   above,
+  after,
   below,
   isRead = true,
   isHeadingRead = true,
@@ -147,6 +151,25 @@ const canArrange = $derived(arranger && workspace.layout && !workspace.gone && !
 export function arrange() {
   if (canArrange && !isArranging) void arranging?.start()
 }
+
+const onPutBackYours = $derived(
+  arranger?.canPutBack(workspace) ? () => arranger.putBack(here) : undefined,
+)
+/** What you arranged is what one sees, so a button says so. */
+const isYours = $derived(
+  !isArranging && !draft && !workspace.made && !!workspace.yours?.columns && !workspace.yours.unreadable,
+)
+let yours = $state<HTMLElement>()
+// The keyboard was in that button when it goes, such as after “Back to Flab’s”.
+let wasInYours = false
+$effect.pre(() => {
+  if (!isYours) wasInYours = untrack(() => !!yours?.contains(document.activeElement))
+})
+$effect(() => {
+  if (isYours || !wasInYours) return
+  wasInYours = false
+  if (!isArranging) arrangeButton?.focus()
+})
 
 /** The one button of a workspace with nothing in it. */
 async function addFirst() {
@@ -227,6 +250,12 @@ const isTalking = $derived(
 const inTabs = $derived(talksAmongOthers ? panels.filter(({ tool }) => !tool.talks) : panels)
 const hasTabs = $derived(phone && !flows && !isTalking && inTabs.length > 1)
 
+/** What stands after a panel has a place like one, and this is its id. No panel has one below zero. */
+const afterId = -1
+const anchor = $derived(after && board.slots.find(({ panel }) => panel?.id === after.panel))
+const isAfterUnseen = $derived(
+  flows && !isLate && !isArranging && (!isRead || (anchor !== undefined && !seen.has(anchor.id))),
+)
 /** How far below its cell a panel begins, where tabs are above it. */
 const bar = 50
 /** The panels that were brought to the front, the latest last. */
@@ -236,10 +265,23 @@ const frontOf = (ids: number[]) => raised.findLast((id) => ids.includes(id)) ?? 
 const heights = $state<Record<number, number>>({})
 let gap = $state(16)
 
+/** Keeps in `heights` how high something is. A panel that is behind another one keeps what it had. */
+const measured = (id: number) => (element: HTMLElement) => {
+  const measure = () => {
+    if (element.offsetHeight > 0 || id === afterId) heights[id] = element.offsetHeight
+  }
+  const observer = new ResizeObserver(measure)
+  observer.observe(element)
+  measure()
+  return () => observer.disconnect()
+}
+
 /** The columns of the layout with the panels that are open, and those that the person opened. */
 function columnsOf(layout: readonly FileColumn[]) {
   const flabs = isFlabs(workspace.id)
-  const slotOf = (id: string) => board.slots.find((slot) => slot.panel?.id === id)
+  const places = board.sides()?.places
+  const slotOf = (id: string) =>
+    board.slots.find((slot) => slot.panel?.id === id) ?? places?.get(id)
   const column = (width: number | undefined, cells: Cell[]): Column => {
     const slots = cells.flatMap(inside)
     // In one of Flab's own, the panel on top says how wide its column is.
@@ -271,9 +313,57 @@ function columnsOf(layout: readonly FileColumn[]) {
 const leaves = (cell: Cell): Extract<Cell, { ids: number[] }>[] =>
   'ids' in cell ? [cell] : cell.columns.flatMap((one) => one.cells.flatMap(leaves))
 
+/** In a window as narrow as this, the lists of Work give way to what one looks at. */
+const cramped = new MediaQuery('width < 1200px')
+/**
+ * What isn't seen now: the lists, once somebody opened something beside the conversation, and until
+ * then what came there by itself, such as the first work item, which its list selects. It stays in
+ * the page.
+ */
+const givesWay = $derived.by(() => {
+  const sides = board.sides()
+  if (!sides || phone || isArranging || !cramped.current) return []
+  if (sides.lists.length === 0 || sides.beside.length === 0) return []
+  if (!sides.beside.some(({ id, panel }) => !panel || raised.includes(id))) return sides.beside
+  // A list that somebody brought back stays while they go through it, until they open something else.
+  const last = raised.findLast((one) =>
+    [...sides.lists, ...sides.beside].some(({ id }) => id === one),
+  )
+  return sides.lists.some(({ id }) => id === last) ? [] : sides.lists
+})
+
+// Whoever was in what gives way goes on in what came instead, or in the conversation.
+let wasInIt = false
+$effect.pre(() => {
+  wasInIt = givesWay.some(({ id }) =>
+    document.getElementById(`slot-${id}`)?.contains(document.activeElement),
+  )
+})
+$effect(() => {
+  if (givesWay.length === 0 || !wasInIt) return
+  wasInIt = false
+  const next = untrack(() => {
+    const sides = board.sides()
+    const beside = sides?.beside.filter((slot) => !givesWay.includes(slot)) ?? []
+    return frontOf(beside.map(({ id }) => id)) ?? sides?.talks?.id
+  })
+  document.getElementById(`slot-${next}`)?.focus({ preventScroll: true })
+})
+
 const grid = $derived.by(() => {
   const { layout, file } = workspace
   if (!layout || phone) return
+  const sides = board.sides()
+  if (sides) {
+    const at = (id: string) => sides.ids.lists.includes(id)
+    const lists = layout.columns.filter((column) => panelsIn([column]).some(({ id }) => at(id)))
+    const areListsSeen = !sides.lists.some((slot) => givesWay.includes(slot))
+    const { columns, column } = columnsOf(areListsSeen ? lists : [])
+    const ids = sides.beside.filter((slot) => !givesWay.includes(slot)).map(({ id }) => id)
+    if (sides.talks) columns.push(column(undefined, [{ height: 1, ids: [sides.talks.id] }]))
+    if (ids.length > 0) columns.push({ needs: 'beside', cells: [{ height: 1, ids }] })
+    return place(columns)
+  }
   // One of Flab's own with its panels side by side needs no grid.
   const isRow = layout.columns.every(
     ({ panels }) => panels.length < 2 && panels.every((one) => 'id' in one),
@@ -307,6 +397,13 @@ const grid = $derived.by(() => {
       one.cells.flatMap(inside).some(({ id }) => id === slot.from),
     )
     columns.splice(from < 0 ? columns.length : from + 1, 0, column(undefined, [cell]))
+  }
+  if (after && flows) {
+    const cell: Cell = { height: 1, ids: [afterId] }
+    const isAnchor = (one: Cell) => anchor !== undefined && 'ids' in one && one.ids.includes(anchor.id)
+    const into = columns.find(({ cells }) => cells.some(isAnchor)) ?? columns[0]
+    if (into) into.cells.splice(into.cells.findIndex(isAnchor) + 1, 0, cell)
+    else columns.push(column(undefined, [cell]))
   }
   const height = (ids: number[]) =>
     (heights[frontOf(ids) as number] ?? 0) + (ids.length > 1 ? bar : 0)
@@ -403,22 +500,65 @@ export function show(id: number) {
 /** The button where nothing is open. */
 let nothing = $state<HTMLButtonElement>()
 
+/** The list in Work that a panel follows, or followed before what it shows was pinned. */
+const listOf = (lists: Opened[], { inputs }: Opened) =>
+  lists.find(({ id }) =>
+    Object.values(inputs).some((source) => {
+      const follows = 'pin' in source ? source.before : source
+      return follows && 'follow' in follows && follows.follow.startsWith(`${id}/`)
+    }),
+  )
+
+/**
+ * Brings the button that a key went to into sight with its whole ring. The browser leaves one where it
+ * is that is seen in part. Nothing moves under a press.
+ */
+function wholeInRow({ target }: FocusEvent) {
+  if (target instanceof HTMLElement && target.matches(':focus-visible'))
+    target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+}
+
+/** The list again, for those who read in the conversation that somebody else waits. */
+async function bringBack(id: number) {
+  show(id)
+  await tick()
+  document.getElementById(`slot-${id}`)?.focus({ preventScroll: true })
+}
+
 /**
  * A panel that was opened from another one gives the person back to that one. Otherwise the
- * keyboard goes to the one that takes its place, and never gets lost.
+ * keyboard goes to one that is seen, and never gets lost: to what is in front in its place, then to
+ * the list that it was chosen from, then to the conversation.
  */
-async function close({ id, from }: Opened) {
-  const back = board.slots.find((slot) => slot.id === from)
-  const at = board.slots.findIndex((slot) => slot.id === id)
+async function close(slot: Opened) {
+  const { id, from, over } = slot
+  const sides = board.sides()
+  // In Work, what was opened over another panel leaves all as it was before. The person may never
+  // have opened that other one.
+  const isAsBefore = sides !== undefined && over !== undefined
+  const back = isAsBefore ? undefined : board.slots.find((one) => one.id === from)
+  const at = board.slots.findIndex((one) => one.id === id)
+  const place = (cells.get(id)?.ids ?? []).filter((one) => one !== id)
+  const origin = sides && listOf(sides.lists, slot)
+  const isList = sides?.lists.includes(slot)
+  raised = raised.filter((one) => one !== id)
   board.close(id)
   draft?.onChanged()
-  const next = back ?? board.slots[Math.min(at, board.slots.length - 1)]
   if (back) show(back.id)
+  else if (isAsBefore) front = raised.at(-1)
   await tick()
-  if (!next) return nothing?.focus()
-  const panel = document.getElementById(`slot-${next.id}`)
+  const beside = board.slots[Math.min(at, board.slots.length - 1)]?.id
+  const talks = sides?.talks?.id
+  const next = [
+    back?.id,
+    frontOf(place),
+    ...(sides && !isList ? [origin?.id, talks, beside] : [beside, talks]),
+    ...board.slots.map((one) => one.id),
+  ].find((one) => one !== undefined && document.getElementById(`slot-${one}`)?.checkVisibility())
+  if (next === undefined) return nothing?.focus()
+  const panel = document.getElementById(`slot-${next}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
-  const tool = back ? panel?.querySelector('iframe') : undefined
+  const tool = back || isAsBefore ? panel?.querySelector('iframe') : undefined
   if (tool) brings(tool)
   ;(tool ?? panel)?.focus({ preventScroll: true })
 }
@@ -472,6 +612,27 @@ $effect(() => {
 })
 </script>
 
+{#snippet afterPanel()}
+  <div
+    class={['after', isAfterUnseen && 'unseen']}
+    inert={isAfterUnseen}
+    style:grid-area={cells.get(afterId)?.area}
+    style:reading-order={grid ? (anchor ? 2 * turnOf(anchor) + 2 : 0) : undefined}
+    style:order={phone ? (anchor ? panels.indexOf(anchor) : -1) : undefined}
+    {@attach measured(afterId)}
+  >
+    {@render after?.content()}
+  </div>
+{/snippet}
+
+{#snippet yoursButton()}
+  {#if isYours}
+    <div class="yours" bind:this={yours}>
+      <YoursButton {workspace} {onSave} {onBack} {onDifference} onPutBack={onPutBackYours} />
+    </div>
+  {/if}
+{/snippet}
+
 {#if ownHeading}
   <div class="own" bind:this={heading}>
     {@render ownHeading(canArrange && !isArranging ? arrange : undefined)}
@@ -509,6 +670,7 @@ $effect(() => {
     {#if canArrange && !isArranging && !hasTabs}
       <button class="arrange" bind:this={arrangeButton} onclick={arrange}>Arrange</button>
     {/if}
+    {#if !hasTabs}{@render yoursButton()}{/if}
   </div>
   <!-- Last, because it comes while a person is here. -->
   {#if board.changed}
@@ -542,10 +704,8 @@ $effect(() => {
     {workspace}
     {isPutAway}
     {onSave}
-    {onBack}
     {onUndo}
-    {onDifference}
-    onPutBack={arranger?.canPutBack(workspace) ? () => arranger.putBack(here) : undefined}
+    onPutBack={onPutBackYours}
   />
 {/if}
 
@@ -597,7 +757,7 @@ $effect(() => {
   {@render instead()}
 {:else}
   {#if hasTabs && !isArranging}
-    <fieldset aria-label="Panels">
+    <fieldset aria-label="Panels" onfocusin={wholeInRow}>
       {#each inTabs as slot (slot.id)}
         <button
           aria-pressed={slot.id === shown?.id}
@@ -613,6 +773,7 @@ $effect(() => {
       {#if canArrange}
         <button class="arrange" bind:this={arrangeButton} onclick={arrange}>Arrange</button>
       {/if}
+      {@render yoursButton()}
     </fieldset>
   {/if}
   <div
@@ -625,6 +786,7 @@ $effect(() => {
       gap = Number.parseFloat(getComputedStyle(slots).columnGap) || 0
     }}
   >
+    {#if after && flows && !anchor}{@render afterPanel()}{/if}
     {#each board.slots as slot (slot.id)}
       <!-- It keeps its place in the page, and CSS says where one sees it and when `Tab` comes. -->
       {const cell = $derived(cells.get(slot.id))}
@@ -642,17 +804,8 @@ $effect(() => {
         style:grid-area={cell?.area}
         style:reading-order={grid ? 2 * turnOf(slot) + 1 : undefined}
         style:order={phone && flows ? panels.indexOf(slot) : undefined}
-        hidden={(phone && !flows && slot !== shown) || (cell && frontOf(cell.ids) !== slot.id)}
-        {@attach (element) => {
-          const { id } = slot
-          const measure = () => {
-            if (element.offsetHeight > 0) heights[id] = element.offsetHeight
-          }
-          const observer = new ResizeObserver(measure)
-          observer.observe(element)
-          measure()
-          return () => observer.disconnect()
-        }}
+        hidden={(phone && !flows && slot !== shown) || (cell && frontOf(cell.ids) !== slot.id) || givesWay.includes(slot)}
+        {@attach measured(slot.id)}
       >
         <!-- Always there, so that a tool stays where it is in the page. -->
         <div class="inside" inert={isArranging}>
@@ -700,7 +853,8 @@ $effect(() => {
             onTalk={(ref) => board.setTalk(slot, ref)}
             picked={slot.tool.talks ? board.picked() : []}
             onList={isTalking && slot === shown && list ? () => show(list.id) : undefined}
-            hasList={list !== undefined && !phone}
+            hasList={list !== undefined && !phone && !givesWay.includes(list)}
+            onOthers={list && givesWay.includes(list) ? () => void bringBack(list.id) : undefined}
             isBare={slot === list && isFlabs(workspace.id) && !workspace.file && talksAmongOthers}
             onMenu={() => onMenu(slot)}
             onReload={() => slot.load++}
@@ -721,6 +875,7 @@ $effect(() => {
           />
         {/if}
       </div>
+      {#if after && flows && slot === anchor}{@render afterPanel()}{/if}
     {:else}
       <div class="none">
         {#if canArrange && workspace.file && workspace.layout?.columns.length === 0}
@@ -884,10 +1039,16 @@ $effect(() => {
     flex: none;
     gap: 6px;
     min-width: 0;
-    margin: 0;
-    padding: 0;
+    /* Room for the outline of the button that has the keyboard, which this would cut off. */
+    margin: -5px;
+    padding: 5px;
     overflow-x: auto;
     border: 0;
+  }
+
+  /* Also for the last one, which another component draws. On the row, `scroll-padding` does nothing. */
+  fieldset :global(button) {
+    scroll-margin: 5px;
   }
 
   fieldset button {
@@ -1014,6 +1175,20 @@ $effect(() => {
     padding-bottom: var(--flab-space-gap);
   }
 
+  .after {
+    min-width: 0;
+  }
+
+  /* As wide as the panels above and below it. */
+  .after > :global(section) {
+    max-width: none;
+  }
+
+  /* Nothing, so also no gap. */
+  .after:not(:has(*)) {
+    display: none;
+  }
+
   .slots.placed {
     display: grid;
     overflow: auto;
@@ -1065,6 +1240,14 @@ $effect(() => {
     font-weight: 500;
   }
 
+  /* In words that are cut off before the row of a phone gets longer than the screen. */
+  .yours {
+    position: relative;
+    flex: none;
+    align-self: start;
+    max-width: 100%;
+  }
+
   header .arrange:hover {
     background: var(--flab-quiet);
     box-shadow: none;
@@ -1089,7 +1272,8 @@ $effect(() => {
     }
 
     header .share,
-    header .arrange {
+    header .arrange,
+    header .yours {
       align-self: center;
     }
   }

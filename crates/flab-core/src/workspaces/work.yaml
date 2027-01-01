@@ -4,10 +4,11 @@ phone: [talk, talks, list, item, notes]
 layout:
   columns:
     - panels:
-        - { id: talk, tool: flab/conversation, settings: { list: beside } }
-    - panels:
-        - { id: item, tool: flab/work-item, when_empty: hidden }
-    - panels:
         - { id: talks, tool: flab/conversations, height: 3, when_empty: hidden }
         - { id: list, tool: flab/work-list, height: 2, when_empty: hidden }
         - { id: notes, tool: flab/notes, height: 2, when_empty: hidden }
+    - panels:
+        - { id: talk, tool: flab/conversation, settings: { list: beside } }
+    # What one looks at beside the conversation. The page puts what is opened here into the same place.
+    - panels:
+        - { id: item, tool: flab/work-item, when_empty: hidden }

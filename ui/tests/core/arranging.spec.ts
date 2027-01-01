@@ -4,6 +4,7 @@ import type { Locator, Page } from '@playwright/test'
 import { command, selectRun, slot, title, tool } from '../flab.ts'
 import { type Bench, expect, saved, test } from './base.ts'
 import { fakeKubectl, pods, setPods, writePanel } from './panels.ts'
+import { doYours, yours, yoursMenu } from './yours.ts'
 
 const file = (heading: string, ...columns: string[][]) =>
   `title: ${heading}\nlayout:\n  columns:\n${columns
@@ -245,7 +246,7 @@ test('keys move, resize and remove, Escape puts back, and Put back also after Do
   await page.keyboard.press('Shift+ArrowRight')
   await press(page, 'Done')
   await expect(line(page)).toBeVisible()
-  await line(page).getByRole('button', { name: 'Put back' }).click()
+  await doYours(page, 'Put back')
   await expect(line(page)).toHaveCount(0)
   await expect.poll(async () => await edges(page, 'Runs')).toEqual(before)
 })
@@ -379,7 +380,10 @@ test('saving to the file ends arranging, and neither undo nor “Put back” goe
   await handle(page, 'Run').focus()
   await page.keyboard.press('Shift+ArrowLeft')
   await press(page, 'Done')
-  await expect(line(page).getByRole('button', { name: 'Put back' })).toBeVisible()
+  await yours(page).click()
+  await expect(yoursMenu(page).getByRole('button', { name: 'Put back' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  await expect(yours(page)).toBeFocused()
 
   // From the commands while still arranging, which no other tab did.
   await start(page)
@@ -402,6 +406,8 @@ test('saving to the file ends arranging, and neither undo nor “Put back” goe
   await press(page, 'Done')
   await saved.getByRole('button', { name: 'Bring it back' }).click()
   await expect(line(page)).toBeVisible()
+  await yours(page).click()
+  await expect(yoursMenu(page)).toBeVisible()
   await expect(page.getByRole('button', { name: 'Put back' })).toHaveCount(0)
 })
 
