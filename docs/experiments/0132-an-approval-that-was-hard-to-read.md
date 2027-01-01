@@ -42,6 +42,12 @@ OpenCode sends the file as it is, with all ends, before and after.
 
 The card first said "It ends after 2 minutes" for `timeout`. That was wrong. With a limit of 2 s, a command that takes longer was moved to the background by both engines, and went on. So the card now says "The agent waits at most 2 minutes for it. It can go on after that." Both count in milliseconds: OpenCode called a limit of 2 "0.002 seconds". Another engine can count in seconds, so its number stands on the card as it came.
 
+## A quarter of a pixel
+
+At 1024 x 300 with the notice about the browser, the wheel in the card has to scroll the page too, until the answers are in view. With the name of the folder beside its value it no longer did, in Chromium and in each of 7 runs. The last 2.5 px of the buttons stayed below the window.
+
+The text was 273.25 px high and its room 99 px. Chromium scrolls to whole pixels, so 0.25 px were left, and the wheel stayed with the card for them. With the folder below its name, the text was 297.5 px high, which it rounds up, and the wheel went on to the page. The lines of the card now have whole pixels: 20 instead of 20.25, and 19 instead of 18.75 for code.
+
 ## What was considered
 
 - **Only the number, without the file:** ACP has a `line` for each location. It fits one place and not several, and it says nothing about the end of the file.

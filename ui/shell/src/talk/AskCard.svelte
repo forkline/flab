@@ -377,6 +377,13 @@ function show(place: HTMLElement, { path, patch }: { path: string; patch: string
     font-size: 13.5px;
   }
 
+  /* Lines of whole pixels. With a part of one left to scroll, the wheel stays in the card at its end, and
+     never gets to what is below it on the page. */
+  article,
+  pre {
+    line-height: round(1.5em, 1px);
+  }
+
   .end {
     height: 1px;
     flex: none;

@@ -546,6 +546,8 @@ for (const width of [320, 390, 1280])
       await resize(page, { width, height: 380 })
       const { counts, hidden } = await settled(page, card)
       if (counts) expect(hidden).toEqual([])
+      // With a part of a pixel left to scroll, the wheel at its end doesn't get to the page.
+      expect(await card.evaluate((article) => article.getBoundingClientRect().height % 1)).toBe(0)
       await watchLines(card)
       await readAll(page)
       const unread = await page.waitForFunction(
