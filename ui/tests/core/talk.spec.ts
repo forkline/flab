@@ -1044,6 +1044,8 @@ test('the line about scrolling doesn’t keep the end of a command that fits out
   await expect(card).toContainText('Scroll to its end to allow it')
   await expect(once).toHaveAttribute('aria-disabled', 'true')
   await watchAllow(card)
+  // So that the window changes only once there is something to compare it with.
+  await page.waitForTimeout(100)
   // Room for all of the command, and not for the line too.
   await resize(page, { width: 390, height: 420 })
   await expect(once).not.toHaveAttribute('aria-disabled', 'true')
@@ -1052,7 +1054,7 @@ test('the line about scrolling doesn’t keep the end of a command that fits out
     const { seen, all } = await inSight(card, part)
     expect(seen, part).toBeGreaterThanOrEqual(all - 1)
   }
-  // The answers moved when the line went, so they waited as after every move.
+  // The answers moved with the window, so they waited as after every move.
   const frames = await framesOf(page)
   const moved = frames.findLastIndex(({ top }, at) => at > 0 && top !== frames[at - 1]?.top)
   const counts = frames.findIndex(({ waits }) => !waits)

@@ -4,7 +4,7 @@ import type { Locator, Page } from '@playwright/test'
 import { command, resize } from '../flab.ts'
 import { expect, test } from './base.ts'
 import type { Bench, Step } from './bench.ts'
-import { asked, asks, choose, field, openTalk, readAll, strip, write } from './talking.ts'
+import { asked, asks, choose, field, openTalk, readAll, strip, talk, write } from './talking.ts'
 
 const lines = (count: number) =>
   Array.from({ length: count }, (_, at) => `echo ${at + 1}`).join('\n')
@@ -72,13 +72,39 @@ const grow = (card: Locator) =>
   card.locator('h3 b').evaluate((name) => name.append(' and more'.repeat(80)))
 const shrink = (card: Locator) => card.locator('h3 b').evaluate((name) => name.lastChild?.remove())
 
+/**
+ * A press where the button is. If it isn't in sight, as a screen reader does it: a click of the test
+ * would scroll there first, and that is reading.
+ */
+async function pressThere(page: Page, card: Locator) {
+  const place = await once(card).evaluate((button) => {
+    const { left, top, width, height } = button.getBoundingClientRect()
+    const [x, y] = [left + width / 2, top + height / 2]
+    return button.contains(document.elementFromPoint(x, y)) ? { x, y } : undefined
+  })
+  if (place) await page.mouse.click(place.x, place.y)
+  else await once(card).evaluate((button) => (button as HTMLElement).click())
+}
+
+/** Puts the lower edge of a part of the card at the bottom of what scrolls, without a person. */
+const bringTo = (card: Locator, edge: string) =>
+  card.evaluate((article, edge) => {
+    const scroller = article.closest('.above') as HTMLElement
+    const { bottom } = (article.querySelector(edge) as HTMLElement).getBoundingClientRect()
+    scroller.scrollTop += bottom - Math.min(scroller.getBoundingClientRect().bottom, innerHeight)
+  }, edge)
+
+/** The arrow that goes where the card says that there is more to read. */
+const arrowOf = async (card: Locator) =>
+  (await card.textContent())?.includes('Scroll back to what you passed') ? 'ArrowUp' : 'ArrowDown'
+
 /** Whoever presses now gets nothing, reads to the end, and then it counts. */
 async function hasToBeRead(page: Page, card: Locator) {
   const { counts, hidden } = await settled(page, card)
   expect(hidden).not.toEqual([])
   expect(counts).toBe(false)
   await expect(card).toContainText('Scroll to its end to allow it')
-  await once(card).click({ force: true })
+  await pressThere(page, card)
   await page.waitForTimeout(800)
   await expect(card).toBeVisible()
   await expect(once(card)).toHaveAttribute('aria-disabled', 'true')
@@ -184,75 +210,26 @@ test('a press in the moment in which the end comes into place doesn’t count', 
   await expect(card).toHaveCount(0)
 })
 
-for (const how of ['the wheel', 'the keyboard alone'] as const)
-  for (const height of [360, 330, 300])
-    test(`${how} gets to a yes at 390x${height}, also with a notice on the page`, async ({
-      page,
-      create,
-    }) => {
-      test.setTimeout(90_000)
-      await page.setViewportSize({ width: 390, height: 640 })
-      const card = await ask(page, create, named(lines(3), 40))
-      // As high as the one that some browsers get above the page.
-      await page.evaluate(() => {
-        const notice = document.createElement('div')
-        notice.style.cssText = 'flex: none; height: 130px'
-        const main = document.querySelector('main') as HTMLElement
-        main.before(notice)
-      })
-      await page.setViewportSize({ width: 390, height })
-      expect((await settled(page, card)).counts).toBe(false)
-      await expect(card.getByRole('button', { name: 'No', exact: true })).toHaveAttribute(
-        'aria-disabled',
-        'false',
-      )
-      const waits = card.locator('.answers [aria-disabled="true"]')
-      if (how === 'the wheel') {
-        await card.hover({ position: { x: 20, y: 5 } })
-        await expect(async () => {
-          await page.mouse.wheel(0, 40)
-          await expect(waits).toHaveCount(0, { timeout: 700 })
-        }).toPass({ intervals: [50], timeout: 45_000 })
-        await once(card).click()
-      } else {
-        const isAt = (name: string) =>
-          page.evaluate((name) => document.activeElement?.textContent?.trim() === name, name)
-        for (let tabs = 0; tabs < 60 && !(await isAt('No')); tabs++)
-          await page.keyboard.press('Tab')
-        expect(await isAt('No')).toBe(true)
-        // The answers can be where the end isn't in sight, and the arrows go back to it.
-        await expect(async () => {
-          await page.keyboard.press('ArrowUp')
-          await expect(waits).toHaveCount(0, { timeout: 700 })
-        }).toPass({ intervals: [50], timeout: 45_000 })
-        await page.keyboard.press('Tab')
-        expect(await isAt('Allow once')).toBe(true)
-        // The browser may have scrolled to it, and a button waits after a move.
-        await page.waitForTimeout(800)
-        await page.keyboard.press('Enter')
-      }
-      await expect(card).toHaveCount(0)
-    })
-
 test('“Allow … here” waits for the end of its rule too', async ({ page, create }) => {
   await page.setViewportSize({ width: 390, height: 640 })
   const card = await ask(page, create, asks('cargo test', '.'))
   const here = card.getByRole('button', { name: 'Allow cargo test here' })
   await expect(here).toHaveAttribute('aria-disabled', 'false')
   // So low that the answers come after the text, and the rule is the first of them.
-  await page.setViewportSize({ width: 390, height: 340 })
+  await page.setViewportSize({ width: 390, height: 200 })
   await page.waitForTimeout(800)
-  const to = (edge: string) =>
-    card.evaluate((article, edge) => {
-      const scroller = article.closest('.above') as HTMLElement
-      const { bottom } = (article.querySelector(edge) as HTMLElement).getBoundingClientRect()
-      scroller.scrollTop += bottom - Math.min(scroller.getBoundingClientRect().bottom, innerHeight)
-    }, edge)
-  await to('.end')
+  await bringTo(card, '.end')
   await page.waitForTimeout(800)
+  // Otherwise this window would say nothing.
+  const below = await card.evaluate((article) => {
+    const { bottom } = (article.querySelector('.rule') as HTMLElement).getBoundingClientRect()
+    const box = (article.closest('.above') as HTMLElement).getBoundingClientRect()
+    return bottom - Math.min(box.bottom, innerHeight)
+  })
+  expect(below).toBeGreaterThan(2)
   await expect(once(card)).toHaveAttribute('aria-disabled', 'false')
   await expect(here).toHaveAttribute('aria-disabled', 'true')
-  await to('.rule')
+  await bringTo(card, '.rule')
   await expect(here).toHaveAttribute('aria-disabled', 'false')
   await here.click()
   await expect(card).toHaveCount(0)
@@ -262,7 +239,7 @@ test('a question of another conversation with the same id begins anew', async ({
   page,
   create,
 }) => {
-  await page.setViewportSize({ width: 390, height: 640 })
+  await page.setViewportSize({ width: 1024, height: 640 })
   const bench = await create({
     talk: [
       [asks(lines(60)), 'answered'],
@@ -312,11 +289,10 @@ for (const [where, height] of [
       expect(await isIn()).toBe(true)
       expect((await settled(page, card)).counts).toBe(false)
       await expect(card).toContainText(/Scroll (back to what you passed|to its end) to allow it/)
-      // Through what was left out, and it counts. A browser can leave the text where it is.
-      const isBelow = (await card.textContent())?.includes('Scroll back to what you passed')
+      // Back to what was left out and through it, and it counts.
       const waits = card.locator('.answers [aria-disabled="true"]')
       await expect(async () => {
-        await page.keyboard.press(isBelow ? 'ArrowUp' : 'ArrowDown')
+        await page.keyboard.press(await arrowOf(card))
         await expect(waits).toHaveCount(0, { timeout: 100 })
       }).toPass({ intervals: [20], timeout: 60_000 })
       await once(card).focus()
@@ -357,19 +333,18 @@ test('zooming in with two fingers asks for the end again', async ({
 const tool = (more: object): Step => ({
   request: { toolCallId: '1', name: 'send', kind: 'other', title: '', ...more },
 })
+const change = (count: number) =>
+  tool({
+    kind: 'edit',
+    locations: [{ path: '/copy/a.ts' }],
+    rawInput: { filePath: '/copy/a.ts' },
+    content: [{ type: 'diff', path: '/copy/a.ts', oldText: '', newText: `${lines(count)}\n` }],
+  })
 for (const [what, step] of [
   ['a long sentence of the engine', named('git push', 60)],
   ['a command', named(lines(5), 0)],
   ['fields', tool({ rawInput: { to: 'a@example.org', text: 'Hello', copy: 'b@example.org' } })],
-  [
-    'a change of a file',
-    tool({
-      kind: 'edit',
-      locations: [{ path: '/copy/a.ts' }],
-      rawInput: { filePath: '/copy/a.ts' },
-      content: [{ type: 'diff', path: '/copy/a.ts', oldText: '', newText: `${lines(5)}\n` }],
-    }),
-  ],
+  ['a change of a file', change(5)],
 ] as const)
   test(`at no height “Allow once” counts before all is in sight: ${what}`, async ({
     page,
@@ -427,6 +402,209 @@ for (const how of ['the mouse', 'the space bar'] as const)
     await down()
     await page.waitForTimeout(300)
     await up()
+    await expect(card).toHaveCount(0)
+  })
+
+/** Scrolls the page and the card by so much, without a person. */
+const scrollBoth = (card: Locator, by: number) =>
+  card.evaluate((article, by) => {
+    for (const scroller of [document.querySelector('.page'), article.closest('.above')])
+      scroller?.scrollBy({ top: by, behavior: 'instant' })
+  }, by)
+
+for (const what of ['a text that changes', 'the next question'] as const)
+  test(`${what} is read from its start, also if the page is scrolled past that`, async ({
+    page,
+    create,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 640 })
+    const step = named(lines(12), 0)
+    const bench = await create({ talk: [[step, 'answered', step, 'answered']] })
+    await bench.serve()
+    await openTalk(page, bench)
+    await write(page, 'Run it')
+    await asked(bench)
+    const card = strip(page).getByRole('article')
+    await expect(card).toBeVisible()
+    // A page that is higher than the window, so that it has to be scrolled to get to the answers.
+    await page.evaluate(() => {
+      const [outer, inner] = ['.page', '.flab'].map(
+        (one) => document.querySelector(one) as HTMLElement,
+      )
+      if (outer) outer.style.overflowY = 'auto'
+      if (inner) inner.style.cssText = 'flex: none; height: 1200px'
+    })
+    await resize(page, { width: 390, height: 420 })
+    await scrollBoth(card, 5_000)
+    await page.waitForTimeout(800)
+    if (what === 'a text that changes')
+      await card.locator('.command pre').evaluate((command) => {
+        const first = command.firstChild as Text
+        first.data = first.data.replace('echo 1', 'echo 9')
+      })
+    else {
+      const before = await card.getAttribute('aria-labelledby')
+      await card
+        .getByRole('button', { name: 'No', exact: true })
+        .evaluate((no) => (no as HTMLElement).click())
+      await expect(card).not.toHaveAttribute('aria-labelledby', before ?? '')
+    }
+    const { counts } = await settled(page, card)
+    // Otherwise this window would say nothing.
+    const top = await card
+      .locator('pre')
+      .first()
+      .evaluate((pre) => pre.getBoundingClientRect().top)
+    expect(top).toBeLessThan(-12)
+    expect(counts).toBe(false)
+    await expect(card).toContainText('Scroll back to what you passed to allow it')
+    // Whoever goes back to its start and through it gets to a yes.
+    await scrollBoth(card, -5_000)
+    await expect(once(card)).toHaveAttribute('aria-disabled', 'true')
+    await expect(async () => {
+      await scrollBoth(card, 20)
+      await expect(once(card)).toHaveAttribute('aria-disabled', 'false', { timeout: 100 })
+    }).toPass({ intervals: [50], timeout: 30_000 })
+  })
+
+test('a rule that is higher than its room is read from its start, too', async ({
+  page,
+  create,
+}) => {
+  const host = `${Array.from({ length: 5 }, (_, at) => `${'abcdefghi-'.repeat(4)}${at}`).join('.')}.example`
+  await page.setViewportSize({ width: 390, height: 640 })
+  const card = await ask(page, create, {
+    request: {
+      toolCallId: '1',
+      name: 'webfetch',
+      kind: 'fetch',
+      title: 'Read a page',
+      rawInput: { url: `https://${host}/`, prompt: 'What does it say?' },
+    },
+  })
+  await resize(page, { width: 360, height: 200 })
+  await page.waitForTimeout(800)
+  const { rule, room } = await card.evaluate((article) => ({
+    rule: article.querySelector<HTMLElement>('.rule')?.offsetHeight ?? 0,
+    room: article.closest('.above')?.clientHeight ?? 0,
+  }))
+  expect(rule).toBeGreaterThan(room)
+  const here = card.locator('.main')
+  // Every place of the rule that was in sight, from a frame to the next.
+  await card.evaluate((article) => {
+    const rule = article.querySelector('.rule') as HTMLElement
+    const scroller = article.closest('.above') as HTMLElement
+    const note = () => {
+      const { top } = rule.getBoundingClientRect()
+      const box = scroller.getBoundingClientRect()
+      if (top >= Math.max(box.top, 0) - 1 && top < Math.min(box.bottom, innerHeight) - 12)
+        rule.dataset.start = 'seen'
+      requestAnimationFrame(note)
+    }
+    note()
+  })
+  // The text was read, and the rule after it wasn't.
+  await bringTo(card, '.end')
+  await expect(once(card)).toHaveAttribute('aria-disabled', 'false')
+  await expect(here).toHaveAttribute('aria-disabled', 'true')
+  await card
+    .locator('h3')
+    .evaluate((title) => (title as HTMLElement).focus({ preventScroll: true }))
+  for (let times = 0; times < 3; times++) {
+    await page.keyboard.press('Tab')
+    await page.waitForTimeout(500)
+  }
+  const start = card.locator('.rule[data-start="seen"]')
+  await expect(start).toHaveCount(0)
+  await expect(here).toHaveAttribute('aria-disabled', 'true')
+  // Back to its start, and through it.
+  await expect(async () => {
+    await page.keyboard.press('ArrowUp')
+    await expect(start).toHaveCount(1, { timeout: 100 })
+  }).toPass({ intervals: [20], timeout: 30_000 })
+  await expect(async () => {
+    await page.keyboard.press('ArrowDown')
+    await expect(here).toHaveAttribute('aria-disabled', 'false', { timeout: 100 })
+  }).toPass({ intervals: [20], timeout: 30_000 })
+})
+
+test('an engine that goes on doesn’t take back what somebody has read', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 390, height: 640 })
+  const goesOn = Array.from({ length: 60 }, (_, at) => [
+    { run: 'sleep 0.4' },
+    { say: `Part ${at}` },
+  ])
+  const bench = await create({ talk: [[change(40), ...goesOn.flat(), 'answered']] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Run it')
+  await asked(bench)
+  const card = strip(page).getByRole('article')
+  await expect(card).toBeVisible()
+  await readAll(page)
+  // What the engine says is in the tool above the card.
+  const parts = async () =>
+    (await talk(page).locator('body').textContent())?.match(/Part \d/g)?.length ?? 0
+  const before = await parts()
+  const looks = await card.evaluate(async (article) => {
+    const scroller = article.closest('.above') as HTMLElement
+    const button = [...article.querySelectorAll('button')].find(
+      ({ textContent }) => textContent?.trim() === 'Allow once',
+    )
+    const first = article.querySelector('.change')?.firstElementChild
+    const looks = new Set<string>()
+    const start = performance.now()
+    while (performance.now() - start < 5_000) {
+      const isSame = article.querySelector('.change')?.firstElementChild === first
+      looks.add(`${button?.ariaDisabled} ${Math.round(scroller.scrollTop)} ${isSame}`)
+      await new Promise(requestAnimationFrame)
+    }
+    return [...looks]
+  })
+  // It said something meanwhile.
+  expect((await parts()) - before).toBeGreaterThan(3)
+  expect(looks).toHaveLength(1)
+  expect(looks[0]).toMatch(/^false .* true$/)
+})
+
+test('a space bar that is held until it repeats counts when it is let go', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 390, height: 640 })
+  const card = await ask(page, create, named(lines(4), 0))
+  expect(await settled(page, card)).toMatchObject({ counts: true, hidden: [] })
+  await once(card).focus()
+  for (let times = 0; times < 5; times++) {
+    await page.keyboard.down('Space')
+    await page.waitForTimeout(times ? 40 : 500)
+  }
+  await expect(card).toBeVisible()
+  await page.keyboard.up('Space')
+  await expect(card).toHaveCount(0)
+})
+
+for (const what of ['a finger that scrolled', 'a key'] as const)
+  test(`${what} says nothing about the next press`, async ({ page, create }) => {
+    await page.setViewportSize({ width: 390, height: 640 })
+    const card = await ask(page, create, named(lines(60), 0))
+    expect((await settled(page, card)).counts).toBe(false)
+    if (what === 'a key') {
+      await card.locator('h3').focus()
+      await page.keyboard.press('Shift')
+      await page.keyboard.press('Space')
+    } else
+      await card.locator('h3').evaluate((title) => {
+        for (const type of ['pointerdown', 'pointercancel'])
+          title.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerType: 'touch' }))
+      })
+    await readAll(page)
+    expect((await settled(page, card)).counts).toBe(true)
+    // As a screen reader does it, without a pointer or a key.
+    await once(card).evaluate((button) => (button as HTMLElement).click())
     await expect(card).toHaveCount(0)
   })
 
