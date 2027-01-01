@@ -6,6 +6,7 @@
 //! ```text
 //! conversation.json   what doesn't change: when, who, product, place, commit, engine
 //! said.jsonl          what people did, one line each. See [`say`].
+//! pictures/           those that messages name. See [`Picture`].
 //! events.jsonl        what happened. Only the runner writes it.
 //! lock                held while a runner is alive
 //! engine/<n>.log      what the engine wrote to stderr after its nth start
@@ -21,6 +22,8 @@ mod compare;
 mod copy;
 mod entries;
 mod form;
+mod picture_file;
+mod pictures;
 mod runner;
 mod said;
 mod same;
@@ -37,10 +40,19 @@ pub use copy::{
     keep as keep_copy_diff, look as copy_look, look_in as copy_look_in, unkept,
 };
 pub use entries::{Entries, Long, Step, Steps, Text, change, evidence};
+pub use picture_file::Kind as PictureKind;
+#[cfg(test)]
+pub(crate) use pictures::tests::gif as tests_gif;
+pub use pictures::{
+    LARGEST_PICTURE, LONGEST_SIDE, MOST_BYTES_IN_A_CONVERSATION, MOST_IN_A_CONVERSATION,
+    MOST_IN_A_MESSAGE, PICTURES, Picture, WithBytes, accept as accept_picture, get as get_picture,
+    megabytes, put as put_picture, remove as remove_picture,
+};
 pub use runner::{Context, LOOK, work};
 pub use said::{
     Automation, Card, Choice, Conversation, ELSEWHERE, Engine, Makes, NOTES, Place, Prompt,
     READ_NOTES, Said, What, create, load as said, mark, prompt, say, say_unchanged,
+    say_with_pictures,
 };
 pub use same::Covers;
 pub use started::Started;

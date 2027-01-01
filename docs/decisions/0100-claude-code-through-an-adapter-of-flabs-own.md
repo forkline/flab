@@ -24,6 +24,7 @@ So: the installed `claude` with the person's own sign-in is the clearer way. Whe
 - It offers the person's own settings, skills, hooks and MCP servers, as in their terminal ([0081](0081-every-way-of-working.md)).
 - **It never sends a remembered permission back.** It offers "Allow once" and "Reject". "In this conversation" is Flab's ([0055](0055-where-a-conversation-works.md#three-answers-to-a-request)). So nothing is written into a project's settings, and the mode doesn't change by itself.
 - It gives `flab mcp` to `claude` over stdin, never as an argument, waits until it is connected, has it loaded at once, and allows its operations that only read. Two more change something, and it allows them [while a person's yes is there](#what-changes-something-in-flab).
+- It says that it takes pictures, and passes those of a message on as image blocks after the words ([0061](0061-a-conversation.md#pictures-in-a-message)).
 - It says which mode and model are really used.
 - In its answer that opens a session it says which Claude Code this is and the versions that it was tried with, for [the description of the harness](0007-acp-for-engines.md#a-harness-describes-itself).
 - Its tests use a scripted program that speaks like `claude`. Only [the tests that hold every harness to its description](0007-acp-for-engines.md#every-promise-and-denial-is-tested) use the real one, with a scripted model and without an account.
