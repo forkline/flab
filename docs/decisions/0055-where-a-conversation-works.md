@@ -140,7 +140,7 @@ All of it: the whole command or path, with hidden characters made visible, and t
 - **The same rule holds for the other questions about commands,** the one of a [tool's command](0016-named-commands.md#the-question-belongs-to-flab), the one of a connection, whose script is there in full, and the plan of "Keep it": what they are a yes to is there in full, and the yes waits for its end.
 - The answers stay in sight while the text goes by, with "No" first. One question is shown at a time, each from its start. Where they are drawn is in [the architecture](../architecture.md#conversations).
 
-**Known limit:** somebody who jumps to the end, for example with `End` or the browser's search, has not read the middle. The same is true of anybody who scrolls fast, and of a scroll by a script or a screen reader: Flab takes what goes by as read.
+**Known limit:** somebody who jumps to the end, for example with `End` or the browser's search, has not read the middle. The same is true of anybody who scrolls fast, and of a scroll by a script or a screen reader: Flab takes what goes by as read. The card checks the height that is in view, and not the width. While somebody has zoomed in on the page with two fingers, the sides of a line can be out of view, and they move sideways themselves. If the width had to be in view too, somebody who stays zoomed in might never get to "Allow".
 
 **The question is in two places,** above the field where you write and under "needs you". Both are drawn by Flab and not by a tool ([0057](0057-the-field-is-flabs.md)). The first answer counts.
 
