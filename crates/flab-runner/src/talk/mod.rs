@@ -51,7 +51,7 @@ pub use state::{
     Allowed, Allows, Asks, Became, Closing, ContextUse, Kind, Look, MAIN, Open, Report, RunsOn,
     State, Usage, Watch, has_runner,
 };
-pub use turns::{ChangedFile, Changes, changes};
+pub use turns::{ChangedFile, Changes, changes, repository_of};
 pub use wide::Wide;
 
 use std::path::Path;

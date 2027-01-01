@@ -5,8 +5,9 @@ use std::ffi::OsStr;
 use std::fs;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{PermissionsExt, symlink};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::{Duration, Instant};
 
 use flab_runner::talk::{self, Changes, Long, Place};
 use serde_json::json;
@@ -17,10 +18,18 @@ use crate::talk::Chat;
 
 /// The person's own repository.
 fn folder(bench: &Bench) -> Place {
+    folder_at(bench.repository())
+}
+
+fn folder_at(path: PathBuf) -> Place {
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    let (top, git) = runtime.block_on(talk::repository_of(&path)).unzip();
     Place::Folder {
-        path: bench.repository(),
+        path,
         commit: None,
         changed: Vec::new(),
+        top,
+        git,
         flab: false,
     }
 }
@@ -187,8 +196,12 @@ fn a_private_copy_counts_from_what_it_began_with() {
         included: vec![".env".to_owned()],
     };
     let before = snapshot(&repository);
+    // A commit of the agent reads files again that are as new as its index, and Git then sets the
+    // date of their objects, also in the repository that the copy borrows from. So they are older.
+    let commit = "touch -d 2020-01-01 .gitignore old.txt; git status --short; \
+        echo fixed > greeting.txt; git commit --quiet --all -m Fix";
     let script = json!([
-        [{"run": "echo fixed > greeting.txt; git commit --quiet --all -m Fix"}],
+        [{"run": commit}],
         [{"run": "rm old.txt; echo two > second.txt; echo PASSWORD=other >> .env"}],
     ]);
     let chat = chat(bench, place, &script);
@@ -260,7 +273,7 @@ fn what_the_person_changes_between_two_turns_is_marked_and_kept() {
 }
 
 #[test]
-fn what_git_removed_cant_be_shown_and_nothing_else_fails() {
+fn a_content_that_git_removed_is_named_and_all_else_is_shown() {
     let bench = Bench::new();
     let place = folder(&bench);
     let script = json!([[{"run": "echo a > a.txt"}], [{"run": "echo b > b.txt"}]]);
@@ -271,17 +284,445 @@ fn what_git_removed_cant_be_shown_and_nothing_else_fails() {
     turn(&chat, "Second");
 
     let all = changes(&chat, None);
-    assert!(
-        all.missing.as_deref().unwrap().contains("can't be shown"),
-        "{all:?}"
+    assert_eq!(all.missing, None);
+    assert_eq!(
+        named(&all),
+        ["added a.txt", "added b.txt", "changed greeting.txt"]
     );
-    assert_eq!(all.patch, None);
-    assert_eq!(all.files.len(), 3);
+    let gone: Vec<_> = all.files.iter().map(|file| file.gone).collect();
+    assert_eq!(gone, [false, false, true]);
+    assert_eq!((all.files[0].added, all.files[2].added), (Some(1), None));
+    let patch = patch(&chat, &all);
+    assert!(patch.contains("+a\n") && patch.contains("+b\n"), "{patch}");
+    assert!(!patch.contains("greeting.txt"), "{patch}");
     for number in [1, 2] {
         let one = changes(&chat, Some(number));
         assert_eq!(one.missing, None);
         assert_eq!(one.files.len(), 1);
     }
+}
+
+/// Where the repository keeps one content.
+fn object(bench: &Bench, of: &str) -> PathBuf {
+    let hash = bench.ask_git(&["rev-parse", of]);
+    let objects = bench.repository().join(".git/objects");
+    objects.join(&hash[..2]).join(&hash[2..])
+}
+
+#[test]
+fn a_missing_content_keeps_no_other_from_being_kept() {
+    let bench = Bench::new();
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        fs::write(bench.repository().join(name), format!("old {name}\n")).unwrap();
+    }
+    bench.git(&["add", "."]);
+    bench.git(&["commit", "--quiet", "--message=Three"]);
+    let missing = object(&bench, "HEAD:b.txt");
+    let others = [object(&bench, "HEAD:a.txt"), object(&bench, "HEAD:c.txt")];
+    let place = folder(&bench);
+    let change = "for f in a b c; do echo new $f > $f.txt; done";
+    let chat = chat(bench, place, &json!([[{"run": change}]]));
+    fs::remove_file(missing).unwrap();
+    turn(&chat, "First");
+    // From now on only the copies are there.
+    for other in others {
+        fs::remove_file(other).unwrap();
+    }
+
+    let first = changes(&chat, Some(1));
+    assert_eq!(first.missing, None);
+    let gone: Vec<_> = first.files.iter().map(|file| file.gone).collect();
+    assert_eq!(gone, [false, true, false]);
+    let patch = patch(&chat, &first);
+    for line in ["-old a.txt\n+new a\n", "-old c.txt\n+new c\n"] {
+        assert!(patch.contains(line), "{patch}");
+    }
+}
+
+#[test]
+fn a_commit_that_cant_be_listed_isnt_an_empty_one() {
+    let bench = Bench::new();
+    let place = folder(&bench);
+    fs::remove_file(object(&bench, "HEAD^{tree}")).unwrap();
+    let chat = chat(bench, place, &json!([[{"run": "echo a > a.txt"}]]));
+    turn(&chat, "First");
+
+    assert!(chat.bench.events_of("tree.kept").is_empty());
+    let missing = changes(&chat, Some(1)).missing.unwrap();
+    assert!(missing.contains("no tree was kept: "), "{missing}");
+}
+
+#[test]
+fn what_is_missing_is_said_as_it_is() {
+    let bench = Bench::new();
+    let place = folder(&bench);
+    let chat = chat(bench, place, &json!([[{"run": "echo a > a.txt"}]]));
+    turn(&chat, "First");
+    fs::remove_dir_all(chat.dir().join("trees.git")).unwrap();
+
+    let missing = changes(&chat, Some(1)).missing;
+    let trees = "the trees of this conversation aren't there any more";
+    assert_eq!(missing.as_deref(), Some(trees));
+}
+
+#[test]
+fn a_lock_that_was_left_behind_stops_no_later_tree() {
+    let bench = Bench::new();
+    let place = folder(&bench);
+    let script = json!([[{"run": "echo a > a.txt"}], [{"run": "echo b > b.txt"}]]);
+    let chat = chat(bench, place, &script);
+    turn(&chat, "First");
+    for lock in ["index.lock", "none.lock", "config.lock", "HEAD.lock"] {
+        fs::write(chat.dir().join("trees.git").join(lock), "").unwrap();
+    }
+    turn(&chat, "Second");
+
+    assert_eq!(named(&changes(&chat, Some(2))), ["added b.txt"]);
+}
+
+#[test]
+fn a_repository_that_names_another_folder_for_its_files_gets_no_tree() {
+    let bench = Bench::new();
+    fs::write(bench.path("outside.txt"), "TOP SECRET\n").unwrap();
+    let place = folder(&bench);
+    let script = json!([
+        [{"run": "git config core.worktree ../..; echo a > a.txt"}],
+        [{"run": "echo b > b.txt"}],
+    ]);
+    let chat = chat(bench, place, &script);
+    turn(&chat, "First");
+    turn(&chat, "Second");
+
+    let missing = changes(&chat, Some(1)).missing.unwrap();
+    assert!(missing.contains("core.worktree"), "{missing}");
+    // The turns go on as usual.
+    for name in ["a.txt", "b.txt"] {
+        assert!(chat.bench.repository().join(name).exists());
+    }
+    let ended = chat.bench.events_of("turn.ended");
+    let ended: Vec<_> = ended.iter().map(|event| &event["stop_reason"]).collect();
+    assert_eq!(ended, ["end_turn", "end_turn"]);
+    assert!(!kept(&chat).contains("TOP SECRET"));
+}
+
+#[test]
+fn a_folder_of_another_repository_gets_no_tree() {
+    for how in [
+        "mv .git .other",
+        "mv .git .other; echo \"gitdir: $PWD/../other/.git\" > .git",
+        "mv .git .other; ln -s ../other/.git .git",
+    ] {
+        let bench = Bench::new();
+        // One further up, and one beside it.
+        for (folder, file) in [("", "outside.txt"), ("other", "other.txt")] {
+            let folder = bench.path(folder);
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(file), "TOP SECRET\n").unwrap();
+            let git = |args: &[&str]| {
+                let mut git = bench.command("git");
+                assert!(
+                    git.current_dir(&folder)
+                        .args(args)
+                        .status()
+                        .unwrap()
+                        .success()
+                );
+            };
+            git(&["init", "--quiet"]);
+            git(&["add", file]);
+            git(&["commit", "--quiet", "--message=Outside"]);
+        }
+        let place = folder(&bench);
+        let chat = chat(bench, place, &json!([[{"run": how}]]));
+        turn(&chat, "First");
+
+        let missing = changes(&chat, Some(1)).missing.unwrap();
+        assert!(missing.contains("no tree was kept: "), "{how}: {missing}");
+        assert_eq!(chat.bench.events_of("tree.kept").len(), 1, "{how}");
+        assert!(!kept(&chat).contains("TOP SECRET"), "{how}");
+    }
+}
+
+#[test]
+fn a_folder_whose_repository_wasnt_noted_gets_no_tree() {
+    let bench = Bench::new();
+    let Place::Folder { path, .. } = folder(&bench) else {
+        unreachable!()
+    };
+    let place = Place::Folder {
+        path,
+        commit: None,
+        changed: Vec::new(),
+        top: None,
+        git: None,
+        flab: false,
+    };
+    let chat = chat(bench, place, &json!([[{"run": "echo a > a.txt"}]]));
+    turn(&chat, "First");
+
+    let missing = changes(&chat, Some(1)).missing.unwrap();
+    assert!(missing.contains("noted no Git repository"), "{missing}");
+}
+
+#[test]
+fn a_name_in_a_commit_leads_nowhere_else() {
+    let bench = Bench::new();
+    fs::write(bench.path("outside.txt"), "TOP SECRET\n").unwrap();
+    let blob = bench.ask_git(&["rev-parse", "HEAD:greeting.txt"]);
+    // No Git makes such a tree by itself.
+    let tree = |mode: &str, name: &str, hash: &str| {
+        let hash: Vec<u8> = (0..hash.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&hash[at..at + 2], 16).unwrap())
+            .collect();
+        let path = bench.path("made");
+        fs::write(
+            &path,
+            [format!("{mode} {name}\0").as_bytes(), &hash].concat(),
+        )
+        .unwrap();
+        let path = path.to_str().unwrap();
+        bench.ask_git(&["hash-object", "-t", "tree", "-w", "--literally", path])
+    };
+    let inner = tree("100644", "outside.txt", &blob);
+    let outer = tree("40000", "..", &inner);
+    let commit = bench.ask_git(&["commit-tree", "-m", "Made", &outer]);
+    bench.git(&["update-ref", "refs/heads/main", &commit]);
+    let place = folder(&bench);
+    let chat = chat(bench, place, &json!([[{"run": "echo a > a.txt"}]]));
+    turn(&chat, "First");
+
+    let first = changes(&chat, Some(1));
+    assert_eq!(named(&first), ["added a.txt"]);
+    assert_eq!(first.left_out[0].path, "../outside.txt");
+    assert!(!kept(&chat).contains("TOP SECRET"));
+}
+
+/// Commits a repository inside the repository as a link to its commit.
+fn link(bench: &Bench) -> String {
+    let inner = |args: &[&str]| {
+        let mut git = bench.command("git");
+        git.current_dir(bench.repository().join("sub"));
+        assert!(git.args(args).status().unwrap().success());
+    };
+    bench.git(&["init", "--quiet", "--initial-branch=main", "sub"]);
+    fs::write(bench.repository().join("sub/inner.txt"), "inner\n").unwrap();
+    inner(&["add", "."]);
+    inner(&["commit", "--quiet", "--message=Inner"]);
+    let commit = bench.ask_git(&["-C", "sub", "rev-parse", "HEAD"]);
+    let entry = format!("160000,{commit},sub");
+    bench.git(&["update-index", "--add", "--cacheinfo", &entry]);
+    bench.git(&["commit", "--quiet", "--message=Link"]);
+    commit
+}
+
+#[test]
+fn a_linked_repository_is_the_commit_that_it_is_on() {
+    let bench = Bench::new();
+    let before = link(&bench);
+    let place = folder(&bench);
+    let script = json!([[{"run": "cd sub; echo more > more.txt; git add .; git commit -qm More"}]]);
+    let chat = chat(bench, place, &script);
+    turn(&chat, "First");
+
+    let first = changes(&chat, Some(1));
+    assert_eq!(named(&first), ["changed sub"]);
+    assert!(!first.files[0].gone);
+    let after = chat.bench.ask_git(&["-C", "sub", "rev-parse", "HEAD"]);
+    let patch = patch(&chat, &first);
+    assert!(patch.contains(&before) && patch.contains(&after), "{patch}");
+}
+
+#[test]
+fn a_file_elsewhere_isnt_taken_for_the_commit_of_a_linked_repository() {
+    let secret = "0123456789abcdef0123456789abcdef01234567";
+    for how in [
+        "rm -rf sub/.git; echo \"gitdir: $PWD/../elsewhere\" > sub/.git",
+        "rm -rf sub/.git; ln -s \"$PWD/../elsewhere\" sub/.git",
+        "rm -rf sub; ln -s ../elsewhere sub",
+        "rm sub/.git/HEAD; ln -s \"$PWD/../elsewhere/HEAD\" sub/.git/HEAD",
+    ] {
+        let bench = Bench::new();
+        link(&bench);
+        let elsewhere = bench.path("elsewhere");
+        for name in ["objects", "refs"] {
+            fs::create_dir_all(elsewhere.join(name)).unwrap();
+        }
+        fs::write(elsewhere.join("HEAD"), format!("{secret}\n")).unwrap();
+        let place = folder(&bench);
+        let chat = chat(bench, place, &json!([[{"run": how}]]));
+        turn(&chat, "First");
+
+        let first = changes(&chat, Some(1));
+        assert_eq!(first.missing, None, "{how}");
+        assert!(!patch(&chat, &first).contains(secret), "{how}");
+        assert!(!kept(&chat).contains(secret), "{how}");
+    }
+}
+
+#[test]
+fn what_is_ignored_stays_out_also_when_it_is_committed() {
+    let bench = Bench::new();
+    let repository = bench.repository();
+    fs::write(repository.join(".gitignore"), ".env\n*.log\n").unwrap();
+    fs::write(repository.join("known.log"), "known\n").unwrap();
+    bench.git(&["add", "--force", "."]);
+    bench.git(&["commit", "--quiet", "--message=Ignore"]);
+    fs::write(repository.join(".env"), "PASSWORD=hunter2\n").unwrap();
+    let place = folder(&bench);
+    let script = json!([
+        [{"run": "git add --force .env; echo NEW=hunter2 > new.log; git add --force new.log; \
+            echo more >> known.log; git commit -qm All"}],
+        [{"run": "echo b > b.txt"}],
+    ]);
+    let chat = chat(bench, place, &script);
+    turn(&chat, "First");
+    turn(&chat, "Second");
+
+    // What the first commit had counts as any other file.
+    assert_eq!(
+        named(&changes(&chat, None)),
+        ["added b.txt", "changed known.log"]
+    );
+    assert!(!kept(&chat).contains("hunter2"));
+}
+
+#[test]
+fn the_repositorys_own_list_of_ignored_files_counts_from_the_start() {
+    let bench = Bench::new();
+    fs::write(bench.path("list"), "*.key\n").unwrap();
+    let list = bench.path("list").display().to_string();
+    bench.git(&["config", "core.excludesFile", &list]);
+    fs::write(bench.repository().join("a.key"), "PASSWORD=hunter2\n").unwrap();
+    let place = folder(&bench);
+    let script = json!([
+        [{"run": "echo a > a.txt"}],
+        [{"run": "git config --unset core.excludesFile; echo NEW=hunter2 > b.key"}],
+    ]);
+    let chat = chat(bench, place, &script);
+    turn(&chat, "First");
+    turn(&chat, "Second");
+
+    assert_eq!(named(&changes(&chat, None)), ["added a.txt"]);
+    assert!(!kept(&chat).contains("hunter2"));
+}
+
+#[test]
+fn flabs_own_data_inside_the_repository_is_left_out() {
+    let bench = Bench::new();
+    let all = bench.path("");
+    let mut git = bench.command("git");
+    git.current_dir(&all).args(["init", "--quiet"]);
+    assert!(git.status().unwrap().success());
+    let place = folder_at(all);
+    let chat = chat(bench, place, &json!([[{"run": "echo a > a.txt"}]]));
+    turn(&chat, "First");
+
+    let first = changes(&chat, Some(1));
+    assert!(named(&first).contains(&"added a.txt".to_owned()));
+    let is_own = |path: &str| path.starts_with("run/");
+    assert!(!first.files.iter().any(|file| is_own(&file.path)));
+    let left = first.left_out.iter().filter(|one| is_own(&one.path));
+    let left: Vec<_> = left.map(|one| one.path.as_str()).collect();
+    assert_eq!(left, ["run/"]);
+    assert!(!kept(&chat).contains("message.sending"));
+}
+
+#[test]
+fn a_tree_says_where_it_is_from_and_a_copy_has_one_from_its_start() {
+    let bench = Bench::new();
+    let commit = bench.ask_git(&["rev-parse", "HEAD"]);
+    let place = Place::Copy {
+        repository: bench.repository(),
+        commit: commit.clone(),
+        taken: Vec::new(),
+        included: Vec::new(),
+    };
+    let chat = chat(bench, place, &json!([[{"run": "echo a > a.txt"}]]));
+    turn(&chat, "First");
+
+    let kept = chat.bench.events_of("tree.kept");
+    let moments: Vec<_> = kept.iter().map(|event| &event["moments"]).collect();
+    assert_eq!(
+        moments,
+        [
+            &json!([{"turn": 0, "moment": "after"}]),
+            &json!([{"turn": 1, "moment": "before"}]),
+            &json!([{"turn": 1, "moment": "after"}]),
+        ]
+    );
+    let top = chat.dir().join("worktree");
+    for event in &kept {
+        assert_eq!(event["version"], 1);
+        assert_eq!(event["commit"], commit.as_str());
+        assert_eq!(event["top"], top.to_str().unwrap());
+    }
+    assert_eq!(kept[0]["tree"], kept[1]["tree"]);
+    assert_eq!(named(&changes(&chat, None)), ["added a.txt"]);
+}
+
+/// Git waits for what is never written into this pipe.
+const ENDLESS: &str = "mkdir sub; mkfifo sub/.gitignore";
+
+#[test]
+fn a_message_waits_five_seconds_for_trees_and_no_longer() {
+    // After a turn that ended, and after one whose engine was stopped.
+    for hangs in [false, true] {
+        let bench = Bench::new();
+        let place = folder(&bench);
+        let mut first = vec![json!({"run": ENDLESS})];
+        if hangs {
+            first.push("hang".into());
+        }
+        let pipe = bench.repository().join("sub/.gitignore");
+        let second = "for i in $(seq 200); do test -f sub/.gitignore && break; sleep 0.1; done";
+        let chat = chat(bench, place, &json!([first, [{"run": second}]]));
+        chat.say("First");
+        let runner = chat.runner("0.1");
+        wait_until("the pipe", || pipe.exists());
+        if hangs {
+            chat.stop();
+            chat.wait_for_event("turn.interrupted", 1);
+        } else {
+            chat.wait_for_event("turn.ended", 1);
+        }
+        let said = Instant::now();
+        chat.say("Second");
+        chat.wait_for_event("message.sending", 2);
+        let waited = said.elapsed();
+        assert!(waited < Duration::from_secs(8), "{hangs}: {waited:?}");
+        // The second turn waits for this, so its tree doesn't have to wait.
+        fs::remove_file(&pipe).unwrap();
+        fs::write(&pipe, "").unwrap();
+        report(runner);
+
+        let missing = changes(&chat, Some(2)).missing.unwrap();
+        assert!(missing.contains("it took"), "{hangs}: {missing}");
+        // The one after it was kept in time.
+        let kept = chat.bench.events_of("tree.kept");
+        let last = kept.last().unwrap();
+        assert_eq!(last["moments"], json!([{"turn": 2, "moment": "after"}]));
+    }
+}
+
+#[test]
+fn a_repository_that_keeps_git_waiting_keeps_nobody_else() {
+    let bench = Bench::new();
+    let place = folder(&bench);
+    let chat = chat(bench, place, &json!([[{"run": "echo new > greeting.txt"}]]));
+    turn(&chat, "First");
+    let pipe = chat.bench.path("pipe");
+    let made = Command::new("mkfifo").arg(&pipe).status().unwrap();
+    assert!(made.success());
+    chat.bench
+        .git(&["config", "include.path", pipe.to_str().unwrap()]);
+
+    let asked = Instant::now();
+    let first = changes(&chat, Some(1));
+    assert!(asked.elapsed() < Duration::from_secs(20));
+    // Both sides were kept, so the repository isn't needed.
+    assert_eq!(named(&first), ["changed greeting.txt"]);
+    assert!(patch(&chat, &first).contains("-hello\n+new\n"));
 }
 
 #[test]
@@ -308,6 +749,8 @@ fn what_agents_write_after_the_turn_belongs_to_it() {
     let script = json!([[
         status("a", "s1", "running"), "end_turn", {"until_exists": go},
         {"run": "echo late > late.txt"}, status("a", "s1", "completed"),
+        // Otherwise Flab waits for the main agent's words about it.
+        {"say": "It is there."}, {"busy": false},
     ]]);
     let chat = chat(bench, place, &script);
     chat.say("First");

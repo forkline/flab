@@ -133,10 +133,17 @@ pub enum Event {
     /// Only in a conversation: what its folder held, as a tree in its `trees.git`.
     #[serde(rename = "tree.kept")]
     TreeKept {
-        /// The turn that it was taken for.
-        turn: u32,
-        moment: Moment,
+        /// The version of this event, [`TREE_FORMAT`] now.
+        version: u32,
+        /// What it was taken for. The end of a turn and the start of the next one can be the same.
+        moments: Vec<TreeMoment>,
         tree: String,
+        /// The commit that the folder was on. None if it has no repository, or no commit yet.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<String>,
+        /// The top folder of what is in the tree.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        top: Option<String>,
         /// Something still worked while it was taken.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         busy: bool,
@@ -147,8 +154,7 @@ pub enum Event {
     /// No tree could be kept there, and why.
     #[serde(rename = "tree.failed")]
     TreeFailed {
-        turn: u32,
-        moment: Moment,
+        moments: Vec<TreeMoment>,
         reason: String,
     },
 
@@ -379,6 +385,16 @@ impl Event {
                 | Self::FormAnswering { .. }
         )
     }
+}
+
+/// The version of [`Event::TreeKept`] that this Flab writes, and the latest that it understands.
+pub const TREE_FORMAT: u32 = 1;
+
+/// What a tree was taken for. The turn 0 is the private copy as it was made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TreeMoment {
+    pub turn: u32,
+    pub moment: Moment,
 }
 
 /// When a tree was taken: just before a message was sent, or after what it began was over.

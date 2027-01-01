@@ -33,6 +33,7 @@ pub use start::{Answer, REASON, ask, in_a_new, in_the_persons_name, outside};
 use start::{output, printed};
 pub use unkept::{Unkept, unkept};
 pub(crate) use unkept::{branches as own_branches, has_commit, other_worktrees};
+pub(crate) use view::apart;
 pub use view::{Place, Settings, View};
 
 const REPOSITORY: &str = "repo.git";

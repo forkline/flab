@@ -3,17 +3,19 @@
 //!
 //! A change between two trees says what is different, and not who made it.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::Serialize;
 use tokio::time::{Instant, timeout, timeout_at};
 
 use super::said::{Conversation, Place};
-use crate::git::trees::{self, Folder, LeftOut, Store, Taken};
-use crate::record::{self, Event, Moment};
+use crate::git::trees::{self, Difference, Folder, LeftOut, Pace, Store, Taken};
+use crate::git::{self, apart};
+use crate::record::{self, Event, Moment, TREE_FORMAT, TreeMoment};
 use crate::{Error, Result};
 
 /// As many files of a change are named.
@@ -63,9 +65,24 @@ pub struct ChangedFile {
     /// Its content isn't in the trees: see [`Changes::left_out`].
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub not_shown: bool,
+    /// A content of it isn't anywhere any more, as after Git cleaned up the repository that had it.
+    /// So its lines aren't shown.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub gone: bool,
     /// It changed also while no turn ran.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub between_turns: bool,
+}
+
+/// The top folder and the Git folder of the repository that a person's own folder belongs to. Both
+/// are written down when a conversation begins there. None if there is none that Flab can use, or
+/// if its path can't be written down.
+pub async fn repository_of(path: &Path) -> Option<(PathBuf, PathBuf)> {
+    let path = path.to_owned();
+    let place = apart(move || git::Place::of(&path)).await.ok()??;
+    let (top, git_dir) = (place.top()?.to_owned(), place.git_dir().to_owned());
+    let is_text = top.to_str().is_some() && git_dir.to_str().is_some();
+    is_text.then_some((top, git_dir))
 }
 
 /// Where the folder of a conversation is, for a tree of it. `base` is the commit of the copy with
@@ -75,53 +92,77 @@ async fn folder(dir: &Path, place: &Place, base: Option<&str>) -> Result<Folder>
         top,
         sha256: tracked.as_ref().is_some_and(|commit| commit.len() == 64),
         tracked,
-        objects: None,
-        excluded: None,
+        repository: None,
+        place: None,
+        excludes: None,
+        is_copy: false,
     };
     Ok(match place {
-        Place::Copy { commit, .. } => Folder {
-            objects: Some(dir.join("repo.git/objects")),
-            excluded: Some(dir.join("repo.git/info/exclude")),
+        Place::Copy {
+            repository, commit, ..
+        } => Folder {
+            repository: Some(dir.join("repo.git")),
+            excludes: trees::excludes_of(repository).await,
+            is_copy: true,
             ..own(
                 dir.join("worktree"),
                 Some(base.unwrap_or(commit).to_owned()),
             )
         },
-        Place::Folder { path, .. } => trees::checkout(dir, path).await?,
+        Place::Folder { path, top, git, .. } => {
+            trees::checkout(path, top.as_deref(), git.as_deref()).await?
+        }
         Place::Empty => own(dir.join("files"), None),
     })
 }
 
-/// For a private copy that was just made, before anything works in it. Nothing is lost if it
-/// fails: the first tree then reads all files.
-pub(super) async fn begin(dir: &Path, place: &Place, base: Option<&str>) {
-    let Place::Copy { included, .. } = place else {
-        return;
-    };
-    let begun = async {
-        let folder = folder(dir, place, base).await?;
-        Store::new(dir).begin(&folder, included).await
-    };
-    if let Ok(Err(error)) = timeout(LIMIT, begun).await {
-        eprintln!("flab: the files of the copy couldn't be noted: {error}");
+/// Waits for a tree, and gives up soon after its time is over, which can become less meanwhile.
+async fn in_time(taking: impl Future<Output = Result<Taken>>, pace: &Pace) -> Result<Taken> {
+    let mut taking = std::pin::pin!(taking);
+    loop {
+        // What was read has to be written down.
+        let end = pace.until() + Duration::from_secs(1);
+        let look = end.min(Instant::now() + Duration::from_millis(100));
+        match timeout_at(look, &mut taking).await {
+            Ok(taken) => return taken,
+            Err(_) if Instant::now() >= end => {
+                return Err(Error::Invalid("it took too long".into()));
+            }
+            Err(_) => {}
+        }
     }
 }
 
-/// Keeps a tree of the folder, and gives up soon after `until`.
+/// The first tree of a private copy that was just made, before anything works in it. Nothing is
+/// lost if it fails: the next one then reads all files. None for any other place.
+pub(super) async fn begin(
+    dir: PathBuf,
+    place: Place,
+    base: Option<String>,
+    pace: Arc<Pace>,
+) -> Option<Result<Taken>> {
+    let Place::Copy { included, .. } = &place else {
+        return None;
+    };
+    let begun = async {
+        let folder = folder(&dir, &place, base.as_deref()).await?;
+        Store::new(&dir).begin(&folder, included, &pace).await
+    };
+    Some(in_time(begun, &pace).await)
+}
+
+/// Keeps a tree of the folder.
 pub(super) async fn take(
     dir: PathBuf,
     place: Place,
     base: Option<String>,
-    until: Instant,
+    pace: Arc<Pace>,
 ) -> Result<Taken> {
     let take = async {
         let folder = folder(&dir, &place, base.as_deref()).await?;
-        Store::new(&dir).take(&folder, until).await
+        Store::new(&dir).take(&folder, &pace).await
     };
-    let slow = || Error::Invalid("it took too long".into());
-    timeout_at(until + Duration::from_secs(1), take)
-        .await
-        .map_err(|_| slow())?
+    in_time(take, &pace).await
 }
 
 /// A tree that was kept, or the one that the conversation began with.
@@ -166,30 +207,40 @@ impl History {
                 | Event::TurnInterrupted { .. }
                 | Event::RunnerStarted { .. } => history.goes_on = false,
                 Event::TreeKept {
-                    turn,
-                    moment,
-                    tree,
-                    busy,
-                    left_out,
-                } => history.points.push(Point {
-                    turn,
-                    moment,
-                    tree,
-                    busy,
-                    left_out,
-                }),
-                Event::TreeFailed {
-                    turn,
-                    moment,
-                    reason,
-                } => {
-                    let at = (turn, moment == Moment::After);
-                    history.failed.insert(at, reason);
+                    version, moments, ..
+                } if version > TREE_FORMAT => {
+                    history.fail(&moments, "a newer Flab kept it in a way of its own");
                 }
+                Event::TreeKept {
+                    moments,
+                    tree,
+                    busy,
+                    left_out,
+                    ..
+                } => {
+                    let points = moments
+                        .into_iter()
+                        .map(|TreeMoment { turn, moment }| Point {
+                            turn,
+                            moment,
+                            tree: tree.clone(),
+                            busy,
+                            left_out: left_out.clone(),
+                        });
+                    history.points.extend(points);
+                }
+                Event::TreeFailed { moments, reason } => history.fail(&moments, &reason),
                 _ => {}
             }
         }
         Ok(history)
+    }
+
+    fn fail(&mut self, moments: &[TreeMoment], reason: &str) {
+        for TreeMoment { turn, moment } in moments {
+            let at = (*turn, *moment == Moment::After);
+            self.failed.insert(at, reason.to_owned());
+        }
     }
 
     fn point(&self, turn: u32, moment: Moment) -> Option<&Point> {
@@ -206,7 +257,10 @@ impl History {
     /// What the conversation began with, if it is known without a tree of the runner's.
     fn start(&self, place: &Place) -> Option<Point> {
         let tree = match place {
-            Place::Copy { .. } => self.made.clone()?,
+            Place::Copy { .. } => match self.point(0, Moment::After) {
+                Some(begun) => return Some(begun.clone()),
+                None => self.made.clone()?,
+            },
             Place::Empty => EMPTY.to_owned(),
             Place::Folder { .. } => return None,
         };
@@ -237,9 +291,18 @@ impl History {
     }
 }
 
-fn borrowed_of(folder: Result<Folder>) -> Option<PathBuf> {
-    // Without it, what didn't change is all that may be missed.
-    folder.ok().and_then(|folder| folder.objects)
+/// The objects that the trees name and that Flab didn't have to copy. None if the repository isn't
+/// the one any more that the conversation began with, and then these contents aren't there.
+async fn borrowed(store: &Store, dir: &Path, place: &Place) -> Option<PathBuf> {
+    let repository = match place {
+        Place::Copy { .. } => dir.join("repo.git"),
+        Place::Folder { path, top, git, .. } => {
+            let place = trees::same_place(path, top.as_deref(), git.as_deref()).await;
+            place.ok()?.common_dir().to_owned()
+        }
+        Place::Empty => return None,
+    };
+    store.may_read(&repository).ok()
 }
 
 /// The change of one turn, or with no turn all of the conversation, as far as trees have it.
@@ -247,91 +310,93 @@ pub async fn changes(dir: &Path, turn: Option<u32>) -> Result<Changes> {
     let place = Conversation::load(dir)?.place;
     let history = History::read(dir)?;
     let mut changes = Changes::default();
-    let (from, to) = match turn {
-        Some(turn) => match of_turn(&history, &place, turn, &mut changes.notes) {
-            Ok(points) => points,
-            Err(missing) => {
-                changes.missing = Some(missing);
-                return Ok(changes);
-            }
-        },
-        None => match of_all(&history, &place, &mut changes.notes) {
-            Ok(points) => points,
-            Err(missing) => {
-                changes.missing = Some(missing);
-                return Ok(changes);
-            }
-        },
+    let points = match turn {
+        Some(turn) => of_turn(&history, &place, turn, &mut changes.notes),
+        None => of_all(&history, &place, &mut changes.notes),
     };
-    let store = Store::new(dir);
-    let borrowed = borrowed_of(folder(dir, &place, None).await);
-    let borrowed = borrowed.as_deref();
-    let compared = async {
-        let mut outside = BTreeSet::new();
-        let between: Vec<_> = match turn {
-            Some(turn) => history.between(turn, &place).into_iter().collect(),
-            None => (1..=history.turns)
-                .filter_map(|turn| history.between(turn, &place))
-                .collect(),
-        };
-        for (ended, before) in between {
-            if ended.tree != before.tree || ended.left_out != before.left_out {
-                let files = compare(&store, borrowed, &ended, &before).await?;
-                outside.extend(files.into_iter().map(|file| file.path));
-            }
+    let (from, to) = match points {
+        Ok(points) => points,
+        Err(missing) => {
+            changes.missing = Some(missing);
+            return Ok(changes);
         }
-        if turn.is_some() && !outside.is_empty() {
-            changes.notes.push(format!(
-                "{} files changed while no turn ran, before this one. That isn't part of it",
-                outside.len()
-            ));
-        }
-        let mut files = compare(&store, borrowed, &from, &to).await?;
-        let lines = match store.lines(borrowed, &from.tree, &to.tree).await {
-            Ok(lines) => lines,
-            Err(_) => {
-                changes.missing = Some(GONE.to_owned());
-                HashMap::new()
-            }
-        };
-        for file in &mut files {
-            file.between_turns = turn.is_none() && outside.contains(&file.path);
-        }
-        changes.more_files = files.len().saturating_sub(FILES);
-        files.truncate(FILES);
-        for file in &mut files {
-            if !file.not_shown
-                && let Some(lines) = lines.get(&file.path)
-            {
-                file.added = lines.map(|(added, _)| added);
-                file.removed = lines.map(|(_, removed)| removed);
-                file.binary = lines.is_none();
-            }
-        }
-        changes.files = files;
-        changes.left_out.clone_from(&to.left_out);
-        if changes.missing.is_none() {
-            let except = except(&[&from, &to]);
-            let (_, cut) = store
-                .patch(borrowed, &from.tree, &to.tree, &except, PATCH)
-                .await?;
-            changes.cut = cut;
-            changes.patch = Some(format!("changes/{}-{}.diff", from.tree, to.tree));
-        }
-        Ok::<_, Error>(())
     };
-    let compared = timeout(LIMIT, compared).await;
-    match compared {
-        Ok(Ok(())) => Ok(changes),
-        // Such as trees that somebody removed.
-        Ok(Err(_)) | Err(_) => Ok(Changes {
-            missing: Some(GONE.to_owned()),
-            ..Changes::default()
-        }),
-    }
+    let compared = compare(dir, &place, &history, turn, (&from, &to), &mut changes);
+    let missing = match timeout(LIMIT, compared).await {
+        Ok(Ok(())) => return Ok(changes),
+        Ok(Err(error)) => error.to_string(),
+        Err(_) => slow(),
+    };
+    Ok(Changes {
+        missing: Some(missing),
+        ..Changes::default()
+    })
 }
 
-const GONE: &str = "it can't be shown any more: what the trees name isn't all there";
+fn slow() -> String {
+    format!("reading it took more than {} seconds", LIMIT.as_secs())
+}
+
+async fn compare(
+    dir: &Path,
+    place: &Place,
+    history: &History,
+    turn: Option<u32>,
+    (from, to): (&Point, &Point),
+    changes: &mut Changes,
+) -> Result<()> {
+    let store = Store::new(dir);
+    if !store.exists() {
+        let missing = "the trees of this conversation aren't there any more";
+        return Err(Error::Invalid(missing.into()));
+    }
+    let borrowed = borrowed(&store, dir, place).await;
+    let borrowed = borrowed.as_deref();
+    let between: Vec<_> = match turn {
+        Some(turn) => history.between(turn, place).into_iter().collect(),
+        None => (1..=history.turns)
+            .filter_map(|turn| history.between(turn, place))
+            .collect(),
+    };
+    let mut outside = BTreeSet::new();
+    for (ended, before) in between {
+        if ended.tree != before.tree || ended.left_out != before.left_out {
+            let differing = store.differing(borrowed, &ended.tree, &before.tree).await?;
+            outside.extend(listed(&differing, &ended, &before).into_keys());
+        }
+    }
+    if turn.is_some() && !outside.is_empty() {
+        changes.notes.push(format!(
+            "{} files changed while no turn ran, before this one. That isn't part of it",
+            outside.len()
+        ));
+    }
+
+    let differing = store.differing(borrowed, &from.tree, &to.tree).await?;
+    let mut files = listed(&differing, from, to);
+    let gone = store.gone(borrowed, &differing).await?;
+    let hidden = hidden(history, from, to, &differing);
+    let except = gone.union(&hidden).cloned().collect();
+    let shown = store
+        .show(borrowed, &from.tree, &to.tree, &except, PATCH)
+        .await?;
+    for (path, file) in &mut files {
+        file.between_turns = turn.is_none() && outside.contains(path);
+        file.not_shown |= hidden.contains(path);
+        file.gone = !file.not_shown && gone.contains(path);
+        if let Some(lines) = shown.lines.get(path) {
+            file.added = lines.map(|(added, _)| added);
+            file.removed = lines.map(|(_, removed)| removed);
+            file.binary = lines.is_none();
+        }
+    }
+    changes.more_files = files.len().saturating_sub(FILES);
+    changes.files = files.into_values().take(FILES).collect();
+    changes.left_out.clone_from(&to.left_out);
+    changes.cut = shown.cut;
+    changes.patch = Some(format!("changes/{}-{}.diff", from.tree, to.tree));
+    Ok(())
+}
 
 fn of_turn(
     history: &History,
@@ -391,7 +456,8 @@ fn of_all(
     place: &Place,
     notes: &mut Vec<String>,
 ) -> std::result::Result<(Point, Point), String> {
-    let last = history.points.last().ok_or_else(|| {
+    let mut points = history.points.iter().filter(|point| point.turn > 0);
+    let last = points.clone().next_back().ok_or_else(|| {
         let reason = history.failed.values().next_back();
         match reason {
             Some(reason) => format!("no tree was kept: {reason}"),
@@ -401,7 +467,7 @@ fn of_all(
     let from = match history.start(place) {
         Some(start) => start,
         None => {
-            let first = history.points.first().expect("there is a last one");
+            let first = points.next().expect("there is a last one");
             if first.turn > 1 || first.moment == Moment::After {
                 notes.push(format!(
                     "The first tree is from turn {}, so what changed before isn't here",
@@ -421,63 +487,63 @@ fn of_all(
 }
 
 /// The files that differ, also those whose content isn't in the trees.
-async fn compare(
-    store: &Store,
-    borrowed: Option<&Path>,
-    from: &Point,
-    to: &Point,
-) -> Result<Vec<ChangedFile>> {
-    let differing = store.differing(borrowed, &from.tree, &to.tree).await?;
-    let mut files: BTreeMap<String, (&'static str, bool)> = differing
-        .into_iter()
-        .map(|(path, letter)| {
-            let change = match letter {
-                'A' => "added",
-                'D' => "removed",
-                _ => "changed",
-            };
-            (String::from_utf8_lossy(&path).into_owned(), (change, false))
-        })
-        .collect();
-    let notes = |point: &'_ Point| -> BTreeMap<String, String> {
+fn listed(differing: &[Difference], from: &Point, to: &Point) -> BTreeMap<Vec<u8>, ChangedFile> {
+    let file = |path: &[u8], change, not_shown| ChangedFile {
+        path: String::from_utf8_lossy(path).into_owned(),
+        change,
+        added: None,
+        removed: None,
+        binary: false,
+        not_shown,
+        gone: false,
+        between_turns: false,
+    };
+    let differing = differing.iter().map(|one| {
+        let change = match one.letter {
+            'A' => "added",
+            'D' => "removed",
+            _ => "changed",
+        };
+        (one.path.clone(), file(&one.path, change, false))
+    });
+    let mut files: BTreeMap<_, _> = differing.collect();
+    let notes = |point: &Point| -> BTreeMap<Vec<u8>, String> {
         let all = point.left_out.iter();
-        all.map(|one| (one.path.clone(), one.stamp.clone()))
-            .collect()
+        all.map(|one| (one.name(), one.stamp.clone())).collect()
     };
     let (before, after) = (notes(from), notes(to));
     for path in before.keys().chain(after.keys()) {
         if before.get(path) == after.get(path) {
             continue;
         }
-        let change = if files.contains_key(path)
-            || (before.contains_key(path) && after.contains_key(path))
-        {
+        let was_there = before.contains_key(path);
+        let change = if files.contains_key(path) || (was_there && after.contains_key(path)) {
             "changed"
-        } else if after.contains_key(path) {
-            "added"
-        } else {
+        } else if was_there {
             "removed"
+        } else {
+            "added"
         };
-        files.insert(path.clone(), (change, true));
+        files.insert(path.clone(), file(path, change, true));
     }
-    let files = files
-        .into_iter()
-        .map(|(path, (change, not_shown))| ChangedFile {
-            path,
-            change,
-            added: None,
-            removed: None,
-            binary: false,
-            not_shown,
-            between_turns: false,
-        });
-    Ok(files.collect())
+    files
 }
 
-/// What a patch leaves out, because one side of it isn't in its tree.
-fn except<'a>(points: &[&'a Point]) -> BTreeSet<&'a str> {
-    let all = points.iter().flat_map(|point| &point.left_out);
-    all.map(|one| one.path.as_str()).collect()
+/// The files that differ only because one of the trees hasn't got them. All that is known of both
+/// trees counts, so that the patch is the same for whoever asks by their names.
+fn hidden(
+    history: &History,
+    from: &Point,
+    to: &Point,
+    differing: &[Difference],
+) -> BTreeSet<Vec<u8>> {
+    let of_both = |point: &&Point| point.tree == from.tree || point.tree == to.tree;
+    let points = history.points.iter().filter(of_both);
+    let left: BTreeSet<_> = points
+        .flat_map(|point| point.left_out.iter().map(LeftOut::name))
+        .collect();
+    let paths = differing.iter().map(|one| &one.path);
+    paths.filter(|path| left.contains(*path)).cloned().collect()
 }
 
 /// The patch with this name, `<from>-<to>.diff`, between two trees that the record has.
@@ -499,13 +565,13 @@ async fn patch(dir: &Path, name: &str) -> Result<String> {
     if !store.exists() {
         return Err(missing());
     }
-    let borrowed = borrowed_of(folder(dir, &place, None).await);
-    let except = except(&[from, to]);
-    let patch = store.patch(borrowed.as_deref(), &from.tree, &to.tree, &except, PATCH);
-    match timeout(LIMIT, patch).await {
-        Ok(Ok((patch, _))) => Ok(patch),
-        _ => Err(Error::Invalid(GONE.to_owned())),
-    }
+    let borrowed = borrowed(&store, dir, &place).await;
+    let borrowed = borrowed.as_deref();
+    let differing = store.differing(borrowed, &from.tree, &to.tree).await?;
+    let mut except = store.gone(borrowed, &differing).await?;
+    except.extend(hidden(&history, from, to, &differing));
+    let shown = store.show(borrowed, &from.tree, &to.tree, &except, PATCH);
+    Ok(shown.await?.patch)
 }
 
 /// The same, for whoever can't wait in an async way.
@@ -516,8 +582,33 @@ pub(super) fn patch_now(dir: &Path, name: &str) -> Result<String> {
             let mut runtime = tokio::runtime::Builder::new_current_thread();
             let runtime = runtime.enable_all().build();
             let runtime = runtime.map_err(|error| Error::Git(error.to_string()))?;
-            runtime.block_on(patch(dir, name))
+            let read = runtime.block_on(async { timeout(LIMIT, patch(dir, name)).await });
+            // What still reads on another thread ends by itself, and nobody waits for it.
+            runtime.shutdown_background();
+            read.unwrap_or_else(|_| Err(Error::Invalid(slow())))
         });
         reading.join().expect("reading doesn't panic")
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A message that is written while a tree is being taken makes its time shorter.
+    #[tokio::test(start_paused = true)]
+    async fn a_tree_whose_time_was_shortened_ends_by_then() {
+        let (pace, since) = (Pace::new(Duration::from_secs(60)), Instant::now());
+        let shorten = async {
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            pace.shorten(Duration::from_secs(4));
+        };
+        let (taken, ()) = tokio::join!(in_time(std::future::pending(), &pace), shorten);
+        taken.unwrap_err();
+        assert!(
+            since.elapsed() < Duration::from_secs(7),
+            "{:?}",
+            since.elapsed()
+        );
+    }
 }

@@ -22,7 +22,7 @@ use crate::engine;
 use crate::harness::opencode::is_placeholder_title;
 use crate::harness::{self, Description};
 use crate::models::{LONGEST_DESCRIPTION, fits, shown};
-use crate::record::{self, Cost, Event, Mode, Moment, Opened, Tokens};
+use crate::record::{self, Cost, Event, Mode, Moment, Opened, Tokens, TreeMoment};
 use crate::run::Branch;
 use crate::{Error, Result};
 
@@ -732,8 +732,9 @@ impl Talk {
 
     fn add_event(&mut self, at: Timestamp, event: Event) {
         // A tree is Flab's own note. Nothing happened in the conversation with it.
-        if let Event::TreeKept { moment, .. } | Event::TreeFailed { moment, .. } = event {
-            self.lacks_tree &= moment != Moment::After;
+        if let Event::TreeKept { moments, .. } | Event::TreeFailed { moments, .. } = event {
+            let is_after = |one: &TreeMoment| one.turn > 0 && one.moment == Moment::After;
+            self.lacks_tree &= !moments.iter().any(is_after);
             return;
         }
         if !matches!(event, Event::EngineNotified { .. }) {

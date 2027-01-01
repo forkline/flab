@@ -35,7 +35,7 @@ fn the_change_of_a_turn_is_evidence_and_goes_with_the_copy() {
         let change = server.get(&format!("{path}{query}"));
         assert_eq!(change["files"][0]["path"], "added.txt", "{change}");
         assert_eq!(change["files"][0]["added"], 1, "{change}");
-        assert_eq!(change["patch"]["type"], "flab/evidence", "{change}");
+        assert_eq!(change["patch"]["kind"], "flab/evidence", "{change}");
         assert!(read(&server, &change["patch"]).contains("+new\n"));
     }
     let none = server.get(&format!("{path}?turn=9"));
