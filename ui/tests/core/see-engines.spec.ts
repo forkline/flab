@@ -1,6 +1,6 @@
 /** What a person sees of each engine: its version and sign-in, and a try of all of them at once. */
 import { readFileSync, rmSync } from 'node:fs'
-import type { Page } from '@playwright/test'
+import type { Page, Route } from '@playwright/test'
 import { resize } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut } from '../look.ts'
 import { type Bench, expect, test } from './base.ts'
@@ -471,6 +471,35 @@ test('nothing is asked any more once Settings is left', async ({ page, create })
   // The first question after a press came at once, and the next one after a second.
   await page.waitForTimeout(1_500)
   expect(asked).toBe(before)
+})
+
+test('a press doesn’t fail with a question that was on its way before it and got lost', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [] })
+  const server = await bench.serve()
+  await bench.openToday(page)
+  await goTo(page, 'settings/engines/engine-opencode')
+  const row = line(page, 'OpenCode')
+  const check = row.getByRole('button', { name: 'Check that OpenCode answers' })
+  await expect(check).toBeVisible()
+
+  // The stream breaks, and the page asks whether Flab is there.
+  let lost: Route | undefined
+  await page.route('**/api/here', async (route) => {
+    if (lost) return route.continue()
+    lost = route
+  })
+  await server.stop()
+  await expect.poll(() => lost !== undefined).toBe(true)
+  await bench.serve(server.port)
+
+  await check.press('Enter')
+  await expect(row).toContainText('Starting it…')
+  await lost?.abort('timedout')
+  await expect(row).toContainText('It answered on')
+  await expect(row).not.toContainText('Flab doesn’t answer')
 })
 
 test('the popup asks what is known anew, and one that is being asked not twice', async ({
