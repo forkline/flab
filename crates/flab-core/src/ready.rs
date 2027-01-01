@@ -19,12 +19,14 @@ use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::{self, Write as _};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Component, Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::{Arc, LazyLock, Mutex, PoisonError};
 use std::time::Duration;
 
 use flab_factory::Factory;
 use flab_runner::asker::{Asker, Who};
+use flab_runner::git::elsewhere::{is_way_in, key_in};
+use flab_runner::git::{Place, REASON, View, ask, in_a_new, in_the_persons_name, outside};
 use flab_runner::harness;
 use flab_runner::run::{RunResult, State};
 use jiff::Timestamp;
@@ -150,6 +152,10 @@ pub struct Tried {
     /// What Flab and the engine said then, without repeated lines.
     #[serde(default)]
     pub details: Option<String>,
+    /// Whether somebody was signed in, for an engine that only says that on a press. It is asked
+    /// after the try, so it is added later.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub signed_in: Option<bool>,
 }
 
 #[derive(Debug, Serialize)]
@@ -484,108 +490,74 @@ fn write_whole(path: &Path, content: &[u8]) -> Result<()> {
     Ok(())
 }
 
-/// Git in a folder, without its hooks and without fetching what is missing, for which it would run a
-/// program that the folder's settings can name. Only [`programs_of`] are left.
+/// Git outside every repository, so that only the person's own settings count.
 fn git(folder: &Path, arguments: &[&str]) -> Command {
-    let mut command = Command::new("git");
-    command
-        .args([
-            "-c",
-            "core.hooksPath=/dev/null",
-            "-c",
-            "core.fsmonitor=false",
-        ])
-        .args(arguments)
-        .current_dir(folder)
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_NO_LAZY_FETCH", "1")
-        // For versions of Git that don't know the one above: no way to fetch is allowed.
-        .env("GIT_ALLOW_PROTOCOL", "")
-        .stdin(Stdio::null());
-    for name in [
-        "GIT_DIR",
-        "GIT_WORK_TREE",
-        "GIT_INDEX_FILE",
-        "GIT_COMMON_DIR",
-        "GIT_OBJECT_DIRECTORY",
-    ] {
-        command.env_remove(name);
-    }
+    let mut command = outside(folder);
+    command.args(arguments);
     command
 }
 
 /// What Git printed, or why it didn't, in its own words.
-fn said(mut command: Command) -> std::result::Result<String, String> {
-    let output = command.output().map_err(|error| format!("git: {error}"))?;
-    if output.status.success() {
-        return Ok(String::from_utf8_lossy(&output.stdout)
-            .trim_end()
-            .to_owned());
+fn said(command: Command) -> std::result::Result<String, String> {
+    let answer = ask(command, None).map_err(|error| error.to_string())?;
+    let text = |bytes: &[u8]| String::from_utf8_lossy(bytes).trim_end().to_owned();
+    if answer.code == Some(0) {
+        return Ok(text(&answer.printed));
     }
-    Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+    Err(text(&answer.said).trim_start().to_owned())
 }
 
-fn has_commit(folder: &Path) -> bool {
-    said(git(
-        folder,
-        &["rev-parse", "--verify", "--quiet", "HEAD^{commit}"],
-    ))
-    .is_ok()
+/// The repository around a folder, if there is one. It fails if there is one that Flab doesn't open,
+/// such as one of somebody else.
+fn repository(folder: &Path) -> Result<Option<View>> {
+    let place = Place::of(folder)?;
+    Ok(place.map(View::open).transpose()?)
 }
 
-fn is_repository(folder: &Path) -> bool {
-    said(git(folder, &["rev-parse", "--git-dir"])).is_ok()
+fn has_commit(view: &View) -> bool {
+    let mut parse = view.git();
+    parse.args(["rev-parse", "--verify", "--quiet", "HEAD^{commit}"]);
+    said(parse).is_ok()
 }
 
-/// Why Git doesn't open a folder that has a `.git`, in its own words. It refuses one that belongs to
-/// somebody else, for example.
-fn refusal(folder: &Path) -> Option<Error> {
-    if fs::symlink_metadata(folder.join(".git")).is_err() {
-        return None;
+/// Whether a setting makes Git run a program while it reads, copies, commits or fetches. Hooks and
+/// what watches the files aren't meant: nobody expects them of Flab.
+fn names_a_program(name: &str, value: &str) -> bool {
+    let (section, rest) = name.split_once('.').unwrap_or((name, ""));
+    let key = rest.rsplit_once('.').map_or(rest, |(_, key)| key);
+    match section {
+        "filter" => matches!(key, "clean" | "smudge" | "process"),
+        "diff" => matches!(key, "external" | "command" | "textconv"),
+        "merge" => key == "driver",
+        "core" => matches!(key, "sshcommand" | "gitproxy"),
+        "credential" => key == "helper",
+        // The only kind of address that is a program.
+        "remote" if key == "url" => value.starts_with("ext::"),
+        "remote" => matches!(key, "uploadpack" | "vcs"),
+        _ => false,
     }
-    let why = said(git(folder, &["rev-parse", "--git-dir"])).err()?;
-    Some(Error::Invalid(format!(
-        "Git doesn't open {}: {why}",
-        folder.display()
-    )))
 }
-
-/// Settings that make Git run a program while Flab reads, copies or commits. Flab runs no hooks.
-const PROGRAMS: &str = "^(filter\\..*\\.(clean|smudge|process)|diff\\.external|\
-                        diff\\..*\\.(command|textconv)|merge\\..*\\.driver|\
-                        core\\.(sshcommand|gitproxy)|remote\\..*\\.(url|uploadpack|vcs)|credential\\.(.*\\.)?helper)$";
 
 /// The programs that a folder's own settings of Git name, for a plan. A clone never brings any, but a
 /// folder that somebody copied can.
-fn programs_of(folder: &Path) -> Result<Vec<String>> {
-    let mut command = git(folder, &["config", "-z", "--show-scope", "--get-regexp"]);
-    let output = command.arg(PROGRAMS).output();
-    let output = output.map_err(|error| Error::Failed(format!("git: {error}")))?;
-    // 1 means that there are none.
-    if !matches!(output.status.code(), Some(0 | 1)) {
-        let why = String::from_utf8_lossy(&output.stderr);
-        return Err(Error::Failed(format!("git: {}", why.trim())));
-    }
-    let text = String::from_utf8_lossy(&output.stdout);
-    let mut parts = text.split_terminator('\0');
-    let mut says = Vec::new();
-    while let (Some(scope), Some(setting)) = (parts.next(), parts.next()) {
-        let (key, value) = setting.split_once('\n').unwrap_or((setting, ""));
-        // The only kind of address that is a program.
-        let is_address = key.ends_with(".url") && !value.starts_with("ext::");
-        if matches!(scope, "local" | "worktree") && !is_address {
-            says.push(format!(
-                "Git's settings in this folder name a program, which can run from now on when Flab \
-                 works with the folder: {key} = {value}"
-            ));
-        }
-    }
-    Ok(says)
+fn programs_of(view: &View) -> Vec<String> {
+    let all = view.place().settings().iter();
+    let programs = all.filter(|(name, value)| names_a_program(name, value));
+    let says = programs.map(|(name, value)| {
+        let what = if name == "core.sshcommand" && key_in(value).is_some() {
+            "Flab uses this key when it fetches from another computer"
+        } else if is_way_in(name) {
+            "Flab doesn’t run it, and signs in as your own settings say. If you need it, set it there, \
+             with `git config --global`"
+        } else {
+            "Flab doesn’t run it"
+        };
+        format!("Git’s settings in this folder name a program. {what}: {name} = {value}")
+    });
+    says.collect()
 }
 
 fn identity() -> GitName {
-    // Outside every repository, so that only the person's own settings count.
     let root = Path::new("/");
     let get = |name| {
         let asked = ["config", "--show-origin", "-z", "--get", name];
@@ -601,7 +573,11 @@ fn identity() -> GitName {
     };
     let ok = ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"]
         .into_iter()
-        .all(|who| said(git(root, &["-c", "user.useConfigOnly=true", "var", who])).is_ok());
+        .all(|who| {
+            let mut ask = git(root, &["-c", "user.useConfigOnly=true", "var", who]);
+            in_the_persons_name(&mut ask);
+            said(ask).is_ok()
+        });
     let ((name, name_from), (email, email_from)) = (get("user.name"), get("user.email"));
     GitName {
         name,
@@ -670,10 +646,9 @@ fn address(url: &str) -> Option<String> {
     fine.then(|| format!("{host}/{path}"))
 }
 
-fn origin(folder: &Path) -> Option<String> {
-    said(git(folder, &["config", "--get", "remote.origin.url"]))
-        .ok()
-        .and_then(|url| address(&url))
+fn origin(view: &View) -> Option<String> {
+    let url = view.place().settings().get("remote.origin.url");
+    url.and_then(address)
 }
 
 fn product_name(folder: &Path) -> String {
@@ -698,28 +673,27 @@ fn product_name(folder: &Path) -> String {
 }
 
 /// A folder of work: one that Git keeps, with at least one commit.
-fn working_folder(typed: &str) -> Result<PathBuf> {
+fn working_folder(typed: &str) -> Result<(PathBuf, View)> {
     let folder = full(typed)?;
     let shown = folder.display();
     if !folder.is_dir() {
         return Err(Error::Invalid(format!("there is no folder {shown}")));
     }
-    if let Some(refusal) = refusal(&folder) {
-        return Err(refusal);
-    }
-    if !is_repository(&folder) {
+    // As a run will find it.
+    let Some(place) = Place::of(&folder)? else {
         return Err(Error::Invalid(format!(
             "{shown} isn't kept by Git, and Flab works from commits. In it, run `git init`, `git \
              add -A` and `git commit -m Start`, then choose it again"
         )));
-    }
-    if !has_commit(&folder) {
+    };
+    let view = View::open(place)?;
+    if !has_commit(&view) {
         return Err(Error::Invalid(format!(
             "{shown} has no commit yet. In it, run `git add -A` and `git commit -m Start`, then \
              choose it again"
         )));
     }
-    Ok(folder)
+    Ok((folder, view))
 }
 
 /// The starter factory, with the checks of this product.
@@ -832,13 +806,15 @@ impl Core {
         let flab = settings.flab_folder().filter(|flab| {
             let problem = if !flab.is_dir() {
                 Some(format!("there is no folder {}", flab.display()))
-            } else if !has_commit(flab) {
-                Some(format!(
-                    "{} isn't a Git repository with a commit",
-                    flab.display()
-                ))
             } else {
-                None
+                match repository(flab) {
+                    Err(error) => Some(error.to_string()),
+                    Ok(Some(view)) if has_commit(&view) => None,
+                    Ok(_) => Some(format!(
+                        "{} isn't a Git repository with a commit",
+                        flab.display()
+                    )),
+                }
             };
             let fine = problem.is_none();
             flab_problem = problem;
@@ -1111,9 +1087,9 @@ impl Core {
     /// What a folder that was chosen for a product is. Nothing from it runs.
     pub fn look_into(&self, folder: &str, by: &Asker) -> Result<FolderLook> {
         only_a_person(by)?;
-        let folder = working_folder(folder)?;
+        let (folder, view) = working_folder(folder)?;
         let name = product_name(&folder);
-        let repository = origin(&folder).unwrap_or_else(|| format!("local/{name}"));
+        let repository = origin(&view).unwrap_or_else(|| format!("local/{name}"));
         let product = self.product_with(&self.settings()?, &repository)?;
         Ok(FolderLook {
             found: look::look(&folder),
@@ -1204,9 +1180,9 @@ impl Core {
                 checks,
             } => self.plan_product(&mut planned, &settings, folder, name, checks)?,
             Wish::Locate { repository, folder } => {
-                let folder = working_folder(folder)?;
-                planned.says.extend(programs_of(&folder)?);
-                let found = origin(&folder);
+                let (folder, view) = working_folder(folder)?;
+                planned.says.extend(programs_of(&view));
+                let found = origin(&view);
                 if let Some(found) = found.as_ref().filter(|found| *found != repository) {
                     planned.says.push(format!(
                         "Note: this folder's origin is {found}, and the product names \
@@ -1308,13 +1284,14 @@ impl Core {
         }
         let is_empty =
             !folder.exists() || fs::read_dir(&folder).map_err(at(&folder))?.next().is_none();
-        if let Some(refusal) = refusal(&folder) {
-            return Err(refusal);
+        let view = match folder.is_dir() {
+            true => repository(&folder)?,
+            false => None,
+        };
+        if let Some(view) = &view {
+            planned.says.extend(programs_of(view));
         }
-        if folder.is_dir() && is_repository(&folder) {
-            planned.says.extend(programs_of(&folder)?);
-        }
-        if folder.is_dir() && is_repository(&folder) && has_commit(&folder) {
+        if view.as_ref().is_some_and(has_commit) {
             let has_flab = [
                 "products",
                 "factories",
@@ -1332,8 +1309,7 @@ impl Core {
                 )
             });
         } else {
-            let unfinished = folder.is_dir()
-                && is_repository(&folder)
+            let unfinished = view.is_some()
                 && fs::read_dir(&folder).map_err(at(&folder))?.all(|entry| {
                     entry.is_ok_and(|entry| {
                         let name = entry.file_name();
@@ -1374,13 +1350,13 @@ impl Core {
         name: &str,
         checks: &[NewCheck],
     ) -> Result<()> {
-        let folder = working_folder(folder)?;
-        planned.says.extend(programs_of(&folder)?);
+        let (folder, view) = working_folder(folder)?;
+        planned.says.extend(programs_of(&view));
         let flab = settings.flab_folder().ok_or_else(|| {
             Error::Conflict("Flab has no Flab repository yet. Make or choose one first".to_owned())
         })?;
         let repository =
-            origin(&folder).unwrap_or_else(|| format!("local/{}", product_name(&folder)));
+            origin(&view).unwrap_or_else(|| format!("local/{}", product_name(&folder)));
         self.set_setting(
             planned,
             &["repositories", &repository],
@@ -1594,19 +1570,76 @@ impl Core {
             .unwrap_or_default())
     }
 
-    /// Starts an engine, has it open a session, and ends it. Nothing is asked of a model.
+    /// An empty folder of Flab's for an engine that is started, and gone when dropped. In Flab's
+    /// data: an engine also reads settings in the folders above, and in the one for temporary files,
+    /// those can be anybody's.
+    pub(crate) fn empty_folder(&self) -> Result<tempfile::TempDir> {
+        let folder = tempfile::Builder::new()
+            .prefix("engine-check-")
+            .tempdir_in(self.data());
+        folder.map_err(at(self.data()))
+    }
+
+    /// What the last try found about the sign-in of this engine, and when, if it still has this
+    /// command.
+    pub(crate) fn kept_sign_in(
+        &self,
+        name: &str,
+        command: &[String],
+    ) -> Result<Option<(bool, Timestamp)>> {
+        let tried = self.tried()?.remove(name);
+        let tried = tried.filter(|tried| tried.command == command);
+        Ok(tried.and_then(|tried| Some((tried.signed_in?, tried.at))))
+    }
+
+    fn keep_tried(&self, all: &BTreeMap<String, Tried>) -> Result<()> {
+        let text = serde_json::to_vec(all).expect("it is valid JSON");
+        write_whole(&self.data().join(TRIED), &text)
+    }
+
+    /// Asks who is signed in, if the engine only says that on a press. The question goes on after
+    /// this returns, because it may hang, and the result of the try must not wait for it.
+    fn ask_sign_in(&self, name: &str, tried: &Tried) {
+        // Without a folder for it, the sign-in stays unknown.
+        let Ok(folder) = self.empty_folder() else {
+            return;
+        };
+        let command = &tried.command;
+        let Some(asked) = harness::by_command(command).sign_in_on_press(folder.path()) else {
+            return;
+        };
+        let (core, name, at) = (self.clone(), name.to_owned(), tried.at);
+        tokio::spawn(async move {
+            let signed_in = asked.await;
+            drop(folder);
+            if let Some(signed_in) = signed_in {
+                // One that can't be written stays unknown.
+                let _ = core.keep_sign_in(&name, at, signed_in);
+            }
+        });
+    }
+
+    /// Adds what was found about the sign-in to the try of this time, unless a newer one took its
+    /// place.
+    fn keep_sign_in(&self, name: &str, at: Timestamp, signed_in: bool) -> Result<()> {
+        let _one = TRIES.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut all = self.tried()?;
+        let Some(tried) = all.get_mut(name).filter(|tried| tried.at == at) else {
+            return Ok(());
+        };
+        tried.signed_in = Some(signed_in);
+        self.keep_tried(&all)
+    }
+
+    /// Starts an engine, has it open a session, and ends it. Nothing is asked of a model. An engine
+    /// that only says on a press whether somebody is signed in is asked that afterwards.
     pub async fn try_engine(&self, name: &str, by: &Asker) -> Result<Tried> {
         only_a_person(by)?;
         let command = self.settings()?.engines.remove(name);
         let command =
             command.ok_or_else(|| Error::NotFound(format!("there is no engine `{name}`")))?;
         let _one = self.start_asking(name)?;
-        // In Flab's own folder: an engine also reads settings in the folders above, and in the one
-        // for temporary files, those can be anybody's.
-        let folder = tempfile::Builder::new()
-            .prefix("engine-check-")
-            .tempdir_in(self.data())
-            .map_err(at(self.data()))?;
+        let folder = self.empty_folder()?;
         let keeps = Some(self.data());
         let answer = flab_runner::try_engine(&command, folder.path(), ENGINE_LIMIT, keeps).await?;
         // Several can be tried at the same time.
@@ -1621,6 +1654,7 @@ impl Core {
                 deleted: answered.deleted,
                 said: None,
                 details: None,
+                signed_in: None,
             },
             Err(unanswered) => Tried {
                 said: Some(engines::reason(&command, &unanswered)),
@@ -1634,11 +1668,15 @@ impl Core {
                 at: Timestamp::now(),
                 ok: false,
                 deleted: false,
+                signed_in: None,
             },
         };
         all.insert(name.to_owned(), tried.clone());
-        let text = serde_json::to_vec(&all).expect("it is valid JSON");
-        write_whole(&self.data().join(TRIED), &text)?;
+        self.keep_tried(&all)?;
+        // Nothing is asked of one that didn't answer, so nothing is kept about it.
+        if tried.ok {
+            self.ask_sign_in(name, &tried);
+        }
         Ok(tried)
     }
 
@@ -1718,27 +1756,39 @@ fn make_flab(folder: &Path) -> Result<()> {
         .mode(0o700)
         .create(folder)
         .map_err(|e| no_room(e, folder))?;
-    let run = |arguments: &[&str]| {
-        said(git(folder, arguments)).map_err(|error| {
+    let run = |mut command: Command, arguments: &[&str]| {
+        command.args(arguments);
+        said(command).map_err(|error| {
             Error::Failed(format!(
                 "Git couldn't make the repository in {}: {error}",
                 folder.display()
             ))
         })
     };
-    if !folder.join(".git").exists() {
-        run(&["init", "--quiet", "--initial-branch=main"])?;
+    if fs::symlink_metadata(folder.join(".git")).is_err() {
+        run(
+            in_a_new(folder),
+            &["init", "--quiet", "--initial-branch=main"],
+        )?;
     }
     write_whole(&folder.join("README.md"), README.as_bytes())?;
-    run(&["add", "--", "README.md"])?;
-    run(&[
-        "commit",
-        "--quiet",
-        "--no-verify",
-        "--no-gpg-sign",
-        "--message=Start a Flab repository",
-    ])?;
-    Ok(())
+    let view = View::of(folder)?;
+    view.check_for_writing("HEAD")?;
+    run(view.git(), &["update-index", "--add", "--", "README.md"])?;
+    let tree = run(view.git(), &["write-tree"])?;
+    let mut commit = view.git();
+    in_the_persons_name(&mut commit);
+    let message = "Start a Flab repository";
+    let commit = run(
+        commit,
+        &["commit-tree", "--no-gpg-sign", "-m", message, &tree],
+    )?;
+    // Nothing for the old one means that there is none yet.
+    run(
+        view.git(),
+        &["update-ref", "-m", REASON, "HEAD", &commit, ""],
+    )?;
+    Ok(view.place().still()?)
 }
 
 async fn difference(file: &Change1) -> Result<String> {
@@ -1828,5 +1878,32 @@ mod tests {
         for odd in ["/srv/git/shop", "../shop", "https://example.com"] {
             assert_eq!(address(odd), None, "{odd}");
         }
+    }
+
+    #[test]
+    fn a_sign_in_is_added_to_the_try_that_asked_and_to_no_newer_one() {
+        let folder = tempfile::tempdir().unwrap();
+        let core = Core::open(&folder.path().join("data"), vec!["true".into()]).unwrap();
+        let [older, newer] = [1, 2].map(|second| Timestamp::from_second(second).unwrap());
+        let tried = Tried {
+            command: vec!["opencode".to_owned(), "acp".to_owned()],
+            at: newer,
+            ok: true,
+            model: None,
+            deleted: true,
+            said: None,
+            details: None,
+            signed_in: None,
+        };
+        let all = BTreeMap::from([("mine".to_owned(), tried)]);
+        core.keep_tried(&all).unwrap();
+        let kept = || core.tried().unwrap()["mine"].signed_in;
+
+        core.keep_sign_in("mine", older, true).unwrap();
+        assert_eq!(kept(), None);
+        core.keep_sign_in("another", newer, true).unwrap();
+        assert_eq!(core.tried().unwrap().len(), 1);
+        core.keep_sign_in("mine", newer, true).unwrap();
+        assert_eq!(kept(), Some(true));
     }
 }

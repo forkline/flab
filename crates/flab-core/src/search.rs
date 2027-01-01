@@ -19,8 +19,9 @@ use crate::conversations::ConversationSummary;
 use crate::index::write;
 use crate::{Core, Error, Result};
 
-/// Goes up when the tables change. Then the index is made again.
-const VERSION: usize = 1;
+/// Goes up when the tables change, or what goes into them, such as how a title is made. Then the
+/// index is made again.
+const VERSION: usize = 2;
 const TABLES: &str = "
     CREATE TABLE indexed (
         conversation TEXT PRIMARY KEY,
@@ -43,7 +44,7 @@ const TABLES: &str = "
 ";
 /// Where the entries of one conversation begin among the ids.
 const EACH: u64 = 1 << 32;
-/// How many conversations there are in an answer, and how many places of each.
+/// How many conversations there are in an answer, and how many places of each beside its title.
 const CONVERSATIONS: usize = 20;
 const HITS: usize = 3;
 /// More words than these, or a longer text, find nothing more.
@@ -70,8 +71,9 @@ pub struct Found {
 pub struct FoundIn {
     #[serde(flatten)]
     pub conversation: ConversationSummary,
-    /// The last places, in their order.
+    /// The title, if it has the words, and then the last places, in their order.
     pub hits: Vec<Hit>,
+    /// There are more places before these. The title is never missing.
     pub more_hits: bool,
 }
 
@@ -109,7 +111,7 @@ pub(crate) struct Text {
     pub text: String,
 }
 
-/// A conversation with the words, and the last places of them.
+/// A conversation with the words: the last places of them, and its title.
 struct Match {
     conversation: String,
     ids: Vec<u64>,
@@ -329,7 +331,9 @@ impl Search {
                 last = Some(number);
             }
             let one = found.last_mut().expect("one was added");
-            if one.ids.len() < HITS {
+            // The title comes last here. Whoever shows a conversation has to know that it has them.
+            let is_title = id.is_multiple_of(EACH);
+            if is_title || one.ids.len() < HITS {
                 one.ids.push(id);
             } else {
                 one.more = true;

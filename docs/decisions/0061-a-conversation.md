@@ -1,6 +1,6 @@
 # 0061. A conversation is a thing of its own, and a runner holds its engine
 
-**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built.
+**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026.
 
 ## Context
 
@@ -82,6 +82,22 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 - **A line in the conversation says where it changed.** The old session stays, and going back to it is one more change, with what was said since.
 - **Never while something works,** and what you allowed "in this conversation" ends, because the tools of another engine have other names.
 
+### Its title
+
+One title, worked out from the two files each time, so that the list, the bar above the conversation, search, the terminal, notes and tools all say the same (what is named after it differs on purpose, see below):
+
+1. **Yours,** if you gave one. The engine never replaces it. You give it with "Rename…" in the menu of the conversation, and emptying it gives the title back.
+2. **The engine's:** the latest that the session of the main agent sent, with ACP's `session_info_update`. An agent below it, or another session, names nothing. `null` or an empty one takes it away. OpenCode's stand-in for a missing title, `New session - ` and a date, says nothing and is passed over ([research](../research/opencode.md#titles-of-sessions)). In a new session of the conversation, the old title stays until there is another. Flab's adapter for Claude Code sends none.
+3. **The beginning of your first message** otherwise: its first line that says something, and further lines only while that is under 20 characters, at most 80 in all. The signs of a heading are left out, and a line that only opens or closes a block of code is passed over, unless the message has nothing else. No model sums it up, and nothing tries to understand it.
+
+- **Each is one line,** cut at a word, without characters that can't be seen or that turn text around. A title is text from outside. Yours and the engine's can have 200 characters, and the field for yours holds no more.
+- **A message can give nothing,** such as one of only an attached file. The list and the bar then say "Without a title".
+- **What is named after a conversation takes no more of your message than its first line.** "Next step" and a branch without a name of its own propose the title, but the first line where the title would be made of your message.
+- **A list that looks for words in titles,** such as `flab conversations --text`, also looks in the beginning of the first message, so that a title of the engine or yours takes nothing away.
+- **A title that Flab gives when it begins a conversation counts as yours,** such as "End of the day" or "A look at shop". Flab's words are the first message there, so the engine would name its own instructions. Only a person, their program or an automation that they set can begin one. No tool and no agent can name a conversation.
+- **A title moves no row.** The list stays in the order in which the conversations began.
+- **Two conversations can have the same title.** No numbers are added.
+
 ### What a list says of each one
 
 **Proposed on 28 December 2026, agreed on 30 December 2026 and built.** [The queue](0019-today.md#the-queue-one-after-the-other) needs a little more than the four states, for every conversation in the list and without opening its record again:
@@ -105,8 +121,53 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 
 - **Only Flab's page reads and writes it.** A tool, an agent and the command line are refused, and no list and no query has it.
 - **One fact at a time,** so two tabs lose nothing of each other: `GET /api/attention`, and `POST /api/conversations/{id}/attention` with one of `done`, `later` or `pinned`. Other open pages hear `attention.changed` with the conversation, and nobody else does: a program with the token doesn't get this event.
-- **"Done" and "Later" keep the `mark` that you saw.** A larger one is new, so what came meanwhile stays new, and anything new brings back what you put off, with or without a time. A tab that saw less takes nothing back, and taking "Done" back is its own act. Nothing is done with while it still works.
+- **"Done" and "Later" keep the `mark` that you saw.** A larger one is new, so what came meanwhile stays new, and anything new brings back what you put off, with or without a time. A tab that saw less takes nothing back, and taking "Done" back is its own act.
+- **"Done" is taken also while it works.** At first Flab refused it, because nothing had come yet to be done with. But a turn can begin in the moment in which you press, by a message from another tab or because the engine goes on by itself, and then the press failed for no reason that you could see. Nothing is lost by taking it: it covers only the `mark` that you saw, so the answer to come is new, and until then the list shows that it works.
 - **A file that can't be read is put aside** under another name, and everything is shown again. Deleting a conversation removes its entry.
+
+### The list beside the conversation
+
+**Decided on 31 December 2026.** Flab's own page draws this list, in the panel of the tool `flab/conversations`. The buttons for "Done", "Later" and "Pin" are in its rows, and what you did there is nobody else's business, so the tool in the panel neither draws them nor learns of them. A copy of the tool that you changed is a tool like any other: it is shown instead, without these buttons.
+
+**A row has two lines.** The title and since when it is so, and below it the state, the engine and the product, such as "Asks you · Claude Code · shop". The state is first, because a narrow list cuts the end. Without a product it is the repository.
+
+**Each conversation is in one group,** the first of these that is true:
+
+| Group | What is in it | Order |
+| --- | --- | --- |
+| At work | It works. Shown whatever you did with it. | The latest start first |
+| Done | You were done with it, and nothing came since. Folded, with how many. | The latest first |
+| Later | You put it off, the time isn't there yet and nothing came since. Folded, with how many. | What comes back next is first |
+| Needs you | It asks, stopped half way, can't send your message or can't be read | The latest first |
+| New | An answer or a failure that came since you last had the conversation on the screen, or one that you put off until a time that has passed | The latest first |
+| Earlier | All others | The latest first |
+
+- **On the page they stand in another order:** Pinned, Needs you, New, At work, Earlier, Later, Done. "Pinned" is first, as in [the queue](0019-today.md#the-queue-one-after-the-other), and takes a pinned one out of its group, except out of "Later" and "Done". Its second line still says what it needs. The pin stays for when something comes.
+- **The latest is what last came to this state,** `since`, and not what last wrote something. Otherwise the rows of those that work would change places all the time. A title moves no row. One that you put off counts from the time at which it comes back, so that what you asked for at nine isn't below all that came in the night.
+- **What you open stays where it is until you leave it.** Otherwise the row would go from "New" to "Earlier" under the pointer. An answer that comes while you look at the conversation isn't new.
+- **A failure has a red mark and the word "Failed", also under "Earlier".** It isn't under "Needs you", because nothing waits for your answer there, and Today has the same rule.
+- **By product or repository:** the list follows the product that is chosen at the top of the page. Where its conversations work in more than one repository, the list has a choice of its own for one of them. One of another product or repository is there only while it asks.
+
+**What you do with one:**
+
+| | Where | Presses | The way back |
+| --- | --- | --- | --- |
+| Open it | The row | 1 | |
+| Done | A button in the row. Not where something waits for you or works. | 1 | "Undo" below the list, or "Not done" under "Done" |
+| Later | The menu of the row: in 1 hour, this evening, tomorrow, next week, or when something new comes. Each says its time. | 2 | "Undo", or "Bring back" under "Later" |
+| Pin | The menu of the row | 2 | "Unpin" |
+| Remove its private copy | "Done" asks at once, and says what would be lost. Or in the menu. | 2 with "Done" | None, so nothing goes without this second press |
+
+- **The buttons take the place of the time** while the pointer or the keyboard is on the row. With a finger they are always there, in a narrow list beside the second line.
+- **"Undo" takes back only your own press.** If another tab changed the same thing since, it stays as it is, and the list says so.
+- **"Done" never removes anything by itself.** What it says of the private copy are the facts of ["Remove the copy"](0088-finding-and-deleting.md) in one line: how many changed files are kept as a patch, and what is lost, such as commits. The whole list of it is one press away. Without an answer, the copy stays. While Flab removes it, nothing offers to keep it or to undo anything, because that would come too late. What became of it is always said, also after you went on with another conversation: what couldn't be removed is named. If the answer gets lost or the removal takes longer than an answer waits, the list says so and looks at the conversation until it is known, for at most ten minutes. It never sends the removal again. An answer with an error is said with its reason, after one look at the conversation, because the error can come after the decision. Only if nothing was decided does the list say that the copy wasn't removed. Otherwise it says that [Flab tries again by itself](0088-finding-and-deleting.md), and if the look fails too, that it isn't known.
+- **What was said about a press stays until the next one,** or until "Hide". Nobody has to be quick to undo something.
+- **A press right after the rows moved counts for nothing,** for half a second. The rows move up after "Done", and a double click would be done with two, or open the next one. An answer or another tab can move a row under the pointer too. Then only the rows that moved wait.
+- **The keyboard goes to the next row after "Done",** unless you went on to something else before the answer came.
+- **"Later" is a promise.** The list reads the 500 conversations that began last, and also every older one that you pinned or put off.
+- **One that can't be read is under "Needs you",** also if you were done with it before. Nobody can say what came since.
+
+**Still open:** words that an agent adds by itself after its turn bring a conversation back from "Done", but under "Earlier" and not under "New". The state stays "ready", so `since` doesn't change. The time of the last line can't be used instead, because the end of an idle engine is such a line too. The core would have to say when something last came for you.
 
 **If the engine can't load the session,** the conversation says so and stays readable. Flab offers a new one with a summary ([0057](0057-the-field-is-flabs.md#next-step-makes-work)). It never shows a new session as if it were the old one.
 
@@ -114,7 +175,13 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 
 **No limits** for time, turns or cost. Tokens and cost are shown if the engine reports them. OpenCode leaves out what the agents below used, so the screen says "without its 3 agents".
 
-**Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers. The title is the first line of your first message until you change it.
+**How full the context is** comes with them, if the engine says it: how many tokens of the main agent's context are used, and how many there is room for, as it said last. Flab works out neither number. It's missing where the engine says nothing, and after another model or a new session until the engine says it again. Where an engine may have taken a size without knowing it, it comes with `size_unsure`, and nothing should be warned from it ([0007](0007-acp-for-engines.md#a-harness-describes-itself)). If Claude Code answers with another model by itself, such as after plan mode, it's missing from that answer on until the end of the turn. The first answer after its process started anew says nothing about a change, so what was said before stays until that turn ends. [Where you see it](#how-full-the-context-is) is below.
+
+**What a command does** comes with its name, in the engine's words, cut and cleaned like other text of a stranger. A name that couldn't be shown and sent as it is is left out. [Where you see it](#what-each-command-does) is below.
+
+**Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers. The command palette [finds them too](0088-finding-and-deleting.md).
+
+**Its [title](#its-title)** says something, so that you can tell two apart.
 
 **They stay until you delete them.** Nothing is deleted for its age or size. The list shows how much space each takes. There are two steps:
 
@@ -124,6 +191,24 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 | Delete | The whole folder, for real | One line in the journal: which one, when and who. No text, and no title. |
 
 Flab also asks the engine to delete its session, if it offers that, and only the one that this conversation made. If it can't, Flab says that the engine still has a copy. A conversation that works has to be stopped first. Work items and runs that came from it stay, and say that it was deleted. How this is done is in [0088](0088-finding-and-deleting.md).
+
+### How full the context is
+
+**You see it on a press, in the list of [the engine and the model](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field),** because the room depends on the model:
+
+| What is known | What it says |
+| --- | --- |
+| Both numbers | The share, and both numbers |
+| A size that may be made up | How much is used, that the size isn't certain, and no share |
+| Nothing, or you chose another model that hasn't answered yet | That it isn't known, and that an engine says it after a turn, if it does. An old number never stands there. |
+
+While a turn works, and after one that was cut off or failed, it adds that the numbers are from when the engine last said them, and can have changed since. The line below the field says "was" then, and not "is". This holds until the engine says a new number. After a "Stop", nothing tells the page whether the engine still got to say one, so Flab drops a number that is from before the turn that was stopped. A share is rounded down, and is never more than 100%.
+
+**By itself Flab says it only from 80% on,** in [one quiet line below the field](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field). Engines make a summary of what was said earlier before the context is full: Claude Code at 92 to 97% of it in [experiment 133](../experiments/0133-how-full-an-engine-says-its-context-is.md). Details can get lost then, so the line says that, and names the engine as the one that does it. There is no line from an unsure size. A screen reader hears once that the context gets full, and gets the numbers as the description of the list.
+
+### What each command does
+
+The list of the engine and the model has all of the engine's commands behind one press, until there is a menu at `/` ([W17](../plans/workspace-and-harnesses.md#the-parts)). It says that the words are the engine's or the repository's and not Flab's, and shows them as text only. That sentence stays in view, however long the list is. A command without a description says so.
 
 ### What it makes
 

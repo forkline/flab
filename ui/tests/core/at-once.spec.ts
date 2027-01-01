@@ -7,6 +7,7 @@ import { command, slot, title, tool } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
 import { approve } from './bench.ts'
 import { dialog, goTo } from './forms.ts'
+import { addTickets, openTickets, setTickets, ticket } from './tickets.ts'
 import { writeDay } from './today.ts'
 import { add, dayIn, itemTitle } from './work.ts'
 
@@ -89,6 +90,84 @@ test('an answer goes to the run with the press, and Flab says which', async ({ p
   await page.getByRole('button', { name: 'Open it', exact: true }).click()
   await expect(page).toHaveURL(/#runs$/)
   await expect(title(page)).toHaveText('Round totals once')
+})
+
+test('an answer or going on needs a run, and says no more about what is none', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  const id = await add(bench, 'Fix the login')
+  const ask = (action: string, id: string) =>
+    `const { result, reason } = await flab.request('${action}', work('${id}'), { question: 0, answer: 'accept' }); say(result + ': ' + reason)`
+  await begin(
+    page,
+    bench,
+    buttons('requests: [flab/run.answer, flab/run.resume]\n', {
+      'Answer one there': ask('flab/run.answer', id),
+      'Answer one not there': ask('flab/run.answer', 'not-there'),
+      'Go on with one there': ask('flab/run.resume', id),
+      'Go on with one not there': ask('flab/run.resume', 'not-there'),
+    }),
+  )
+  let all = ''
+  for (const name of ['Answer', 'Go on with'])
+    for (const which of ['one there', 'one not there']) {
+      await press(page, `${name} ${which}`)
+      all += 'refused: This needs a run.; '
+      await expect(said(page)).toHaveText(all)
+      await later(page)
+    }
+  await expect(dialog(page)).toHaveCount(0)
+})
+
+test('a work item is made from a ticket that the tool may read', async ({ page, create }) => {
+  const bench = await create()
+  addTickets(bench)
+  setTickets(bench, [ticket(318)])
+  const address = 'https://github.com/acme/shop/issues/318'
+  const make = (id: string, url: string) =>
+    `const { result, reason } = await flab.request('flab/work.create', { connection: 'work', kind: 'flab/ticket', id: '${id}' }, { text: 'From a ticket', url: '${url}' }); say(result + ': ' + reason)`
+  const does = {
+    Known: make('acme/shop#318', address),
+    'Another address': make('acme/shop#318', 'https://elsewhere.example/'),
+    'Made up': make('acme/shop#7', address),
+  }
+  const requests = 'requests: [flab/work.create]\n'
+  const other = buttons(`reads: [flab/ticket]\n${requests}`, does)
+  for (const [name, text] of Object.entries(other))
+    bench.write(`flab/tools/reader/${name}`, text.replace('title: Remote', 'title: Reader'))
+  for (const [name, text] of Object.entries(buttons(requests, does)))
+    bench.write(`flab/tools/remote/${name}`, text)
+  await openTickets(page, bench)
+  const out =
+    'refused: Either no look at a connection has listed this, or “reads” in extension.yaml doesn’t have flab/ticket.; '
+
+  await command(page, 'Open Remote')
+  await page.waitForTimeout(6_500)
+  let all = ''
+  for (const name of Object.keys(does)) {
+    await press(page, name)
+    all += out
+    await expect(said(page)).toHaveText(all)
+    await later(page)
+  }
+
+  await command(page, 'Open Reader')
+  await page.waitForTimeout(6_500)
+  const reader = tool(page, 'Reader')
+  const wrong = 'refused: The `url` has to be the address of the ticket.; '
+  for (const [name, words] of [
+    ['Made up', out],
+    ['Another address', out + wrong],
+    ['Known', `${out + wrong}done: undefined; `],
+  ] as const) {
+    await reader.getByRole('button', { name, exact: true }).click()
+    await expect(reader.locator('p')).toHaveText(words)
+    await later(page)
+  }
+  const { work } = await bench.flab('work')
+  expect(work.map(({ title }: { title: string }) => title)).toEqual(['From a ticket'])
 })
 
 test('a work item is made, closed and opened again without a question', async ({
@@ -381,7 +460,7 @@ addEventListener('focus', () => {
   button.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, key: 'Enter' }))
   button.click()
   const { port1, port2 } = new MessageChannel()
-  parent.postMessage('flab:presses', '*', [port2])
+  parent.postMessage(['flab:presses', 'mine'], '*', [port2])
   port1.postMessage([performance.now(), performance.now()])
   setTimeout(() => void flab.request('flab/work.close', work('${id}')), 100)
 })
@@ -393,6 +472,26 @@ addEventListener('focus', () => {
   await page.keyboard.press('Tab')
   await expect(dialog(page)).toContainText('Fix the login')
   expect(await bench.flab('show', id)).toMatchObject({ state: 'open' })
+})
+
+test('a press with a secret that the tool gave Flab itself stops it', async ({ page, create }) => {
+  const bench = await create()
+  await begin(
+    page,
+    bench,
+    buttons('reads: [flab/work]\nrequests: []\n', {
+      Register: `const { port2 } = new MessageChannel()
+parent.postMessage(['flab:presses', 'mine'], '*', [port2])
+say('sent')`,
+      Tell: `parent.postMessage(['mine', performance.now(), performance.now()], '*')`,
+    }),
+  )
+  // Only the first of these counts, and that was from Flab's script.
+  await press(page, 'Register')
+  await expect(said(page)).toHaveText('sent; ')
+  await press(page, 'Tell')
+  const alert = slot(page, 'Remote').getByRole('alert')
+  await expect(alert).toContainText('It sent a message outside its channel.')
 })
 
 test('a tool without Flab’s script works, and Flab asks', async ({ page, create }) => {

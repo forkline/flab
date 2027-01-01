@@ -8,16 +8,19 @@
 import type { ConversationSummary, Ref } from '@forkline/flab-tool'
 import { onDestroy, tick, untrack } from 'svelte'
 import { when } from '../shared.ts'
-import { exactly, visibly } from '../visibly.ts'
+import { exactly, untitled, visibly } from '../visibly.ts'
+import { becameOf } from './removing.ts'
 import type { TalkServices } from './services.ts'
-import type { Found, FoundIn, How, LeftOver, Removal } from './source.ts'
+import type { Found, How, LeftOver, Removal } from './source.ts'
 import { Steady } from './steady.svelte.ts'
-import { sizeOf } from './words.ts'
+import { sizeOf, whoWrote } from './words.ts'
 
 interface Props {
   services: TalkServices
   /** Begins with what would be lost of this one. */
   ask?: { id: string; how: How } | undefined
+  /** Begins with a search for these. */
+  words?: string
   /** The one that is shown behind it. */
   shown: string | undefined
   /** `null` is the form for a new one. */
@@ -25,7 +28,7 @@ interface Props {
   onClose(): void
 }
 
-const { services, ask, shown, onShow, onClose }: Props = $props()
+const { services, ask, words = '', shown, onShow, onClose }: Props = $props()
 const { talks, drafts, forms } = untrack(() => services)
 
 const me = Symbol('finder')
@@ -61,7 +64,7 @@ void load()
 
 // The search
 
-let text = $state('')
+let text = $state(untrack(() => words))
 let found = $state.raw<Found & { text: string }>()
 let searches = 0
 async function search() {
@@ -86,6 +89,7 @@ function typed() {
   timer = setTimeout(() => void search(), 150)
 }
 onDestroy(() => clearTimeout(timer))
+if (untrack(() => text)) void search()
 
 // Removing
 
@@ -167,31 +171,25 @@ function said(how: How, removal: Removal) {
 }
 
 /**
- * What takes longer than a request waits for goes on without it, so this asks until it is done.
- * Without `sure`, asking changes nothing that wasn't decided. It ends with this page, or with the
- * next thing that is removed.
+ * What takes longer than a request waits for goes on without it, so this asks until it is done. It
+ * ends with this page, or with the next thing that is removed.
  */
 let waits = 0
 onDestroy(() => waits++)
 async function askAgain(id: string, how: How) {
   const mine = ++waits
-  while (mine === waits) {
-    await new Promise((again) => setTimeout(again, 2000))
-    if (mine !== waits) return
-    const outcome = await talks.remove(id, how)
-    if (mine !== waits) return
-    let removal = outcome.result === 'done' ? outcome.value : undefined
-    // It isn't there to be asked about, or has no copy that could be removed any more.
-    if (outcome.result === 'refused' && (how === 'remove-copy' || (await talks.isGone(id))))
-      removal = { done: true }
-    if (!removal || removal.going_on) continue
-    // With `loses`, nothing was decided, so there is nothing to wait for.
-    if (removal.done) notice = said(how, removal)
-    else notice = ''
-    void load()
-    void search()
-    return
+  const became = await becameOf(talks, id, how, () => mine !== waits)
+  if (mine !== waits) return
+  if (!became || ('going_on' in became && became.going_on))
+    notice += ' That takes long. Open this list again later to see if it is done.'
+  else if ('refused' in became) {
+    notice = ''
+    problem = became.refused
   }
+  // With `loses`, nothing was decided, so there is nothing to wait for.
+  else notice = became.done ? said(how, became) : ''
+  void load()
+  void search()
 }
 
 async function confirm(event: MouseEvent) {
@@ -229,11 +227,8 @@ const about = (one: ConversationSummary) =>
   ]
     .filter(Boolean)
     .join(' · ')
-const whose = { title: 'Title', message: 'You wrote', answer: 'The engine wrote' }
 /** One line, in which nothing can look like anything else. */
 const quoted = (piece: string) => visibly(piece.replace(/\s+/g, ' '))
-const who = (hit: FoundIn['hits'][number]) =>
-  !hit.below ? whose[hit.kind] : hit.by ? `${visibly(hit.by)} wrote` : 'An agent below wrote'
 
 function show(ref: Ref, at?: number) {
   onShow(at === undefined ? ref : { ...ref, at })
@@ -252,7 +247,7 @@ function show(ref: Ref, at?: number) {
 {#snippet row(one: ConversationSummary)}
   <div class="head">
     <button class="title" onclick={() => show(one.ref)}>
-      <bdi>{exactly(one.title) || 'Without a title'}</bdi>
+      <bdi>{exactly(one.title) || untitled}</bdi>
     </button>
     <span class="small quiet">{about(one)}</span>
   </div>
@@ -263,7 +258,7 @@ function show(ref: Ref, at?: number) {
     {#if one.copy}
       <button
         class="small"
-        aria-label="Remove the copy of “{visibly(one.title)}”"
+        aria-label="Remove the copy of “{visibly(one.title) || untitled}”"
         onclick={() => void lose(one.ref.id, 'remove-copy', one.title)}
       >
         Remove the copy…
@@ -271,7 +266,7 @@ function show(ref: Ref, at?: number) {
     {/if}
     <button
       class="small"
-      aria-label="Delete “{visibly(one.title)}”"
+      aria-label="Delete “{visibly(one.title) || untitled}”"
       onclick={() => void lose(one.ref.id, 'delete', one.title)}
     >
       Delete…
@@ -483,7 +478,7 @@ function show(ref: Ref, at?: number) {
                 {#each one.hits.filter((hit) => hit.kind !== 'title') as hit, index (index)}
                   <li>
                     <button class="hit" onclick={() => show(one.ref, hit.entry)}>
-                      <span class="small quiet">{who(hit)}</span>
+                      <span class="small quiet">{whoWrote(hit)}</span>
                       <q>
                         {#each hit.text as piece, at (at)}
                           {#if piece.found}<mark>{quoted(piece.text)}</mark>{:else}{quoted(piece.text)}{/if}
@@ -612,8 +607,10 @@ function show(ref: Ref, at?: number) {
     overflow-wrap: anywhere;
   }
 
+  /* Without a radius of its own, the ring around a long title would be cut into its words. */
   .title {
     min-height: 32px;
+    border-radius: var(--flab-shape-item);
     font-weight: 600;
   }
 

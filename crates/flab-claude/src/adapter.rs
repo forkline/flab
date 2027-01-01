@@ -12,7 +12,7 @@ use crate::ask::{self, Open};
 use crate::lines::{Line, Top};
 use crate::mcp::{Servers, Writing};
 use crate::options::{BYPASS, Options};
-use crate::tally::{Tally, Tokens};
+use crate::tally::{self, Tally, Tokens};
 use crate::tools;
 
 /// The versions of Claude Code that this was tried with.
@@ -22,6 +22,19 @@ pub const TRIED: [&str; 1] = ["2.1.358"];
 const CALLS: usize = 1000;
 /// How many kinds of things that were skipped are named.
 const KINDS: usize = 50;
+/// How many commands that a message can begin with are passed on, and how much of each text.
+const COMMANDS: usize = 500;
+const COMMAND: usize = 200;
+const COMMAND_SAYS: usize = 500;
+/// Under this in the `_meta` of a `usage_update`, the adapter says what its numbers are. One
+/// without it is from a time when the size was the window of a model, which can be larger than what
+/// the session has.
+pub const CONTEXT_MARK: &str = "flab/context";
+/// They are what Claude Code says of the session, and a size of 0 says that it isn't known.
+pub const CONTEXT_OF_SESSION: &str = "session";
+/// They are none: what Claude Code says comes after this, and until then what it said last holds.
+pub const CONTEXT_FOLLOWS: &str = "follows";
+
 /// The code of the answer to a prompt when `claude` can't be used any more. The runner sends
 /// nothing more to an adapter that says so.
 const ENDED: i32 = -32050;
@@ -82,6 +95,8 @@ struct Setting {
     request: Value,
     name: String,
     value: String,
+    /// An answer about the context was on its way, and is thrown away.
+    asked_context: bool,
 }
 
 #[derive(Default)]
@@ -126,11 +141,23 @@ pub struct Adapter {
     setting: Option<Setting>,
     /// The model of the latest answer. Plan mode can use another than the one that was set.
     answering: String,
-    /// The tokens in the latest request to the model.
-    context: u64,
+    /// What the session cost so far, as of the latest turn.
+    cost: f64,
+    /// The question about the context whose answer still counts.
+    context_asked: Option<String>,
+    /// How often it was asked.
+    contexts: u64,
     skipped: BTreeMap<String, u64>,
     pub version: Option<String>,
     writing: Writing,
+}
+
+/// Not longer than `longest` characters, with "…" where the rest was.
+fn beginning(text: &str, longest: usize) -> String {
+    if text.chars().count() <= longest {
+        return text.to_owned();
+    }
+    text.chars().take(longest - 1).chain(['…']).collect()
 }
 
 /// A `/name` that stands alone anywhere in a message gives Claude Code the person's leave to run a
@@ -156,6 +183,8 @@ const HELLO: &str = "flab-initialize";
 const SETTINGS: &str = "flab-settings";
 /// The id of the request that sets something.
 const SET: &str = "flab-set";
+/// What the ids of the requests that ask how full the context is begin with.
+const CONTEXT: &str = "flab-context";
 /// The ids of the requests about MCP servers.
 const SERVERS: &str = "flab-servers";
 const STATUS: &str = "flab-status";
@@ -233,7 +262,7 @@ impl Adapter {
         };
         // Flab's own folder of the run or conversation.
         let kept = std::env::var_os("FLAB_RUN_DIR").map(PathBuf::from);
-        let kept = kept.map(|dir| dir.join(format!("claude-{session}.json")));
+        let kept = kept.map(|dir| dir.join(tally::file_of(&session)));
         self.session = Some(Session {
             id: session.clone(),
             tally: Tally::new(kept, resume),
@@ -312,7 +341,10 @@ impl Adapter {
         else {
             return self.refuse(&id, -32602, "this can't be set now");
         };
+        // What was asked about the context is of the model before.
+        let asked_context = name == "model" && self.context_asked.take().is_some();
         self.setting = Some(Setting {
+            asked_context,
             request: id,
             name: name.to_owned(),
             value: value.to_owned(),
@@ -461,14 +493,6 @@ impl Adapter {
                 if let Some(model) = message["model"].as_str() {
                     self.answered_by(tools::cut(model, 200));
                 }
-                let usage = &message["usage"];
-                let counts = [
-                    "input_tokens",
-                    "cache_read_input_tokens",
-                    "cache_creation_input_tokens",
-                ];
-                let counts = counts.iter().filter_map(|name| usage[*name].as_u64());
-                self.context = counts.fold(0, u64::saturating_add);
             }
             Some("content_block_delta") => {
                 let delta = &event["delta"];
@@ -517,6 +541,12 @@ impl Adapter {
             }
             Some("session_state_changed") => return self.state_now(&message["state"]),
             Some("background_tasks_changed") => return self.background(&message["tasks"]),
+            // Also in the middle of a turn, and what was said of the context is of before.
+            Some("compact_boundary") if message["parent_tool_use_id"].is_null() => {
+                self.context_asked = None;
+                self.speaker = None;
+                return self.usage(0, 0, CONTEXT_OF_SESSION);
+            }
             _ => {}
         }
         if let Some(session) = &mut self.session
@@ -630,8 +660,15 @@ impl Adapter {
 
     fn answered_by(&mut self, model: String) {
         if model != self.answering {
+            // What was said and asked about the context is of the model before. The first answer of
+            // a process says nothing about which one that was.
+            self.context_asked = None;
+            let is_another = !self.answering.is_empty();
             self.answering.clone_from(&model);
             self.options_changed(Some(model));
+            if is_another {
+                self.usage(0, 0, CONTEXT_OF_SESSION);
+            }
         }
     }
 
@@ -820,6 +857,7 @@ impl Adapter {
                 }
             }
             Some(SET) if self.setting.is_some() => self.was_set(response),
+            Some(id) if id.starts_with(CONTEXT) => self.said_context(id, response),
             Some(HELLO) if self.is_opening() => self.said_hello(response, outcome),
             Some(SETTINGS) if self.is_opening() => self.said_settings(response),
             Some(SERVERS) if self.is_opening() => self.servers_added(response),
@@ -846,11 +884,13 @@ impl Adapter {
         let known = names.clone().filter_map(|one| one["name"].as_str());
         self.commands_known = known.map(str::to_lowercase).collect();
         let names = names.filter_map(|one| {
-            let text = |name: &str| tools::cut(one[name].as_str().unwrap_or_default(), 200);
-            let name = text("name");
-            (!name.is_empty()).then(|| json!({"name": name, "description": text("description")}))
+            // A name that was cut couldn't be sent, so one that is too long is left out.
+            let name = one["name"].as_str().unwrap_or_default();
+            let fits = !name.is_empty() && name.chars().count() <= COMMAND;
+            let says = one["description"].as_str().unwrap_or_default();
+            fits.then(|| json!({"name": name, "description": beginning(says, COMMAND_SAYS)}))
         });
-        self.names = names.take(500).collect();
+        self.names = names.take(COMMANDS).collect();
         let models = response["models"].as_array();
         session.options.models = models.cloned().unwrap_or_default();
         let mode = response["current_permission_mode"].as_str();
@@ -935,7 +975,12 @@ impl Adapter {
         if response["subtype"] != "success" {
             let why = response["error"].as_str().unwrap_or("no reason");
             let why = tools::cut(why, 500);
-            return self.refuse(&setting.request, -32602, &why);
+            self.refuse(&setting.request, -32602, &why);
+            // The model stays, and the answer about its context was thrown away.
+            if setting.asked_context && self.context_asked.is_none() {
+                self.ask_context();
+            }
+            return;
         }
         let response = &response["response"];
         session.options.set(&setting.name, setting.value, response);
@@ -967,13 +1012,10 @@ impl Adapter {
             return;
         };
         let (tokens, cost) = session.tally.add(result);
-        let size = result["modelUsage"].as_object().into_iter().flatten();
-        let size = size.filter_map(|(_, model)| model["contextWindow"].as_u64());
-        let size = size.max().unwrap_or(0);
-        self.update(json!({
-            "sessionUpdate": "usage_update", "used": self.context, "size": size,
-            "cost": {"amount": cost, "currency": "USD"},
-        }));
+        self.cost = cost;
+        // Not from the result: the window that it names can be larger than the session's.
+        self.usage(0, 0, CONTEXT_FOLLOWS);
+        self.ask_context();
         // A turn that Claude Code began itself, after an agent in the background ended.
         let own = result["origin"]["kind"] == "task-notification"
             || result["origin"] == "task-notification";
@@ -1015,6 +1057,43 @@ impl Adapter {
         } else {
             self.finish(held);
         }
+    }
+
+    /// Once for each result, so it repeats no more than turns do. Nothing waits for the answer.
+    fn ask_context(&mut self) {
+        self.contexts += 1;
+        let id = format!("{CONTEXT}-{}", self.contexts);
+        self.control(
+            &id,
+            json!({"subtype": "get_context_usage", "detail": "summary"}),
+        );
+        self.context_asked = Some(id);
+    }
+
+    /// The cost so far, and how full the context is, with what [`CONTEXT_MARK`] says of it.
+    fn usage(&mut self, used: u64, size: u64, what: &str) {
+        let cost = json!({"amount": self.cost, "currency": "USD"});
+        self.update(json!({
+            "sessionUpdate": "usage_update", "used": used, "size": size, "cost": cost,
+            "_meta": {CONTEXT_MARK: what},
+        }));
+    }
+
+    /// The answer to `get_context_usage`. A `claude` that can't say it leaves it unknown.
+    fn said_context(&mut self, id: &str, response: &Value) {
+        // Of an earlier turn or model, or of before a summary.
+        if self.context_asked.as_deref() != Some(id) {
+            return;
+        }
+        self.context_asked = None;
+        let said = &response["response"];
+        let numbers = (said["totalTokens"].as_u64(), said["maxTokens"].as_u64());
+        let (used, size) = match numbers {
+            (Some(used), Some(size)) if response["subtype"] == "success" => (used, size),
+            _ => (0, 0),
+        };
+        self.speaker = None;
+        self.usage(used, size, CONTEXT_OF_SESSION);
     }
 
     fn end_turn(&mut self, end: Result<Value, String>) {
@@ -1151,6 +1230,233 @@ mod tests {
         ] {
             assert_eq!(without_leave(text, &names), wanted);
         }
+    }
+
+    /// The usage that the client was told, as `used`, `size`, cost and what the numbers are.
+    fn usages(adapter: &mut Adapter) -> Vec<(u64, u64, f64, String)> {
+        let told = adapter.to_client.drain(..);
+        let updates = told.map(|message| message["params"]["update"].clone());
+        let usages = updates.filter(|update| update["sessionUpdate"] == "usage_update");
+        let number = |value: &Value| value.as_u64().expect("a number");
+        usages
+            .map(|one| {
+                let cost = one["cost"]["amount"].as_f64().expect("a cost");
+                let what = one["_meta"][CONTEXT_MARK].as_str().expect("a mark");
+                let (used, size) = (number(&one["used"]), number(&one["size"]));
+                (used, size, cost, what.to_owned())
+            })
+            .collect()
+    }
+
+    fn answers(adapter: &mut Adapter, id: &str, subtype: &str, response: Value) {
+        claude(
+            adapter,
+            &json!({"type": "control_response",
+                "response": {"subtype": subtype, "request_id": id, "response": response}}),
+        );
+    }
+
+    /// The window of a model can be larger than what the session has of it: with Claude Code
+    /// 2.1.358, 1,000,000 and 400,000. See `docs/experiments/0097`.
+    #[test]
+    fn the_size_of_the_context_is_what_claude_says_of_the_session() {
+        let mut adapter = open();
+        let a = &mut adapter;
+        prompt(a, 2);
+        a.to_claude.clear();
+        a.to_client.clear();
+        claude(
+            a,
+            &json!({"type": "result", "subtype": "success", "is_error": false,
+                "total_cost_usd": 0.5,
+                "modelUsage": {"m": {"contextWindow": 1_000_000}}}),
+        );
+        // The turn is answered at once, and no size is claimed yet.
+        assert!(a.to_client.iter().any(|one| one["id"] == 2));
+        assert_eq!(usages(a), [(0, 0, 0.5, CONTEXT_FOLLOWS.to_owned())]);
+        let asked = std::mem::take(&mut a.to_claude);
+        assert_eq!(asked.len(), 1, "{asked:?}");
+        assert_eq!(
+            asked[0]["request"],
+            json!({"subtype": "get_context_usage", "detail": "summary"})
+        );
+        let id = asked[0]["request_id"].as_str().expect("an id").to_owned();
+        let said = json!({"totalTokens": 32_500, "maxTokens": 400_000});
+        answers(a, &id, "success", said);
+        let session = CONTEXT_OF_SESSION.to_owned();
+        assert_eq!(usages(a), [(32_500, 400_000, 0.5, session)]);
+        assert!(a.to_claude.is_empty());
+    }
+
+    #[test]
+    fn a_context_that_claude_doesnt_say_stays_unknown() {
+        for (subtype, said) in [
+            ("error", json!({"totalTokens": 1, "maxTokens": 2})),
+            ("success", json!({"totalTokens": 1})),
+            ("success", json!({"maxTokens": 2})),
+        ] {
+            let mut adapter = open();
+            result(&mut adapter);
+            adapter.to_claude.clear();
+            adapter.to_client.clear();
+            let id = adapter.context_asked.clone().expect("it asked");
+            answers(&mut adapter, &id, subtype, said);
+            let unknown = (0, 0, 0.0, CONTEXT_OF_SESSION.to_owned());
+            assert_eq!(usages(&mut adapter), [unknown]);
+            assert!(adapter.to_claude.is_empty());
+        }
+    }
+
+    fn begins(adapter: &mut Adapter, model: &str) {
+        let message = json!({"id": "m", "model": model});
+        let event = json!({"type": "message_start", "message": message});
+        claude(
+            adapter,
+            &json!({"type": "stream_event", "parent_tool_use_id": null, "event": event}),
+        );
+    }
+
+    /// Ends a turn, and returns the id of the question about the context.
+    fn ends(adapter: &mut Adapter) -> String {
+        result(adapter);
+        adapter.to_client.clear();
+        adapter.to_claude.clear();
+        adapter.context_asked.clone().expect("it asked")
+    }
+
+    #[test]
+    fn an_answer_about_the_context_of_another_turn_or_model_is_thrown_away() {
+        let said = || json!({"totalTokens": 1, "maxTokens": 2});
+        let mut adapter = open();
+        let a = &mut adapter;
+        let first = ends(a);
+        let second = ends(a);
+        answers(a, &first, "success", said());
+        assert!(usages(a).is_empty());
+        answers(a, &second, "success", said());
+        assert_eq!(usages(a).len(), 1);
+
+        // Another model was chosen, or Claude Code answers with another one.
+        begins(a, "one");
+        let asked = ends(a);
+        client(
+            a,
+            &json!({"id": 9, "method": "session/set_config_option",
+                "params": {"configId": "model", "value": "two"}}),
+        );
+        answers(a, &asked, "success", said());
+        assert!(usages(a).is_empty());
+        let asked = ends(a);
+        begins(a, "three");
+        a.to_client.clear();
+        answers(a, &asked, "success", said());
+        assert!(usages(a).is_empty());
+    }
+
+    #[test]
+    fn another_model_that_answers_takes_back_what_was_said_of_the_context() {
+        let mut adapter = open();
+        let a = &mut adapter;
+        // The first one of a process, and the same one again, change nothing.
+        begins(a, "one");
+        assert!(usages(a).is_empty());
+        let asked = ends(a);
+        let said = json!({"totalTokens": 1, "maxTokens": 2});
+        answers(a, &asked, "success", said.clone());
+        assert_eq!(usages(a).len(), 1);
+        begins(a, "one");
+        assert!(usages(a).is_empty());
+
+        begins(a, "two");
+        let unknown = (0, 0, 0.0, CONTEXT_OF_SESSION.to_owned());
+        assert_eq!(usages(a), [unknown]);
+        let asked = ends(a);
+        answers(a, &asked, "success", said);
+        let known = (1, 2, 0.0, CONTEXT_OF_SESSION.to_owned());
+        assert_eq!(usages(a), [known]);
+    }
+
+    #[test]
+    fn a_model_that_claude_refuses_loses_nothing_of_the_context() {
+        let choose = |a: &mut Adapter| {
+            client(
+                a,
+                &json!({"id": 9, "method": "session/set_config_option",
+                    "params": {"configId": "model", "value": "two"}}),
+            );
+        };
+        let refuse = |a: &mut Adapter| {
+            claude(
+                a,
+                &json!({"type": "control_response", "response":
+                    {"subtype": "error", "request_id": SET, "error": "no such model"}}),
+            );
+        };
+        let said = || json!({"totalTokens": 1, "maxTokens": 2});
+        let mut adapter = open();
+        let a = &mut adapter;
+        let first = ends(a);
+        choose(a);
+        answers(a, &first, "success", said());
+        a.to_claude.clear();
+        refuse(a);
+        assert!(a.to_client.iter().any(|one| one["id"] == 9));
+        let again = a.context_asked.clone().expect("it asked again");
+        assert_eq!(a.to_claude.len(), 1);
+        answers(a, &again, "success", said());
+        assert_eq!(usages(a).len(), 1);
+
+        // Nothing was asked, so nothing is asked now.
+        a.to_claude.clear();
+        choose(a);
+        a.to_claude.clear();
+        refuse(a);
+        assert!(a.to_claude.is_empty());
+    }
+
+    #[test]
+    fn a_summary_in_a_turn_takes_back_what_was_said_of_the_context() {
+        let mut adapter = open();
+        let a = &mut adapter;
+        let asked = ends(a);
+        let metadata = json!({"compact_metadata": {"trigger": "auto", "pre_tokens": 1}});
+        system(a, "compact_boundary", metadata);
+        assert_eq!(usages(a), [(0, 0, 0.0, CONTEXT_OF_SESSION.to_owned())]);
+        let said = json!({"totalTokens": 1, "maxTokens": 2});
+        answers(a, &asked, "success", said);
+        assert!(usages(a).is_empty());
+    }
+
+    /// The longest description of Claude Code 2.1.358 had 1,436 characters. See
+    /// `docs/experiments/0133-how-full-an-engine-says-its-context-is.md`.
+    #[test]
+    fn a_command_that_says_much_keeps_its_beginning_and_its_name() {
+        let mut adapter = Adapter::default();
+        let a = &mut adapter;
+        client(
+            a,
+            &json!({"id": 1, "method": "session/new", "params": {"cwd": "/"}}),
+        );
+        let commands = json!([
+            {"name": "long", "description": "a".repeat(1_436)},
+            {"name": "letters", "description": "ä€".repeat(700)},
+            {"name": "ü".repeat(COMMAND), "description": "short"},
+            {"name": "n".repeat(COMMAND + 1), "description": "its name is too long"},
+        ]);
+        answers(a, HELLO, "success", json!({"commands": commands}));
+        answers(a, SETTINGS, "success", json!({}));
+        let lists = a.to_client.iter();
+        let mut lists = lists.map(|one| &one["params"]["update"]["availableCommands"]);
+        let listed = lists.find_map(Value::as_array).expect("a list");
+        let names: Vec<_> = listed.iter().map(|one| one["name"].clone()).collect();
+        assert_eq!(
+            names,
+            [json!("long"), json!("letters"), json!("ü".repeat(COMMAND))]
+        );
+        let says = |at: usize| listed[at]["description"].as_str().expect("a text");
+        assert_eq!(says(0), format!("{}…", "a".repeat(499)));
+        assert_eq!(says(1), format!("{}ä…", "ä€".repeat(249)));
+        assert_eq!(says(2), "short");
     }
 
     const STATES: [&str; 10] = [
@@ -1348,87 +1654,87 @@ mod tests {
     const TABLE: &str = "\
 nothing | prompt | send
 nothing | stop | 
-nothing | turn ends | 
+nothing | turn ends | get_context_usage
 nothing | command ends | 
 nothing | engine dies | 
 own turn | prompt | 4 refused
 own turn | stop | interrupt
-own turn | turn ends | 2 end_turn
+own turn | turn ends | get_context_usage; 2 end_turn
 own turn | command ends | 
 own turn | engine dies | 2 refused
 own turn, asks | prompt | 4 refused
 own turn, asks | stop | interrupt
-own turn, asks | turn ends | 2 end_turn
+own turn, asks | turn ends | get_context_usage; 2 end_turn
 own turn, asks | command ends | 
 own turn, asks | engine dies | 2 refused
 own turn, waits for a yes | prompt | 4 refused
 own turn, waits for a yes | stop | interrupt
-own turn, waits for a yes | turn ends | 2 end_turn
+own turn, waits for a yes | turn ends | get_context_usage; 2 end_turn
 own turn, waits for a yes | command ends | 
 own turn, waits for a yes | engine dies | 2 refused
 own turn, interrupt sent | prompt | 4 refused
 own turn, interrupt sent | stop | 
-own turn, interrupt sent | turn ends | 2 cancelled
+own turn, interrupt sent | turn ends | get_context_usage; 2 cancelled
 own turn, interrupt sent | command ends | 
 own turn, interrupt sent | engine dies | 2 refused
 own turn, interrupt sent, asks | prompt | 4 refused
 own turn, interrupt sent, asks | stop | 
-own turn, interrupt sent, asks | turn ends | 2 cancelled
+own turn, interrupt sent, asks | turn ends | get_context_usage; 2 cancelled
 own turn, interrupt sent, asks | command ends | 
 own turn, interrupt sent, asks | engine dies | 2 refused
 own turn, held by agents | prompt | 4 refused
 own turn, held by agents | stop | interrupt
-own turn, held by agents | turn ends | 2 end_turn
+own turn, held by agents | turn ends | get_context_usage; 2 end_turn
 own turn, held by agents | command ends | 
 own turn, held by agents | engine dies | 2 refused
 own turn, held by agents, asks | prompt | 4 refused
 own turn, held by agents, asks | stop | interrupt
-own turn, held by agents, asks | turn ends | 2 end_turn
+own turn, held by agents, asks | turn ends | get_context_usage; 2 end_turn
 own turn, held by agents, asks | command ends | 
 own turn, held by agents, asks | engine dies | 2 refused
 command | prompt | send
 command | stop | 
-command | turn ends | 
+command | turn ends | get_context_usage
 command | command ends | runs: 0
 command | engine dies | 
 by itself | prompt | waits here; runs: 0
 by itself | stop | 
-by itself | turn ends | runs: 0
+by itself | turn ends | get_context_usage; runs: 0
 by itself | command ends | 
 by itself | engine dies | 
 by itself, asks | prompt | waits here; runs: 0
 by itself, asks | stop | 
-by itself, asks | turn ends | runs: 0
+by itself, asks | turn ends | get_context_usage; runs: 0
 by itself, asks | command ends | 
 by itself, asks | engine dies | 
 both | prompt | waits here; runs: 1
 both | stop | 
-both | turn ends | runs: 1
+both | turn ends | get_context_usage; runs: 1
 both | command ends | runs: by itself, 0
 both | engine dies | 
 both, asks | prompt | waits here; runs: 1
 both, asks | stop | 
-both, asks | turn ends | runs: 1
+both, asks | turn ends | get_context_usage; runs: 1
 both, asks | command ends | runs: by itself, 0
 both, asks | engine dies | 
 waits, by itself | prompt | 4 refused
 waits, by itself | stop | runs: by itself, 0; 3 not sent
-waits, by itself | turn ends | send; waits no more
+waits, by itself | turn ends | get_context_usage; send; waits no more
 waits, by itself | command ends | 
 waits, by itself | engine dies | 3 not sent
 waits, by itself, asks | prompt | 4 refused
 waits, by itself, asks | stop | runs: by itself, 0; 3 not sent
-waits, by itself, asks | turn ends | send; waits no more
+waits, by itself, asks | turn ends | get_context_usage; send; waits no more
 waits, by itself, asks | command ends | 
 waits, by itself, asks | engine dies | 3 not sent
 waits, both | prompt | 4 refused
 waits, both | stop | runs: by itself, 1; 3 not sent
-waits, both | turn ends | send; waits no more
+waits, both | turn ends | get_context_usage; send; waits no more
 waits, both | command ends | runs: 0
 waits, both | engine dies | 3 not sent
 waits, both, asks | prompt | 4 refused
 waits, both, asks | stop | runs: by itself, 1; 3 not sent
-waits, both, asks | turn ends | send; waits no more
+waits, both, asks | turn ends | get_context_usage; send; waits no more
 waits, both, asks | command ends | runs: 0
 waits, both, asks | engine dies | 3 not sent
 ";

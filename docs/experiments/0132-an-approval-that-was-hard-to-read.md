@@ -51,7 +51,7 @@ The card first said "It ends after 2 minutes" for `timeout`. That was wrong. Wit
 
 ## Repeat it
 
-`cargo test -p flab --test harnesses approval` with both engines installed, `cargo test -p flab --test claude changes`, and in `ui/`, after `pnpm build:tests`: `pnpm exec playwright test tests/core/approval.spec.ts --project=core`.
+`cargo test -p flab --test harnesses approval` with both engines installed, `cargo test -p flab --test claude changes`, and in `ui/`, after `pnpm build:tests`: `pnpm exec playwright test core/approval core/allow --project=core`.
 
 Four of these edits are now in the test with both engines, which also compares the finished step with the file.
 

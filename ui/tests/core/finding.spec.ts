@@ -171,4 +171,17 @@ test('what was kept of a deleted one goes, also when the list is not all', async
   await expect(finder(page)).toContainText('There are older ones.')
   const kept = () => page.evaluate(() => localStorage.getItem('draft gone4567'))
   await expect.poll(kept).toBeNull()
+  // The page asks again by itself, and the core stops after the test.
+  await page.unrouteAll({ behavior: 'wait' })
+})
+
+test('the buttons that remove name a conversation that has no title', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ say: 'Yes' }]] })
+  await bench.serve()
+  // Nothing of it can be seen.
+  await said(page, bench, '\u200b')
+  await more(page, 'Find or delete conversations')
+  const button = (name: string) => finder(page).getByRole('button', { name, exact: true })
+  await expect(button('Delete “Without a title”')).toBeVisible()
+  await expect(button('Remove the copy of “Without a title”')).toBeVisible()
 })

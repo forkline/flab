@@ -30,7 +30,7 @@ const MOST_MODELS: usize = 2_000;
 pub const LONGEST_MODEL: usize = 200;
 const LONGEST_NAME: usize = 200;
 const LONGEST_GROUP: usize = 100;
-const LONGEST_DESCRIPTION: usize = 500;
+pub(crate) const LONGEST_DESCRIPTION: usize = 500;
 
 /// Whether this can be written as a model: one line of reasonable length, without space around it.
 pub fn is_model(text: &str) -> bool {
@@ -167,7 +167,6 @@ fn listed(options: Option<&[SessionConfigOption]>) -> Option<(Vec<Model>, Option
             .collect(),
         _ => Vec::new(),
     };
-    let fits = |value: &str| is_model(value) && !value.chars().any(is_unseen);
     let mut seen = HashSet::new();
     let mut models = Vec::new();
     let mut more = false;
@@ -192,6 +191,12 @@ fn listed(options: Option<&[SessionConfigOption]>) -> Option<(Vec<Model>, Option
     Some((models, current, more))
 }
 
+/// Whether a name of a stranger can be kept and sent back as it is: not too long, on one line, and
+/// with nothing that can't be seen.
+pub(crate) fn fits(value: &str) -> bool {
+    is_model(value) && !value.chars().any(is_unseen)
+}
+
 /// Text of a stranger on one line, with nothing that can't be seen, and not longer than `longest`.
 pub(crate) fn shown(text: &str, longest: usize) -> Option<String> {
     let line: String = text
@@ -204,6 +209,28 @@ pub(crate) fn shown(text: &str, longest: usize) -> Option<String> {
     let cut: String = line.trim().chars().take(longest).collect();
     let cut = cut.trim_end();
     (!cut.is_empty()).then(|| cut.to_owned())
+}
+
+/// Text of a stranger on one line, with one space between words and nothing that can't be seen, for
+/// whoever cuts it. It can be longer than `longest`, but not by much more than four times.
+pub(crate) fn one_line(text: &str, longest: usize) -> String {
+    let words = text.split(|c: char| c.is_whitespace() || c.is_control());
+    let mut line = String::new();
+    for word in words {
+        let mut seen = word.chars().filter(|&c| !is_unseen(c)).peekable();
+        if seen.peek().is_none() {
+            continue;
+        }
+        if !line.is_empty() {
+            line.push(' ');
+        }
+        line.extend(seen.take(longest + 1));
+        // A text can be very long, and no more than this is used.
+        if line.len() > 4 * longest {
+            break;
+        }
+    }
+    line
 }
 
 /// Where a program of this name is, if it's on the `PATH`.

@@ -8,6 +8,7 @@
 mod approval;
 mod bench;
 mod checks;
+mod itself;
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -48,6 +49,7 @@ const OPENCODE: Harness = Harness {
     },
     model: Some("mock/m"),
     other_model: ("mock/other-model", "other-model"),
+    window: Some(100_000),
     free_mode: "free",
     only_from_the_start: None,
     shell: |command| Reply::Tool {
@@ -60,6 +62,12 @@ const OPENCODE: Harness = Harness {
     },
     denies: &[],
     tried_in: "TRIED in crates/flab-runner/src/harness/opencode.rs",
+    quiet: |_| Vec::new(),
+    // It has models that need no sign-in, so it can't say that nobody is signed in.
+    signed_out: None,
+    key: "OPENAI_API_KEY",
+    // Its server says it, which would run what its settings name.
+    on_press: Some("data/opencode/opencode.db"),
 };
 
 const CLAUDE: Harness = Harness {
@@ -82,6 +90,7 @@ const CLAUDE: Harness = Harness {
     },
     model: None,
     other_model: ("haiku", "haiku"),
+    window: None,
     free_mode: "acceptEdits",
     // Claude Code refuses it in any other session, unless it is started with an option that Flab
     // doesn't use.
@@ -103,6 +112,15 @@ const CLAUDE: Harness = Harness {
     },
     denies: &["delete_session", "say_if_working"],
     tried_in: "TRIED in crates/flab-claude/src/adapter.rs",
+    quiet: |home| {
+        vec![
+            ("CLAUDE_CODE_TMPDIR", home.join("tmp").display().to_string()),
+            ("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1".into()),
+        ]
+    },
+    signed_out: Some(false),
+    key: "ANTHROPIC_API_KEY",
+    on_press: None,
 };
 
 /// Settings of Claude Code in this folder, which have a session begin in this mode.
@@ -164,6 +182,44 @@ fn hold_to(harness: &Harness) -> Vec<String> {
         ));
     }
     lines.extend(verdict(harness, &engine, &description));
+    lines.extend(tells(harness, &engine));
+    lines
+}
+
+/// What every engine of these tests says beside its answers: how full its context is, and what its
+/// commands do.
+fn tells(harness: &Harness, engine: &str) -> Vec<String> {
+    let mut lines = Vec::new();
+    let done = attempt(|| {
+        let chat = Chat::new(harness, [Reply::Text("Hello.".into())])?;
+        chat.message("Say hello.")?;
+        let mut runner = chat.runner()?;
+        chat.turn(&mut runner)?;
+        // It can come after the turn.
+        let context = chat.wait(&mut runner, "how full the context is", || {
+            Ok(chat.look()?.usage.context.is_some())
+        });
+        match context.and_then(|()| chat.look()) {
+            Ok(report) => {
+                let said = report.usage.context.expect("it was waited for");
+                let size = harness.window.unwrap_or(said.size);
+                if said.size != size || said.size_unsure || said.used == 0 || said.used > size {
+                    lines.push(format!("{engine} · context · it says {said:?}"));
+                }
+            }
+            Err(what) => lines.push(format!("{engine} · context · {what}")),
+        }
+        let commands = chat.wait(&mut runner, "a command and what it does", || {
+            Ok(!chat.look()?.command_descriptions.is_empty())
+        });
+        if let Err(what) = commands {
+            lines.push(format!("{engine} · commands · {what}"));
+        }
+        Ok(())
+    });
+    if let Err(what) = done {
+        lines.push(format!("{engine} · context and commands · {what}"));
+    }
     lines
 }
 
@@ -205,12 +261,17 @@ const SCRIPTED: Harness = Harness {
     settings: |_, _: &FakeModel| Vec::new(),
     model: None,
     other_model: ("", ""),
+    window: None,
     free_mode: "",
     only_from_the_start: None,
     shell: |_| Reply::Text(String::new()),
     subagent: |_, _| Reply::Text(String::new()),
     denies: &[],
     tried_in: "",
+    quiet: |_| Vec::new(),
+    signed_out: None,
+    key: "",
+    on_press: None,
 };
 
 /// What the scripted engine says of itself, without all but this operation.

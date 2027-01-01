@@ -1,8 +1,8 @@
 /** A person talks to an engine on Flab's page. The engine follows a script. */
-import { readFileSync, rmSync } from 'node:fs'
+import { readdirSync, readFileSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Locator, Page } from '@playwright/test'
-import { command, resize, slot, tool, untilItCounts } from '../flab.ts'
+import { command, resize, slot, untilItCounts } from '../flab.ts'
 import { fits, sticksOut } from '../look.ts'
 import { expect, runsOf, test } from './base.ts'
 import { Bench, type Step } from './bench.ts'
@@ -11,6 +11,7 @@ import {
   asks,
   choice,
   choose,
+  chooseAbout,
   chooseEngine,
   choosePlace,
   click,
@@ -24,6 +25,7 @@ import {
   press,
   ran,
   readAll,
+  rowOf,
   status,
   strip,
   talk,
@@ -639,10 +641,10 @@ test('the list of conversations comes with the first one, and is there from then
   await expect(list).toHaveCount(0)
   const title = 'Tell me which checks of this product take the longest'
   await write(page, title)
-  const row = tool(page, 'Conversations').getByRole('button', { name: new RegExp(`^${title}`) })
+  const row = rowOf(page, new RegExp(`^${title}`))
   await expect(row).toBeVisible()
   // The narrow list cuts it, and says all of it to who points at it.
-  await expect(row.getByText(title)).toHaveAttribute('title', title)
+  await expect(row).toHaveAttribute('title', new RegExp(`^${title}\\n`))
   // After a reload it doesn't wait until the conversations are read, so nothing beside it moves.
   let read = () => {}
   const waits = new Promise<void>((done) => {
@@ -859,6 +861,9 @@ test('a button that was scrolled to counts at the next press', async ({ page, cr
   await field(page).fill('Run it')
   const send = strip(page).getByRole('button', { name: 'Send', exact: true })
   await expect(send).not.toHaveAttribute('aria-disabled', 'true')
+  // A low page goes to the field by itself. Back up to the notice, which leaves little room.
+  await page.mouse.move(180, 20)
+  await page.mouse.wheel(0, -1_000)
   await expect(send).not.toBeInViewport({ ratio: 1 })
   await send.scrollIntoViewIfNeeded()
   // Longer than any button waits.
@@ -1044,6 +1049,8 @@ test('the line about scrolling doesn’t keep the end of a command that fits out
   await expect(card).toContainText('Scroll to its end to allow it')
   await expect(once).toHaveAttribute('aria-disabled', 'true')
   await watchAllow(card)
+  // So that the window changes only once there is something to compare it with.
+  await page.waitForTimeout(100)
   // Room for all of the command, and not for the line too.
   await resize(page, { width: 390, height: 420 })
   await expect(once).not.toHaveAttribute('aria-disabled', 'true')
@@ -1052,7 +1059,7 @@ test('the line about scrolling doesn’t keep the end of a command that fits out
     const { seen, all } = await inSight(card, part)
     expect(seen, part).toBeGreaterThanOrEqual(all - 1)
   }
-  // The answers moved when the line went, so they waited as after every move.
+  // The answers moved with the window, so they waited as after every move.
   const frames = await framesOf(page)
   const moved = frames.findLastIndex(({ top }, at) => at > 0 && top !== frames[at - 1]?.top)
   const counts = frames.findIndex(({ waits }) => !waits)
@@ -1117,12 +1124,12 @@ test('after a tool, what Flab opens takes keys, and a mouse counts at once', asy
   page,
   create,
 }) => {
-  const bench = await create({ talk: [[{ say: 'Hello.' }], [asks('make'), 'answered']] })
+  const bench = await create({ talk: [[asks('make'), 'answered']] })
   await bench.serve()
   await openTalk(page, bench)
-  // Their list comes with the first one.
-  await write(page, 'Good morning')
-  const tool = page.locator('iframe[title="Conversations"]')
+  await command(page, 'Open Runs')
+  // A workspace out of sight can have one too.
+  const tool = slot(page, 'Runs').locator('iframe')
   await expect(tool).toBeVisible()
   await page.waitForTimeout(600)
   await tool.click()
@@ -1460,6 +1467,80 @@ test('in my own folder, the page says so in quiet words, and who else is there',
   await expect(status(page)).toContainText('It’s your turn.')
 })
 
+for (const [title, chosen, works] of [
+  ['In my own folder', 'In your own folder', 'In your own folder, '],
+  ['In an empty folder', 'In an empty folder', 'In an empty folder'],
+] as const)
+  test(`a place chosen right after the page opens stays chosen: ${title}`, async ({
+    page,
+    create,
+  }) => {
+    const bench = await create({ talk: [[{ run: 'ls > seen' }, { say: 'Here.' }]] })
+    await bench.serve()
+    await openTalk(page, bench)
+    // Until its events come, the page doesn't ask what is in the folder. The choice is there already.
+    const release = await hold(page, /\/api\/events(\?|$)/, 'GET')
+    await page.reload()
+    await choosePlace(page, new RegExp(`^${title}`))
+    await expect(press(page, `Where it works: ${chosen}`)).toBeVisible()
+    const looked = page.waitForResponse(/\/api\/products\/shop\/place$/)
+    release()
+    await (await looked).finished()
+    await write(page, 'Look')
+    await expect(answers(page)).toHaveText('Here.')
+    const isMine = title === 'In my own folder'
+    const shop = bench.path('shop')
+    await expect(strip(page).locator('.where')).toContainText(isMine ? `${works}${shop}` : works)
+    // And it did work there.
+    const [one] = (await bench.flab('conversations')).conversations
+    const { place } = await bench.flab('show', one.ref.id)
+    expect(place.type).toBe(isMine ? 'folder' : 'empty')
+    expect(readdirSync(shop).includes('seen')).toBe(isMine)
+  })
+
+test('a place chosen for one product isn’t the one for another', async ({ page, create }) => {
+  const bench = await create({ products: ['shop', 'mail'] })
+  await bench.serve()
+  await openTalk(page, bench)
+  const release = await hold(page, /\/api\/events(\?|$)/, 'GET')
+  await page.reload()
+  const mine = press(page, /^Where it works: In your own folder/)
+  const copy = press(page, 'Where it works: In a private copy')
+  await chooseAbout(page, 'shop')
+  await choosePlace(page, /^In my own folder/)
+  await expect(mine).toBeVisible()
+  // Flab has looked at neither of them yet.
+  await chooseAbout(page, 'mail')
+  await expect(copy).toBeVisible()
+  release()
+  await choosePlace(page, /^In my own folder/)
+  await expect(
+    press(page, `Where it works: In your own folder, ${bench.path('mail')}`),
+  ).toBeVisible()
+  await chooseAbout(page, 'shop')
+  await expect(copy).toBeVisible()
+  // Going back is a new choice too.
+  await chooseAbout(page, 'mail')
+  await expect(copy).toBeVisible()
+})
+
+test('a private copy that turns out not to be possible is said, also if it was chosen', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  rmSync(bench.path('shop/.git'), { recursive: true })
+  await bench.serve()
+  await openTalk(page, bench)
+  const release = await hold(page, /\/api\/events(\?|$)/, 'GET')
+  await page.reload()
+  await choosePlace(page, /^In my own folder/)
+  await choosePlace(page, /^In a private copy/)
+  release()
+  await expect(strip(page)).toContainText('A private copy isn’t possible')
+  await expect(press(page, 'Where it works: Choose where it works')).toBeVisible()
+})
+
 test('an interrupted one says why, and what happens next', async ({ page, create }) => {
   const bench = await create({ talk: [[{ say: 'Half' }], [{ say: 'Again.' }]] })
   const id = await bench.talk('First')
@@ -1591,8 +1672,13 @@ test('one yes is for commands that begin alike, and the question says so', async
 }) => {
   const bench = await create({
     talk: [
-      [asks('cargo test', '.'), 'answered', asks('cargo test --lib one', '.'), 'answered'],
-      [asks('cargo publish', '.'), 'answered'],
+      [
+        asks('cargo test', '.', 'workdir'),
+        'answered',
+        asks('cargo test --lib one', '.', 'workdir'),
+        'answered',
+      ],
+      [asks('cargo publish', '.', 'workdir'), 'answered'],
     ],
   })
   await bench.serve()

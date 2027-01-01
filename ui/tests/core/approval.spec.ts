@@ -1,66 +1,8 @@
 /** What a person sees of an approval: where it is, what changes, and how much of it there is. */
-import { readFileSync, symlinkSync } from 'node:fs'
-import { join } from 'node:path'
-import type { Locator, Page } from '@playwright/test'
-import { resize } from '../flab.ts'
+import type { Locator } from '@playwright/test'
 import { expect, test } from './base.ts'
-import type { Bench, Step } from './bench.ts'
-import { asked, asks, choosePlace, ended, openTalk, readAll, strip, write } from './talking.ts'
-
-const lines = Array.from({ length: 60 }, (_, at) => `line ${at + 1}`)
-const file = `${lines.join('\n')}\n`
-
-/** As the adapter for Claude Code asks for a change to one file. */
-const edit = (path: string, before: string | null, after: string, input: object = {}): Step => ({
-  request: {
-    toolCallId: '1',
-    name: 'Edit',
-    kind: 'edit',
-    title: `Edit ${path}`,
-    locations: [{ path }],
-    rawInput: { file_path: path, ...input },
-    content: [
-      {
-        type: 'diff',
-        path,
-        newText: after,
-        ...(before !== null && { oldText: before }),
-        _meta: { 'flab/part': false },
-      },
-    ],
-  },
-})
-
-/**
- * A conversation in the person's own folder `shop`, which asks for this in each of its turns. Gives
- * the card of the first one.
- */
-async function ask(
-  page: Page,
-  create: typeof Bench.create,
-  step: (bench: Bench) => Step,
-  turns = 1,
-) {
-  const bench = await create({ talk: [['answered']] })
-  bench.write('shop/src/receipt.ts', file)
-  bench.write('another/settings.json', '{}\n')
-  symlinkSync(bench.path('another'), bench.path('shop/linked'))
-  const settings = JSON.parse(readFileSync(join(bench.data, 'settings.json'), 'utf8'))
-  bench.changeSettings({
-    engines: {
-      ...settings.engines,
-      opencode: bench.engine('talk', Array(turns).fill([step(bench), 'answered'])),
-    },
-  })
-  await bench.serve(undefined, [])
-  await openTalk(page, bench)
-  await choosePlace(page, /^In my own folder/)
-  await write(page, 'Change it')
-  await asked(bench)
-  const card = strip(page).getByRole('article')
-  await expect(card).toBeVisible()
-  return { bench, card }
-}
+import { askInShop as ask, edit, file, partOf, remove } from './questions.ts'
+import { asks } from './talking.ts'
 
 const numbers = (card: Locator) =>
   card.locator('.flab-line-number').filter({ visible: true }).allInnerTexts()
@@ -114,9 +56,14 @@ for (const [what, name] of [
       edit(bench.path(name), '{}\n', '{ "on": true }\n'),
     )
     await expect(card.locator('pre').first()).toHaveText(bench.path(name))
-    await expect(card).toContainText('It is outside of the folder of this conversation.')
-    if (name.startsWith('shop'))
-      await expect(card).toContainText(`It leads to ${bench.path('another/settings.json')}`)
+    const notes = ['It is outside of the folder of this conversation.']
+    if (name.startsWith('shop')) notes.push(`It leads to ${bench.path('another/settings.json')}`)
+    for (const note of notes) {
+      // Words for a screen reader alone are in a box of one pixel.
+      const box = await card.getByText(note, { exact: true }).boundingBox()
+      expect(box?.width, note).toBeGreaterThan(100)
+      expect(box?.height, note).toBeGreaterThan(10)
+    }
   })
 }
 
@@ -124,13 +71,7 @@ test('a part of a file has no numbers, and the card says that nobody knows where
   page,
   create,
 }) => {
-  const { card } = await ask(page, create, (bench) => {
-    const path = bench.path('shop/src/receipt.ts')
-    const input = { file_path: path, old_string: 'one', new_string: 'two' }
-    const content = [{ type: 'diff', path, oldText: 'one', newText: 'two' }]
-    const call = { toolCallId: '1', name: 'Edit', kind: 'edit', title: 'Edit', content }
-    return { request: { ...call, locations: [{ path }], rawInput: input } }
-  })
+  const { card } = await ask(page, create, (bench) => partOf(bench.path('shop/src/receipt.ts')))
   await expect(card).toContainText('Flab doesn’t know where in the file this is.')
   await expect(card).toContainText('two')
   await expect(card).not.toContainText('No line break')
@@ -154,12 +95,9 @@ test('a folder and a file in it that are deleted together are both named', async
   page,
   create,
 }) => {
-  const { bench, card } = await ask(page, create, (bench) => {
-    const locations = ['shop', 'shop/src/receipt.ts'].map((name) => ({ path: bench.path(name) }))
-    return {
-      request: { toolCallId: '1', name: 'remove', kind: 'delete', title: 'remove', locations },
-    }
-  })
+  const { bench, card } = await ask(page, create, (bench) =>
+    remove(['shop', 'shop/src/receipt.ts'].map((name) => bench.path(name))),
+  )
   await expect(card).toContainText('delete these files?')
   await expect(card.locator('pre')).toHaveText([bench.path('shop'), 'src/receipt.ts'])
   await expect(card).toContainText('It is the folder of this conversation.')
@@ -220,199 +158,6 @@ for (const [width, height] of [
     for (const button of buttons) await expect(button).toBeInViewport({ ratio: 1 })
   })
 }
-
-const several = Array.from({ length: 8 }, (_, at) => `shop/src/receipt-${at + 1}.ts`)
-const long: [string, (bench: Bench) => Step][] = [
-  [
-    'a long change',
-    (bench) => edit(bench.path('shop/new.ts'), null, `${lines.slice(0, 18).join('\n')}\n`),
-  ],
-  [
-    'several files',
-    (bench) => {
-      const locations = several.map((name) => ({ path: bench.path(name) }))
-      return {
-        request: { toolCallId: '1', name: 'remove', kind: 'delete', title: 'remove', locations },
-      }
-    },
-  ],
-  [
-    'fields that Flab doesn’t know',
-    (bench) => {
-      const cwd = bench.path('shop')
-      const input = { command: 'pnpm test', cwd, args: lines.slice(0, 14), env: { CI: '1' } }
-      const call = { toolCallId: '1', name: 'run', kind: 'execute', title: 'run', rawInput: input }
-      return { request: call }
-    },
-  ],
-]
-
-for (const [what, step] of long) {
-  test(`the line about scrolling keeps no end of ${what} out of sight, and the end has to be seen`, async ({
-    page,
-    create,
-  }) => {
-    const size = (height: number) =>
-      page.setViewportSize({ width: 1024, height: Math.ceil(height) })
-    await size(1800)
-    const { bench, card } = await ask(page, create, step, 3)
-    const once = card.getByRole('button', { name: 'Allow once' })
-    const waits = card.getByText('Scroll to its end to allow it')
-    // All of it is in sight, so there is no such line, and this is the room that it needs.
-    await expect(once).not.toHaveAttribute('aria-disabled', 'true')
-    await expect(waits).toHaveCount(0)
-    const need = await card.evaluate(
-      (one) => (one.closest('.above') as HTMLElement).getBoundingClientRect().height,
-    )
-    // The layout for low windows is another one, and needs less.
-    expect(need).toBeGreaterThan(350)
-    const again = async (turn: number) => {
-      await card.getByRole('button', { name: 'No', exact: true }).click()
-      await ended(bench, turn)
-      await size(2 * (need - 60))
-      await write(page, 'Again')
-      await asked(bench)
-      await expect(waits).toBeVisible()
-      await expect(once).toHaveAttribute('aria-disabled', 'true')
-    }
-
-    await again(1)
-    // Half of it is enough for all of it, and not for the line too.
-    await size(2 * (need + 10))
-    await expect(waits).toHaveCount(0)
-    await expect(once).not.toHaveAttribute('aria-disabled', 'true')
-
-    await again(2)
-    // A little less than all of it.
-    await size(2 * (need - 12))
-    await page.waitForTimeout(1_000)
-    await expect(waits).toBeVisible()
-    await expect(once).toHaveAttribute('aria-disabled', 'true')
-    await readAll(page)
-    await once.click()
-    await expect(card).toHaveCount(0)
-  })
-}
-
-/** Whether “Allow once” counts, and whether the end of the text is above the answers and in sight. */
-const stateOf = (card: Locator) =>
-  card.evaluate((article) => {
-    const once = [...article.querySelectorAll('button')].find(
-      ({ textContent }) => textContent?.trim() === 'Allow once',
-    )
-    const above = article.closest('.above') as HTMLElement
-    const box = above.getBoundingClientRect()
-    const answers = (article.querySelector('.answers') as HTMLElement).getBoundingClientRect()
-    const last = [...article.querySelectorAll('pre, .change')].at(-1) as HTMLElement
-    const at = last.getBoundingClientRect()
-    return {
-      counts: once?.ariaDisabled !== 'true',
-      covered: Math.max(0, Math.round(at.bottom - Math.min(box.bottom, answers.top, innerHeight))),
-      scrolled: above.scrollTop,
-      tall: Math.round(article.getBoundingClientRect().height),
-    }
-  })
-
-/** What a person gets who only waits. The answers wait for half a second after every move. */
-async function settled(page: Page, card: Locator) {
-  await expect(card).toBeVisible()
-  await page.waitForTimeout(900)
-  const states = [await stateOf(card)]
-  for (let at = 0; at < 4; at++) {
-    await page.waitForTimeout(60)
-    states.push(await stateOf(card))
-  }
-  // It doesn't go back and forth between two ways to draw it.
-  expect(new Set(states.map((state) => JSON.stringify(state))).size).toBe(1)
-  return states[0] as (typeof states)[0]
-}
-
-const short: [string, (bench: Bench) => Step][] = [
-  ['one word', () => asks('make')],
-  ['one line and its folder', () => asks('pnpm test receipts', 'packages/shop')],
-  ['two lines', () => asks('pnpm test receipts --reporter=dot && git diff --stat', '/copy')],
-  ['three lines', () => asks('git status\ngit diff\ngit log', 'packages/shop')],
-  ['six lines', () => asks(lines.slice(0, 6).join('\n'))],
-  [
-    'a change',
-    (bench) => edit(bench.path('shop/src/receipt.ts'), file, file.replace('line 41', 'x')),
-  ],
-]
-
-for (const [what, question] of short) {
-  test(`whoever only waits can allow ${what} if its end is in sight, in every low window`, async ({
-    page,
-    create,
-  }) => {
-    test.setTimeout(240_000)
-    await page.setViewportSize({ width: 390, height: 640 })
-    const { card } = await ask(page, create, question)
-    const wrong: object[] = []
-    const seen = new Set<boolean>()
-    for (let height = 440; height <= 560; height += 12) {
-      // The window is that low when the question comes, or it gets more room only later.
-      for (const from of [height, 380]) {
-        await resize(page, { width: 390, height: from })
-        await page.reload()
-        if (from !== height) {
-          await settled(page, card)
-          await resize(page, { width: 390, height })
-        }
-        const state = await settled(page, card)
-        expect(state.scrolled).toBe(0)
-        seen.add(state.counts)
-        if (state.counts && state.covered > 1) wrong.push({ height, from, ...state })
-      }
-    }
-    expect(wrong).toEqual([])
-    // In some of them all of it fits, so this looked at something.
-    if (what !== 'a change' && what !== 'six lines') expect(seen).toContain(true)
-  })
-}
-
-test('“Allow” goes by the end as the question is laid out now', async ({ page, create }) => {
-  await page.setViewportSize({ width: 390, height: 640 })
-  const command = lines.slice(0, 4).join('\n')
-  const { card } = await ask(page, create, () => asks(command, 'packages/shop'))
-  const fits = await settled(page, card)
-  expect(fits).toMatchObject({ counts: true, covered: 0, scrolled: 0 })
-  // The keyboard of a phone opens, and the end is under the answers.
-  await resize(page, { width: 390, height: 400 })
-  const low = await settled(page, card)
-  expect(low.covered).toBeGreaterThan(1)
-  expect(low.counts).toBe(false)
-  await expect(card).toContainText('Scroll to its end to allow it')
-  await resize(page, { width: 390, height: 640 })
-  expect(await settled(page, card)).toEqual(fits)
-  // Such as a longer name of the agent that asks.
-  await card.locator('h3 b').evaluate((words) => words.append(' and then'.repeat(60)))
-  const grown = await settled(page, card)
-  expect(grown.covered).toBeGreaterThan(1)
-  expect(grown.counts).toBe(false)
-  await readAll(page)
-  // Whoever goes back to read it once more has seen the end.
-  await card.evaluate((one) => one.closest('.above')?.scrollTo(0, 0))
-  expect((await settled(page, card)).counts).toBe(true)
-  await card.getByRole('button', { name: 'Allow once' }).click()
-  await expect(card).toHaveCount(0)
-})
-
-test('the line about scrolling moves neither the text nor the answers', async ({
-  page,
-  create,
-}) => {
-  await page.setViewportSize({ width: 390, height: 640 })
-  const { card } = await ask(page, create, () => asks(lines.join('\n')))
-  const long = card.getByText('Scroll to its end to allow it')
-  await expect(long).toBeVisible()
-  const tall = () => card.locator('.answers').evaluate((answers) => answers.clientHeight)
-  const { tall: before } = await settled(page, card)
-  const answers = await tall()
-  await readAll(page)
-  await expect(long).toHaveCount(0)
-  expect((await settled(page, card)).tall).toBe(before)
-  expect(await tall()).toBe(answers)
-})
 
 test('a command in the folder of the conversation doesn’t repeat its path', async ({
   page,

@@ -122,7 +122,7 @@ export async function ready() {
 }
 
 async function answered(page: Page) {
-  const check = page.getByRole('button', { name: 'Check OpenCode' })
+  const check = page.getByRole('button', { name: 'Check your engines' })
   const run = page.getByRole('heading', { name: 'Try it with a small task' })
   await check.or(run).first().waitFor()
   if (await check.isVisible()) await check.click()

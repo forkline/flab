@@ -17,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 use super::compare::compare;
-use super::said::{self, Choice, Conversation, Place, Said, What};
+use super::said::{self, Choice, Conversation, Said, What};
 use super::state::MAIN;
 use crate::agents::{AgentState, Agents, Speaker};
 use crate::harness;
@@ -110,11 +110,7 @@ impl Entries {
     /// `dir` is the folder of the conversation, as a full path without links.
     pub fn new(dir: &Path) -> Result<Self> {
         let about = Conversation::load(dir)?;
-        let folder = match &about.place {
-            Place::Copy { .. } => dir.join("worktree"),
-            Place::Folder { path, .. } => path.clone(),
-            Place::Empty => dir.join("files"),
-        };
+        let folder = about.place.folder(dir);
         Ok(Self {
             id: about.id,
             folder: folder.to_string_lossy().into_owned(),

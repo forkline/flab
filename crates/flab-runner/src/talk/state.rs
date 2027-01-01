@@ -16,16 +16,22 @@ use super::said::{Card, Choice, Conversation, Place, SAID, Said, Tail, What};
 use super::same::{Covers, Same};
 use super::shows::Shows;
 use super::started::{Started, Starts};
+use super::title::{first_line, of_message, short};
 use super::wide::Wide;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
 use crate::engine;
-use crate::harness::Description;
+use crate::harness::opencode::is_placeholder_title;
+use crate::harness::{self, Description};
+use crate::models::{LONGEST_DESCRIPTION, fits, shown};
 use crate::record::{self, Cost, Event, Mode, Opened, Tokens};
 use crate::run::Branch;
 use crate::{Error, Result};
 
 /// The main agent's id in Flab. Its session has another name in the engine.
 pub const MAIN: &str = "main";
+
+/// As many commands of an engine are kept.
+const MOST_COMMANDS: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -53,7 +59,7 @@ pub enum Closing {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Report {
     pub id: String,
-    /// The first line of the first message, until somebody changes it.
+    /// The one that you gave, else the engine's, else the beginning of your first message.
     pub title: String,
     pub state: State,
     /// Why it was interrupted.
@@ -132,6 +138,10 @@ pub struct Report {
     pub runs_on: Option<RunsOn>,
     /// What a message can begin with after a `/`, as the engine last listed it.
     pub commands: Vec<String>,
+    /// What the engine says that each of these does, by its name. Cut and cleaned. One that the
+    /// engine says nothing about isn't in here.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub command_descriptions: BTreeMap<String, String>,
     /// The engine's name for the session.
     pub session: Option<String>,
     /// All that the engine gave this conversation.
@@ -241,6 +251,33 @@ pub struct Usage {
     pub cost: Option<Cost>,
     /// Agents below the main one whose tokens aren't in there.
     pub without_agents: usize,
+    /// How full the context of the main agent is. Missing if the engine doesn't say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<ContextUse>,
+}
+
+/// In tokens, both as the engine said them last.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ContextUse {
+    pub used: u64,
+    /// How much there is room for.
+    pub size: u64,
+    /// The engine may have taken this size without knowing it, so nothing should be warned from it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub size_unsure: bool,
+}
+
+impl ContextUse {
+    /// From a `usage_update`, where a size of 0 stands for one that isn't known.
+    pub(crate) fn said(update: &Value) -> Option<Self> {
+        let used = update["used"].as_u64()?;
+        let size = update["size"].as_u64().filter(|size| *size > 0)?;
+        Some(Self {
+            used,
+            size,
+            size_unsure: false,
+        })
+    }
 }
 
 /// What an engine says runs without a prompt that waits for it, with `flab/running`.
@@ -349,6 +386,8 @@ pub struct Talk {
     turns: Vec<Turn>,
     agents: Agents,
     asked: Vec<Asked>,
+    /// The engine said how full the context is since the latest message went out.
+    context_is_new: bool,
     /// The turn is over, and something may still work.
     settling: bool,
     /// The engine couldn't be asked when Flab last waited for agents of the latest turn.
@@ -388,10 +427,13 @@ pub struct Talk {
     model: Option<String>,
     mode: Option<Mode>,
     opened: Option<Opened>,
+    /// The title that the engine gave the session of the main agent.
+    named: Option<String>,
     /// The latest choice of a mode that the engine took.
     mode_from: Option<String>,
     runs_on: RunsOn,
     commands: Vec<String>,
+    command_descriptions: BTreeMap<String, String>,
     usage: Usage,
     /// How often an engine was started.
     pub engines: u32,
@@ -517,6 +559,8 @@ pub struct Look {
     /// The messages that weren't sent yet.
     pub waiting: Vec<Said>,
     pub report: Report,
+    /// The first line of the first message, and the title that this message would give.
+    pub beginning: Option<String>,
 }
 
 /// Looks at one conversation again and again, and reads only what is new.
@@ -550,11 +594,13 @@ impl Watch {
         let key = talk.said().next().and_then(|said| said.key.clone());
         let waiting = talk.waiting().cloned().collect();
         let report = talk.report(alive);
+        let beginning = talk.beginning();
         Ok(Look {
             about: talk.about,
             key,
             waiting,
             report,
+            beginning,
         })
     }
 }
@@ -580,6 +626,7 @@ impl Talk {
             turns: Vec::new(),
             agents: Agents::default(),
             asked: Vec::new(),
+            context_is_new: false,
             settling: false,
             unasked: false,
             waits: Vec::new(),
@@ -597,8 +644,10 @@ impl Talk {
             mode: None,
             mode_from: None,
             opened: None,
+            named: None,
             runs_on: RunsOn::default(),
             commands: Vec::new(),
+            command_descriptions: BTreeMap::new(),
             usage: Usage::default(),
             engines: 0,
             has_place: false,
@@ -658,6 +707,33 @@ impl Talk {
         self.said.push(said);
     }
 
+    /// The size of a context is the model's, so what was said of another one's doesn't count.
+    fn now_uses(&mut self, model: Option<String>) {
+        if let (Some(before), Some(now)) = (&self.model, &model)
+            && before != now
+        {
+            self.usage.context = None;
+        }
+        self.model = model;
+    }
+
+    /// The commands of the engine, from its latest list. A name is what a person sends, so one
+    /// that couldn't be shown and sent as it is is left out, and not changed.
+    fn lists(&mut self, commands: &Value) {
+        let commands = commands.as_array().into_iter().flatten();
+        let named = commands.filter_map(|one| {
+            let name = one["name"].as_str().filter(|name| fits(name))?;
+            let says = one["description"].as_str().and_then(described);
+            Some((name.to_owned(), says))
+        });
+        let named: Vec<_> = named.take(MOST_COMMANDS).collect();
+        self.commands = named.iter().map(|(name, _)| name.clone()).collect();
+        let described = named.into_iter();
+        self.command_descriptions = described
+            .filter_map(|(name, says)| Some((name, says?)))
+            .collect();
+    }
+
     fn add_event(&mut self, at: Timestamp, event: Event) {
         if !matches!(event, Event::EngineNotified { .. }) {
             self.last = self.last.max(at);
@@ -690,6 +766,9 @@ impl Talk {
             Event::EngineExited { .. } => {
                 // Ending the engine is how "Stop" ends these, so that interrupts nothing.
                 if self.open_stops().next().is_some() {
+                    if self.runs_on.by_itself {
+                        self.usage.context = None;
+                    }
                     self.runs_on = RunsOn::default();
                 }
                 self.lose_at("the engine ended", Some(at));
@@ -699,12 +778,18 @@ impl Talk {
                 if !self.sessions.contains(&session) {
                     self.sessions.push(session.clone());
                 }
+                if self.session.as_ref() != Some(&session) {
+                    self.usage.context = None;
+                }
                 self.session = Some(session);
                 self.harness = None;
                 self.lost = None;
             }
             Event::SessionDescribed { harness } => self.harness = harness,
-            Event::SessionLost { reason, .. } => self.lost = Some(reason),
+            Event::SessionLost { reason, .. } => {
+                self.usage.context = None;
+                self.lost = Some(reason);
+            }
             Event::SessionDeleting { session } => self.asking_to_delete.push(session),
             Event::SessionUnknown { session } => {
                 self.deletion_unknown = true;
@@ -714,7 +799,7 @@ impl Talk {
             Event::SessionKept { session, reason } => {
                 self.asked_to_delete.push((session, Some(reason)));
             }
-            Event::ModelSet { model } => self.model = model,
+            Event::ModelSet { model } => self.now_uses(model),
             Event::ModeSet {
                 mode,
                 modes,
@@ -728,6 +813,7 @@ impl Talk {
                 let crowded = self.settling;
                 self.unasked = false;
                 self.settling = false;
+                self.context_is_new = false;
                 self.interrupted = None;
                 self.close_wait(at);
                 self.words.clear();
@@ -766,7 +852,9 @@ impl Talk {
                             opened.modes = now.modes;
                         }
                     }
-                    self.model = now.model.or(self.model.take());
+                    if now.model.is_some() {
+                        self.now_uses(now.model);
+                    }
                 }
                 let meta = &params["update"]["_meta"];
                 if let Ok(mut runs_on) =
@@ -781,13 +869,22 @@ impl Talk {
                     }
                 }
                 if speaker == Speaker::Main
+                    && params["update"]["sessionUpdate"] == "session_info_update"
+                    && let Some(title) = params["update"].get("title")
+                {
+                    self.hear_title(title);
+                }
+                if speaker == Speaker::Main
                     && params["update"]["sessionUpdate"] == "available_commands_update"
                 {
-                    let names = params["update"]["availableCommands"].as_array();
-                    let names = names.into_iter().flatten();
-                    let names = names.filter_map(|one| one["name"].as_str());
-                    let names = names.map(|name| name.chars().take(200).collect());
-                    self.commands = names.take(500).collect();
+                    self.lists(&params["update"]["availableCommands"]);
+                }
+                let harness = harness::of_record(self.harness.as_ref(), &self.about.engine.command);
+                if speaker == Speaker::Main
+                    && let Some(context) = harness.context_in(&params["update"])
+                {
+                    self.usage.context = context;
+                    self.context_is_new = true;
                 }
                 if speaker == Speaker::Main
                     && let Some(queued) = meta["flab/queued"].as_bool()
@@ -849,6 +946,8 @@ impl Talk {
                     && self.is_stopping(Some(at));
                 if !stopped {
                     self.comes();
+                } else if !self.context_is_new {
+                    self.usage.context = None;
                 }
                 if let Some(turn) = self.turns.last_mut() {
                     let failed = stop_reason == "error" && !stopped;
@@ -946,6 +1045,17 @@ impl Talk {
         }
         if new_runner {
             (self.heard, self.heard_line) = (at, self.recorded);
+        }
+    }
+
+    /// A title in ACP's `session_info_update`, where `null` clears it.
+    fn hear_title(&mut self, title: &Value) {
+        match title {
+            Value::Null => self.named = None,
+            // A later one that says nothing doesn't take one away that says something.
+            Value::String(title) if is_placeholder_title(title) => {}
+            Value::String(title) => self.named = short(title),
+            _ => {}
         }
     }
 
@@ -1131,6 +1241,11 @@ impl Talk {
         {
             turn.end = TurnEnd::Interrupted;
             turn.stopped = stopping;
+            // An interrupted conversation says that it is one, so its number can be shown as an old
+            // one. After a "Stop" nothing tells that the engine didn't get to say a new one.
+            if stopping {
+                self.usage.context = None;
+            }
         }
         for asked in &mut self.asked {
             if asked.end == AskedEnd::Open {
@@ -1357,13 +1472,13 @@ impl Talk {
 
     /// The branch to create now if nothing works: its title, the tree that was asked for, and what
     /// an earlier runner planned.
-    pub fn next_branch(&self) -> Option<(&str, Option<&str>, Option<&Branch>)> {
+    pub fn next_branch(&self) -> Option<(String, Option<&str>, Option<&Branch>)> {
         if self.closing().is_some() {
             return None;
         }
         let (_, name, tree) = self.asked_branches().nth(self.branches.len())?;
         Some((
-            name.unwrap_or_else(|| self.title()),
+            name.map_or_else(|| self.proposal(), str::to_owned),
             tree,
             self.planned.as_ref(),
         ))
@@ -1411,7 +1526,6 @@ impl Talk {
             What::Message { text, along } if text.trim().is_empty() && along.is_empty() => {
                 invalid("the message is empty")
             }
-            What::Title { title } if title.trim().is_empty() => invalid("the title is empty"),
             What::Mode { mode } if mode.trim().is_empty() => invalid("the mode is empty"),
             What::Message { .. } | What::Title { .. } | What::Model { .. } | What::Mode { .. } => {
                 Ok(())
@@ -1509,20 +1623,46 @@ impl Talk {
         }
     }
 
-    fn title(&self) -> &str {
+    /// The one that a person gave last, unless they emptied it since. Else the engine's, else what
+    /// `form` makes of the first message.
+    fn titled(&self, form: fn(&str) -> Option<String>) -> String {
         let mut lines = self.said().rev();
-        let chosen = lines.find_map(|said| match &said.what {
-            What::Title { title } => Some(title.trim()),
+        let own = lines.find_map(|said| match &said.what {
+            What::Title { title } => Some(title),
             _ => None,
         });
-        let first = || {
-            let mut said = self.said();
-            said.find_map(|said| match &said.what {
-                What::Message { text, .. } => Some(crate::run::title(text)),
-                _ => None,
-            })
-        };
-        chosen.or_else(first).unwrap_or_default()
+        let own = own.and_then(|title| short(title));
+        own.or_else(|| self.named.clone())
+            .or_else(|| self.first_message(form))
+            .unwrap_or_default()
+    }
+
+    fn first_message(&self, form: fn(&str) -> Option<String>) -> Option<String> {
+        self.said().find_map(|said| match &said.what {
+            What::Message { text, .. } => form(text),
+            _ => None,
+        })
+    }
+
+    fn title(&self) -> String {
+        self.titled(of_message)
+    }
+
+    /// What to name after the conversation, such as a branch: its title, but only the first line
+    /// of the first message where the title would be made of that message.
+    pub(super) fn proposal(&self) -> String {
+        self.titled(first_line)
+    }
+
+    /// Words by which a list finds it also under another title. See [`Look::beginning`].
+    fn beginning(&self) -> Option<String> {
+        self.said().find_map(|said| match &said.what {
+            What::Message { text, .. } => {
+                let title = of_message(text)?;
+                Some(format!("{}\n{title}", crate::run::title(text)))
+            }
+            _ => None,
+        })
     }
 
     /// How long a person was asked. Nothing for what something said earlier decided, and for what
@@ -1731,7 +1871,7 @@ impl Talk {
             answered,
             files,
             id: self.about.id.clone(),
-            title: self.title().to_owned(),
+            title: self.title(),
             state,
             reason: self.interrupted.clone(),
             last: self.last,
@@ -1755,6 +1895,7 @@ impl Talk {
             harness: self.harness.clone(),
             opened: self.opened.clone(),
             commands: self.commands.clone(),
+            command_descriptions: self.command_descriptions.clone(),
             runs_on: (self.runs_on() && !self.has_open_turn()).then(|| self.runs_on.clone()),
             session: self.session.clone(),
             sessions: self.sessions.clone(),
@@ -1765,6 +1906,17 @@ impl Talk {
             closing: self.closing(),
         }
     }
+}
+
+/// What a command does, in the engine's words: their beginning, with "…" where the rest was.
+fn described(says: &str) -> Option<String> {
+    // More than is kept, to see whether something is left out.
+    let says = shown(says, 2 * LONGEST_DESCRIPTION)?;
+    if says.chars().count() <= LONGEST_DESCRIPTION {
+        return Some(says);
+    }
+    let beginning: String = says.chars().take(LONGEST_DESCRIPTION - 1).collect();
+    Some(format!("{}…", beginning.trim_end()))
 }
 
 /// An edit is what a tool call shows as a difference. A call that failed, or that was refused,
@@ -1985,6 +2137,205 @@ mod tests {
         assert_eq!((report.answered, report.files), (None, 0));
     }
 
+    /// A conversation with a session, without any line yet.
+    fn begun(dir: &Path) -> Talk {
+        let about = json!({
+            "id": "c", "at": at(0), "place": { "type": "empty" },
+            "engine": { "name": "opencode", "command": ["opencode"] },
+        });
+        std::fs::write(dir.join("conversation.json"), about.to_string()).unwrap();
+        let mut talk = Talk::load(dir).unwrap();
+        opens(&mut talk, "s1");
+        talk
+    }
+
+    fn opens(talk: &mut Talk, session: &str) {
+        let session = session.to_owned();
+        talk.add_event(at(0), Event::SessionOpened { session });
+    }
+
+    fn updates(talk: &mut Talk, session: &str, update: Value) {
+        let params = json!({ "sessionId": session, "update": update });
+        told(talk, 1, "session/update", params);
+    }
+
+    fn fills(talk: &mut Talk, used: u64, size: u64) {
+        let update = json!({ "sessionUpdate": "usage_update", "used": used, "size": size });
+        updates(talk, "s1", update);
+    }
+
+    fn context(talk: &Talk) -> Option<(u64, u64)> {
+        let context = talk.report(false).usage.context;
+        context.map(|one| (one.used, one.size))
+    }
+
+    #[test]
+    fn the_context_is_what_the_engine_said_last_and_nothing_else() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut talk = begun(dir.path());
+        assert_eq!(context(&talk), None);
+        fills(&mut talk, 10, 100);
+        fills(&mut talk, 20, 100);
+        assert_eq!(context(&talk), Some((20, 100)));
+        // Of a session that isn't the main one, such as an agent below it.
+        let agent = json!({ "sessionUpdate": "usage_update", "used": 1, "size": 9 });
+        updates(&mut talk, "another", agent);
+        assert_eq!(context(&talk), Some((20, 100)));
+        // A size of 0 is one that isn't known.
+        fills(&mut talk, 30, 0);
+        assert_eq!(context(&talk), None);
+
+        // OpenCode says nothing new after a summary, and what it said before is too much then.
+        let summary = |talk: &mut Talk, status: &str| {
+            let update = json!({
+                "sessionUpdate": "session_info_update",
+                "_meta": { "opencode/compaction": { "status": status, "reason": "manual" } },
+            });
+            updates(talk, "s1", update);
+        };
+        fills(&mut talk, 90, 100);
+        summary(&mut talk, "started");
+        summary(&mut talk, "failed");
+        assert_eq!(context(&talk), Some((90, 100)));
+        summary(&mut talk, "completed");
+        assert_eq!(context(&talk), None);
+
+        // It goes with the session, and another process of the same session has it still.
+        fills(&mut talk, 20, 100);
+        opens(&mut talk, "s1");
+        assert_eq!(context(&talk), Some((20, 100)));
+        opens(&mut talk, "s2");
+        assert_eq!(context(&talk), None);
+
+        // The size was that of the model.
+        let uses = |talk: &mut Talk, model: &str| {
+            let model = Some(model.to_owned());
+            talk.add_event(at(2), Event::ModelSet { model });
+        };
+        opens(&mut talk, "s1");
+        uses(&mut talk, "small");
+        fills(&mut talk, 20, 100);
+        uses(&mut talk, "small");
+        assert_eq!(context(&talk), Some((20, 100)));
+        uses(&mut talk, "large");
+        assert_eq!(context(&talk), None);
+    }
+
+    #[test]
+    fn a_command_comes_with_what_the_engine_says_it_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut talk = begun(dir.path());
+        let listed = json!([
+            { "name": "greet", "description": "Says\n\u{1b}[2J hel\u{202e}lo", "new": 1 },
+            { "name": "quiet", "description": " " },
+            { "name": "bare" },
+            { "name": "long", "description": "d".repeat(9_000) },
+            { "description": "of no command" },
+        ]);
+        let update = json!({
+            "sessionUpdate": "available_commands_update", "availableCommands": listed,
+        });
+        updates(&mut talk, "s1", update);
+        let report = talk.report(false);
+        assert_eq!(report.commands, ["greet", "quiet", "bare", "long"]);
+        let described: Vec<_> = report.command_descriptions.keys().collect();
+        assert_eq!(described, ["greet", "long"]);
+        // Each character that is no text became a space, and the one that turns text is gone.
+        assert_eq!(report.command_descriptions["greet"], "Says  [2J hello");
+        let long = &report.command_descriptions["long"];
+        assert_eq!(long, &format!("{}…", "d".repeat(LONGEST_DESCRIPTION - 1)));
+    }
+
+    #[test]
+    fn a_name_of_a_command_that_could_not_be_sent_as_it_is_is_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut talk = begun(dir.path());
+        let odd = [
+            "n".repeat(201),
+            "two\nlines".into(),
+            "two\u{2028}lines".into(),
+            "a\u{1b}[2J".into(),
+            "turned\u{202e}".into(),
+            "hid\u{200b}den".into(),
+            " space".into(),
+            String::new(),
+        ];
+        let fine = ["ü".repeat(200), "apps/web:ship".into()];
+        let many = (0..MOST_COMMANDS).map(|n| format!("c{n}"));
+        let names = odd.into_iter().chain(fine.clone()).chain(many);
+        let listed: Vec<_> = names.map(|name| json!({ "name": name })).collect();
+        let update = json!({
+            "sessionUpdate": "available_commands_update", "availableCommands": listed,
+        });
+        updates(&mut talk, "s1", update);
+        let commands = talk.report(false).commands;
+        assert_eq!(commands[..2], fine);
+        assert_eq!(commands.len(), MOST_COMMANDS);
+    }
+
+    #[test]
+    fn a_size_that_opencode_may_have_taken_is_said_to_be_unsure() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut talk = begun(dir.path());
+        let unsure = |talk: &Talk| talk.report(false).usage.context.unwrap().size_unsure;
+        fills(&mut talk, 2_500, 200_000);
+        assert_eq!(context(&talk), Some((2_500, 200_000)));
+        assert!(unsure(&talk));
+        let written = serde_json::to_value(talk.report(false).usage).unwrap();
+        assert_eq!(written["context"]["size_unsure"], true);
+        fills(&mut talk, 2_500, 100_000);
+        assert!(!unsure(&talk));
+        let written = serde_json::to_value(talk.report(false).usage).unwrap();
+        assert_eq!(written["context"].get("size_unsure"), None);
+    }
+
+    /// A record from before the adapter asked has the window of a model for the size.
+    #[test]
+    fn a_size_that_claude_code_didnt_say_of_the_session_is_not_taken() {
+        let dir = tempfile::tempdir().unwrap();
+        let about = json!({
+            "id": "c", "at": at(0), "place": { "type": "empty" },
+            "engine": { "name": "claude", "command": ["flab:claude"] },
+        });
+        std::fs::write(dir.path().join("conversation.json"), about.to_string()).unwrap();
+        let mut talk = Talk::load(dir.path()).unwrap();
+        opens(&mut talk, "s1");
+        let old = json!({
+            "sessionUpdate": "usage_update", "used": 132_000, "size": 1_000_000,
+            "cost": { "amount": 0.5, "currency": "USD" },
+        });
+        updates(&mut talk, "s1", old.clone());
+        assert_eq!(context(&talk), None);
+
+        let marked = |used: u64, size: u64, what: &str| {
+            json!({
+                "sessionUpdate": "usage_update", "used": used, "size": size,
+                "_meta": { "flab/context": what },
+            })
+        };
+        updates(&mut talk, "s1", marked(132_000, 400_000, "session"));
+        assert_eq!(context(&talk), Some((132_000, 400_000)));
+        // The end of the next turn, before Claude Code has said it.
+        updates(&mut talk, "s1", marked(0, 0, "follows"));
+        assert_eq!(context(&talk), Some((132_000, 400_000)));
+        updates(&mut talk, "s1", marked(0, 0, "session"));
+        assert_eq!(context(&talk), None);
+        updates(&mut talk, "s1", marked(132_000, 200_000, "session"));
+        assert_eq!(context(&talk), Some((132_000, 200_000)));
+        updates(&mut talk, "s1", old);
+        assert_eq!(context(&talk), None);
+    }
+
+    #[test]
+    fn what_was_kept_before_the_context_was_read_can_still_be_read() {
+        let usage: Usage =
+            serde_json::from_value(json!({ "tokens": null, "cost": null, "without_agents": 0 }))
+                .unwrap();
+        assert_eq!(usage.context, None);
+        let written = serde_json::to_value(usage).unwrap();
+        assert_eq!(written.get("context"), None);
+    }
+
     #[test]
     fn a_line_that_cannot_be_read_is_counted_and_said() {
         let dir = tempfile::tempdir().unwrap();
@@ -2150,6 +2501,126 @@ mod tests {
         assert_eq!(report.came.as_deref(), Some("Yes."));
     }
 
+    fn named(session: &str, title: &Value) -> Value {
+        let update = json!({ "sessionUpdate": "session_info_update", "title": title });
+        update_of(session, &update)
+    }
+
+    fn update_of(session: &str, update: &Value) -> Value {
+        let params = json!({ "sessionId": session, "update": update });
+        line(
+            2,
+            json!({ "type": "engine.notified", "method": "session/update", "params": params }),
+        )
+    }
+
+    fn opened(session: &str) -> Value {
+        line(1, json!({ "type": "session.opened", "session": session }))
+    }
+
+    fn given(title: &str) -> Value {
+        json!({ "id": "t1", "at": at(3), "type": "title", "title": title })
+    }
+
+    fn title_of(said: &[Value], events: &[Value]) -> String {
+        read(said, events).report(false).title
+    }
+
+    #[test]
+    fn the_title_is_the_engines_and_that_of_the_first_message_until_it_has_one() {
+        let said = [message("m1", 0, "Please round\nthe totals")];
+        let mut events = vec![opened("s1"), sending(1, 1)];
+        let title = |events: &[Value]| title_of(&said, events);
+        assert_eq!(title(&events), "Please round the totals");
+        // What is named after it takes the first line only.
+        assert_eq!(read(&said, &events).proposal(), "Please round");
+
+        // What it calls a session that has no title yet says nothing.
+        for placeholder in [
+            "New session - 2026-12-31T10:15:00.000Z",
+            "Child session - 2026-12-31T10:15:00.000Z",
+            "New session - 2026-12-31T10:15:00.000Z (fork #12)",
+        ] {
+            events.push(named("s1", &json!(placeholder)));
+            assert_eq!(title(&events), "Please round the totals");
+        }
+        events.push(named("s1", &json!("Round the totals")));
+        assert_eq!(title(&events), "Round the totals");
+        assert_eq!(read(&said, &events).proposal(), "Round the totals");
+        // An update about something else, and one with a title that is none, leave it.
+        events.push(update_of(
+            "s1",
+            &json!({ "sessionUpdate": "session_info_update" }),
+        ));
+        events.push(named("s1", &json!(7)));
+        events.push(named(
+            "s1",
+            &json!("New session - 2026-12-31T11:00:00.000Z"),
+        ));
+        assert_eq!(title(&events), "Round the totals");
+        // It is text from outside.
+        events.push(named("s1", &json!("Fix\n\u{202e}the\u{1b} rounding")));
+        assert_eq!(title(&events), "Fix the rounding");
+        for own in [
+            "New session - ideas",
+            "New session - ideas (fork #1)",
+            "New session - 2026-12-31T10:15:00.000Z (copy)",
+        ] {
+            events.push(named("s1", &json!(own)));
+            assert_eq!(title(&events), own);
+        }
+        for nothing in [json!(null), json!(""), json!(" \u{200b}\n")] {
+            events.push(named("s1", &json!("Round the totals")));
+            events.push(named("s1", &nothing));
+            assert_eq!(title(&events), "Please round the totals", "{nothing}");
+        }
+    }
+
+    #[test]
+    fn only_the_session_of_the_main_agent_gives_the_title() {
+        let said = [message("m1", 0, "Go")];
+        let child = json!({
+            "sessionUpdate": "session_info_update", "title": "Of a subagent",
+            "_meta": { "opencode/child-session": { "id": "b", "parentID": "s1" } },
+        });
+        let mut events = vec![
+            opened("s1"),
+            sending(1, 1),
+            named("a", &json!("Of another session")),
+            update_of("s1", &child),
+        ];
+        assert_eq!(title_of(&said, &events), "Go");
+
+        events.push(named("s1", &json!("Of the first session")));
+        // In a new session of the same conversation, the old title stays until there is another.
+        events.push(opened("s2"));
+        events.push(named("s1", &json!("Late")));
+        assert_eq!(title_of(&said, &events), "Of the first session");
+        events.push(named("s2", &json!("Of the second")));
+        assert_eq!(title_of(&said, &events), "Of the second");
+    }
+
+    #[test]
+    fn a_title_of_yours_wins_until_you_empty_it() {
+        let first = message("m1", 0, "Go");
+        let events = [
+            opened("s1"),
+            sending(1, 1),
+            named("s1", &json!("The engine's")),
+        ];
+        let yours = [first.clone(), given(" Mine\nonly ")];
+        assert_eq!(title_of(&yours, &events), "Mine only");
+        // Also over a later one of the engine.
+        let later = [&events[..], &[named("s1", &json!("A later one"))]].concat();
+        assert_eq!(title_of(&yours, &later), "Mine only");
+        let emptied = [first.clone(), given("Mine"), given("")];
+        assert_eq!(title_of(&emptied, &later), "A later one");
+        assert_eq!(title_of(&emptied, &[]), "Go");
+        // A message that has only cards says nothing.
+        let cards = [message("m1", 0, ""), message("m2", 1, "About these")];
+        assert_eq!(title_of(&cards, &[]), "About these");
+    }
+
     /// The mark as it is after each of these lines.
     fn marks(said: &[Value], events: &[Value]) -> Vec<u64> {
         let after = |lines| read(said, &events[..lines]).report(true).mark;
@@ -2290,6 +2761,50 @@ mod tests {
             minute,
             json!({ "type": "turn.ended", "stop_reason": "error", "error": "no", "turn": 1 }),
         )
+    }
+
+    #[test]
+    fn the_context_of_a_turn_that_was_cut_off_is_only_there_if_it_can_be_told() {
+        let of = |minute, used: u64| {
+            let update = json!({ "sessionUpdate": "usage_update", "used": used, "size": 100 });
+            let params = json!({ "sessionId": "s1", "update": update });
+            line(
+                minute,
+                json!({ "type": "engine.notified", "method": "session/update", "params": params }),
+            )
+        };
+        let opened = line(0, json!({ "type": "session.opened", "session": "s1" }));
+        let exited = line(4, json!({ "type": "engine.exited" }));
+        let stopped = line(5, json!({ "type": "stopped", "stop": "s1" }));
+        let cancelled = line(
+            4,
+            json!({ "type": "turn.ended", "stop_reason": "cancelled", "turn": 2 }),
+        );
+        let begun = [opened, sending(1, 1), of(1, 80), ended(2), sending(3, 2)];
+        let after = |said: &[Value], more: &[Value]| {
+            let talk = read(said, &[&begun[..], more].concat());
+            (talk.report(false).state, context(&talk))
+        };
+        let messages = [message("m1", 0, "Go"), message("m2", 2, "More")];
+
+        // It says that it was interrupted, so the page can say of when the number is.
+        let end = after(&messages, std::slice::from_ref(&exited));
+        assert_eq!(end, (State::Interrupted, Some((80, 100))));
+
+        // Nothing says so after a "Stop", whether the engine answered it or had to be ended.
+        let mut said = messages.to_vec();
+        said.push(json!({ "id": "s1", "at": at(3), "type": "stop", "turn": 2 }));
+        for end in [&exited, &cancelled] {
+            let end = after(&said, &[end.clone(), stopped.clone()]);
+            assert_eq!(end, (State::Ready, None));
+        }
+        // What it said of this turn holds.
+        let end = after(&said, &[of(4, 90), cancelled, stopped]);
+        assert_eq!(end, (State::Ready, Some((90, 100))));
+        // An engine that ends without any work takes nothing with it.
+        let idle = read(&messages, &[&begun[..4], &[exited]].concat());
+        assert_eq!(context(&idle), Some((80, 100)));
+        assert_eq!(idle.report(false).state, State::Ready);
     }
 
     #[test]

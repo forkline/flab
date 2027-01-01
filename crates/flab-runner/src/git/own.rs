@@ -5,34 +5,27 @@
 //! configuration. It gets a new folder each time, with a configuration that Flab wrote, which borrows
 //! the objects of the private repository. The person's own configuration counts as everywhere.
 
-use std::fs::{self, File};
+use std::fs;
 use std::io;
-use std::os::unix::fs::{OpenOptionsExt, symlink};
+use std::os::unix::ffi::OsStringExt;
+use std::os::unix::fs::symlink;
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use tokio::process::Command;
 
-use super::{REPOSITORY, git};
-use crate::{Error, Result, at};
+use super::folder::{self, Folder};
+use super::{REPOSITORY, git, start};
+use crate::{Result, at};
 
-/// What Git does on a copy takes seconds, also with files of hundreds of MB. Much longer means that
-/// something keeps it from going on, such as a named pipe where it expects a file.
-const LIMIT: Duration = Duration::from_secs(5 * 60);
 /// How such a folder's name begins.
 const PREFIX: &str = ".flab-git-";
-/// The file in it that stays locked as long as the folder is used.
-const LOCK: &str = "lock";
-/// No folder is this new and left behind, and one that is may not be locked yet.
-const NEW: Duration = Duration::from_secs(60);
 /// As much of a list of ignored files as Flab takes over.
 const MOST_EXCLUDED: u64 = 1_000_000;
 
 pub(super) struct Own {
     /// Removed with this.
-    folder: tempfile::TempDir,
-    /// Released after the folder is gone.
-    _lock: File,
+    folder: Folder,
     limit: Duration,
     run_dir: PathBuf,
     large: Option<&'static str>,
@@ -41,12 +34,18 @@ pub(super) struct Own {
 impl Own {
     /// `like` is a hash of the repository, which says which kind of hashes it has.
     pub(super) fn new(run_dir: &Path, like: &str) -> Result<Self> {
-        clear(run_dir);
-        let folder = tempfile::Builder::new().prefix(PREFIX).tempdir_in(run_dir);
-        let folder = folder.map_err(at(run_dir))?;
-        let path = folder.path().join(LOCK);
-        let lock = File::create(&path).map_err(at(&path))?;
-        lock.lock().map_err(at(&path))?;
+        Self::create(run_dir, like, true)
+    }
+
+    /// The same, but what Git writes for it stays in the folder and goes with it. It still reads
+    /// the objects of the private repository.
+    pub(super) fn keeping_nothing(run_dir: &Path, like: &str) -> Result<Self> {
+        Self::create(run_dir, like, false)
+    }
+
+    fn create(run_dir: &Path, like: &str, keeps: bool) -> Result<Self> {
+        folder::clear(run_dir, PREFIX);
+        let folder = Folder::new_in(run_dir, PREFIX)?;
         let (own, theirs) = (folder.path(), run_dir.join(REPOSITORY));
         let write = |name: &str, text: &[u8]| {
             let path = own.join(name);
@@ -72,24 +71,38 @@ impl Own {
         if let Some(excluded) = plain(&theirs.join("info/exclude")) {
             write("info/exclude", &excluded)?;
         }
+        folder::check_files(folder::read_in(&theirs.join("objects")))?;
+        folder::check_files([theirs.join("shallow")])?;
         // A filter such as Git LFS keeps what it cleaned next to the objects.
-        let lfs = theirs.join("lfs");
-        match fs::create_dir(&lfs) {
-            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
-                return Err(at(&lfs)(error));
+        let shared: &[&str] = if keeps {
+            let lfs = theirs.join("lfs");
+            match fs::create_dir(&lfs) {
+                Err(error) if error.kind() != io::ErrorKind::AlreadyExists => {
+                    return Err(at(&lfs)(error));
+                }
+                _ => {}
             }
-            _ => {}
-        }
-        for name in ["objects", "lfs", "shallow"] {
-            if name != "shallow" || theirs.join(name).exists() {
+            // What is written here stays in the repository.
+            folder::check_objects(&theirs.join("objects"))?;
+            folder::check_lfs(&lfs)?;
+            &["objects", "lfs", "shallow"]
+        } else {
+            let info = own.join("objects/info");
+            fs::create_dir_all(&info).map_err(at(&info))?;
+            let mut borrowed = theirs.join("objects").into_os_string().into_vec();
+            borrowed.push(b'\n');
+            write("objects/info/alternates", &borrowed)?;
+            &["shallow"]
+        };
+        for name in shared {
+            if *name != "shallow" || theirs.join(name).exists() {
                 let link = own.join(name);
                 symlink(theirs.join(name), &link).map_err(at(&link))?;
             }
         }
         Ok(Self {
             folder,
-            _lock: lock,
-            limit: LIMIT,
+            limit: start::LIMIT,
             run_dir: run_dir.to_owned(),
             large: None,
         })
@@ -108,22 +121,8 @@ impl Own {
 
     /// Runs a command of this folder, and returns what it prints. One that takes too long is
     /// stopped: that process, which Flab started, and no other.
-    pub(super) async fn printed(&self, mut command: Command) -> Result<Vec<u8>> {
-        // Dropping what waits for it stops it.
-        command.kill_on_drop(true);
-        let Ok(output) = tokio::time::timeout(self.limit, command.output()).await else {
-            return Err(Error::Git(format!(
-                "Git didn't finish within {} seconds, so Flab stopped it. Something in the copy \
-                 may keep it from going on, such as a named pipe",
-                self.limit.as_secs()
-            )));
-        };
-        let output = output.map_err(|error| Error::Git(error.to_string()))?;
-        if output.status.success() {
-            return Ok(output.stdout);
-        }
-        let message = String::from_utf8_lossy(&output.stderr);
-        Err(Error::Git(message.trim().to_owned()))
+    pub(super) async fn printed(&self, command: Command) -> Result<Vec<u8>> {
+        start::printed_within(command, self.limit).await
     }
 
     pub(super) async fn output(&self, command: Command) -> Result<String> {
@@ -143,12 +142,7 @@ impl Own {
         if let Some(size) = self.large {
             command.args(["-c", &format!("core.bigFileThreshold={size}")]);
         }
-        command
-            .env("GIT_DIR", self.folder.path())
-            // A replacement in the private repository would change what a hash stands for.
-            .env("GIT_NO_REPLACE_OBJECTS", "1")
-            // Nothing is fetched for a look, whatever a configuration says of a partial clone.
-            .env("GIT_NO_LAZY_FETCH", "1");
+        command.env("GIT_DIR", self.folder.path());
         command
     }
 
@@ -162,13 +156,26 @@ impl Own {
     }
 
     /// A command that compares the files of the working copy with `index`, such as `diff-files`.
-    /// Each of these goes through here.
+    /// Each of these goes through here, or through the one below.
     ///
     /// Without the option, Git would start `git status` inside a repository that the index links,
     /// and run what the configuration there says, which the engine wrote.
     pub(super) fn compared(&self, worktree: &Path, index: &Path, command: &str) -> Command {
         let mut compared = self.staged(worktree, index);
         compared.args([command, "--ignore-submodules=dirty"]);
+        compared
+    }
+
+    /// The same, and it says nothing of a link that is new, on another commit or gone, whatever
+    /// `.gitmodules` says of it. Git doesn't look into any then.
+    pub(super) fn compared_apart_from_links(
+        &self,
+        worktree: &Path,
+        index: &Path,
+        command: &str,
+    ) -> Command {
+        let mut compared = self.staged(worktree, index);
+        compared.args([command, "--ignore-submodules=all"]);
         compared
     }
 
@@ -215,45 +222,9 @@ pub(super) fn head_named(of: &Path, repository: &Path) -> Option<String> {
     is_hash.then_some(at)
 }
 
-/// Removes the folders that an earlier Flab left, because it was stopped while it used them. Only
-/// its own: each has a file that stays locked while it is used.
-fn clear(run_dir: &Path) {
-    let Ok(entries) = fs::read_dir(run_dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        if !entry.file_name().to_string_lossy().starts_with(PREFIX) {
-            continue;
-        }
-        let Some(lock) = open_file(&entry.path().join(LOCK)) else {
-            continue;
-        };
-        let age = lock.metadata().and_then(|about| about.modified());
-        let is_old = age.is_ok_and(|at| at.elapsed().is_ok_and(|age| age > NEW));
-        if is_old && lock.try_lock().is_ok() {
-            // What doesn't go now goes another time.
-            let _ = fs::remove_dir_all(entry.path());
-        }
-    }
-}
-
-/// Opens it if it is a file. The engine can put a named pipe there, which would wait for somebody
-/// to write into it, also one that appears right after the look.
-fn open_file(path: &Path) -> Option<File> {
-    if !fs::symlink_metadata(path).ok()?.is_file() {
-        return None;
-    }
-    let flags = rustix::fs::OFlags::NOFOLLOW | rustix::fs::OFlags::NONBLOCK;
-    let mut options = fs::OpenOptions::new();
-    options.read(true).custom_flags(flags.bits().cast_signed());
-    options.open(path).ok()
-}
-
 /// What a file holds, if it is a file and not too large. The engine can put anything there.
 fn plain(path: &Path) -> Option<Vec<u8>> {
-    let about = fs::symlink_metadata(path).ok()?;
-    let fits = about.is_file() && about.len() <= MOST_EXCLUDED;
-    fits.then(|| fs::read(path).ok()).flatten()
+    folder::plain(path, MOST_EXCLUDED)
 }
 
 fn text(path: &Path) -> Option<String> {
@@ -262,8 +233,10 @@ fn text(path: &Path) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs::File;
     use std::time::SystemTime;
 
+    use super::folder::{LOCK, NEW};
     use super::*;
 
     fn repository() -> tempfile::TempDir {

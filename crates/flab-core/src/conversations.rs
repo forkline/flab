@@ -3,9 +3,10 @@
 //! Whoever writes to an engine, or allows it something, can run commands with your user account. So
 //! every operation here that changes something begins with [`may_talk`].
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, PoisonError, Weak};
 
 use flab_runner::asker::{self, Asker, Who};
 use flab_runner::git;
@@ -17,7 +18,7 @@ use flab_runner::talk::{
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
-use tokio::sync::watch;
+use tokio::sync::{OnceCell, watch};
 
 use crate::definitions::{Settings, checked_model};
 use crate::entries::{EntryFilter, News, Page};
@@ -29,6 +30,10 @@ use crate::removal::{self, CopyRemoved, LeftOver};
 use crate::tools::{self, ShownTool, TalkWorkspace, WorkspaceWish};
 use crate::work::WorkFilter;
 use crate::{Core, Error, Result, along, new_id, runner, works_on};
+
+/// The engines that are being asked about themselves, by their command, each with the answer that
+/// all who ask meanwhile get.
+pub(crate) type AskingAbout = HashMap<Vec<String>, Weak<OnceCell<Option<Check>>>>;
 
 /// How many conversations or entries there are in an answer, unless somebody asks for another number.
 const PAGE: usize = 50;
@@ -90,6 +95,10 @@ pub struct ConversationSummary {
     /// while it works.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub came: Option<String>,
+    /// The beginning of the first message, by which a list finds it also under another title. The
+    /// index keeps it apart, and nobody is shown it.
+    #[serde(skip)]
+    pub(crate) beginning: Option<String>,
     /// The latest turn ended without an answer, and why. Not if the person stopped it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub failed: Option<String>,
@@ -196,6 +205,10 @@ pub struct Details {
     /// What a message can begin with after a `/`, as its engine last listed it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub commands: Vec<String>,
+    /// What the engine says that each of these does, by its name. One that it says nothing about
+    /// isn't in here. The text is the engine's, cut and cleaned.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub command_descriptions: BTreeMap<String, String>,
     /// Working copies that the engine made beside Flab's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elsewhere: Vec<flab_runner::talk::Elsewhere>,
@@ -215,7 +228,7 @@ fn is_zero(count: &usize) -> bool {
     *count == 0
 }
 
-/// A card by its name only, without its text. A tool that may read a conversation gets this.
+/// A card by its name only, without its text. Flab's own tools get this.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Named {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -249,7 +262,8 @@ pub struct ConversationFilter {
     pub state: Option<String>,
     /// Only those that work on the work item with this id, or on one below it.
     pub work: Option<String>,
-    /// Somewhere in the title, in small or capital letters.
+    /// Somewhere in the title, or in the beginning of the first message, in small or capital
+    /// letters.
     pub text: Option<String>,
     /// Only those that began before this one.
     pub before: Option<String>,
@@ -289,7 +303,7 @@ pub struct NewConversation {
     pub model: Option<String>,
     /// One that the engine offers, as it calls it. By default the engine's own.
     pub mode: Option<String>,
-    /// By default the first words of the message. It can be changed as any title.
+    /// One that counts as yours. Without one, the engine's title, or the beginning of the message.
     pub title: Option<String>,
     /// Any text that is new for each conversation a person wants. Asking twice with the same key
     /// makes one, so a client that got no reply can safely ask again.
@@ -433,6 +447,8 @@ pub struct Stopping {
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ChangeConversation {
+    /// Yours, which the engine never replaces. An empty one gives the title back to the engine, or
+    /// to your first message.
     pub title: Option<String>,
     /// From the next message on, as the engine calls it. With `null`, Flab chooses none any more,
     /// and the engine goes on with what it has.
@@ -657,15 +673,50 @@ impl Core {
         Ok(())
     }
 
-    /// The version of an installed engine and whether it is signed in. Nothing for one that can't
-    /// be asked.
+    /// The version of an installed engine, how well it was tried, and whether somebody is signed
+    /// in. Nothing for one that can't be asked. It asks nothing that has to wait for a press: that
+    /// is what the last try of the engine found.
     pub async fn engine_check(&self, name: &str) -> Result<Option<Check>> {
-        let command = self.settings()?.engines.remove(name);
-        let check = command.and_then(|command| harness::by_command(&command).check(self.data()));
-        Ok(match check {
-            Some(check) => Some(check.await),
-            None => None,
-        })
+        let Some(command) = self.settings()?.engines.remove(name) else {
+            return Ok(None);
+        };
+        let Some(mut check) = self.ask_about(&command).await? else {
+            return Ok(None);
+        };
+        if check.signed_in.is_none()
+            && let Some((signed_in, at)) = self.kept_sign_in(name, &command)?
+        {
+            check.signed_in = Some(signed_in);
+            check.signed_in_at = Some(at);
+        }
+        Ok(Some(check))
+    }
+
+    /// What the engine that `command` starts says about itself. It is asked once at a time: who
+    /// asks meanwhile waits for that answer.
+    async fn ask_about(&self, command: &[String]) -> Result<Option<Check>> {
+        let asked = {
+            let asking = self.shared.asking_about.lock();
+            let mut asking = asking.unwrap_or_else(PoisonError::into_inner);
+            asking.retain(|_, one| one.strong_count() > 0);
+            asking
+                .get(command)
+                .and_then(Weak::upgrade)
+                .unwrap_or_else(|| {
+                    let new = Arc::default();
+                    asking.insert(command.to_vec(), Arc::downgrade(&new));
+                    new
+                })
+        };
+        let answer = asked.get_or_try_init(|| async {
+            // An empty folder of Flab's, as for a try of the engine.
+            let folder = self.empty_folder()?;
+            Ok::<_, Error>(match harness::by_command(command).check(folder.path()) {
+                Some(check) => Some(check.await),
+                None => None,
+            })
+        });
+        Ok(answer.await?.clone())
     }
 
     /// The folder of a conversation, which holds everything about it.
@@ -690,6 +741,10 @@ impl Core {
         let text = filter.text.as_ref().map(|text| text.trim().to_lowercase());
         let on = filter.work.as_ref().map(|id| self.with_below(id));
         let on = on.transpose()?;
+        let beginnings = match text {
+            Some(_) => self.unsynced_index().beginnings()?,
+            None => HashMap::new(),
+        };
         all.retain(|one| {
             let state = one.state.map(state_name);
             let same = |wanted: &Option<String>, actual: Option<&str>| {
@@ -706,9 +761,11 @@ impl Core {
                     let work = one.work.as_ref();
                     work.is_some_and(|work| on.contains(&work.id))
                 })
-                && text
-                    .as_ref()
-                    .is_none_or(|text| one.title.to_lowercase().contains(text))
+                && text.as_ref().is_none_or(|text| {
+                    let beginning = beginnings.get(&one.reference.id);
+                    let mut words = [Some(&one.title), beginning].into_iter().flatten();
+                    words.any(|words| words.to_lowercase().contains(text))
+                })
         });
         let limit = limit_of(filter.limit);
         let more = all.len() > limit;
@@ -1398,6 +1455,7 @@ pub(crate) fn read(
                 since: None,
                 wanted: None,
                 came: None,
+                beginning: None,
                 failed: None,
                 held: None,
                 mark: 0,
@@ -1425,6 +1483,7 @@ pub(crate) fn read(
         key,
         waiting,
         report,
+        beginning,
     } = look;
     let waiting = waiting
         .into_iter()
@@ -1471,6 +1530,7 @@ pub(crate) fn read(
         since: Some(report.since),
         wanted: report.wanted,
         came: report.came,
+        beginning,
         failed: report.failed,
         held: report.held,
         mark: report.mark,
@@ -1514,8 +1574,9 @@ pub(crate) fn read(
         runs_on: report.runs_on,
         unasked: report.unasked,
         commands: report.commands,
+        command_descriptions: report.command_descriptions,
         elsewhere: flab_runner::talk::elsewhere(dir),
-        copy_removed: removal::copy_removed(dir),
+        copy_removed: removal::copy_removed_so_far(dir),
         kept_diff: removal::kept_diff(dir, id),
     };
     let more = Some(more);
@@ -1544,6 +1605,8 @@ impl Watches {
 
 #[cfg(test)]
 mod tests {
+    use std::os::unix::fs::DirBuilderExt as _;
+
     use flab_runner::harness::StartKind;
 
     use super::*;
@@ -1587,5 +1650,37 @@ mod tests {
         assert_eq!(starts[1].name, "Third");
         assert_eq!(starts[1].starts[0].file, "third.json");
         assert_eq!(starts[0].starts[0].file, ".mcp.json");
+    }
+
+    #[tokio::test]
+    async fn who_asks_about_an_engine_while_it_is_asked_gets_the_same_answer() {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("opencode");
+        let starts = folder.path().join("starts");
+        let script = "#!/bin/sh\necho x >> \"$(dirname \"$0\")/starts\"\necho 'opencode v2.6.6'\n";
+        // A process of its own writes it: one that this process holds open for writing can't be
+        // started.
+        let written = std::process::Command::new("sh")
+            .args(["-c", "printf %s \"$1\" > \"$0\" && chmod +x \"$0\""])
+            .arg(&program)
+            .arg(script)
+            .status()
+            .unwrap();
+        assert!(written.success());
+        // Closed to others, as Flab makes it: an open one is refused.
+        let data = folder.path().join("data");
+        fs::DirBuilder::new().mode(0o700).create(&data).unwrap();
+        let settings = serde_json::json!({"engines": {"mine": [program, "acp"]}});
+        fs::write(data.join("settings.json"), settings.to_string()).unwrap();
+        let core = Core::open(&data, vec!["true".into()]).unwrap();
+
+        let ask = || async { core.engine_check("mine").await.unwrap().unwrap() };
+        let (first, second) = tokio::join!(ask(), ask());
+        assert_eq!(first.version.as_deref(), Some("2.6.6"));
+        assert_eq!(second.version, first.version);
+        assert_eq!(fs::read_to_string(&starts).unwrap(), "x\n");
+        // The answer isn't kept for who asks later.
+        ask().await;
+        assert_eq!(fs::read_to_string(&starts).unwrap(), "x\nx\n");
     }
 }

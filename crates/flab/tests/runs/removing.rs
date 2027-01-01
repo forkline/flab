@@ -560,6 +560,35 @@ fn a_removal_that_goes_on_later_keeps_the_patch_that_was_made() {
 }
 
 #[test]
+fn who_asks_again_hears_what_became_of_a_removal() {
+    let bench = Bench::talking(&changes());
+    let server = bench.serve();
+    let own = with_copy(&bench, &server);
+    let folder = bench.talk_dir(&own);
+    remove_it(&server, &own);
+    // As if a part of it is still there, such as after a restart.
+    fs::create_dir_all(folder.join(".removing/worktree")).unwrap();
+    fs::write(folder.join(".removing/worktree/half"), "half\n").unwrap();
+    // Who only reads the conversation sees that it isn't all gone, and changes nothing.
+    let path = format!("/api/conversations/{own}");
+    assert_eq!(server.get(&path)["copy_removed"]["unfinished"], true);
+    assert!(folder.join(".removing").exists());
+    let start = server.events(None).next().cursor;
+    let (status, answer) = remove_copy(&server, &own, None);
+    assert_eq!((status, &answer["done"]), (200, &json!(true)), "{answer}");
+    assert!(!folder.join(".removing").exists());
+    // Whoever shows the conversation hears that the last file is gone.
+    let mut events = server.events(Some(&start));
+    assert_eq!(events.next_of("conversation.changed").about, own);
+    // Then nothing is left to be done, and the conversation says since when.
+    let (status, answer) = remove_copy(&server, &own, None);
+    assert_eq!(status, 409, "{answer}");
+    let one = server.get(&path);
+    assert!(one["copy_removed"]["at"].is_string(), "{one}");
+    assert_eq!(one["copy_removed"]["unfinished"], Value::Null, "{one}");
+}
+
+#[test]
 fn nothing_is_written_through_a_link_that_lies_in_the_folder() {
     let bench = Bench::talking(&changes());
     let server = bench.serve();
@@ -908,4 +937,48 @@ fn work_in_other_working_copies_is_named_before_it_is_deleted() {
             "{look}"
         );
     }
+}
+
+#[test]
+fn flabs_own_files_are_not_said_to_be_somebody_elses() {
+    let bench = Bench::talking(&answers(1));
+    bench.change_settings(|settings| {
+        // The engine asks Flab's server for its operations, which notes that in the folder.
+        let engine = settings["engines"]["opencode"].as_array_mut().unwrap();
+        engine.push(json!("list:0"));
+        // It is still there when the test looks.
+        settings["idle_minutes"] = json!(0.1);
+    });
+    let server = bench.serve();
+    let own = start(&server, "Go", "a");
+    ready(&server, &own);
+    let folder = bench.talk_dir(&own);
+    let notes = || {
+        let all = fs::read_dir(&folder).unwrap();
+        all.filter(|one| {
+            let name = one.as_ref().unwrap().file_name();
+            name.to_string_lossy().starts_with("listed-")
+        })
+        .count()
+    };
+    assert_eq!(notes(), 1);
+    let (_, look) = delete(&server, &own, None);
+    assert_eq!(look["loses"]["others"], Value::Null, "{look}");
+
+    // A person's file with a name like it is named.
+    let theirs = folder.join("listed-0123456789abcdef");
+    fs::write(&theirs, "0".repeat(64)).unwrap();
+    let (_, named) = delete(&server, &own, None);
+    assert_eq!(
+        named["loses"]["others"],
+        json!(["listed-0123456789abcdef"]),
+        "{named}"
+    );
+    fs::remove_file(&theirs).unwrap();
+
+    // The engine ends, and its note goes with it. That doesn't turn down a press.
+    wait_until("the runner", || !talk::has_runner(&folder).unwrap());
+    assert_eq!(notes(), 0);
+    let (_, done) = delete(&server, &own, Some(&look["sure"]));
+    assert_eq!(done["done"], true, "{done}");
 }

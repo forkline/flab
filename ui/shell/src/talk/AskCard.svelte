@@ -1,7 +1,9 @@
 <script lang="ts">
 import type { Agent, OpenRequest } from '@forkline/flab-tool'
 import { diff } from '@forkline/flab-tool/diff'
-import { agentIn, askedOf, type Change, type Part } from './asks.ts'
+import { untrack } from 'svelte'
+import { on } from 'svelte/events'
+import { agentIn, askedOf, type Part } from './asks.ts'
 import type { Answer } from './source.ts'
 import type { Steady } from './steady.svelte.ts'
 
@@ -44,26 +46,69 @@ const lasts = $derived(may('conversation') ? asked.always : undefined)
 const isSaid = (label: string) => ['Command', 'File', 'Files'].includes(label)
 const locked = $derived(sent || !steady.ready)
 
-/** Whether the end of the text was in sight. Nobody allows what they haven't got to. */
+/** Whether all of the text was in sight in this layout. Nobody allows what they haven't got to. */
 let seen = $state(false)
+/** The same for the rule that “Allow … here” gives a yes to. It is beside the answers. */
+let seenRule = $state(false)
+/** What is in sight now is below something that wasn't, so the way to a yes is up. */
+let skipped = $state(false)
 /** It wasn't at first, so the card says why “Allow” waits. */
 let isLong = $state(false)
 let end = $state<HTMLElement>()
 let bar = $state<HTMLElement>()
+let rule = $state<HTMLElement>()
 let lookAgain = () => {}
+/** Counts the layouts. `seen` and `seenRule` are for the one of now. */
+let layout = 0
+/**
+ * What counted when the press began that is still going on. Without one, the press came all at once,
+ * such as from a screen reader.
+ */
+let began: { by: string; layout: number; seen: boolean; seenRule: boolean } | undefined
+
+/** How far down something has been in sight, from its start on, and which part of it is now. */
+class Read {
+  to = 0
+  from = Number.POSITIVE_INFINITY
+  #last = 0
+
+  /** Whoever scrolls has been past all that is between. A focus that moves leaves it out. */
+  look(from: number, to: number, isJump: boolean) {
+    const start = isJump ? from : Math.min(from, this.from)
+    if (start <= this.to + 1) this.to = Math.max(this.to, to, isJump ? 0 : this.#last)
+    this.from = from
+    this.#last = to
+  }
+}
 
 function watchEnd(article: HTMLElement) {
   const scroller = article.closest('.above') ?? article
-  function isInSight(element: HTMLElement) {
-    if (!bar) return false
-    const at = element.getBoundingClientRect()
-    const box = scroller.getBoundingClientRect()
-    // Below the text are the answers, which stay in place, and they can cover it.
-    return (
-      at.height > 0 &&
-      at.top >= Math.max(box.top, 0) - 1 &&
-      at.bottom <= Math.min(box.bottom, bar.getBoundingClientRect().top, innerHeight) + 1
-    )
+  let text = new Read()
+  let means = new Read()
+  /** The sizes that `layout` is for. */
+  let sizes: number[] = []
+  /** What is asked, in words. */
+  let words = untrack(wordsNow)
+  /** Where the card is in what scrolls. */
+  let place = 0
+  /** The focus moved, and the page may not have told yet that it scrolled there. */
+  let hasFocused = false
+  let focusing: ReturnType<typeof setTimeout> | undefined
+
+  /** The part of the screen in which the card can be seen, and all sizes that it depends on. */
+  function roomNow() {
+    // Somebody who zoomed in with two fingers sees less than the page has.
+    const { offsetTop = 0, height = innerHeight } = visualViewport ?? {}
+    const room = { top: offsetTop, bottom: Math.min(offsetTop + height, innerHeight) }
+    const heights = [innerHeight, height]
+    for (let at = article.parentElement; at && at !== document.body; at = at.parentElement) {
+      if (getComputedStyle(at).overflowY === 'visible') continue
+      const box = at.getBoundingClientRect()
+      room.top = Math.max(room.top, box.top)
+      room.bottom = Math.min(room.bottom, box.bottom)
+      heights.push(box.height)
+    }
+    return { ...room, heights }
   }
   /**
    * The answers stay at the bottom only below the start of their own question. Otherwise they would
@@ -81,59 +126,159 @@ function watchEnd(article: HTMLElement) {
     // Buttons that appear under a finger don't count at once.
     if (isBelowStart) steady.touch()
   }
-  /** All that decides which part of the text is in sight, apart from how far it is scrolled. */
-  function layoutNow(end: HTMLElement) {
-    const { top, width } = article.getBoundingClientRect()
-    const box = scroller.getBoundingClientRect()
-    const text = end.getBoundingClientRect().top - top
-    const room = Math.min(box.bottom, innerHeight) - Math.max(box.top, 0)
-    const place = top - box.top + scroller.scrollTop
-    return [width, place, text, room, bar?.offsetHeight ?? 0].map(Math.round).join(' ')
+  /** After any change of a size or of the text, reading begins at the start again. */
+  function beginAnew() {
+    layout++
+    text = new Read()
+    means = new Read()
+    seen = false
+    seenRule = false
   }
-  /** How it was laid out when the end was last in sight. */
-  let layout = ''
   function look() {
     pin()
-    if (!end) return
-    const isAtEnd = isInSight(end)
-    // The text fades out above the answers for as long as more of it is under them.
-    bar?.classList.toggle('covers', !isAtEnd)
-    const now = layoutNow(end)
-    if (isAtEnd) {
-      layout = now
-      // It can come into sight by itself, such as when a phone's page gets the whole screen.
-      if (!seen && scroller.scrollTop === 0) isLong = false
-      seen = true
-    } else if (!seen || layout !== now) {
-      // What was in sight in another layout can be under the answers in this one.
-      seen = false
-      isLong = true
+    if (!end || !bar) return
+    const { top, bottom, heights } = roomNow()
+    const { top: start, width } = article.getBoundingClientRect()
+    const length = end.getBoundingClientRect().bottom - start
+    const box = rule?.getBoundingClientRect()
+    // Not how far something is scrolled, or somebody could lose the end again on the way to the answers.
+    const now = [width, length, bar.offsetHeight, box?.height ?? 0, ...heights]
+    const isNew = now.length !== sizes.length || now.some((one, at) => Math.abs(one - (sizes[at] ?? 0)) > 1)
+    if (isNew) {
+      sizes = now
+      beginAnew()
     }
+    const from = top - start
+    const hasMoved = Math.abs(from - text.from) > 1
+    // Nobody scrolled either if something above the card became smaller.
+    const placeNow = start - scroller.getBoundingClientRect().top + scroller.scrollTop
+    const isJump = (hasFocused && hasMoved) || Math.abs(placeNow - place) > 1
+    place = placeNow
+    if (hasMoved) hasFocused = false
+    // Below the text are the answers, which stay in place, and they can cover it.
+    const to = Math.min(bottom, bar.getBoundingClientRect().top) - start
+    text.look(from, to, isJump)
+    // The text fades out above the answers for as long as more of it is under them.
+    bar.classList.toggle('covers', to < length - 1)
+    if (box) means.look(top - box.top, bottom - box.top, isJump)
+    skipped = from > text.to + 1
+    if (!seen) {
+      seen = text.to >= length - 1
+      // It can come into sight by itself, such as when a phone's page gets the whole screen.
+      if (!seen) isLong = true
+      else if (scroller.scrollTop === 0) isLong = false
+    }
+    if (box) seenRule ||= means.to >= box.height - 1
   }
   lookAgain = look
+  /** Without Flab's line about scrolling, and without what went wrong with an answer. */
+  function wordsNow() {
+    const all = [...article.children].filter((one) => one !== bar)
+    const beside = [...(bar?.querySelectorAll('.rule, button') ?? [])]
+    return JSON.stringify([asked.changes, ...[...all, ...beside].map((one) => one.textContent)])
+  }
+  /** Text that has changed is shown from its start, or something new could stay above what is seen. */
+  function readAnew() {
+    const now = wordsNow()
+    // The page draws a question again also if nothing about it is different.
+    if (now === words) return
+    words = now
+    beginAnew()
+    const above = scroller.getBoundingClientRect().top - article.getBoundingClientRect().top
+    if (above > 0) scroller.scrollTop -= above
+    steady.touch()
+    look()
+  }
+  const keyOf = (event: Event) => (event instanceof KeyboardEvent ? event.code : 'pointer')
+  function begin(event: PointerEvent | KeyboardEvent) {
+    if (event instanceof KeyboardEvent && ![' ', 'Enter'].includes(event.key)) return
+    const isHeld = event instanceof KeyboardEvent && event.repeat
+    // A key that somebody holds tells of itself again and again. Its press began at the first time.
+    if (isHeld && began?.by === keyOf(event)) return
+    const before = { layout, seen, seenRule }
+    look()
+    // Held from before there was this question.
+    const counts = steady.ready && !isHeld && before.layout === layout
+    began = {
+      by: keyOf(event),
+      layout,
+      seen: counts && before.seen,
+      seenRule: counts && before.seenRule,
+    }
+  }
+  /** A press that ended elsewhere says nothing about the next one. */
+  function letGo(event: PointerEvent | KeyboardEvent) {
+    const mine = began
+    if (mine?.by !== keyOf(event)) return
+    // Its click comes only after this.
+    if (event.type === 'pointercancel') began = undefined
+    else
+      setTimeout(() => {
+        if (began === mine) began = undefined
+      }, 400)
+  }
+  function focused() {
+    hasFocused = true
+    clearTimeout(focusing)
+    // The page tells of a scroll before it draws, which can take a while on a busy computer.
+    focusing = setTimeout(() => {
+      const mine = focusing
+      requestAnimationFrame(() =>
+        requestAnimationFrame(() => {
+          if (mine === focusing) hasFocused = false
+        }),
+      )
+    }, 200)
+  }
   // These come after the page has been laid out, so the changes are drawn by then.
   const resized = new ResizeObserver(look)
   resized.observe(scroller)
   resized.observe(article)
   const sighted = new IntersectionObserver(look)
   if (end) sighted.observe(end)
-  addEventListener('scroll', look, { capture: true, passive: true })
+  const changed = new MutationObserver(readAnew)
+  changed.observe(article, { childList: true, characterData: true, subtree: true })
+  const offs = [
+    on(window, 'scroll', look, { capture: true, passive: true }),
+    on(window, 'focusin', focused, { capture: true }),
+    on(article, 'pointerdown', begin, { capture: true }),
+    on(article, 'keydown', begin, { capture: true }),
+    on(window, 'pointerup', letGo, { capture: true }),
+    on(window, 'pointercancel', letGo, { capture: true }),
+    on(window, 'keyup', letGo, { capture: true }),
+  ]
+  visualViewport?.addEventListener('resize', look)
+  visualViewport?.addEventListener('scroll', look)
   return () => {
+    clearTimeout(focusing)
+    changed.disconnect()
     resized.disconnect()
     sighted.disconnect()
-    removeEventListener('scroll', look, { capture: true })
+    for (const off of offs) off()
+    visualViewport?.removeEventListener('resize', look)
+    visualViewport?.removeEventListener('scroll', look)
   }
 }
 
 /** Answers only if this is what the person saw when they pressed it. */
 function press(event: MouseEvent, answer: Answer) {
-  // It goes by how the card is now, also if the page didn't draw since something changed.
+  const from = began ?? { layout, seen, seenRule }
+  began = undefined
+  // The card can have changed since the page last drew. That can only take a yes away: what comes into
+  // sight now, nobody has seen yet.
   lookAgain()
-  if ('answer' in answer && answer.answer !== 'no' && !seen) return
+  if ('answer' in answer && answer.answer !== 'no') {
+    const isSeen = from.seen && (from.seenRule || answer.answer !== 'conversation')
+    if (!isSeen || from.layout !== layout) {
+      // Pale for a moment also if it changed only while the button was held.
+      if (seen) steady.touch()
+      return
+    }
+  }
   if (!sent && steady.allows(event)) onAnswer(answer)
 }
 
-function show(place: HTMLElement, { path, patch }: Change) {
+function show(place: HTMLElement, { path, patch }: { path: string; patch: string }) {
   const block = diff(place, { label: `Change to ${path}`, files: false, whole: true })
   block.show(patch)
   return () => block.remove()
@@ -159,6 +304,9 @@ function show(place: HTMLElement, { path, patch }: Change) {
   {#each asked.parts as one, index (index)}{@render part(one)}{/each}
   {#each asked.notes as note, index (index)}<p class="setting">{note}</p>{/each}
   {#each asked.changes as change, index (index)}
+    <!-- Only another text is drawn anew, and not each time that the conversation is read. -->
+    {const path = $derived(change.path)}
+    {const patch = $derived(change.patch)}
     {#if change.file}{@render part(change.file)}{/if}
     {#if change.isSame}
       <p class="setting">The file stays as it is.</p>
@@ -168,7 +316,7 @@ function show(place: HTMLElement, { path, patch }: Change) {
       {/if}
       <div
         class={['change', change.isPart && 'unnumbered']}
-        {@attach (place) => show(place, change)}
+        {@attach (place) => show(place, { path, patch })}
       ></div>
     {/if}
   {/each}
@@ -183,7 +331,7 @@ function show(place: HTMLElement, { path, patch }: Change) {
     {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     <!-- Flab's own words. They are where the button is, so nobody allows it without them. -->
     {#if lasts}
-      <p id="{id}-means" class="small quiet">
+      <p id="{id}-means" class="rule small quiet" bind:this={rule}>
         “{lasts.button}”: {lasts.means}, for all agents of this conversation.
       </p>
     {/if}
@@ -201,7 +349,7 @@ function show(place: HTMLElement, { path, patch }: Change) {
       {#if lasts}
         <button
           class="main"
-          aria-disabled={locked || !seen}
+          aria-disabled={locked || !seen || !seenRule}
           aria-describedby="{id}-means"
           onclick={(event) => press(event, { answer: 'conversation' })}
         >
@@ -209,10 +357,10 @@ function show(place: HTMLElement, { path, patch }: Change) {
         </button>
       {/if}
     </div>
-    <!-- It is over the text and takes no room, so whether it is there moves neither text nor answers. -->
+    <!-- It lies over the text and takes no room, so it moves neither the text nor the answers. -->
     {#if isLong && may('once')}
       <p class={['quiet', 'further', seen && 'seen']} role="status">
-        {seen ? 'That is all of it.' : 'Scroll to its end to allow it'}
+        {#if seen}That is all of it.{:else if skipped}Scroll back to what you passed to allow it{:else}Scroll to its end to allow it{/if}
       </p>
     {/if}
     {#if sent}<p class="hidden" role="status">Your answer is on its way.</p>{/if}
@@ -283,10 +431,6 @@ function show(place: HTMLElement, { path, patch }: Change) {
     font-weight: 600;
   }
 
-  p {
-    overflow-wrap: anywhere;
-  }
-
   /* Its name, and then what it is. */
   .part {
     display: grid;
@@ -295,7 +439,7 @@ function show(place: HTMLElement, { path, patch }: Change) {
   }
 
   /* The question says that it is a command. A screen reader still gets its name. */
-  .command p,
+  .command > .quiet,
   .hidden {
     position: absolute;
     overflow: hidden;
@@ -317,6 +461,10 @@ function show(place: HTMLElement, { path, patch }: Change) {
     white-space: pre-wrap;
   }
 
+  p {
+    overflow-wrap: anywhere;
+  }
+
   /* Its name stands before it, so that a short question has room for its answers. */
   .beside:has(pre) {
     grid-template-columns: auto minmax(0, 1fr);
@@ -333,7 +481,7 @@ function show(place: HTMLElement, { path, patch }: Change) {
     grid-column: 1 / -1;
   }
 
-  /* Only while there is more, so it never covers the end. */
+  /* It is there only while the end isn't in sight, so it never covers the end. */
   .further {
     position: absolute;
     inset: auto 0 100%;
@@ -429,7 +577,8 @@ function show(place: HTMLElement, { path, patch }: Change) {
   /* Such as with a phone's keyboard open: here the answers would cover all that there is to read. */
   @media (height < 360px) {
     .answers:global(.pinned) {
-      position: static;
+      position: relative;
+      bottom: auto;
     }
   }
 

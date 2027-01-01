@@ -27,13 +27,15 @@ mod same;
 mod shows;
 mod started;
 mod state;
+mod title;
 mod wide;
 
+pub use crate::access::is_note;
 pub use crate::git::Unkept;
 pub use choices::Choices;
 pub use copy::{
-    CopyFile, CopyLook, Elsewhere, KEPT_DIFF, elsewhere, keep as keep_copy_diff, look as copy_look,
-    look_in as copy_look_in, unkept,
+    CopyFile, CopyLook, Elsewhere, Held, KEPT_DIFF, elsewhere, held as copy_held,
+    keep as keep_copy_diff, look as copy_look, look_in as copy_look_in, unkept,
 };
 pub use entries::{Entries, Long, Step, Steps, Text, change, evidence};
 pub use runner::{Context, LOOK, work};
@@ -45,8 +47,8 @@ pub use same::Covers;
 pub use shows::{Named, Shows};
 pub use started::Started;
 pub use state::{
-    Allowed, Allows, Asks, Became, Closing, Kind, Look, MAIN, Open, Report, RunsOn, State, Usage,
-    Watch, has_runner,
+    Allowed, Allows, Asks, Became, Closing, ContextUse, Kind, Look, MAIN, Open, Report, RunsOn,
+    State, Usage, Watch, has_runner,
 };
 pub use wide::Wide;
 
@@ -61,6 +63,13 @@ use state::Talk;
 pub fn card(dir: &Path, message: &str, number: usize) -> Result<Option<Card>> {
     let (talk, _) = Talk::look(dir)?;
     Ok(talk.sent_card(message, number).cloned())
+}
+
+/// What to propose as the name of something that is made of this conversation: its title, but no
+/// more than the first line of the first message where it has no other.
+pub fn proposal(dir: &Path) -> Result<String> {
+    let (talk, _) = Talk::look(dir)?;
+    Ok(talk.proposal())
 }
 
 /// What became of a message of this conversation.

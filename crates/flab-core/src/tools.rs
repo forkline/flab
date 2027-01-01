@@ -86,6 +86,7 @@ pub use automations::Automations;
 pub use changes::{Answer as ChangeAnswer, NewChange, Presses};
 pub use commands::{CountsFor, Prepared, Question, Ran, Ready, StoppedBy, Values};
 pub(crate) use commands::{forget_maker, text_of};
+pub(crate) use connections::forget_ids_of;
 pub use connections::{
     Agents, Look, Mine, Named, NewConnection, ReadyConnection, ReadyConnector, ReadyProgram,
     Repository, Saved, SetUp, Share, Wanted, WouldAllow,
@@ -101,7 +102,7 @@ pub use share::{
     SharedFile,
 };
 pub use shown::{Decided, InTalk, Replace, SHOW, ShownTool};
-pub(crate) use shown::{FILE as SHOWN_FILE, read as shown_in};
+pub(crate) use shown::{FILE as SHOWN_FILE, is_record as is_shown_record, read as shown_in};
 pub use there::ThereEntries;
 pub use workspaces::{
     Arrangement, Change, DraftChange, DraftKept, FileEdit, KeepDraft, ListedWorkspace,

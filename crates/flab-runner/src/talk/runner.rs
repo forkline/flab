@@ -395,11 +395,7 @@ impl<'a> Runner<'a> {
 
     /// The folder in which the engine works.
     fn folder(&self) -> PathBuf {
-        match &self.talk.about.place {
-            Place::Copy { .. } => self.dir.join("worktree"),
-            Place::Folder { path, .. } => path.clone(),
-            Place::Empty => self.dir.join("files"),
-        }
+        self.talk.about.place.folder(&self.dir)
     }
 
     /// Makes the private copy or the empty folder. Says why if it can't.
@@ -470,7 +466,7 @@ impl<'a> Runner<'a> {
             return Err(Error::Invalid("there is no private copy".into()));
         };
         let (title, asked, planned) = self.talk.next_branch().expect("somebody asked for one");
-        let mut name = short_name(title);
+        let mut name = short_name(&title);
         if name.is_empty() {
             name.push_str("conversation");
         }
@@ -478,7 +474,7 @@ impl<'a> Runner<'a> {
             repository,
             start: commit,
             is_fetched: false,
-            title,
+            title: &title,
             name: &name,
         };
         if let Some(planned) = planned {

@@ -79,6 +79,8 @@ const stays = {
   link: 'a link, and it can lead out of the copy',
   repository: 'a repository of its own',
   name: 'its name isn’t readable text',
+  filter:
+    'only the settings of the repository name the program that Git sends it through, and Flab doesn’t run that',
 } as Record<string, string>
 const subjects = $derived([
   ...products.map(({ name }) => ({ value: name, title: visibly(name), about: '' })),
@@ -197,7 +199,7 @@ const subject = $derived(subjects.find(({ value }) => value === chosen))
                 name="{id}-place"
                 checked={type === place.type}
                 disabled={isImpossible}
-                onchange={() => wish.choose(place.type)}
+                onchange={() => wish.choose(product, place.type)}
               >
             </label>
           {/each}

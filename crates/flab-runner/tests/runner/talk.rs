@@ -163,7 +163,7 @@ fn two_messages_are_two_turns_of_one_engine() {
     let report = chat.work();
 
     assert_eq!(report["state"], "ready", "{report:#}");
-    assert_eq!(report["title"], "First");
+    assert_eq!(report["title"], "First with more");
     assert_eq!(report["turn"], 2);
     assert_eq!(report["waiting"], json!([]));
     assert_eq!(report["unsure"], json!([]));

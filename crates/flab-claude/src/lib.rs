@@ -10,6 +10,7 @@ mod claude;
 mod lines;
 mod mcp;
 mod options;
+mod program;
 mod repository;
 mod tally;
 mod tools;
@@ -25,10 +26,13 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::Instant;
 
 use adapter::{Adapter, Start, TRIED};
+pub use adapter::{CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION};
 use claude::{Claude, LEFT};
 use lines::{Line, Lines};
 pub use mcp::Writing;
+pub use program::{Said, ask_about_itself};
 pub use repository::{FILES as REPOSITORY_FILES, Kind, Starts, starts, starts_in};
+pub use tally::{file_of as tally_file, is_sum as is_tally};
 
 /// The longest line that the runner sends. A message can carry cards.
 const LINE: usize = 64 << 20;

@@ -45,16 +45,26 @@ export async function openList(page: Page) {
   await expect(list.or(arrow).filter({ visible: true }).first()).toBeVisible()
   if (!(await list.isVisible())) await arrow.click()
   await expect(list).toBeVisible()
-  return tool(page, 'Conversations')
+  return list
 }
+
+/** The button that opens one, and not one of those that do something with it. */
+export const rowOf = (page: Page, title: string | RegExp) =>
+  slot(page, 'Conversations').getByRole('button', { name: title }).and(page.locator('[data-id]'))
 
 /** Opens one that is there already, from the list. */
 export async function choose(page: Page, title: string | RegExp) {
-  const row = (await openList(page)).getByRole('button', { name: title })
+  await openList(page)
+  const row = rowOf(page, title)
   await expect(row).toBeVisible()
-  // Flab lets no tool have the keyboard within 0.4 seconds of a key. No hand is that fast.
-  await page.waitForTimeout(500)
-  await row.click()
+  // On a phone, the conversation is in front of the list then.
+  const isChosen = async () =>
+    !(await row.isVisible()) || (await row.getAttribute('aria-current')) === 'true'
+  // A press on a row that just moved counts for nothing, so a person presses again.
+  await expect(async () => {
+    if (await row.isVisible()) await row.click()
+    await expect.poll(isChosen, { timeout: 700 }).toBe(true)
+  }).toPass()
   await expect(talk(page).getByRole('main')).toBeVisible()
 }
 
@@ -139,14 +149,15 @@ export async function ended(bench: Bench, turns: number) {
   await expect.poll(state, { timeout: 30_000 }).toEqual({ state: 'ready', turn: turns, waiting: 0 })
 }
 
-export const asks = (command: string, cwd = '/copy'): Step => ({
+/** An engine names its own folder whole, as `cwd`. A `workdir` can be from there on. */
+export const asks = (command: string, folder = '/copy', name: 'cwd' | 'workdir' = 'cwd'): Step => ({
   request: {
     toolCallId: '1',
     name: 'shell',
     kind: 'execute',
     title: 'Run the tests',
-    locations: [{ path: cwd }],
-    rawInput: { command, cwd },
+    locations: [{ path: folder }],
+    rawInput: { command, [name]: folder },
   },
 })
 
@@ -177,3 +188,23 @@ export async function readAll(page: Page) {
     await expect(card.locator('.answers [aria-disabled="true"]')).toHaveCount(0, { timeout: 100 })
   }).toPass({ intervals: [50], timeout: 30_000 })
 }
+
+/**
+ * The word for a press in a tool comes this late over the port of Flab's script, as on a busy computer.
+ * So the keyboard has to stay in the tool without it. Call it before the page opens.
+ */
+export const portIsLate = (page: Page) =>
+  page.addInitScript(() => {
+    if (window !== top) return
+    const own = Object.getOwnPropertyDescriptor(MessagePort.prototype, 'onmessage')
+    Object.defineProperty(MessagePort.prototype, 'onmessage', {
+      ...own,
+      set(hear: (event: MessageEvent) => void) {
+        own?.set?.call(this, (event: MessageEvent) => {
+          const isPress = Array.isArray(event.data) && event.data[2] === true
+          if (isPress) setTimeout(() => hear.call(this, event), 60)
+          else hear.call(this, event)
+        })
+      },
+    })
+  })

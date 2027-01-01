@@ -421,7 +421,7 @@ const states: Record<string, State> = {
             name: 'Claude Code',
             sign_in_with: 'claude',
             version: '2.0.0',
-            tried: true,
+            tried: { state: 'tried', versions: ['2.0.0'] },
             signed_in: false,
           },
         }),

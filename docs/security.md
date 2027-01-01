@@ -38,6 +38,7 @@
 - **An update of an extension** can bring other scripts under the same commands. Flab says so after your press on "Update", with the way back.
 - **A tool does with your press what it wants,** within its file. A button "Refresh" could answer a run. If a message for the agent goes with the answer, Flab shows it first. Flab says what was done, and it is two things in three seconds at most.
 - **A link in what an agent or a stranger wrote** opens with your press, as in a browser, when one of Flab's own tools shows it. Its address could carry out what the agent has read.
+- **Your editor trusts a folder for good.** Flab opens only editors that run nothing from a folder before you trust it, and only with your press ([0109](decisions/0109-open-in-your-editor.md)). If you trust the folder of a conversation there, that also covers what an agent writes in it later. If you trust your home folder, that usually covers every private copy ([why](decisions/0109-open-in-your-editor.md#which-editors)).
 - **A preview runs its commands by itself** after your yes for the conversation, also of tools that the agent makes later in it.
 
 ## The walls
@@ -49,6 +50,7 @@
 | 3 | **The code of an extension without a page, and your computer** | A process without files, network and environment, locked before it sees the code ([0075](decisions/0075-where-typescript-runs.md)) | Its commands and programs aren't locked in |
 | 4 | **Other web pages and users, and Flab** | It listens only on this computer, checks `Host` and `Origin`, and asks for a key ([0027](decisions/0027-signing-in-a-page.md)) | Whoever has your account has Flab |
 | 5 | **Your tokens and the code of a connector** | Flab adds the token to the request, and locked code never sees it ([0070](decisions/0070-providers-and-connections.md#tokens)) | A program can read the file as you can. What a command prints is recorded as it is. |
+| 6 | **The Git settings of a folder, and Flab's Git** | Flab's Git doesn't read them. It gets the harmless ones from a closed list ([0008](decisions/0008-one-runner-per-run.md#the-settings-of-a-folder-start-nothing)). | Only the file with an SSH key counts when Flab fetches. Your own Git in a terminal reads all of them. |
 
 A way around a wall that was found is closed, and becomes a test. That holds up a release if it lets something run, send, change or read what it shouldn't. A tool of your own that is only slow doesn't.
 

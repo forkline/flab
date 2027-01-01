@@ -563,6 +563,25 @@ fn can_remember(open: &flab_runner::talk::Open) -> bool {
 }
 
 #[test]
+fn a_yes_for_the_folder_does_not_answer_an_agent_whose_folder_is_not_known() {
+    let mut below = command("b", "cargo test");
+    below["ask"]["agent_id"] = "a1".into();
+    let turn = [command("a", "cargo test"), below];
+    let chat = Chat::new(&json!({"turns": [turn]}));
+    chat.say("First");
+    let mut runner = chat.runner("0.1");
+    chat.wait_for_request("r1");
+    assert_eq!(chat.look().open[0].covers, Some(Covers::Commands));
+    chat.answer("r1", Choice::Conversation);
+    chat.wait_for_request("r2");
+    assert_eq!(chat.look().open[0].covers, Some(Covers::Command));
+    chat.answer("r2", Choice::No);
+    assert!(runner.wait().unwrap().success());
+    assert!(allowed(&chat.told("a")));
+    assert!(!allowed(&chat.told("b")));
+}
+
+#[test]
 fn a_yes_counts_only_in_the_folder_that_it_was_given_for() {
     let clean = |id: &str| command(id, "git clean -fdx");
     let mut below = clean("c");

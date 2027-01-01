@@ -172,7 +172,8 @@ export interface Actions {
   /**
    * Puts a text into the field where the person writes, if this conversation is open and the field is
    * empty, or still has exactly the text that your tool put there before and that you name in
-   * `instead`. Nothing is sent. Flab says next to it which tool it is from.
+   * `instead`. Nothing is sent. Flab says next to it which tool it is from. Needs
+   * `flab/conversation` in `reads`, or an input of that kind.
    */
   'flab/conversation.draft': {
     target: 'flab/conversation'
@@ -245,7 +246,8 @@ export interface Actions {
   'flab/conversation.start': { target: 'flab/work' }
   /**
    * Opens Flab's form to check a pull request from elsewhere here. The form says whose code it is,
-   * and only the person can start it there. `done` means that they did.
+   * and only the person can start it there. `done` means that they did. Needs `flab/ticket` in
+   * `reads`, or an input of that kind.
    */
   'flab/branch.check': { target: 'flab/ticket' }
   /**
@@ -927,6 +929,7 @@ export interface ConversationSummary {
   ref: Ref<'flab/conversation'>
   /** The addresses of the repositories that it is in, such as `github.com/acme/shop`. */
   repository?: string[]
+  /** The one that the person gave, else the engine's, else the beginning of their first message. */
   title: string
   /** `asking`: an agent can't go on without an answer. Missing if its folder can't be read. */
   state?: 'asking' | 'working' | 'ready' | 'interrupted'
@@ -996,6 +999,16 @@ export interface ConversationSummary {
     cost: { amount: number; currency: string } | null
     /** Agents that it started whose tokens aren't in there. */
     without_agents: number
+    /**
+     * How many tokens of the main agent's context are used, and how many there is room for, as the
+     * engine said it last. During a turn that can be from before it. Missing if nobody knows.
+     */
+    context?: {
+      used: number
+      size: number
+      /** The engine may have made the size up, so nothing should be warned from it. */
+      size_unsure?: true
+    }
   }
   /** The addresses of the tickets that a person sent to it on a card. */
   works_on?: string[]
@@ -1033,7 +1046,9 @@ export interface ConversationSummary {
 
 /**
  * Everything about a conversation but what was said and done: see `view.entries`. If its folder
- * can't be read, only what is in the summary is there.
+ * can't be read, only what is in the summary is there. A tool that isn't Flab's own gets no
+ * `chosen_model`, `chosen_mode`, `allowed`, `runs_on`, `commands`, `elsewhere`, `kept_diff` and
+ * `lost`, and less of `opened`, `waiting`, `open` and `place`.
  */
 export interface Conversation extends ConversationSummary, Partial<ConversationDetails> {}
 
@@ -1065,18 +1080,26 @@ export interface ConversationDetails {
   chosen_model?: string
   /** The mode that was chosen for it, if its engine only gets it with the next message. */
   chosen_mode?: string
-  /** The mode that its latest session was opened with, and what it can be changed to. */
+  /**
+   * The mode that its latest session was opened with, and what it can be changed to. `modes` is only
+   * for Flab's own tools.
+   */
   opened?: { at: string; mode: string; modes?: { mode: string; name?: string }[] }
-  /** The messages that weren't sent yet. They become entries when they are. */
-  /** Their cards by name only. Who takes a message back gets all of them. */
+  /**
+   * The messages that weren't sent yet. They become entries when they are. Their cards by name only:
+   * who takes a message back gets all of them. `text` and `along` are only for Flab's own tools.
+   */
   waiting: {
     id: string
     at: string
     by?: Asker
-    text: string
+    text?: string
     along?: Pick<Card, 'about' | 'title'>[]
   }[]
-  /** What an agent asks for. Only the person can answer, in Flab's own part of the page. */
+  /**
+   * What an agent asks for. Only the person can answer, in Flab's own part of the page. A tool that
+   * isn't Flab's own gets `id`, `at`, `agent` and `kind`, and what it says from `view.entries`.
+   */
   open: OpenRequest[]
   /** What it may do again without asking. */
   allowed: {
@@ -1087,6 +1110,7 @@ export interface ConversationDetails {
     request: unknown
     uses: number
   }[]
+  /** `taken`, `included` and `changed` name files, and are only for Flab's own tools. */
   place:
     | { type: 'copy'; repository: string; commit: string; taken?: string[]; included?: string[] }
     /** `flab`: it is the person's Flab repository, in a conversation without a product. */
@@ -1096,10 +1120,18 @@ export interface ConversationDetails {
   runs_on?: { by_itself: boolean; commands: string[]; since?: string }
   /** What a message can begin with after a `/`, as its engine last listed it. */
   commands?: string[]
+  /** What they do, by name, in the words of the engine or of the repository. Not each one says it. */
+  command_descriptions?: Record<string, string>
   /** Working copies that the engine made beside Flab’s own, and a command that brings their commits. */
   elsewhere?: { folder: string; get?: string }[]
-  /** Since when the private copy is gone. */
-  copy_removed?: { at: string; files: number | null }
+  /** Since when the private copy is gone. What couldn't be removed is in `left`. */
+  copy_removed?: {
+    at: string
+    files: number | null
+    left?: { path: string; why: string }[]
+    /** Its changes are safe in the patch, and its files aren't all gone yet. */
+    unfinished?: boolean
+  }
   /** The changes that the copy had, as a patch. */
   kept_diff?: Ref<'flab/evidence'>
   /** Made out of the copy, when somebody asked for it. */
@@ -1245,7 +1277,7 @@ export interface OpenRequest {
   agent: string
   kind: 'permission' | 'form'
   /** As the engine sent it. */
-  request: unknown
+  request?: unknown
   answers?: ('once' | 'conversation' | 'no')[]
   /** Missing if it can't be allowed for the conversation. */
   covers?: Covers
@@ -1254,7 +1286,7 @@ export interface OpenRequest {
   /** Missing from a runner from before that wrote it down. */
   shows?: Shows
   /** A form with a field that Flab doesn't know. */
-  only_skip: boolean
+  only_skip?: boolean
 }
 
 /**

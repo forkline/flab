@@ -2,6 +2,9 @@
 import { expect, test } from '@playwright/test'
 import { askedOf, patchOf } from '../shell/src/talk/asks.ts'
 import { formOf, valuesOf } from '../shell/src/talk/form.ts'
+import { signInOf, versionOf } from '../shell/src/talk/says.ts'
+import type { EngineCheck } from '../shell/src/talk/source.ts'
+import { nearWords } from '../shell/src/talk/words.ts'
 import { exactly } from '../shell/src/visibly.ts'
 import { plain } from '../tool/src/blocks/log.ts'
 import { parseDiff } from '../tool/src/blocks/parse-diff.ts'
@@ -237,4 +240,68 @@ test('a step that is an operation of Flab says what it did, and never its name',
   expect(says('show_workspace')).toBe('Changed the workspace')
   expect(says('from_a_newer_flab')).toBe('Used Flab: from a newer flab')
   expect(sayOperation({ ...step, state: 'completed' })).toBeUndefined()
+})
+
+const check: EngineCheck = {
+  name: 'Engine',
+  sign_in_with: 'engine',
+  version: '2.0',
+  tried: { state: 'tried', versions: ['2.0'] },
+  signed_in: true,
+}
+
+test('how well the version of an engine was tried is said in each case', () => {
+  const said = (state: string, versions = ['1.0', '1.1']) =>
+    versionOf({ ...check, tried: { state, versions } })
+  expect(said('tried')).toBe('Version 2.0, which Flab was tried with.')
+  expect(said('other')).toBe('Version 2.0. Flab was tried with 1.0 and 1.1, and not with this one.')
+  expect(said('other', [])).toBe(
+    'Version 2.0. Flab was tried with another one, and not with this one.',
+  )
+  const unknown = 'Version 2.0. Whether Flab was tried with it isn’t known.'
+  expect(said('unknown')).toBe(unknown)
+  // One that a newer Flab says.
+  expect(said('partly')).toBe(unknown)
+  expect(versionOf({ ...check, version: null })).toBe(
+    'Its version isn’t known, and so neither is whether Flab was tried with it.',
+  )
+  // Both are texts of a program.
+  const odd = { ...check, version: '2\u202e', tried: { state: 'other', versions: ['1\u202e'] } }
+  expect(versionOf(odd)).toBe(
+    'Version 2⟨202E⟩. Flab was tried with 1⟨202E⟩, and not with this one.',
+  )
+})
+
+test('a sign-in that Flab kept is said with its time, and one of now without', () => {
+  const said = (signed_in: boolean | null, signed_in_at?: string) =>
+    signInOf({ ...check, signed_in, ...(signed_in_at && { signed_in_at }) })
+  expect(said(true)).toBe('Somebody is signed in.')
+  expect(said(false)).toBe('Nobody is signed in.')
+  // Where the browser is, so only the form of the time is held.
+  expect(said(true, '2026-12-31T12:40:57.972423894Z')).toMatch(
+    /^When Flab checked on \w{3},? 31 Dec 2026, \d\d:\d\d, somebody was signed in\.$/,
+  )
+  expect(said(false, '2026-12-31T12:40:00Z')).toMatch(
+    /^When Flab checked on .*, nobody was signed in\.$/,
+  )
+  expect(said(true, 'soon')).toBe('When Flab last checked, somebody was signed in.')
+  // Never as a no.
+  expect(said(null)).toBe('Whether somebody is signed in isn’t known.')
+})
+
+test('a line of what was found keeps only the end of what is before the words', () => {
+  const near = (before: string) =>
+    nearWords([{ text: before }, { text: 'receipts', found: true }, { text: ' of\n May' }])
+  const rest = [
+    { text: 'receipts', found: true },
+    { text: ' of May', found: false },
+  ]
+  expect(near('Only the ')).toEqual([{ text: 'the ', far: 'Only ' }, ...rest])
+  expect(near('the ')).toEqual([{ text: 'the ', far: '' }, ...rest])
+  expect(near('It looked at all of them in January, so the ')).toEqual([
+    { text: 'so the ', far: '…in January, ' },
+    ...rest,
+  ])
+  // Not even there can a letter that turns text around do so.
+  expect(near('a\u202eb ')[0]?.text).toBe('a⟨202E⟩b ')
 })
