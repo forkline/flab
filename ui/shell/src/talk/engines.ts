@@ -1,4 +1,5 @@
 /** What the popup in the field says of an engine beside its models. */
+import { visibly } from '../visibly.ts'
 import type { Says } from './says.ts'
 import type { Described, EngineAbout } from './source.ts'
 
@@ -29,6 +30,7 @@ const OPERATIONS = {
   show_agents: 'Show what its agents do',
   choose_model: 'Let you choose the model',
   choose_mode: 'Let you choose the mode',
+  take_pictures: 'Take pictures in a message',
 }
 
 /** What it says that it can't do. One that this page has no words for is left out. */
@@ -37,6 +39,14 @@ function deniedBy(harness: Described | undefined): Denied[] {
     const { state, reason = '' } = harness?.operations?.[name] ?? {}
     return state === 'cannot' ? [{ what, why: reason }] : []
   })
+}
+
+/** Why it takes no pictures, if it says that. Nothing while nobody knows. */
+export function noPicturesWith(harness: Described | undefined) {
+  const { state, reason } = harness?.operations?.take_pictures ?? {}
+  if (state !== 'cannot') return undefined
+  const why = visibly(reason ?? '').trim()
+  return `This engine takes no pictures${why ? `: ${why.replace(/[.\s]+$/, '')}` : ''}.`
 }
 
 /** `harness` is what the session of a conversation says, which can be older than the engine. */

@@ -384,6 +384,8 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
     },
     live: own,
     view,
+    picture: (id: string) => view.picture(ref, id),
+    signal,
     elsewhere: ref.connection !== 'local',
     keep: ref.connection === 'local' ? keepDecision : undefined,
     open: (address: string) => void flab.open(address),

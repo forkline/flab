@@ -1066,6 +1066,17 @@ export interface Card {
   lost?: number
 }
 
+/** A picture that a person sent with a message. `view.picture` gives it to Flab's own tool. */
+export interface Picture {
+  id: string
+  mime: string
+  bytes: number
+  width: number
+  height: number
+  /** Of the file. Whoever made the file chose it. Missing if it had none that can be shown. */
+  name?: string
+}
+
 export interface ConversationDetails {
   /** The work that its agents started at a service, as far as its record has it. */
   started_elsewhere?: { agent: string; server: string; task?: string }[]
@@ -1095,6 +1106,7 @@ export interface ConversationDetails {
     by?: Asker
     text?: string
     along?: Pick<Card, 'about' | 'title'>[]
+    pictures?: Picture[]
   }[]
   /**
    * What an agent asks for. Only the person can answer, in Flab's own part of the page. A tool that
@@ -1282,6 +1294,7 @@ export type Entry = {
       by?: Asker
       text: string
       along?: { title: string; about: Ref | null; evidence: Ref<'flab/evidence'> }[]
+      pictures?: Picture[]
       /**
        * Only elsewhere: the service lists no turn of it yet, or nobody knows whether it arrived.
        */

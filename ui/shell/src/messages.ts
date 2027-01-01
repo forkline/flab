@@ -84,6 +84,13 @@ export function parseMessage(data: unknown): FromTool | undefined {
       const wanted = { type, id, input, binding, ref, after }
       return agent === undefined ? wanted : { ...wanted, agent }
     }
+    case 'picture': {
+      const ref = parseRef(data.ref)
+      const { input, binding, picture } = data
+      return ref && isText(input) && isNumber(binding) && isText(picture)
+        ? { type, id, input, binding, ref, picture }
+        : undefined
+    }
     case 'list': {
       const of = data.of === null ? null : parseRef(data.of)
       const { binding, kind } = data
