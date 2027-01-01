@@ -46,7 +46,7 @@ The card first said "It ends after 2 minutes" for `timeout`. That was wrong. Wit
 
 - **Only the number, without the file:** ACP has a `line` for each location. It fits one place and not several, and it says nothing about the end of the file.
 - **The page reads the file:** it would read it at another moment than the engine asked, and again each time that the card is drawn.
-- **Put what Flab doesn't know behind a press:** a line that says "2 more things" is there, but nobody can tell from it whether they matter. So it is in sight, and only words that change nothing are behind a press.
+- **Put what Flab doesn't know behind a press:** a line that says "2 more things" is there, but nobody can tell from it whether they matter. So all of it is in sight.
 - **A height in pixels:** what is little on a laptop is all of a phone. Half of the window leaves room for what was said before.
 
 ## Repeat it

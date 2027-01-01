@@ -33,8 +33,6 @@ export interface Asked {
   changes: Change[]
   /** What the settings of the tool mean. */
   notes?: string[]
-  /** Fields that change nothing about what happens. Everything else is in sight. */
-  more?: string
   /** How the engine calls it. A model can have written that. */
   says: string[]
   /** On the button that allows it for the whole conversation, and what that means. */
@@ -60,13 +58,6 @@ export const agentIn = (agents: readonly Agent[] | undefined, id: string, engine
 
 const isPath = (name: string) => /path|file/i.test(name)
 const folders = ['cwd', 'workdir', 'directory']
-/**
- * The fields that Flab knows and that change nothing about what happens, so that they can stand
- * behind a press. `description` holds a model's words about its own call, for whoever reads them: no
- * tool of an engine acts on it, and what a yes counts for leaves it out too (`same.rs`). Any other
- * name can mean anything, so it stays in sight.
- */
-const idle = ['description']
 
 /** A path as a person reads it. Only what surely is in the folder of the conversation is short. */
 function placeOf({ path, short, outside, leads_to, unsure }: Named) {
@@ -116,11 +107,8 @@ export function askedOf(
     return known ? placeOf(known) : { text: exactly(path) }
   }
   let does: string
-  /** The card shows what it would do, so what changes nothing about it can stand behind a press. */
-  let isClear = false
   if (call.kind === 'execute' && isText(input.command)) {
     does = 'run this command'
-    isClear = true
     delete rest.command
     if (isText(input.description)) delete rest.description
     const named = folders.find((name) => isText(input[name]))
@@ -129,9 +117,10 @@ export function askedOf(
     if (named) delete rest[named]
     if (shows?.folder?.short === '') parts.push({ label: 'In the folder of this conversation' })
     else if (shows?.folder) {
-      const notes = ['Flab doesn’t know in which folder it runs.']
-      const place = placeOf(shows.folder)
-      parts.push({ label: 'In the folder', ...place, ...(shows.folder.unsure && { notes }) })
+      const { unsure, ...known } = shows.folder
+      const place = placeOf(known)
+      const notes = [...(place.notes ?? []), 'Flab doesn’t know in which folder it runs.']
+      parts.push({ label: 'In the folder', ...place, ...(unsure && { notes }) })
     } else if (where || folder)
       parts.push({ label: 'In the folder', text: exactly(where ?? folder ?? '') })
     const beside = paths.filter((path) => path !== where)
@@ -144,8 +133,6 @@ export function askedOf(
     const verb = { read: 'read', edit: 'change', delete: 'delete', move: 'move' }[String(call.kind)]
     const what = files.length === 1 ? 'this file' : 'these files'
     does = verb && files.length ? `${verb} ${what}` : 'do this'
-    if (verb === 'change') isClear = changes.length > 0 && files.length === changes.length
-    else isClear = (verb === 'read' || verb === 'delete') && files.length > 0
     if (files.length) {
       // With several changes, each one stands below its own file.
       const alone = files.filter(
@@ -183,18 +170,11 @@ export function askedOf(
   const says = titles.filter(
     (title) => !whole.includes(title) && !(files.length && isOnlyName(title, tool, names)),
   )
-  let more: string | undefined
   // Input that is no object, such as one text, has no names to leave out.
   if (input !== rawInput && rawInput !== undefined && rawInput !== null)
     parts.push({ label: 'With', text: textOf(rawInput) })
-  else {
-    const isIdle = ([name, value]: [string, unknown]) =>
-      shows !== undefined && isClear && idle.includes(name) && typeof value === 'string'
-    const left = Object.entries(rest)
-    const [behind, inSight] = [left.filter(isIdle), left.filter((one) => !isIdle(one))]
-    if (inSight.length) parts.push({ label: 'With', text: textOf(Object.fromEntries(inSight)) })
-    if (behind.length) more = textOf(Object.fromEntries(behind))
-  }
+  // Any name can mean anything, so what isn't said above is here, in sight.
+  else if (Object.keys(rest).length) parts.push({ label: 'With', text: textOf(rest) })
   parts.push(...others)
   if (parts.length === 0 && changes.length === 0) {
     parts.push({ label: 'The engine doesn’t say what. This is all of it', text: textOf(call) })
@@ -205,7 +185,6 @@ export function askedOf(
     changes,
     says,
     ...(shows?.notes?.length && { notes: shows.notes.map(exactly) }),
-    ...(more && { more }),
     ...(covers && { always: alwaysOf(covers, paths.length, allows) }),
     ...(hidden && { hidden }),
   }

@@ -50,8 +50,7 @@ let seen = $state(false)
 let isLong = $state(false)
 let end = $state<HTMLElement>()
 let bar = $state<HTMLElement>()
-/** The line that says so. */
-let line = $state<HTMLElement>()
+let lookAgain = () => {}
 
 function watchEnd(article: HTMLElement) {
   const scroller = article.closest('.above') ?? article
@@ -82,33 +81,36 @@ function watchEnd(article: HTMLElement) {
     // Buttons that appear under a finger don't count at once.
     if (isBelowStart) steady.touch()
   }
-  /** Whether only the line about scrolling keeps the end out of sight. Nothing is drawn meanwhile. */
-  function isInSightWithoutLine(element: HTMLElement) {
-    if (!line) return false
-    line.style.display = 'none'
-    const isIt = isInSight(element)
-    line.style.display = ''
-    return isIt
+  /** All that decides which part of the text is in sight, apart from how far it is scrolled. */
+  function layoutNow(end: HTMLElement) {
+    const { top, width } = article.getBoundingClientRect()
+    const box = scroller.getBoundingClientRect()
+    const text = end.getBoundingClientRect().top - top
+    const room = Math.min(box.bottom, innerHeight) - Math.max(box.top, 0)
+    const place = top - box.top + scroller.scrollTop
+    return [width, place, text, room, bar?.offsetHeight ?? 0].map(Math.round).join(' ')
   }
+  /** How it was laid out when the end was last in sight. */
+  let layout = ''
   function look() {
     pin()
     if (!end) return
     const isAtEnd = isInSight(end)
     // The text fades out above the answers for as long as more of it is under them.
     bar?.classList.toggle('covers', !isAtEnd)
-    if (seen) return
-    // While nobody has read further, a command that fits keeps no place for a line about scrolling.
-    // There can be too little room for a moment, such as before the page has its whole screen, and
-    // the line would then push the end under the answers, now or later.
-    const isAtStart = scroller.scrollTop === 0
+    const now = layoutNow(end)
     if (isAtEnd) {
+      layout = now
+      // It can come into sight by itself, such as when a phone's page gets the whole screen.
+      if (!seen && scroller.scrollTop === 0) isLong = false
       seen = true
-      if (isAtStart) isLong = false
-    } else {
-      // Without the line the card is smaller, so this looks again. “Allow” waits until then.
-      isLong = !(isAtStart && isInSightWithoutLine(end))
+    } else if (!seen || layout !== now) {
+      // What was in sight in another layout can be under the answers in this one.
+      seen = false
+      isLong = true
     }
   }
+  lookAgain = look
   // These come after the page has been laid out, so the changes are drawn by then.
   const resized = new ResizeObserver(look)
   resized.observe(scroller)
@@ -125,6 +127,8 @@ function watchEnd(article: HTMLElement) {
 
 /** Answers only if this is what the person saw when they pressed it. */
 function press(event: MouseEvent, answer: Answer) {
+  // It goes by how the card is now, also if the page didn't draw since something changed.
+  lookAgain()
   if ('answer' in answer && answer.answer !== 'no' && !seen) return
   if (!sent && steady.allows(event)) onAnswer(answer)
 }
@@ -168,13 +172,6 @@ function show(place: HTMLElement, { path, patch }: Change) {
       ></div>
     {/if}
   {/each}
-  {#if asked.more}
-    <!-- What is below it moves, so no press counts that was meant for what was there. -->
-    <details ontoggle={() => steady.touch()}>
-      <summary>More words of the engine, which change nothing</summary>
-      <pre>{asked.more}</pre>
-    </details>
-  {/if}
   {#if asked.hidden}
     <p>Flab can’t show all of it, so it can’t be allowed here.</p>
   {:else if !may('once')}
@@ -212,9 +209,9 @@ function show(place: HTMLElement, { path, patch }: Change) {
         </button>
       {/if}
     </div>
-    <!-- Once somebody has scrolled, it keeps its place, so that nothing moves under a finger. -->
+    <!-- It is over the text and takes no room, so whether it is there moves neither text nor answers. -->
     {#if isLong && may('once')}
-      <p class={['quiet', seen && 'seen']} role="status" bind:this={line}>
+      <p class={['quiet', 'further', seen && 'seen']} role="status">
         {seen ? 'That is all of it.' : 'Scroll to its end to allow it'}
       </p>
     {/if}
@@ -336,22 +333,15 @@ function show(place: HTMLElement, { path, patch }: Change) {
     grid-column: 1 / -1;
   }
 
-  summary {
-    min-height: 24px;
-    color: var(--flab-text-quiet);
-    cursor: pointer;
-    overflow-wrap: anywhere;
+  /* Only while there is more, so it never covers the end. */
+  .further {
+    position: absolute;
+    inset: auto 0 100%;
+    padding-top: 16px;
+    background: linear-gradient(transparent, var(--flab-panel) 16px);
+    pointer-events: none;
   }
 
-  summary:hover {
-    color: var(--flab-text);
-  }
-
-  details pre {
-    margin-top: 4px;
-  }
-
-  /* Whoever scrolled to the end is about to press, so it keeps its place. */
   .seen {
     visibility: hidden;
   }

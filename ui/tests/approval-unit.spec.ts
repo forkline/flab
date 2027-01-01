@@ -42,7 +42,6 @@ test('one line in the middle of a file has its real number, and its path stands 
   expect(asked.does).toBe('change this file')
   expect(asked.parts).toEqual([{ label: 'File', text: 'src/receipt.ts' }])
   expect(asked.says).toEqual([])
-  expect(asked.more).toBeUndefined()
   expect(asked.notes).toBeUndefined()
   expect(asked.changes[0]?.patch).toContain('@@ -38,7 +38,7 @@')
   expect(asked.changes[0]?.patch).not.toContain('No line break')
@@ -111,7 +110,7 @@ test('a file that is outside or behind a link keeps its whole path, and it is sa
   expect(ask({ files: [{ path: '/other', short: 'other' }] })?.text).toBe(path)
 })
 
-test('what Flab doesn’t know is in sight, and only what changes nothing is behind a press', () => {
+test('what Flab doesn’t know is in sight', () => {
   const change = [file, file.replace('line 41', 'x')] as const
   const input = { old_string: 'line 41', new_string: 'x' }
   for (const beside of [
@@ -125,19 +124,16 @@ test('what Flab doesn’t know is in sight, and only what changes nothing is beh
     { file_paths: [path] },
     { content: ['x'] },
     { description: { run: 'rm' } },
+    // An engine that Flab doesn't know can act on it.
+    { description: 'Round it' },
   ]) {
-    const { more, parts } = edit(...change, { ...input, ...beside }, inFile, whole)
-    expect(more).toBeUndefined()
+    const { parts } = edit(...change, { ...input, ...beside }, inFile, whole)
     expect(parts).toHaveLength(2)
     expect(parts[1]?.label).toBe('With')
     expect(JSON.parse(parts[1]?.text ?? '')).toEqual(beside)
   }
-  // Words of a model about it, which no tool acts on.
+  // Also without a change to look at, and with a record from before.
   const worded = { ...input, description: 'Round it', odd: 1 }
-  const asked = edit(...change, worded, inFile, whole)
-  expect(JSON.parse(asked.more ?? '')).toEqual({ description: 'Round it' })
-  expect(asked.parts.at(-1)).toEqual({ label: 'With', text: '{\n  "odd": 1\n}' })
-  // Without a change to look at, or with a record from before, they are in sight too.
   const call = { kind: 'edit', locations: [{ path }] }
   const bare = { file_path: path, description: 'Round it' }
   const parts = [
@@ -222,7 +218,6 @@ test('a command says where it runs in a few words, and what its settings mean', 
   ])
   expect(JSON.parse(here.parts[2]?.text ?? '')).toEqual({ args: ['x'], env: { A: 'b' } })
   expect(here.notes).toEqual(notes)
-  expect(here.more).toBeUndefined()
   const there = ask(
     { command: 'make', cwd: '/etc' },
     {
@@ -247,6 +242,15 @@ test('a command says where it runs in a few words, and what its settings mean', 
     text: 'unknown',
     notes: ['Flab doesn’t know in which folder it runs.'],
   })
+  // Such as below a file, where no folder can be.
+  const beyond = ask(
+    { command: 'make', cwd: '/etc/hosts/x' },
+    { folder: { path: '/etc/hosts/x', outside: true, unsure: true }, said: ['cwd'] },
+  )
+  expect(beyond.parts[1]?.notes).toEqual([
+    'It is outside of the folder of this conversation.',
+    'Flab doesn’t know in which folder it runs.',
+  ])
 })
 
 test('in a very long file, only the lines that change are drawn as changes', () => {

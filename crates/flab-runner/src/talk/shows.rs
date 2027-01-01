@@ -79,7 +79,11 @@ impl Shows {
             None => Some(folder.to_owned()),
         };
         let tool = call["name"].as_str().unwrap_or_default();
-        for (name, value) in input {
+        // The order of the fields is the engine's, and can be lost on the way. How many lines it
+        // reads is said after from which line on.
+        let mut fields: Vec<_> = input.iter().collect();
+        fields.sort_by_key(|&(name, _)| (name == "limit", name));
+        for (name, value) in fields {
             let words = value.as_u64();
             let words = words.and_then(|value| engine.number(tool, name, value));
             if words.is_some() {
@@ -87,7 +91,7 @@ impl Shows {
             }
         }
         if is_command {
-            let base = Some(folder).filter(|_| !is_unknown);
+            let base = (!is_unknown).then_some(folder);
             shows.folder = given.map(|(_, path)| Named::of(path, folder, base));
             shows.said.extend(given.map(|(name, _)| name.to_owned()));
             shows.explain_command(call, input);
@@ -473,12 +477,16 @@ mod tests {
             assert_eq!((notes, said), (vec![waits.into()], vec!["timeout".into()]));
         }
         let lines = json!({"offset": 20, "limit": 5});
-        for (engine, tool) in [(CLAUDE, "Read"), (opencode, "read")] {
-            let (notes, said) = shows(&engine, tool, "read", lines.clone());
-            assert_eq!(
-                notes,
-                ["It reads at most 5 lines.", "It reads from line 20 on."]
-            );
+        let turned = json!({"limit": 5, "offset": 20});
+        for (engine, tool, input) in [
+            (CLAUDE, "Read", &lines),
+            (CLAUDE, "Read", &turned),
+            (opencode, "read", &lines),
+            (opencode, "read", &turned),
+        ] {
+            let (notes, said) = shows(&engine, tool, "read", input.clone());
+            let words = ["It reads from line 20 on.", "It reads at most 5 lines."];
+            assert_eq!(notes, words);
             assert_eq!(said, ["limit", "offset"]);
         }
         // It stays in sight as it came, so nothing says that it was said.
