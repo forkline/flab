@@ -8,6 +8,7 @@ import type { AddressInfo } from 'node:net'
 import type { Page } from '@playwright/test'
 import { allowClipboard, slot } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
+import { goTo } from './forms.ts'
 import { ago, asking, connect as connectForkline, Forkline, worker } from './there.ts'
 import { addTickets, connect, setTickets, ticket } from './tickets.ts'
 
@@ -124,6 +125,38 @@ test('with one repository there is no choice, and nothing says the word', async 
     await expect(where(page)).toHaveCount(0)
     await expect(page.locator('.workspace:visible > header')).not.toContainText(/repositor/i)
   }
+})
+
+test('a tool of yours gets the repository of its input, and no list of them', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  bench.write(
+    'flab/tools/where/extension.yaml',
+    'kind: tool\ntitle: Where\ninputs: { repository: flab/repository }\n',
+  )
+  bench.write(
+    'flab/tools/where/main.ts',
+    `import { connect } from '@forkline/flab-tool'
+const flab = await connect<any>()
+flab.watch('repository', async (ref: any, view: any) => {
+  const all = await view.list('flab/repository').then(JSON.stringify, String)
+  document.body.textContent = ref?.id + ' ' + all
+})
+`,
+  )
+  const inputs = '{ repository: { pin: "example.com/shop" } }'
+  bench.write(
+    'flab/workspaces/one.yaml',
+    `title: One\nlayout: { columns: [{ panels: [{ id: where, tool: local/where, inputs: ${inputs} }] }] }\n`,
+  )
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await goTo(page, 'one')
+  await expect(shown(page, 'Where').locator('body')).toHaveText(
+    'example.com/shop Error: Refused: a tool gets the repository that is chosen, and no list of them.',
+  )
 })
 
 test.describe('with a tracker on each of two hosts and a foreman', () => {

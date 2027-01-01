@@ -118,7 +118,8 @@ $effect(() => {
 })
 const isGone = $derived(conversation !== null && !talk && isMissing)
 const open = $derived(talk?.open ?? [])
-const waiting = $derived(talk?.waiting ?? [])
+// The page always gets the text. Only a tool that isn’t Flab’s own doesn’t.
+const waiting = $derived((talk?.waiting ?? []).map(({ text = '', ...one }) => ({ ...one, text })))
 const allowed = $derived(talk?.allowed ?? [])
 const isWorking = $derived(talk !== undefined && works(talk))
 const isRunning = $derived(talk !== undefined && hasTurn(talk))

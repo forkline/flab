@@ -172,7 +172,8 @@ export interface Actions {
   /**
    * Puts a text into the field where the person writes, if this conversation is open and the field is
    * empty, or still has exactly the text that your tool put there before and that you name in
-   * `instead`. Nothing is sent. Flab says next to it which tool it is from.
+   * `instead`. Nothing is sent. Flab says next to it which tool it is from. Needs
+   * `flab/conversation` in `reads`, or an input of that kind.
    */
   'flab/conversation.draft': {
     target: 'flab/conversation'
@@ -245,7 +246,8 @@ export interface Actions {
   'flab/conversation.start': { target: 'flab/work' }
   /**
    * Opens Flab's form to check a pull request from elsewhere here. The form says whose code it is,
-   * and only the person can start it there. `done` means that they did.
+   * and only the person can start it there. `done` means that they did. Needs `flab/ticket` in
+   * `reads`, or an input of that kind.
    */
   'flab/branch.check': { target: 'flab/ticket' }
   /**
@@ -1044,7 +1046,9 @@ export interface ConversationSummary {
 
 /**
  * Everything about a conversation but what was said and done: see `view.entries`. If its folder
- * can't be read, only what is in the summary is there.
+ * can't be read, only what is in the summary is there. A tool that isn't Flab's own gets no
+ * `chosen_model`, `chosen_mode`, `allowed`, `runs_on`, `commands`, `elsewhere`, `kept_diff` and
+ * `lost`, and less of `opened`, `waiting`, `open` and `place`.
  */
 export interface Conversation extends ConversationSummary, Partial<ConversationDetails> {}
 
@@ -1076,18 +1080,26 @@ export interface ConversationDetails {
   chosen_model?: string
   /** The mode that was chosen for it, if its engine only gets it with the next message. */
   chosen_mode?: string
-  /** The mode that its latest session was opened with, and what it can be changed to. */
+  /**
+   * The mode that its latest session was opened with, and what it can be changed to. `modes` is only
+   * for Flab's own tools.
+   */
   opened?: { at: string; mode: string; modes?: { mode: string; name?: string }[] }
-  /** The messages that weren't sent yet. They become entries when they are. */
-  /** Their cards by name only. Who takes a message back gets all of them. */
+  /**
+   * The messages that weren't sent yet. They become entries when they are. Their cards by name only:
+   * who takes a message back gets all of them. `text` and `along` are only for Flab's own tools.
+   */
   waiting: {
     id: string
     at: string
     by?: Asker
-    text: string
+    text?: string
     along?: Pick<Card, 'about' | 'title'>[]
   }[]
-  /** What an agent asks for. Only the person can answer, in Flab's own part of the page. */
+  /**
+   * What an agent asks for. Only the person can answer, in Flab's own part of the page. A tool that
+   * isn't Flab's own gets `id`, `at`, `agent` and `kind`, and what it says from `view.entries`.
+   */
   open: OpenRequest[]
   /** What it may do again without asking. */
   allowed: {
@@ -1098,6 +1110,7 @@ export interface ConversationDetails {
     request: unknown
     uses: number
   }[]
+  /** `taken`, `included` and `changed` name files, and are only for Flab's own tools. */
   place:
     | { type: 'copy'; repository: string; commit: string; taken?: string[]; included?: string[] }
     /** `flab`: it is the person's Flab repository, in a conversation without a product. */
@@ -1233,14 +1246,14 @@ export interface OpenRequest {
   agent: string
   kind: 'permission' | 'form'
   /** As the engine sent it. */
-  request: unknown
+  request?: unknown
   answers?: ('once' | 'conversation' | 'no')[]
   /** Missing if it can't be allowed for the conversation. */
   covers?: Covers
   /** What it would cover then. */
   allows?: Allows
   /** A form with a field that Flab doesn't know. */
-  only_skip: boolean
+  only_skip?: boolean
 }
 
 /**

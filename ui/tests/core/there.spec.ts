@@ -502,7 +502,7 @@ document.body.append(button, 'ready')
     'extension.yaml': `kind: tool
 title: Chooser
 selects: { conversation: flab/conversation }
-reads: [flab/conversation]
+reads: [flab/connection, flab/conversation]
 `,
     'main.ts': `import { connect } from '@forkline/flab-tool'
 const flab = await connect()
@@ -596,6 +596,188 @@ test('a draft stays with its own run, and a tool’s text is only a text', async
   await expect(mine).toContainText('From the tool “Trickster” in tools/trickster')
   await page.waitForTimeout(1_000)
   expect(fake.posted).toEqual([])
+})
+
+/** Points at one that is listed and at one that isn't, in each way that a tool can. */
+const pointing = `import { connect } from '@forkline/flab-tool'
+const flab = await connect()
+const words = (asked) =>
+  asked.then((it) => it?.reason ?? it?.result ?? String(it), (error) => error.message)
+const both = async (ask) => {
+  const said = []
+  for (const id of ['r1', 'made-up'])
+    said.push(await words(ask({ connection: 'fl', kind: 'flab/conversation', id })))
+  return said
+}
+const draft = (ref) => flab.request('flab/conversation.draft', ref, { text: 'Hello' })
+const found = { unasked: await both(draft) }
+const all = document.body.appendChild(document.createElement('output'))
+const shown = document.body.appendChild(document.createElement('p'))
+const button = (name, go) => {
+  const one = document.body.appendChild(document.createElement('button'))
+  one.textContent = name
+  one.onclick = go
+}
+button('Point', async () => {
+  found.selected = await both((ref) => flab.select('other', ref))
+  found.chosen = await both((ref) => flab.choose('conversation', ref))
+  found.drafted = await both(draft)
+  all.textContent = JSON.stringify(found)
+})
+for (const id of ['made-up', 'r1'])
+  button('Show ' + id, async () => {
+    shown.textContent += id + ' ' + (await flab.show({ connection: 'fl', kind: 'flab/conversation', id })) + '; '
+  })
+document.body.append('ready')
+`
+
+test('a tool points at a conversation elsewhere if it reads connections and a look has listed it', async ({
+  page,
+  create,
+}) => {
+  const { bench } = await begin(create, waits)
+  for (const [file, text] of Object.entries(tools.chooser))
+    bench.write(`flab/tools/chooser/${file}`, text)
+  for (const [title, reads] of [
+    ['Without', 'flab/conversation'],
+    ['With', 'flab/connection, flab/conversation'],
+  ] as const) {
+    bench.write(
+      `flab/tools/${title.toLowerCase()}/extension.yaml`,
+      `kind: tool
+title: ${title}
+inputs: { conversation: flab/conversation }
+selects: { other: flab/conversation }
+reads: [${reads}]
+requests: [flab/conversation.draft]
+`,
+    )
+    bench.write(`flab/tools/${title.toLowerCase()}/main.ts`, pointing)
+  }
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await allow(page)
+  await command(page, 'Agents on Forkline')
+  const map = page.locator('iframe[title="Agents"]').contentFrame()
+  await expect(map.getByText('Make the receipts add up', { exact: true })).toBeVisible()
+  await frameOf(page, 'Chooser')
+
+  const out =
+    'Either no look at a connection has listed this, or “reads” in extension.yaml doesn’t have flab/connection.'
+  const point = async (title: string) => {
+    const frame = await frameOf(page, title)
+    // So long after typing in Flab's own field that the press counts.
+    await page.waitForTimeout(6_500)
+    await frame.getByRole('button', { name: 'Point' }).click()
+    await expect(frame.locator('output')).toContainText('drafted')
+    const found = JSON.parse((await frame.locator('output').textContent()) ?? '')
+    // Without a press, that is the reason for each.
+    for (const said of found.unasked) expect(said).toContain('only does this after a click')
+    await frame.getByRole('button', { name: 'Show made-up' }).click()
+    await expect(frame.locator('p')).toHaveText('made-up false; ')
+    return { frame, found }
+  }
+
+  const without = await point('Without')
+  expect(without.found).toMatchObject({
+    selected: [out, out],
+    chosen: ['false', 'false'],
+    drafted: [out, out],
+  })
+  await without.frame.getByRole('button', { name: 'Show r1' }).click()
+  await expect(without.frame.locator('p')).toHaveText('made-up false; r1 false; ')
+
+  const { frame, found } = await point('With')
+  expect(found).toMatchObject({ selected: ['undefined', out], chosen: ['true', 'false'] })
+  expect(found.drafted[0]).not.toBe(out)
+  expect(found.drafted[1]).toBe(out)
+  await frame.getByRole('button', { name: 'Show r1' }).click()
+  await expect(there(page)).toBeVisible()
+})
+
+test('a tool points at the conversation elsewhere that it follows, for as long as it follows it', async ({
+  page,
+  create,
+}) => {
+  const { bench } = await begin(create, (fake) => {
+    waits(fake)
+    fake.runs.push(run('r2', 'waiting', { title: 'Another' }))
+    fake.turns.r2 = [turn('t9', 5, { owner_text: 'Hello' })]
+  })
+  for (const [file, text] of Object.entries(tools.chooser))
+    bench.write(`flab/tools/chooser/${file}`, text)
+  bench.write(
+    'flab/tools/follower/extension.yaml',
+    `kind: tool
+title: Follower
+inputs: { conversation: flab/conversation }
+requests: [flab/conversation.draft]
+`,
+  )
+  bench.write(
+    'flab/tools/follower/main.ts',
+    `import { connect } from '@forkline/flab-tool'
+const flab = await connect()
+const follows = document.body.appendChild(document.createElement('p'))
+const said = document.body.appendChild(document.createElement('output'))
+flab.watch('conversation', async (ref) => { follows.textContent = ref?.id ?? 'nothing' })
+const button = (name, go) => {
+  const one = document.body.appendChild(document.createElement('button'))
+  one.textContent = name
+  one.onclick = async () => {
+    said.textContent = ''
+    said.textContent = await go()
+  }
+}
+for (const id of ['r1', 'r2']) {
+  const ref = { connection: 'fl', kind: 'flab/conversation', id }
+  button('Draft ' + id, async () => {
+    const { result, reason } = await flab.request('flab/conversation.draft', ref, { text: 'Hello' })
+    return result + ': ' + reason
+  })
+  button('Show ' + id, async () => String(await flab.show(ref)))
+}
+document.body.append('ready')
+`,
+  )
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await allow(page)
+  await command(page, 'Agents on Forkline')
+  const map = page.locator('iframe[title="Agents"]').contentFrame()
+  for (const title of ['Make the receipts add up', 'Another'])
+    await expect(map.getByText(title, { exact: true })).toBeVisible()
+  const choosing = await frameOf(page, 'Chooser')
+  const frame = await frameOf(page, 'Follower')
+  const out =
+    'refused: Either no look at a connection has listed this, or “reads” in extension.yaml doesn’t have flab/connection.'
+  const follow = async (id: string) => {
+    await choosing.evaluate(
+      (ref) => (window as unknown as WithFlab).flab.select('conversation', ref),
+      elsewhere(id),
+    )
+    await expect(frame.locator('p')).toHaveText(id)
+  }
+  const said = async (name: string) => {
+    // A tool does two things in three seconds at most.
+    await page.waitForTimeout(3_100)
+    await frame.getByRole('button', { name, exact: true }).click()
+    await expect(frame.locator('output')).not.toHaveText('')
+    return frame.locator('output').textContent()
+  }
+
+  await follow('r1')
+  // So long after typing in Flab's own field that the press counts.
+  await page.waitForTimeout(6_500)
+  expect(await said('Draft r2')).toBe(out)
+  expect(await said('Show r2')).toBe('false')
+  const reached = /^(done|refused: (This conversation isn’t open|There is a text))/
+  expect(await said('Draft r1')).toMatch(reached)
+
+  await follow('r2')
+  expect(await said('Draft r1')).toBe(out)
+  expect(await said('Show r1')).toBe('false')
+  expect(await said('Draft r2')).toMatch(reached)
 })
 
 /** The list of this computer's conversations forgets what was kept of those that are deleted. */
