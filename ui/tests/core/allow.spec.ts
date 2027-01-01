@@ -210,6 +210,77 @@ test('a press in the moment in which the end comes into place doesn’t count', 
   await expect(card).toHaveCount(0)
 })
 
+for (const how of ['the wheel', 'the keyboard alone'] as const)
+  for (const [width, height] of [
+    [390, 360],
+    [390, 300],
+    [360, 160],
+    [1024, 300],
+  ] as const)
+    test(`${how} gets to a yes at ${width}x${height}, also below the notice about the browser`, async ({
+      page,
+      create,
+    }) => {
+      test.setTimeout(90_000)
+      // As a browser that can't keep a tool offline.
+      await page.addInitScript(() => {
+        const agent = navigator.userAgent.replace(/ FlabApp\/\S+$/, '')
+        Object.defineProperty(Navigator.prototype, 'userAgent', { get: () => agent })
+        delete (Navigator.prototype as { userAgentData?: unknown }).userAgentData
+      })
+      await page.setViewportSize({ width: 390, height: 640 })
+      const card = await ask(page, create, named(lines(3), 40))
+      await expect(page.getByRole('note', { name: 'About this browser' })).toBeVisible()
+      await page.setViewportSize({ width, height })
+      expect((await settled(page, card)).counts).toBe(false)
+      await expect(card.getByRole('button', { name: 'No', exact: true })).toHaveAttribute(
+        'aria-disabled',
+        'false',
+      )
+      const waits = card.locator('.answers [aria-disabled="true"]')
+      if (how === 'the wheel') {
+        await expect(async () => {
+          // Where the page is scrolled to moves the card.
+          const { x, y } = await card.evaluate((article) => {
+            const { left, top } = (article.closest('.above') as HTMLElement).getBoundingClientRect()
+            return { x: left + 20, y: Math.min(top + 20, innerHeight - 5) }
+          })
+          await page.mouse.move(x, y)
+          await page.mouse.wheel(0, 40)
+          await expect(waits).toHaveCount(0, { timeout: 700 })
+          // The text can be read before the buttons are all in sight.
+          await expect(once(card)).toBeInViewport({ ratio: 1, timeout: 100 })
+        }).toPass({ intervals: [50], timeout: 45_000 })
+        // Nothing moves any more, and a button waits after a move.
+        await page.waitForTimeout(800)
+        await expect(once(card)).toBeInViewport({ ratio: 1 })
+        await pressThere(page, card)
+      } else {
+        const isAt = (name: string) =>
+          page.evaluate((name) => document.activeElement?.textContent?.trim() === name, name)
+        // On the way there is a tool, and keys from there count only after this.
+        const line = 'Press Enter to use the keys here'
+        for (let tabs = 0; tabs < 60 && !(await isAt('No')); tabs++) {
+          await page.keyboard.press('Tab')
+          // The page says so only once the keyboard is in the tool.
+          await page.waitForTimeout(100)
+          if (await isAt(line)) await page.keyboard.press('Enter')
+        }
+        expect(await isAt('No')).toBe(true)
+        // On the way to the answers, the keyboard passed the text.
+        await expect(async () => {
+          await page.keyboard.press(await arrowOf(card))
+          await expect(waits).toHaveCount(0, { timeout: 700 })
+        }).toPass({ intervals: [50], timeout: 45_000 })
+        await page.keyboard.press('Tab')
+        expect(await isAt('Allow once')).toBe(true)
+        // The browser may have scrolled to it, and a button waits after a move.
+        await page.waitForTimeout(800)
+        await page.keyboard.press('Enter')
+      }
+      await expect(card).toHaveCount(0)
+    })
+
 test('“Allow … here” waits for the end of its rule too', async ({ page, create }) => {
   await page.setViewportSize({ width: 390, height: 640 })
   const card = await ask(page, create, asks('cargo test', '.'))
