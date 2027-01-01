@@ -435,6 +435,44 @@ fn what_flab_cannot_get_is_said_and_leaves_nothing() {
     assert_eq!(runs(&server), 0);
 }
 
+/// The program that stands for SSH is in the person's own settings, so it goes on working.
+#[test]
+fn what_the_checkout_says_about_signing_in_is_not_used_and_said() {
+    let bench = bench();
+    let server = bench.serve();
+    let page = Page::open(&bench, &server);
+    let look = done(page.post(LOOK, None, &by_ref(HEAD)));
+    assert_eq!(look["unused"], Value::Null);
+
+    let ran = bench.path("ran");
+    let touch = format!("touch {}", ran.display());
+    for (name, value) in [
+        ("core.sshCommand", touch.clone()),
+        ("credential.helper", format!("!{touch}")),
+        ("http.proxy", "http://robin:secret@example.com".to_owned()),
+    ] {
+        bench.git("shop", &["config", name, &value]);
+    }
+    let look = done(page.post(LOOK, None, &by_ref(HEAD)));
+    let said = look["unused"].as_str().unwrap();
+    for name in [
+        "`core.sshcommand`",
+        "`credential.helper`",
+        "`http.proxy`",
+        "git config --global",
+    ] {
+        assert!(said.contains(name), "{said}");
+    }
+    assert!(!said.contains("secret"), "{said}");
+    bench.write("home/locked", "");
+    let message = refused(page.post(LOOK, None, &by_ref(HEAD)), 500);
+    assert!(
+        message.contains("needs a sign-in") && message.contains(said),
+        "{message}"
+    );
+    assert!(!ran.exists());
+}
+
 #[test]
 fn a_partial_clone_that_lacks_what_the_look_needs_is_said_to_be_one() {
     let bench = bench();

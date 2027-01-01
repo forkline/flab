@@ -438,6 +438,9 @@ $effect(() => {
             </dd>
           {/if}
         </dl>
+        {#if look.unused}
+          <p class="small">{visibly(look.unused)}.</p>
+        {/if}
         {#if pullPage}
           <p class="small">
             <a href={pullPage} target="_blank" rel="noreferrer noopener">Open the pull request</a>

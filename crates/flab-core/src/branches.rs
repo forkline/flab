@@ -99,6 +99,9 @@ pub struct Look {
     diff: Option<ShownText>,
     /// The names that the new commits say. Anybody can write any name there.
     commits_say: Vec<String>,
+    /// What the checkout says about signing in and Flab didn't use.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    unused: Option<String>,
     /// The notes of the product that a run on it would get, or on a stranger's branch could be
     /// ticked.
     notes: NotesBefore,
@@ -319,6 +322,7 @@ impl Core {
             .await?;
         Ok(Look {
             notes,
+            unused: remote.unused(),
             diff: seen.compared_with.is_some().then(|| ShownText {
                 text: escape(&String::from_utf8_lossy(&difference.patch), &['\n', '\t']),
                 shortened: difference.is_cut,

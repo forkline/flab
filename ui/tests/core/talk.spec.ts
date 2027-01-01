@@ -861,6 +861,9 @@ test('a button that was scrolled to counts at the next press', async ({ page, cr
   await field(page).fill('Run it')
   const send = strip(page).getByRole('button', { name: 'Send', exact: true })
   await expect(send).not.toHaveAttribute('aria-disabled', 'true')
+  // A low page goes to the field by itself. Back up to the notice, which leaves little room.
+  await page.mouse.move(180, 20)
+  await page.mouse.wheel(0, -1_000)
   await expect(send).not.toBeInViewport({ ratio: 1 })
   await send.scrollIntoViewIfNeeded()
   // Longer than any button waits.
@@ -1046,6 +1049,8 @@ test('the line about scrolling doesn’t keep the end of a command that fits out
   await expect(card).toContainText('Scroll to its end to allow it')
   await expect(once).toHaveAttribute('aria-disabled', 'true')
   await watchAllow(card)
+  // So that the window changes only once there is something to compare it with.
+  await page.waitForTimeout(100)
   // Room for all of the command, and not for the line too.
   await resize(page, { width: 390, height: 420 })
   await expect(once).not.toHaveAttribute('aria-disabled', 'true')
@@ -1054,7 +1059,7 @@ test('the line about scrolling doesn’t keep the end of a command that fits out
     const { seen, all } = await inSight(card, part)
     expect(seen, part).toBeGreaterThanOrEqual(all - 1)
   }
-  // The answers moved when the line went, so they waited as after every move.
+  // The answers moved with the window, so they waited as after every move.
   const frames = await framesOf(page)
   const moved = frames.findLastIndex(({ top }, at) => at > 0 && top !== frames[at - 1]?.top)
   const counts = frames.findIndex(({ waits }) => !waits)
@@ -1667,8 +1672,13 @@ test('one yes is for commands that begin alike, and the question says so', async
 }) => {
   const bench = await create({
     talk: [
-      [asks('cargo test', '.'), 'answered', asks('cargo test --lib one', '.'), 'answered'],
-      [asks('cargo publish', '.'), 'answered'],
+      [
+        asks('cargo test', '.', 'workdir'),
+        'answered',
+        asks('cargo test --lib one', '.', 'workdir'),
+        'answered',
+      ],
+      [asks('cargo publish', '.', 'workdir'), 'answered'],
     ],
   })
   await bench.serve()
