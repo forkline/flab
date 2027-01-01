@@ -45,6 +45,7 @@ mod yours;
 
 use ids::Ids;
 pub use ids::IdsAsk;
+pub(crate) use ids::forget_ids_of;
 pub use ready::{ReadyConnection, ReadyConnector, ReadyProgram};
 pub use repositories::Repository;
 pub use yours::{Mine, NewConnection, Saved, SetUp, Share, Wanted, WouldAllow};

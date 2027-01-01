@@ -107,6 +107,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 137 | [Can the answers keep their height while one scrolls?](0137-answers-that-keep-their-height.md) | Yes. The line about scrolling lies over the text and takes no room. "Allow" goes by the card as it is laid out now, and a change of the layout asks for the end again. |
 | 151 | [How do T3 Code and Flab compare in use?](0151-a-walk-through-t3-code-and-flab.md) | One walk through both with small tasks. T3 Code shows more without a press, and a change is easier to read. Flab is ahead in private copies, messages that wait, and approvals that show the change. |
 | 152 | [What does it cost to count what a private copy holds?](0152-counting-what-a-private-copy-holds.md) | Git compares with an index of the paths that a branch would have, which stores nothing: about 1 s for 50,000 files of 4 kB. It grows with all files of the copy. |
+| 155 | [Where did the words go that were typed after a press in a tool?](0155-the-words-typed-after-a-press-in-a-tool.md) | Flab took the keyboard out of the tool and gave it back a moment later, and keys in between were lost. Now it hears of the press first. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 
