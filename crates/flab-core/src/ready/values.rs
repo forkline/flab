@@ -34,12 +34,13 @@ pub enum Name {
     IdleMinutes,
     DailyFile,
     Editor,
+    Notifications,
     /// The usual model of the engine of this name.
     Model(String),
 }
 
 /// All but the models of the engines, with how they are written.
-const FIXED: [(Name, &str); 7] = [
+const FIXED: [(Name, &str); 8] = [
     (Name::ConversationEngine, "conversation.engine"),
     (Name::ConversationModel, "conversation.model"),
     (Name::ToolMakerEngine, "tool_maker.engine"),
@@ -47,6 +48,7 @@ const FIXED: [(Name, &str); 7] = [
     (Name::IdleMinutes, "idle_minutes"),
     (Name::DailyFile, "daily_file"),
     (Name::Editor, "editor"),
+    (Name::Notifications, "notifications"),
 ];
 
 impl TryFrom<String> for Name {
@@ -90,7 +92,11 @@ impl Name {
             Self::ConversationModel => Some(Self::ConversationEngine),
             Self::ToolMakerEngine => Some(Self::ToolMakerModel),
             Self::ToolMakerModel => Some(Self::ToolMakerEngine),
-            Self::IdleMinutes | Self::DailyFile | Self::Editor | Self::Model(_) => None,
+            Self::IdleMinutes
+            | Self::DailyFile
+            | Self::Editor
+            | Self::Notifications
+            | Self::Model(_) => None,
         }
     }
 
@@ -108,6 +114,7 @@ impl Name {
             Self::IdleMinutes => vec!["idle_minutes"],
             Self::DailyFile => vec!["daily_file"],
             Self::Editor => vec!["editor"],
+            Self::Notifications => vec!["notifications"],
             Self::Model(engine) => vec!["models", engine],
         }
     }
@@ -130,6 +137,7 @@ impl Name {
             // The first editor that is there is found at each press.
             Self::DailyFile | Self::Editor => Value::Null,
             Self::IdleMinutes => json!(10),
+            Self::Notifications => json!(true),
             // What an older file says for the conversations with this engine.
             Self::Model(of) => json!(usage(file, "conversation").model_of(of)),
         }
@@ -320,6 +328,8 @@ fn checked(name: &Name, value: Value, settings: &Settings) -> Result<Value> {
             }
             Err(Error::Invalid(editor::unknown(editor)))
         }
+        Name::Notifications if value.is_boolean() => Ok(value),
+        Name::Notifications => Err(invalid("say `true` or `false`")),
         Name::DailyFile => {
             let file = DailyFile::deserialize(&value).map_err(|_| {
                 invalid("write the path of the file, such as `~/notes/{year}/{month}/{day}.md`")
@@ -467,6 +477,24 @@ mod tests {
             Name::IdleMinutes.value_in(&json!({}), "opencode").value,
             json!(10)
         );
+    }
+
+    #[test]
+    fn notifications_are_on_until_somebody_turns_them_off() {
+        let of = |file: Value| {
+            let value = Name::Notifications.value_in(&file, "opencode");
+            (value.value, value.set)
+        };
+        assert_eq!(of(json!({})), (json!(true), false));
+        assert_eq!(of(json!({"notifications": null})), (json!(true), false));
+        assert_eq!(of(json!({"notifications": false})), (json!(false), true));
+
+        let settings = Settings::default();
+        let set = |value: Value| checked(&Name::Notifications, value, &settings);
+        assert_eq!(set(json!(false)).unwrap(), json!(false));
+        for value in [json!("false"), json!(0), json!(null), json!({})] {
+            assert!(matches!(set(value), Err(Error::Invalid(_))));
+        }
     }
 
     #[test]

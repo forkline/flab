@@ -1484,6 +1484,8 @@ pub(crate) fn read(
         waiting,
         report,
         beginning,
+        // Only a notification needs it, and asks for it then.
+        named: _,
     } = look;
     let waiting = waiting
         .into_iter()

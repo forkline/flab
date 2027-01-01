@@ -88,6 +88,9 @@ pub struct Ready {
     pub menu: Option<MenuState>,
     /// A folder dialog can open on this computer: see [`Core::folder_dialog`].
     pub choose_folder: bool,
+    /// Why no notification can say that a conversation waits, in a sentence. Missing if one can, and
+    /// for the first moment after the start.
+    pub no_notifications: Option<String>,
     pub steps: Steps,
     /// Nothing is left to do.
     pub complete: bool,
@@ -956,6 +959,7 @@ impl Core {
                 .then(|| Menu::here()?.state())
                 .and_then(Result::ok),
             choose_folder: choose::can_choose(),
+            no_notifications: self.why_no_notifications(),
             steps,
             complete,
         })

@@ -103,6 +103,11 @@ fn only_the_page(by: &Asker) -> Result<()> {
 impl Core {
     pub fn attention(&self, by: &Asker) -> Result<Attention> {
         only_the_page(by)?;
+        self.attention_of_person()
+    }
+
+    /// The same for Flab itself, which shows nobody anything of it.
+    pub(crate) fn attention_of_person(&self) -> Result<Attention> {
         let path = self.data().join(FILE);
         if let Ok(Some(all)) = read(&path) {
             return Ok(all);

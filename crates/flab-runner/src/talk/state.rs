@@ -18,6 +18,7 @@ use super::started::{Started, Starts};
 use super::title::{first_line, of_message, short};
 use super::wide::Wide;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
+use crate::asker::Asker;
 use crate::engine;
 use crate::harness::opencode::is_placeholder_title;
 use crate::harness::{self, Description};
@@ -554,6 +555,9 @@ pub struct Look {
     pub report: Report,
     /// The first line of the first message, and the title that this message would give.
     pub beginning: Option<String>,
+    /// The title that a person gave it on Flab's page, if it still counts. Words that they chose as
+    /// a name, so they can be shown where nothing of the conversation may be.
+    pub named: Option<String>,
 }
 
 /// Looks at one conversation again and again, and reads only what is new.
@@ -588,12 +592,14 @@ impl Watch {
         let waiting = talk.waiting().cloned().collect();
         let report = talk.report(alive);
         let beginning = talk.beginning();
+        let named = talk.named_by_person();
         Ok(Look {
             about: talk.about,
             key,
             waiting,
             report,
             beginning,
+            named,
         })
     }
 }
@@ -1627,6 +1633,19 @@ impl Talk {
             .unwrap_or_default()
     }
 
+    /// The title from "Rename…" on Flab's page, as long as nobody else gave another one. The one
+    /// that a conversation began with has a key, and can be made of Flab's words, a program's or a
+    /// message's.
+    fn named_by_person(&self) -> Option<String> {
+        let mut lines = self.said().rev();
+        let (title, said) = lines.find_map(|said| match &said.what {
+            What::Title { title } => Some((title, said)),
+            _ => None,
+        })?;
+        let by_person = said.key.is_none() && said.by == Some(Asker::page(None));
+        short(title).filter(|_| by_person)
+    }
+
     fn first_message(&self, form: fn(&str) -> Option<String>) -> Option<String> {
         self.said().find_map(|said| match &said.what {
             What::Message { text, .. } => form(text),
@@ -2588,6 +2607,47 @@ mod tests {
         assert_eq!(title_of(&said, &events), "Of the first session");
         events.push(named("s2", &json!("Of the second")));
         assert_eq!(title_of(&said, &events), "Of the second");
+    }
+
+    #[test]
+    fn only_a_title_that_a_person_gave_on_the_page_is_their_name_for_it() {
+        let first = message("m1", 0, "Round the totals of receipts");
+        let title = |by: &str, title: &str| {
+            let by: Value = serde_json::from_str(by).unwrap();
+            json!({ "id": "t1", "at": at(3), "type": "title", "title": title, "by": by })
+        };
+        let of = |titles: &[Value]| {
+            let said = [std::slice::from_ref(&first), titles].concat();
+            read(&said, &[named("s1", &json!("Rounding"))]).named_by_person()
+        };
+        let person = r#"{"who":"person","through":"page"}"#;
+        assert_eq!(of(&[]), None);
+        assert_eq!(
+            of(&[title(person, " My\nreceipts\u{1b} ")]).as_deref(),
+            Some("My receipts")
+        );
+        for by in [
+            r#"{"who":"tool","claimed_name":"flab/conversation","through":"page"}"#,
+            r#"{"who":"agent","conversation":"c1","through":"mcp"}"#,
+            r#"{"who":"account","through":"api"}"#,
+            r#"{"who":"account","through":"command"}"#,
+            r#"{"who":"person","through":"api"}"#,
+            r#"{"who":"flab"}"#,
+            r#"{"who":"somebody new","through":"page"}"#,
+            "null",
+        ] {
+            assert_eq!(of(&[title(by, "Receipts")]), None, "{by}");
+            // What somebody else said last is what the list shows, so the earlier one is gone.
+            let both = [title(person, "Mine"), title(by, "Receipts")];
+            assert_eq!(of(&both), None, "{by}");
+        }
+        // Emptied again.
+        let both = [title(person, "Mine"), title(person, " ")];
+        assert_eq!(of(&both), None);
+        // What it began with has the key of the first message.
+        let mut began = title(person, "Receipts");
+        began["key"] = json!("k1");
+        assert_eq!(of(&[began]), None);
     }
 
     #[test]

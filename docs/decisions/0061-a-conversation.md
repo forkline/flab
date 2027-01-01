@@ -211,8 +211,9 @@ Flab also asks the engine to delete its session, if it offers that, and only the
 - **What was there before this Flab started isn't told.** The list shows it as new.
 - **It says how things are now.** If you look at the conversation, answer, press "Done" or "Later", or it works again or is deleted, its notification goes away.
 
-**You look at a conversation** when it has been on the screen for a second, in a page that is visible and has the keyboard. The page tells Flab which one that is, at each change and every 15 seconds. Without a word for 40 seconds, such as after a crash, it no longer counts. Flab keeps this in memory only.
+**You look at a conversation** when it has been on the screen for a second, in a page that is visible and has the keyboard. The page tells the Flab that it is from which one that is, at each change and every 15 seconds. Without a word for 40 seconds, such as after a crash, it no longer counts. Flab keeps this in memory only.
 
+- **A tool's frame counts as the page.** Who types in the conversation's own field looks at it.
 - **One page that looks is enough,** whichever window, tab or browser it is in. That holds for a page on another computer too, because Flab can't tell it from one here.
 - **Everything else isn't looking:** a hidden or minimised window, another tab in front, another conversation in the same window, or a window that you see while you type in another program.
 - **Whoever leaves the computer with the conversation open gets no notification.** Flab doesn't watch whether somebody is there. The answer is on the screen when they come back.
@@ -222,7 +223,9 @@ Flab also asks the engine to delete its session, if it offers that, and only the
 - Each conversation has one notification at most. A newer one takes its place.
 - At most three stand there. The others share one more, such as "4 more conversations wait for you", and a press on that opens the list.
 - As long as you don't look at a conversation, it is told at most once a minute and three times in all.
-- After twelve in all, Flab is silent until you look at a conversation. The twelfth says so.
+- After twelve in all, nothing new appears until you look at a conversation. The twelfth is always the one for several, and says so. It asks your desktop to stay until you close it, and its number goes on being updated without a sound, so that no question is lost in the silence. If you close it, nothing more comes until you look.
+
+An update without a sound is a wish to the desktop's service. One that doesn't follow it may make a sound or show the notification again.
 
 **What it shows of the conversation** is never its text: no message, answer, question, command or file, also not in part. So it can't show [the title](#its-title) as the list does, because that can be the beginning of your first message, or the engine's summary of it. Below Flab's own sentence is:
 
@@ -231,7 +234,7 @@ Flab also asks the engine to delete its session, if it offers that, and only the
 
 The name of the engine is Flab's own for it, and not what the engine calls itself. Signs that a desktop could read as markup are escaped.
 
-**You switch it off** in "Settings", or with `"notifications": false` in `settings.json`. It is on by default where there is a desktop. What your desktop has set for Flab's notifications counts as well. Where none can be shown, "Settings" says why in place of the switch.
+**You switch it off** in "Settings", under "Your day", or with `"notifications": false` in `settings.json`. It is on by default where there is a desktop. What your desktop has set for Flab's notifications counts as well. Where none can be shown, it says there why, in place of the switch.
 
 **Nobody else can cause one with words of their own, or keep one back:**
 
