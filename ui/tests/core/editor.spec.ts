@@ -220,6 +220,30 @@ for (const name of ['Hide', 'Don’t show again'] as const)
     expect(await kept(page)).toBe(name === 'Hide' ? null : 'known')
   })
 
+for (const name of ['Hide', 'Don’t show again'] as const)
+  test(`a second Enter on “${name}” opens nothing`, async ({ page, create }) => {
+    const bench = await create({ talk: [[{ say: 'One.' }]] })
+    const desk = deskOf(bench)
+    desk.editor('code')
+    await begin(page, bench, 'shop')
+    // Nothing has had the keyboard yet, so the first key counts.
+    await page.reload()
+    const button = opener(page)
+    await way(page, name).focus()
+    await counts(way(page, name))
+    await counts(button)
+    await page.keyboard.press('Enter')
+    await page.keyboard.press('Enter')
+    await expect(trust(page)).toHaveCount(0)
+    await expect(button).toBeFocused()
+    await page.waitForTimeout(700)
+    expect(desk.starts()).toEqual([])
+    await expect(button).toHaveAccessibleName('Open in VS Code')
+    await counts(button)
+    await page.keyboard.press('Enter')
+    await expect.poll(() => desk.starts().length).toBe(1)
+  })
+
 test('the line is put away while another conversation has a failure, which stays', async ({
   page,
   create,

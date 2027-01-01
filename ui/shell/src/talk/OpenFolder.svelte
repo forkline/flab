@@ -129,8 +129,11 @@ function press(event: MouseEvent) {
 function hide(event: MouseEvent, what: () => void) {
   if (!isMeant(event, hides, 'hide')) return
   asked = undefined
-  // What has the keyboard goes away.
-  if (event.detail === 0) button?.focus({ preventScroll: true })
+  if (event.detail === 0) {
+    // What has the keyboard goes away. A second key was still meant for that, so the button waits.
+    opens.touch()
+    button?.focus({ preventScroll: true })
+  }
   what()
 }
 </script>
