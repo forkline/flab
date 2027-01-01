@@ -2,7 +2,9 @@
 /** An engine in the popup: why it can't be used, and one press further what it can't do. */
 import type { Snippet } from 'svelte'
 import { visibly } from '../visibly.ts'
+import EngineSays from './EngineSays.svelte'
 import type { EngineShown } from './engines.ts'
+import { signInOf } from './says.ts'
 
 interface Props {
   /** For the ids of elements. `{id}-why` is the reason. */
@@ -42,9 +44,10 @@ let open = $state(false)
     </p>
   {:else if engine.signIn !== undefined}
     <p id="{id}-why" class="small">
-      Nobody is signed in. Run <code>{visibly(engine.signIn)}</code> in a terminal, and sign in there.
+      {typeof engine.says === 'object' ? signInOf(engine.says) : 'Nobody is signed in.'} Run <code>{visibly(engine.signIn)}</code> in a terminal, and sign in there.
     </p>
   {/if}
+  {#if engine.says}<div class="says"><EngineSays says={engine.says} /></div>{/if}
   {#if open && engine.denied.length > 0}
     <ul id="{id}-denied" class="small">
       {#each engine.denied as { what, why } (what)}
@@ -112,6 +115,7 @@ let open = $state(false)
     rotate: 225deg;
   }
 
+  .says,
   p,
   ul {
     margin: 0;

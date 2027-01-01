@@ -999,6 +999,16 @@ export interface ConversationSummary {
     cost: { amount: number; currency: string } | null
     /** Agents that it started whose tokens aren't in there. */
     without_agents: number
+    /**
+     * How many tokens of the main agent's context are used, and how many there is room for, as the
+     * engine said it last. During a turn that can be from before it. Missing if nobody knows.
+     */
+    context?: {
+      used: number
+      size: number
+      /** The engine may have made the size up, so nothing should be warned from it. */
+      size_unsure?: true
+    }
   }
   /** The addresses of the tickets that a person sent to it on a card. */
   works_on?: string[]
@@ -1110,6 +1120,8 @@ export interface ConversationDetails {
   runs_on?: { by_itself: boolean; commands: string[]; since?: string }
   /** What a message can begin with after a `/`, as its engine last listed it. */
   commands?: string[]
+  /** What they do, by name, in the words of the engine or of the repository. Not each one says it. */
+  command_descriptions?: Record<string, string>
   /** Working copies that the engine made beside Flab’s own, and a command that brings their commits. */
   elsewhere?: { folder: string; get?: string }[]
   /** Since when the private copy is gone. What couldn't be removed is in `left`. */

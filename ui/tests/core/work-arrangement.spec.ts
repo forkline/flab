@@ -118,15 +118,30 @@ test('the keyboard goes on in what came instead of the list', async ({ page, cre
   await expect(slot(page, 'Work item')).toBeFocused()
 })
 
+const items = ['Move billing', 'Answer the letter'] as const
+const inList = (page: Page, title: string) =>
+  page
+    .frameLocator('iframe[title="Work items"]')
+    .getByRole('button', { name: new RegExp(`^${title}`) })
+const detail = (page: Page) =>
+  page.frameLocator('iframe[title="Work item"]').locator('h2.panel-title')
+
+/** The item that the list selected by itself and the detail shows, and the one that it doesn't. */
+async function shownFirst(page: Page) {
+  await expect(detail(page)).toHaveText(/^(Move billing|Answer the letter)$/)
+  // In a narrow window it is there and not seen.
+  const was = (await detail(page).textContent())?.trim()
+  return was === items[0] ? { was: items[0], other: items[1] } : { was: items[1], other: items[0] }
+}
+
 test('a list that was closed comes back to its place, and leads to the detail', async ({
   page,
   create,
 }) => {
   const bench = await create({ talk: [[{ say: 'Yes.' }]] })
-  await bench.flab('add', 'Move billing', '--as-is')
-  await bench.flab('add', 'Answer the letter', '--as-is')
+  for (const title of items) await bench.flab('add', title, '--as-is')
   await work(page, bench, 1440)
-  await expect(slot(page, 'Work item')).toBeVisible()
+  const { was, other } = await shownFirst(page)
   await slot(page, 'Work items').getByRole('button', { name: 'Close Work items' }).click()
   await expect(slot(page, 'Work items')).toHaveCount(0)
 
@@ -138,32 +153,102 @@ test('a list that was closed comes back to its place, and leads to the detail', 
   await expect(tabs(page)).toHaveCount(0)
   await expect(slot(page, 'Work item')).toBeVisible()
 
+  // It has the one selected that is shown, and the detail goes on with what is pressed there.
+  await expect(inList(page, was)).toHaveAttribute('aria-current', 'true')
+  await expect(detail(page)).toHaveText(was)
+  await inList(page, other).click()
+  await expect(detail(page)).toHaveText(other)
+
   await page.getByRole('button', { name: 'Keep', exact: true }).click()
   await expect(yours(page)).toHaveText('Arranged by you')
   await expect.poll(isAtLeft).toBe(true)
   await expect(slot(page, 'Work items')).toHaveCount(1)
 })
 
+test('in a narrow window, a press in a list that was closed and opened shows the detail', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  for (const title of items) await bench.flab('add', title, '--as-is')
+  await work(page, bench, 1024)
+  const { was, other } = await shownFirst(page)
+  await slot(page, 'Work items').getByRole('button', { name: 'Close Work items' }).click()
+  await expect(slot(page, 'Work items')).toHaveCount(0)
+  await command(page, 'Open Work items')
+  await expect(inList(page, was)).toHaveAttribute('aria-current', 'true')
+  await expect(slot(page, 'Work item')).toBeHidden()
+  await inList(page, other).click()
+  await expect(slot(page, 'Work item')).toBeVisible()
+  await expect(detail(page)).toHaveText(other)
+  await expect(slot(page, 'Work items')).toBeHidden()
+})
+
+test('a list that “Put back” brings leads to the detail too', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  for (const title of items) await bench.flab('add', title, '--as-is')
+  await work(page, bench, 1440)
+  const { was, other } = await shownFirst(page)
+  await slot(page, 'Work items').getByRole('button', { name: 'Close Work items' }).click()
+  await expect(slot(page, 'Work items')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Put back', exact: true }).click()
+  await expect(inList(page, was)).toHaveAttribute('aria-current', 'true')
+  await inList(page, other).click()
+  await expect(detail(page)).toHaveText(other)
+})
+
+test('what somebody pinned stays when its list is closed and opened again', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  for (const title of items) await bench.flab('add', title, '--as-is')
+  await work(page, bench, 1440)
+  const { was, other } = await shownFirst(page)
+  await slot(page, 'Work item').getByRole('button', { name: 'Pin', exact: true }).click()
+  await slot(page, 'Work items').getByRole('button', { name: 'Close Work items' }).click()
+  await expect(slot(page, 'Work items')).toHaveCount(0)
+  await command(page, 'Open Work items')
+  await inList(page, other).click()
+  await expect(inList(page, other)).toHaveAttribute('aria-current', 'true')
+  await page.waitForTimeout(300)
+  await expect(detail(page)).toHaveText(was)
+  // And “Pinned” lets go of it, to the list that is there now.
+  await slot(page, 'Work item').getByRole('button', { name: 'Pinned', exact: true }).click()
+  await expect(detail(page)).toHaveText(other)
+})
+
 test('nothing in the list sticks out of the corners of its panel', async ({ page, create }) => {
   const bench = await create({ talk: [[{ say: 'Yes.' }]] })
   await work(page, bench, 1440)
-  const inList = () =>
-    list(page).evaluate((panel) => {
-      const { left, right, top, bottom } = panel.getBoundingClientRect()
-      const isList = (x: number, y: number) =>
-        document.elementFromPoint(x, y)?.closest('.listed') != null
-      const corners = [
-        [left + 2, top + 2],
-        [right - 2, top + 2],
-        [left + 2, bottom - 2],
-        [right - 2, bottom - 2],
-      ] as const
-      return {
-        corners: corners.map(([x, y]) => isList(x, y)),
-        middle: isList((left + right) / 2, bottom - 2),
-      }
-    })
-  expect(await inList()).toEqual({ corners: [false, false, false, false], middle: true })
+  const box = await list(page).boundingBox()
+  if (!box) throw new Error("The list isn't seen")
+  const { x, y, width, height } = box
+  const [right, bottom] = [x + width - 4, y + height - 4]
+  const places = [
+    [x, y],
+    [right, y],
+    [x, bottom],
+    [right, bottom],
+    [x + width / 2, bottom - 2],
+  ] as const
+  const pictures = async () => {
+    const all: string[] = []
+    for (const [x, y] of places) {
+      const clip = { x: Math.round(x), y: Math.round(y), width: 4, height: 4 }
+      all.push((await page.screenshot({ animations: 'disabled', clip })).toString('base64'))
+    }
+    return all
+  }
+  // By what is painted, and not by `elementFromPoint`: for that, WebKit takes what scrolls in a
+  // round clip as if the clip had square corners, although it paints round ones.
+  const before = await pictures()
+  await page.addStyleTag({
+    content: '.listed, .listed > * { background: rgb(224, 0, 122) !important }',
+  })
+  const after = await pictures()
+  const isColored = after.map((picture, at) => picture !== before[at])
+  expect(isColored).toEqual([false, false, false, false, true])
 })
 
 /** Work with a work item, which its list selects by itself, and with two conversations that ask. */

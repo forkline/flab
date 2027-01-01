@@ -212,6 +212,7 @@ export type Talked =
 
 /** A conversation with the places where the words are. Every `text` in it is data. */
 export interface FoundIn extends ConversationSummary {
+  /** The title, if it has the words, and then the last places. */
   hits: {
     kind: 'title' | 'message' | 'answer'
     /** The entry to show. Missing for the title. */

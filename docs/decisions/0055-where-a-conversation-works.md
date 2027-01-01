@@ -76,6 +76,7 @@ Two conversations in "my folder" are allowed. Where you choose the place, and in
 | Case | What Flab does |
 | --- | --- |
 | The product isn't a Git repository, or has no commit yet | Says why, and offers "my folder" or an empty one |
+| Its `.git` belongs to another folder, or the settings there name another one | Says why, and takes no other repository in its place ([0008](0008-one-runner-per-run.md#the-settings-of-a-folder-start-nothing)) |
 | The product has several repositories | You choose one. The first is the default. |
 | Making the copy fails, for example in a partial clone | Shows what Git said. Your message stays in the field. |
 | A large repository | Works. 50,000 files with 440 MB took 3.5 s, and as much space for each conversation ([experiment 25](../experiments/0025-what-a-conversation-needs.md)). The screen says that it's copying. |
@@ -188,7 +189,7 @@ All of it: the whole command or path, with hidden characters made visible, and t
 
 - A conversation that only asks questions gets a copy too. Flab can't know beforehand, and most copies take well under a second.
 - Changes that you make in your checkout later don't reach the copy.
-- `git add` runs the filters that you have set up, such as Git LFS, as it does when you use it.
+- `git add` runs the filters that you have in your own settings, such as Git LFS, as it does when you use it. A file with a filter that only the repository's settings name [stays here](0008-one-runner-per-run.md#the-settings-of-a-folder-start-nothing), and the list says why.
 - What is in a submodule stays behind, as in runs. If there are files that no commit of it has, “Next step” says so and Flab makes no branch; looking at the copy and removing it work as always ([0008](0008-one-runner-per-run.md#a-private-copy-and-a-branch-as-the-result)).
 - Copies need space. The list of conversations shows how much, and you can remove the copy and keep the text ([0061](0061-a-conversation.md)).
 - Runs don't read `.worktreeinclude`. That would make their result depend on files that nobody recorded.

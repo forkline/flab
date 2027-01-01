@@ -436,6 +436,9 @@ $effect(() => {
             </dd>
           {/if}
         </dl>
+        {#if look.unused}
+          <p class="small">{visibly(look.unused)}.</p>
+        {/if}
         <!-- The address comes from a connector, and the browser opens it by itself. -->
         {#if openedByItself(look.of.url)}
           <p class="small">

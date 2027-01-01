@@ -11,14 +11,16 @@ import { when } from '../shared.ts'
 import { exactly, untitled, visibly } from '../visibly.ts'
 import { becameOf } from './removing.ts'
 import type { TalkServices } from './services.ts'
-import type { Found, FoundIn, How, LeftOver, Removal } from './source.ts'
+import type { Found, How, LeftOver, Removal } from './source.ts'
 import { Steady } from './steady.svelte.ts'
-import { sizeOf } from './words.ts'
+import { sizeOf, whoWrote } from './words.ts'
 
 interface Props {
   services: TalkServices
   /** Begins with what would be lost of this one. */
   ask?: { id: string; how: How } | undefined
+  /** Begins with a search for these. */
+  words?: string
   /** The one that is shown behind it. */
   shown: string | undefined
   /** `null` is the form for a new one. */
@@ -26,7 +28,7 @@ interface Props {
   onClose(): void
 }
 
-const { services, ask, shown, onShow, onClose }: Props = $props()
+const { services, ask, words = '', shown, onShow, onClose }: Props = $props()
 const { talks, drafts, forms } = untrack(() => services)
 
 const me = Symbol('finder')
@@ -62,7 +64,7 @@ void load()
 
 // The search
 
-let text = $state('')
+let text = $state(untrack(() => words))
 let found = $state.raw<Found & { text: string }>()
 let searches = 0
 async function search() {
@@ -87,6 +89,7 @@ function typed() {
   timer = setTimeout(() => void search(), 150)
 }
 onDestroy(() => clearTimeout(timer))
+if (untrack(() => text)) void search()
 
 // Removing
 
@@ -224,11 +227,8 @@ const about = (one: ConversationSummary) =>
   ]
     .filter(Boolean)
     .join(' · ')
-const whose = { title: 'Title', message: 'You wrote', answer: 'The engine wrote' }
 /** One line, in which nothing can look like anything else. */
 const quoted = (piece: string) => visibly(piece.replace(/\s+/g, ' '))
-const who = (hit: FoundIn['hits'][number]) =>
-  !hit.below ? whose[hit.kind] : hit.by ? `${visibly(hit.by)} wrote` : 'An agent below wrote'
 
 function show(ref: Ref, at?: number) {
   onShow(at === undefined ? ref : { ...ref, at })
@@ -478,7 +478,7 @@ function show(ref: Ref, at?: number) {
                 {#each one.hits.filter((hit) => hit.kind !== 'title') as hit, index (index)}
                   <li>
                     <button class="hit" onclick={() => show(one.ref, hit.entry)}>
-                      <span class="small quiet">{who(hit)}</span>
+                      <span class="small quiet">{whoWrote(hit)}</span>
                       <q>
                         {#each hit.text as piece, at (at)}
                           {#if piece.found}<mark>{quoted(piece.text)}</mark>{:else}{quoted(piece.text)}{/if}
