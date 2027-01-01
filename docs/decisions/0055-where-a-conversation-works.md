@@ -115,6 +115,8 @@ The answers are "No", "Allow once" and, such as for `cargo test`, "Allow cargo t
 - A program that runs what it is given, such as `bash -c`, `sh`, `python -c`, `env`, `xargs` or `sudo`. There is no list of these. There is a list of those that may be wider, and all others aren't on it.
 - An option that names a program, a configuration, another repository or a file to write, or that gives code to run, and a path out of the folder. Such as `--config`, `--upload-pack` and `--output`, `--node-options` of npm, `-p:` of `dotnet`, and `-ldflags` of Go. The list has them for each program, and an ordinary option of a test stays covered.
 
+It is also only "exactly this" if the request names a folder that isn't known to be the conversation's or below it. Claude Code, for example, doesn't say the folder of an agent below the main one. Flab goes by the folder that the request names.
+
 **A file is only "exactly this"** if it is outside of the folder, or if a part of its path begins with a dot. Such files can hold secrets, or say what Git, shells and engines run.
 
 - **What a yes is for is written down when the request comes.** A later Flab with other rules doesn't make an older yes wider.
@@ -132,11 +134,14 @@ All of it: the whole command or path, with hidden characters made visible, and t
 - No line is cut, however long, and every line of a change is there, wrapped.
 - A part of the input is left out only if its text is in the lines that are drawn. Everything else that the engine sends is shown: input that is one text or a list, a change without a path, texts and links that come with the request.
 - What can't be drawn, such as a picture, a sound or binary data, takes the "Allow" answers away, and the question says why. "No" stays.
-- "Allow" counts only once the end of what is asked has been in view. Until then the buttons are pale, and one line says "Scroll to its end to allow it". A command that fits says nothing of this, also not after a moment with too little room: if the end comes into sight without any scrolling, the line goes and keeps no place ([experiment 0107](../experiments/0107-the-line-that-kept-its-place.md)).
+- "Allow" counts only once all that is asked has gone through view, from its start to its end, in the card as it is laid out now. After any change of its size, its text or the room around it, such as with a phone's keyboard, this begins at the start again, and a text that changed is shown from there. Until then the buttons are pale, and one line says "Scroll to its end to allow it", or "Scroll back to what you passed to allow it" to somebody who is below what wasn't in view, such as after `Tab`.
+- "Allow … here" also waits for its rule, which is beside the answers, in the same way.
+- A press counts only if the card stayed the same while it lasted.
+- That line lies over the text and takes no room, so the answers have the same height with and without it. A command that fits says nothing of this ([experiment 0107](../experiments/0107-the-line-that-kept-its-place.md), [experiment 0137](../experiments/0137-answers-that-keep-their-height.md)).
 - **The same rule holds for the other questions about commands,** the one of a [tool's command](0016-named-commands.md#the-question-belongs-to-flab), the one of a connection, whose script is there in full, and the plan of "Keep it": what they are a yes to is there in full, and the yes waits for its end.
 - The answers stay in sight while the text goes by, with "No" first. One question is shown at a time, each from its start. Where they are drawn is in [the architecture](../architecture.md#conversations).
 
-**Known limit:** somebody who jumps to the end, for example with `End` or the browser's search, has not read the middle. The same is true of anybody who scrolls fast.
+**Known limit:** somebody who jumps to the end, for example with `End` or the browser's search, has not read the middle. The same is true of anybody who scrolls fast, and of a scroll by a script or a screen reader: Flab takes what goes by as read. The card checks the height that is in view, and not the width. While somebody has zoomed in on the page with two fingers, the sides of a line can be out of view, and they move sideways themselves. If the width had to be in view too, somebody who stays zoomed in might never get to "Allow".
 
 **The question is in two places,** above the field where you write and under "needs you". Both are drawn by Flab and not by a tool ([0057](0057-the-field-is-flabs.md)). The first answer counts.
 
