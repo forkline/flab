@@ -121,7 +121,10 @@ export const kinds: [what: string, last: string, step: (bench: Bench) => Step][]
   [
     'a file that stays as it is',
     'The file stays as it is.',
-    (bench) => edit(bench.path('shop/src/receipt.ts'), file, file, { content: file }),
+    (bench) => {
+      const same = `${lines.slice(0, 24).join('\n')}\n`
+      return edit(bench.path('shop/src/receipt.ts'), same, same, { content: same })
+    },
   ],
   [
     'files that are deleted',

@@ -495,13 +495,7 @@ const watchLines = (card: Locator) =>
         if (node === bar) continue
         if (node instanceof Element) walk(node.shadowRoot ?? node)
         if (!(node instanceof Text) || !node.data.trim()) continue
-        // The card says these already: the file above its change, the place by its numbers, and a label in
-        // the question. The list of files isn't there for a question, and where nobody knows the place in
-        // the file, it says so and shows no numbers.
-        const isSaid = node.parentElement?.closest(
-          '.row.file, .row.hunk, .command > .quiet, nav[hidden], .unnumbered .flab-line-number',
-        )
-        if (!isSaid) texts.push(node)
+        texts.push(node)
       }
     }
     walk(article)
@@ -520,7 +514,17 @@ const watchLines = (card: Locator) =>
           if (top >= Math.max(box.top, 0) - 1 && bottom <= floor + 1) mine.add(at)
         })
         seen.set(text, mine)
-        const isDrawn = (text.parentElement?.offsetWidth ?? 0) > 1 && rows.length > 0
+        const isDrawn =
+          (text.parentElement?.offsetWidth ?? 0) > 1 &&
+          rows.some(({ width, height }) => width > 1 && height > 1)
+        // The card says these in another way and doesn't draw them: the file, which stands above its
+        // change, the place by its numbers, and a label in the question. The list of files isn't there for
+        // a question, and where nobody knows the place in the file, it says so and has no numbers. If one
+        // of them is drawn, it has to be read as all others.
+        const isSaid = text.parentElement?.closest(
+          '.row.file, .row.hunk, .command > .quiet, nav[hidden], .unnumbered .flab-line-number',
+        )
+        if (!isDrawn && isSaid) continue
         if (!isDrawn || mine.size < rows.length) unread.push(text.data.trim())
       }
       if (button?.ariaDisabled === 'true') requestAnimationFrame(look)
