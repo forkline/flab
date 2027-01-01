@@ -11,52 +11,64 @@ import Icon from '../Icon.svelte'
 import { visibly } from '../visibly.ts'
 import { createGuard } from './guard.svelte.ts'
 import Popped from './Popped.svelte'
-import { trustWords, type YourEditor } from './your-editor.svelte.ts'
+import type { Steady } from './steady.svelte.ts'
+import { type Folder, trustWords, type YourEditor } from './your-editor.svelte.ts'
 
 interface Props {
   /** For the ids of elements. */
   id: string
   /** The id of the conversation. */
   conversation: string
-  /** It works in a private copy, where an agent wrote and which a trusted home folder covers. */
-  isCopy: boolean
+  /** An agent wrote all of one that Flab made, and a trusted home folder covers it. */
+  folder: Folder
   yours: YourEditor
 }
 
-const { id, conversation, isCopy, yours }: Props = $props()
+const { id, conversation, folder, yours }: Props = $props()
 
 const picture = 'M14 5h5v5M19 5l-8 8M17 14v5H5V7h5'
 
 let root = $state<HTMLElement>()
 let button = $state<HTMLButtonElement>()
+/** What stands below the button and can be put away. */
+let note = $state<HTMLElement>()
 
 const editor = $derived(yours.usual)
 const name = $derived(visibly(editor?.name ?? ''))
 const came = $derived(yours.came?.id === conversation ? yours.came : undefined)
 const says = $derived(
-  yours.going === conversation ? 'opening' : came?.opened ? 'opened' : 'open',
+  yours.going?.id === conversation ? 'opening' : came?.opened ? 'opened' : 'open',
 )
 const full = $derived({
   open: `Open in ${name}`,
-  opening: `Opening ${name}…`,
-  opened: `Opened in ${name}`,
+  // The one that it was, also if another one is chosen by now.
+  opening: `Opening ${visibly(yours.going?.name ?? editor?.name ?? '')}…`,
+  opened: `Opened in ${came?.opened ? visibly(came.opened) : name}`,
 })
 const problem = $derived(came?.problem)
-const tellsTrust = $derived(isCopy && !yours.knowsTrust && !problem)
+const trust = $derived(trustWords(folder))
+const about = $derived(['Opens the folder of this conversation.', trust].filter(Boolean).join(' '))
 
 const guard = createGuard(
   () => root,
   () => undefined,
 )
-const opens = guard.steady(() => {
-  const { left, top, right, bottom } = button?.getBoundingClientRect() ?? new DOMRect()
+const placeOf = (element: HTMLElement | undefined) => {
+  const { left, top, right, bottom } = element?.getBoundingClientRect() ?? new DOMRect()
   return [left, top, right, bottom].map(Math.round).join(' ')
-})
+}
+const opens = guard.steady(() => placeOf(button))
+/** What puts the note away. It lies over the tool, so a press there can have been meant for that. */
+const hides = guard.steady(() => placeOf(note))
 /** What a press would do. */
-const meaning = $derived(JSON.stringify([conversation, editor?.id, isCopy, says]))
+const meaning = $derived(JSON.stringify([conversation, editor?.id, folder, says]))
 $effect(() => {
   void meaning
   untrack(() => opens.touch())
+})
+$effect(() => {
+  void [note, conversation, problem]
+  untrack(() => hides.touch())
 })
 
 let isNarrow = $state(false)
@@ -68,10 +80,12 @@ $effect(() => {
   const look = () => {
     isNarrow = bar.clientWidth < 520
     opens.look()
+    hides.look()
   }
   const sizes = new ResizeObserver(look)
   sizes.observe(bar)
   if (button) sizes.observe(button)
+  if (note) sizes.observe(note)
   const off = on(window, 'resize', look)
   return () => {
     sizes.disconnect()
@@ -79,26 +93,45 @@ $effect(() => {
   }
 })
 
-/** For a key that came while the keyboard was still thought to be in the tool. */
-let isAsked = $state(false)
+/** What a key was for that came while the keyboard was still thought to be in the tool. */
+let asked = $state<'open' | 'hide'>()
 $effect(() => {
   void meaning
-  isAsked = false
+  asked = undefined
 })
 
-function press(event: MouseEvent) {
-  // Never by a script.
-  if (!event.isTrusted) return
+/** Whether this press was meant for what it is on. */
+function isMeant(event: MouseEvent, steady: Steady, what: 'open' | 'hide') {
+  // Never by a script. And the first click of a double click was for what was here before, such as
+  // for a dialog that it closed.
+  if (!event.isTrusted || event.detail > 1) return false
   const isKey = event.detail === 0
   if (isKey && guard.fromTool) {
     // It may have been meant for what the tool draws. The next one is for this button.
     guard.here()
-    isAsked = true
-    return
+    asked = what
+    return false
   }
-  if (says !== 'open' || yours.going !== undefined || !opens.allows(event)) return
-  isAsked = false
+  return steady.allows(event)
+}
+
+/** Who holds a key pressed it once. */
+function once(event: KeyboardEvent) {
+  if (event.repeat && event.key !== 'Tab') event.preventDefault()
+}
+
+function press(event: MouseEvent) {
+  if (says !== 'open' || yours.going !== undefined || !isMeant(event, opens, 'open')) return
+  asked = undefined
   void yours.open(conversation)
+}
+
+function hide(event: MouseEvent, what: () => void) {
+  if (!isMeant(event, hides, 'hide')) return
+  asked = undefined
+  // What has the keyboard goes away.
+  if (event.detail === 0) button?.focus({ preventScroll: true })
+  what()
 }
 </script>
 
@@ -111,6 +144,9 @@ function press(event: MouseEvent) {
   onpointerdowncapture={guard.pointed}
   onkeydowncapture={guard.keyboard.touch}
   onfocusin={guard.cameIn}
+  onfocusout={({ currentTarget, relatedTarget }) => {
+    if (!currentTarget.contains(relatedTarget as Node | null)) asked = undefined
+  }}
   {@attach guard.listen}
 >
   {#if editor}
@@ -121,11 +157,8 @@ function press(event: MouseEvent) {
       aria-label={full[says]}
       aria-describedby="{id}-about"
       aria-disabled={says !== 'open' || yours.going !== undefined || !opens.ready}
-      title={isCopy ? `Opens the folder of this conversation. ${trustWords}` : 'Opens the folder of this conversation.'}
-      onkeydown={(event) => {
-        // Who holds a key pressed it once.
-        if (event.repeat && event.key !== 'Tab') event.preventDefault()
-      }}
+      title={about}
+      onkeydown={once}
       onclick={press}
     >
       <Icon path={picture} size={16} />
@@ -136,9 +169,7 @@ function press(event: MouseEvent) {
         <span class={{ on: says === 'opened' }}>{words.opened}</span>
       </span>
     </button>
-    <p id="{id}-about" class="unseen">
-      Opens the folder of this conversation.{isCopy ? ` ${trustWords}` : ''}
-    </p>
+    <p id="{id}-about" class="unseen">{about}</p>
   {:else if yours.here?.problem && yours.here.editors.length > 0}
     <Popped
       id="{id}-why"
@@ -163,36 +194,63 @@ function press(event: MouseEvent) {
 
   <!-- Always there, so that a screen reader says it when it appears. -->
   <p class="unseen" role="status">
-    {#if isAsked}
+    {#if asked === 'open'}
       Press again to open {name}
+    {:else if asked === 'hide'}
+      Press again to hide this
     {:else if says === 'opening'}
-      Opening {name}…
+      {full.opening}
     {:else if came?.opened}
-      Opened in {visibly(came.opened)}
+      {full.opened}
     {/if}
   </p>
-  <!-- Over the tool and not above it: a tool that gets lower would learn that there is an editor. -->
+  <!--
+    Over the tool and not above it: one that gets lower would know of it in every browser. In Chromium
+    a tool can still ask whether something covers it.
+  -->
   <div class="below" role="status">
     {#if problem}
-      <div class="said attention">
+      <div bind:this={note} class="said attention">
         <p><Words text={sentence(problem)} /></p>
-        <button type="button" onclick={() => yours.hide()}>Hide</button>
+        <div class="ways">
+          {@render again()}
+          {@render way('Hide', () => yours.hideProblem())}
+        </div>
       </div>
     {/if}
   </div>
-  {#if isAsked}
+  {#if asked === 'open'}
     <div class="below" aria-hidden="true">
       <div class="said"><p>Press again to open {name}.</p></div>
     </div>
-  {:else if editor && tellsTrust}
+  {:else if editor && trust && !yours.knowsTrust && !problem}
     <div class="below">
-      <div class="said">
-        <p>{trustWords}</p>
-        <button type="button" onclick={() => yours.hide()}>Don’t show again</button>
+      <div bind:this={note} class="said">
+        <p>{trust}</p>
+        <div class="ways">
+          {@render again()}
+          {@render way('Don’t show again', () => yours.hideTrust(true))}
+          {@render way('Hide', () => yours.hideTrust(false))}
+        </div>
       </div>
     </div>
   {/if}
 </div>
+
+{#snippet again()}
+  {#if asked === 'hide'}<span aria-hidden="true">Press again</span>{/if}
+{/snippet}
+
+{#snippet way(label: string, what: () => void)}
+  <button
+    type="button"
+    aria-disabled={!hides.ready}
+    onkeydown={once}
+    onclick={(event) => hide(event, what)}
+  >
+    {label}
+  </button>
+{/snippet}
 
 <style>
   .your-editor {
@@ -286,8 +344,21 @@ function press(event: MouseEvent) {
     padding-bottom: 4px;
   }
 
+  .ways {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: end;
+    gap: 4px;
+  }
+
+  .ways > span {
+    margin-right: auto;
+    color: inherit;
+    font-size: 13px;
+  }
+
   .said button {
-    justify-self: end;
     min-height: 32px;
     padding: 0 8px;
     color: var(--flab-selected-text);
@@ -303,6 +374,10 @@ function press(event: MouseEvent) {
 
   .attention button {
     color: inherit;
+  }
+
+  .said button[aria-disabled='true'] {
+    opacity: 0.6;
   }
 
   a {

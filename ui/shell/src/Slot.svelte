@@ -591,7 +591,7 @@ function togglePins() {
       </button>
     {/if}
     {#if folder && talked}
-      <OpenFolder id="slot-{id}-editor" conversation={talked} isCopy={folder === 'copy'} {yours} />
+      <OpenFolder id="slot-{id}-editor" conversation={talked} {folder} {yours} />
     {/if}
     <!-- Nothing of what it has is there before a conversation that makes something begins. -->
     {#if isTalk && (conversation || !making)}

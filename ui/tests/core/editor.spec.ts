@@ -10,8 +10,12 @@ import { goTo } from './forms.ts'
 import { choose, ended, more, openTalk, talk } from './talking.ts'
 
 const phone = { width: 320, height: 844 }
-const trustWords =
-  'If your editor trusts your home folder, it trusts this copy too, and what the agent wrote can run.'
+const trustWords = (what: 'copy' | 'folder') =>
+  `If your editor trusts your home folder, it trusts this ${what} too, and what the agent wrote can run.`
+/** What puts away the line about that. */
+const way = (page: Page, name: 'Hide' | 'Don’t show again') =>
+  slot(page, 'Conversation').locator('.your-editor .said').getByRole('button', { name })
+const kept = (page: Page) => page.evaluate(() => localStorage.getItem('editor-trust'))
 const said = (page: Page) =>
   slot(page, 'Conversation').locator('.your-editor > .unseen[role=status]')
 /** What the button says to the eye. */
@@ -33,9 +37,7 @@ test('one press opens the folder, once, and says so', async ({ page, create }) =
   await begin(page, bench)
   const button = opener(page)
   await expect(button).toHaveAccessibleName('Open in VS Code')
-  await expect(button).toHaveAccessibleDescription('Opens the folder of this conversation.')
   await expect(shown(page)).toHaveText('Open in VS Code')
-  await expect(trust(page)).toHaveCount(0)
   await counts(button)
   const { width, x } = (await button.boundingBox()) ?? { width: 0, x: 0 }
   await button.dblclick()
@@ -78,6 +80,12 @@ test('it works by keyboard, and a key that was meant for the tool opens nothing'
   await page.keyboard.press('Enter')
   await expect(said(page)).toHaveText('Press again to open VSCodium')
   expect(desk.starts()).toEqual([])
+  // Nobody is asked any more once the keyboard is elsewhere.
+  await page.keyboard.press('Tab')
+  await expect(button).not.toBeFocused()
+  await expect(said(page)).toHaveText('')
+  await expect(page.getByText('Press again to open VSCodium')).toHaveCount(0)
+  await button.focus()
   await counts(button)
   await page.keyboard.down('Enter')
   await expect(button).toHaveAccessibleName('Opened in VSCodium')
@@ -103,13 +111,13 @@ test('a private copy says what holds for it, before the press and on a phone', a
   for (const size of [phone, { width: 390, height: 844 }, { width: 1440, height: 900 }]) {
     await resize(page, size)
     await expect(trust(page)).toBeInViewport({ ratio: 1 })
-    await expect(trust(page)).toHaveText(trustWords)
+    await expect(trust(page)).toHaveText(trustWords('copy'))
     expect(await sticksOut(page)).toEqual(fits)
     expect(await lowControls(page, size.width < 760 ? undefined : forMouse)).toEqual([])
   }
   await resize(page, phone)
   const button = opener(page)
-  const description = `Opens the folder of this conversation. ${trustWords}`
+  const description = `Opens the folder of this conversation. ${trustWords('copy')}`
   await expect(button).toHaveAccessibleName('Open in VS Code')
   await expect(shown(page)).toHaveText('VS Code')
   await expect(button).toHaveAccessibleDescription(description)
@@ -119,16 +127,180 @@ test('a private copy says what holds for it, before the press and on a phone', a
   await expect.poll(() => desk.starts().length).toBe(1)
   expect(desk.starts()[0]?.startsWith(bench.data)).toBe(true)
 
-  const known = slot(page, 'Conversation').getByRole('button', { name: 'Don’t show again' })
-  await known.click()
+  await counts(way(page, 'Don’t show again'))
+  await way(page, 'Don’t show again').click()
   await expect(trust(page)).toHaveCount(0)
   await page.reload()
   await expect(button).toHaveAccessibleDescription(description)
   await expect(trust(page)).toHaveCount(0)
   await more(page, 'About this conversation')
   await expect(page.getByRole('dialog', { name: 'About this conversation' })).toContainText(
-    trustWords,
+    trustWords('copy'),
   )
+})
+
+test('an empty folder that Flab made says the same, and one of your own says nothing', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'One.' }], [{ say: 'Two.' }]] })
+  const desk = deskOf(bench)
+  desk.editor('code')
+  await bench.flab('talk', 'Look at mine', '--no-wait', '--product', 'shop', '--in-my-folder')
+  await ended(bench, 1)
+  await begin(page, bench)
+  const about = page.getByRole('dialog', { name: 'About this conversation' })
+  const button = opener(page)
+  await expect(trust(page)).toHaveText(trustWords('folder'))
+  await expect(button).toHaveAccessibleDescription(
+    `Opens the folder of this conversation. ${trustWords('folder')}`,
+  )
+  await more(page, 'About this conversation')
+  await expect(about).toContainText(trustWords('folder'))
+  await about.getByRole('button', { name: 'Close' }).click()
+  await choose(page, /^Look at mine/)
+  await expect(button).toHaveAccessibleDescription('Opens the folder of this conversation.')
+  await expect(trust(page)).toHaveCount(0)
+  await more(page, 'About this conversation')
+  await expect(about).toContainText('Your own folder')
+  await expect(about).not.toContainText('home folder')
+})
+
+test('the line can be hidden until the page is loaded again', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ say: 'One.' }]] })
+  const desk = deskOf(bench)
+  desk.editor('code')
+  await begin(page, bench)
+  await resize(page, phone)
+  await expect(trust(page)).toBeInViewport({ ratio: 1 })
+  expect(await sticksOut(page)).toEqual(fits)
+  expect(await lowControls(page)).toEqual([])
+  // The keyboard comes out of the tool, so the first key only says that somebody is here.
+  await talk(page).getByRole('main').click()
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement instanceof HTMLIFrameElement))
+    .toBe(true)
+  await way(page, 'Hide').focus()
+  await counts(way(page, 'Hide'))
+  await page.keyboard.press('Enter')
+  await expect(said(page)).toHaveText('Press again to hide this')
+  await expect(trust(page)).toBeVisible()
+  await counts(way(page, 'Hide'))
+  await page.keyboard.press('Enter')
+  await expect(trust(page)).toHaveCount(0)
+  await expect(opener(page)).toBeFocused()
+  expect(await kept(page)).toBeNull()
+  await page.reload()
+  await expect(trust(page)).toBeVisible()
+  expect(desk.starts()).toEqual([])
+})
+
+for (const name of ['Hide', 'Don’t show again'] as const)
+  test(`“${name}” waits until the line has stood still`, async ({ page, create }) => {
+    const bench = await create({ talk: [[{ say: 'One.' }]] })
+    deskOf(bench).editor('code')
+    await begin(page, bench, 'shop')
+    const button = way(page, name)
+    await counts(button)
+    // It moves at the moment when the finger comes down.
+    await button.evaluate((button) => {
+      const line = button.closest<HTMLElement>('.below')
+      const move = () => {
+        if (line) line.style.marginRight = '3px'
+      }
+      addEventListener('pointerdown', move, { capture: true, once: true })
+    })
+    await button.click()
+    await page.waitForTimeout(300)
+    await expect(trust(page)).toBeVisible()
+    expect(await kept(page)).toBeNull()
+    await counts(button)
+    await button.click()
+    await expect(trust(page)).toHaveCount(0)
+    expect(await kept(page)).toBe(name === 'Hide' ? null : 'known')
+  })
+
+test('the line is put away while another conversation has a failure, which stays', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'One.' }], [{ say: 'Two.' }]] })
+  const desk = deskOf(bench)
+  desk.editor('code', 'fails')
+  await bench.talk('Another one', 'shop')
+  await ended(bench, 1)
+  await begin(page, bench, 'shop')
+  await counts(opener(page))
+  await opener(page).click()
+  const failure = slot(page, 'Conversation').locator('.your-editor .attention')
+  await expect(failure).toBeVisible()
+  await choose(page, /^Another one/)
+  await expect(trust(page)).toBeVisible()
+  await counts(way(page, 'Don’t show again'))
+  await way(page, 'Don’t show again').click()
+  await expect(trust(page)).toHaveCount(0)
+  expect(await kept(page)).toBe('known')
+  await choose(page, /^Why is it wrong/)
+  await expect(failure).toBeVisible()
+})
+
+test('it names the editor that opened, also if another one is chosen meanwhile', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'One.' }]] })
+  const desk = deskOf(bench)
+  desk.editor('code', 'waits')
+  desk.editor('codium')
+  await begin(page, bench)
+  const button = opener(page)
+  await counts(button)
+  await button.click()
+  await expect(shown(page)).toHaveText('Opening VS Code…')
+  bench.changeSettings({ editor: 'vscodium' })
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+  const next = slot(page, 'Conversation').locator('.your-editor .says > :first-child')
+  await expect(next).toHaveText('Open in VSCodium')
+  desk.go()
+  await expect(said(page)).toHaveText('Opened in VS Code')
+  await expect(shown(page)).toHaveText('Opened in VS Code')
+  await expect(shown(page)).toHaveText('Open in VSCodium')
+})
+
+test('the second click of a double click on something above it opens nothing', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'One.' }]] })
+  const desk = deskOf(bench)
+  desk.editor('code')
+  await begin(page, bench)
+  const button = opener(page)
+  await counts(button)
+  const { x, y, width, height } = (await button.boundingBox()) ?? {
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+  }
+  // A dialog that its own button closes, right above the button for the editor.
+  await page.evaluate(() => {
+    const dialog = document.createElement('dialog')
+    const close = document.createElement('button')
+    close.textContent = 'No'
+    close.style.cssText = 'position: fixed; inset: 0; width: 100vw; height: 100vh'
+    close.onclick = () => dialog.close()
+    dialog.append(close)
+    document.body.append(dialog)
+    dialog.showModal()
+  })
+  await page.mouse.dblclick(x + width / 2, y + height / 2, { delay: 40 })
+  await expect(page.getByRole('button', { name: 'No', exact: true })).toHaveCount(0)
+  await page.waitForTimeout(700)
+  expect(desk.starts()).toEqual([])
+  await expect(button).toHaveAccessibleName('Open in VS Code')
+  await button.click()
+  await expect.poll(() => desk.starts().length).toBe(1)
 })
 
 test('a failure says why and can be put away', async ({ page, create }) => {
@@ -144,7 +316,8 @@ test('a failure says why and can be put away', async ({ page, create }) => {
   await expect(failure).toContainText(/VS Code didn.t open: its program ended with/)
   await expect(failure).toBeInViewport({ ratio: 1 })
   expect(await sticksOut(page)).toEqual(fits)
-  await failure.getByRole('button', { name: 'Hide' }).click()
+  await counts(way(page, 'Hide'))
+  await way(page, 'Hide').click()
   await expect(failure).toHaveCount(0)
   // It can be tried again.
   desk.editor('code')
@@ -285,7 +458,9 @@ test('a press while the button moves opens nothing, and neither does a script', 
   await expect(button).toHaveAccessibleName('Open in VS Code')
   await counts(button)
   await button.click()
-  await expect.poll(() => desk.starts().length).toBe(1)
+  await expect(button).toHaveAccessibleName('Opened in VS Code')
+  await expect(button).toHaveAccessibleName('Open in VS Code')
+  expect(desk.starts()).toHaveLength(1)
 })
 
 test('a press right after the button moved once opens nothing', async ({ page, create }) => {

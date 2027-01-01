@@ -6,7 +6,7 @@ import { counts, pressToOpen, resize, slot } from '../flab.ts'
 import { Bench } from './bench.ts'
 import { deskOf, opener, trust, why } from './desk.ts'
 import { goTo } from './forms.ts'
-import { choose, ended, openTalk } from './talking.ts'
+import { choose, ended, more, openTalk, talk } from './talking.ts'
 
 const folder = join(
   process.env.SCREENSHOTS ?? join(import.meta.dirname, '../../screenshots'),
@@ -15,6 +15,9 @@ const folder = join(
 mkdirSync(folder, { recursive: true })
 const themes = process.env.THEMES?.split(',') ?? ['paper', 'night']
 const widths = process.env.WIDTHS?.split(',').map(Number) ?? [320, 390, 1024, 1440]
+
+/** Only these, such as `copy,failed`. */
+const only = process.env.ONLY?.split(',')
 
 const browser = await chromium.launch({ channel: 'chromium' })
 
@@ -43,6 +46,7 @@ async function pictures(display: string | null, product: string | undefined, doe
         }, theme)
         await page.reload()
         const shot: Shot = async (name) => {
+          if (only && !only.includes(name)) return
           await page.mouse.move(0, 0)
           await page.waitForTimeout(300)
           await page.screenshot({ path: join(folder, `${name}-${theme}-${width}.png`) })
@@ -61,7 +65,9 @@ try {
     await expect(trust(page)).toBeVisible()
     await counts(opener(page))
     await shot('copy')
-    await slot(page, 'Conversation').getByRole('button', { name: 'Don’t show again' }).click()
+    const known = slot(page, 'Conversation').getByRole('button', { name: 'Don’t show again' })
+    await counts(known)
+    await known.click()
     await counts(opener(page))
     await shot('copy-known')
   })
@@ -74,6 +80,25 @@ try {
     desk.editor('code', 'waits')
     await counts(button)
     await shot('folder')
+    await more(page, 'About this conversation')
+    const about = page.getByRole('dialog', { name: 'About this conversation' })
+    await expect(about).toContainText('home folder')
+    await shot('folder-about')
+    await about.getByRole('button', { name: 'Close' }).click()
+    // The keyboard comes out of the tool, so a key has to come twice.
+    const hide = slot(page, 'Conversation').getByRole('button', { name: 'Hide' })
+    await talk(page).getByRole('main').click()
+    await expect
+      .poll(() => page.evaluate(() => document.activeElement instanceof HTMLIFrameElement))
+      .toBe(true)
+    await hide.focus()
+    await counts(hide)
+    await page.keyboard.press('Enter')
+    await counts(hide)
+    await shot('folder-again')
+    await page.keyboard.press('Enter')
+    await counts(button)
+    await shot('folder-hidden')
     await press()
     await expect(button).toHaveAccessibleName(/^Opening/)
     await shot('opening')

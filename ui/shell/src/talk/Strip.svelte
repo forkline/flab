@@ -1287,9 +1287,9 @@ $effect(() => {
     folder:
       !talk?.place || talk.closing || talk.copy_removed
         ? undefined
-        : talk.place.type === 'copy'
-          ? 'copy'
-          : 'other',
+        : talk.place.type === 'folder'
+          ? 'own'
+          : talk.place.type,
     hasWork: talk?.work !== undefined,
     isOpen: talk !== undefined && !talk.closing,
     isThere: talk !== undefined,
