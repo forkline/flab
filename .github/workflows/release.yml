@@ -120,7 +120,7 @@ jobs:
           rustup toolchain install "$RUST_VERSION" --profile minimal --target "${{ matrix.rust }}-unknown-linux-gnu"
           rustup default "$RUST_VERSION"
           python3 -m venv "$RUNNER_TEMP/zig"
-          "$RUNNER_TEMP/zig/bin/pip" install --quiet cargo-zigbuild==0.24.0 ziglang==0.17.1
+          "$RUNNER_TEMP/zig/bin/pip" install --quiet cargo-zigbuild==0.25.1 ziglang==0.17.1
           echo "$RUNNER_TEMP/zig/bin" >>"$GITHUB_PATH"
           npm install --global "$(node -p 'require("./ui/package.json").packageManager')"
       - name: Build the page and the program

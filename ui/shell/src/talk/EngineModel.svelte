@@ -15,9 +15,21 @@ import {
   usualWords,
 } from '../form/models.svelte.ts'
 import { visibly } from '../visibly.ts'
+import Commands from './Commands.svelte'
+import { type ContextUse, contextOf } from './context.ts'
 import EngineRow from './EngineRow.svelte'
 import type { EngineShown } from './engines.ts'
 import type { Mode } from './source.ts'
+
+interface Going {
+  /** The one that its engine uses now. */
+  model: string | undefined
+  context: ContextUse | undefined
+  /** What is known of the context can be from before the latest turn. */
+  isOld: boolean
+  commands: string[]
+  descriptions: Record<string, string> | undefined
+}
 
 interface Props {
   /** For the ids of elements. */
@@ -29,8 +41,8 @@ interface Props {
   known: KnownModels
   /** The one that a person or Settings chose, as the engine calls it. */
   chosen: string | undefined
-  /** A conversation that is there: `model` is the one that its engine uses now. */
-  conversation?: { model: string | undefined } | undefined
+  /** A conversation that is there. */
+  conversation?: Going | undefined
   /** Flab hasn’t said yet which engine and model it is. */
   loading: boolean
   /** The message waits, because the engine doesn’t take this model. */
@@ -145,7 +157,7 @@ function place() {
   const { right } = button.getBoundingClientRect()
   panel.style.width = `${wide}px`
   panel.style.left = `${Math.max(8, Math.min(right - wide, innerWidth - wide - 8))}px`
-  panel.style.maxHeight = `${Math.max(0, Math.min(440, isBelow ? below : above))}px`
+  panel.style.maxHeight = `${Math.max(0, Math.min(480, isBelow ? below : above))}px`
   panel.style.top = isBelow ? `${around.bottom + 4}px` : 'auto'
   panel.style.bottom = isBelow ? 'auto' : `${innerHeight - around.top + 4}px`
 }
@@ -256,6 +268,7 @@ $effect(() => {
       popover="manual"
       role="dialog"
       aria-label="Engine and model"
+      aria-describedby={conversation ? `${id}-context` : undefined}
       tabindex="-1"
       {onkeydown}
     >
@@ -289,6 +302,15 @@ $effect(() => {
         <EngineRow id="{id}-engine" {engine}>
           <p class="heading small quiet">{visibly(title)}{conversation && mode?.paid ? ' · paid by use' : ''}</p>
         </EngineRow>
+      {/if}
+      {#if conversation}
+        {const { main, more } = $derived(
+          contextOf(conversation.context, title, conversation.isOld),
+        )}
+        <div id="{id}-context" class="context small">
+          <p>{main}</p>
+          <p class="quiet">{more}</p>
+        </div>
       {/if}
       <input
         bind:this={search}
@@ -348,6 +370,14 @@ $effect(() => {
         </label>
       {/if}
       {#if onAsk}<ModelsAsked engine={title} {known} {onAsk} />{/if}
+      {#if conversation && conversation.commands.length > 0}
+        <Commands
+          id="{id}-commands"
+          engine={title}
+          names={conversation.commands}
+          descriptions={conversation.descriptions}
+        />
+      {/if}
     </div>
   {/if}
 </div>
@@ -522,6 +552,15 @@ $effect(() => {
     padding: 0 12px;
     font-weight: 600;
     overflow-wrap: anywhere;
+  }
+
+  .context {
+    padding: 0 12px 4px;
+    overflow-wrap: anywhere;
+  }
+
+  .context p {
+    margin: 0;
   }
 
   .mode {

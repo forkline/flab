@@ -89,9 +89,10 @@ for (const theme of ['paper', 'night', 'ink', 'blueprint']) {
     const tabs = page.getByRole('group', { name: 'Panels' }).getByRole('button')
     await expect(tabs).toHaveText(['Conversation', 'Work items', 'Work item'])
     for (const tab of await tabs.all()) await expect(tab).toBeInViewport({ ratio: 1 })
-    // With the list of conversations, one that is open is behind it and has no tab.
+    // With the list of conversations, one that is open is behind it and has no tab. The list stands
+    // in its place, as it is before the others in Work.
     await command(page, 'Open Conversations')
-    await expect(tabs).toHaveText(['Work items', 'Work item', 'Conversations'])
+    await expect(tabs).toHaveText(['Conversations', 'Work items', 'Work item'])
     for (const tab of await tabs.all()) await expect(tab).toBeInViewport({ ratio: 1 })
   })
 }

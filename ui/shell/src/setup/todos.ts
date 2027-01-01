@@ -1,5 +1,6 @@
 /** What is left to set up, in an order that works. See `docs/decisions/0102`. */
 import type { ReadyEngine, ReadyProduct, ReadyState } from '../ready.ts'
+import { visibly } from '../visibly.ts'
 
 /** The parts that Flab can't work without. */
 export type Part = 'git' | 'flab' | 'engine' | 'product'
@@ -34,6 +35,12 @@ export function mainEngine(now: ReadyState): ReadyEngine | undefined {
   )
 }
 
+/** What the button says that tries all engines that are here. */
+export function pressToCheck(now: ReadyState): string {
+  const [only, ...others] = installed(now)
+  return only && others.length === 0 ? `Check ${visibly(only.title)}` : 'Check your engines'
+}
+
 export const placed = (now: ReadyState): ReadyProduct[] => now.products.filter((one) => one.folder)
 
 /**
@@ -62,6 +69,68 @@ export function hasEngine(now: ReadyState): boolean {
   return now.steps.talked || !!chosen.tried?.ok
 }
 
+/**
+ * Those that are being tried and whose result can change which engine new conversations use. The core
+ * takes the first in rank that answered, unless the settings name an engine, or a model, which has one.
+ */
+export function undecided(now: ReadyState, going: ReadonlySet<string>): ReadyEngine[] {
+  const { values } = now.settings
+  if (values['conversation.engine'].set || values['conversation.model'].set) return []
+  const found = installed(now)
+  const usual = found.find((one) => one.default)
+  const first = usual?.tried?.ok ? (usual.rank ?? Number.MAX_VALUE) : Number.MAX_VALUE
+  return found.filter((one) => going.has(one.name) && one.rank !== undefined && one.rank <= first)
+}
+
+/**
+ * An engine that answered and that Setup offers to name in the settings: in place of a named one that
+ * didn't answer, or while none is named and nobody has to wait for the others.
+ */
+export function offered(now: ReadyState, going: ReadonlySet<string>): ReadyEngine | undefined {
+  if (missingChosen(now).length > 0) return
+  const { values } = now.settings
+  const found = installed(now)
+  const usual = found.find((one) => one.default)
+  const answered = found.filter((one) => one.tried?.ok && !going.has(one.name))
+  if (values['conversation.engine'].set || values['conversation.model'].set)
+    return usual?.tried?.ok === false && !going.has(usual.name) ? answered[0] : undefined
+  if (usual?.tried?.ok && undecided(now, going).length === 0) return
+  return answered.find((one) => one === usual) ?? answered[0]
+}
+
+/** What there is to say of the engines that were tried in this window beside the one that works now. */
+export function othersTried(
+  now: ReadyState,
+  { asked, going }: { asked: ReadonlySet<string>; going: ReadonlySet<string> },
+): string | undefined {
+  const others = installed(now).filter((one) => asked.has(one.name) && !one.default)
+  const said = (names: ReadyEngine[], one: string, more: string) =>
+    names.length === 0
+      ? []
+      : names.length === 1
+        ? [`${names[0]?.title} ${one}`]
+        : [`${names.length} others ${more}`]
+  const tried = others.filter((one) => !going.has(one.name))
+  const all = [
+    ...said(
+      others.filter((one) => going.has(one.name)),
+      'is still being checked',
+      'are still being checked',
+    ),
+    ...said(
+      tried.filter((one) => !one.tried?.ok),
+      'didn’t answer',
+      'didn’t answer',
+    ),
+    ...said(
+      tried.filter((one) => one.tried?.ok),
+      'answered too',
+      'answered too',
+    ),
+  ]
+  return all.join(' · ') || undefined
+}
+
 /** Flab gives a row for each repository of a product. These are the rows of each product. */
 export function byProduct(rows: ReadyProduct[]): [ReadyProduct, ...ReadyProduct[]][] {
   const all = new Map<string, [ReadyProduct, ...ReadyProduct[]]>()
@@ -82,7 +151,8 @@ export const runnable = (now: ReadyState): ReadyProduct[] =>
 export const hasProduct = (now: ReadyState) =>
   placed(now).length > 0 && placed(now).length === now.products.length
 
-export function toDos(now: ReadyState): ToDo[] {
+/** `going` are the engines that are being tried: the step is done once none can change the choice. */
+export function toDos(now: ReadyState, going: ReadonlySet<string> = new Set()): ToDo[] {
   const all: ToDo[] = []
   if (!now.git.ok)
     all.push({
@@ -100,7 +170,7 @@ export function toDos(now: ReadyState): ToDo[] {
       waits: now.git.ok ? undefined : 'your name in Git',
       press: 'Make the repository',
     })
-  if (!hasEngine(now)) {
+  if (!hasEngine(now) || (!now.steps.talked && undecided(now, going).length > 0)) {
     const main = mainEngine(now)
     all.push({
       part: 'engine',
@@ -111,7 +181,7 @@ export function toDos(now: ReadyState): ToDo[] {
         now.missing_engines.length || missingChosen(now).length
           ? 'See the engines'
           : main
-            ? `Check ${main.title}`
+            ? pressToCheck(now)
             : 'Get an engine',
     })
   }

@@ -74,7 +74,7 @@ const inFlab = $derived(wish.chosen === FLAB)
       <b>{visibly(check.name)} isn’t signed in.</b> Run
       <code>{visibly(check.sign_in_with)}</code> in a terminal, and sign in there.
     </p>
-    <button type="button" onclick={() => wish.check(wish.engine)}>Check again</button>
+    <button type="button" onclick={() => wish.check(wish.engine, true)}>Check again</button>
   </div>
 {/if}
 {#if wish.problem}

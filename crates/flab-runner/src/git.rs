@@ -7,10 +7,13 @@
 pub mod checkout;
 mod count;
 pub mod elsewhere;
+mod folder;
 mod inside;
 mod own;
+mod start;
 pub mod strange;
 mod unkept;
+mod view;
 
 use std::ffi::{OsStr, OsString};
 use std::fs;
@@ -25,17 +28,20 @@ use crate::{Error, Result, at, process};
 pub(crate) use count::CopyNow;
 pub(crate) use inside::{blocked, none_inside, nothing_left, repository_inside, uncommitted_note};
 use own::Own;
+pub use start::{Answer, REASON, ask, in_a_new, in_the_persons_name, outside};
+use start::{output, printed};
 pub use unkept::{Unkept, unkept};
 pub(crate) use unkept::{branches as own_branches, has_commit, other_worktrees};
+pub use view::{Place, Settings, View};
 
 const REPOSITORY: &str = "repo.git";
 /// Of the paths that one command gets, in bytes. Every system that Flab runs on takes more.
 const MOST_ARGUMENTS: usize = 100_000;
 
-/// The full hash of a commit in the user's repository.
+/// The full hash of a commit in the user's repository. Nothing is fetched for it.
 pub async fn resolve(repository: &Path, commit: &str) -> Result<String> {
-    // Not part of a run yet, so nothing needs to find this process later.
-    let mut command = git(repository, repository);
+    let view = View::get(repository).await?;
+    let mut command = view.git_in(repository);
     command.args(["rev-parse", "--verify", "--quiet", "--end-of-options"]);
     command.arg(format!("{commit}^{{commit}}"));
     let hash = output(command).await.map_err(|_| {
@@ -49,7 +55,8 @@ pub async fn resolve(repository: &Path, commit: &str) -> Result<String> {
 
 /// The name of the branch that the checkout of this folder is on. None if it is on no branch.
 pub async fn branch_of(repository: &Path) -> Option<String> {
-    let mut command = git(repository, repository);
+    let view = View::get(repository).await.ok()?;
+    let mut command = view.git_in(repository);
     command.args(["symbolic-ref", "--quiet", "--short", "HEAD"]);
     let name = output(command).await.ok()?;
     Some(name.trim().to_owned()).filter(|name| !name.is_empty())
@@ -58,7 +65,8 @@ pub async fn branch_of(repository: &Path) -> Option<String> {
 /// The names in a folder of a commit, written `<commit>:./<path>`. The path counts from `repository`,
 /// which may be a folder inside one.
 pub async fn list(repository: &Path, folder: &str) -> Result<Vec<String>> {
-    let mut command = git(repository, repository);
+    let view = View::get(repository).await?;
+    let mut command = view.git_in(repository);
     command.args(["ls-tree", "-z", "--name-only", "--end-of-options", folder]);
     let names = output(command).await?;
     let names = names.split_terminator('\0');
@@ -68,20 +76,17 @@ pub async fn list(repository: &Path, folder: &str) -> Result<Vec<String>> {
 /// Those of these paths, from the top of the repository, that are files in the commit. `commit` can
 /// also be a tree.
 pub async fn files_among(repository: &Path, commit: &str, paths: &[String]) -> Result<Vec<String>> {
-    among(repository, None, commit, paths).await
+    let view = View::get(repository).await?;
+    among(|| view.git().into(), commit, paths).await
 }
 
 /// The same for a tree of the private copy of a run or a conversation.
 pub async fn files_in_copy(run_dir: &Path, tree: &str, paths: &[String]) -> Result<Vec<String>> {
-    among(run_dir, Some(Own::new(run_dir, tree)?), tree, paths).await
+    let own = Own::new(run_dir, tree)?;
+    among(|| own.owned(run_dir), tree, paths).await
 }
 
-async fn among(
-    place: &Path,
-    own: Option<Own>,
-    commit: &str,
-    paths: &[String],
-) -> Result<Vec<String>> {
+async fn among(git: impl Fn() -> Command, commit: &str, paths: &[String]) -> Result<Vec<String>> {
     let mut found = Vec::new();
     let mut paths = paths;
     while !paths.is_empty() {
@@ -93,18 +98,12 @@ async fn among(
         });
         let (now, later) = paths.split_at(fit.count().max(1));
         paths = later;
-        let mut command = match &own {
-            Some(own) => own.owned(place),
-            None => git(place, place),
-        };
+        let mut command = git();
         // Without this, a path with a sign such as `*` would stand for others.
         command.env("GIT_LITERAL_PATHSPECS", "1");
         command.args(["ls-tree", "-z", "--full-tree"]);
         command.args(["--end-of-options", commit, "--"]).args(now);
-        let listed = match &own {
-            Some(own) => own.output(command).await?,
-            None => output(command).await?,
-        };
+        let listed = output(command).await?;
         // A folder is listed as one, or as what is in it if another path goes there.
         let asked: std::collections::HashSet<_> = now.iter().map(String::as_str).collect();
         let files = listed.split_terminator('\0').filter_map(|entry| {
@@ -118,7 +117,8 @@ async fn among(
 
 /// The text of a file of a commit, written like in [`list`].
 pub async fn read(repository: &Path, file: &str) -> Result<String> {
-    let mut command = git(repository, repository);
+    let view = View::get(repository).await?;
+    let mut command = view.git_in(repository);
     command.args(["cat-file", "blob", file]);
     output(command).await
 }
@@ -126,18 +126,13 @@ pub async fn read(repository: &Path, file: &str) -> Result<String> {
 /// How the folder `b` in `place` differs from the folder `a` next to it, as `git diff` shows it. All
 /// files count as text.
 pub async fn compare(place: &Path) -> Result<String> {
-    let mut command = git(place, place);
+    let mut command = outside(place);
     command.args(["-c", "core.quotePath=false", "diff", "--no-index"]);
     command.args(["--no-prefix", "--no-color", "--no-renames", "--text"]);
     command.args(["--no-ext-diff", "--no-textconv", "--", "a", "b"]);
-    let output = command.output().await;
-    let output = output.map_err(|error| Error::Git(error.to_string()))?;
     // 1 means that there are differences.
-    if output.status.code().is_some_and(|code| code < 2) {
-        return Ok(with_both_sides(&String::from_utf8_lossy(&output.stdout)));
-    }
-    let message = String::from_utf8_lossy(&output.stderr);
-    Err(Error::Git(message.trim().to_owned()))
+    let printed = start::fed(command, &[], &[0, 1]).await?;
+    Ok(with_both_sides(&String::from_utf8_lossy(&printed)))
 }
 
 /// For a file that is only on one side, Git says `a/x a/x` or `b/x b/x` when it compares folders.
@@ -238,12 +233,21 @@ async fn clone(source: &Path, run_dir: &Path, worktree: &Path) -> Result<()> {
         }
     }
 
+    let view = View::for_run(run_dir, source).await?;
     let mut clone = git(run_dir, run_dir);
     clone.args(["clone", "--quiet", "--bare", "--shared", "--template="]);
     // Flab reads the engine's branch from files, so they have to be plain ones.
     clone.env("GIT_DEFAULT_REF_FORMAT", "files");
-    clone.arg("--").arg(source).arg(&repository);
+    // From a folder on this computer.
+    clone.env("GIT_ALLOW_PROTOCOL", "file");
+    clone.arg("--").arg(view.path()).arg(&repository);
     output(clone).await?;
+    view.place().still()?;
+    // Git wrote the place of the view there, which is gone soon.
+    let borrows = repository.join("objects/info/alternates");
+    let mut line = view.place().common_dir().join("objects").into_os_string();
+    line.push("\n");
+    fs::write(&borrows, line.as_bytes()).map_err(at(&borrows))?;
 
     // Otherwise `git push` would change the user's repository.
     let mut remote = git(run_dir, &repository);
@@ -334,14 +338,18 @@ async fn stage(own: &Own, worktree: &Path, commit: &str, index: &Path) -> Result
 async fn links(own: &Own, worktree: &Path, index: &Path) -> Result<Vec<OsString>> {
     let mut list = own.staged(worktree, index);
     list.args(["ls-files", "-z", "--stage"]);
-    let listed = own.printed(list).await?;
+    Ok(linked(&own.printed(list).await?))
+}
+
+/// The paths of the links to other repositories, in a list of entries with their modes in front.
+fn linked(listed: &[u8]) -> Vec<OsString> {
     let entries = listed.split(|byte| *byte == 0);
     let links = entries.filter(|entry| entry.starts_with(b"160000 "));
     let paths = links.filter_map(|entry| {
         let tab = entry.iter().position(|byte| *byte == b'\t')?;
         Some(OsStr::from_bytes(&entry[tab + 1..]).to_owned())
     });
-    Ok(paths.collect())
+    paths.collect()
 }
 
 /// `git add --all`, without looking at the linked paths.
@@ -401,11 +409,30 @@ async fn ignored_altogether(own: &Own, worktree: &Path) -> Vec<OsString> {
     }
     let mut read = own.owned(worktree);
     read.args(["config", "-z", "--file"]).arg(file);
-    read.args(["--get-regexp", r"^submodule\..*\.(path|ignore)$"]);
+    read.args(["--get-regexp", RULES]);
     // It fails if there is none.
     let listed = own.printed(read).await.unwrap_or_default();
+    let rules = rules_in(&listed).into_iter();
+    rules
+        .filter(|rule| rule.ignore.as_deref() == Some(b"all"))
+        .map(|rule| rule.path)
+        .collect()
+}
+
+/// What `.gitmodules` says where a linked repository is, and what to leave out of its changes.
+const RULES: &str = r"^submodule\..*\.(path|ignore)$";
+
+struct Rule {
+    /// As it begins in the name of a setting, such as `submodule.lib`.
+    name: Vec<u8>,
+    path: OsString,
+    ignore: Option<Vec<u8>>,
+}
+
+/// The answer of `git config -z` about [`RULES`].
+fn rules_in(listed: &[u8]) -> Vec<Rule> {
     let mut paths = Vec::new();
-    let mut ignored = Vec::new();
+    let mut ignored = std::collections::HashMap::new();
     for entry in listed.split(|byte| *byte == 0) {
         let Some(line) = entry.iter().position(|byte| *byte == b'\n') else {
             continue;
@@ -413,16 +440,16 @@ async fn ignored_altogether(own: &Own, worktree: &Path) -> Vec<OsString> {
         let (key, value) = (&entry[..line], &entry[line + 1..]);
         if let Some(name) = key.strip_suffix(b".path") {
             paths.push((name, value));
-        } else if let Some(name) = key.strip_suffix(b".ignore")
-            && value == b"all"
-        {
-            ignored.push(name);
+        } else if let Some(name) = key.strip_suffix(b".ignore") {
+            ignored.insert(name, value);
         }
     }
-    let paths = paths.into_iter().filter(|(name, _)| ignored.contains(name));
-    paths
-        .map(|(_, path)| OsStr::from_bytes(path).to_owned())
-        .collect()
+    let rules = paths.into_iter().map(|(name, path)| Rule {
+        name: name.to_vec(),
+        path: OsStr::from_bytes(path).to_owned(),
+        ignore: ignored.get(name).map(|ignore| ignore.to_vec()),
+    });
+    rules.collect()
 }
 
 /// The paths that the commit links to another repository.
@@ -430,14 +457,7 @@ async fn links_of(run_dir: &Path, commit: &str) -> Result<Vec<OsString>> {
     let own = Own::new(run_dir, commit)?;
     let mut list = own.owned(run_dir);
     list.args(["ls-tree", "-r", "-z", "--full-tree", commit]);
-    let listed = own.printed(list).await?;
-    let links = listed.split(|byte| *byte == 0);
-    let links = links.filter(|entry| entry.starts_with(b"160000 "));
-    let paths = links.filter_map(|entry| {
-        let tab = entry.iter().position(|byte| *byte == b'\t')?;
-        Some(OsStr::from_bytes(&entry[tab + 1..]).to_owned())
-    });
-    Ok(paths.collect())
+    Ok(linked(&own.printed(list).await?))
 }
 
 /// What a working copy holds, for a person to see.
@@ -575,9 +595,11 @@ pub(crate) async fn commit_tree(
     }
     let own = Own::new(run_dir, parent)?;
     let mut commit = own.owned(run_dir);
+    let view = View::for_run(run_dir, repository).await?;
     for role in ["AUTHOR", "COMMITTER"] {
         // Asked there, because the user can have a different identity for each repository.
-        let mut identity = git(run_dir, repository);
+        let mut identity = view.git();
+        in_the_persons_name(&mut identity);
         identity.args(["var", &format!("GIT_{role}_IDENT")]);
         let identity = output(identity).await?;
         let (name, email) = identity
@@ -598,7 +620,10 @@ pub(crate) async fn descends(
     ancestor: &str,
     commit: &str,
 ) -> bool {
-    let mut command = git(run_dir, repository);
+    let Ok(view) = View::for_run(run_dir, repository).await else {
+        return false;
+    };
+    let mut command = view.git();
     command.args(["merge-base", "--is-ancestor", ancestor, commit]);
     output(command).await.is_ok()
 }
@@ -609,7 +634,8 @@ pub(crate) async fn branches(
     repository: &Path,
     prefix: &str,
 ) -> Result<Vec<Branch>> {
-    let mut command = git(run_dir, repository);
+    let view = View::for_run(run_dir, repository).await?;
+    let mut command = view.git();
     command.args(["for-each-ref", "--format=%(objectname) %(refname:lstrip=2)"]);
     command.arg(format!("refs/heads/{prefix}/"));
     let branches = output(command).await?;
@@ -635,11 +661,36 @@ pub(crate) async fn create_branch(
     is_fetched: bool,
     branch: &Branch,
 ) -> Result<()> {
+    let view = View::for_run(run_dir, repository).await?;
+    let is_gone = || {
+        Error::Git(format!(
+            "{} isn't the repository any more that this work began in, so Flab made no branch there",
+            view.place().folder().display()
+        ))
+    };
+    if !is_fetched {
+        let mut has = view.git();
+        has.args(["cat-file", "-e", &format!("{start}^{{commit}}")]);
+        output(has).await.map_err(|_| is_gone())?;
+    }
+    // Written by `clone`. What was fetched lies between the two.
+    let from = if is_fetched {
+        crate::run::FETCHED
+    } else {
+        REPOSITORY
+    };
+    let borrows = run_dir.join(from).join("objects/info/alternates");
+    let borrows = folder::plain(&borrows, 10_000).unwrap_or_default();
+    let borrows = Path::new(OsStr::from_bytes(borrows.trim_ascii_end()));
+    let objects = fs::canonicalize(view.place().common_dir().join("objects")).ok();
+    if fs::canonicalize(borrows).ok() != objects {
+        return Err(is_gone());
+    }
     // The private repository gets a pack of the result, which is then copied object by object.
     let packs = run_dir.join(REPOSITORY).join("objects/pack/pack");
     let revisions = run_dir.join("result.revisions");
     let known = if is_fetched {
-        let mut list = git(run_dir, repository);
+        let mut list = view.git();
         list.args(["for-each-ref", "--format=^%(objectname)"]);
         output(list).await?
     } else {
@@ -657,52 +708,31 @@ pub(crate) async fn create_branch(
     pack.push(format!("-{}.pack", hash.trim()));
     let pack = PathBuf::from(pack);
 
-    let mut read = git(run_dir, repository);
+    let name = format!("refs/heads/{}", branch.name);
+    view.check_for_writing(&name)?;
+    let mut read = view.git();
     read.args(["unpack-objects", "-q"]);
     read.stdin(fs::File::open(&pack).map_err(at(&pack))?);
     output(read).await?;
 
-    let mut update = git(run_dir, repository);
+    view.check_for_writing(&name)?;
+    let mut update = view.git();
     update.args(["-c", "core.logAllRefUpdates=false", "update-ref"]);
-    update.arg(format!("refs/heads/{}", branch.name));
+    // One that is only a name for another branch is there already.
+    update.args(["--no-deref", "-m", REASON, &name]);
     // All zeros means that it must not exist yet.
     update.arg(&branch.commit);
     update.arg("0".repeat(branch.commit.len()));
     output(update).await?;
-    Ok(())
+    view.place().still()
 }
 
-/// Git without the user's hooks, background helpers or relative worktree paths, which older
-/// versions of git can't read.
+/// Git for a run, in a folder that Flab made. It reads the settings of a repository there, so for
+/// one that an engine could have changed there is [`Own`], and for the person's own [`View`].
 fn git(run_dir: &Path, dir: &Path) -> Command {
-    let mut command = process::command("git", run_dir, dir);
-    command.args(["-c", "core.hooksPath=/dev/null"]);
-    command.args(["-c", "core.fsmonitor=false"]);
-    command.args(["-c", "worktree.useRelativePaths=false"]);
+    let mut command = Command::from(start::git(dir));
+    command.env(process::RUN_DIR, run_dir).kill_on_drop(true);
     command
-}
-
-async fn output(command: Command) -> Result<String> {
-    let printed = printed(command).await?;
-    Ok(String::from_utf8_lossy(&printed).into_owned())
-}
-
-async fn printed(mut command: Command) -> Result<Vec<u8>> {
-    let output = command.output().await.map_err(|error| {
-        // The same error says that the folder to start in is missing.
-        let folder = command.as_std().get_current_dir();
-        if error.kind() == io::ErrorKind::NotFound && folder.is_none_or(Path::is_dir) {
-            Error::Git("it isn't on the PATH of the runner".into())
-        } else {
-            Error::Git(error.to_string())
-        }
-    })?;
-    if output.status.success() {
-        Ok(output.stdout)
-    } else {
-        let message = String::from_utf8_lossy(&output.stderr);
-        Err(Error::Git(message.trim().to_owned()))
-    }
 }
 
 #[cfg(test)]
