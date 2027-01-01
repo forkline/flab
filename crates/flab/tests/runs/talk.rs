@@ -566,6 +566,8 @@ fn the_same_key_is_the_same_conversation_only_with_the_same_choices() {
 fn a_conversation_begins_only_in_the_folder_that_the_person_saw() {
     let one = || json!([{"say": "one"}]);
     let bench = Bench::talking(&json!([one(), one(), one(), one(), one(), one()]));
+    // The products are in the other one only if they are committed.
+    bench.commit("flab");
     for name in ["shop", "flab"] {
         bench.git("", &["clone", "--quiet", name, &format!("moved-{name}")]);
     }
