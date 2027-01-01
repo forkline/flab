@@ -46,8 +46,8 @@ const answers = (page: Page) => talk(page).getByRole('article', { name: /^Answer
 const isTaken = (page: Page, name: string) => expect(row(page, name)).toContainText(' × ')
 
 /** What the engine got, in all its turns. */
-const got = (bench: Bench): { mimeType: string; data: string }[] =>
-  JSON.parse(readFileSync(bench.path('talk.json'), 'utf8')).pictures ?? []
+const got = (bench: Bench, engine = 'talk'): { mimeType: string; data: string }[] =>
+  JSON.parse(readFileSync(bench.path(`${engine}.json`), 'utf8')).pictures ?? []
 const prompts = (bench: Bench): string[] =>
   JSON.parse(readFileSync(bench.path('talk.json'), 'utf8')).prompts ?? []
 /** How large a PNG is. */
@@ -604,7 +604,7 @@ for (const [width, height] of [
     await click(page, 'Remove “scan.tiff”')
     await write(page, 'And here?')
     await ended(bench, 2)
-    expect(got(bench)).toHaveLength(1)
+    expect(got(bench, 'opencode')).toHaveLength(1)
   })
 
 test('a name is a stranger’s text, at the field and in the message', async ({ page, create }) => {
