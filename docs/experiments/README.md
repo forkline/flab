@@ -114,7 +114,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 157 | [Why did a preview have no height, and why was the end of a long diff out of view?](0157-a-panel-that-was-replaced-and-a-key-that-was-too-fast.md) | Both tests were at fault. One measured a panel while the preview took its place. The other pressed `End` 2 ms after the diff got the keyboard, and WebKit then doesn't bring it into view. |
 | 158 | [Can Git work in a repository without reading its settings?](0158-git-without-the-settings-of-a-folder.md) | Yes, with a folder of its own for them and links to the rest. It costs about 2 ms. |
 | 160 | [Why didn't a place stay chosen that was chosen right after the page opened?](0160-a-place-chosen-right-after-the-page-opens.md) | The first look at the folder cleared the choice, and it waited for Flab's events. Now a choice belongs to its product, and only another product clears it. |
-| 161 | [Where does the first letter go that somebody types after a press in a tool?](0161-the-first-letter-after-a-press-in-a-tool.md) | In Chromium, Flab still took the keyboard out of the tool for some milliseconds, and the letter went to no field. Now Flab waits up to 50 ms for the word of the press. |
+| 162 | [Where does the first letter go that somebody types after a press in a tool?](0162-the-first-letter-after-a-press-in-a-tool.md) | In Chromium, Flab still took the keyboard out of the tool for some milliseconds, and the letter went to no field. Now Flab waits up to 50 ms for the word of the press. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

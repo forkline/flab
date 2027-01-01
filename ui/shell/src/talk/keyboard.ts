@@ -124,7 +124,7 @@ export const isBrought = (frame: Element) => frame === meant
  * So long Flab waits for the word of a press before it takes the keyboard out of a tool. Nearly always
  * the word comes some milliseconds after the keyboard went there, and in Chromium too late for a
  * timer that is due at once. The keyboard would go out and back, and a key in between would be lost. See
- * `docs/experiments/0161-the-first-letter-after-a-press-in-a-tool.md`.
+ * `docs/experiments/0162-the-first-letter-after-a-press-in-a-tool.md`.
  */
 const wordIsDue = 50
 

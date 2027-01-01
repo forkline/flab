@@ -1,4 +1,4 @@
-# 161. Where does the first letter go that somebody types after a press in a tool?
+# 162. Where does the first letter go that somebody types after a press in a tool?
 
 1 January 2027 · Chromium 1260 and WebKit 2413 from Playwright 1.66.1, on a Linux computer
 
