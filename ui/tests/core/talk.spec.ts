@@ -2015,6 +2015,136 @@ test('a first message that nothing changed for arrives once when Flab is back', 
   expect(await conversationsOf(bench)).toHaveLength(1)
 })
 
+/** The settings name another folder with the same commit. The page hears of it once it is let go. */
+async function moveAway(page: Page, bench: Bench, name = 'shop') {
+  const moved = bench.path('moved')
+  bench.git('', 'clone', '--quiet', bench.path(name), moved)
+  const release = await hold(page, /\/api\/(products\/shop\/place|flab-place)(\?|$)/, 'GET')
+  bench.changeSettings(
+    name === 'shop' ? { repositories: { 'example.com/shop': moved } } : { flab_repository: moved },
+  )
+  return { moved, release }
+}
+
+for (const [title, where] of [
+  ['your own folder', /^In my own folder/],
+  ['a private copy', /^In a private copy/],
+  ['your Flab repository', undefined],
+] as const)
+  test(`a first message never begins in another folder than the page shows: ${title}`, async ({
+    page,
+    create,
+  }) => {
+    const bench = await create({ talk: [[{ say: 'Here.' }]] })
+    await bench.serve()
+    await openTalk(page, bench)
+    const name = where ? 'shop' : 'flab'
+    if (where) await choosePlace(page, where)
+    else await chooseAbout(page, /^Your Flab repository/)
+    const mine = where?.test('In a private copy')
+      ? press(page, 'Where it works: In a private copy')
+      : press(page, new RegExp(`^Where it works: In your own folder, ${bench.path(name)}`))
+    await expect(mine).toBeVisible()
+    const { moved, release } = await moveAway(page, bench, name)
+    await write(page, 'Look')
+    await expect(alert(page)).toContainText(
+      `${bench.path(name)} any more. It is ${moved} now, so nothing began`,
+    )
+    await expect(field(page)).toHaveValue('Look')
+    expect(await conversationsOf(bench)).toHaveLength(0)
+    release()
+    await expect(await openWhere(page)).toContainText(moved)
+    await page.keyboard.press('Escape')
+    await click(page, 'Send')
+    await expect(answers(page)).toHaveText('Here.')
+    const [one, ...others] = await conversationsOf(bench)
+    expect(others).toEqual([])
+    const { place } = await bench.flab('show', one.ref.id)
+    expect(place.path ?? place.repository).toBe(moved)
+  })
+
+test('a first message that is sent again when Flab is back stays out of another folder', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'Here.' }]] })
+  const server = await bench.serve()
+  await openTalk(page, bench)
+  await choosePlace(page, /^In my own folder/)
+  await expect(inMine(page, bench.path('shop'))).toBeVisible()
+  const { lose, tries } = await onItsWay(page, false)
+  await begin(page, 'Look')
+  await server.stop()
+  lose()
+  await expect(alert(page)).toContainText('this page asks again when Flab is back')
+  const { moved, release } = await moveAway(page, bench)
+  await bench.serve(server.port)
+  await expect(alert(page)).toContainText(`It is ${moved} now, so nothing began`)
+  expect(tries.count).toBe(2)
+  expect(await conversationsOf(bench)).toHaveLength(0)
+  release()
+  await expect(inMine(page, moved)).toBeVisible()
+  await click(page, 'Send')
+  await expect(strip(page).locator('.where')).toContainText(moved)
+  expect(await conversationsOf(bench)).toHaveLength(1)
+})
+
+const lookAbove = 'Look above before you send this one.'
+
+/** The first message arrived, nobody knows it, and the place is another one since. */
+async function arrivedElsewhere(page: Page, bench: Bench) {
+  await expect(press(page, 'Where it works: In a private copy')).toBeVisible()
+  const { lose } = await onItsWay(page, true)
+  await begin(page, 'Look')
+  await expect.poll(() => conversationsOf(bench)).toHaveLength(1)
+  await choosePlace(page, /^In an empty folder/)
+  lose()
+  await expect(alert(page)).toContainText('That can’t send it twice.')
+}
+
+test('words that change after a first message that may have arrived can begin a second one, and the page says so', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: twice })
+  await bench.serve()
+  await openTalk(page, bench)
+  await arrivedElsewhere(page, bench)
+  await field(page).press('End')
+  // It stays there while the person goes on.
+  for (const letter of ['e', 'd']) {
+    await field(page).press(letter)
+    await expect(alert(page)).toContainText(lookAbove)
+    await expect(alert(page)).not.toContainText('twice')
+  }
+  expect((await beginsAnother(page, bench)).place.type).toBe('empty')
+})
+
+test('a card that is removed after a first message that may have arrived makes it another one, and the page says so', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: twice })
+  bench.write('flab/products/shop/notes/money.md', 'In cents.\n')
+  bench.commit('flab')
+  await bench.serve()
+  await openTalk(page, bench)
+  await expect(strip(page).getByText('1 card goes along.')).toBeAttached()
+  await arrivedElsewhere(page, bench)
+  const remove = strip(page).getByRole('button', { name: /^Remove “/ })
+  await untilItCounts(remove)
+  await remove.click()
+  await expect(remove).toHaveCount(0)
+  await expect(alert(page)).toContainText(lookAbove)
+  await expect(alert(page)).not.toContainText('twice')
+  expect(await conversationsOf(bench)).toHaveLength(1)
+  // Without any words, there is nothing that could be sent twice.
+  await field(page).fill('')
+  await expect(alert(page)).toHaveCount(0)
+  await field(page).fill('Another')
+  await expect(alert(page)).toHaveCount(0)
+})
+
 test('an interrupted one says why, and what happens next', async ({ page, create }) => {
   const bench = await create({ talk: [[{ say: 'Half' }], [{ say: 'Again.' }]] })
   const id = await bench.talk('First')

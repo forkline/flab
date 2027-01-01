@@ -15,7 +15,7 @@
 //! | `GET /api/conversations/search?text=&product=` | Where the words are: [`crate::Found`] |
 //! | `POST /api/conversations/{id}/remove-copy` | Says what would be lost, and with its `sure` removes the private copy: [`crate::Removal`] |
 //! | `POST /api/conversations/{id}/delete` | The same for all of the conversation |
-//! | `POST /api/conversations` | Makes one with its first message, from [`NewConversation`]. It needs a `key`. The same request with the same key gives the one that is there. Another one with that key gets 409 with its id in `conversation`, and nothing starts. `works_on` is only for a person on Flab's page |
+//! | `POST /api/conversations` | Makes one with its first message, from [`NewConversation`]. It needs a `key`. The same request with the same key gives the one that is there. Another one with that key gets 409 with its id in `conversation`, and nothing starts. So does one whose place has a folder in `seen` that the settings no longer name, without an id. `works_on` is only for a person on Flab's page |
 //! | `GET /api/conversations/{id}` | Everything about one but its entries: [`crate::Conversation`] |
 //! | `GET /api/attention` | What you did with each conversation: [`crate::Attention`]. Only for Flab's page |
 //! | `POST /api/conversations/{id}/attention` | Writes one [`crate::Fact`] about one, and returns its [`crate::Attended`]. Only for Flab's page |

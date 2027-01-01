@@ -66,6 +66,10 @@ export interface ChangedFile {
   stays?: string
 }
 
+/**
+ * `seen` is the folder that the page shows. Flab only compares it, and begins nothing if its settings
+ * name another one now.
+ */
 export type NewPlace =
   | {
       type: 'copy'
@@ -73,10 +77,11 @@ export type NewPlace =
       commit: string | undefined
       taken: string[]
       included: string[]
+      seen: string
     }
-  | { type: 'folder'; repository: string }
+  | { type: 'folder'; repository: string; seen: string }
   /** Your Flab repository itself. Which folder that is, only Flab says. */
-  | { type: 'flab' }
+  | { type: 'flab'; seen: string }
   | { type: 'empty' }
 
 export interface NewTalk {

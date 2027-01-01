@@ -307,7 +307,8 @@ pub struct NewConversation {
     pub title: Option<String>,
     /// Any text that is new for each conversation a person wants. Asking twice with the same key
     /// makes one, so a client that got no reply can safely ask again. With another message, place,
-    /// engine, model or mode it is refused, and the refusal names the conversation that is there.
+    /// engine, model, mode or workspace it is refused, and the refusal names the conversation that
+    /// is there.
     pub key: Option<String>,
     /// The id of the work item that it works on. Only a person on Flab's page can say that.
     pub works_on: Option<String>,
@@ -338,15 +339,26 @@ pub enum NewPlace {
         /// `.worktreeinclude` names.
         #[serde(default)]
         included: Option<Vec<String>>,
+        /// The folder of the repository that the person saw, if somebody did. It is only compared:
+        /// if the settings name another one now, nothing starts.
+        #[serde(default)]
+        seen: Option<PathBuf>,
     },
     /// The person's own checkout.
     Folder {
         #[serde(default)]
         repository: Option<String>,
+        /// As for a copy.
+        #[serde(default)]
+        seen: Option<PathBuf>,
     },
-    /// The person's Flab repository itself, only without a product. It takes no path: the folder is
-    /// the one that the settings name.
-    Flab {},
+    /// The person's Flab repository itself, only without a product. The folder is always the one that
+    /// the settings name.
+    Flab {
+        /// As for a copy.
+        #[serde(default)]
+        seen: Option<PathBuf>,
+    },
     Empty {},
 }
 
@@ -1041,10 +1053,6 @@ impl Core {
             // What was asked for, and not what came of it: a default or the checkout can have
             // moved on since, and the same request is still the same.
             || talk::Conversation::load(&dir)?.asked != Some(asked(new))
-            || new.workspace.as_ref().is_some_and(|wish| {
-                let bound = conversation.summary.workspace.as_ref();
-                bound.is_none_or(|bound| wish.name.is_some() && bound.name != wish.name)
-            })
         {
             return Err(used_before(id));
         }
@@ -1097,9 +1105,13 @@ impl Core {
 
     async fn place(&self, settings: &Settings, new: &NewConversation) -> Result<Place> {
         let Some(product) = &new.product else {
-            return match new.place {
+            return match &new.place {
                 None | Some(NewPlace::Empty {}) => Ok(Place::Empty),
-                Some(NewPlace::Flab {}) => own_folder(flab_folder_of(settings)?, true).await,
+                Some(NewPlace::Flab { seen }) => {
+                    let folder = flab_folder_of(settings)?;
+                    still_there("your Flab repository", &folder, seen.as_deref())?;
+                    own_folder(folder, true).await
+                }
                 Some(_) => Err(Error::Invalid(
                     "without a `product`, a conversation works in an empty folder or in your Flab \
                      repository"
@@ -1113,15 +1125,17 @@ impl Core {
             commit: None,
             taken: Vec::new(),
             included: None,
+            seen: None,
         };
-        let (repository, commit, taken, included) = match new.place.clone().unwrap_or(copy) {
+        let (repository, commit, taken, included, seen) = match new.place.clone().unwrap_or(copy) {
             NewPlace::Empty {} => return Ok(Place::Empty),
-            NewPlace::Flab {} => {
+            NewPlace::Flab { .. } => {
                 let message = "your Flab repository is chosen without a `product`";
                 return Err(Error::Invalid(message.to_owned()));
             }
-            NewPlace::Folder { repository } => {
-                let (_, folder) = settings.one_repository_of(&product, repository.as_deref())?;
+            NewPlace::Folder { repository, seen } => {
+                let (name, folder) = settings.one_repository_of(&product, repository.as_deref())?;
+                still_there(name, folder, seen.as_deref())?;
                 let path = folder.canonicalize().map_err(at(folder))?;
                 return own_folder(path, false).await;
             }
@@ -1130,9 +1144,11 @@ impl Core {
                 commit,
                 taken,
                 included,
-            } => (repository, commit, taken, included),
+                seen,
+            } => (repository, commit, taken, included, seen),
         };
-        let (_, folder) = settings.one_repository_of(&product, repository.as_deref())?;
+        let (name, folder) = settings.one_repository_of(&product, repository.as_deref())?;
+        still_there(name, folder, seen.as_deref())?;
         let now = talk::checkout(folder).await?;
         let now_included = || now.included.iter().map(|one| one.path.as_str());
         for path in &taken {
@@ -1369,6 +1385,18 @@ fn flab_folder_of(settings: &Settings) -> Result<PathBuf> {
     }
 }
 
+/// Refuses if the person saw another folder than the one that the settings name.
+fn still_there(what: &str, folder: &Path, seen: Option<&Path>) -> Result<()> {
+    match seen {
+        Some(seen) if seen != folder => Err(Error::Conflict(format!(
+            "the folder of {what} isn't {} any more. It is {} now, so nothing began",
+            seen.display(),
+            folder.display()
+        ))),
+        _ => Ok(()),
+    }
+}
+
 /// A folder of the person's own, in which an engine works.
 async fn own_folder(path: PathBuf, flab: bool) -> Result<Place> {
     // It doesn't have to be a repository.
@@ -1413,18 +1441,28 @@ fn asked(new: &NewConversation) -> Value {
             commit,
             taken,
             included,
+            seen,
         } => json!({
             "type": "copy",
             "repository": repository,
             "commit": commit,
             "taken": sorted(taken),
             "included": included.as_deref().map(sorted),
+            "seen": seen,
         }),
-        NewPlace::Folder { repository } => json!({"type": "folder", "repository": repository}),
-        NewPlace::Flab {} => json!({"type": "flab"}),
+        NewPlace::Folder { repository, seen } => {
+            json!({"type": "folder", "repository": repository, "seen": seen})
+        }
+        NewPlace::Flab { seen } => json!({"type": "flab", "seen": seen}),
         NewPlace::Empty {} => json!({"type": "empty"}),
     });
-    json!({"place": place, "engine": new.engine, "model": new.model, "mode": new.mode})
+    json!({
+        "place": place,
+        "engine": new.engine,
+        "model": new.model,
+        "mode": new.mode,
+        "workspace": new.workspace,
+    })
 }
 
 fn used_before(id: &str) -> Error {
@@ -1718,7 +1756,10 @@ mod tests {
             let core = &core;
             async move { core.talk(new, &Asker::page(None)).await }
         };
-        let folder = || NewPlace::Folder { repository: None };
+        let folder = || NewPlace::Folder {
+            repository: None,
+            seen: None,
+        };
         let failed = ask(folder()).await.unwrap_err();
         assert!(matches!(failed, Error::Failed(_)), "{failed}");
         assert_eq!(starts(), "x\n");

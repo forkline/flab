@@ -209,11 +209,12 @@ export class Wish {
     const type = this.type(product)
     if (type === 'empty') return { type }
     // Only once the person can see which folder it is.
-    if (type === 'flab') return this.looksAtFlab && this.where ? { type } : undefined
+    if (type === 'flab')
+      return this.looksAtFlab && this.where ? { type, seen: this.where.folder } : undefined
     const where = this.at(product)
     if (!where || !type) return
-    const { repository, commit, included } = where
-    if (type === 'folder') return { type, repository }
+    const { repository, commit, included, folder: seen } = where
+    if (type === 'folder') return { type, repository, seen }
     return {
       type,
       repository,
@@ -221,6 +222,7 @@ export class Wish {
       taken: [...this.taken],
       // Those that the person saw, and no others.
       included: included.map(({ path }) => path),
+      seen,
     }
   }
 
@@ -228,8 +230,9 @@ export class Wish {
   sign(product: string) {
     const place = this.place(product)
     const repository = place && 'repository' in place ? place.repository : undefined
+    const seen = place && 'seen' in place ? place.seen : undefined
     const { engine, model, mode } = this
-    return JSON.stringify([product, place?.type, repository, engine, model, mode])
+    return JSON.stringify([product, place?.type, repository, seen, engine, model, mode])
   }
 
   /** Changes when other files would be there, such as after a commit. */

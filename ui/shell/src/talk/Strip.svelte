@@ -456,6 +456,8 @@ interface Outgoing {
 /** What was sent and not answered yet. */
 let outgoing = $state.raw<Outgoing>()
 let phase = $state<'writing' | 'sending' | 'unknown'>('writing')
+/** The key of a message that may have arrived, and that nobody sends again by itself, by draft. */
+let unsure = $state.raw<Record<string, string | undefined>>({})
 /**
  * A message is on its way to this conversation, so what the line said before may be over. Not while
  * Flab doesn’t answer: nobody knows then how long this takes.
@@ -923,14 +925,30 @@ $effect(() => {
     : isStill(outgoing)
   const changed = changedSince(outgoing)
   if (isSame && !changed) return
+  unsure = { ...unsure, [draftId]: outgoing.key }
   outgoing = undefined
   phase = 'writing'
-  report(
-    draftId,
-    isSame
-      ? `Flab didn’t answer, so your message may have arrived or not. ${changed}, so Flab doesn’t send it again by itself. Look below, and send it if that’s right. That can’t send it twice.`
-      : 'Flab didn’t answer for your first message, so it may have arrived or not. Flab doesn’t send it again. Look above before you send this one.',
-  )
+  if (isSame)
+    report(
+      draftId,
+      `Flab didn’t answer, so your message may have arrived or not. ${changed}, so Flab doesn’t send it again by itself. Look below, and send it if that’s right. That can’t send it twice.`,
+    )
+})
+
+// With another key it is another message, which can begin a second one. It is said until that is sent.
+$effect(() => {
+  const id = draftId
+  const before = unsure[id]
+  const now = draft?.key
+  if (!before || phase !== 'writing' || now === before) return
+  untrack(() => {
+    if (!now) unsure = { ...unsure, [id]: undefined }
+    report(
+      id,
+      now &&
+        'Flab didn’t answer for your first message, so it may have arrived or not. Flab doesn’t send it again. Look above before you send this one.',
+    )
+  })
 })
 
 /**
@@ -962,6 +980,7 @@ async function deliver() {
   const mine = outgoing
   if (!mine) return
   phase = 'sending'
+  unsure = { ...unsure, [mine.id]: undefined }
   report(mine.id)
   const result = await mine.send()
   if (outgoing !== mine) return

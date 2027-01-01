@@ -561,6 +561,84 @@ fn the_same_key_is_the_same_conversation_only_with_the_same_choices() {
     );
 }
 
+/// The settings can change between what a person saw and what they send.
+#[test]
+fn a_conversation_begins_only_in_the_folder_that_the_person_saw() {
+    let one = || json!([{"say": "one"}]);
+    let bench = Bench::talking(&json!([one(), one(), one(), one(), one(), one()]));
+    for name in ["shop", "flab"] {
+        bench.git("", &["clone", "--quiet", name, &format!("moved-{name}")]);
+    }
+    let server = bench.serve();
+    let shop = |kind: &str, seen: &str| {
+        json!({
+            "text": "Go", "key": format!("{kind} {seen}"), "product": "shop",
+            "place": {"type": kind, "seen": bench.path(seen)},
+        })
+    };
+    let flab = |seen: &str| {
+        json!({
+            "text": "Go", "key": seen, "place": {"type": "flab", "seen": bench.path(seen)},
+        })
+    };
+    let ask = |body: &Value| server.request("POST", "/api/conversations", Some(body));
+    let count = || {
+        let list = server.get("/api/conversations");
+        list["conversations"].as_array().unwrap().len()
+    };
+    let refuses = |body: &Value, now: &str| {
+        let (status, refused) = ask(body);
+        assert_eq!(status, 409, "{body}: {refused}");
+        assert_eq!(refused.get("conversation"), None, "{body}: {refused}");
+        let now = format!("It is {} now", bench.path(now).display());
+        assert!(
+            refused["error"].as_str().unwrap().contains(&now),
+            "{refused}"
+        );
+    };
+    let before = [shop("folder", "shop"), shop("copy", "shop"), flab("flab")];
+    let after = [
+        shop("folder", "moved-shop"),
+        shop("copy", "moved-shop"),
+        flab("moved-flab"),
+    ];
+    for (body, now) in after.iter().zip(["shop", "shop", "flab"]) {
+        refuses(body, now);
+    }
+    assert_eq!(count(), 0);
+    let begun = before
+        .each_ref()
+        .map(|body| id(&server.post("/api/conversations", body)));
+
+    bench.change_settings(|settings| {
+        settings["repositories"]["example.com/shop"] = json!(bench.path("moved-shop"));
+        settings["flab_repository"] = json!(bench.path("moved-flab"));
+    });
+    // Those that had arrived are still the same, wherever the settings lead now.
+    for (body, own) in before.iter().zip(&begun) {
+        assert_eq!(id(&server.post("/api/conversations", body)), *own);
+        // The same key with what the person sees now is another request.
+        let mut other = body.clone();
+        other["place"]["seen"] = json!(bench.path("moved-shop"));
+        let (status, refused) = ask(&other);
+        assert_eq!((status, &refused["conversation"]), (409, &json!(own)));
+    }
+    for (body, now) in before
+        .iter()
+        .zip(["moved-shop", "moved-shop", "moved-flab"])
+    {
+        let mut new = body.clone();
+        new["key"] = json!(format!("{} again", body["key"]));
+        refuses(&new, now);
+    }
+    assert_eq!(count(), 3);
+    for body in &after {
+        let (status, made) = ask(body);
+        assert_eq!(status, 200, "{body}: {made}");
+    }
+    assert_eq!(count(), 6);
+}
+
 #[test]
 fn a_conversation_from_a_terminal() {
     let bench = Bench::talking(&json!([

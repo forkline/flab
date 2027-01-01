@@ -75,9 +75,11 @@ Two conversations in "my folder" are allowed. Where you choose the place, and in
 
 What you choose is for the product that it was chosen for, also before Flab has looked there. A file that you ticked is one of that repository, and never the one of the same name in another.
 
-If nobody answers for a first message, the page sends it again by itself only while the place, the engine, the model, the mode and the commit are what they were. Otherwise it says what changed, keeps the message, and waits until you press "Send", which sends it with what the page shows then.
+If nobody answers for a first message, the page sends it again by itself only while everything that it was chosen with is what it was: the place with its repository, folder, commit and files, the engine, the model and the mode. Otherwise it says what changed, keeps the message, and waits until you press "Send", which sends it with what the page shows then. If you change the words or the cards after that, it is another message, which can begin a second conversation. The page says so, and tells you to look above first.
 
-It keeps its key, also after the page was opened again, so the core knows a message that had arrived. The core keeps what each conversation was asked for with: the place with its repository, commit and files, the engine, the model and the mode, as they came. It compares that, and not what became of it, because a default or the checkout can have moved on since.
+The page also sends the folder that it shows. The core never works there because of that: the folder is always the one that your settings name. If that is another one than the page showed, the core says both and begins nothing, and the page looks again.
+
+It keeps its key, also after the page was opened again, so the core knows a message that had arrived. The core keeps what each conversation was asked for with: the place with its repository, folder, commit and files, the engine, the model, the mode and the workspace, as they came. It compares that, and not what became of it, because a default or the checkout can have moved on since.
 
 | The same key comes with | What the core does |
 | --- | --- |
