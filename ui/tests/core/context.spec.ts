@@ -21,6 +21,22 @@ import {
   write,
 } from './talking.ts'
 
+/**
+ * How many pixels of its height nobody can see. The browser takes the part in view in whole pixels,
+ * and lines of text can end between two. So something that is wholly there can miss less than one.
+ */
+const hiddenHeight = (what: Locator) =>
+  what.evaluate(
+    (element) =>
+      new Promise<number>((done) => {
+        const observer = new IntersectionObserver(([seen]) => {
+          observer.disconnect()
+          done((1 - seen.intersectionRatio) * seen.boundingClientRect.height)
+        })
+        observer.observe(element)
+      }),
+  )
+
 const sizes = [
   [1280, 800],
   [390, 844],
@@ -275,7 +291,7 @@ test('the list says what each command does, in words that are not Flab’s, also
       await item.scrollIntoViewIfNeeded()
       await expect(item).toBeInViewport()
       // Whose words they are stays in view, however far down somebody reads.
-      await expect(whose).toBeInViewport({ ratio: 1 })
+      await expect.poll(() => hiddenHeight(whose)).toBeLessThan(1)
     }
     expect(await menu(page).evaluate((list) => list.scrollWidth - list.clientWidth)).toBe(0)
     // It chose nothing, and a press more closes it.
