@@ -45,7 +45,7 @@ The branch `conversation-window` already makes the conversation the page of Work
 
 - **The list** gets what [part 9 of making by talking](live-making.md#9-what-a-list-says-and-what-you-did-with-it) proposes: what is new, what failed, pin, later, done. The [queue](live-making.md#the-queue) uses the same facts and the same order.
 - **A change, its review and a pull request** are ordinary tools beside the conversation. Anybody can replace them.
-- **A terminal, a web preview, notifications and keys** can't be tools ([0014](../decisions/0014-isolated-tools.md), [0016](../decisions/0016-named-commands.md)). They belong to Flab's own page and window.
+- **A terminal, a web preview, notifications and keys** can't be tools ([0014](../decisions/0014-isolated-tools.md), [0016](../decisions/0016-named-commands.md)). They belong to Flab itself: to its page, its window or its server.
 
 ### The arrangement of Work
 
@@ -91,7 +91,7 @@ Each question has a proposal, and is decided before the part that needs it. That
 | # | Question | Proposal | Changes | Before |
 | --- | --- | --- | --- | --- |
 | D6 | Do the list and the [queue](../decisions/0019-today.md#the-queue-one-after-the-other) work as proposed? | **Agreed on 30 December 2026** | [0019](../decisions/0019-today.md), [0061](../decisions/0061-a-conversation.md) | W1 |
-| D7 | [The plan](../plan.md#v3) has notifications in V3, and [0108](../decisions/0108-the-desktop-app.md) lets a page show none and reach nothing in the window. May they come now, on your own computer only? | **Agreed on 30 December 2026,** without the text of the conversation | [0108](../decisions/0108-the-desktop-app.md), [the plan](../plan.md) | W4 |
+| D7 | [The plan](../plan.md#v3) has notifications in V3, and [0108](../decisions/0108-the-desktop-app.md) lets a page show none and reach nothing in the window. May they come now, on your own computer only? | **Agreed on 30 December 2026,** without the text of the conversation. How is proposed in [0108](../decisions/0108-the-desktop-app.md#a-notification-besides-the-window) and [0061](../decisions/0061-a-conversation.md#when-it-tells-you). | [0108](../decisions/0108-the-desktop-app.md), [the plan](../plan.md) | W4 |
 | D8 | May a product name commands that prepare each private copy? 0055 left them out: they need one decision for conversations and runs, because a run records everything that affects its result. | Yes, for both, allowed once, and again when they change. A run records them. | [0055](../decisions/0055-where-a-conversation-works.md), [0008](../decisions/0008-one-runner-per-run.md) | W9 |
 | D9 | May Flab push and open a pull request? | Yes, by a person's press, which shows what goes where. It never merges. | [0008](../decisions/0008-one-runner-per-run.md), [0055](../decisions/0055-where-a-conversation-works.md), [0070](../decisions/0070-providers-and-connections.md) | W10 |
 | D10 | A message during a turn waits today. May you add it to the turn? | Yes, as a second choice beside waiting. The page says what differs: Claude Code makes it the next turn if it is writing its answer, and in OpenCode it stays after "Stop". | [0061](../decisions/0061-a-conversation.md), [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md) | H10 |
