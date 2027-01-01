@@ -51,10 +51,10 @@ export function serveTools(folders: string[]): Plugin {
 /** `frame-src` also stops a tool from navigating its own frame to another site with data in the URL. */
 function shellPolicy(host: string) {
   const port = host.split(':')[1] ?? '80'
+  // `img-src` is as the core has it. `blob:` is for pictures that the page got with its key.
   return [
     "default-src 'self'",
     "style-src 'self' 'unsafe-inline'",
-    // As the core has it. `blob:` is for pictures that the page got with its key.
     "img-src 'self' data: blob:",
     `frame-src http://*.localhost:${port}`,
     "object-src 'none'",
