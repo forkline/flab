@@ -160,9 +160,13 @@ impl Shows {
             .filter(|(name, value)| is_path(name) && value.as_str().is_some_and(is_shown));
         let names: Vec<_> = names.map(|(name, _)| name.clone()).collect();
         self.said.extend(names);
-        // Only a relative path depends on it.
+        // To read or change a file, only a relative path depends on it. All else can work in that folder,
+        // and another name can mean another thing.
+        let is_only_start = given.is_some_and(|(name, _)| name == "cwd")
+            && ["read", "edit"].iter().any(|kind| call["kind"] == *kind);
         let mut files = self.files.iter();
         if let Some((name, _)) = given
+            && is_only_start
             && files.all(|one| Path::new(&one.path).is_absolute())
         {
             self.said.insert(name.to_owned());
@@ -443,6 +447,30 @@ mod tests {
         assert!(other.notes.is_empty() && !other.said.contains("timeout"));
         let outside = shows("shell", json!({"command": "x", "workdir": "/etc"}));
         assert!(outside.folder.unwrap().outside);
+    }
+
+    #[test]
+    fn a_folder_is_left_out_only_where_a_file_is_read_or_changed() {
+        let (_dir, work) = place();
+        let path = work.join("src/a.rs");
+        let said = |kind: &str, input: Value| {
+            let call = json!({
+                "name": "x", "kind": kind, "rawInput": input, "locations": [{"path": path}],
+            });
+            shows_with(&CLAUDE, &json!({"toolCall": call}), &work).said
+        };
+        for kind in ["read", "edit"] {
+            assert!(said(kind, json!({"cwd": "/elsewhere"})).contains("cwd"));
+            for name in ["workdir", "directory"] {
+                assert!(said(kind, json!({name: "/elsewhere"})).is_empty());
+            }
+        }
+        let install = json!({"command": ["make", "install"], "cwd": "/elsewhere"});
+        assert!(said("execute", install).is_empty());
+        assert!(said("delete", json!({"directory": "/elsewhere"})).is_empty());
+        for kind in ["delete", "move", "other"] {
+            assert!(said(kind, json!({"cwd": "/elsewhere"})).is_empty());
+        }
     }
 
     #[test]
