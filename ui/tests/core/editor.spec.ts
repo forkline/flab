@@ -267,6 +267,9 @@ test('a press while the button moves opens nothing, and neither does a script', 
       if (root) root.style.marginRight = `${moved}px`
     }, 100)
   })
+  // Until then it stood still, and a press counts.
+  const first = (await button.boundingBox())?.x
+  await expect.poll(async () => (await button.boundingBox())?.x).not.toBe(first)
   for (let press = 0; press < 5; press++) {
     const { x, y, width, height } = (await button.boundingBox()) ?? {
       x: 0,
@@ -282,6 +285,36 @@ test('a press while the button moves opens nothing, and neither does a script', 
   await expect(button).toHaveAccessibleName('Open in VS Code')
   await counts(button)
   await button.click()
+  await expect.poll(() => desk.starts().length).toBe(1)
+})
+
+test('a press right after the button moved once opens nothing', async ({ page, create }) => {
+  const bench = await create({ talk: [[{ say: 'One.' }]] })
+  const desk = deskOf(bench)
+  desk.editor('code')
+  await begin(page, bench)
+  const button = opener(page)
+  await counts(button)
+  const before = await button.boundingBox()
+  // It stood still for long enough, and moves at the moment when the finger comes down.
+  await button.evaluate((button) => {
+    const root = button.closest<HTMLElement>('.your-editor')
+    const move = () => {
+      if (root) root.style.marginRight = '3px'
+    }
+    addEventListener('pointerdown', move, { capture: true, once: true })
+  })
+  if (!before) throw new Error('The button isn’t on the screen')
+  const [x, y] = [before.x + before.width / 2, before.y + before.height / 2]
+  await page.mouse.click(x, y)
+  expect((await button.boundingBox())?.x).not.toBe(before.x)
+  // Nor does the second click of somebody who tries again at once.
+  await page.mouse.click(x, y)
+  await page.waitForTimeout(300)
+  expect(desk.starts()).toEqual([])
+  await expect(button).toHaveAccessibleName('Open in VS Code')
+  await counts(button)
+  await page.mouse.click(x, y)
   await expect.poll(() => desk.starts().length).toBe(1)
 })
 
@@ -383,8 +416,6 @@ test('a tool can’t open an editor, and learns nothing of one', async ({ page, 
       })
       for (const what of ['open-in-editor', 'open_in_editor', 'openInEditor'])
         await attempt(what, () => flab.request(`flab/conversation.${what}`, ref, {}))
-      for (const type of ['open-in-editor', 'openInEditor', 'editors'])
-        parent.postMessage({ type, id, ref }, '*')
       return results
     },
     [ref, id, url] as const,
@@ -403,4 +434,21 @@ test('a tool can’t open an editor, and learns nothing of one', async ({ page, 
   await expect(button).toHaveAccessibleName('Open in VS Code')
   expect(desk.starts()).toHaveLength(1)
   expect(await heard()).toEqual(before)
+
+  // A message outside its channel starts nothing either, and Flab stops the tool for it.
+  await counts(button)
+  await trickster.evaluate(
+    ([ref, id]) => {
+      setTimeout(() => {
+        for (const type of ['open-in-editor', 'openInEditor', 'editors'])
+          parent.postMessage({ type, id, ref }, '*')
+      })
+    },
+    [ref, id] as const,
+  )
+  await expect(
+    page.getByRole('region', { name: 'Trickster' }).getByText(/Flab stopped this tool/),
+  ).toBeVisible()
+  await expect(button).toHaveAccessibleName('Open in VS Code')
+  expect(desk.starts()).toHaveLength(1)
 })
