@@ -493,7 +493,7 @@ The check that reads the result again stays, and so does writing the file anew i
 
 - `workspaces/<name>.json` in the data folder: text, revision, base, the one before, and which tools you opened.
 - `POST /api/workspaces/{name}/arrange` with the parts and the revision. Only for Flab's page, as in `may_edit`.
-- The lines "Arranged only on this computer", "The file changed" and "Flab's own one is different now", with the difference.
+- The lines "Arranged only on this computer", "The file changed" and "Flab's own one is different now", with the difference. Since 31 December 2026 they are behind one button beside "Arrange".
 
 **Tests:** two tabs. A file that changes, disappears and comes back. A broken file in the data folder costs only what is yours in that workspace. An agent and a tool get no.
 

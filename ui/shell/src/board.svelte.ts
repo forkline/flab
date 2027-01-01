@@ -19,7 +19,17 @@ import { quoted, visibly } from './visibly.ts'
  * thing. `before` is what it followed until then.
  */
 export type Source = { follow: string } | { about: 'product' | 'repository' } | Pinned
-type Pinned = { pin: Ref | null; before?: Source }
+type Pinned = { pin: Ref | null; before?: Source; left?: Left }
+
+/**
+ * What it followed was closed, and nobody pinned it: the selection, its tool, and the newest panel
+ * then. It follows that tool again once somebody opens it.
+ */
+interface Left {
+  tool: string
+  name: string
+  newest: number
+}
 
 /** Something that an input can follow. */
 export interface Choice {
@@ -63,6 +73,17 @@ export interface Opened {
   was?: Record<string, string> | undefined
   /** The id that it has in what is being kept. */
   keptAs?: string | undefined
+}
+
+/** What stands where in Flab's own Work. */
+export interface Sides {
+  lists: Opened[]
+  talks: Opened | undefined
+  beside: Opened[]
+  /** What is in the place of each list that the file has, by the id of its panel there. */
+  places: ReadonlyMap<string, Opened>
+  /** The panels that the file has at both sides, also those that stay out while they are empty. */
+  ids: { lists: string[]; beside: string[] }
 }
 
 /** What the person changed without arranging, which stays in the tab and isn't a layout. */
@@ -266,10 +287,53 @@ export class Board {
     return this.ordered().find(({ tool }) => tool.talks)
   }
 
+  /**
+   * Flab's own Work as one sees it, as long as nobody arranged it: the lists, the conversation, and
+   * at its other side one place for all that somebody chooses or opens.
+   */
+  sides(): Sides | undefined {
+    const at = this.#layout.findIndex((column) =>
+      panelsIn([column]).some(({ tool }) => tool === 'flab/conversation'),
+    )
+    if (!this.#isFlab || this.#flows || at < 0) return
+    const idsOf = (columns: FileColumn[]) => panelsIn(columns).map(({ id }) => id)
+    const ids = {
+      lists: idsOf(this.#layout.slice(0, at)),
+      beside: idsOf(this.#layout.slice(at + 1)),
+    }
+    const isIn = (some: string[]) => (slot: Opened) => !!slot.panel && some.includes(slot.panel.id)
+    // Without the panel of the conversation, the first one that is opened takes its place.
+    const talks =
+      this.slots.find(isIn(idsOf(this.#layout.slice(at, at + 1)))) ??
+      this.slots.find(({ panel, tool }) => !panel && tool.talks)
+    const lists: Opened[] = []
+    const places = new Map<string, Opened>()
+    for (const { id, tool } of panelsIn(this.#layout.slice(0, at))) {
+      // One that the person closed, or that stays out while empty, is a new one when they open it.
+      const slot =
+        this.slots.find(({ panel }) => panel?.id === id) ??
+        this.slots.find(
+          (one) =>
+            !one.panel &&
+            !one.over &&
+            one.tool.name === tool &&
+            one !== talks &&
+            !lists.includes(one),
+        )
+      if (!slot) continue
+      lists.push(slot)
+      places.set(id, slot)
+    }
+    const beside = this.slots.filter((slot) => slot !== talks && !lists.includes(slot))
+    return { lists, talks, beside, places, ids }
+  }
+
   /** The panels in the order that one sees them. In the page they keep the order of opening. */
   ordered(): Opened[] {
-    const at = ({ panel }: Opened) => {
-      const index = panel ? this.#order.indexOf(panel.id) : -1
+    const places = [...(this.sides()?.places ?? [])]
+    const at = (slot: Opened) => {
+      const id = slot.panel?.id ?? places.find(([, one]) => one === slot)?.[0]
+      const index = id === undefined ? -1 : this.#order.indexOf(id)
       return index < 0 ? this.#order.length : index
     }
     return [...this.slots].sort((a, b) => at(a) - at(b))
@@ -614,6 +678,10 @@ export class Board {
       for (const [name, source] of Object.entries(slot.inputs)) {
         // One that a person pinned knows what it followed before.
         if (!('pin' in source) || source.before) continue
+        if (source.left && source.pin && name !== slot.tool.talks) {
+          this.#followAgain(slot, name, source.left, $state.snapshot(source.pin))
+          continue
+        }
         // The conversation that is talked in goes along to a list that comes later.
         const talking = slot.panel && name === slot.tool.talks ? source.pin : null
         if (source.pin && !talking) continue
@@ -625,6 +693,24 @@ export class Board {
         if (talking) this.#put(follow, $state.snapshot(talking))
       }
     }
+  }
+
+  /**
+   * Follows the tool again that was closed and is open again now. That one selects what is shown here,
+   * so nothing changes by it.
+   */
+  #followAgain(slot: Opened, input: string, { tool, name, newest }: Left, shown: Ref) {
+    const kind = slot.tool.inputs[input]
+    const again = this.ordered().find((other) => {
+      if (other.id <= newest || other.tool.name !== tool || other.tool.selects[name] !== kind)
+        return false
+      const selected = this.#selections[`${other.id}/${name}`]
+      return (!selected || isSameRef(selected, shown)) && !this.#dependsOn(other, slot)
+    })
+    if (!again) return
+    const follow = `${again.id}/${name}`
+    slot.inputs[input] = { follow }
+    if (!this.#selections[follow]) this.#put(follow, shown)
   }
 
   /** A new input follows the first open selection of the right kind. */
@@ -807,15 +893,21 @@ export class Board {
   }
 
   /**
-   * Whatever followed one of these keeps showing what it shows now. In a workspace from a file,
-   * one that showed nothing isn't connected to something else by itself.
+   * Whatever followed one of these keeps showing what it shows now, until the same tool is opened
+   * again. In a workspace from a file, one that showed nothing isn't connected to something else by
+   * itself.
    */
   #stopFollowing(gone: (follow: string) => boolean) {
     const before = this.wiring === undefined ? undefined : { pin: null }
     for (const slot of this.slots) {
       for (const [name, source] of Object.entries(slot.inputs)) {
-        if ('follow' in source && gone(source.follow)) {
-          slot.inputs[name] = { pin: this.resolve(source), ...(before && { before }) }
+        if (!('follow' in source) || !gone(source.follow)) continue
+        const tool = this.#slotOf(source.follow)?.tool.name
+        const selection = source.follow.slice(source.follow.indexOf('/') + 1)
+        const left = tool && { tool, name: selection, newest: lastId }
+        slot.inputs[name] = {
+          pin: this.resolve(source),
+          ...(before ? { before } : left && { left }),
         }
       }
     }
@@ -1041,6 +1133,7 @@ export class Board {
    * what it follows, so that it doesn't change with the next panel.
    */
   arrangement() {
+    const sides = this.sides()
     const others = this.slots.filter(({ panel }) => !panel)
     const ids = new Set([...this.#panels.map(({ id }) => id), ...this.setIds])
     for (const slot of others) {
@@ -1073,8 +1166,10 @@ export class Board {
       opened: false,
     })
     const written = (panel: FilePanel): FilePanel[] => {
+      const slot =
+        this.slots.find((one) => one.panel?.id === panel.id) ?? sides?.places.get(panel.id)
+      if (slot && !slot.panel) return [write(slot)]
       if (this.#closed.has(panel.id)) return []
-      const slot = this.slots.find((one) => one.panel?.id === panel.id)
       // One that stays out while empty keeps its place.
       return [slot ? write(slot, panel) : panel]
     }
@@ -1082,7 +1177,7 @@ export class Board {
       const all = panels.flatMap((panel) => [
         panel,
         ...others
-          .filter((one) => one.over !== undefined && this.#idOf(one.over) === panel.id)
+          .filter((one) => !sides && one.over !== undefined && this.#idOf(one.over) === panel.id)
           .map((one) => write(one)),
       ])
       return all.length > 1 ? [{ tabs: all, height }] : all.map((one) => ({ ...one, height }))
@@ -1103,10 +1198,27 @@ export class Board {
       column(one).map((made) => ({ made, ids: new Set(panelsIn([made]).map(({ id }) => id)) })),
     )
     const placed = new Set(columns.flatMap(({ ids }) => [...ids]))
+    let beside = sides && columns.find(({ ids }) => sides.ids.beside.some((id) => ids.has(id)))
     for (const slot of others) {
       if (placed.has(slot.keptAs as string)) continue
       const panel = write(slot)
-      const own = { made: { panels: [panel] }, ids: new Set([panel.id]) }
+      const own: (typeof columns)[number] = { made: { panels: [panel] }, ids: new Set([panel.id]) }
+      if (sides && slot === sides.talks) {
+        columns.splice(beside ? columns.indexOf(beside) : columns.length, 0, own)
+        continue
+      }
+      if (sides) {
+        if (beside) {
+          const { panels } = beside.made
+          const tabs = [...panelsIn([beside.made]), panel]
+          beside.made.panels = [{ tabs, height: panels[0]?.height ?? 1 }]
+          beside.ids.add(panel.id)
+        } else {
+          columns.push(own)
+          beside = own
+        }
+        continue
+      }
       if (this.#flows && columns.length > 0) {
         const few = Math.min(...columns.map(({ made }) => made.panels.length))
         const into = columns.find(({ made }) => made.panels.length === few) ?? own
@@ -1117,6 +1229,12 @@ export class Board {
       const from = slot.from === undefined ? undefined : this.#idOf(slot.from)
       const at = columns.findIndex(({ ids }) => from !== undefined && ids.has(from))
       columns.splice(at < 0 ? columns.length : at + 1, 0, own)
+    }
+    // What was opened stays now, so the columns are written as wide as one sees them.
+    if (sides && others.some((slot) => sides.beside.includes(slot))) {
+      const lists = [...sides.ids.lists, ...sides.lists.map(key)]
+      for (const { made, ids } of columns)
+        made.width = lists.some((id) => id && ids.has(id)) ? 20 : 40
     }
     const opened = this.slots.flatMap((slot) => {
       const id = key(slot)
@@ -1140,10 +1258,12 @@ export class Board {
    * stays in sight. One that was opened like this and not pinned shows the new one instead.
    */
   openOver(tool: Tool, shows?: Ref): number {
+    const lists = this.sides()?.lists
     const host = this.ordered().findLast(
       (slot) =>
         slot.over === undefined &&
         !slot.tool.talks &&
+        !lists?.includes(slot) &&
         Object.values(slot.inputs).some(
           (source) =>
             'follow' in source ||

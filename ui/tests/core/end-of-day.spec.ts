@@ -344,20 +344,17 @@ test('a line that was moved shows that its button waits, and one press then does
 }) => {
   const bench = await create({ talk: [[{ say: 'Done.' }]] })
   await workedYesterday(bench, 'opencode')
-  // “First steps” comes above the line, and here only when the test says so.
-  let release = () => {}
-  const held = new Promise<void>((resolve) => {
-    release = resolve
-  })
-  await page.route(/\/api\/ready(\?|$)/, async (route) => {
-    await held
-    await route.continue()
-  })
   await serve(bench, page)
   const dismiss = band(page).getByRole('button', { name: 'Dismiss' })
   await expect(dismiss).toBeEnabled()
-  release()
-  await expect(page.getByRole('heading', { name: 'First steps' })).toBeVisible()
+  // What stands above the line gets higher, as with a sentence that comes there.
+  const before = await dismiss.boundingBox()
+  await page.getByRole('heading', { level: 1 }).evaluate(async (heading) => {
+    Object.assign(heading.style, { paddingBottom: '60px' })
+    // The page hears of it when it is drawn.
+    for (let frame = 0; frame < 2; frame++) await new Promise(requestAnimationFrame)
+  })
+  expect((await dismiss.boundingBox())?.y).toBeGreaterThan((before?.y ?? 0) + 40)
   // As often as the button says that it counts, it does.
   await press(page, 'Dismiss')
   await expect(band(page)).toBeHidden()
