@@ -2,14 +2,15 @@
 //! unless `FLAB_REQUIRE_HARNESSES=1`.
 
 use std::fs;
+use std::path::PathBuf;
 use std::process::Stdio;
 use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use crate::bench::{Bench, report, wait_until};
 use crate::run::{BUILD_ONLY, Line, path};
-use crate::talk::Chat;
-use flab_fake_model::{FakeModel, Reply};
+use crate::talk::{Chat, words_in};
+use flab_fake_model::{FakeModel, Gate, Reply};
 use flab_runner::talk::{Choice, Covers, Place, State, What};
 use serde_json::{Value, json};
 use tokio::runtime::Runtime;
@@ -58,9 +59,22 @@ impl OpenCode {
 
     /// Talks to OpenCode in an empty folder.
     fn talk(&self) -> Chat {
-        let bench = Bench::new();
-        self.lend_settings(&bench);
         let command = vec!["opencode".into(), "acp".into()];
+        self.talk_with(Bench::new(), command)
+    }
+
+    /// The same, and everything that OpenCode writes to Flab also goes to the returned file.
+    fn talk_overheard(&self) -> (Chat, PathBuf) {
+        let bench = Bench::new();
+        let file = bench.path("from-opencode.jsonl");
+        let command = ["sh", "-c", r#"opencode acp | tee -a "$0""#];
+        let mut command: Vec<String> = command.map(str::to_owned).to_vec();
+        command.push(file.to_str().unwrap().to_owned());
+        (self.talk_with(bench, command), file)
+    }
+
+    fn talk_with(&self, bench: Bench, command: Vec<String>) -> Chat {
+        self.lend_settings(&bench);
         Chat::with(bench, command, Some("mock/m"), Place::Empty)
     }
 
@@ -442,36 +456,77 @@ fn opencode_deletes_the_session_of_a_deleted_conversation() {
     assert_eq!(engine, Default::default());
 }
 
-/// See `docs/experiments/0028-writing-while-agents-work.md`.
-#[test]
-fn opencodes_own_words_arrive_although_a_message_comes() {
-    let Some(opencode) = OpenCode::new([
+/// A model for a conversation in which a subagent ends after the turn, and OpenCode then says so by
+/// itself with `own`.
+fn goes_on_by_itself(own: Reply) -> Option<OpenCode> {
+    let opencode = OpenCode::new([
         subagent("Look", "LOOKER: look", None),
         text("I wait."),
-        after(1500, text("The looker is done.")),
+        own,
         text("Here is your answer."),
-    ]) else {
-        return;
-    };
+    ])?;
     let looker = [after(300, text("Looked."))];
     opencode.model.answer("LOOKER", looker);
+    Some(opencode)
+}
+
+#[test]
+fn opencodes_own_words_arrive_when_nothing_comes_in_between() {
+    let own = after(1500, text("The looker is done."));
+    let Some(opencode) = goes_on_by_itself(own) else {
+        return;
+    };
     let chat = opencode.talk();
     chat.say("Start one");
+    let report = chat.work();
+    assert_eq!(report["state"], "ready", "{report:#}");
+    let words = chat.words().concat();
+    assert!(words.ends_with("The looker is done."), "{words}");
+}
+
+/// OpenCode can say that nothing works while its last words are still on their way, and it drops
+/// those when a message comes. So only what it wrote to Flab has to be there. See
+/// `docs/experiments/0141-words-of-opencode-that-a-message-cuts-off.md`.
+#[test]
+fn a_message_waits_while_opencode_goes_on_by_itself_and_nothing_that_arrived_is_lost() {
+    let gate = Gate::default();
+    let own = Reply::Held("The looker is done.".into(), gate.clone());
+    let Some(opencode) = goes_on_by_itself(own) else {
+        return;
+    };
+    let (chat, from_opencode) = opencode.talk_overheard();
+    chat.say("Start one");
     let runner = chat.runner("0.1");
-    wait_until("the subagent to end", || {
-        let agents = chat.look().agents;
-        agents.get(1).is_some_and(|agent| agent.ended.is_some())
+    wait_until("the first of its own words", || {
+        chat.dir().join("events.jsonl").exists() && chat.words().concat().ends_with("The ")
     });
     chat.say("Another question");
+    // The model still holds the rest, so OpenCode works. Flab asks it five times a second.
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(chat.look().waiting.len(), 1);
+    assert_eq!(chat.bench.events_of("message.sending").len(), 1);
+    gate.open();
     let report = report(runner);
     assert_eq!(report["state"], "ready", "{report:#}");
     assert_eq!(report["waiting"], json!([]));
-    // Nothing of them is lost, and they come before the answer. The record may have the new message
-    // above them: OpenCode can say that nothing works while its last words are still on their way.
-    let words = chat.words().concat();
-    let own = words.find("The looker is done.");
-    let answer = words.find("Here is your answer.");
-    assert!(own.is_some() && own < answer, "{words}");
+
+    // Flab keeps all that OpenCode wrote, in its order.
+    let written = fs::read_to_string(from_opencode).unwrap();
+    let written: Vec<Value> = written
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    let words = chat.words();
+    assert_eq!(words, words_in(&written));
+    // Its own words come before the answer, as far as it wrote them, and the answer is whole. The
+    // record may have the new message above them.
+    let words = words.concat();
+    let own = &words[words.find("The ").unwrap()..];
+    let own = own.strip_suffix("Here is your answer.");
+    assert!(
+        own.is_some_and(|own| "The looker is done.".starts_with(own)),
+        "{words}"
+    );
 }
 
 #[test]
