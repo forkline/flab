@@ -220,7 +220,8 @@ fn page_policy(port: u16) -> String {
     [
         "default-src 'self'",
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data:",
+        // `blob:` for a picture that the page fetched with its key, or that was just pasted.
+        "img-src 'self' data: blob:",
         &format!("frame-src http://*.localhost:{port}"),
         "object-src 'none'",
         "base-uri 'none'",

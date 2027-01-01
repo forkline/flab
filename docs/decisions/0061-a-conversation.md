@@ -1,6 +1,6 @@
 # 0061. A conversation is a thing of its own, and a runner holds its engine
 
-**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026.
+**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. Flab's side of it is built, and the page's isn't. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026.
 
 ## Context
 
@@ -22,6 +22,7 @@ The process that holds an engine must not be the page or the core, or a restart 
 | `said.jsonl` | What people did: messages with what went along, answers to requests, "Stop", titles | The core, a line each |
 | `events.jsonl` | What happened: the engine's messages as they came, starts, ends, the use of remembered answers | The runner |
 | `repo.git`, `worktree` or `files` | The private copy, or the empty folder | |
+| `pictures/` | [The pictures of its messages](#pictures-in-a-message) | The core |
 | `engine/<n>.log` | What the engine wrote to stderr after its nth start | The engine |
 | `lock`, `runner.log`, `agent.json`, `operations.jsonl` | As in a run | |
 | `shown.jsonl`, `shown/`, `tools/` | [Tools that its agent made](0015-three-ways-to-make-a-tool.md#the-agent-that-you-talk-to-can-make-one-too): what was shown and decided, the last revisions, and what the agent is writing | The core and `flab mcp` |
@@ -34,7 +35,7 @@ Both `.jsonl` files only grow. Each has one writer, so nobody has to merge anyth
 
 **A message during a turn waits** for the end of that turn. It is shown as waiting, and you can take it back. It doesn't wait for agents in the background, or you couldn't talk to the main one while they work. It does wait while the main agent goes on by itself, because OpenCode would leave out the rest of its words ([experiment 28](../experiments/0028-writing-while-agents-work.md)). This doesn't save all of them: OpenCode can say that nothing works before it has written the last words, and a message can then cut them off ([experiment 141](../experiments/0141-words-of-opencode-that-a-message-cuts-off.md)). If you press "Stop", the messages that wait are sent afterwards, unless you take them back. A message also waits while the private copy is made and the engine starts. No turn runs then, so the page has no "Stop and send", also in a conversation that had turns before, and "Stop" stays usable however long the engine takes. A "Stop" that leaves a message waiting doesn't keep the engine from starting.
 
-**A message that can't be sent stays,** for example if the engine doesn't start. The conversation says why (`messages.held`). Flab tries again when you write something, choose another model, or start a runner again. After a turn that was interrupted, what waited isn't sent by itself either, because you wrote it for the end of that turn. A runner that can't read back what it wrote, because the conversation's folder was removed or moved, ends: it wouldn't see that it holds a message, and would try it without an end.
+**A message that can't be sent stays,** for example if the engine doesn't start. The conversation says why (`messages.held`). Flab tries again when you write something, choose another model, or start a runner again. A request that is only sent again, as after an answer that got lost, is none of these. After a turn that was interrupted, what waited isn't sent by itself either, because you wrote it for the end of that turn. A runner that can't read back what it wrote, because the conversation's folder was removed or moved, ends: it wouldn't see that it holds a message, and would try it without an end.
 
 **An answer is recorded as the words that it is,** also when it has a [block](0028-shape-of-blocks.md#a-block-in-an-answer-is-text) in it. What Flab draws from it is made each time, and stored nowhere.
 
@@ -216,6 +217,48 @@ The list of the engine and the model has all of the engine's commands behind one
 
 **It is only shown.** The agent reads it as information, and it gives no right to anything. No agent and no program can set it, and it can't be changed later.
 
+### Pictures in a message
+
+**A picture comes on its own first, and the message names it.** `POST /api/pictures` takes the bytes and answers with an id, the kind, the size and the name. A message has `pictures`, a list of such ids. A message is sent again when its answer got lost, and can wait or be held for long. With ids the bytes cross once, and nothing about the message depends on how often it is sent.
+
+- **The id is random, not made from the content.** The same picture added twice is two, so letting one go never takes another one away.
+- **With the message it moves into the conversation,** synced to disk under the lock of `said.jsonl`, after every check and before the line. So a line never names a picture that isn't there. The copy that waited goes after the line. The same message sent again finds its pictures in the conversation, so it neither fails nor doubles them.
+- **One that no message names** waits in `pictures/` of the data folder for 24 hours, long enough for a message that is finished after a break. The page can let it go earlier. 100 MB of them wait at most, so that no program can fill the disk with them. One upload at a time looks how much waits and adds to it.
+
+**Kept in the folder of the conversation,** which only its person can open, and deleted with it. What a crash leaves of a conversation that was being made goes after a day. Removing the private copy leaves them, because they belong to what was said. A conversation from before has none and opens as it did. A Flab from before this keeps the lines that name them, but would send a message that still waits without its pictures.
+
+**PNG, JPEG, GIF and WebP,** which are what Claude takes. Which one it is, its first bytes say, never its name or what the browser calls it. **Never SVG,** which is a document that can run scripts.
+
+**The limits** are those of Claude, read on 31 December 2026 on its page about [images](https://platform.claude.com/docs/en/build-with-claude/vision). What other providers take behind OpenCode differs, so one of them can still refuse.
+
+| Limit | Why |
+| --- | --- |
+| 3.75 MB for one | That is 5 MB as base64, the most that Claude takes through Amazon Bedrock |
+| 3,000 pixels for a side | A conversation sends its pictures again with every turn, and with more than 20 in one request Claude refuses a longer side |
+| 10 in a message | As for cards |
+| 100 in a conversation | A model with 200,000 tokens of context takes 100 in one request |
+| 14 MB in a conversation | Every turn sends all of them again, and some ways to reach Claude take only 20 MB a request. 14 MB are 18.7 MB as base64. |
+
+**A conversation counts the pictures that its engine got or is still to get.** Those of a message that was taken back, or that didn't arrive, count no more. They stay in the folder, so that the message can be sent again. A conversation that has no room left says so: begin a new one.
+
+**The size is that of everything in the file.** A WebP or PNG that says one size at its beginning and has a larger picture or frame inside is refused, so that nothing gets past the limit on a side.
+
+**One that is too large is refused, with the reason.** Making it smaller belongs to the page, which shows the person what goes. So Flab never decodes a picture, and needs no code that a made-up one could attack that way.
+
+**What a photo can give away is removed** before anything keeps it: EXIF with the place, the time and the device, XMP, IPTC, comments, small preview pictures and whatever follows the end. A person doesn't see any of this when they look at the photo, and would send it to a provider without knowing. No pixel changes, and the colour profile and which way up stay. Of a moving picture the frames stay, how long each shows and how often it all plays. The name of the file is kept to show it, and isn't sent to the engine.
+
+**The page gets it back** from `GET /api/conversations/{id}/pictures/{picture}`, with the same rights as the conversation, and only a picture that a message of it names. The content type follows from the bytes, with `nosniff` and a policy under which it is never run as a page. The page asks with its key and shows what it got, so its own policy allows `blob:` for images.
+
+**Whether an engine takes pictures, it says itself:** `promptCapabilities.image` in ACP, which is [`take_pictures` of its description](0007-acp-for-engines.md#a-harness-describes-itself), with the reason if not. It never follows from a name. Before the first session with OpenCode, nobody knows, so the message is accepted, and held with the reason if the engine can't. Once it is known, such a message is refused.
+
+**Which model takes them, OpenCode doesn't say,** so Flab sends them to whichever is chosen. For a model that OpenCode knows to take text only, it puts a note in the picture's place, and the conversation goes on.
+
+**A model can refuse a picture,** and the engine keeps it and sends it again. With OpenCode, every later turn then failed, seen with a scripted model over two later turns. Claude Code takes out a picture that couldn't be processed, but not after every refusal ([experiment 134](../experiments/0134-pictures-and-a-held-message.md)). So a turn that fails in a session with a picture has one sentence after the engine's own words: a picture may be the reason, it's sent again with each message, and a new conversation goes on without it. It stays away where the engine says in the fields of its error that something else is why: a sign-in that is missing or no longer works, or a reached limit. Flab never guesses this from the words, and its adapter for Claude Code sends words only, so there the sentence stays. Flab can't know whether the picture is why, so the sentence also follows other failures that have nothing to do with it. Going on without the picture, in a new session of the engine, is for later.
+
+**An engine keeps copies of its own.** Claude Code writes each picture to a temporary folder and into the file of its session, OpenCode into its database. Deleting the conversation asks the engine to delete its session as before. Flab doesn't look for the temporary files.
+
+**The record names each picture,** with its kind, size and name, and has no copy of it. An engine that repeats messages when it loads a session sends the pictures again. Their data is left out before the update is recorded, or the record would grow with every start.
+
 ## Alternatives
 
 | Option | Why not |
@@ -223,6 +266,8 @@ The list of the engine and the model has all of the engine's commands behind one
 | A run with a factory of one stage | Every list, count and comparison of runs would have to leave them out. "Finished", "succeeded" and "checks" mean nothing here. |
 | A run that waits after each answer | The engine would start again with each message, 0.8 s each time. A permission in the middle of a turn doesn't fit at all. |
 | One OpenCode server for everything | It ties Flab to one engine, and everything stops together |
+| A picture inside the message, as base64 | It would cross again with every try, and a held message would keep it in a line of `said.jsonl` |
+| A path of a file on the disk | A page has no paths, and a program could have Flab send any file |
 | Read old conversations from the engine | Each engine keeps something else, and requests for permission aren't in there |
 | A socket between core and runner | A second way in, which is gone after a crash. The file is needed anyway. |
 | Keep every engine running | Half a gigabyte for each conversation of the day |

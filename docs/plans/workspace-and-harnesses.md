@@ -166,7 +166,7 @@ W21 left these for later:
 | H6 | Recordings of real sessions, without private data, that the tests play again. With scripted models, both engines can make them without an account. | 400 | H3. Real | Open |
 | H7 | "Summarized here", and "limit until 15:00" where the engine says it. Flab has to announce `session.compaction` to OpenCode, which says a limit only once it is reached. | 300 | H5. Real | Open |
 | H8 | Effort beside the model, and the mode, as far as `conversation-window` left something open | 250 | H2 | Open |
-| H9 | Pictures in a message, and the field takes them. OpenCode doesn't say which models take pictures. | 500 | H2. Real | Open |
+| H9 | Pictures in a message, and the field takes them. OpenCode doesn't say which models take pictures. Flab and both engines take them ([0061](../decisions/0061-a-conversation.md#pictures-in-a-message)). The page and its field don't yet. For later: go on without a picture that a model refused, in a new session of the engine. | 500 | H2. Real | Open |
 | W17 | A menu at `/` for commands and at `@` for files and then conversations, also in the middle of a text, and a file that you drop or choose | 300 | H5 for the words at `/` | Open |
 | W13 | An address in what a command printed is a link, such as that of a server that it started. In an answer it is one already, and it opens in your browser, also from the window. | 100 | 0b | Open |
 | W24 | The page of a server on this computer, beside the conversation, in the place of the change. A press on an address on this computer then opens it here, with a button for your browser. All other addresses open in your browser, as before. It can be loaded again, and shown as wide as a phone or a desktop. | 400 | W6, W13 | Open |

@@ -46,6 +46,7 @@ tokio.workspace = true
 url = "2.5"
 
 [dev-dependencies]
+base64 = "0.23"
 hmac = "0.13"
 flab-fake-model = { path = "../flab-fake-model" }
 rusqlite = { version = "0.44", features = ["bundled"] }

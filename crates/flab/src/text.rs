@@ -429,7 +429,15 @@ pub fn entry(entry: &Map<String, Value>) -> String {
         format!("{words}: {}", indented(&visible(command), "    "))
     };
     match get("type").unwrap_or_default() {
-        "message" => format!("> {}\n\n", indented(&said("text"), "> ")),
+        "message" => {
+            let pictures = entry.get("pictures").and_then(Value::as_array);
+            let pictures = pictures.into_iter().flatten().map(|one| {
+                let name = plain(one["name"].as_str().unwrap_or("a picture"));
+                format!("> [{name}, {} x {}]\n", one["width"], one["height"])
+            });
+            let pictures: String = pictures.collect();
+            format!("> {}\n{pictures}\n", indented(&said("text"), "> "))
+        }
         "answer" => format!("{}\n\n", said("text").trim_end()),
         "tool" => {
             let exit = entry.get("exit").and_then(Value::as_i64);
