@@ -17,6 +17,7 @@ import type {
   Work,
 } from '@forkline/flab-tool'
 import { isPullRequest } from '@forkline/flab-tool'
+import { hostBehindName } from '@forkline/flab-tool/address'
 import {
   type ActionValues,
   type Manifest,
@@ -2614,12 +2615,14 @@ const services: Services = {
     // Taken back in Tools, it doesn't count any more in a tool that is open either.
     const known = local.value?.tools.find(({ name }) => name === tool.name)
     const isAllowed = isOwn || isGiven(url.href) || known?.opens?.includes(url.origin) === true
+    // A name before the host reads like the host, so such an address is always shown first.
+    const isNamed = hostBehindName(url) !== undefined
     // Where it can have been a press beside the tool, Flab asks, as for all that happens at once.
-    const isNow = !hold && isAllowed && isSure
+    const isNow = !hold && isAllowed && isSure && !isNamed
     if (isNow && !(isOwn ? !isBusy() : mayInterrupt())) return false
     if (isNow && open(url.href)) return true
     // What comes too late or is in doubt needs one more press, and what isn't allowed yet a yes.
-    const lasts = !hold && !isAllowed && api.links !== undefined
+    const lasts = !hold && !isAllowed && !isNamed && api.links !== undefined
     const agreed = await askIn(hold, {
       title: lasts ? `Open links to ${url.host} from this tool?` : `Open ${url.host}?`,
       text: `The tool ${quoted(tool.title)} wants to open this address in ${inApp ? 'your browser' : 'a new tab'}. Whoever is there can read all of it.${lasts ? ` After your yes, Flab doesn’t ask again for ${url.host} and this tool, and the tool can put what it reads into such an address.` : ''}`,
