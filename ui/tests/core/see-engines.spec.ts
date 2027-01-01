@@ -288,6 +288,8 @@ test('a model that somebody typed for the first task stays when a late result co
 }) => {
   const bench = await create()
   withEngines(bench, { opencode: bench.engine('talk', []), slow: waiting(bench, 'slow') })
+  // Without the list of an engine, the model is the one of its try, which every result brings anew.
+  await page.route(/\/api\/engine-models$/, (route) => route.abort())
   await go(page, bench, 'setup')
   await pressAll(page)
   await expect(heading(page)).toHaveText('Flab is ready')
