@@ -7,6 +7,8 @@ use std::io::Write;
 use std::path::Path;
 use std::process::Output;
 
+use flab_runner::asker::Asker;
+use flab_runner::talk::{self, What};
 use serde_json::{Value, json};
 
 use crate::asked::Page;
@@ -122,6 +124,87 @@ fn the_api_says_what_an_engine_is_and_can_do() {
     assert_eq!(unknown.get("harness"), None, "{unknown:#}");
 }
 
+/// What the engine of the tests was asked so far.
+fn prompts(bench: &Bench) -> Value {
+    let session = fs::read(bench.path("talk.json")).unwrap();
+    serde_json::from_slice::<Value>(&session).unwrap()["prompts"].take()
+}
+
+/// A request is sent again when its answer got lost. That asks for nothing new, so what is held
+/// stays held.
+#[test]
+fn a_held_message_stays_held_when_its_request_is_sent_again() {
+    stays_held("messages", &new("And this", "k3"));
+}
+
+/// The same for the message with which Flab asks for a summary.
+#[test]
+fn a_held_request_for_a_summary_stays_held_when_it_is_sent_again() {
+    stays_held("summary", &json!({"key": "k3"}));
+}
+
+/// Sends this while a turn runs whose engine then ends, so that it is held, and sends it again.
+fn stays_held(route: &str, body: &Value) {
+    let bench = Bench::talking(&json!([]));
+    let go = bench.path("go");
+    bench.change_settings(|settings| {
+        let turns = json!([
+            [{"say": "one"}],
+            [{"until_exists": go}, {"exit": 1}],
+            [{"say": "three"}],
+            [{"say": "four"}],
+        ]);
+        settings["engines"]["opencode"][2] = turns.to_string().into();
+    });
+    let server = bench.serve();
+    let own = start(&server, "First");
+    wait_for(&server, &own, "ready");
+    let messages = format!("/api/conversations/{own}/messages");
+    server.post(&messages, &new("Work", "k2"));
+    wait_for(&server, &own, "working");
+    let path = format!("/api/conversations/{own}/{route}");
+    server.post(&path, body);
+    bench.let_go();
+    wait_until("the message to be held", || {
+        !server.get(&format!("/api/conversations/{own}"))["held"].is_null()
+    });
+    server.post(&path, body);
+    let about = server.get(&format!("/api/conversations/{own}"));
+    assert!(!about["held"].is_null(), "{about:#}");
+    assert_eq!(prompts(&bench), json!(["First", "Work"]));
+
+    server.post(&messages, &new("Go on", "k4"));
+    wait_until("both to have gone", || {
+        let all = prompts(&bench);
+        all.as_array().unwrap().len() == 4 && all[3] == "Go on"
+    });
+}
+
+/// What was written down while nobody took it on, as when Flab ended right then.
+#[test]
+fn a_request_that_is_sent_again_has_what_is_written_worked_on() {
+    let bench = Bench::talking(&json!([[{"say": "one"}], [{"say": "two"}]]));
+    let server = bench.serve();
+    let own = start(&server, "First");
+    wait_for(&server, &own, "ready");
+    let dir = bench.talk_dir(&own);
+    wait_until("the runner to be gone", || {
+        !flab_runner::run::has_runner(&dir).unwrap()
+    });
+    let message = What::Message {
+        text: "Next".to_owned(),
+        along: Vec::new(),
+        pictures: Vec::new(),
+    };
+    talk::say(&dir, &Asker::page(None), Some("k2"), vec![message]).unwrap();
+    assert_eq!(prompts(&bench), json!(["First"]));
+    let path = format!("/api/conversations/{own}/messages");
+    server.post(&path, &new("Next", "k2"));
+    wait_until("it to have gone", || {
+        prompts(&bench) == json!(["First", "Next"])
+    });
+}
+
 /// Every call that changes something, for a conversation that asks for something.
 fn changing(conversation: &str) -> Vec<(String, Value)> {
     let own = format!("/api/conversations/{conversation}");
@@ -170,6 +253,9 @@ fn changing(conversation: &str) -> Vec<(String, Value)> {
         ),
         // It changes nothing, but what it shows is for a person.
         ("/api/along".to_owned(), json!({"things": []})),
+        // A picture that is to go with a message, and one that isn't any more.
+        ("/api/pictures".to_owned(), json!({})),
+        ("/api/pictures/p1/remove".to_owned(), json!({})),
     ]
 }
 

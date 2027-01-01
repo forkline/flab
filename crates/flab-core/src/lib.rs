@@ -70,6 +70,7 @@ mod note_agents;
 mod notes;
 mod off;
 mod outdated;
+mod pictures;
 pub mod places;
 pub mod private;
 mod product_notes;

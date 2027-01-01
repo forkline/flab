@@ -33,6 +33,7 @@ mod notes;
 mod opencode;
 mod page;
 mod panels;
+mod pictures;
 mod product_notes;
 #[path = "../program/mod.rs"]
 mod program;
