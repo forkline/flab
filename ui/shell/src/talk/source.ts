@@ -361,6 +361,8 @@ export interface Talks {
   all(): Promise<{ conversations: ConversationSummary[]; more: boolean; left?: LeftOver[] }>
   /** Whether there is surely no conversation with this id. */
   isGone(id: string): Promise<boolean>
+  /** How far removing its private copy is. It only looks. Nothing if Flab doesn't say it. */
+  copyRemoval(id: string): Promise<Removal | undefined>
   search(text: string): Promise<Found>
   /** Without `sure`, it only says what would be lost. */
   remove(id: string, how: How, sure?: string): Promise<Outcome<Removal>>
@@ -491,6 +493,17 @@ export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
         return error instanceof Refusal && error.status === 404
       }
     },
+    async copyRemoval(id) {
+      try {
+        const { copy_removed, closing } = (await get(pathOf('conversations', id))) as Conversation
+        if (copy_removed && !copy_removed.unfinished) return { done: true, left: copy_removed.left }
+        // What was decided and isn't done is still being done.
+        return copy_removed || closing ? { done: false, going_on: true } : { done: false }
+      } catch (error) {
+        // All of it is gone.
+        return error instanceof Refusal && error.status === 404 ? { done: true } : undefined
+      }
+    },
     search: (text) =>
       get(`conversations/search?${new URLSearchParams({ text })}`) as Promise<Found>,
     remove: (id, how, sure) => outcome(of(id, how), { sure }),
@@ -608,6 +621,7 @@ export const noTalks: Talks = {
   all: async () => ({ conversations: [], more: false }),
   search: async () => ({ conversations: [], more: false }),
   isGone: async () => false,
+  copyRemoval: async () => undefined,
   remove: async () => ({ result: 'refused', reason }),
   copy: async () => ({ files: 0, added: 0, removed: 0 }),
   next: async () => ({ title: '', text: '', answer: '', copy: null }),

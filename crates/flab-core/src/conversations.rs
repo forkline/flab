@@ -229,7 +229,7 @@ fn is_zero(count: &usize) -> bool {
     *count == 0
 }
 
-/// A card by its name only, without its text. A tool that may read a conversation gets this.
+/// A card by its name only, without its text. Flab's own tools get this.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Named {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -1099,7 +1099,7 @@ impl Core {
         self.sent_pictures(&new.pictures);
         // The earlier one may have ended before it came to this. A new runner would also send what
         // is held, and asking once more doesn't ask for that.
-        if self.conversation(id)?.held.is_none() {
+        if self.conversation(id)?.summary.held.is_none() {
             self.have_runner(id).await?;
         }
         self.conversation(id)
@@ -1230,13 +1230,7 @@ impl Core {
             return Err(used_before(id));
         }
         self.sent_pictures(&new.pictures);
-        // One that is sent again while it is held: nothing new was written, and a new runner would
-        // send what nobody asked to try again.
-        let conversation = self.conversation(id)?;
-        if conversation.held.is_some() {
-            return Ok(conversation);
-        }
-        self.after(id).await
+        self.after_message(id).await
     }
 
     /// Answers something that an agent asked for.
@@ -1400,6 +1394,17 @@ impl Core {
             .await
             .map_err(|error| Error::Failed(error.to_string()))?;
         Ok(said?)
+    }
+
+    /// For a request that writes a message. One that only comes again wrote nothing, and a new
+    /// runner would send what is held, which nobody asked to try again. A message that is new ends
+    /// a hold by being written.
+    pub(crate) async fn after_message(&self, id: &str) -> Result<Conversation> {
+        let conversation = self.conversation(id)?;
+        if conversation.summary.held.is_some() {
+            return Ok(conversation);
+        }
+        self.after(id).await
     }
 
     pub(crate) async fn after(&self, id: &str) -> Result<Conversation> {
@@ -1667,7 +1672,7 @@ pub(crate) fn read(
         commands: report.commands,
         command_descriptions: report.command_descriptions,
         elsewhere: flab_runner::talk::elsewhere(dir),
-        copy_removed: removal::copy_removed(dir),
+        copy_removed: removal::copy_removed_so_far(dir),
         kept_diff: removal::kept_diff(dir, id),
     };
     let more = Some(more);

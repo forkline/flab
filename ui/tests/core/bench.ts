@@ -296,9 +296,10 @@ export class Bench {
     return (await this.flab('run', product, text)).ref.id
   }
 
-  /** Starts a conversation with a command, and gives back its id. */
-  async talk(text = 'Why is it wrong?'): Promise<string> {
-    return (await this.flab('talk', text, '--no-wait')).ref.id
+  /** Starts a conversation with a command, and gives back its id. One about a product has a private copy. */
+  async talk(text = 'Why is it wrong?', product?: string): Promise<string> {
+    const about = product ? ['--product', product] : []
+    return (await this.flab('talk', text, '--no-wait', ...about)).ref.id
   }
 
   async waitFor(run: string, state: string) {

@@ -291,7 +291,7 @@ impl Core {
         let said = self.say(id, Some(&key), &all, by).await?;
         let message = said.into_iter().next().map(|said| said.id);
         let message = message.ok_or_else(|| Error::Failed("nothing was written".to_owned()))?;
-        self.after(id).await?;
+        self.after_message(id).await?;
         Ok(Asked { message })
     }
 

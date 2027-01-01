@@ -1159,7 +1159,7 @@ impl<'a> Runner<'a> {
         session: &Session<'_>,
         live: &Live,
     ) -> acp::Result<()> {
-        let (stop_reason, error, tokens) = match end {
+        let (stop_reason, mut error, tokens) = match end {
             Ok(end) => (end.reason(), None, end.tokens),
             // Its last word. The closing of its connection can be heard later than this answer, and
             // what waits must not be sent into an engine that has ended.
@@ -1176,6 +1176,11 @@ impl<'a> Runner<'a> {
                 None,
             ),
         };
+        if let Some(words) = &mut error
+            && self.talk.a_picture_may_be_why()
+        {
+            say_of_the_picture(words);
+        }
         self.record(Event::TurnEnded {
             stop_reason,
             error,
@@ -1186,6 +1191,18 @@ impl<'a> Runner<'a> {
         let usage = engine::usage(live);
         self.record(Event::Usage(usage)).map_err(internal)
     }
+}
+
+/// Adds to the engine's words what a person can do if a picture is why the turn failed. Flab can't
+/// know whether it is.
+fn say_of_the_picture(words: &mut String) {
+    if !words.ends_with(['.', '!', '?']) {
+        words.push('.');
+    }
+    words.push_str(
+        " A picture in this conversation may be the reason: it's sent again with each message, and \
+         a new conversation goes on without it.",
+    );
 }
 
 /// What came of the look for something to send.

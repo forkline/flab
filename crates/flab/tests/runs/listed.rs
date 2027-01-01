@@ -224,6 +224,7 @@ fn three() -> Three {
         [{"say": "No."}],
         [asks("make"), "answered"],
         [{"say": "On it."}, "until_cancelled"],
+        [{"say": "Later."}],
     ]));
     let server = bench.serve();
     let answered = ["One", "Two"].map(|text| {
@@ -349,22 +350,48 @@ fn what_is_wrong_is_not_written() {
     refused(first, json!({"later": {"seen": more}}), 400);
     refused(first, json!({"later": {"seen": 1, "till": "2030"}}), 400);
     refused(first, json!({"done": {"seen": 1, "turn": 1}}), 400);
-    // Nothing is done with while it still works, though it can be put off.
-    let working = start(&three.server, "Four", json!({}));
-    wait_for(&three.server, &working, "work", |now| {
-        now["state"] == "working" && now["turns"] == 1
-    });
-    refused(&working, json!({"done": {"seen": 0}}), 409);
     for two_or_none in [json!({"pinned": true, "done": null}), json!({})] {
         let (status, _) = page.post(&path(first), None, &two_or_none);
         assert!((400..500).contains(&status), "{two_or_none}: {status}");
     }
     assert!(!three.kept().exists());
-    write(&page, &working, json!({"later": {"seen": 0}}));
-    three.server.post(
-        &format!("/api/conversations/{working}/stop"),
-        &json!({"turn": 1}),
-    );
+}
+
+/// A press can cross with the start of a turn. It covers what was there, and not what comes.
+#[test]
+fn one_that_works_is_done_with_up_to_what_was_seen() {
+    let bench = Bench::talking(&json!([]));
+    let script = json!([
+        [{"say": "Yes."}],
+        [{"until_exists": bench.path("go")}, {"say": "And this."}],
+    ]);
+    bench.change_settings(|settings| {
+        settings["engines"]["opencode"][2] = script.to_string().into();
+    });
+    let server = bench.serve();
+    let one = &start(&server, "One", json!({}));
+    wait_for(&server, one, "answer", |now| now["answered"].is_string());
+    let page = Page::open(&bench, &server);
+    let seen = mark(&server, one);
+    let messages = format!("/api/conversations/{one}/messages");
+    server.post(&messages, &json!({"text": "Go on", "key": "Go on"}));
+    wait_for(&server, one, "work", |now| {
+        now["state"] == "working" && now["turns"] == 2
+    });
+    for fact in ["done", "later"] {
+        let entry = write(&page, one, json!({ fact: {"seen": seen} }));
+        assert_eq!(entry[fact], json!({"seen": seen}));
+    }
+    // More than was there is refused, as always.
+    let (status, answer) = page.post(&path(one), None, &json!({"done": {"seen": seen + 1}}));
+    assert_eq!(status, 400, "{answer}");
+    // The answer of this turn is new.
+    bench.let_go();
+    wait_for(&server, one, "answer", |now| {
+        now["turns"] == 2 && now["state"] == "ready"
+    });
+    assert!(mark(&server, one) > seen);
+    assert_eq!(attention(&page)[one.as_str()]["done"]["seen"], seen);
 }
 
 #[test]

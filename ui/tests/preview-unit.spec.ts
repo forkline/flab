@@ -173,7 +173,7 @@ test('what it keeps and publishes stays with it', async () => {
   expect(heard).toEqual(['acme/done'])
   expect(await copy.events('acme/done')).toHaveLength(2)
   // Looking at it isn't looking at a conversation.
-  copy.sawConversation('c1')
+  copy.sawConversation('c1', true)
 })
 
 // The whole way from a message to what Flab does with it
@@ -426,12 +426,17 @@ test('what an action is about is looked up for a few at once, and not for an id 
     await new Promise((resolve) => setTimeout(resolve, 10))
     now--
   }
-  const listed = async ({ id }: Ref) => id === 'known'
+  const asked: string[] = []
+  const listed = async ({ id }: Ref) => {
+    asked.push(id)
+    return id === 'known'
+  }
+  const about = (target: Ref) => ({ type: 'act', action: 'acme/note.archive', target })
   const { ask, lines, close } = await preview(
     { isIn: false, pressed: false },
-    { looksUp, api: { connections: { listed } } },
+    { looksUp, manifest: { reads: ['flab/connection'] }, api: { connections: { listed } } },
   )
-  const act = (about: Ref) => ask({ type: 'act', action: 'acme/note.archive', target: about })
+  const act = (target: Ref) => ask(about(target))
   await Promise.all(Array.from({ length: 100 }, () => act(ref('a'))))
   expect(all).toBe(100)
   expect(most).toBeLessThanOrEqual(20)
@@ -442,6 +447,17 @@ test('what an action is about is looked up for a few at once, and not for an id 
   expect(await act(there('known'))).toMatchObject({ value: { result: 'declined' } })
   expect(lines).toHaveLength(101)
   close()
+
+  // Without the right to read connections, not even whether it is listed is looked up.
+  expect(asked.splice(0)).toEqual(['all that it read', 'known'])
+  const without = await preview(
+    { isIn: false, pressed: false },
+    { looksUp, api: { connections: { listed } } },
+  )
+  for (const id of ['all that it read', 'known'])
+    expect(await without.ask(about(there(id)))).toMatchObject({ value: { result: 'refused' } })
+  expect([asked, all, without.lines]).toEqual([[], 101, []])
+  without.close()
 })
 
 test('a page that waits most of the time says so, and a slow one or one that slept doesn’t', () => {

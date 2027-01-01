@@ -134,6 +134,17 @@ fn prompts(bench: &Bench) -> Value {
 /// stays held.
 #[test]
 fn a_held_message_stays_held_when_its_request_is_sent_again() {
+    stays_held("messages", &new("And this", "k3"));
+}
+
+/// The same for the message with which Flab asks for a summary.
+#[test]
+fn a_held_request_for_a_summary_stays_held_when_it_is_sent_again() {
+    stays_held("summary", &json!({"key": "k3"}));
+}
+
+/// Sends this while a turn runs whose engine then ends, so that it is held, and sends it again.
+fn stays_held(route: &str, body: &Value) {
     let bench = Bench::talking(&json!([]));
     let go = bench.path("go");
     bench.change_settings(|settings| {
@@ -148,21 +159,24 @@ fn a_held_message_stays_held_when_its_request_is_sent_again() {
     let server = bench.serve();
     let own = start(&server, "First");
     wait_for(&server, &own, "ready");
-    let path = format!("/api/conversations/{own}/messages");
-    server.post(&path, &new("Work", "k2"));
+    let messages = format!("/api/conversations/{own}/messages");
+    server.post(&messages, &new("Work", "k2"));
     wait_for(&server, &own, "working");
-    server.post(&path, &new("And this", "k3"));
+    let path = format!("/api/conversations/{own}/{route}");
+    server.post(&path, body);
     bench.let_go();
     wait_until("the message to be held", || {
         !server.get(&format!("/api/conversations/{own}"))["held"].is_null()
     });
-    let again = server.post(&path, &new("And this", "k3"));
-    assert!(!again["held"].is_null(), "{again:#}");
+    server.post(&path, body);
+    let about = server.get(&format!("/api/conversations/{own}"));
+    assert!(!about["held"].is_null(), "{about:#}");
     assert_eq!(prompts(&bench), json!(["First", "Work"]));
 
-    server.post(&path, &new("Go on", "k4"));
+    server.post(&messages, &new("Go on", "k4"));
     wait_until("both to have gone", || {
-        prompts(&bench) == json!(["First", "Work", "And this", "Go on"])
+        let all = prompts(&bench);
+        all.as_array().unwrap().len() == 4 && all[3] == "Go on"
     });
 }
 

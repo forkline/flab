@@ -533,6 +533,11 @@ export function coreSource(access: Access): Source {
       pathOf,
     }),
 
+    attention: {
+      read: async () => (await get('attention')).conversations,
+      attend: (id, fact) => post(pathOf('conversations', id, 'attention'), fact, null),
+    },
+
     tools: () => get('tools'),
     workspaces: () => get('workspaces'),
     async openInWorkspace(workspace, key) {

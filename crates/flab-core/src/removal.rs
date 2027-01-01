@@ -24,7 +24,9 @@ use tokio::time::{Instant, sleep};
 use crate::conversations::{Conversation, ConversationSummary, may_talk, state_name};
 use crate::error::at;
 use crate::model::Ref;
-use crate::tools::{DRAFT_FILES, SHOWN_FILE, forget_draft, forget_maker, is_shown_record};
+use crate::tools::{
+    DRAFT_FILES, SHOWN_FILE, forget_draft, forget_ids_of, forget_maker, is_shown_record,
+};
 use crate::{Core, Error, Result, runner, works_on};
 
 /// The file that says that the copy is gone.
@@ -193,6 +195,25 @@ pub struct CopyRemoved {
     /// What of the copy couldn't be removed.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub left: Vec<Left>,
+    /// Its changes are safe in the patch, and its files aren't all gone yet. This is never in the
+    /// file: see [`copy_removed_so_far`].
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub unfinished: bool,
+}
+
+/// Whether files of a removed copy are still there. The index looks at it too, so that the page and
+/// the tools hear when the last one is gone.
+pub(crate) fn is_removing(dir: &Path) -> bool {
+    fs::symlink_metadata(dir.join(REMOVING)).is_ok()
+}
+
+/// What a conversation says of it.
+pub(crate) fn copy_removed_so_far(dir: &Path) -> Option<CopyRemoved> {
+    // Before the file, which says at the end what stays.
+    let is_removing = is_removing(dir);
+    let mut removed = copy_removed(dir)?;
+    removed.unfinished = is_removing && removed.left.is_empty();
+    Some(removed)
 }
 
 pub(crate) fn copy_removed(dir: &Path) -> Option<CopyRemoved> {
@@ -480,8 +501,8 @@ impl Core {
         own_folder(&dir)?;
         let conversation = self.conversation(id)?;
         let asked = conversation.summary.closing;
-        // It was decided before, and not finished.
-        if asked == Some(what) && (what == Closing::Delete || copy_removed(&dir).is_none()) {
+        // It was decided before, and not finished. Who asks what became of it hears what stayed.
+        if asked == Some(what) && (what == Closing::Delete || !is_without_copy(&dir)) {
             return self.finish_within(id, what, Some(by.clone())).await;
         }
         if asked.is_some() && what == Closing::RemoveCopy {
@@ -824,6 +845,7 @@ impl Core {
                 by: deleter(dir).or(by),
                 files,
                 left: Vec::new(),
+                unfinished: false,
             };
             let json = serde_json::to_vec(&removed).expect("it is valid JSON");
             write_whole(dir, COPY_REMOVED, &json)?;
@@ -924,6 +946,7 @@ impl Core {
         self.log_deleted(id, by, kept.is_some(), unknown)?;
         self.forget_conversation(id)?;
         forget_maker(self.data(), id);
+        forget_ids_of(self, id);
         // All that Flab wrote goes first, which is all of the text, so that it is gone also if
         // something else stays. What doesn't go here is said below.
         remove_text(&all, &name);
@@ -1065,7 +1088,7 @@ impl Core {
 
 /// Whether nothing is left to do for removing the copy.
 fn is_without_copy(dir: &Path) -> bool {
-    copy_removed(dir).is_some() && fs::symlink_metadata(dir.join(REMOVING)).is_err()
+    copy_removed(dir).is_some() && !is_removing(dir)
 }
 
 /// Who decided it, from the conversation itself.
@@ -1199,6 +1222,69 @@ mod tests {
         core.finish_removals().await.unwrap();
         assert!(hidden.exists());
         drop(pressed);
+        core.finish_removals().await.unwrap();
+        assert!(!hidden.exists());
+    }
+
+    /// Writes what a person allowed a connection, by the names of the entries, and gives the file.
+    fn allowed(core: &Core, connection: &str, entries: &[&str]) -> PathBuf {
+        let approval = serde_json::json!({
+            "content": "c",
+            "folder": "/connections",
+            "shown": { "entry": "", "files": {} },
+            "at": "2026-01-01T00:00:00Z",
+            "by": { "who": "person" },
+        });
+        let all: HashMap<_, _> = entries.iter().map(|name| (*name, &approval)).collect();
+        let folder = core.data().join("approvals/connections");
+        fs::create_dir_all(&folder).unwrap();
+        let path = folder.join(format!("{connection}.json"));
+        fs::write(&path, serde_json::to_vec(&all).unwrap()).unwrap();
+        path
+    }
+
+    fn entries_in(path: &Path) -> Vec<String> {
+        let all: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+        let mut names: Vec<_> = all.as_object().unwrap().keys().cloned().collect();
+        names.sort();
+        names
+    }
+
+    #[tokio::test]
+    async fn a_yes_to_the_ids_of_a_conversation_goes_with_it_and_every_other_one_stays() {
+        let (_dir, core, hidden) = half_deleted();
+        // The names are ids too, so one can begin with another.
+        let others = ["get", "ids", "ids/on", "ids/one-more", "ids/other", "one"];
+        let first = allowed(&core, "first", &[&others[..], &["ids/one"]].concat());
+        let second = allowed(&core, "second", &["ids/one"]);
+        let without = allowed(&core, "without", &others);
+        let before = fs::read(&without).unwrap();
+        // As after a deletion that was interrupted.
+        core.finish_removals().await.unwrap();
+        assert!(!hidden.exists());
+        assert_eq!(entries_in(&first), others);
+        assert!(entries_in(&second).is_empty());
+        assert_eq!(fs::read(&without).unwrap(), before, "it was written again");
+    }
+
+    #[tokio::test]
+    async fn a_deletion_ends_also_if_what_was_allowed_cannot_be_read() {
+        let (_dir, core, hidden) = half_deleted();
+        let good = allowed(&core, "good", &["ids/one", "ids/other"]);
+        let folder = good.parent().unwrap();
+        fs::write(folder.join("broken.json"), "{ \"ids/one\": ").unwrap();
+        fs::create_dir(folder.join("folder.json")).unwrap();
+        core.finish_removals().await.unwrap();
+        assert!(!hidden.exists());
+        assert_eq!(entries_in(&good), ["ids/other"]);
+        let broken = fs::read_to_string(folder.join("broken.json")).unwrap();
+        assert_eq!(broken, "{ \"ids/one\": ");
+        assert!(folder.join("folder.json").is_dir());
+
+        // Nor if the folder isn't one.
+        let (_dir, core, hidden) = half_deleted();
+        fs::create_dir_all(core.data().join("approvals")).unwrap();
+        fs::write(core.data().join("approvals/connections"), "").unwrap();
         core.finish_removals().await.unwrap();
         assert!(!hidden.exists());
     }

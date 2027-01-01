@@ -31,6 +31,8 @@ pub enum Reply {
     },
     /// The same after a while, like a model that thinks.
     After(Duration, Box<Reply>),
+    /// A request that the model refuses, with these words.
+    Refuse(String),
 }
 
 /// A running server. Dropping it stops the server.
@@ -193,6 +195,10 @@ fn events(stream: String) -> Response {
 
 async fn complete(State(shared): State<Arc<Shared>>, Json(request): Json<Value>) -> Response {
     match next_reply(&shared, request).await {
+        Some(Reply::Refuse(words)) => {
+            let error = json!({"error": {"message": words, "type": "invalid_request_error"}});
+            (StatusCode::BAD_REQUEST, Json(error)).into_response()
+        }
         Some(reply) => events(stream(&reply)),
         None => {
             let error = json!({"error": {"message": OVER}});
@@ -204,6 +210,11 @@ async fn complete(State(shared): State<Arc<Shared>>, Json(request): Json<Value>)
 async fn message(State(shared): State<Arc<Shared>>, Json(request): Json<Value>) -> Response {
     let model = request["model"].clone();
     match next_reply(&shared, request).await {
+        Some(Reply::Refuse(words)) => {
+            let error = json!({"type": "invalid_request_error", "message": words});
+            let body = json!({"type": "error", "error": error});
+            (StatusCode::BAD_REQUEST, Json(body)).into_response()
+        }
         Some(reply) => {
             let call = shared.calls.fetch_add(1, Ordering::SeqCst) + 1;
             events(message_stream(&reply, &model, call))
@@ -249,6 +260,7 @@ fn stream(reply: &Reply) -> String {
             (vec![delta], "tool_calls")
         }
         Reply::After(_, next) => return stream(next),
+        Reply::Refuse(_) => unreachable!("it is answered as an error"),
     };
     let mut chunks: Vec<Value> = deltas
         .into_iter()
@@ -282,6 +294,7 @@ fn message_stream(reply: &Reply, model: &Value, call: usize) -> String {
             (block, vec![delta], "tool_use")
         }
         Reply::After(_, next) => return message_stream(next, model, call),
+        Reply::Refuse(_) => unreachable!("it is answered as an error"),
     };
     let message = json!({
         "id": format!("msg_{call}"), "type": "message", "role": "assistant", "model": model,
