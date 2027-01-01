@@ -194,7 +194,6 @@ main > div > .box:nth-last-child(-n + 2) > article,
   display: block;
   overflow: hidden;
   width: min(
-    100%,
     var(--most-width),
     var(--width) *
     1px,
@@ -203,6 +202,8 @@ main > div > .box:nth-last-child(-n + 2) > article,
     var(--height)
   );
   min-width: min(44px, 100%);
+  /* Not in the width: WebKit makes a message of only pictures as narrow as nothing then. */
+  max-width: 100%;
   min-height: 0;
   max-height: var(--most-height);
   aspect-ratio: var(--width) / var(--height);

@@ -2,7 +2,7 @@
 /** The pictures that go with the next message, above its words. */
 import { tick } from 'svelte'
 import Icon from '../Icon.svelte'
-import { exactly } from '../visibly.ts'
+import { visibly } from '../visibly.ts'
 import type { FieldPictures } from './field-pictures.svelte.ts'
 import type { Steady } from './steady.svelte.ts'
 import Thumb from './Thumb.svelte'
@@ -54,14 +54,14 @@ $effect(() => {
           }}
         />
         <div class="about">
-          <span class="name" title={exactly(one.name)}>{exactly(one.name)}</span>
+          <span class="name" title={visibly(one.name)}>{visibly(one.name)}</span>
           <span class="says" role={one.state === 'refused' ? 'alert' : undefined}>{one.says}</span>
         </div>
         {#if one.again}
           <button
             type="button"
             class="again"
-            aria-label="Try again: “{exactly(one.name)}”"
+            aria-label="Try again: “{visibly(one.name)}”"
             aria-disabled={!removes.ready}
             onclick={(event) => {
               if (removes.allows(event)) pictures.again(one.key)
@@ -74,7 +74,7 @@ $effect(() => {
           type="button"
           class="remove"
           aria-disabled={!removes.ready}
-          aria-label="Remove “{exactly(one.name)}”"
+          aria-label="Remove “{visibly(one.name)}”"
           title="Remove"
           onclick={(event) => remove(event, one.key, at)}
         >
