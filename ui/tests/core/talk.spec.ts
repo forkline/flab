@@ -2143,11 +2143,25 @@ test('a card that is removed after a first message that may have arrived makes i
   await expect(alert(page)).toContainText(lookAbove)
   await expect(alert(page)).not.toContainText('twice')
   expect(await conversationsOf(bench)).toHaveLength(1)
+})
+
+test('words that are cut and pasted after a first message that may have arrived can begin a second one, and the page says so', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: twice })
+  await bench.serve()
+  await openTalk(page, bench)
+  await arrivedElsewhere(page, bench)
   // Without any words, there is nothing that could be sent twice.
-  await field(page).fill('')
+  await field(page).press('ControlOrMeta+a')
+  await field(page).press('ControlOrMeta+x')
+  await expect(field(page)).toHaveValue('')
   await expect(alert(page)).toHaveCount(0)
-  await field(page).fill('Another')
-  await expect(alert(page)).toHaveCount(0)
+  await field(page).press('ControlOrMeta+v')
+  await expect(field(page)).toHaveValue('Look')
+  await expect(alert(page)).toContainText(lookAbove)
+  expect((await beginsAnother(page, bench)).place.type).toBe('empty')
 })
 
 test('an interrupted one says why, and what happens next', async ({ page, create }) => {

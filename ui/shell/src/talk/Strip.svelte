@@ -942,7 +942,6 @@ $effect(() => {
   const now = draft?.key
   if (!before || phase !== 'writing' || now === before) return
   untrack(() => {
-    if (!now) unsure = { ...unsure, [id]: undefined }
     report(
       id,
       now &&
