@@ -1,5 +1,6 @@
 import type { ConversationSummary } from '../model.ts'
 import { untitled, visibly } from '../visibly.ts'
+import { agoOf } from '../when.ts'
 import { type Block, type BlockOptions, createBlock, hasNoRows } from './block.ts'
 import { make, setAttribute, setChildren, setText } from './dom.ts'
 
@@ -21,24 +22,6 @@ const groupOf = ({ state, held }: ConversationSummary): Group => {
 
 const changedAt = ({ changed, started }: ConversationSummary) =>
   Date.parse(changed ?? started ?? '') || 0
-
-const day = 86_400_000
-
-/** How long ago, as short as it can be said. */
-function agoOf(at: number, now: number) {
-  if (at === 0) return ''
-  const minutes = Math.floor((now - at) / 60_000)
-  if (minutes < 1) return 'now'
-  if (minutes < 60) return `${minutes} min`
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h`
-  const date = new Date(at)
-  if (now - at < 7 * day) return date.toLocaleDateString('en-GB', { weekday: 'short' })
-  return date.toLocaleDateString('en-GB', {
-    day: 'numeric',
-    month: 'short',
-    ...(date.getFullYear() !== new Date(now).getFullYear() && { year: '2-digit' }),
-  })
-}
 
 function noteOf(one: ConversationSummary, product: string | undefined) {
   const says = {
