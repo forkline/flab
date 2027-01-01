@@ -2,7 +2,7 @@
 
 ## 0.1.0
 
-Not released yet. It is tried first as release candidates, of which 0.1.0-rc.4 is the newest.
+Not released yet. It is tried first as release candidates, of which 0.1.0-rc.5 is the newest.
 
 The first release.
 
@@ -18,12 +18,15 @@ The first release.
 - Each engine has a usual model of its own, `models` in `settings.json`, and Flab keeps the list of models that each engine offers, so that it can be chosen from. A conversation, a request for a tool and a first run can name another one.
 - You choose the engine and the model of a conversation in the field where you write, and the model also later. It counts from your next message, and a model that the engine doesn't have holds the message until you choose another one.
 - You choose the mode of an engine there too, if it has any, such as “Accept edits”. It counts from your next message, and the field names it.
-- A conversation shows one line for each step, which opens, and one short question at a time with the whole command. You answer it, or write what to do instead. The list of conversations stands beside the one that you read, with those that need you first and then what is new. Each row says its state, its engine and its product. There you are done with one, put it off until a time that you choose, or pin it, and take it back with Undo. “Done” asks whether the private copy goes too, and says what would be lost.
+- A conversation shows one line for each step, which opens, and one short question at a time with the whole command. You answer it, or write what to do instead. The list of conversations stands at the left of the one that you read, and what you open, such as a work item, at its right, always in the same place. In a narrow window the list gives way to it and comes back. The list has those that need you first and then what is new. Each row says its state, its engine and its product. There you are done with one, put it off until a time that you choose, or pin it, and take it back with Undo. “Done” asks whether the private copy goes too, and says what would be lost.
 - An address in what a command printed, such as that of a server that it started, is a link, in the steps of a conversation and in the logs of a run. The link says exactly what opens, and an address that may be shortened or read as another one stays text.
 - A conversation can work in your Flab repository, so that an agent can make a factory, set up a product's checks or prepare what starts by itself.
 - “Ask an agent” in Tools is a conversation, with what it makes beside it, on a phone behind “Look”. You see what the agent says and does while it works, write in between, and point at the part of the tool that you mean. Then you keep it, take it back or put it into a workspace. “Ask for a change” does the same with a tool that you have. What you asked for is in Tools until you go on with it, also requests from before.
 - Such a conversation can make a whole workspace: ask for the runs beside the tool, or for a second tool. It stays a draft, which you can arrange and undo step by step, until you press “Keep” for all of it.
 - Ask the agent that you talk to for a panel or another tool. A preview opens by itself beside the conversation, with your work. It changes nothing: what the tool would do, such as answer a run, is a line in its panel with a button that does it, and its first command waits for your yes. You see what the tool may do before you keep it in your workspace. If it fails in the preview, one press asks the agent to fix it.
+- Each engine says its version, how well Flab was tried with it and whether somebody is signed in, where you choose it and in Settings. “Check your engines” in Setup tries all of them at once.
+- The list of the engine and the model says how full the context is, and what each command of the engine does. By itself, Flab says it only when the context gets full.
+- “Allow” counts once you went through the whole question, in the window as it is now. The line that says where to scroll takes no room, so the answers stay in their place.
 - Flab's own Git now goes by your settings (`git config --global`), and takes from a folder only simple ones, such as how lines end.
 - You allow a tool's commands once, all together. While an agent makes tools, one yes holds for the conversation, keeping a tool is a yes too, and a script that changes doesn't ask again.
 - What you press in a tool of yours happens at once, such as answering a run or closing a work item. Flab's page says what was done, with the way back. Cancelling a run still asks, and an answer with a message for the agent too. Without your press in it, a tool does nothing. In Firefox and Safari, where Flab can't tell for certain that you pressed in the tool, it asks as before.

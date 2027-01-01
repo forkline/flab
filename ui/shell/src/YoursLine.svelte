@@ -1,5 +1,5 @@
 <script lang="ts">
-/** What the heading says about what you arranged. */
+/** What is said above the panels about what you arranged. While yours is seen, `YoursButton` does. */
 import type { Workspace } from './workspaces.ts'
 
 interface Props {
@@ -8,18 +8,15 @@ interface Props {
   isPutAway: boolean | 'saved'
   /** Missing where there is no repository to save into. */
   onSave: (() => void) | undefined
-  onBack(): void
   onUndo(): void
-  onDifference(): void
   /** To how it was before you arranged it in this tab, while that can be done. */
   onPutBack?: (() => void) | undefined
 }
 
-const { workspace, isPutAway, onSave, onBack, onUndo, onDifference, onPutBack }: Props = $props()
+const { workspace, isPutAway, onSave, onUndo, onPutBack }: Props = $props()
 
 const yours = $derived(workspace.yours)
 const under = $derived(workspace.file ? 'the file' : 'Flab’s own')
-const changed = $derived(yours?.columns && yours.base !== workspace.base?.revision)
 </script>
 
 {#if workspace.made}
@@ -39,21 +36,7 @@ const changed = $derived(yours?.columns && yours.base !== workspace.base?.revisi
   <div class="said" role="status">
     <p>What you arranged here can’t be read. It is kept, and you see {under}.</p>
   </div>
-{:else if yours?.columns}
-  <div class="said" role="status">
-    <p>
-      {#if changed}
-        {workspace.file ? 'The file changed.' : 'Flab’s own one is different now.'} You see yours.
-      {:else}
-        Arranged only on this computer.
-      {/if}
-    </p>
-    {#if onPutBack}<button onclick={onPutBack}>Put back</button>{/if}
-    <button onclick={onDifference}>Show the difference</button>
-    {#if onSave}<button onclick={onSave}>Save to the file</button>{/if}
-    <button onclick={onBack}>{workspace.file ? 'Use the file' : 'Back to Flab’s'}</button>
-  </div>
-{:else if isPutAway && yours?.before}
+{:else if !yours?.columns && isPutAway && yours?.before}
   <div class="said" role="status">
     <p>{isPutAway === 'saved' ? 'Saved to the file.' : 'Your arrangement is put away.'}</p>
     <button onclick={onUndo}>Bring it back</button>

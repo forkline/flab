@@ -78,7 +78,6 @@ Part 6 can come after the next release. The others belong together.
 Still open:
 
 - **A conversation that can't send its message belongs under "Needs you".** Now it is under "Earlier", because only its own page knows that the message is held. The core has to say it in the list. It comes with [W1](workspace-and-harnesses.md).
-- **At 1024 pixels an open work item pushes the conversation partly out of view.**
 
 ## What changes in "Ask an agent"
 

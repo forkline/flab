@@ -11,7 +11,7 @@ export interface Column {
   /** A share of the room. Without any in the workspace, the panels say what they need. */
   width?: number | undefined
   /** What it needs, if no column says a share. */
-  needs: 'talks' | 'wide' | 'narrow' | 'normal' | 'list' | 'board'
+  needs: 'talks' | 'wide' | 'narrow' | 'normal' | 'list' | 'board' | 'beside'
   cells: Cell[]
 }
 
@@ -31,10 +31,13 @@ const room = {
   // board has room for three columns.
   list: 'clamp(240px, 23vw, 300px)',
   board: 'minmax(min(700px, 100%), 2fr)',
+  // What one looks at beside the conversation in Flab's own Work. The two share the rest equally. With
+  // a list that somebody brought back, all three fit into 1024.
+  beside: 'minmax(min(290px, 100%), 3fr)',
 }
 /** A list beside a conversation, which gets the room. */
 const edge = 'clamp(240px, 18.5vw, 300px)'
-const shares = { talks: 3, wide: 2, board: 2, normal: 1, narrow: 1, list: 1 }
+const shares = { talks: 3, wide: 2, board: 2, normal: 1, narrow: 1, list: 1, beside: 3 }
 /** Lower than this, the workspace scrolls. */
 const lowest = 180
 /** Positions within a column, and within the height, are counted in these. */
@@ -132,8 +135,9 @@ export function stack(columns: readonly Column[], height: (ids: number[]) => num
     let line = 1
     const flat = column.cells.flatMap((cell) => ('ids' in cell ? [cell.ids] : []))
     return flat.map((ids, i) => {
-      const own = Math.max(1, Math.ceil(height(ids)))
-      const span = i === flat.length - 1 ? own : own + gap
+      const own = Math.ceil(height(ids))
+      // What has nothing to show takes no gap either.
+      const span = own === 0 ? 1 : i === flat.length - 1 ? own : own + gap
       const area = `${line} / ${at + 1} / span ${span}`
       line += span
       return { ids, area }
