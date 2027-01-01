@@ -117,7 +117,7 @@ jobs:
       - name: Install OpenCode and Claude Code
         env:
           # renovate: datasource=npm depName=@opencode/cli
-          OPENCODE_VERSION: 2.6.6
+          OPENCODE_VERSION: 2.7.0
           # renovate: datasource=npm depName=@anthropic-ai/claude-code
           CLAUDE_CODE_VERSION: 2.1.358
         run: |
