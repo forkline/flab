@@ -482,6 +482,8 @@ test('a run on what a stranger wrote takes no note unless it is ticked', async (
   await start.click()
   expect((await asked).postDataJSON().notes).toEqual({ seen: 'x', ticked: ['money'] })
   await expect(dialog.getByRole('alert')).toContainText('Other notes of the product')
+  // The page asks again by itself, and the core stops after the test.
+  await page.unrouteAll({ behavior: 'wait' })
 })
 
 const attached = (page: Page) => page.getByRole('dialog', { name: /^Notes of products on/ })
