@@ -77,6 +77,9 @@ const untilItGoes = 1_000
  * key in the tool.
  */
 export function pressedIn(frame: Element, time: number) {
+  // The word from another tool can come after a newer press here. From the same tool, a later word is
+  // about the same press or a newer one, and knows better when it was.
+  if (pressed && pressed.frame !== frame && pressed.time > time) return
   pressed = { frame, time }
   unsure?.()
 }

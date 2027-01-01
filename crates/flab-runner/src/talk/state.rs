@@ -380,6 +380,8 @@ pub struct Talk {
     turns: Vec<Turn>,
     agents: Agents,
     asked: Vec<Asked>,
+    /// The engine said how full the context is since the latest message went out.
+    context_is_new: bool,
     /// The turn is over, and something may still work.
     settling: bool,
     /// The engine couldn't be asked when Flab last waited for agents of the latest turn.
@@ -617,6 +619,7 @@ impl Talk {
             turns: Vec::new(),
             agents: Agents::default(),
             asked: Vec::new(),
+            context_is_new: false,
             settling: false,
             unasked: false,
             waits: Vec::new(),
@@ -756,6 +759,9 @@ impl Talk {
             Event::EngineExited { .. } => {
                 // Ending the engine is how "Stop" ends these, so that interrupts nothing.
                 if self.open_stops().next().is_some() {
+                    if self.runs_on.by_itself {
+                        self.usage.context = None;
+                    }
                     self.runs_on = RunsOn::default();
                 }
                 self.lose_at("the engine ended", Some(at));
@@ -800,6 +806,7 @@ impl Talk {
                 let crowded = self.settling;
                 self.unasked = false;
                 self.settling = false;
+                self.context_is_new = false;
                 self.interrupted = None;
                 self.close_wait(at);
                 self.words.clear();
@@ -870,6 +877,7 @@ impl Talk {
                     && let Some(context) = harness.context_in(&params["update"])
                 {
                     self.usage.context = context;
+                    self.context_is_new = true;
                 }
                 if speaker == Speaker::Main
                     && let Some(queued) = meta["flab/queued"].as_bool()
@@ -931,6 +939,8 @@ impl Talk {
                     && self.is_stopping(Some(at));
                 if !stopped {
                     self.comes();
+                } else if !self.context_is_new {
+                    self.usage.context = None;
                 }
                 if let Some(turn) = self.turns.last_mut() {
                     let failed = stop_reason == "error" && !stopped;
@@ -1221,6 +1231,11 @@ impl Talk {
         {
             turn.end = TurnEnd::Interrupted;
             turn.stopped = stopping;
+            // An interrupted conversation says that it is one, so its number can be shown as an old
+            // one. After a "Stop" nothing tells that the engine didn't get to say a new one.
+            if stopping {
+                self.usage.context = None;
+            }
         }
         for asked in &mut self.asked {
             if asked.end == AskedEnd::Open {
@@ -2736,6 +2751,50 @@ mod tests {
             minute,
             json!({ "type": "turn.ended", "stop_reason": "error", "error": "no", "turn": 1 }),
         )
+    }
+
+    #[test]
+    fn the_context_of_a_turn_that_was_cut_off_is_only_there_if_it_can_be_told() {
+        let of = |minute, used: u64| {
+            let update = json!({ "sessionUpdate": "usage_update", "used": used, "size": 100 });
+            let params = json!({ "sessionId": "s1", "update": update });
+            line(
+                minute,
+                json!({ "type": "engine.notified", "method": "session/update", "params": params }),
+            )
+        };
+        let opened = line(0, json!({ "type": "session.opened", "session": "s1" }));
+        let exited = line(4, json!({ "type": "engine.exited" }));
+        let stopped = line(5, json!({ "type": "stopped", "stop": "s1" }));
+        let cancelled = line(
+            4,
+            json!({ "type": "turn.ended", "stop_reason": "cancelled", "turn": 2 }),
+        );
+        let begun = [opened, sending(1, 1), of(1, 80), ended(2), sending(3, 2)];
+        let after = |said: &[Value], more: &[Value]| {
+            let talk = read(said, &[&begun[..], more].concat());
+            (talk.report(false).state, context(&talk))
+        };
+        let messages = [message("m1", 0, "Go"), message("m2", 2, "More")];
+
+        // It says that it was interrupted, so the page can say of when the number is.
+        let end = after(&messages, std::slice::from_ref(&exited));
+        assert_eq!(end, (State::Interrupted, Some((80, 100))));
+
+        // Nothing says so after a "Stop", whether the engine answered it or had to be ended.
+        let mut said = messages.to_vec();
+        said.push(json!({ "id": "s1", "at": at(3), "type": "stop", "turn": 2 }));
+        for end in [&exited, &cancelled] {
+            let end = after(&said, &[end.clone(), stopped.clone()]);
+            assert_eq!(end, (State::Ready, None));
+        }
+        // What it said of this turn holds.
+        let end = after(&said, &[of(4, 90), cancelled, stopped]);
+        assert_eq!(end, (State::Ready, Some((90, 100))));
+        // An engine that ends without any work takes nothing with it.
+        let idle = read(&messages, &[&begun[..4], &[exited]].concat());
+        assert_eq!(context(&idle), Some((80, 100)));
+        assert_eq!(idle.report(false).state, State::Ready);
     }
 
     #[test]

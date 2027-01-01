@@ -296,7 +296,10 @@ test('a diff of 50,000 lines', async ({ page, create }) => {
   const diff = viewer(page).getByRole('region', { name: 'Diff' })
   // The review still runs, and it is about what was built.
   await expect(viewer(page).getByText('The changes so far, from build')).toBeVisible()
+  // WebKit brings it into view a moment after it gets the keyboard, and not at all if a key scrolls
+  // before that. No hand is that fast.
   await diff.focus()
+  await expect(diff).toBeInViewport()
   await page.keyboard.press('End')
   const last = diff.getByText('line 1000 of file 9', { exact: true })
   await expect(last).toBeInViewport()

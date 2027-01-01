@@ -102,6 +102,7 @@ import { type Adds, actionsOn, isSameRef, rowOf, titleOfKind } from './shared.ts
 import ThingView from './ThingView.svelte'
 import ToolsRoom from './ToolsRoom.svelte'
 import { Drafts } from './talk/drafts.svelte.ts'
+import Finder from './talk/Finder.svelte'
 import { createGoalCards } from './talk/goal.ts'
 import { brings, bringTo } from './talk/keyboard.ts'
 import { createNotesCard } from './talk/notes-card.svelte.ts'
@@ -853,7 +854,7 @@ $effect(() => {
   untrack(() => void readyNow?.read())
 })
 /** How much of what Flab needs is missing. */
-const toDo = $derived(readyNow?.now ? toDos(readyNow.now).length : 0)
+const toDo = $derived(readyNow?.now ? toDos(readyNow.now, readyNow.tries.going).length : 0)
 
 /** Flab sends no events for products and some mistakes in tools, because you change their files with your own editor. */
 function lookAgain() {
@@ -1529,6 +1530,7 @@ async function putPanel(id: string, made: MadePanel) {
 
 let dialog = $state<
   | 'commands'
+  | 'finder'
   | 'start'
   | 'check'
   | 'new-work'
@@ -1541,6 +1543,8 @@ let dialog = $state<
   | 'new-workspace'
   | 'workspaces'
 >()
+/** What the list of all conversations looks for when it opens. */
+let findWords = $state('')
 /** The pull request to check here, or a branch that the person names. `answer` as in `startFrom`. */
 let checking = $state.raw<{ ticket?: Ticket; answer?: (started: boolean) => void }>({})
 /** What the form for the end of the day begins with. */
@@ -1605,6 +1609,7 @@ const commands = $derived<Command[]>([
     : []),
   { label: 'New product note', group: 'Work', run: () => void editNote({}) },
   { label: 'New conversation', group: 'Conversation', run: () => showTalk(null) },
+  { label: 'Find or delete conversations', group: 'Conversation', words: 'all old search', run: () => findTalk('') },
   { label: 'Look at this repository with me', group: 'Conversation', run: () => lookAt(product?.name) },
   ...(Object.keys(SET_UP) as SetUp[]).map((what) => ({
     label: SET_UP[what].command,
@@ -1769,6 +1774,11 @@ async function setUpEod() {
   if (dialog) return
   eodOwn = found?.own
   dialog = 'eod-form'
+}
+
+function findTalk(words: string) {
+  findWords = words
+  dialog = 'finder'
 }
 
 /** What had the keyboard before a dialog opened. */
@@ -3013,7 +3023,22 @@ $effect(() => {
     onClose={() => closed('workspaces')}
   />
 {:else if dialog === 'commands'}
-  <Commands {commands} onRun={() => (askedAt = [])} onClose={() => closed('commands')} />
+  <Commands
+    {commands}
+    search={(words) => talk.talks.search(words)}
+    onRun={() => (askedAt = [])}
+    onShow={(conversation) => void showTalk(conversation)}
+    onFind={findTalk}
+    onClose={() => closed('commands')}
+  />
+{:else if dialog === 'finder'}
+  <Finder
+    services={talk}
+    words={findWords}
+    shown={talkInFront?.id}
+    onShow={(conversation) => void showTalk(conversation)}
+    onClose={() => closed('finder')}
+  />
 {:else if dialog === 'workspace-file' && onFile && api.workspaceFiles}
   {const room = $derived(rooms.find(({ workspace }) => workspace.id === onFile?.id))}
   {#if room}

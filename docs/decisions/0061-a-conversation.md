@@ -175,11 +175,11 @@ One title, worked out from the two files each time, so that the list, the bar ab
 
 **No limits** for time, turns or cost. Tokens and cost are shown if the engine reports them. OpenCode leaves out what the agents below used, so the screen says "without its 3 agents".
 
-**How full the context is** comes with them, if the engine says it: how many tokens of the main agent's context are used, and how many there is room for, as it said last. Flab works out neither number. It's missing where the engine says nothing, and after another model or a new session until the engine says it again. Where an engine may have taken a size without knowing it, it comes with `size_unsure`, and nothing should be warned from it ([0007](0007-acp-for-engines.md#a-harness-describes-itself)).
+**How full the context is** comes with them, if the engine says it: how many tokens of the main agent's context are used, and how many there is room for, as it said last. Flab works out neither number. It's missing where the engine says nothing, and after another model or a new session until the engine says it again. Where an engine may have taken a size without knowing it, it comes with `size_unsure`, and nothing should be warned from it ([0007](0007-acp-for-engines.md#a-harness-describes-itself)). If Claude Code answers with another model by itself, such as after plan mode, it's missing from that answer on until the end of the turn. The first answer after its process started anew says nothing about a change, so what was said before stays until that turn ends. [Where you see it](#how-full-the-context-is) is below.
 
-**What a command does** comes with its name, in the engine's words, cut and cleaned like other text of a stranger. A name that couldn't be shown and sent as it is is left out.
+**What a command does** comes with its name, in the engine's words, cut and cleaned like other text of a stranger. A name that couldn't be shown and sent as it is is left out. [Where you see it](#what-each-command-does) is below.
 
-**Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers.
+**Finding old ones:** a list with the newest first, by product, and a search through titles, your messages and the answers. The command palette [finds them too](0088-finding-and-deleting.md).
 
 **Its [title](#its-title)** says something, so that you can tell two apart.
 
@@ -191,6 +191,24 @@ One title, worked out from the two files each time, so that the list, the bar ab
 | Delete | The whole folder, for real | One line in the journal: which one, when and who. No text, and no title. |
 
 Flab also asks the engine to delete its session, if it offers that, and only the one that this conversation made. If it can't, Flab says that the engine still has a copy. A conversation that works has to be stopped first. Work items and runs that came from it stay, and say that it was deleted. How this is done is in [0088](0088-finding-and-deleting.md).
+
+### How full the context is
+
+**You see it on a press, in the list of [the engine and the model](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field),** because the room depends on the model:
+
+| What is known | What it says |
+| --- | --- |
+| Both numbers | The share, and both numbers |
+| A size that may be made up | How much is used, that the size isn't certain, and no share |
+| Nothing, or you chose another model that hasn't answered yet | That it isn't known, and that an engine says it after a turn, if it does. An old number never stands there. |
+
+While a turn works, and after one that was cut off or failed, it adds that the numbers are from when the engine last said them, and can have changed since. The line below the field says "was" then, and not "is". This holds until the engine says a new number. After a "Stop", nothing tells the page whether the engine still got to say one, so Flab drops a number that is from before the turn that was stopped. A share is rounded down, and is never more than 100%.
+
+**By itself Flab says it only from 80% on,** in [one quiet line below the field](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field). Engines make a summary of what was said earlier before the context is full: Claude Code at 92 to 97% of it in [experiment 133](../experiments/0133-how-full-an-engine-says-its-context-is.md). Details can get lost then, so the line says that, and names the engine as the one that does it. There is no line from an unsure size. A screen reader hears once that the context gets full, and gets the numbers as the description of the list.
+
+### What each command does
+
+The list of the engine and the model has all of the engine's commands behind one press, until there is a menu at `/` ([W17](../plans/workspace-and-harnesses.md#the-parts)). It says that the words are the engine's or the repository's and not Flab's, and shows them as text only. That sentence stays in view, however long the list is. A command without a description says so.
 
 ### What it makes
 
