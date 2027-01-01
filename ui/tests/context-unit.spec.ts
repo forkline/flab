@@ -48,12 +48,20 @@ test('the line comes from 80 % on, and never from a size that is not certain', (
     expect(fullLine(nothing, 'OpenCode', false)).toBeUndefined()
 })
 
-test('a number is an old one while a turn works, and after one that was cut off or failed', () => {
+test('a number is an old one while a turn works, and after one that brought no new one', () => {
   for (const state of ['working', 'asking', 'interrupted'] as const)
     expect(isOldIn({ state })).toBe(true)
   expect(isOldIn({ state: 'ready' })).toBe(false)
   // Its reason can be empty.
   expect(isOldIn({ state: 'ready', failed: '' })).toBe(true)
+  // The turn ended well, and the engine didn’t say it again.
+  const usage = {
+    tokens: null,
+    cost: null,
+    without_agents: 0,
+    context: { ...of(1), earlier: true as const },
+  }
+  expect(isOldIn({ state: 'ready', usage })).toBe(true)
 })
 
 test('the name of an engine can’t hide or turn anything', () => {

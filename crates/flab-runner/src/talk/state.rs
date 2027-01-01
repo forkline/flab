@@ -264,6 +264,9 @@ pub struct ContextUse {
     /// The engine may have taken this size without knowing it, so nothing should be warned from it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub size_unsure: bool,
+    /// The engine said it before the latest turn, and nothing new since.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub earlier: bool,
 }
 
 impl ContextUse {
@@ -275,6 +278,7 @@ impl ContextUse {
             used,
             size,
             size_unsure: false,
+            earlier: false,
         })
     }
 }
@@ -1865,6 +1869,9 @@ impl Talk {
             });
         let mut usage = self.usage.clone();
         usage.without_agents = self.agents.list().count();
+        if let Some(context) = &mut usage.context {
+            context.earlier = !self.context_is_new && !self.turns.is_empty();
+        }
         let (answered, files) = self.last_answer();
         let state = self.state(alive);
         // Without a message that waits, nothing is held.
@@ -2227,6 +2234,39 @@ mod tests {
         assert_eq!(context(&talk), Some((20, 100)));
         uses(&mut talk, "large");
         assert_eq!(context(&talk), None);
+    }
+
+    #[test]
+    fn a_number_of_the_context_from_before_the_latest_turn_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut talk = begun(dir.path());
+        let earlier = |talk: &Talk| talk.report(false).usage.context.map(|one| one.earlier);
+        let turn = |talk: &mut Talk, turn: u32| {
+            let message = format!("m{turn}");
+            talk.add_event(at(1), Event::MessageSending { message, turn });
+        };
+        let ends = |talk: &mut Talk, turn: u32| {
+            let ended = Event::TurnEnded {
+                stop_reason: "end_turn".into(),
+                error: None,
+                turn: Some(turn),
+            };
+            talk.add_event(at(2), ended);
+        };
+        // Before the first turn there is nothing that it could be older than.
+        fills(&mut talk, 10, 100);
+        assert_eq!(earlier(&talk), Some(false));
+        turn(&mut talk, 1);
+        fills(&mut talk, 20, 100);
+        ends(&mut talk, 1);
+        assert_eq!(earlier(&talk), Some(false));
+        // A turn that ends well, and the engine says nothing of the context.
+        turn(&mut talk, 2);
+        ends(&mut talk, 2);
+        assert_eq!(earlier(&talk), Some(true));
+        // It can still say it after the turn.
+        fills(&mut talk, 30, 100);
+        assert_eq!(earlier(&talk), Some(false));
     }
 
     #[test]
