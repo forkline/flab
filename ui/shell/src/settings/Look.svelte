@@ -90,9 +90,20 @@ let open = $state(false)
     {/snippet}
   </Setting>
   {#if !phone.current}
-    <Setting id="navigation" title="Navigation" group saving={placed}>
-      {#snippet children()}
-        <div class="tiles" role="radiogroup" aria-labelledby="navigation-name">
+    <Setting
+      id="navigation"
+      title="Navigation"
+      group
+      help="“As it fits” is at the side, and a narrow bar in Work, which needs the room."
+      saving={placed}
+    >
+      {#snippet children(describes)}
+        <div
+          class="tiles"
+          role="radiogroup"
+          aria-labelledby="navigation-name"
+          aria-describedby={describes}
+        >
           {#each places as [value, label] (value)}
             <label class="tile">
               <input
@@ -231,6 +242,17 @@ let open = $state(false)
   .side span {
     inset: 0 auto 0 0;
     width: 30%;
+  }
+
+  /* The side, with the narrow bar in it. */
+  .fit span {
+    inset: 0 auto 0 0;
+    width: 30%;
+    background: linear-gradient(
+      90deg,
+      var(--flab-text-quiet) 12px,
+      color-mix(in srgb, var(--flab-text-quiet) 35%, transparent) 12px
+    );
   }
 
   .top span {

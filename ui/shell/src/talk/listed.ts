@@ -19,7 +19,7 @@ export interface Listed {
   group: Group
   /** An answer or a failure that the person hasn't had on the screen. Also of a pinned one. */
   isNew: boolean
-  /** Until when it was put off, if that has passed and nobody looked since. */
+  /** Until when it was put off, if that has passed and nobody opened or left it since. */
   cameBack?: number | undefined
   attended: Attended
   /** Since when it is in its state, or back in the list. 0 if nobody knows. */
@@ -59,13 +59,16 @@ function placeOf(
 ): Listed {
   const since = timeOf(one.since ?? one.changed ?? one.started)
   const until = untilOf(attended)
-  const sees = (at: number) => seesNew(one.ref.id, at, looked)
   // The mark of one that can't be read is 0, which would hide it for good.
   const isUpTo = (fact: { seen: number } | undefined) =>
     fact !== undefined && !isUnread(one) && fact.seen >= one.mark
   const isLeft = isUpTo(attended.later)
-  const cameBack = isLeft && until !== undefined && until <= now && sees(until) ? until : undefined
-  const isNew = one.state === 'ready' && (cameBack !== undefined || sees(since))
+  const back = isLeft && until !== undefined && until <= now ? until : undefined
+  // Unlike an answer that comes while they look at it: they asked to be told at that time.
+  const wasLooked = back !== undefined && timeOf(looked.opened[one.ref.id] ?? looked.since) >= back
+  const cameBack = wasLooked ? undefined : back
+  const isNew =
+    one.state === 'ready' && (cameBack !== undefined || seesNew(one.ref.id, since, looked))
   const group = (): Group => {
     if (works(one)) return 'At work'
     if (isUpTo(attended.done)) return 'Done'
@@ -81,7 +84,8 @@ function placeOf(
     isNew,
     cameBack,
     attended,
-    since: cameBack ?? since,
+    // Looking at one that needs them doesn't end that, so it stays where it came back.
+    since: (own === 'Needs you' ? back : cameBack) ?? since,
   }
 }
 

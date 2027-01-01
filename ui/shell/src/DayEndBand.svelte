@@ -96,16 +96,18 @@ const steady = new Steady(
   () => false,
 )
 
-/** What comes or grows above it moves it, such as “First steps”, which may arrive late. */
+/** What comes or grows above it moves it, such as a sentence below the title, which may arrive late. */
 function followPlace(element: HTMLElement) {
+  // What it is in has no box of its own, so the title and what is below it are beside that.
   const around = element.parentElement as HTMLElement
+  const page = around.parentElement as HTMLElement
   const sizes = new ResizeObserver(() => steady.look())
   const watch = () => {
-    for (const one of [around, ...around.children]) sizes.observe(one)
+    for (const one of [...page.children, ...around.children]) sizes.observe(one)
     steady.look()
   }
   const parts = new MutationObserver(watch)
-  parts.observe(around, { childList: true })
+  for (const one of [page, around]) parts.observe(one, { childList: true })
   watch()
   return () => {
     parts.disconnect()

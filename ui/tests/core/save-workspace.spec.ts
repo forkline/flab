@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test'
 import { command, slot } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
 import { pods, writePanel } from './panels.ts'
+import { doYours } from './yours.ts'
 
 const before = `# Ours.
 title: X
@@ -34,7 +35,7 @@ async function open(page: Page, bench: Bench, name: string) {
 const line = (page: Page) =>
   page.getByRole('status').filter({ hasText: /yours|arrange|different|saved/i })
 const dialog = (page: Page) => page.getByRole('dialog')
-const save = (page: Page) => line(page).getByRole('button', { name: 'Save to the file' }).click()
+const save = (page: Page) => doYours(page, 'Save to the file')
 const yes = (page: Page, name = 'Save to the file') =>
   dialog(page).getByRole('button', { name, exact: true }).click()
 
