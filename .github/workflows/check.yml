@@ -23,7 +23,7 @@ jobs:
   # Which of the slow jobs a pull request needs: needed-checks.sh says it. A push to main and a merge
   # queue get no answer, and run everything.
   changes:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions:
       contents: read
@@ -51,7 +51,7 @@ jobs:
           bash .github/needed-checks.sh <"$RUNNER_TEMP/changed" | tee -a "$GITHUB_OUTPUT"
 
   lint:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     permissions:
       contents: read
@@ -96,7 +96,7 @@ jobs:
   rust:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.rust != 'not-needed' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -139,7 +139,7 @@ jobs:
   window:
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.window != 'not-needed' }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     permissions:
       contents: read
@@ -191,7 +191,7 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2, 3, 4, 5, 6]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       contents: read
@@ -238,7 +238,7 @@ jobs:
       fail-fast: false
       matrix:
         part: [1, 2, 3, 4, 5, 6]
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 45
     permissions:
       contents: read
@@ -280,7 +280,7 @@ jobs:
     name: All checks
     needs: [changes, lint, rust, window, ui, webkit]
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 5
     steps:
       - name: Every job that had to run succeeded
