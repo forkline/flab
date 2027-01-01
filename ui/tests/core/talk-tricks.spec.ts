@@ -8,7 +8,7 @@ import { frameOf } from '../look.ts'
 import { expect, test } from './base.ts'
 import type { Bench } from './bench.ts'
 import { askCore } from './following.ts'
-import { asks, portIsLate, strip } from './talking.ts'
+import { asks, portIsLate, strip, wordIsLate } from './talking.ts'
 
 /** What the tools below put on their window. */
 interface Flab {
@@ -945,6 +945,59 @@ test('after typing, a press in the tool also gets what only Flab can do', async 
   expect(await show()).toBe(false)
 })
 
+test('while Flab waits for the word of a press, a tool that nobody pressed gets nothing by it', async ({
+  page,
+  create: make,
+}) => {
+  const bench = await make({ talk: [[{ say: 'One.' }]] })
+  await create(bench)
+  const id = await bench.talk()
+  const { frame, point } = await openTricks(page, bench)
+  await point(id)
+  const writes = async () => {
+    await myField(page).click()
+    await page.keyboard.type('x')
+    // So long after a key, it can have been a person, and Flab waits.
+    await page.waitForTimeout(700)
+  }
+  await writes()
+  // It asks at once, while it has the keyboard.
+  const answer = await frame.evaluate((ref) => {
+    window.focus()
+    const { flab } = window as unknown as WithFlab
+    return flab.request('flab/conversation.draft', ref, { text: 'Hello' })
+  }, about(id))
+  expect(answer).toEqual({
+    result: 'refused',
+    reason: expect.stringContaining('Flab only does this after a click in the tool.'),
+  })
+  await expect.poll(() => at(page)).toBe('div')
+
+  // Giving it back for a moment and taking it again gets the tool no more time.
+  await writes()
+  await page.evaluate(() => {
+    const aside = new Promise((resolve) =>
+      addEventListener('focusin', () => resolve(performance.now()), { once: true }),
+    )
+    const taken = new Promise((resolve) =>
+      addEventListener('blur', () => resolve(performance.now()), { once: true }),
+    )
+    Object.assign(window, { times: Promise.all([taken, aside]) })
+  })
+  await frame.evaluate(() => {
+    const again = setInterval(() => {
+      parent.focus()
+      window.focus()
+    }, 20)
+    setTimeout(() => clearInterval(again), 1_000)
+    window.focus()
+  })
+  const [taken, aside] = await page.evaluate(
+    () => (window as unknown as { times: Promise<[number, number]> }).times,
+  )
+  expect(aside - taken).toBeLessThan(500)
+})
+
 test('who writes and then goes elsewhere in Flab has the keyboard in the tool they press', async ({
   page,
   create: make,
@@ -971,6 +1024,7 @@ test('who writes and then goes back to another workspace types in the tool they 
   create: make,
 }) => {
   await portIsLate(page)
+  await wordIsLate(page, 20)
   const bench = await make({ talk: [[{ say: 'One.' }]] })
   bench.write('flab/tools/notes/extension.yaml', 'kind: tool\ntitle: Notes\n')
   bench.write(
@@ -991,6 +1045,8 @@ document.body.append(document.createElement('input'))
   await page.goto(new URL('/#runs', page.url()).href)
   await myField(page).click()
   await page.keyboard.type('x')
+  // Sooner after a key, no person can have gone into a tool, and Flab takes the keyboard back at once.
+  await page.waitForTimeout(600)
   // The browser's own way back is neither a key nor a press on Flab's page.
   await page.goBack()
   await field.click()

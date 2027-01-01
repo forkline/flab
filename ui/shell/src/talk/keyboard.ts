@@ -120,6 +120,49 @@ export function bringTo(frame: HTMLIFrameElement | undefined) {
 
 export const isBrought = (frame: Element) => frame === meant
 
+/**
+ * So long Flab waits for the word of a press before it takes the keyboard out of a tool. Nearly always
+ * the word comes some milliseconds after the keyboard went there, and in Chromium too late for a
+ * timer that is due at once. The keyboard would go out and back, and a key in between would be lost. See
+ * `docs/experiments/0161-the-first-letter-after-a-press-in-a-tool.md`.
+ */
+const wordIsDue = 50
+
+/** A tool has the keyboard only until then, unless Flab hears of a press. */
+let waiting: { until: number; over: Promise<void>; end(): void } | undefined
+
+/**
+ * Resolves when Flab has decided whether the keyboard stays where it is. Until then, that a tool has it
+ * doesn't say that the person is there.
+ */
+export async function isDecided() {
+  while (waiting) await waiting.over
+}
+
+/** Calls this when the word of a press is due. Gives back what ends the wait before that. */
+function waitForWord(then: () => void) {
+  const now = performance.now()
+  // A tool can take the keyboard again and again meanwhile, and gets no more time by that.
+  const until = waiting?.until ?? now + wordIsDue
+  waiting?.end()
+  let resolve = () => {}
+  const over = new Promise<void>((done) => {
+    resolve = done
+  })
+  const end = () => {
+    clearTimeout(timer)
+    if (waiting === mine) waiting = undefined
+    resolve()
+  }
+  const timer = setTimeout(() => {
+    then()
+    end()
+  }, until - now)
+  const mine = { until, over, end }
+  waiting = mine
+  return end
+}
+
 /** What a guard did about a `blur`. Another one that hears of the same leaves it at that. */
 const answered = new WeakMap<Event, 'back' | 'aside'>()
 
@@ -162,7 +205,10 @@ export function createKeyboardGuard(aside: () => HTMLElement | undefined) {
       const since = timeStamp - last
       if (!(frame instanceof HTMLIFrameElement) || frame === meant) return
       if (since > (writes ? rightOfClick : letGo)) return
-      if (wentIn(frame, timeStamp, last)) return
+      if (wentIn(frame, timeStamp, last)) {
+        waiting?.end()
+        return
+      }
       // Only what no person can have meant counts against the tool.
       if (since <= letGo) tookIt(frame, timeStamp)
       const isAtOnce = since <= letGo
@@ -170,21 +216,28 @@ export function createKeyboardGuard(aside: () => HTMLElement | undefined) {
       const [back, then, didWrite] = [quiet ?? place, last, writes]
       let isMoved = false
       if (quiet) remember(frame, quiet, timeStamp)
-      // The browser is still handing it over, and would go on with that.
-      const timer = setTimeout(() => {
+      const move = () => {
+        const { activeElement: at } = document
+        // Who went on in Flab while it waited is there, and so is who Flab brought to a tool. A tool
+        // can only give the keyboard back to the page, and then nothing in it has it.
+        const isInTool = at instanceof HTMLIFrameElement && at !== meant
+        if (!isAtOnce && !isInTool && at !== document.body) return
         isMoved = true
         window.focus()
         back?.focus({ preventScroll: true })
         // Giving it back is nothing that the person did, so the time goes on from their key.
         ;[place, last, writes] = [back, then, didWrite]
-      })
-      // The tool's page can tell of the press a moment later than the browser of the keyboard. It isn't
-      // worth waiting for, because a tool would have the keyboard for as long.
+      }
+      // Right after a key it can't have been the person, and the next key may come at any moment. So
+      // that waits only until the browser has handed it over, because it would go on with that.
+      const timer = isAtOnce ? setTimeout(move) : undefined
+      const end = isAtOnce ? () => clearTimeout(timer) : waitForWord(move)
+      // The tool's page can still tell of the press after that.
       unsure = () => {
         // Who did something in Flab since then is there.
         if (last !== then || !wentIn(frame, timeStamp, then)) return
         unsure = undefined
-        clearTimeout(timer)
+        end()
         if (isAtOnce) didNotTake(frame, timeStamp)
         if (isMoved) bringTo(frame)
         for (const call of whenIn) call()
