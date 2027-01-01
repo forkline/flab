@@ -232,6 +232,8 @@ impl Bench {
             .env("FLAB_APP", "")
             .env_remove("DISPLAY")
             .env_remove("WAYLAND_DISPLAY")
+            // Nor does a notification reach somebody's desktop.
+            .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nonexistent")
             // Nor a real Claude Code.
             .env("FLAB_CLAUDE", "")
             // Empty, unless a test writes it.

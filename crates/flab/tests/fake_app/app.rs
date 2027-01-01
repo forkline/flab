@@ -37,6 +37,7 @@ fn main() -> ExitCode {
         "args": args, "switches": switches, "folder": env::current_dir().unwrap(),
         "data": env::var("FLAB_DATA_DIR").unwrap(), "cache": env::var("XDG_CACHE_HOME").unwrap(),
         "path": env::var("PATH").unwrap_or_default(),
+        "token": env::var("XDG_ACTIVATION_TOKEN").unwrap_or_default(),
     });
     say(home, "started", &started.to_string());
     match env::var("FAKE_APP").unwrap_or_default().as_str() {

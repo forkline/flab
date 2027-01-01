@@ -37,6 +37,7 @@ flab-extension.workspace = true
 flab-factory.workspace = true
 flab-local.workspace = true
 flab-runner.workspace = true
+futures-util = { version = "0.3", default-features = false }
 rmcp = { version = "3.17", default-features = false, features = ["server", "transport-io"] }
 serde.workspace = true
 serde_json.workspace = true
@@ -44,6 +45,9 @@ sha2 = "0.11.3"
 tempfile.workspace = true
 tokio.workspace = true
 url = "2.5"
+# The message bus of the desktop, for notifications. Pinned, because a new one could bring another
+# runtime or other protections of the connection. Without the default features it uses Flab's tokio.
+zbus = { version = "=6.12.0", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
 hmac = "0.13"
