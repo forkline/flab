@@ -136,7 +136,7 @@ test('the palette says when nothing matches', async ({ page }) => {
   await page.keyboard.press('Control+k')
   await page.keyboard.type('xyzzy')
   await expect(page.getByRole('dialog').getByRole('status')).toHaveText(
-    'No command has these words. Try fewer.',
+    'Flab found no command and no conversation with all of these words. Try fewer.',
   )
   await page.keyboard.press('Enter')
   await expect(page.getByRole('dialog')).toBeVisible()
