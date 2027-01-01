@@ -233,7 +233,11 @@ Flab also asks the engine to delete its session, if it offers that, and only the
 
 **Whether an engine takes pictures, it says itself:** `promptCapabilities.image` in ACP, which is [`take_pictures` of its description](0007-acp-for-engines.md#a-harness-describes-itself), with the reason if not. It never follows from a name. Before the first session with OpenCode, nobody knows, so the message is accepted, and held with the reason if the engine can't. Once it is known, such a message is refused.
 
-**Which model takes them, OpenCode doesn't say,** so Flab sends them to whichever is chosen.
+**Which model takes them, OpenCode doesn't say,** so Flab sends them to whichever is chosen. For a model that OpenCode knows to take text only, it puts a note in the picture's place, and the conversation goes on.
+
+**A model can refuse a picture,** and the engine keeps it and sends it again. With OpenCode, every later turn then fails. Claude Code takes out a picture that couldn't be processed, but not after every refusal ([experiment 134](../experiments/0134-pictures-and-a-held-message.md)). So a turn that fails in a session with a picture has one sentence after the engine's own words: a picture may be the reason, it's sent again with each message, and a new conversation goes on without it. Flab can't know whether it is, so the sentence also follows a failure that has nothing to do with it. Going on without the picture, in a new session of the engine, is for later.
+
+**An engine keeps copies of its own.** Claude Code writes each picture to a temporary folder and into the file of its session, OpenCode into its database. Deleting the conversation asks the engine to delete its session as before. Flab doesn't look for the temporary files.
 
 **The record names each picture,** with its kind, size and name, and has no copy of it. An engine that repeats messages when it loads a session sends the pictures again. Their data is left out before the update is recorded, or the record would grow with every start.
 
