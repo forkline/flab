@@ -6,8 +6,9 @@ use std::path::Path;
 use flab_runner::asker::{Asker, Who};
 use serde_json::{Value, json};
 
-use crate::Core;
+use super::forget_ids_of;
 use crate::tools::Tools;
+use crate::{Core, Error};
 
 const COMPILED: &str = "\0asm";
 const CODE: &str = "import { connector } from '@forkline/flab-connector'\nexport default connector(async function* () {})\n";
@@ -336,6 +337,29 @@ async fn ids_go_only_after_a_persons_yes_to_the_connection_as_it_is() {
         .await
         .unwrap();
     bench.tools.withdraw_ids("c", &person).await.unwrap();
+    assert!(!may_get_ids(&bench));
+}
+
+#[tokio::test]
+async fn a_yes_for_a_conversation_that_is_being_deleted_is_not_kept() {
+    let settings = json!({"server": "https://a.example"});
+    let bench = Bench::new(&connector("['{server}']", None, AGENTS), settings);
+    let id = "a-conversation";
+    let keep = || {
+        let asked = bench.tools.one_connection("c").unwrap();
+        let (who, through) = (Who::Person, None);
+        let by = Asker { who, through };
+        bench.tools.keep_yes("c", asked, Some(id), by)
+    };
+    let all = bench.tools.core().conversations_dir();
+    fs::create_dir_all(all.join(id)).unwrap();
+    keep().unwrap();
+    assert!(may_get_ids(&bench));
+    // The order of a deletion. The other yes comes when it has already looked.
+    fs::rename(all.join(id), all.join(".delete-a-conversation")).unwrap();
+    forget_ids_of(bench.tools.core(), id);
+    assert!(!may_get_ids(&bench));
+    assert!(matches!(keep(), Err(Error::NotFound(_))));
     assert!(!may_get_ids(&bench));
 }
 

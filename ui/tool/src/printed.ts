@@ -4,11 +4,9 @@
  * that isn't sure, there is none.
  */
 
+import { hostBehindName, web } from './address.ts'
 import { addStyle, make } from './blocks/dom.ts'
 import { visibly } from './visibly.ts'
-
-/** What opens from a link in a tool. An answer has addresses of mail besides. */
-export const web = ['http:', 'https:']
 
 /** Where a text isn't all of it, so that an address there may be a part of a longer one. */
 export interface Cut {
@@ -99,7 +97,7 @@ function targetOf(address: string): string | undefined {
   if (!/^[!-~]+$/.test(address)) return
   const url = URL.parse(address)
   // A name before an `@` reads like the host, and isn't.
-  if (!url || !web.includes(url.protocol) || url.username || url.password) return
+  if (!url || !web.includes(url.protocol) || hostBehindName(url) !== undefined) return
   if (url.hostname.length > longestHost) return
   // The scheme and the host can be written in any case. All else is as the browser reads it, or a
   // number could be another host, and `..` another page.

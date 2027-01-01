@@ -1,5 +1,6 @@
 import { Lexer, type MarkedToken, type Token, type Tokens } from 'marked'
-import { link, web } from '../printed.ts'
+import { hostBehindName, saysTarget, web } from '../address.ts'
+import { link } from '../printed.ts'
 import { visibly } from '../visibly.ts'
 import { type Block, type BlockOptions, createBlock } from './block.ts'
 import { make, revealHidden, setAttribute, setChildren } from './dom.ts'
@@ -27,7 +28,7 @@ export interface TextOptions extends BlockOptions {
 
 /**
  * Markdown. HTML in it is shown as text, images aren't loaded, and a link shows where it leads
- * unless its words already say so. More text at the end leaves the rest alone.
+ * unless its words, as they are drawn, already say so. More text at the end leaves the rest alone.
  */
 export function text(place: Element, options: TextOptions = {}): Block<string, TextOptions> {
   const body = make('div', 'flab-words')
@@ -152,28 +153,35 @@ function writer({ heading = 2, onLink }: TextOptions) {
         return tick(token.checked)
       case 'image':
         // Loading it would tell somebody that you're reading this.
-        return pointer(token.href, new Text(`Image: ${decode(token.text) || 'without a name'}`), '')
-      case 'link':
-        return pointer(token.href, fill(make('bdi'), token.tokens, depth), decode(token.text))
+        return pointer(token.href, new Text(`Image: ${decode(token.text) || 'without a name'}`))
+      case 'link': {
+        const words = fill(make('bdi'), token.tokens, depth)
+        // A line break has no text, so the words on both sides of it would read as one.
+        for (const broken of words.querySelectorAll('br')) broken.replaceWith(' ')
+        return pointer(token.href, words)
+      }
       default:
         return new Text('text' in token ? String(token.text) : token.raw)
     }
   }
 
   /** The words of a link, and its target unless the words are the target. */
-  function pointer(href: string, words: Node, said: string) {
-    const { target, opens } = readTarget(href)
+  function pointer(href: string, words: Node) {
+    const { target, opens, host } = readTarget(href)
+    // What is drawn, which Markdown and hidden characters make another text than what was written.
+    const said = words.textContent ?? ''
     const element = make('span')
     if (opens && onLink) {
       element.append(link(target, words, onLink))
     } else {
       element.append(words)
     }
-    const plain = (text: string) => text.replace(/^mailto:/, '').replace(/\/$/, '')
-    if (plain(said) !== plain(target)) {
+    if (!saysTarget(said, target)) {
       const shown = make('bdi', 'flab-target', target)
       element.append(' (', shown, ')')
     }
+    // A name before an `@` reads like the host, so the host is said by itself.
+    if (host) element.append(' (goes to ', make('bdi', 'flab-target', host), ')')
     return element
   }
 
@@ -223,11 +231,15 @@ function tick(checked: boolean) {
   return box
 }
 
-/** Where a link leads, written so that it can't pretend to be another place. */
-function readTarget(href: string): { target: string; opens: boolean } {
+/**
+ * Where a link leads, written so that it can't pretend to be another place. `host` is there if the
+ * address has a name or a password before it.
+ */
+function readTarget(href: string): { target: string; opens: boolean; host?: string } {
   const url = URL.parse(decode(href))
   if (url && [...web, 'mailto:'].includes(url.protocol)) {
-    return { target: url.href, opens: true }
+    const host = hostBehindName(url)
+    return { target: url.href, opens: true, ...(host !== undefined && { host }) }
   }
   const long = href.length > 500 ? `${href.slice(0, 500)}… (${href.length} characters)` : href
   return { target: visibly(long), opens: false }

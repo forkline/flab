@@ -279,7 +279,7 @@ async function preview(
   // What `first.js` does in the page of a tool, whose clock began ten seconds before this one's.
   const first = new MessageChannel()
   const now = () => performance.now() + 10_000
-  toWindow({ source: contentWindow, data: 'flab:presses', ports: [first.port2] })
+  toWindow({ source: contentWindow, data: ['flab:presses', 'secret'], ports: [first.port2] })
   first.port1.postMessage([now()])
   load()
   const press = (ago = 0) => first.port1.postMessage([now(), now() - ago])
@@ -306,7 +306,7 @@ async function preview(
     /** The tool sends a port of its own. */
     pretend() {
       const own = new MessageChannel()
-      toWindow({ source: contentWindow, data: 'flab:presses', ports: [own.port2] })
+      toWindow({ source: contentWindow, data: ['flab:presses', 'own'], ports: [own.port2] })
       own.port1.postMessage([now(), now()])
       return () => own.port1.close()
     },
@@ -426,12 +426,17 @@ test('what an action is about is looked up for a few at once, and not for an id 
     await new Promise((resolve) => setTimeout(resolve, 10))
     now--
   }
-  const listed = async ({ id }: Ref) => id === 'known'
+  const asked: string[] = []
+  const listed = async ({ id }: Ref) => {
+    asked.push(id)
+    return id === 'known'
+  }
+  const about = (target: Ref) => ({ type: 'act', action: 'acme/note.archive', target })
   const { ask, lines, close } = await preview(
     { isIn: false, pressed: false },
-    { looksUp, api: { connections: { listed } } },
+    { looksUp, manifest: { reads: ['flab/connection'] }, api: { connections: { listed } } },
   )
-  const act = (about: Ref) => ask({ type: 'act', action: 'acme/note.archive', target: about })
+  const act = (target: Ref) => ask(about(target))
   await Promise.all(Array.from({ length: 100 }, () => act(ref('a'))))
   expect(all).toBe(100)
   expect(most).toBeLessThanOrEqual(20)
@@ -442,6 +447,17 @@ test('what an action is about is looked up for a few at once, and not for an id 
   expect(await act(there('known'))).toMatchObject({ value: { result: 'declined' } })
   expect(lines).toHaveLength(101)
   close()
+
+  // Without the right to read connections, not even whether it is listed is looked up.
+  expect(asked.splice(0)).toEqual(['all that it read', 'known'])
+  const without = await preview(
+    { isIn: false, pressed: false },
+    { looksUp, api: { connections: { listed } } },
+  )
+  for (const id of ['all that it read', 'known'])
+    expect(await without.ask(about(there(id)))).toMatchObject({ value: { result: 'refused' } })
+  expect([asked, all, without.lines]).toEqual([[], 101, []])
+  without.close()
 })
 
 test('a page that waits most of the time says so, and a slow one or one that slept doesn’t', () => {
