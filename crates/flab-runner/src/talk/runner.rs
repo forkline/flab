@@ -1159,7 +1159,7 @@ impl<'a> Runner<'a> {
         session: &Session<'_>,
         live: &Live,
     ) -> acp::Result<()> {
-        let (stop_reason, mut error, tokens) = match end {
+        let (stop_reason, error, tokens) = match end {
             Ok(end) => (end.reason(), None, end.tokens),
             // Its last word. The closing of its connection can be heard later than this answer, and
             // what waits must not be sent into an engine that has ended.
@@ -1170,17 +1170,14 @@ impl<'a> Runner<'a> {
             Err(error) if session.is_closed() || acp::is_incoming_transport_closed(&error) => {
                 return Err(error);
             }
-            Err(error) => (
-                "error".to_owned(),
-                Some(engine::report(&self.recorder, &error)),
-                None,
-            ),
+            Err(error) => {
+                let mut words = engine::report(&self.recorder, &error);
+                if self.talk.a_picture_may_be_why() && !has_another_reason(&error) {
+                    say_of_the_picture(&mut words);
+                }
+                ("error".to_owned(), Some(words), None)
+            }
         };
-        if let Some(words) = &mut error
-            && self.talk.a_picture_may_be_why()
-        {
-            say_of_the_picture(words);
-        }
         self.record(Event::TurnEnded {
             stop_reason,
             error,
@@ -1191,6 +1188,21 @@ impl<'a> Runner<'a> {
         let usage = engine::usage(live);
         self.record(Event::Usage(usage)).map_err(internal)
     }
+}
+
+/// ACP's code for a sign-in that is missing or no longer works.
+const AUTH_REQUIRED: i32 = -32000;
+
+/// Whether the engine says in the fields of its error that a sign-in or a limit is why, so that no
+/// picture is. Its words are never read for this. Flab's adapter for Claude Code sends words only.
+fn has_another_reason(error: &acp::Error) -> bool {
+    let data = error.data.as_ref();
+    let field = |name: &str| data.and_then(|data| data.get(name));
+    let name = field("errorName").and_then(|name| name.as_str());
+    i32::from(error.code) == AUTH_REQUIRED
+        || field("status").and_then(|status| status.as_u64()) == Some(429)
+        || field("retryAfterMs").is_some()
+        || name.is_some_and(|name| name == "provider.quota" || name.ends_with("-limit"))
 }
 
 /// Adds to the engine's words what a person can do if a picture is why the turn failed. Flab can't

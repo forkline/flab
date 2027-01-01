@@ -451,31 +451,33 @@ fn an_engine_that_takes_no_pictures_gets_none_and_the_person_is_told() {
     assert_eq!(got["prompts"].as_array().map_or(0, Vec::len), 0, "{got}");
 }
 
+/// What the latest of so many failed turns says.
+fn failure(server: &Server, conversation: &str, turns: usize) -> String {
+    let mut errors = Vec::new();
+    wait_until("the turn to fail", || {
+        let path = format!("/api/conversations/{conversation}/entries");
+        let entries = server.get(&path);
+        let all = entries["entries"].as_array().unwrap().iter();
+        let notes = all.filter(|one| one["what"] == "turn_failed");
+        errors = notes
+            .map(|one| one["text"].as_str().unwrap().to_owned())
+            .collect();
+        errors.len() == turns
+    });
+    wait_for(server, conversation, "ready");
+    errors.pop().unwrap()
+}
+
 #[test]
 fn a_turn_that_fails_says_of_a_picture_only_after_one_went_along() {
     let words = "the model is overloaded";
     let fails = json!([{"say": "takes_pictures"}, {"fail": words}]);
     let bench = Bench::talking(&json!([fails, [{"say": "takes_pictures"}], fails, fails]));
     let server = bench.serve();
-    let failed = |own: &str, turns: usize| {
-        let mut errors = Vec::new();
-        wait_until("the turn to fail", || {
-            let path = format!("/api/conversations/{own}/entries");
-            let entries = server.get(&path);
-            let all = entries["entries"].as_array().unwrap().iter();
-            let notes = all.filter(|one| one["what"] == "turn_failed");
-            errors = notes
-                .map(|one| one["text"].as_str().unwrap().to_owned())
-                .collect();
-            errors.len() == turns
-        });
-        wait_for(&server, own, "ready");
-        errors.pop().unwrap()
-    };
 
     let new = json!({"text": "No picture", "key": "k1"});
     let own = id(&server.post("/api/conversations", &new));
-    assert_eq!(failed(&own, 1), words);
+    assert_eq!(failure(&server, &own, 1), words);
 
     let path = format!("/api/conversations/{own}/messages");
     let picture = add(&server, &gif(5, 5));
@@ -488,7 +490,7 @@ fn a_turn_that_fails_says_of_a_picture_only_after_one_went_along() {
 
     // A later message has none, and the engine sends the earlier one again with it.
     server.post(&path, &json!({"text": "And now?", "key": "k3"}));
-    let said = failed(&own, 2);
+    let said = failure(&server, &own, 2);
     assert!(
         said.starts_with(&format!(
             "{words}. A picture in this conversation may be the reason"
@@ -499,4 +501,40 @@ fn a_turn_that_fails_says_of_a_picture_only_after_one_went_along() {
         said.ends_with("a new conversation goes on without it."),
         "{said}"
     );
+}
+
+#[test]
+fn a_lost_sign_in_and_a_reached_limit_say_nothing_of_a_picture() {
+    // As OpenCode 2.6.6 sends them.
+    let failed = |name: &str, status: u64| {
+        json!({"code": -32603, "message": "Internal error: No answer", "data":
+            {"service": "session", "errorName": name, "status": status}})
+    };
+    let signed_out = json!({"code": -32000, "data": {},
+        "message": "Authentication required: provider authentication required"});
+    let errors = [
+        (signed_out, false),
+        (failed("provider.quota", 429), false),
+        (failed("provider.budget-limit", 402), false),
+        (failed("provider.invalid-request", 400), true),
+    ];
+    let mut turns = vec![json!([{"say": "takes_pictures"}])];
+    turns.extend(errors.iter().map(|(error, _)| json!([{"fail": error}])));
+    let bench = Bench::talking(&Value::Array(turns));
+    let server = bench.serve();
+    let new = json!({"text": "Hello", "key": "k1"});
+    let own = id(&server.post("/api/conversations", &new));
+    wait_for(&server, &own, "ready");
+    let path = format!("/api/conversations/{own}/messages");
+    let picture = add(&server, &gif(5, 5));
+    // The picture goes along with the first message that fails.
+    let mut pictures = vec![picture];
+    for (number, (error, says)) in errors.iter().enumerate() {
+        let next = json!({"text": "Look", "pictures": pictures, "key": format!("f{number}")});
+        server.post(&path, &next);
+        pictures.clear();
+        let said = failure(&server, &own, number + 1);
+        let of_the_picture = said.contains("A picture in this conversation may be the reason");
+        assert_eq!(of_the_picture, *says, "{error}: {said}");
+    }
 }

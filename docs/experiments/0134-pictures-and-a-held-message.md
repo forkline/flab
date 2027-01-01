@@ -60,7 +60,7 @@ For the model that is set up to take text only, OpenCode sent no picture. In its
 ## What follows
 
 - A request that is only sent again changes nothing that is held.
-- A turn that fails in a session with a picture says after the engine's words that a picture may be the reason, and that a new conversation goes on without it. Flab can't know whether it is.
+- A turn that fails in a session with a picture says after the engine's words that a picture may be the reason, and that a new conversation goes on without it. Flab can't know whether it is. It says nothing of it where the engine's error says in fields that a sign-in or a limit is why, which OpenCode's do (read in 2.6.6).
 - Going on without the picture, in a new session of the engine, is for later.
 
 [0061](../decisions/0061-a-conversation.md#pictures-in-a-message) says so.
