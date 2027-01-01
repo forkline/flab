@@ -11,14 +11,20 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use axum::body::Body;
 use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use futures_util::stream::{self, StreamExt};
 use serde_json::{Value, json};
 use tokio::net::TcpListener;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
+
+/// The longest that an answer is held back, so that no test waits for ever.
+const HELD: Duration = Duration::from_secs(60);
 
 /// What the model says when it is asked for its next answer.
 #[derive(Debug, Clone)]
@@ -31,8 +37,25 @@ pub enum Reply {
     },
     /// The same after a while, like a model that thinks.
     After(Duration, Box<Reply>),
+    /// A text whose first word comes at once, and the rest when the gate is opened.
+    Held(String, Gate),
     /// A request that the model refuses, with these words.
     Refuse(String),
+}
+
+/// Holds the rest of an answer back until a test lets it go.
+#[derive(Debug, Clone, Default)]
+pub struct Gate(Arc<watch::Sender<bool>>);
+
+impl Gate {
+    pub fn open(&self) {
+        self.0.send_replace(true);
+    }
+
+    async fn opened(self) {
+        let mut open = self.0.subscribe();
+        let _ = tokio::time::timeout(HELD, open.wait_for(|open| *open)).await;
+    }
 }
 
 /// A running server. Dropping it stops the server.
@@ -189,8 +212,22 @@ async fn next_reply(shared: &Shared, request: Value) -> Option<Reply> {
 /// A client error, so that engines don't try again.
 const OVER: &str = "the fake model's script is over";
 
-fn events(stream: String) -> Response {
-    ([(header::CONTENT_TYPE, "text/event-stream")], stream).into_response()
+/// Sends the events of an answer. Of a held one, only `at_once` of them go out before its gate opens.
+fn events(reply: Reply, mut stream: String, at_once: usize) -> Response {
+    let body = match reply {
+        Reply::Held(_, gate) => {
+            let ends = stream.match_indices("\n\n").nth(at_once - 1);
+            let rest = stream.split_off(ends.map_or(stream.len(), |(at, end)| at + end.len()));
+            let rest = stream::once(async move {
+                gate.opened().await;
+                rest
+            });
+            let parts = stream::iter([stream]).chain(rest);
+            Body::from_stream(parts.map(Ok::<_, io::Error>))
+        }
+        _ => Body::from(stream),
+    };
+    ([(header::CONTENT_TYPE, "text/event-stream")], body).into_response()
 }
 
 async fn complete(State(shared): State<Arc<Shared>>, Json(request): Json<Value>) -> Response {
@@ -199,7 +236,10 @@ async fn complete(State(shared): State<Arc<Shared>>, Json(request): Json<Value>)
             let error = json!({"error": {"message": words, "type": "invalid_request_error"}});
             (StatusCode::BAD_REQUEST, Json(error)).into_response()
         }
-        Some(reply) => events(stream(&reply)),
+        Some(reply) => {
+            let all = stream(&reply);
+            events(reply, all, 1)
+        }
         None => {
             let error = json!({"error": {"message": OVER}});
             (StatusCode::BAD_REQUEST, Json(error)).into_response()
@@ -217,7 +257,9 @@ async fn message(State(shared): State<Arc<Shared>>, Json(request): Json<Value>) 
         }
         Some(reply) => {
             let call = shared.calls.fetch_add(1, Ordering::SeqCst) + 1;
-            events(message_stream(&reply, &model, call))
+            let all = message_stream(&reply, &model, call);
+            // The start of the message and of its block come before the first word.
+            events(reply, all, 3)
         }
         None => {
             let error = json!({"type": "invalid_request_error", "message": OVER});
@@ -244,7 +286,7 @@ fn first_message(request: &Value) -> String {
 /// The answer as server-sent events, with text in one piece per word.
 fn stream(reply: &Reply) -> String {
     let (deltas, finish_reason) = match reply {
-        Reply::Text(text) => {
+        Reply::Text(text) | Reply::Held(text, _) => {
             let words = text.split_inclusive(' ');
             let deltas = words.map(|word| json!({"role": "assistant", "content": word}));
             (deltas.collect(), "stop")
@@ -280,7 +322,7 @@ fn stream(reply: &Reply) -> String {
 /// The answer of the messages API as server-sent events. `call` makes the id of a tool call.
 fn message_stream(reply: &Reply, model: &Value, call: usize) -> String {
     let (block, deltas, stop_reason): (Value, Vec<Value>, _) = match reply {
-        Reply::Text(text) => {
+        Reply::Text(text) | Reply::Held(text, _) => {
             let words = text.split_inclusive(' ');
             let deltas = words.map(|word| json!({"type": "text_delta", "text": word}));
             let block = json!({"type": "text", "text": ""});
