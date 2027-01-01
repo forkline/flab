@@ -1,7 +1,9 @@
 /** Where a new conversation will work, and with which engine. Nothing happens before it is sent. */
 import { SvelteSet } from 'svelte/reactivity'
+import { Checks } from './checks.svelte.ts'
+import { type EngineShown, shownAs } from './engines.ts'
 import { FLAB } from './set-up.ts'
-import type { EngineAbout, EngineCheck, NewPlace, Talks, Where } from './source.ts'
+import type { Described, EngineAbout, NewPlace, Talks, Where } from './source.ts'
 
 export type PlaceType = NewPlace['type']
 
@@ -16,7 +18,8 @@ export class Wish {
    * the person chooses, and then it is the one of the page.
    */
   chosen = $state<string>()
-  #type = $state<PlaceType>()
+  /** The place that the person chose, and for which product. It can be before Flab looked there. */
+  #type = $state.raw<{ product: string; type: PlaceType }>()
   /** The files to take along. None is ticked at first. */
   readonly taken = new SvelteSet<string>()
   where = $state.raw<Where>()
@@ -27,8 +30,7 @@ export class Wish {
   #model = $state.raw({ engine: '', name: '' })
   #mode = $state.raw({ engine: '', name: '' })
   about = $state.raw<Record<string, EngineAbout>>({})
-  /** What the engines that Flab can ask said about themselves, by their names. */
-  checks = $state.raw<Record<string, EngineCheck>>({})
+  readonly #checks: Checks
   /** Whether Flab has said which engines there are. */
   learned = $state(false)
   /** Why it didn't, until it does. */
@@ -40,6 +42,7 @@ export class Wish {
   constructor(talks: Talks, usual?: Usual) {
     this.#talks = talks
     this.#usual = usual
+    this.#checks = new Checks(talks)
     this.learn()
   }
 
@@ -62,15 +65,22 @@ export class Wish {
     )
   }
 
-  /** Asks an installed engine for its version and whether it is signed in, if Flab can. */
-  check(name: string) {
-    void this.#talks.engine(name).then(
-      (found) => {
-        if (found) this.checks = { ...this.checks, [name]: found }
-      },
-      // Then it says why when it starts.
-      () => {},
-    )
+  /**
+   * Asks an installed engine for its version and whether it is signed in, if Flab can. With `anew` also
+   * while it is being asked, for a press.
+   */
+  check(name: string, anew = false) {
+    void this.#checks.ask(name, anew)
+  }
+
+  /** What the engines that Flab can ask said about themselves, by their names. */
+  get checks() {
+    return this.#checks.all
+  }
+
+  /** What the popup says of an engine. `harness` is what the session of a conversation says. */
+  shown(name: string, harness?: Described): EngineShown {
+    return shownAs(name, this.about[name], this.#checks.of(name), harness)
   }
 
   /** The program of the chosen engine, if it isn't on this computer. */
@@ -110,7 +120,7 @@ export class Wish {
   async look(product: string, repository?: string) {
     const mine = ++this.#turn
     // Nothing of the last one counts any more.
-    if (product !== this.#product) this.#type = undefined
+    if (product !== this.#type?.product) this.#type = undefined
     if (product !== this.#product || (repository && repository !== this.where?.repository)) {
       this.where = undefined
       this.taken.clear()
@@ -136,12 +146,12 @@ export class Wish {
   type(product: string): PlaceType | undefined {
     if (this.chosen === FLAB) return 'flab'
     if (!product) return 'empty'
-    if (this.#type) return this.#type
-    return this.where?.no_copy ? undefined : 'copy'
+    const type = this.#type?.product === product ? this.#type.type : 'copy'
+    return type === 'copy' && this.where?.no_copy !== undefined ? undefined : type
   }
 
-  choose(type: PlaceType) {
-    this.#type = type
+  choose(product: string, type: PlaceType) {
+    this.#type = { product, type }
   }
 
   place(product: string): NewPlace | undefined {

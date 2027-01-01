@@ -113,6 +113,8 @@ struct Setting {
     request: Value,
     name: String,
     value: String,
+    /// An answer about the context was on its way, and is thrown away.
+    asked_context: bool,
 }
 
 #[derive(Default)]
@@ -377,10 +379,9 @@ impl Adapter {
             return self.refuse(&id, -32602, "this can't be set now");
         };
         // What was asked about the context is of the model before.
-        if name == "model" {
-            self.context_asked = None;
-        }
+        let asked_context = name == "model" && self.context_asked.take().is_some();
         self.setting = Some(Setting {
+            asked_context,
             request: id,
             name: name.to_owned(),
             value: value.to_owned(),
@@ -696,10 +697,15 @@ impl Adapter {
 
     fn answered_by(&mut self, model: String) {
         if model != self.answering {
-            // What was asked about the context is of the model before.
+            // What was said and asked about the context is of the model before. The first answer of
+            // a process says nothing about which one that was.
             self.context_asked = None;
+            let is_another = !self.answering.is_empty();
             self.answering.clone_from(&model);
             self.options_changed(Some(model));
+            if is_another {
+                self.usage(0, 0, CONTEXT_OF_SESSION);
+            }
         }
     }
 
@@ -1006,7 +1012,12 @@ impl Adapter {
         if response["subtype"] != "success" {
             let why = response["error"].as_str().unwrap_or("no reason");
             let why = tools::cut(why, 500);
-            return self.refuse(&setting.request, -32602, &why);
+            self.refuse(&setting.request, -32602, &why);
+            // The model stays, and the answer about its context was thrown away.
+            if setting.asked_context && self.context_asked.is_none() {
+                self.ask_context();
+            }
+            return;
         }
         let response = &response["response"];
         session.options.set(&setting.name, setting.value, response);
@@ -1417,6 +1428,67 @@ mod tests {
         a.to_client.clear();
         answers(a, &asked, "success", said());
         assert!(usages(a).is_empty());
+    }
+
+    #[test]
+    fn another_model_that_answers_takes_back_what_was_said_of_the_context() {
+        let mut adapter = open();
+        let a = &mut adapter;
+        // The first one of a process, and the same one again, change nothing.
+        begins(a, "one");
+        assert!(usages(a).is_empty());
+        let asked = ends(a);
+        let said = json!({"totalTokens": 1, "maxTokens": 2});
+        answers(a, &asked, "success", said.clone());
+        assert_eq!(usages(a).len(), 1);
+        begins(a, "one");
+        assert!(usages(a).is_empty());
+
+        begins(a, "two");
+        let unknown = (0, 0, 0.0, CONTEXT_OF_SESSION.to_owned());
+        assert_eq!(usages(a), [unknown]);
+        let asked = ends(a);
+        answers(a, &asked, "success", said);
+        let known = (1, 2, 0.0, CONTEXT_OF_SESSION.to_owned());
+        assert_eq!(usages(a), [known]);
+    }
+
+    #[test]
+    fn a_model_that_claude_refuses_loses_nothing_of_the_context() {
+        let choose = |a: &mut Adapter| {
+            client(
+                a,
+                &json!({"id": 9, "method": "session/set_config_option",
+                    "params": {"configId": "model", "value": "two"}}),
+            );
+        };
+        let refuse = |a: &mut Adapter| {
+            claude(
+                a,
+                &json!({"type": "control_response", "response":
+                    {"subtype": "error", "request_id": SET, "error": "no such model"}}),
+            );
+        };
+        let said = || json!({"totalTokens": 1, "maxTokens": 2});
+        let mut adapter = open();
+        let a = &mut adapter;
+        let first = ends(a);
+        choose(a);
+        answers(a, &first, "success", said());
+        a.to_claude.clear();
+        refuse(a);
+        assert!(a.to_client.iter().any(|one| one["id"] == 9));
+        let again = a.context_asked.clone().expect("it asked again");
+        assert_eq!(a.to_claude.len(), 1);
+        answers(a, &again, "success", said());
+        assert_eq!(usages(a).len(), 1);
+
+        // Nothing was asked, so nothing is asked now.
+        a.to_claude.clear();
+        choose(a);
+        a.to_claude.clear();
+        refuse(a);
+        assert!(a.to_claude.is_empty());
     }
 
     #[test]

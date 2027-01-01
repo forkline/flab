@@ -137,7 +137,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | H1 | The module for harnesses, and the description in the record and the API | 500 | 0b | Merged |
 | H2 | The core, the page and the terminal read the description | 400 | H1 | Merged |
 | H3 | One set of tests for all harnesses. What a description promises has to pass, and what it denies has to be refused. The checks on GitHub install OpenCode, and there a test that is skipped fails. The real `claude` takes part without an account, with a scripted model that speaks `/v1/messages`. That changes [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md), whose tests never used the real one. | 500 | H1 | Merged |
-| H4 | Version and sign-in of every engine, and how well that version was tried. Setup tries every engine that it finds, and not only one. | 380 | H1 | Open |
+| H4 | Version and sign-in of every engine, and how well that version was tried. Setup tries every engine that it finds, and not only one. | 380 | H1 | Merged |
 | H15 | The mode is in view before the first message, also in the first conversation with an engine. "As in its settings" says what it means there. | 200 | H2 | Open |
 | H16 | An approval that reads easily: the path once and from the repository on, no words that only the engine uses, a limited height, and its buttons always in view. The number of the line is the real one, and a missing line break at the end is named only where it is missing. | 200 | 0b | Open |
 
@@ -162,7 +162,7 @@ W21 left these for later:
 | W8 | Comments on lines. They collect as cards at the field, with file and line, go as one message together with text and pictures, and stay visible in it. Which files you have seen. | 500 | W6 | Open |
 | W22 | Reading an answer: the steps of a finished turn fold into one line, as [the conversation window](conversation-window.md#what-there-is-and-what-became-of-it) has decided, coloured code, and an answered question stands there with its answer, for both engines | 400 | 0b | Open |
 | W23 | "Keep…" shows the change first, before it asks what should become of it, and proposes a short title | 150 | W6, W18 | Open |
-| H5 | How full the context is, on a press, and by itself only when it gets full. The agent's list of tasks, and what each command does. For Claude Code the context comes from `get_context_usage`. The size that the adapter passes on today can be too large, and is repaired here. | 2 parts, 500 | H2, and D14 for the list. Real | Open |
+| H5 | How full the context is, on a press, and by itself only when it gets full. The agent's list of tasks, and what each command does. For Claude Code the context comes from `get_context_usage`. The size that the adapter passes on today can be too large, and is repaired here. | 2 parts, 500 | H2, and D14 for the list. Real | How full the context is and what each command does are built. The list of tasks waits for D14. |
 | H6 | Recordings of real sessions, without private data, that the tests play again. With scripted models, both engines can make them without an account. | 400 | H3. Real | Open |
 | H7 | "Summarized here", and "limit until 15:00" where the engine says it. Flab has to announce `session.compaction` to OpenCode, which says a limit only once it is reached. | 300 | H5. Real | Open |
 | H8 | Effort beside the model, and the mode, as far as `conversation-window` left something open | 250 | H2 | Open |

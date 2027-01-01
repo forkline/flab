@@ -1,6 +1,7 @@
 /** What the popup in the field says of an engine beside its models. */
 import { visibly } from '../visibly.ts'
-import type { Described, EngineAbout, EngineCheck } from './source.ts'
+import type { Says } from './says.ts'
+import type { Described, EngineAbout } from './source.ts'
 
 export interface EngineShown {
   /** By its name in `settings.json`. */
@@ -11,6 +12,8 @@ export interface EngineShown {
   missing?: string | undefined
   /** The program in which a person signs in, if nobody is. */
   signIn?: string | undefined
+  /** Its version and who is signed in, unless its program is missing. */
+  says?: Says | undefined
   denied: Denied[]
 }
 
@@ -50,12 +53,13 @@ export function noPicturesWith(harness: Described | undefined) {
 export const shownAs = (
   name: string,
   about: EngineAbout | undefined,
-  check: EngineCheck | undefined,
+  says: Says | undefined,
   harness = about?.harness,
 ): EngineShown => ({
   name,
   title: about?.title ?? name,
   missing: about?.missing,
-  signIn: check?.signed_in === false ? check.sign_in_with : undefined,
+  signIn: typeof says === 'object' && says.signed_in === false ? says.sign_in_with : undefined,
+  says: about?.missing === undefined ? says : undefined,
   denied: deniedBy(harness),
 })
