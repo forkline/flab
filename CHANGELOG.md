@@ -2,7 +2,7 @@
 
 ## 0.1.0
 
-Not released yet. It is tried first as release candidates, of which 0.1.0-rc.4 is the newest.
+Not released yet. It is tried first as release candidates, of which 0.1.0-rc.5 is the newest.
 
 The first release.
 
@@ -23,6 +23,9 @@ The first release.
 - “Ask an agent” in Tools is a conversation, with what it makes beside it, on a phone behind “Look”. You see what the agent says and does while it works, write in between, and point at the part of the tool that you mean. Then you keep it, take it back or put it into a workspace. “Ask for a change” does the same with a tool that you have. What you asked for is in Tools until you go on with it, also requests from before.
 - Such a conversation can make a whole workspace: ask for the runs beside the tool, or for a second tool. It stays a draft, which you can arrange and undo step by step, until you press “Keep” for all of it.
 - Ask the agent that you talk to for a panel or another tool. A preview opens by itself beside the conversation, with your work. It changes nothing: what the tool would do, such as answer a run, is a line in its panel with a button that does it, and its first command waits for your yes. You see what the tool may do before you keep it in your workspace. If it fails in the preview, one press asks the agent to fix it.
+- Each engine says its version, how well Flab was tried with it and whether somebody is signed in, where you choose it and in Settings. “Check your engines” in Setup tries all of them at once.
+- The list of the engine and the model says how full the context is, and what each command of the engine does. By itself, Flab says it only when the context gets full.
+- “Allow” counts once you went through the whole question, in the window as it is now. The line that says where to scroll takes no room, so the answers stay in their place.
 - Flab's own Git now goes by your settings (`git config --global`), and takes from a folder only simple ones, such as how lines end.
 - You allow a tool's commands once, all together. While an agent makes tools, one yes holds for the conversation, keeping a tool is a yes too, and a script that changes doesn't ask again.
 - What you press in a tool of yours happens at once, such as answering a run or closing a work item. Flab's page says what was done, with the way back. Cancelling a run still asks, and an answer with a message for the agent too. Without your press in it, a tool does nothing. In Firefox and Safari, where Flab can't tell for certain that you pressed in the tool, it asks as before.
