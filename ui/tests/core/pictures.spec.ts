@@ -396,6 +396,43 @@ for (const what of ['is on its way', 'was refused'] as const)
     await expect(rows(page)).toHaveCount(0)
   })
 
+test('a picture that is added after a first message that may have arrived makes it another one, and the page says so', async ({
+  page,
+  create,
+}) => {
+  const bench = await begin(page, create)
+  const conversations = async () => (await bench.flab('conversations')).conversations
+  const answer = Promise.withResolvers<void>()
+  let tries = 0
+  await page.route(/\/api\/conversations$/, async (route) => {
+    if (route.request().method() !== 'POST') return route.fallback()
+    tries += 1
+    if (tries > 1) return route.continue()
+    await route.fetch()
+    await answer.promise
+    await route.abort()
+  })
+  await write(page, 'Look')
+  await expect.poll(conversations).toHaveLength(1)
+  const arrive = await hold(page)
+  await choosePictures(page, [png('late.png', 80, 40)])
+  await expect(row(page, 'late.png')).toContainText('On its way…')
+  answer.resolve()
+  const alert = strip(page).getByRole('alert')
+  await expect(alert).toContainText('Look above before you send this one.')
+  arrive()
+  await isTaken(page, 'late.png')
+  await expect(alert).toContainText('Look above before you send this one.')
+  await expect(field(page)).toHaveValue('Look')
+  expect(tries).toBe(1)
+  await click(page, 'Send')
+  await expect.poll(() => got(bench)).toHaveLength(1)
+  await expect(rows(page)).toHaveCount(0)
+  await expect(alert).toHaveCount(0)
+  expect(tries).toBe(2)
+  expect(await conversations()).toHaveLength(2)
+})
+
 test('a large one is made smaller and says so, and one that moves never is', async ({
   page,
   create,

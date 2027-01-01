@@ -970,7 +970,7 @@ $effect(() => {
   if (phase !== 'unknown' || !outgoing || outgoing.id !== draftId) return
   // Flab can have put other cards with a first message, for what was chosen since.
   const isSame = outgoing.begins
-    ? drafts.of(draftId)?.key === outgoing.key
+    ? drafts.of(draftId)?.key === outgoing.key && pictures.list.length === outgoing.shown.length
     : isStill(outgoing)
   const changed = changedSince(outgoing)
   if (isSame && !changed) return
@@ -984,12 +984,16 @@ $effect(() => {
     )
 })
 
+/** How many pictures Flab doesn’t have yet. */
+const missing = $derived(pictures.list.length - pictures.kept.length)
+
 // With another key it is another message, which can begin a second one. It is said until that is sent.
+// A picture that Flab doesn’t have yet gives it one as soon as it is there.
 $effect(() => {
   const id = draftId
   const before = unsure[id]
   const now = draft?.key
-  if (!before || phase !== 'writing' || now === before) return
+  if (!before || phase !== 'writing' || (now === before && missing === 0)) return
   untrack(() => {
     report(
       id,
