@@ -175,6 +175,43 @@ fn a_yes_to_a_command_counts_for_its_other_arguments_and_for_nothing_else() {
 }
 
 #[test]
+fn in_a_folder_that_is_not_known_a_yes_counts_for_exactly_this_command() {
+    let (chat, runner) = start_in_a_folder(|work| {
+        let run = |command: &str, name: &str, folder: &str| {
+            json!({"request": {
+                "toolCallId": "1", "name": "shell", "kind": "execute", "title": "x",
+                "rawInput": {"command": command, name: folder},
+            }})
+        };
+        vec![
+            run("cargo test", "cwd", work.to_str().unwrap()),
+            run("cargo test", "cwd", "unknown"),
+            run("cargo test", "cwd", "unknown"),
+            run("cargo test --lib", "cwd", "unknown"),
+            run("cargo test", "workdir", "box:/work"),
+            run("cargo test --lib", "workdir", "sub"),
+        ]
+    });
+    wait_for(&chat, "r1");
+    assert_eq!(chat.look().open[0].covers, Some(Covers::Commands));
+    chat.answer("r1", Choice::Conversation).unwrap();
+    // The yes for the folder doesn't answer it, and one for this command is no yes to others.
+    for (request, answer) in [
+        ("r2", Choice::Conversation),
+        ("r4", Choice::No),
+        ("r5", Choice::No),
+    ] {
+        wait_for(&chat, request);
+        let open = chat.look().open.remove(0);
+        assert_eq!(open.covers, Some(Covers::Command), "{request}");
+        assert_eq!(open.allows.unwrap().rule, "Exactly this command");
+        chat.answer(request, answer).unwrap();
+    }
+    report(runner);
+    assert_eq!(deciders(&chat), ["a1", "a2", "a2", "a3", "a4", "a1"]);
+}
+
+#[test]
 fn a_yes_to_a_change_counts_for_the_folder_without_what_is_hidden_or_leads_out() {
     let (chat, runner) = start_in_a_folder(|work| {
         symlink("/etc", work.join("link")).unwrap();

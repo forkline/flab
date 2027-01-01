@@ -103,7 +103,7 @@ On GitHub, in the repository's settings:
 
 1. The environment `npm`: under deployment branches, allow only the branch `main`. Name a required reviewer if each publish should wait; `latest` then waits too.
 2. Under General, "Allow auto-merge".
-3. A branch ruleset for `main`, with no bypass for anybody: require a pull request, with no approvals needed, require the status check `All checks`, block force pushes and restrict deletions.
+3. A branch ruleset for `main`, with a bypass for admins only, for a change whose checks passed on their own computer: require a pull request, with no approvals needed, require the status check `All checks`, block force pushes and restrict deletions.
 4. A tag ruleset "Release tags stay" for `v*`: restrict updates and deletions, with a bypass for admins only. No rule restricts who creates them, because the workflow does.
 
 On npmjs.com, for each of the three packages, under Settings, Trusted publishing, the GitHub Actions publisher:
