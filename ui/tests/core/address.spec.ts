@@ -360,7 +360,38 @@ flab.watch(async (_, view) => {
   await shown('Count the walruses')
 })
 
-test('a conversation that is deleted says so at its address', async ({ page, create }) => {
+/** The browser says a moment later that it has another address, and the page can have work to do before. */
+test('what the page writes never takes the place of an address that somebody just went to', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: done(1) })
+  await bench.serve()
+  // After so long, the page looks whether the address still names what is shown.
+  await page.addInitScript(() => {
+    const later = window.setTimeout
+    const looks: (() => void)[] = []
+    Object.assign(window, { looks })
+    window.setTimeout = ((run: () => void, after?: number, ...rest: unknown[]) => {
+      if (after === 200) looks.push(run)
+      return later(run, after, ...rest)
+    }) as typeof window.setTimeout
+  })
+  await bench.open(page)
+  await command(page, 'New conversation')
+  await expect(field(page)).toBeFocused()
+  await expect.poll(() => hash(page)).toBe('#work')
+  const after = await page.evaluate(() => {
+    const { looks } = window as unknown as { looks: (() => void)[] }
+    location.hash = 'tools/ask'
+    for (const look of looks) look()
+    return [looks.length > 0, location.hash]
+  })
+  expect(after).toEqual([true, '#tools/ask'])
+  await expect(wish(page)).toBeVisible()
+})
+
+test('a conversation that is deleted says so at its address', async ({ page, context, create }) => {
   const bench = await create({ talk: done(2) })
   await bench.serve()
   const [walrus] = await begin(bench, 'Count the walruses', 'Feed the lions')
@@ -368,6 +399,10 @@ test('a conversation that is deleted says so at its address', async ({ page, cre
   await to(page, `work/conversation/${walrus}`)
   await expect(heading(page, 'Count the walruses')).toBeVisible()
   const address = page.url()
+  const other = await context.newPage()
+  await other.goto(address)
+  await expect(heading(other, 'Count the walruses')).toBeVisible()
+  await expect(strip(other)).toContainText('It’s your turn.')
   await command(page, 'Find or delete conversations')
   await page.getByRole('button', { name: 'Delete “Count the walruses”' }).click()
   const sure = page.getByRole('button', { name: 'Delete for good' })
@@ -377,6 +412,8 @@ test('a conversation that is deleted says so at its address', async ({ page, cre
     'The conversation is deleted.',
   )
   await page.keyboard.press('Escape')
+  // Also where it was open all the time.
+  await gone(other)
   await expect(rowOf(page, /Count the walruses/)).toHaveCount(0)
   await page.goto(new URL('/#today', address).href)
   await page.goto(address)

@@ -90,11 +90,12 @@ $effect(() => {
   now = mine
   return () => mine.close()
 })
+const isMissing = $derived(now?.problem instanceof Refusal && now.problem.status === 404)
+/** What was read last stays while Flab doesn’t answer, and not once it says that there is none. */
 const read = $derived.by(() => {
-  const value = now?.value
+  const value = isMissing ? undefined : now?.value
   return conversation && value?.ref.id === conversation.id ? value : undefined
 })
-const isMissing = $derived(now?.problem instanceof Refusal && now.problem.status === 404)
 /**
  * How Flab answered for a message that was sent from here. It has the message, and what is read can
  * still be from before it for a while.

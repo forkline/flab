@@ -317,6 +317,8 @@ function onhashchange() {
 /** What the address is, for the link to the workspace that is open. */
 let address = $state(location.hash.slice(1))
 function writeAddress(path: string, state: unknown, isNew = false) {
+  // The browser has another address by now, and says so a moment later. That one counts.
+  if (location.hash.slice(1) !== address) return
   try {
     history[isNew ? 'pushState' : 'replaceState'](state, '', `#${path}`)
   } catch {
@@ -810,7 +812,7 @@ $effect(() => {
     said = `There is no workspace “${visibly(current)}”.`
     if (untrack(() => toOpen) === 'nowhere') toOpen = undefined
     history.replaceState(null, '', '#today')
-    current = 'today'
+    address = current = 'today'
     if (!untrack(() => visited.includes('today'))) visited.push('today')
   }
 })

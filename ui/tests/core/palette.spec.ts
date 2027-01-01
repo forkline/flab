@@ -334,6 +334,11 @@ const before = {
   Arabic: 'قرأت كل الملاحظات من الصفحة الأولى حتى الأخيرة ولم أجد فيها إلا ',
   Hebrew: 'קראתי את כל ההערות מהעמוד הראשון ועד האחרון ולא מצאתי בהן אלא את ',
 }
+/** Each says it with what comes after it in its own direction. Only the first has a longer word. */
+const sentence = (script: string, text: string) => {
+  const after = script === 'Hebrew' ? 'וכן הלאה ' : 'and so on '
+  return `${text}${script === 'very long words' ? 'walruses' : 'walrus'} ${after.repeat(20)}`
+}
 for (const width of [320, 390, 1440])
   test(`the found words are in view in every script, and a long title in full, ${width} wide`, async ({
     page,
@@ -341,7 +346,7 @@ for (const width of [320, 390, 1440])
   }) => {
     const scripts = Object.entries(before)
     const bench = await create({
-      talk: scripts.map(([, text]) => [{ say: `${text}walrus ${'and so on '.repeat(20)}` }]),
+      talk: scripts.map(([script, text]) => [{ say: sentence(script, text) }]),
     })
     await bench.serve()
     await openTalk(page, bench)
@@ -367,7 +372,11 @@ for (const width of [320, 390, 1440])
           )
           if (row.textContent?.includes('More conversations')) return []
           if (!words || !line) return `no words: ${row.textContent}`
-          const isIn = words.left >= line.left - 1 && words.right <= line.right + 1
+          // Of a word that is wider than the line, the beginning is there, after “…”.
+          const isWide = words.width > line.width - 30
+          const isIn =
+            words.left >= line.left - 1 &&
+            (isWide ? words.left < line.left + 30 : words.right <= line.right + 1)
           return isIn ? [] : `cut off: ${row.textContent}`
         }),
       )
@@ -385,10 +394,12 @@ for (const width of [320, 390, 1440])
     for (const part of ['.title', 'q'])
       await expect(hebrew.locator(part)).toHaveCSS('direction', 'rtl')
     expect(await sticksOut(page)).toEqual(fits)
-    await palette(page).getByRole('combobox').fill('walrus Donau')
-    await expect(talks(page)).toHaveCount(1)
-    await expect(talks(page).locator('mark').first()).toBeVisible()
-    await inView()
+    for (const words of ['walruses', 'walrus Donau']) {
+      await palette(page).getByRole('combobox').fill(words)
+      await expect(talks(page)).toHaveCount(1)
+      await expect(talks(page).locator('mark').first()).toHaveText(/^(walruses|Donau)/)
+      await inView()
+    }
   })
 
 test('if Flab doesn’t answer, the palette says so, and still shows a late answer', async ({

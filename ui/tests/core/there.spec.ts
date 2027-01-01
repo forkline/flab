@@ -807,12 +807,12 @@ test('looking through the conversations here keeps a draft to elsewhere', async 
   await box(page).fill('Not sent yet')
   // As the page goes, because before that it writes what it shows, and would put it back.
   await page.evaluate(() => {
-    addEventListener('pagehide', () => {
-      sessionStorage.removeItem('conversation')
-      history.replaceState(null, '', '#work')
-    })
+    addEventListener('pagehide', () => sessionStorage.removeItem('conversation'))
   })
-  await page.reload()
+  // A reload would show the one in the address again.
+  const work = new URL('/#work', page.url()).href
+  await page.goto('about:blank')
+  await page.goto(work)
   const looked = page.waitForResponse((response) => response.url().includes('conversations?'))
   await more(page, 'Find or delete conversations')
   await looked
