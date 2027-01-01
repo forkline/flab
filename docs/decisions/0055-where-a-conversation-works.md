@@ -114,6 +114,8 @@ The answers are "No", "Allow once" and, such as for `cargo test`, "Allow cargo t
 - A program that runs what it is given, such as `bash -c`, `sh`, `python -c`, `env`, `xargs` or `sudo`. There is no list of these. There is a list of those that may be wider, and all others aren't on it.
 - An option that names a program, a configuration, another repository or a file to write, or that gives code to run, and a path out of the folder. Such as `--config`, `--upload-pack` and `--output`, `--node-options` of npm, `-p:` of `dotnet`, and `-ldflags` of Go. The list has them for each program, and an ordinary option of a test stays covered.
 
+It is also only "exactly this" if the request names a folder that isn't known to be the conversation's or below it. Claude Code, for example, doesn't say the folder of an agent below the main one. Flab goes by the folder that the request names.
+
 **A file is only "exactly this"** if it is outside of the folder, or if a part of its path begins with a dot. Such files can hold secrets, or say what Git, shells and engines run.
 
 - **What a yes is for is written down when the request comes.** A later Flab with other rules doesn't make an older yes wider.
