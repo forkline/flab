@@ -16,6 +16,8 @@ import { watched } from '../watched.svelte.ts'
 import { isSameAddress, partsOf } from '../where.ts'
 import Finder from './Finder.svelte'
 import {
+  areOneOnly,
+  asBefore,
   atTime,
   type CopyWords,
   choices,
@@ -32,6 +34,7 @@ import {
   works,
 } from './listed.ts'
 import RowMenu, { type Items } from './RowMenu.svelte'
+import RenameForm from './RenameForm.svelte'
 import { becameOf, lookAt } from './removing.ts'
 import type { TalkServices } from './services.ts'
 import type { How, Removal } from './source.ts'
@@ -75,7 +78,7 @@ const {
   onShow,
   onRead,
 }: Props = $props()
-const { talks } = untrack(() => services)
+const { talks, drafts } = untrack(() => services)
 
 // What there is
 
@@ -183,6 +186,7 @@ const repository = $derived(
 )
 function narrow(to: string) {
   byHand(() => {
+    release()
     chosen = to
   })
   sessionStorage.setItem(kept, to)
@@ -224,6 +228,34 @@ $effect(() => {
   if (placed || read.problem) untrack(onRead)
 })
 
+/**
+ * While the pointer goes through the rows, they stay where they were when it came, and only say what
+ * is new about each. They move once it is gone, rests, or the person types elsewhere. What they do
+ * here themselves shows at once.
+ */
+let stays = $state.raw<Map<Group, Listed[]>>()
+const rests = 3_000
+let resting: ReturnType<typeof setTimeout> | undefined
+function release() {
+  clearTimeout(resting)
+  stays = undefined
+}
+function goesThrough({ pointerType }: PointerEvent) {
+  if (pointerType !== 'mouse' || !placed) return
+  stays ??= placed
+  clearTimeout(resting)
+  resting = setTimeout(release, rests)
+}
+onDestroy(release)
+const shownNow = $derived(placed && stays ? asBefore(placed, stays) : placed)
+
+/** What every row would say doesn't tell one from another. */
+const isOneOnly = $derived(areOneOnly(ofProduct))
+const engines = $derived(new Set(ofProduct.map(({ engine }) => engine)))
+const engineOf = ({ engine }: ConversationSummary) => engine && visibly(titles[engine] ?? engine)
+/** What was begun in the field of another one and not sent. In the open one, one sees it. */
+const hasDraft = (id: string) => id !== selected && drafts.waiting.has(id)
+
 const unfolded = new SvelteSet<Group>()
 let showsAll = $state(false)
 const folds = (group: Group) => group === 'Later' || group === 'Done'
@@ -233,7 +265,7 @@ const rowsOf = (group: Group, rows: Listed[]) => {
 }
 const parts = $derived(
   groups
-    .map((group) => ({ group, all: placed?.get(group) ?? [] }))
+    .map((group) => ({ group, all: shownNow?.get(group) ?? [] }))
     .filter(({ all }) => all.length > 0)
     .map(({ group, all }) => ({ group, all, rows: rowsOf(group, all) })),
 )
@@ -289,7 +321,8 @@ function say(next: Bar | undefined) {
   bar = next
   if (next) steady.touch()
 }
-let menu = $state.raw<{ row: Listed; opener: HTMLElement }>()
+let menu = $state.raw<{ row: Listed; opener: HTMLElement; point?: { x: number; y: number } }>()
+let renames = $state.raw<ConversationSummary>()
 let finding = $state.raw<{ ask?: { id: string; how: How } }>()
 
 const titleOf = (one: ConversationSummary) => visibly(one.title) || untitled
@@ -380,6 +413,7 @@ async function write(id: string, title: string, fact: Fact) {
     // A look that is on its way may not have this yet. The event brings another one.
     reads++
     known = { ...known, [id]: did }
+    release()
     now = Date.now()
     quiet = performance.now() + settle
     void readAttention()
@@ -532,6 +566,16 @@ function openMenu(event: MouseEvent, row: Listed) {
   menu = menu?.opener === opener ? undefined : { row, opener }
 }
 
+/** With the other button of the pointer, at it, and with the key for menus. */
+function openAnywhere(event: MouseEvent & { currentTarget: HTMLElement }, row: Listed) {
+  const opener = event.currentTarget.querySelector<HTMLElement>('.more')
+  if (!opener) return
+  event.preventDefault()
+  if (isTooSoon(event, row)) return
+  const point = event.button === 2 ? { x: event.clientX, y: event.clientY } : undefined
+  menu = { row, opener, ...(point && { point }) }
+}
+
 function itemsOf(row: Listed): Items[] {
   const { one, group, attended } = row
   const time = Date.now()
@@ -544,6 +588,21 @@ function itemsOf(row: Listed): Items[] {
     const isPinned = attended.pinned !== undefined
     acts.push({ words: isPinned ? 'Unpin' : 'Pin', does: () => void pin(row, !isPinned) })
   }
+  if (!isFolded && one.state === 'ready' && !row.isNew)
+    acts.push({
+      words: 'Mark as not read',
+      does: () => {
+        release()
+        attention.unread(one.ref.id)
+      },
+    })
+  if (!isUnread(one))
+    acts.push({
+      words: 'Rename…',
+      does: () => {
+        renames = one
+      },
+    })
   const found: Items[] = [{ items: acts }]
   if (works(one)) return found
   if (group !== 'Done' && !isUnread(one))
@@ -567,6 +626,10 @@ function itemsOf(row: Listed): Items[] {
   return found
 }
 
+/** What waits for the person stands out, and nothing else does. */
+const isLoud = ({ group, isNew, one }: Listed) =>
+  group === 'Needs you' || group === 'New' || (group === 'Pinned' && (isNew || waits(one)))
+
 function open(one: ConversationSummary) {
   if (one.makes) onShow(one.ref)
   else onChoose(one.ref)
@@ -577,23 +640,36 @@ function open(one: ConversationSummary) {
   {const { one, group } = $derived(row)}
   {const { id: own } = $derived(one.ref)}
   {const title = $derived(titleOf(one))}
-  {const line = $derived(lineOf(row, (engine) => titles[engine] ?? engine, now))}
+  {const draft = $derived(hasDraft(own))}
+  {const line = $derived(lineOf(row, now, isOneOnly, draft))}
   {const tab = $derived(own === stop ? 0 : -1)}
-  <li class={{ on: own === selected, opened: menu?.row.one.ref.id === own }} data-mark={markOf(row)}>
+  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -- The same menu as its button. -->
+  <li
+    class={{ on: own === selected, opened: menu?.row.one.ref.id === own, loud: isLoud(row) }}
+    data-mark={markOf(row) ?? (draft ? 'draft' : undefined)}
+    oncontextmenu={(event) => openAnywhere(event, row)}
+  >
     <button
       type="button"
       class="open"
       data-id={own}
       aria-current={own === selected ? 'true' : undefined}
       tabindex={tab}
-      title={[title, line, one.failed && visibly(one.failed)].filter(Boolean).join('\n')}
+      title={[title, line, engineOf(one), one.failed && visibly(one.failed)].filter(Boolean).join('\n')}
       onfocus={() => (focused = own)}
       onclick={(event) => !isTooSoon(event, row) && open(one)}
     >
-      <i></i>
+      <i>
+        {#if draft && !markOf(row)}<Icon path="M4 20l1-4L16 5l3 3L8 19z" size={13} />{/if}
+      </i>
       <strong>{title}</strong>
-      <time>{agoOf(row.since, now)}</time>
-      <small>{line}</small>
+      <span class="about">
+        {#if line}<small>{line}</small>{/if}
+        <time>{agoOf(row.since, now)}</time>
+        {#if engines.size > 1 && engineOf(one)}
+          <span class="engine" role="img" aria-label={engineOf(one)}>{engineOf(one)?.[0]}</span>
+        {/if}
+      </span>
     </button>
     {#if one.closing !== 'delete'}
       <span class="acts">
@@ -637,6 +713,8 @@ function open(one: ConversationSummary) {
   </li>
 {/snippet}
 
+<svelte:window onkeydown={({ target }) => !list?.contains(target as Node) && release()} />
+
 <div class={['listed', { flows, bare: isBare }]}>
   {#if head && isBare}
     <div class="top">
@@ -669,7 +747,7 @@ function open(one: ConversationSummary) {
     </div>
   {/if}
   <!-- biome-ignore lint/a11y/noStaticElementInteractions: the arrows only go from button to button. -->
-  <div class="groups" role="presentation" bind:this={list} onkeydown={move}>
+  <div class="groups" role="presentation" bind:this={list} onkeydown={move} onpointermove={goesThrough} onpointerleave={release}>
     {#if read.problem && !read.value}
       <p class="says" role="alert">
         The conversations can’t be read. {visibly(String(read.problem))}
@@ -785,10 +863,14 @@ function open(one: ConversationSummary) {
       id="{id}-menu"
       label="More about “{titleOf(menu.row.one)}”"
       opener={menu.opener}
+      point={menu.point}
       groups={itemsOf(menu.row)}
       onClose={() => (menu = undefined)}
     />
   {/key}
+{/if}
+{#if renames}
+  <RenameForm {services} talk={renames} onClose={() => (renames = undefined)} />
 {/if}
 {#if finding}
   <Finder
@@ -953,7 +1035,7 @@ function open(one: ConversationSummary) {
     border: 1px solid transparent;
     border-radius: var(--flab-shape-item);
     content-visibility: auto;
-    contain-intrinsic-height: auto 56px;
+    contain-intrinsic-height: auto 54px;
   }
 
   li + li {
@@ -976,11 +1058,11 @@ function open(one: ConversationSummary) {
 
   .open {
     display: grid;
-    grid-template-columns: 10px minmax(0, 1fr) auto;
+    grid-template-columns: 12px minmax(0, 1fr);
     grid-column: 1 / -1;
     grid-row: 1;
     align-items: start;
-    gap: 0 9px;
+    gap: 0 8px;
     width: 100%;
     min-height: 0;
     padding: 7px 9px;
@@ -1006,6 +1088,10 @@ function open(one: ConversationSummary) {
   }
 
   .open strong {
+    font-weight: 450;
+  }
+
+  .loud strong {
     font-weight: 600;
   }
 
@@ -1014,20 +1100,45 @@ function open(one: ConversationSummary) {
     outline-offset: -2px;
   }
 
-  small {
-    grid-column: 2 / 4;
+  /* Where nothing is to be said, the time is first. */
+  .about {
+    display: flex;
+    grid-column: 2;
+    gap: 5px;
+    color: var(--flab-text-quiet);
+    font-size: 12.5px;
     line-height: 1.4;
   }
 
-  small,
-  time {
-    color: var(--flab-text-quiet);
-    font-size: 12.5px;
+  .about > * {
+    flex: none;
+  }
+
+  small {
+    flex: 0 1 auto;
+    font-size: inherit;
+  }
+
+  small + time::before {
+    content: '· ';
   }
 
   time {
     font-variant-numeric: tabular-nums;
-    text-align: right;
+  }
+
+  .engine {
+    display: grid;
+    place-items: center;
+    align-self: center;
+    width: 14px;
+    height: 14px;
+    margin-left: auto;
+    border-radius: 4px;
+    background: var(--flab-quiet);
+    font-size: 9.5px;
+    font-weight: 600;
+    line-height: 1;
   }
 
   /* The marks. The words of the second line say the same. */
@@ -1036,6 +1147,14 @@ function open(one: ConversationSummary) {
     height: 10px;
     margin-top: 6px;
     border-radius: 50%;
+  }
+
+  /* A pen, which is no dot: nothing waits for the person but their own words. */
+  [data-mark='draft'] i {
+    width: 13px;
+    height: 13px;
+    margin-top: 4px;
+    color: var(--flab-attention-text);
   }
 
   [data-mark='asks'] i {
@@ -1101,7 +1220,7 @@ function open(one: ConversationSummary) {
     stroke-width: 3.5;
   }
 
-  /* They are in the place of the time while the pointer or the keyboard is there. */
+  /* They come over the end of the title while the pointer or the keyboard is there. */
   @media (hover: hover) and (pointer: fine) {
     .acts {
       opacity: 0;
@@ -1114,9 +1233,8 @@ function open(one: ConversationSummary) {
         pointer-events: auto;
       }
 
-      time {
-        min-width: 58px;
-        visibility: hidden;
+      strong {
+        margin-right: 56px;
       }
     }
   }
@@ -1156,7 +1274,7 @@ function open(one: ConversationSummary) {
         min-height: 78px;
       }
 
-      .open small {
+      .about {
         margin: 12px 88px 0 0;
       }
 

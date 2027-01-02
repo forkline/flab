@@ -164,7 +164,12 @@ One title, worked out from the two files each time, so that the list, the bar ab
 
 **Decided on 31 December 2026.** Flab's own page draws this list, in the panel of the tool `flab/conversations`. The buttons for "Done", "Later" and "Pin" are in its rows, and what you did there is nobody else's business, so the tool in the panel neither draws them nor learns of them. A copy of the tool that you changed is a tool like any other: it is shown instead, without these buttons.
 
-**A row has two lines.** The title and since when it is so, and below it the state, the engine and the product, such as "Asks you · Claude Code · shop". The state is first, because a narrow list cuts the end. Without a product it is the repository.
+**A row has two lines.** The title, and below it the state, the product and since when it is so, such as "Asks you · shop · 4 min". The state is first, because a narrow list cuts the end. Without a product it is the repository.
+
+- **What every row would say is in none.** Under "Earlier" and "Done" it is your turn or you are done, so the line doesn't say it. The product is there only if the list has more than one. The engine is a small sign with its first letter at the end, also only if there is more than one, and its name is in the words that come under the pointer and to a screen reader.
+- **Only what waits for you is in heavy letters:** "Needs you" and "New". In a list where all are heavy, none stands out.
+- **What you began to write and didn't send** has a pen in the place of the mark, and the word "Draft". Not in the conversation that is open, where you see it. A mark of its state goes before the pen.
+- **Rows don't move under the pointer.** While a mouse goes through the list, they stay where they were when it came, and only say what is new about each. They move when it has gone, rested for 3 seconds, or when you type elsewhere. What you do in the list yourself shows at once. At first they moved at any time, and one pressed the wrong one.
 
 **Each conversation is in one group,** the first of these that is true:
 
@@ -191,9 +196,13 @@ One title, worked out from the two files each time, so that the list, the bar ab
 | Done | A button in the row. Not where something waits for you or works. | 1 | "Undo" below the list, or "Not done" under "Done" |
 | Later | The menu of the row: in 1 hour, this evening, tomorrow, next week, or when something new comes. Each says its time. | 2 | "Undo", or "Bring back" under "Later" |
 | Pin | The menu of the row | 2 | "Unpin" |
+| Mark as not read | The menu of the row, where an answer is there and it isn't under "New" | 2 | Open it |
+| Rename | The menu of the row | 2 | |
 | Remove its private copy | "Done" asks at once, and says what would be lost. Or in the menu. | 2 with "Done" | None, so nothing goes without this second press |
 
-- **The buttons take the place of the time** while the pointer or the keyboard is on the row. With a finger they are always there, in a narrow list beside the second line.
+- **The menu of a row opens also with the other button of the mouse,** at the pointer, and with the key for menus.
+- **One marked as not read is new until you open it again,** also if it was on the screen when you marked it. It is in the same file as when you opened it, so other tabs and devices have it too.
+- **The buttons take the end of the first line** while the pointer or the keyboard is on the row. With a finger they are always there, in a narrow list beside the second line.
 - **"Undo" takes back only your own press.** If another tab changed the same thing since, it stays as it is, and the list says so.
 - **"Done" never removes anything by itself.** What it says of the private copy are the facts of ["Remove the copy"](0088-finding-and-deleting.md) in one line: how many changed files are kept as a patch, and what is lost, such as commits. The whole list of it is one press away. Without an answer, the copy stays. While Flab removes it, nothing offers to keep it or to undo anything, because that would come too late. What became of it is always said, also after you went on with another conversation: what couldn't be removed is named. If the answer gets lost or the removal takes longer than an answer waits, the list says so and looks at the conversation until it is known, for at most ten minutes. It never sends the removal again. An answer with an error is said with its reason, after one look at the conversation, because the error can come after the decision. Only if nothing was decided does the list say that the copy wasn't removed. Otherwise it says that [Flab tries again by itself](0088-finding-and-deleting.md), and if the look fails too, that it isn't known.
 - **What was said about a press stays until the next one,** or until "Hide". Nobody has to be quick to undo something.

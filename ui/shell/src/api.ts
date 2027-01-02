@@ -770,6 +770,8 @@ export interface Attention {
 export interface Attending extends Attention {
   /** When each was on the screen, and which are there now. */
   looked(): Promise<Looked>
+  /** Marks it as not read, until the person opens it again. */
+  unread(id: string): void
   /** Tells that any of this may be different, until the returned function is called. */
   onChange(tell: () => void): () => void
 }
