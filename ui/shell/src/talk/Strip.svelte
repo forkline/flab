@@ -1556,6 +1556,8 @@ const said = $derived(
 )
 /** What stands in an empty field. */
 function hintFor() {
+  // In one line beside pictures, which need the room on a phone.
+  if (!conversation && pictures.list.length > 0) return making?.asks ?? 'Say what you want to do'
   if (!conversation) return making?.asks ?? 'Say what you want to know or change'
   if (instead) return ownForm ? 'Or say something else' : 'Or say what to do instead'
   if (isWorking) return 'Write, also while it works'

@@ -107,9 +107,9 @@ $effect(() => {
   }
 
   /* Its reason has to be read, all of it, also on a narrow screen. In a low window, what stands above
-     and below the list takes about 420px. */
+     and below the list takes about 464px. */
   .pictures:has(.refused) {
-    max-height: min(200px, max(24dvh, 100dvh - 420px));
+    max-height: min(200px, max(24dvh, 100dvh - 464px));
   }
 
   :global(.along:has(li)) + .pictures {
