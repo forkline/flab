@@ -1,5 +1,5 @@
 /**
- * The steps of a turn that has ended are one line, "5 steps", which opens to all of them. So a
+ * The steps of a turn that has ended are one line, "Changed 2 files, ran 1 command", which opens to all of them. So a
  * message and its answer stand below each other, however many steps there were between them.
  *
  * Each step stays an entry at its place, and is only not drawn. What still works, asks, failed or was
@@ -10,7 +10,9 @@
  * them. A turn that was the last one on the page stays, whatever comes after it.
  */
 import type { Entry } from '@forkline/flab-tool'
+import { allowances, shortens } from './entry.ts'
 import { button, make, setText } from './make.ts'
+import { gather, sumUp } from './runs.ts'
 import { seconds } from './words.ts'
 
 /** More that went wrong in one turn is counted in the line, so that an answer stays near. */
@@ -29,6 +31,9 @@ interface Turn {
   /** It is there only for who asks for all of them. */
   isPast: boolean
   folded: Set<Item>
+  /** Requests that no step tells yet, and the steps that tell of one. */
+  waiting: Set<Item>
+  said: Set<Item>
   line?: { element: HTMLElement; say(words: string, more: string, isOpen: boolean): void }
 }
 
@@ -80,6 +85,21 @@ const count = (number: number, what: string) => `${number} ${what}${number === 1
 /** About how high an entry is, so that the page is about right before it was laid out. */
 const heights: Partial<Record<Entry['type'], number>> = { message: 76, answer: 200 }
 
+/** A box of which nothing is drawn takes no room, and one with less takes less. */
+export function measure(box: HTMLElement) {
+  gather(box)
+  let height = 0
+  let isSeen = false
+  for (const child of box.children as HTMLCollectionOf<HTMLElement>) {
+    if (child.matches('.folded, .within, .told, .gone, .over')) continue
+    isSeen = true
+    const type = child.classList[0] as Entry['type']
+    if (!child.hidden) height += heights[type] ?? 32
+  }
+  box.hidden = !isSeen
+  box.style.setProperty('--height', `${height}px`)
+}
+
 export interface Short {
   /** The page begins with the last turn only. */
   isShort: boolean
@@ -96,7 +116,14 @@ export function foldings({ goesOn, hold, isReading }: Reading, short?: Short): F
   /** Nothing of it was on the page yet. */
   let isFirst = true
 
-  const begin = (): Turn => ({ items: [], isOpen: false, isPast: false, folded: new Set() })
+  const begin = (): Turn => ({
+    items: [],
+    isOpen: false,
+    isPast: false,
+    folded: new Set(),
+    waiting: new Set(),
+    said: new Set(),
+  })
 
   /** Those that were there before the one that the page begins with. */
   function leaveOut() {
@@ -159,6 +186,7 @@ export function foldings({ goesOn, hold, isReading }: Reading, short?: Short): F
           folded.add(item)
           break
         case 'permission':
+          if (has('told')) break
           if (entry.state === 'refused') wrong.push(item)
           if (entry.state !== 'open') folded.add(item)
           break
@@ -176,7 +204,12 @@ export function foldings({ goesOn, hold, isReading }: Reading, short?: Short): F
   }
 
   function plan(turn: Turn): Plan {
-    const folded = hasEnded(turn) ? foldable(turn) : new Set<Item>()
+    const isOver = hasEnded(turn)
+    const kept = isOver ? answers(turn) : new Set<Item>()
+    for (const item of turn.items) {
+      if (item.entry.type === 'answer') item.element.classList.toggle('final', kept.has(item))
+    }
+    const folded = isOver ? foldable(turn) : new Set<Item>()
     const steps = [...folded].filter(isStep)
     const seen = [...folded].filter(({ element }) => !element.classList.contains('before'))
     // One line instead of one line says less, and words alone aren't steps.
@@ -184,12 +217,18 @@ export function foldings({ goesOn, hold, isReading }: Reading, short?: Short): F
       return { turn, folded: new Set(), words: '', more: '' }
     const wrong = steps.filter(({ element }) => element.classList.contains('bad')).length
     const [first] = turn.items
+    const sum = sumUp(steps.map(({ element }) => element))
+    const agents = steps.filter(({ entry }) => entry.type === 'agent').length
+    const all = [sum.words, agents > 0 && `${agents} ${agents === 1 ? 'agent' : 'agents'} worked`]
+    const did = all.filter(Boolean).join(', ')
     const took = first?.entry.type === 'message' ? first.entry.seconds : undefined
     return {
       turn,
       folded,
-      words: count(steps.length, 'step') + (wrong ? `, ${wrong} more failed` : ''),
-      more: (took !== undefined && took >= 1 && seconds(took)) || '',
+      words: (did || count(steps.length, 'step')) + (wrong ? `, ${wrong} more failed` : ''),
+      more: [sum.lines, took !== undefined && took >= 1 && seconds(took)]
+        .filter(Boolean)
+        .join(' · '),
     }
   }
 
@@ -203,6 +242,7 @@ export function foldings({ goesOn, hold, isReading }: Reading, short?: Short): F
     const more = make('span', 'quiet')
     const press = button('', () => {
       turn.isOpen = !turn.isOpen
+      press.setAttribute('aria-expanded', String(turn.isOpen))
       hold(() => show(turn), { place: element })
     })
     press.append(words, ' ', more)
@@ -229,23 +269,11 @@ export function foldings({ goesOn, hold, isReading }: Reading, short?: Short): F
       if (item.element.classList.contains('folded') !== isAway) {
         item.element.classList.toggle('folded', isAway)
       }
+      // Opened, each of them is a line of its own.
+      item.element.classList.toggle('unfolded', turn.folded.has(item) && turn.isOpen)
     }
     turn.line?.element.classList.toggle('folded', turn.isPast)
     for (const box of boxes) measure(box)
-  }
-
-  /** A box of which nothing is drawn takes no room, and one with less takes less. */
-  function measure(box: HTMLElement) {
-    let height = 0
-    let isSeen = false
-    for (const child of box.children as HTMLCollectionOf<HTMLElement>) {
-      if (child.classList.contains('folded')) continue
-      isSeen = true
-      const type = child.classList[0] as Entry['type']
-      if (!child.hidden) height += heights[type] ?? 32
-    }
-    box.hidden = !isSeen
-    box.style.setProperty('--height', `${height}px`)
   }
 
   function apply({ turn, folded, words, more }: Plan) {
@@ -262,6 +290,49 @@ export function foldings({ goesOn, hold, isReading }: Reading, short?: Short): F
       turn.line.say(words, more, turn.isOpen)
     }
     show(turn)
+  }
+
+  /** Says at its step that something was allowed, which then has no line. */
+  function tell(turn: Turn) {
+    for (const item of turn.waiting) {
+      const { entry, element } = item
+      if (entry.type !== 'permission' || entry.state === 'open') continue
+      if (entry.state !== 'allowed') {
+        turn.waiting.delete(item)
+        continue
+      }
+      const step = stepOf(turn, entry)
+      if (!step) continue
+      turn.waiting.delete(item)
+      turn.said.add(step)
+      allowances.get(step.element)?.(entry)
+      element.classList.add('told')
+      if (element.parentElement) measure(element.parentElement)
+    }
+  }
+
+  /** What was asked for: the step with the same words, or else the last one of its kind before. */
+  function stepOf(turn: Turn, asked: Extract<Entry, { type: 'permission' }>) {
+    const isSame = ({ entry }: Item) =>
+      entry.type === 'tool' &&
+      (entry.title === asked.title ||
+        (entry.command !== undefined && [asked.command, asked.title].includes(entry.command)))
+    const free = turn.items.filter((item) => item.entry.type === 'tool' && !turn.said.has(item))
+    const before = free.filter(({ entry }) => entry.n < asked.n)
+    return (
+      before.findLast(isSame) ??
+      free.find(isSame) ??
+      before.findLast(({ entry }) => entry.type === 'tool' && entry.kind === asked.kind)
+    )
+  }
+
+  /** An answer often ends with why it failed, and then the line below doesn't say it again. */
+  function shorten(turn: Turn, { entry, element }: Item) {
+    if (entry.type !== 'note' || entry.what !== 'turn_failed' || !entry.text) return
+    const answer = turn.items.findLast(({ entry }) => entry.type === 'answer')?.element
+    const calm = (words: string) => words.replace(/\s+/g, ' ').trim()
+    const words = calm(answer?.querySelector('.flab-words')?.textContent ?? '')
+    if (words.includes(calm(entry.text))) shortens.get(element)?.()
   }
 
   const folding: Folding = {
@@ -282,12 +353,16 @@ export function foldings({ goesOn, hold, isReading }: Reading, short?: Short): F
       else turn.items.unshift(item)
       of.set(entry.n, { turn, item })
       changed.add(turn)
+      if (entry.type === 'permission') turn.waiting.add(item)
+      shorten(turn, item)
+      tell(turn)
     },
     change(entry) {
       const known = of.get(entry.n)
       if (!known) return
       known.item.entry = entry
       changed.add(known.turn)
+      tell(known.turn)
     },
     hear() {
       const last = turns.at(-1)
@@ -342,7 +417,9 @@ export function foldings({ goesOn, hold, isReading }: Reading, short?: Short): F
     last() {
       const turn = turns.at(-1)
       if (!turn || !hasEnded(turn)) return
-      const seen = turn.items.filter(({ element }) => !element.matches('.folded, .before, .open'))
+      const seen = turn.items.filter(
+        ({ element }) => !element.matches('.folded, .within, .told, .gone, .over, .before, .open'),
+      )
       const first = seen[0]
       if (!first) return
       const answer = seen.findLast(({ entry }) => entry.type === 'answer')

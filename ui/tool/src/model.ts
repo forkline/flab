@@ -10,6 +10,11 @@ export interface Ref<K extends string = string> {
   revision?: string
   /** The entry of a conversation to show, by its number, such as where a search found words. */
   at?: number
+  /**
+   * With `flab.show` and the conversation that your panel shows: opens its change beside it, at this
+   * file.
+   */
+  file?: string
 }
 
 /** What reading a reference of each of Flab's own kinds returns. See `SharedRecord` for all others. */
@@ -169,6 +174,29 @@ export type WriteResult =
 
 /** Actions of Flab that a tool can request: what each one acts on, and what else it needs. */
 export interface Actions {
+  /**
+   * Goes on from here in a second conversation, which has the history up to the message `before` and
+   * its own copy of the files as they were then. Without `before`, it goes on from now, or while a
+   * turn runs, from before that turn: then it opens beside this one, for a question on the side.
+   * `text` is put into its field, and nothing is sent. This one isn't changed. Ask for it only if
+   * `harness.operations.go_aside` says `can`. Needs `flab/conversation` in `reads`, or an input of that
+   * kind.
+   */
+  'flab/conversation.aside': {
+    target: 'flab/conversation'
+    values: { before?: string; text?: string }
+  }
+  /**
+   * Goes back to before this message of the person: the engine forgets it and what came after, and the
+   * files that its turns changed are as they were. `text` is put into the field if that is empty.
+   * With `undo` in the place of `before`, the id of one in `backs`, that is undone. Ask for it only if
+   * `harness.operations.go_back` says `can`. Needs `flab/conversation` in `reads`, or an input of that
+   * kind.
+   */
+  'flab/conversation.back': {
+    target: 'flab/conversation'
+    values: { before: string; text?: string } | { undo: string }
+  }
   /**
    * Puts a text into the field where the person writes, if this conversation is open and the field is
    * empty, or still has exactly the text that your tool put there before and that you name in
@@ -951,6 +979,43 @@ export interface Agent {
 
 export type AgentAbility = 'message' | 'answer' | 'stop' | 'wake'
 
+/** A file that stays as it is, and why. */
+export interface LeftFile {
+  path: string
+  why: string
+}
+
+/** The conversation that another one went on from. */
+export interface AsideOf {
+  /** Its id, on this computer. */
+  conversation: string
+  /** The message before which it left off. Missing if it went on from where that one was. */
+  before?: string
+  /** How many turns it has from there. */
+  turns?: number
+  /** The history and the files are there. */
+  ready?: boolean
+  failed?: string
+  /** What its copy doesn't have as it was. */
+  left?: LeftFile[]
+}
+
+/** One time that the person went back to before a message, or undid that. */
+export interface WentBack {
+  id: string
+  before?: string
+  /** The one that this undoes. */
+  undoes?: string
+  state: 'going' | 'done' | 'failed'
+  failed?: string
+  left?: LeftFile[]
+  /** Files that had also changed outside of the turns. */
+  also?: string[]
+  undone?: boolean
+  /** Until the next message. */
+  can_undo?: boolean
+}
+
 /** A person asked to stop this one agent, and how far that is. */
 export interface AgentStop {
   /** `stopped` only once its engine has said so. */
@@ -962,6 +1027,8 @@ export interface AgentStop {
 /** A conversation with an engine, as in a list. */
 export interface ConversationSummary {
   ref: Ref<'flab/conversation'>
+  /** The one that it went on from. */
+  aside_of?: AsideOf
   /** The addresses of the repositories that it is in, such as `github.com/acme/shop`. */
   repository?: string[]
   /** The one that the person gave, else the engine's, else the beginning of their first message. */
@@ -1175,6 +1242,10 @@ export interface Task {
 }
 
 export interface ConversationDetails {
+  /** Each time that the person went back or undid that, in order. */
+  backs?: WentBack[]
+  /** What going back and going on in a second one didn't do, if one of them happened. */
+  limits?: string[]
   /** The work that its agents started at a service, as far as its record has it. */
   started_elsewhere?: { agent: string; server: string; task?: string }[]
   /** Why it was interrupted. */
@@ -1509,6 +1580,7 @@ export type Entry = {
       type: 'permission'
       id: string
       title: string
+      command?: string
       kind?: string
       state: 'open' | 'allowed' | 'refused' | 'cancelled' | 'lost'
       changes?: FileChange[]
@@ -1547,7 +1619,22 @@ export type Entry = {
         | 'unprepared'
         /** Only elsewhere: what it was given to do. */
         | 'task'
+        /** The entries from `since` on are left behind: the engine doesn't know them any more. */
+        | 'went_back'
+        /** The entries from `since` on count again. `undoes` is the id of that going back. */
+        | 'undone'
+        | 'back_failed'
+        /** The history and the files of the conversation that it went on from are there. */
+        | 'aside'
+        | 'aside_failed'
       text?: string
+      /** The id of one in `backs`. */
+      back?: string
+      undoes?: string
+      /** The number of an entry. */
+      since?: number
+      /** How many files couldn't be put back. */
+      files_left?: number
       by?: Asker
       /** When the limit counts until, if the engine named a time. */
       until?: string

@@ -51,7 +51,7 @@ for (const [size, width, height] of [
     await openTalk(page, bench)
     await write(page, 'Why is it so?')
     await ended(bench, 1)
-    await expect(line(page, /^60 steps/)).toBeVisible()
+    await expect(line(page, /^Ran 60 commands/)).toBeVisible()
 
     // Somebody comes back to it, from another one and from elsewhere.
     for (const leave of [() => command(page, 'New conversation'), () => page.reload()]) {
@@ -59,7 +59,7 @@ for (const [size, width, height] of [
       if (width > 1000) await leave()
       else await page.reload()
       await choose(page, /Why is it so/)
-      await expect(line(page, /^60 steps/)).toBeVisible()
+      await expect(line(page, /^Ran 60 commands/)).toBeVisible()
       await expect.poll(() => place(page, 'Why is it so?')).toMatchObject({ isSeen: true })
       await expect.poll(() => place(page, 'The answer begins.')).toMatchObject({ isSeen: true })
     }
@@ -84,12 +84,18 @@ test('steps are seen while a turn works, and fold when it ends, until somebody o
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'Do it')
+  // Those that are done are one line already, and what it does now is below.
+  const done = line(page, /^Ran 4 commands/)
+  await expect(done).toHaveAttribute('aria-expanded', 'false')
+  await expect(step(page, 'cat part-3.txt')).toBeHidden()
+  await expect(step(page, 'for i in')).toBeVisible()
+  await done.click()
   await expect(step(page, 'cat part-3.txt')).toBeVisible()
+  await done.click()
   await expect(talk(page).getByText('First I look.')).toBeVisible()
-  await expect(line(page, /steps/)).toHaveCount(0)
   bench.let('go')
 
-  const fold = line(page, /^5 steps/)
+  const fold = line(page, /^Ran 5 commands/)
   await expect(fold).toHaveAttribute('aria-expanded', 'false')
   await expect(talk(page).getByText('It is done.')).toBeVisible()
   await expect(step(page, 'cat part-3.txt')).toBeHidden()
@@ -111,7 +117,7 @@ test('steps are seen while a turn works, and fold when it ends, until somebody o
 
   await write(page, 'Thanks')
   await expect(talk(page).getByText('Without a step.')).toBeVisible()
-  await expect(line(page, /step/)).toHaveCount(1)
+  await expect(line(page, /^Ran/)).toHaveCount(1)
 })
 
 for (const became of ['read', 'next'] as const) {
@@ -142,11 +148,11 @@ for (const became of ['read', 'next'] as const) {
       route.continue({ postData: { ...route.request().postDataJSON(), add: true } }),
     )
     await write(page, 'Mind the door')
-    await expect(step(page, 'cat part-4.txt')).toBeVisible()
+    await expect(line(page, /^Ran 2 commands/)).toBeVisible()
     await expect(talk(page).getByText('Mind the door')).toBeVisible()
     // The turn goes on, also above the message.
-    await expect(step(page, 'cat part-0.txt')).toBeVisible()
-    await expect(line(page, /steps/)).toHaveCount(0)
+    await expect(line(page, /^Ran 3 commands/)).toBeVisible()
+    await expect(talk(page).getByText('The first words.')).toBeVisible()
     bench.let('go')
 
     for (const again of [false, true]) {
@@ -156,7 +162,7 @@ for (const became of ['read', 'next'] as const) {
         await choose(page, /Do it/)
       }
       // With the one that waited.
-      await expect(line(page, /^6 steps/)).toHaveAttribute('aria-expanded', 'false')
+      await expect(line(page, /^Ran 6 commands/)).toHaveAttribute('aria-expanded', 'false')
       for (const words of ['Do it', 'Mind the door', 'The last words.']) {
         await expect(talk(page).getByRole('article').getByText(words)).toBeVisible()
       }
@@ -201,7 +207,7 @@ test('what somebody reads stays where it is when the steps above it fold', async
   }, said)
   bench.let('go')
   await ended(bench, 1)
-  const fold = line(page, /^31 steps/)
+  const fold = line(page, /^Ran 31 commands/)
   await expect(fold).toHaveAttribute('aria-expanded', 'false')
   await expect(step(page, 'cat part-3.txt')).toBeHidden()
   const tops = await frame.evaluate(async () => {
@@ -235,7 +241,7 @@ test('who follows an answer sees its end when the turn ends', async ({ page, cre
 
   bench.let('go')
   await ended(bench, 1)
-  await expect(line(page, /^13 steps/)).toBeAttached()
+  await expect(line(page, /^Ran 13 commands/)).toBeAttached()
   await stands(page, 'That is the end.')
   expect(await isBelow()).toBeLessThan(2)
 })
@@ -246,16 +252,17 @@ test('steps that somebody reads stay open when the turn ends', async ({ page, cr
   await openTalk(page, bench)
   await write(page, 'Tell me')
   await expect(talk(page).getByText('Line 59 of')).toBeVisible()
-  await talk(page).getByText('Line 59 of').hover()
+  await line(page, /^Ran 60 commands/).click()
+  await talk(page).getByRole('main').hover()
   await expect(async () => {
-    await page.mouse.wheel(0, -400)
+    await page.mouse.wheel(0, 400)
     await expect(step(page, 'cat part-30.txt')).toBeInViewport({ timeout: 10 })
   }).toPass({ intervals: [50] })
   await stands(page, 'cat part-30.txt')
   const before = await step(page, 'cat part-30.txt').boundingBox()
   bench.let('go')
   await ended(bench, 1)
-  await expect(line(page, /^61 steps/)).toHaveAttribute('aria-expanded', 'true')
+  await expect(line(page, /^Ran 61 commands/)).toHaveAttribute('aria-expanded', 'true')
   const after = await step(page, 'cat part-30.txt').boundingBox()
   expect(after?.y).toBeCloseTo(before?.y ?? 0, 0)
 })
@@ -301,7 +308,7 @@ for (const [name, { message, choices, own }] of Object.entries(engines)) {
     await strip(page).getByRole('radio', { name: /^Up/ }).check()
     await press(page, /^(Answer|Send the answers)$/).click()
     await ended(bench, 1)
-    await expect(line(page, /^3 steps/)).toBeVisible()
+    await expect(line(page, /^Ran 3 commands/)).toBeVisible()
     const answered = talk(page).locator('.answered')
     await expect(answered).toBeVisible()
     await expect(answered).toContainText(what)

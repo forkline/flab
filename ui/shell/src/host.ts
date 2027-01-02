@@ -86,6 +86,8 @@ const ofWork = [
  */
 const goesThroughPage = [
   'flab/branch.check',
+  'flab/conversation.aside',
+  'flab/conversation.back',
   'flab/conversation.comment',
   'flab/conversation.draft',
   'flab/conversation.start',
@@ -101,8 +103,13 @@ const goesThroughPage = [
   'flab/work.link',
   'flab/work.notes',
 ]
-/** These put something at the field of a conversation. */
-const ofField = ['flab/conversation.comment', 'flab/conversation.draft']
+/** These put something at the field of a conversation, or go to another place in it. */
+const ofField = [
+  'flab/conversation.aside',
+  'flab/conversation.back',
+  'flab/conversation.comment',
+  'flab/conversation.draft',
+]
 /** These are about a conversation, which the tool has to read. */
 const needsConversation = [...ofField, 'flab/conversation.stop_agent']
 /** The one thing that Flab asks about, for every tool: nothing brings back the work that ends. */
@@ -310,6 +317,8 @@ export interface Host {
   find(): void
   /** The person wants to see this entry of the conversation that it shows. */
   go(at: number): void
+  /** The person wants to see what changed in this file. */
+  goToFile(path: string): void
   /** `why` is what the person reads, if Flab stopped it. */
   close(why?: string): void
 }
@@ -1061,6 +1070,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     },
     find: () => send({ type: 'find' }),
     go: (at) => send({ type: 'go', at }),
+    goToFile: (path) => send({ type: 'file', path }),
     close: stop,
   }
 }
@@ -1307,6 +1317,26 @@ const ofConversation = {
   agents: ofAgentAndItsConversation,
   started_elsewhere: { agent: true, server: true, task: true },
   copy_removed: { at: true, files: true },
+  aside_of: {
+    conversation: true,
+    before: true,
+    turns: true,
+    ready: true,
+    failed: true,
+    left: { path: true, why: true },
+  },
+  backs: {
+    id: true,
+    before: true,
+    undoes: true,
+    state: true,
+    failed: true,
+    left: { path: true, why: true },
+    also: true,
+    undone: true,
+    can_undo: true,
+  },
+  limits: true,
   there: { service: true, container: true, seen: true, word: true, can: true },
 } as const satisfies Fields<Omit<Conversation, 'agents'>> & { agents: AnyFields }
 

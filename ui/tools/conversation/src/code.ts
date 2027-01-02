@@ -4,6 +4,7 @@ import { visibly } from '@forkline/flab-tool'
 import { addCodeStyle, kindClass } from '@forkline/flab-tool/code'
 import { languageOf, type Piece, pieces } from '@forkline/flab-tool/syntax'
 import { make } from './make.ts'
+import { codePiece } from './piece.ts'
 
 /** So many lines are one piece of the page, which the browser leaves out while it's out of view. */
 const together = 50
@@ -49,17 +50,18 @@ export function showCode(
     }
   }
   addCodeStyle()
-  const element = make('pre', 'code')
-  element.tabIndex = 0
-  element.setAttribute('role', 'group')
-  element.setAttribute('aria-label', 'Code')
-  element.append(make('code'))
+  const block = make('pre', 'code')
+  block.tabIndex = 0
+  block.setAttribute('role', 'group')
+  block.setAttribute('aria-label', 'Code')
+  block.append(make('code'))
+  const element = codePiece(block, () => blocks.get(element)?.source ?? '')
   draw(element, source, language)
   return element
 }
 
 function draw(element: HTMLElement, source: string, language: string, before?: Shown) {
-  const code = element.firstElementChild as HTMLElement
+  const code = element.firstElementChild?.firstElementChild as HTMLElement
   clearTimeout(before?.later)
   // The last one can get more lines, and its last word can become another one.
   const same = Math.min(before?.done ?? 0, (before?.parts.length ?? 1) - 1)

@@ -78,6 +78,7 @@ const turns: Turns = [
   [
     { say: 'I look at where the total comes from.' },
     ...look(0, ['src/receipt.ts', 'src/round.ts']),
+    { run: 'mkdir -p src; echo "one rounding, where the total is made" > src/receipt.ts' },
     ran('10', 'pnpm test receipts', '15 passed\n'),
     { say: short },
   ],
@@ -92,6 +93,14 @@ const turns: Turns = [
     ran('50', 'cargo test refund', 'test server ... FAILED\n14 passed; 1 failed\n', 101),
     ...look(60, ['tests/server.rs', 'src/server.rs']),
     { say: long },
+  ],
+  [
+    { say: 'First I read what there is.' },
+    ...look(80, ['src/print.rs', 'src/line.rs', 'src/total.rs']),
+    { say: 'Now I run all tests.' },
+    ...look(90, ['tests/all.rs', 'tests/print.rs']),
+    Bench.until('go'),
+    { say: 'All of them pass.' },
   ],
 ]
 
@@ -119,13 +128,13 @@ for (const [width, height, theme] of [
     await openTalk(page, bench)
     await write(page, 'Why is the total of a receipt one cent off?')
     await ended(bench, 1)
-    await expect(talk(page).getByRole('button', { name: /^3 steps/ })).toBeVisible()
+    await expect(talk(page).getByRole('button', { name: /^Ran 4 commands/ })).toBeVisible()
     await picture('short')
     await write(page, 'And for refunds? Do the same there, please.')
     await strip(page).getByRole('radio', { name: /^Up/ }).check()
     await press(page, 'Answer').click()
     await ended(bench, 2)
-    const line = talk(page).getByRole('button', { name: /^14 steps/ })
+    const line = talk(page).getByRole('button', { name: /^Ran 1\d commands/ })
     await expect(line).toBeAttached()
     await picture('long-ended')
     await page.reload()
@@ -135,6 +144,10 @@ for (const [width, height, theme] of [
     await line.click()
     await picture('long-open')
     await line.click()
+    const code = talk(page).locator('.piece').filter({ hasText: 'Money' }).last()
+    await code.scrollIntoViewIfNeeded()
+    if (!isPhone) await code.hover()
+    await picture('code')
     const find = talk(page).getByRole('search')
     if (isPhone) await more(page, /^Find in it/)
     else await page.keyboard.press('ControlOrMeta+F')
@@ -155,6 +168,16 @@ for (const [width, height, theme] of [
       'Can it',
     )
     await picture('passage-card')
+    await write(page, 'Run everything once more.')
+    await expect(talk(page).getByText('Now I run all tests.')).toBeVisible()
+    await picture('works')
+    bench.let('go')
+    await ended(bench, 3)
+    await page.waitForTimeout(5_500)
+    await talk(page).getByRole('link', { name: 'src/receipt.ts' }).first().click()
+    // The change is read and drawn in a panel of its own.
+    await page.waitForTimeout(2_000)
+    await picture('file')
     await page.close()
   } finally {
     await bench.close()
