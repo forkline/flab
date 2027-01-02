@@ -55,6 +55,10 @@ const SAYS_IT: Duration = Duration::from_secs(5);
 /// The code of the answer to a prompt when `claude` can't be used any more. The runner sends
 /// nothing more to an adapter that says so.
 const ENDED: i32 = -32050;
+/// A title that takes longer than this to come is left unsaid.
+const TITLE_WITHIN: Duration = Duration::from_secs(20);
+/// As many characters of the first message say what a title is asked for.
+const ABOUT: usize = 2000;
 
 /// `/clear` moves `claude` on to another session, and the next start would resume the one before,
 /// with all that was cleared. So Flab doesn't pass it on, under any of its names.
@@ -155,6 +159,18 @@ struct Setting {
     asked_context: bool,
 }
 
+/// The title of a new session, which `claude` is asked for once. It asks a model, without tools. See
+/// `docs/experiments/0167-a-title-from-claude-code.md`.
+#[derive(Default)]
+enum Naming {
+    /// None is asked for: the session was resumed, there is no person who reads it, or it was asked.
+    #[default]
+    Nothing,
+    /// With the beginning of what was said first, once there are words.
+    Waits(Option<String>),
+    Asked(Instant),
+}
+
 #[derive(Default)]
 pub struct Adapter {
     pub to_client: Vec<Value>,
@@ -200,6 +216,7 @@ pub struct Adapter {
     /// How often it was asked.
     asked: u64,
     setting: Option<Setting>,
+    naming: Naming,
     /// When the limit that `claude` said is reached counts until, if it said a time. `None` while
     /// it said of none that it is reached.
     limit: Option<Option<u64>>,
@@ -252,6 +269,7 @@ const CONTEXT: &str = "flab-context";
 /// The ids of the requests about MCP servers.
 const SERVERS: &str = "flab-servers";
 const STATUS: &str = "flab-status";
+const TITLE: &str = "flab-title";
 
 impl Adapter {
     pub fn new(writing: Writing) -> Self {
@@ -329,6 +347,10 @@ impl Adapter {
         // Flab's own folder of the run or conversation.
         let kept = std::env::var_os("FLAB_RUN_DIR").map(PathBuf::from);
         let kept = kept.map(|dir| dir.join(tally::file_of(&session)));
+        // Only a client that shows forms has a person before it. A run has none.
+        if !resume && self.forms {
+            self.naming = Naming::Waits(None);
+        }
         self.session = Some(Session {
             id: session.clone(),
             tally: Tally::new(kept, resume),
@@ -378,6 +400,7 @@ impl Adapter {
                 self.cancelled = false;
                 self.interrupted = false;
                 self.held = None;
+                self.keep_for_title(&prompt);
                 if prompt.typed && clears(&prompt.text) {
                     self.words("agent_message_chunk", None, NO_CLEAR);
                     self.end_turn(Ok(json!({"stopReason": "end_turn"})));
@@ -1089,6 +1112,7 @@ impl Adapter {
             }
             Some(SET) if self.setting.is_some() => self.was_set(response),
             Some(id) if id.starts_with(CONTEXT) => self.said_context(id, response),
+            Some(TITLE) => self.said_title(response),
             Some(HELLO) if self.is_opening() => self.said_hello(response, outcome),
             Some(SETTINGS) if self.is_opening() => self.said_settings(response),
             Some(SERVERS) if self.is_opening() => self.servers_added(response),
@@ -1309,6 +1333,9 @@ impl Adapter {
         if !failed {
             self.limit = None;
         }
+        if matches!(reason, Ok(reason) if reason != "cancelled") {
+            self.ask_title();
+        }
         let ends_now = matches!(reason, Ok("cancelled")) && !adds;
         let mut held = Held { reason, tokens };
         if let Some(earlier) = self.held.take() {
@@ -1321,6 +1348,46 @@ impl Adapter {
             self.held = Some(held);
         } else {
             self.finish(held);
+        }
+    }
+
+    /// What the title is asked for is what was said first. A command says nothing of that.
+    fn keep_for_title(&mut self, prompt: &Prompt) {
+        let words = prompt.text.trim();
+        let command = prompt.typed && words.starts_with('/');
+        if let Naming::Waits(about @ None) = &mut self.naming
+            && !words.is_empty()
+            && !command
+        {
+            *about = Some(beginning(words, ABOUT));
+        }
+    }
+
+    /// Once for a session, after its first answer. Nothing waits for it, and `claude` keeps it in
+    /// its own record of the session too.
+    fn ask_title(&mut self) {
+        let Naming::Waits(Some(about)) = &self.naming else {
+            return;
+        };
+        let request = json!({
+            "subtype": "generate_session_title", "description": about, "persist": true,
+        });
+        self.control(TITLE, request);
+        self.naming = Naming::Asked(Instant::now());
+    }
+
+    /// The answer to `generate_session_title`. It has no title if the model failed or a limit of the
+    /// account is reached, and then nothing is said. A title that the person gave wins in the runner.
+    fn said_title(&mut self, response: &Value) {
+        let Naming::Asked(at) = std::mem::take(&mut self.naming) else {
+            return;
+        };
+        let title = response["response"]["title"].as_str().map(str::trim);
+        let title = title.filter(|title| !title.is_empty());
+        let in_time = at.elapsed() <= TITLE_WITHIN;
+        if let Some(title) = title.filter(|_| in_time && response["subtype"] == "success") {
+            self.speaker = None;
+            self.update(json!({"sessionUpdate": "session_info_update", "title": title}));
         }
     }
 
@@ -1832,6 +1899,134 @@ mod tests {
         limit(a, "rejected", json!({}));
         limit(a, "allowed_warning", json!({}));
         assert_eq!(fails(a, 10), Value::Null);
+    }
+
+    /// A new session of a client that shows forms, as a conversation of Flab is.
+    fn conversation() -> Adapter {
+        let mut adapter = Adapter::default();
+        let forms = json!({"elicitation": {"form": {}}});
+        client(
+            &mut adapter,
+            &json!({"id": 0, "method": "initialize", "params": {"clientCapabilities": forms}}),
+        );
+        client(
+            &mut adapter,
+            &json!({"id": 1, "method": "session/new", "params": {"cwd": "/"}}),
+        );
+        for id in [HELLO, SETTINGS] {
+            answers(&mut adapter, id, "success", json!({}));
+        }
+        adapter.to_client.clear();
+        adapter.to_claude.clear();
+        adapter
+    }
+
+    fn asked_for_a_title(adapter: &Adapter) -> Vec<Value> {
+        let requests = adapter.to_claude.iter().map(|one| one["request"].clone());
+        requests
+            .filter(|one| one["subtype"] == "generate_session_title")
+            .collect()
+    }
+
+    fn titles(adapter: &Adapter) -> Vec<Value> {
+        let updates = adapter.to_client.iter().map(|one| &one["params"]["update"]);
+        let titles = updates.filter(|one| one["sessionUpdate"] == "session_info_update");
+        titles.filter_map(|one| one.get("title").cloned()).collect()
+    }
+
+    fn says(adapter: &mut Adapter, id: u32, text: &str, typed: bool) {
+        let session = adapter.session.as_ref().expect("open").id.clone();
+        client(
+            adapter,
+            &json!({"id": id, "method": "session/prompt", "params": {"sessionId": session,
+                "prompt": [{"type": "text", "text": text}], "_meta": {"flab/typed": typed}}}),
+        );
+    }
+
+    #[test]
+    fn a_title_is_asked_for_once_after_the_first_answer() {
+        let mut adapter = conversation();
+        let a = &mut adapter;
+        // A command says nothing of what the session is about, and neither does a failed turn.
+        says(a, 2, "/init", true);
+        result(a);
+        assert!(asked_for_a_title(a).is_empty());
+        says(a, 3, "  The total is off by a cent. ", true);
+        claude(
+            a,
+            &json!({"type": "result", "subtype": "success", "is_error": true, "result": "No"}),
+        );
+        assert!(asked_for_a_title(a).is_empty());
+        says(a, 4, "Again", true);
+        result(a);
+        let asked = asked_for_a_title(a);
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0]["description"], "The total is off by a cent.");
+        assert_eq!(asked[0]["persist"], true);
+        // The turn didn't wait for it, and the next one begins meanwhile.
+        assert!(a.to_client.iter().any(|one| one["id"] == 4));
+        says(a, 5, "More", true);
+        result(a);
+        assert_eq!(asked_for_a_title(a).len(), 1);
+        a.to_client.clear();
+        answers(a, TITLE, "success", json!({"title": " Receipt rounding "}));
+        assert_eq!(titles(a), [json!("Receipt rounding")]);
+        let session = a.session.as_ref().expect("open").id.clone();
+        assert_eq!(a.to_client[0]["params"]["sessionId"], session.as_str());
+    }
+
+    #[test]
+    fn a_title_that_fails_or_comes_late_is_not_said() {
+        let asked = || {
+            let mut adapter = conversation();
+            says(&mut adapter, 2, "Round the total", true);
+            result(&mut adapter);
+            assert_eq!(asked_for_a_title(&adapter).len(), 1);
+            adapter.to_client.clear();
+            adapter
+        };
+        // A failed model or a reached limit gives no title.
+        for (subtype, response) in [
+            ("success", json!({"title": null})),
+            ("success", json!({"title": " "})),
+            ("error", json!({"title": "Rounding"})),
+        ] {
+            let mut adapter = asked();
+            answers(&mut adapter, TITLE, subtype, response);
+            assert!(adapter.to_client.is_empty(), "{:?}", adapter.to_client);
+        }
+        let mut adapter = asked();
+        let long_ago = Instant::now().checked_sub(TITLE_WITHIN + Duration::from_secs(1));
+        adapter.naming = Naming::Asked(long_ago.expect("the machine is up that long"));
+        answers(&mut adapter, TITLE, "success", json!({"title": "Rounding"}));
+        assert!(adapter.to_client.is_empty(), "{:?}", adapter.to_client);
+    }
+
+    #[test]
+    fn a_run_and_a_resumed_session_ask_for_no_title() {
+        let mut run = open();
+        says(&mut run, 2, "Round the total", true);
+        result(&mut run);
+        assert!(asked_for_a_title(&run).is_empty());
+
+        let mut resumed = Adapter::default();
+        let forms = json!({"elicitation": {"form": {}}});
+        client(
+            &mut resumed,
+            &json!({"id": 0, "method": "initialize", "params": {"clientCapabilities": forms}}),
+        );
+        let session = "00000000-0000-4000-8000-000000000001";
+        client(
+            &mut resumed,
+            &json!({"id": 1, "method": "session/load",
+                "params": {"cwd": "/", "sessionId": session}}),
+        );
+        for id in [HELLO, SETTINGS] {
+            answers(&mut resumed, id, "success", json!({}));
+        }
+        says(&mut resumed, 2, "Round the total", true);
+        result(&mut resumed);
+        assert!(asked_for_a_title(&resumed).is_empty());
     }
 
     /// The longest description of Claude Code 2.1.358 had 1,436 characters. See

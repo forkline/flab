@@ -6,8 +6,8 @@
 //! to fail at the start (`start`: `garbage` or `exit`). With `lingers` it doesn't end when its input
 //! closes. It begins with `model` and in `mode`, and `own_mode` is the one of the person's settings,
 //! if that is another, as in a session that goes on in plan mode. It refuses a mode where Claude Code
-//! does. `context` is what it answers to `get_context_usage`, which it refuses without one. What it
-//! got is added to `got.jsonl`.
+//! does. `context` is what it answers to `get_context_usage`, which it refuses without one, and `title`
+//! the title that it gives a session. What it got is added to `got.jsonl`.
 
 use std::fs::{self, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -217,6 +217,8 @@ fn main() {
                         success(id, &json!({"mcpServers": status}));
                     }
                     "interrupt" => success(id, &json!({"still_queued": []})),
+                    // Without one in the script, as when its model gave none.
+                    "generate_session_title" => success(id, &json!({"title": script["title"]})),
                     "get_context_usage" => match &script["context"] {
                         Value::Null => refuse(id, "not supported"),
                         context => success(id, context),
