@@ -20,7 +20,7 @@ import ProblemList from './ProblemList.svelte'
 import { openRecovery } from './recovery.ts'
 import Slot, { heightKeyOf, type Services } from './Slot.svelte'
 import type { Adds } from './shared.ts'
-import { brings } from './talk/keyboard.ts'
+import { bringTo } from './talk/keyboard.ts'
 import { settingsOf, valuesOf } from './tool-settings.ts'
 import { quoted } from './visibly.ts'
 import { isFlabs, type Workspace } from './workspaces.ts'
@@ -567,8 +567,8 @@ async function close(slot: Opened) {
   const panel = document.getElementById(`slot-${next}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   const tool = back || isAsBefore ? frameIn(panel) : undefined
-  if (tool) brings(tool)
-  ;(tool ?? panel)?.focus({ preventScroll: true })
+  if (tool) bringTo(tool)
+  else panel?.focus({ preventScroll: true })
 }
 
 /**

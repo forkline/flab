@@ -108,7 +108,7 @@ import { addressOf, talkAt } from './talk/address.ts'
 import { Drafts, mostCards, mostComments } from './talk/drafts.svelte.ts'
 import Finder from './talk/Finder.svelte'
 import { createGoalCards } from './talk/goal.ts'
-import { brings, bringTo } from './talk/keyboard.ts'
+import { bringTo } from './talk/keyboard.ts'
 import { createNotesCard } from './talk/notes-card.svelte.ts'
 import { Pictures } from './talk/pictures.svelte.ts'
 import { SET_UP, type SetUp } from './talk/set-up.ts'
@@ -1184,15 +1184,14 @@ async function showBeside(by: number, which: string | Tool, without: string[] = 
   const panel = document.getElementById(`slot-${id}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   const frame = frameIn(panel)
-  // The press was in the panel that wanted it.
-  brings(frame)
-  frame?.focus({ preventScroll: true })
+  // The press was in the panel that wanted it. See `giveBack` for why it goes to the window in there:
+  // otherwise, the next press in another tool counts as none.
+  bringTo(frame)
   // A tool that is still loading gets it again, unless the person has gone elsewhere since.
   const again = () => {
     if (withKeyboard() !== frame) return
     frame?.blur()
-    brings(frame)
-    frame?.focus({ preventScroll: true })
+    bringTo(frame)
   }
   if (isNew) panel?.addEventListener('flab:ready', again, { once: true })
   return true
