@@ -71,7 +71,7 @@
       "n": 9,
       "agent": "main",
       "type": "tool",
-      "title": "AskUserQuestion",
+      "title": "Asks you something",
       "state": "completed",
       "kind": "other",
       "output": "Your questions have been answered: \"Which color?\"=\"Red\". You can now continue with these answers in mind."
@@ -112,7 +112,7 @@
       "n": 13,
       "agent": "main",
       "type": "tool",
-      "title": "TodoWrite",
+      "title": "Plans its tasks",
       "state": "completed",
       "kind": "other",
       "output": "Todos have been modified successfully. Ensure that you continue to use the todo list to track your progress. Please proceed with the current tasks if applicable"
@@ -121,7 +121,7 @@
       "n": 14,
       "agent": "main",
       "type": "tool",
-      "title": "TodoWrite",
+      "title": "Plans its tasks",
       "state": "completed",
       "kind": "other",
       "output": "Todos have been modified successfully. Ensure that you continue to use the todo list to track your progress. Please proceed with the current tasks if applicable"
@@ -226,7 +226,7 @@
       "what": "stopped"
     }
   ],
-  "title": "What does hello.txt say?",
+  "title": "title",
   "state": "ready",
   "model": "haiku",
   "mode": "acceptEdits",
@@ -249,6 +249,8 @@
     "choose_model": "can",
     "continue_session": "can",
     "delete_session": "cannot",
+    "go_aside": "can",
+    "go_back": "can",
     "list_tasks": "can",
     "say_if_working": "cannot",
     "show_agents": "can",
