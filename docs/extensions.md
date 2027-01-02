@@ -1080,6 +1080,7 @@ The name of the file is the name of the workspace and its address: `#requests`. 
 | `icon` | One of `board`, `chart`, `chat`, `check`, `flag`, `list`, `people`, `star`. Without it, the first letter of the title. |
 | `layout: { columns: [ … ] }` | Needed. From left to right, each with `panels` from top to bottom. |
 | `flows: true` | The page scrolls, each column fills up on its own, and panels are [as high as what they show](#how-high-a-panel-is). Its columns can have no `columns` within them. |
+| `joined: true` | For a workspace that one works in all day: the panels reach the edges and have a line between them in place of a frame each, and there is no row with the title above them. What that row has is then in the menus of the panels, under "This workspace", and in the commands. Not with `flows`. A phone shows it as every other one. |
 | `phone` | The order on a phone. Panels that it leaves out come after it. Without it, the order of the file. |
 | `width`, `height` | A share of the room, from 1 to 100. If no column has a `width`, the tools say how much they need (`wide` and `selects`, [above](#extensionyaml)). Without a `height`, it counts as 1. |
 

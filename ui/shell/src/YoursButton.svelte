@@ -1,7 +1,18 @@
+<script lang="ts" module>
+import type { Workspace } from './workspaces.ts'
+
+/** Whether what you arranged is beside something newer. */
+export const whatChanged = (workspace: Workspace) =>
+  workspace.yours?.base === workspace.base?.revision
+    ? undefined
+    : workspace.file
+      ? 'The file changed'
+      : 'Flab’s own one is different now'
+</script>
+
 <script lang="ts">
 /** Beside “Arrange”: that you arranged this workspace yourself, and what can be done about it. */
 import Popped from './talk/Popped.svelte'
-import type { Workspace } from './workspaces.ts'
 
 interface Props {
   workspace: Workspace
@@ -15,13 +26,7 @@ interface Props {
 
 const { workspace, onSave, onBack, onDifference, onPutBack }: Props = $props()
 
-const changed = $derived(
-  workspace.yours?.base === workspace.base?.revision
-    ? undefined
-    : workspace.file
-      ? 'The file changed'
-      : 'Flab’s own one is different now',
-)
+const changed = $derived(whatChanged(workspace))
 const sentence = $derived(
   changed ? `${changed}. You see yours.` : 'Arranged only on this computer.',
 )

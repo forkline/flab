@@ -267,11 +267,12 @@ fn check_top(wanted: &Wanted, workspace: &Workspace, wrong: &mut Vec<String>) {
     let is_same = file.title == workspace.title
         && file.note == workspace.note
         && file.icon == workspace.icon
-        && file.flows == workspace.flows;
+        && file.flows == workspace.flows
+        && file.joined == workspace.joined;
     if !is_same {
         wrong.push(
-            "`title`, `note`, `icon` and `flows` of this workspace stay as you read them. Only its \
-             layout can be changed."
+            "`title`, `note`, `icon`, `flows` and `joined` of this workspace stay as you read them. Only \
+             its layout can be changed."
                 .to_owned(),
         );
     }

@@ -7,8 +7,8 @@ import { expect, saved, test } from './base.ts'
 import type { Bench, Step } from './bench.ts'
 import { change, talk as changing, fill } from './changing.ts'
 import { writePanel } from './panels.ts'
-import { choose, field, openTalk, ran, strip, talk } from './talking.ts'
-import { doYours, yours } from './yours.ts'
+import { choose, field, more, openTalk, ran, strip, talk } from './talking.ts'
+import { isArranged } from './yours.ts'
 
 const opener = (page: Page) => strip(page).getByRole('button', { name: /^[\d,]+ files? changed$/ })
 const shown = (page: Page) => change(page).getByRole('region')
@@ -139,8 +139,8 @@ test('beside a tool of your own, the change is a tab, and what you arranged stay
   await saved(page)
   await page.reload()
   await expect(mine).toHaveText('Read it once more.')
-  await expect(yours(page)).toHaveText('Arranged by you')
-  await doYours(page, 'Back to Flab’s')
+  await isArranged(page)
+  await more(page, 'Back to Flab’s')
   await expect(mine).toHaveCount(0)
   await expect(slot(page, 'Conversations')).toBeVisible()
 })

@@ -638,12 +638,14 @@ impl NextKept<'_> {
         let changed_own: BTreeSet<_> = self.own.keys().cloned().collect();
         let changed_settings = self.settings(&mut kept)?;
         if self.is_new {
-            kept.made = Some(Made::new(
+            let mut made = Made::new(
                 self.title.to_owned(),
                 self.workspace.icon.clone(),
                 self.workspace.flows,
                 self.workspace.note.clone(),
-            ));
+            );
+            made.joined = self.workspace.joined;
+            kept.made = Some(made);
         } else if let (Some(made), None) = (&mut kept.made, &self.file) {
             if self.is_titled {
                 made.title = self.title.to_owned();
@@ -651,6 +653,7 @@ impl NextKept<'_> {
             made.icon.clone_from(&self.workspace.icon);
             made.note.clone_from(&self.workspace.note);
             made.flows = self.workspace.flows;
+            made.joined = self.workspace.joined;
         }
 
         // Which panels the person had opened, as when they arrange.

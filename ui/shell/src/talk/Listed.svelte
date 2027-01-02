@@ -6,7 +6,7 @@
  */
 import type { ConversationSummary, Ref } from '@forkline/flab-tool'
 import { agoOf } from '@forkline/flab-tool/when'
-import { onDestroy, tick, untrack } from 'svelte'
+import { onDestroy, type Snippet, tick, untrack } from 'svelte'
 import { SvelteSet } from 'svelte/reactivity'
 import type { Attended, Attending, Fact, FlabApi } from '../api.ts'
 import Icon from '../Icon.svelte'
@@ -51,6 +51,8 @@ interface Props {
   flows: boolean
   /** Nothing is above it in its panel. */
   isBare: boolean
+  /** What stands beside the title of the workspace elsewhere, if the list has a head of its own. */
+  head?: Snippet | undefined
   /** `null` is the form for a new one. */
   onChoose(conversation: Ref | null): void
   /** Goes to one that is shown elsewhere, beside what it makes. */
@@ -68,6 +70,7 @@ const {
   selected,
   flows,
   isBare,
+  head,
   onChoose,
   onShow,
   onRead,
@@ -635,6 +638,22 @@ function open(one: ConversationSummary) {
 {/snippet}
 
 <div class={['listed', { flows, bare: isBare }]}>
+  {#if head && isBare}
+    <div class="top">
+      <!-- The heading of the panel says it to a screen reader. -->
+      <span class="name" aria-hidden="true">Conversations</span>
+      {@render head()}
+      <button
+        type="button"
+        class="find"
+        title="Find a conversation"
+        aria-label="Find a conversation"
+        onclick={() => (finding = {})}
+      >
+        <Icon path="M11 5a6 6 0 100 12 6 6 0 000-12M15.500 15.500L20 20" size={18} />
+      </button>
+    </div>
+  {/if}
   {#if repositories.length > 1}
     <div class="head">
       <select
@@ -802,6 +821,50 @@ function open(one: ConversationSummary) {
   .flows {
     flex: none;
     max-height: 560px;
+  }
+
+  /* As high as the head of the conversation beside it. */
+  .top {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    min-height: 44px;
+    padding: 0 8px 0 16px;
+  }
+
+  .name {
+    flex: 1;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* What the list is narrowed to says more than its name. */
+  .name:has(~ :global(:is(.product, .where))) {
+    display: none;
+  }
+
+  .top > :global(:is(.product, .where)) {
+    margin-right: auto;
+  }
+
+  .find {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border-radius: var(--flab-shape-item);
+    background: none;
+  }
+
+  .find:hover {
+    background: var(--flab-quiet);
+    box-shadow: none;
   }
 
   .head {

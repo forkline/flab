@@ -224,7 +224,7 @@ For Setup, Settings and every form in them, from the components in `ui/shell/src
 
 ## Arranging a workspace
 
-Built. The reasons are in [0099](../decisions/0099-a-workspace-is-a-file.md#arranging). "Arrange" is in the heading and in the commands. `Place` in the bar of each panel has every operation in words. The rest is quicker.
+Built. The reasons are in [0099](../decisions/0099-a-workspace-is-a-file.md#arranging). "Arrange" is in the heading, in the menus of a workspace without one, and in the commands. `Place` in the bar of each panel has every operation in words. The rest is quicker.
 
 | | Pointer or touch, on a large screen | Keyboard, with the panel's bar in focus |
 | --- | --- | --- |

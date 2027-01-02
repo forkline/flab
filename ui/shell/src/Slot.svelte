@@ -69,6 +69,7 @@ import { chosenKeys } from './keys.svelte.ts'
 import { kindName } from './kinds.ts'
 import { whileSeen } from './opened.ts'
 import Panel from './Panel.svelte'
+import type { Act } from './PanelMenu.svelte'
 import ProblemList from './ProblemList.svelte'
 import { guardAgainst } from './preview-keyboard.ts'
 import { openRecovery } from './recovery.ts'
@@ -154,6 +155,10 @@ interface Props {
    */
   preview?: 'mine' | 'made-up' | undefined
   tag?: string | undefined
+  /** What can be done with the whole workspace, where no row above its panels has it. */
+  acts?: Act[] | undefined
+  /** What stands beside the title of the workspace elsewhere. */
+  head?: Snippet | undefined
   /** More buttons on the bar. */
   extra?: Snippet | undefined
   /** The tool isn't one of yours yet, so it has nothing that it kept. */
@@ -200,6 +205,8 @@ const {
   onPointed,
   preview,
   tag,
+  acts,
+  head,
   extra,
   isNew = false,
   onLarge,
@@ -640,6 +647,7 @@ function togglePins() {
   {/snippet}
   {#snippet buttons()}
     {@render extra?.()}
+    {#if !isBare}{@render head?.()}{/if}
     {#if slow}
       <button
         class="small"
@@ -724,6 +732,15 @@ function togglePins() {
               {/if}
               {#if about?.isThere}{@render row('Delete…', () => ask('find', 'delete'))}{/if}
             {/if}
+            {#if acts?.length}
+              <hr>
+              {#each acts as act, at (act.words)}
+                {#if act.about && act.about !== acts[at - 1]?.about}
+                  <p class="no-editor">{act.about}</p>
+                {/if}
+                {@render row(act.words, act.does)}
+              {/each}
+            {/if}
             {#if onMenu || onClose}
               <hr>
               {#if onMenu}{@render row('This panel…', onMenu)}{/if}
@@ -732,7 +749,7 @@ function togglePins() {
           {/snippet}
         </Popped>
       </div>
-    {:else if !isTalk && onMenu && (isShown || Object.keys(selections).length > 0 || tool.settings?.length)}
+    {:else if !isTalk && onMenu && (isShown || Object.keys(selections).length > 0 || tool.settings?.length || acts?.length)}
       <button class="menu" aria-label="More about {tool.title}" aria-haspopup="dialog" onclick={onMenu}>
         <Icon path="M5 12h.01M12 12h.01M19 12h.01" />
       </button>
@@ -880,6 +897,7 @@ function togglePins() {
         selected={selections.conversation?.id}
         {flows}
         {isBare}
+        {head}
         onChoose={(ref) => {
           onSelect('conversation', ref)
           onSelectByUser('conversation')

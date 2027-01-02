@@ -10,6 +10,14 @@ export interface Thing {
   /** Of a ticket that is an open pull request. */
   pull?: Ticket | undefined
 }
+
+/** What can be done with all of the workspace, where no row above the panels has it. */
+export interface Act {
+  words: string
+  /** A sentence about this one and those after it with the same. */
+  about?: string
+  does(): void
+}
 </script>
 
 <script lang="ts">
@@ -24,6 +32,7 @@ import { quoted, visibly } from './visibly.ts'
 interface Props {
   board: Board
   slot: Opened
+  acts?: Act[] | undefined
   adds: Adds
   things: Thing[]
   onOpen(ref: Ref): void
@@ -44,7 +53,7 @@ interface Props {
   onClose(): void
 }
 
-const { board, slot, adds, things, onOpen, onDetails, onAct, onChange, settings, onClose }: Props =
+const { board, slot, acts = [], adds, things, onOpen, onDetails, onAct, onChange, settings, onClose }: Props =
   $props()
 
 let isSetting = $state(false)
@@ -54,7 +63,7 @@ const canSet = $derived(set.rows.length > 0 || set.gone.length > 0)
 /** A panel that you opened for now, or one without a name, has nowhere to keep them. */
 const unkept = $derived(
   !slot.panel
-    ? 'This panel is only open for now. Press “Keep” above the panels, and then set it here.'
+    ? `This panel is only open for now. Press ${acts.length > 0 ? '“Keep what is open here”' : '“Keep” above the panels'}, and then set it here.`
     : slot.panel.id.startsWith('#')
       ? 'Give this panel an `id` in the file of the workspace, and then set it here.'
       : undefined,
@@ -144,6 +153,19 @@ function leave(then: () => void) {
       </div>
     </section>
   {/each}
+  {#if acts.length > 0}
+    <section aria-label="This workspace">
+      <h3>This workspace</h3>
+      {#each acts as { about }, at (at)}
+        {#if about && about !== acts[at - 1]?.about}<p class="quiet">{about}</p>{/if}
+      {/each}
+      <div>
+        {#each acts as { words, does } (words)}
+          <button onclick={() => leave(does)}>{words}</button>
+        {/each}
+      </div>
+    </section>
+  {/if}
   <div class="end">
     {#if settings && canSet}<button onclick={() => (isSetting = true)}>Settings</button>{/if}
     {#if onChange}<button onclick={() => leave(onChange)}>Ask for a change</button>{/if}

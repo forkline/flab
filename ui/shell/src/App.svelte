@@ -70,6 +70,7 @@ import { isOnTheWay } from './leaving.ts'
 import { isLocal } from './local-page.ts'
 import { placeOfMade } from './made-in-talk.ts'
 import { makes } from './making-place.ts'
+import Icon from './Icon.svelte'
 import Navigation from './Navigation.svelte'
 import NewWork from './NewWork.svelte'
 import NewWorkspace from './NewWorkspace.svelte'
@@ -80,7 +81,7 @@ import NotesForm from './NotesForm.svelte'
 import Notices from './Notices.svelte'
 import { type NoteWish, noteForm, writeNote } from './notes.svelte.ts'
 import { openedFolder, readFolder, type Wanted } from './opened-folder.svelte.ts'
-import PanelMenu, { type Thing } from './PanelMenu.svelte'
+import PanelMenu, { type Act, type Thing } from './PanelMenu.svelte'
 import { newPanelPlace, panelFrom, seedPanel } from './panel-seed.ts'
 import { openWindow } from './press.ts'
 import { isActivated } from './preview-keyboard.ts'
@@ -1263,7 +1264,7 @@ async function openTool(
 
 // Things: what panels are about, whichever tool brought their kind
 
-let menu = $state.raw<{ board: Board; slot: Opened; things: Thing[] }>()
+let menu = $state.raw<{ board: Board; slot: Opened; acts: Act[] | undefined; things: Thing[] }>()
 /** The one that Flab shows itself, because no tool has a page for it. */
 let shownThing = $state.raw<Ref>()
 /** What the panels in front of the person are about, for the commands. */
@@ -1398,8 +1399,8 @@ function thingsIn(board: Board, slots: Opened[]) {
   return Promise.all(once.map(thingOf))
 }
 
-async function openMenu(board: Board, slot: Opened) {
-  menu = { board, slot, things: await thingsIn(board, [slot]) }
+async function openMenu(board: Board, slot: Opened, acts?: Act[]) {
+  menu = { board, slot, acts, things: await thingsIn(board, [slot]) }
 }
 
 async function openThing(ref: Ref, byTool = false) {
@@ -1596,6 +1597,7 @@ async function makeWorkspace({ title, name, icon, from }: { title: string; name?
     ...(copied && {
       from,
       flows: room?.workspace.layout?.flows === true,
+      joined: room?.workspace.layout?.joined === true,
       to: { base: 'new', columns: forCore(copied.columns), phone: copied.phone },
       opened: copied.opened,
     }),
@@ -3091,7 +3093,10 @@ $effect(() => {
 
 {#snippet workControls()}
   {@render productChoice()}
-  <button onclick={() => void newTalk()}>New</button>
+  <button class="new-talk" title="New conversation" onclick={() => void newTalk()}>
+    <Icon path="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" size={18} />
+    <span>New</span>
+  </button>
 {/snippet}
 
 {#snippet runControls()}
@@ -3276,7 +3281,7 @@ $effect(() => {
             onCommands={openCommands}
             onMake={!safe && api.edits && api.arrange ? (spot) => makePanel(workspace.id, spot) : undefined}
             isMaking={making.has(workspace.id)}
-            onMenu={(slot) => openMenu(board, slot)}
+            onMenu={(slot, acts) => openMenu(board, slot, acts)}
             arranger={safe ? undefined : arranger}
             {tools}
             {adds}
@@ -3556,6 +3561,58 @@ $effect(() => {
     font: inherit;
   }
 
+  /* In a row with words, it is one. In the head of a panel, it is a pen with the same name. */
+  .new-talk > :global(svg) {
+    display: none;
+  }
+
+  :global(.joined) .new-talk {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border-radius: var(--flab-shape-item);
+    background: none;
+
+    &:hover {
+      background: var(--flab-quiet);
+      box-shadow: none;
+    }
+
+    > :global(svg) {
+      display: block;
+    }
+
+    > span {
+      position: absolute;
+      overflow: hidden;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+    }
+  }
+
+  :global(.joined) .product {
+    flex: 0 1 auto;
+    min-width: 0;
+
+    .quiet {
+      position: absolute;
+      overflow: hidden;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+    }
+
+    select {
+      min-width: 0;
+      min-height: 32px;
+      font-size: 13px;
+    }
+  }
+
   .start {
     background: var(--flab-accent-fill);
     color: var(--flab-accent-text);
@@ -3620,6 +3677,12 @@ $effect(() => {
     min-width: 0;
     height: 100%;
     padding: var(--flab-space-page);
+  }
+
+  /* Its panels are the page, up to its edges. */
+  .workspace:has(> :global(.slots.joined)) {
+    gap: 0;
+    padding: 0;
   }
 
   /* As high as what it shows, so that its end keeps away from the edge like its beginning. */
