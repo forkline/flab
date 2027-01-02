@@ -336,13 +336,9 @@ export async function allow(page: Page) {
   })
 }
 
-/** Shows one in Flab's conversation tool, as a reload shows the one that was open. */
+/** Shows one in Flab's conversation tool by its address, in a page that has just opened. */
 export async function show(page: Page, id = 'r1') {
-  await page.goto(new URL('/#work', page.url()).href)
-  // Written as the page goes. Before that it writes what it shows itself, and would take it back.
-  await page.evaluate((id) => {
-    addEventListener('pagehide', () => sessionStorage.setItem('conversation', `there fl ${id}`))
-  }, id)
+  await page.goto(new URL(`/#work/there/fl/${encodeURIComponent(id)}`, page.url()).href)
   await page.reload()
 }
 

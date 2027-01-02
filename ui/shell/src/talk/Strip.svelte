@@ -84,7 +84,7 @@ interface Props {
   /** It is on the page that makes a tool, which shows beside it what was made. */
   making?: Making | undefined
   /** Shows another one, or the form for a new one. */
-  onChoose(conversation: Ref | null): void
+  onChoose(conversation: Ref | null, isBegun?: boolean): void
   /** What the bar of the panel says of it, and offers. */
   about?: TalkAbout | undefined
 }
@@ -121,11 +121,12 @@ $effect(() => {
   now = mine
   return () => mine.close()
 })
+const isMissing = $derived(now?.problem instanceof Refusal && now.problem.status === 404)
+/** What was read last stays while Flab doesn’t answer, and not once it says that there is none. */
 const read = $derived.by(() => {
-  const value = now?.value
+  const value = isMissing ? undefined : now?.value
   return conversation && value?.ref.id === conversation.id ? value : undefined
 })
-const isMissing = $derived(now?.problem instanceof Refusal && now.problem.status === 404)
 /**
  * How Flab answered for a message that was sent from here. It has the message, and what is read can
  * still be from before it for a while.
@@ -1142,7 +1143,7 @@ async function deliver() {
     // Unless the person went somewhere else meanwhile.
     const goes = !conversation
     const hadKeyboard = goes && root?.contains(document.activeElement)
-    if (goes) onChoose(made)
+    if (goes) onChoose(made, true)
     if (conversation?.id === made.id) {
       written = result.conversation
       // Words that changed under somebody's fingers aren't sent by the next `Enter`.
@@ -1613,7 +1614,10 @@ $effect(() => {
     <div class="content" bind:this={content}>
       {#if isGone}
         <div class="one">
-          <p>This conversation isn’t there any more.</p>
+          <p>
+            This conversation isn’t there any more. If an address led you here, it may be mistyped or
+            from another Flab.
+          </p>
           <button onclick={() => onChoose(null)}>See all of them</button>
         </div>
       {:else if !conversation && making}

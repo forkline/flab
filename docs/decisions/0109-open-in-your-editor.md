@@ -96,7 +96,7 @@ A file opens together with its folder, so that it falls under the trust of that 
 | Call | Answer |
 | --- | --- |
 | `GET /api/editors` | `{"editors": [{"id": "vscodium", "name": "VSCodium"}], "usual": "vscodium", "problem": null}`. `usual` is the one that opens. If none can, `problem` says why, as a sentence for the person. Starts nothing. |
-| `POST /api/conversations/{id}/open-in-editor` with `{}`, or `{"file": "src/a.rs"}` | `{"editor": "VSCodium", "file": null}` once the editor is there, which can take two seconds. Otherwise `{"error": "…"}` with a sentence for the person. |
+| `POST /api/conversations/{id}/open-in-editor` with `{"editor": "vscodium"}`, and `"file": "src/a.rs"` for a file. `editor` is the one that the button named, so a setting that changes meanwhile opens no other one. An id that isn't in the list is refused. Without it, the one of the settings opens | `{"editor": "VSCodium", "file": null}` once the editor is there, which can take two seconds. Otherwise `{"error": "…"}` with a sentence for the person. |
 | `POST /api/ready/setting` with `{"name": "editor", "value": "vscodium"}`, or `"usual": true` in place of `value` | As for every setting, with what it takes to undo it |
 
 The page calls the second one only from a button of its own, and never in answer to a message from the frame of a tool.

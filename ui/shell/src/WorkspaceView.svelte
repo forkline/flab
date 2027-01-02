@@ -85,6 +85,11 @@ interface Props {
   onMake?: ((spot: Spot | undefined) => void) | undefined
   /** A panel was being made for this workspace, and isn't saved. */
   isMaking?: boolean
+  /**
+   * The conversation that is shown now was chosen, also none of them, or the person just began it in
+   * the form. A tool of theirs can also choose by itself.
+   */
+  onTalked?: (how: 'chosen' | 'begun' | 'in a tool') => void
   /** The person wants to choose or do something else with this panel. */
   onMenu(slot: Opened): void
   /** Missing where nothing can be kept, such as with sample data. */
@@ -129,6 +134,7 @@ const {
   onCommands,
   onMake,
   isMaking = false,
+  onTalked,
   onMenu,
   arranger,
   tools,
@@ -198,11 +204,11 @@ $effect.pre(() => {
 })
 // Coming back to a conversation that never began is the same as coming here.
 $effect(() => {
-  if (isHere) return
-  untrack(() => {
-    if (talker && front === talker.id && !board.talk(talker)) front = undefined
-  })
+  if (!isHere) untrack(leaveTalk)
 })
+export function leaveTalk() {
+  if (talker && front === talker.id && !board.talk(talker)) front = undefined
+}
 
 const flows = $derived(workspace.layout?.flows ?? workspace.flows ?? false)
 /*
@@ -847,10 +853,20 @@ $effect(() => {
                   board.findSelection(slot.tool.inputs[name], slot) !== undefined),
             }))}
             onSelect={(name, ref) => board.select(slot, name, ref)}
-            onChoose={(input, ref) => board.chooseFor(slot, input, ref)}
-            onSelectByUser={(name) => showFollower(slot, name)}
+            onChoose={(input, ref) => {
+              const isDone = board.chooseFor(slot, input, ref)
+              if (isDone) onTalked?.(slot.tool.from === 'flab' ? 'chosen' : 'in a tool')
+              return isDone
+            }}
+            onSelectByUser={(name) => {
+              showFollower(slot, name)
+              onTalked?.(slot.tool.from === 'flab' ? 'chosen' : 'in a tool')
+            }}
             onTogglePin={(name) => board.togglePin(slot, name)}
-            onTalk={(ref) => board.setTalk(slot, ref)}
+            onTalk={(ref, isBegun) => {
+              board.setTalk(slot, ref)
+              onTalked?.(isBegun ? 'begun' : 'chosen')
+            }}
             picked={slot.tool.talks ? board.picked() : []}
             onList={isTalking && slot === shown && list ? () => show(list.id) : undefined}
             hasList={list !== undefined && !phone && !givesWay.includes(list)}

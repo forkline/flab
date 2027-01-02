@@ -9,9 +9,10 @@ import type { Ref } from '@forkline/flab-tool'
 import { onDestroy, untrack } from 'svelte'
 import { type Command, findCommands } from './commands.ts'
 import { when } from './shared.ts'
+import Quote from './talk/Quote.svelte'
 import type { Found, FoundIn } from './talk/source.ts'
 import { Steady } from './talk/steady.svelte.ts'
-import { nearWords, whoWrote } from './talk/words.ts'
+import { whoWrote } from './talk/words.ts'
 import { exactly, untitled, visibly } from './visibly.ts'
 
 interface Props {
@@ -29,6 +30,8 @@ const { commands, search, onRun, onShow, onFind, onClose }: Props = $props()
 
 /** Together with their heading and a command, these fit into the list. */
 const most = 5
+/** After this long without an answer, the palette says so. One that comes later is still shown. */
+const longest = 10_000
 
 type Row = { key: string } & (
   | { is: 'command'; command: Command }
@@ -59,6 +62,7 @@ const matching = $derived.by(() => {
 let words = $state('')
 let found = $state.raw<Found>()
 let problem = $state('')
+let isLate = $state(false)
 /** The commands that stood there when the conversations came. */
 let stood = $state.raw<Set<string>>()
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -72,6 +76,7 @@ function typed() {
   words = now
   found = stood = undefined
   problem = ''
+  isLate = false
   clearTimeout(timer)
   if (now) timer = setTimeout(() => void look(now), 150)
 }
@@ -82,6 +87,7 @@ onDestroy(() => {
 })
 
 async function look(wanted: string) {
+  timer = setTimeout(() => (isLate = true), longest)
   try {
     const now = await search(wanted)
     if (gone || wanted !== words) return
@@ -90,6 +96,8 @@ async function look(wanted: string) {
     steady.touch()
   } catch (error) {
     if (!gone && wanted === words) problem = String(error)
+  } finally {
+    if (wanted === words) clearTimeout(timer)
   }
 }
 
@@ -137,6 +145,8 @@ const says = $derived.by(() => {
   if (!words) return ''
   const none = matching.length === 0 ? 'No command has these words. ' : ''
   if (problem) return `${none}Flab couldn’t look through your conversations: ${visibly(problem)}`
+  if (!found && isLate)
+    return `${none}Flab doesn’t answer, so no conversation was looked through yet. What it finds still comes here.`
   if (!found) return `${none}Looking through your conversations…`
   const number = found.conversations.length
   if (number === 0)
@@ -214,7 +224,7 @@ function onkeydown(event: KeyboardEvent) {
     {:else}
       {const { title, product, changed } = $derived(row.talk)}
       {const place = $derived(placeIn(row.talk))}
-      <span class="title"><bdi>{exactly(title) || untitled}</bdi></span>
+      <span class="title" dir="auto">{exactly(title) || untitled}</span>
       <small class="quiet">
         {#if product}<bdi>{visibly(product)}</bdi>{/if}
         {#if product && changed}·{/if}
@@ -223,7 +233,7 @@ function onkeydown(event: KeyboardEvent) {
       {#if place}
         <small class="place">
           <span class="who quiet">{whoWrote(place)}</span>
-          <q>{#each nearWords(place.text) as piece, at (at)}{#if piece.found}<mark>{piece.text}</mark>{:else}{#if piece.far}<span class="far">{piece.far}</span>{/if}{piece.text}{/if}{/each}</q>
+          {#key place.text}<Quote text={place.text} />{/key}
         </small>
       {/if}
     {/if}
@@ -368,14 +378,14 @@ function onkeydown(event: KeyboardEvent) {
     padding-block: 5px;
   }
 
+  /* All of a long one, also for those with a keyboard or a finger. */
   .title {
     flex: 1;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 
-  .title,
-  .who,
-  .place q {
+  .who {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -394,29 +404,9 @@ function onkeydown(event: KeyboardEvent) {
     max-width: 50%;
   }
 
-  .place q {
-    flex: 1;
-    min-width: 0;
-  }
-
-  mark {
-    background: var(--flab-attention-fill);
-    color: var(--flab-attention-text);
-  }
-
   @media (max-width: 480px) {
     .title {
       flex: 0 0 100%;
-    }
-
-    /* The words that were found are in view. */
-    .far {
-      font-size: 0;
-    }
-
-    .far::before {
-      content: '…';
-      font-size: var(--flab-type-size-small);
     }
   }
 

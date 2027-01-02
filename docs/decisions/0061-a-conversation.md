@@ -1,6 +1,6 @@
 # 0061. A conversation is a thing of its own, and a runner holds its engine
 
-**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. It is built, and [how they get into the field](0057-the-field-is-flabs.md#pictures) is in 0057. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026.
+**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. It is built, and [how they get into the field](0057-the-field-is-flabs.md#pictures) is in 0057. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026, and [its address](#its-address) on 1 January 2027.
 
 ## Context
 
@@ -164,7 +164,7 @@ One title, worked out from the two files each time, so that the list, the bar ab
 - **"Undo" takes back only your own press.** If another tab changed the same thing since, it stays as it is, and the list says so.
 - **"Done" never removes anything by itself.** What it says of the private copy are the facts of ["Remove the copy"](0088-finding-and-deleting.md) in one line: how many changed files are kept as a patch, and what is lost, such as commits. The whole list of it is one press away. Without an answer, the copy stays. While Flab removes it, nothing offers to keep it or to undo anything, because that would come too late. What became of it is always said, also after you went on with another conversation: what couldn't be removed is named. If the answer gets lost or the removal takes longer than an answer waits, the list says so and looks at the conversation until it is known, for at most ten minutes. It never sends the removal again. An answer with an error is said with its reason, after one look at the conversation, because the error can come after the decision. Only if nothing was decided does the list say that the copy wasn't removed. Otherwise it says that [Flab tries again by itself](0088-finding-and-deleting.md), and if the look fails too, that it isn't known.
 - **What was said about a press stays until the next one,** or until "Hide". Nobody has to be quick to undo something.
-- **A press right after the rows moved counts for nothing,** for half a second. The rows move up after "Done", and a double click would be done with two, or open the next one. An answer or another tab can move a row under the pointer too. Then only the rows that moved wait.
+- **A press right after the rows moved counts for nothing,** for half a second from when a frame showed them there. The rows move up after "Done", and a double click would be done with two, or open the next one. An answer or another tab can move a row under the pointer too. Then only the rows that moved wait.
 - **The keyboard goes to the next row after "Done",** unless you went on to something else before the answer came.
 - **"Later" is a promise.** The list reads the 500 conversations that began last, and also every older one that you pinned or put off.
 - **One that can't be read is under "Needs you",** also if you were done with it before. Nobody can say what came since.
@@ -234,6 +234,33 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 **They go with the conversation,** and with its private copy, which they borrow from. "Remove the copy" keeps the patch of all changes, and no longer the one of each turn.
 
 **Who reads it:** the patch is `flab/evidence` of the conversation, so a tool needs both `flab/evidence` and `flab/conversation`, as for [other evidence of it](../extensions.md#following-something-that-grows). `GET /api/conversations/{id}/changes`, with `turn` or without, lists the files and names the patch. A file whose content is gone has `gone`, and no numbers of lines. It is refused to a page that names a tool. A patch is at most 4 MB and a list 1,000 files, and both say when there is more.
+
+### Its address
+
+**Decided on 1 January 2027.** The address of the page names the conversation that is open:
+
+| Address | What it opens |
+| --- | --- |
+| `#work/conversation/<id>` | A conversation of this Flab |
+| `#work/there/<connection>/<id>` | One that [goes on elsewhere](0084-forkline-on-the-map.md) |
+| `#tools/make/<id>` | One that makes a tool, as before |
+
+**A notification, or anything else that leads to a conversation, goes to `#work/conversation/<id>`.** That works for each one, whatever is arranged: if its panel was closed, it opens again, and one that makes a tool is led on to Tools. In front of the `/` is the workspace. Another workspace with a place for a conversation has such addresses too, and one without leads to Work.
+
+- **Why the workspace comes first:** so it is with all addresses of the page, and a link opens what you had beside the conversation. The word `conversation` leaves room for other things in a workspace.
+- **Room for a place in it:** what comes after the id is ignored for now. A turn or a file of a change can be named there later, and an older Flab then still opens the conversation.
+- **A reload, back and forward:** each conversation that you choose is a step, and so is a new one. Back never takes text away: a draft belongs to its conversation, and the one of a new conversation stays too. The first message makes no step of its own.
+- **`#work` alone is Work as you left it.** The page then writes the whole address in its place. Where no conversation is open, `#work` stays, and the history of the browser knows that this is meant.
+- **It only shows.** Nothing in an address sends, allows, starts or changes anything, and no words for that will be added, because anybody can make a link. The id is only looked up, as one that a tool names ([0108](0108-the-desktop-app.md) says the same of the window). One elsewhere is read from its service, as with a press in the list. Flab remembers that you looked at it, as with one from the list, so it doesn't count as new any more.
+- **One that leads nowhere says so.** The panel says that the conversation isn't there any more, or that the address may be mistyped or from another Flab, with a button to all of them. If it isn't the address of a conversation at all, a line says so, and Work is as you left it.
+- **Only the id is in it.** No title and no text, since addresses are kept by the browser and get copied. A tool in its frame can't read or change the address. It can select a conversation though, also with an id that it made up. So the address gets an id only once Flab has read that conversation. What a tool selects is a step only right after a press and once a second at most. Otherwise it takes the place of the step before, so no tool can fill the way back.
+
+| Instead | Why not |
+| --- | --- |
+| `#conversation/<id>`, without a workspace | The first part is always a workspace or a page, and one from a file can have this name. Back couldn't tell in which workspace you were. |
+| `#work/<id>` | No room for anything else in a workspace, and a mistyped word would look like a conversation |
+| A path, such as `/conversations/<id>` | The server sees and answers paths. What is behind the `#` stays in the browser. |
+| The title in it, to be read by people | It is text of a conversation, and it changes |
 
 ### How full the context is
 

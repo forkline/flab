@@ -396,8 +396,11 @@ export interface Talks {
   one(id: string): Promise<Conversation | undefined>
   /** Only looks, and starts nothing. */
   editors(): Promise<EditorsHere>
-  /** Opens its folder. Only for a press on Flab's own button, and never for a tool that asks. */
-  openInEditor(id: string): Promise<Outcome<{ editor: string }>>
+  /**
+   * Opens its folder in the editor with this id, which is the one that the button named. Only for a
+   * press on Flab's own button, and never for a tool that asks.
+   */
+  openInEditor(id: string, editor: string | undefined): Promise<Outcome<{ editor: string }>>
   /** Whether there is surely no conversation with this id. */
   isGone(id: string): Promise<boolean>
   /** How far removing its private copy is. It only looks. Nothing if Flab doesn't say it. */
@@ -525,7 +528,7 @@ export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
     all: () => get('conversations?sizes=true&limit=500') as ReturnType<Talks['all']>,
     one: (id) => (get(pathOf('conversations', id)) as Promise<Conversation>).catch(() => undefined),
     editors: () => get('editors') as Promise<EditorsHere>,
-    openInEditor: (id) => outcome(of(id, 'open-in-editor'), {}),
+    openInEditor: (id, editor) => outcome(of(id, 'open-in-editor'), { editor }),
     async isGone(id) {
       try {
         await get(pathOf('conversations', id))
