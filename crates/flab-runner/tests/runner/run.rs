@@ -1050,6 +1050,7 @@ fn request(factory: &Path, line: &Line) -> Request {
         (name.to_owned(), serde_json::from_str(command).unwrap())
     });
     Request {
+        prepare: None,
         factory: flab_factory::Factory::load(factory).unwrap(),
         checks: flab_factory::Product::load(&line.bench.path("product"))
             .unwrap()

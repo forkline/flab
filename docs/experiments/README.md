@@ -121,6 +121,8 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 161 | [What does a Git tree before and after each turn cost?](0161-what-a-tree-after-each-turn-costs.md) | At most 0.1 s with 200 files, and 0.3 to 0.5 s with 50,000, for 7.6 MB in all. Only the first one of 50,000 takes longer: 0.8 s in a private copy, and 5.4 to 5.8 s in an own folder, so the first message goes without it. |
 | 162 | [Where does the first letter go that somebody types after a press in a tool?](0162-the-first-letter-after-a-press-in-a-tool.md) | In Chromium, Flab still took the keyboard out of the tool for some milliseconds, and the letter went to no field. Now Flab waits up to 50 ms for the word of the press. |
 | 163 | [Where does the time of a page job go, and would a cache help?](0163-where-the-time-of-a-page-job-goes.md) | Mostly into the tests, and about a quarter into compiling Rust. A cache would save at most 2 of a job's 6 to 16 minutes. |
+| 164 | [Is a change of 10,000 lines as quick to read as a small one?](0164-a-change-of-10000-lines.md) | Yes: 0.15 to 0.18 s from the press to the first lines, and 0.10 s with 100. Going through it is smooth, because only the rows near the ones in view are drawn. |
+| 165 | [Is a long conversation still smooth with folded steps and coloured code?](0165-reading-a-long-conversation.md) | Yes. With 200 turns and 2,000 lines of code, the last message is there after 49 ms, all colours after 65 ms, and no frame is late. The tool grows by 15 kB, 5.7 kB compressed. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

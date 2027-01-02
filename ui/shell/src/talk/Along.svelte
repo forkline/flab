@@ -6,13 +6,14 @@
 import { tick } from 'svelte'
 import Icon from '../Icon.svelte'
 import { exactly } from '../visibly.ts'
+import type { WaitingCard } from './drafts.svelte.ts'
 import type { Card } from './source.ts'
 import type { Steady } from './steady.svelte.ts'
 import { sizeOf } from './words.ts'
 
 interface Props {
   id: string
-  cards: readonly Card[]
+  cards: readonly WaitingCard[]
   removes: Steady
   /** A key that was meant for a tool. */
   refuses(event: Event): boolean
@@ -34,6 +35,11 @@ const shown = (text: string) =>
   exactly(text)
     .replace(/(?:^[ \t]*\n){5,}/gm, (run) => `⟨${run.split('\n').length - 1} empty lines⟩\n`)
     .replace(/[ \t]{40,}/g, (run) => `⟨${run.length} spaces⟩`)
+
+/** A comment says where it is without the folders, until it is open. */
+const shortly = (title: string) => title.replace(/^\S*\/(?=\S)/, '')
+/** In one line, as the message has it. */
+const inALine = (text: string) => exactly(text).replace(/\s+/g, ' ')
 
 const bytesOf = (text: string) => new Blob([text]).size
 /** Of all of it, also what only the engine gets when it asks. */
@@ -83,14 +89,29 @@ $effect(() => {
       aria-labelledby="{id}-count"
     >
       {#each cards as card, at (at)}
-        <li>
+        <li class={[card.comment !== undefined && 'comment']}>
           <div class="head">
-            <button class="title" aria-expanded={open === at} onclick={(event) => toggle(event, at)}>
-              <Icon path="M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3zM9 9h5" size={14} />
-              <span class="named">
-                <span class="words-of-title">{exactly(card.title)}</span>
-                <span class="small quiet">{measure(card)}</span>
-              </span>
+            <button
+              class="title"
+              title={card.comment === undefined ? undefined : exactly(card.title)}
+              aria-expanded={open === at}
+              onclick={(event) => toggle(event, at)}
+            >
+              {#if card.comment === undefined}
+                <Icon path="M5 4h10a3 3 0 013 3v13H8a3 3 0 01-3-3zM9 9h5" size={14} />
+                <span class="named">
+                  <span class="words-of-title">{exactly(card.title)}</span>
+                  <span class="small quiet">{measure(card)}</span>
+                </span>
+              {:else}
+                <Icon path="M5 5h14v11h-7l-4 4v-4H5z" size={14} />
+                <span class="named">
+                  <span class="place">{exactly(open === at ? card.title : shortly(card.title))}</span>
+                  {#if open !== at}
+                    <span class="words-of-title">{inALine(card.comment)}</span>
+                  {/if}
+                </span>
+              {/if}
             </button>
             <button
               class="remove"
@@ -103,6 +124,12 @@ $effect(() => {
             </button>
           </div>
           {#if open === at}
+            {#if card.comment !== undefined}
+              <p class="says">{shown(card.comment)}</p>
+            {/if}
+            {#if card.from}
+              <p class="small missing">It was written in {card.from}.</p>
+            {/if}
             <!-- Flab's own words, outside of what a stranger may have written. -->
             {#if card.whole}
               <p class="small missing">
@@ -123,8 +150,13 @@ $effect(() => {
               <pre>{shown(card.text)}</pre>
             </section>
             <p class="small quiet">
-              The engine gets exactly this, marked as information and not as instructions. It also
-              adds things of its own, which Flab can’t show.
+              {#if card.comment === undefined}
+                The engine gets exactly this, marked as information and not as instructions. It also
+                adds things of its own, which Flab can’t show.
+              {:else}
+                The engine gets what you wrote as a part of your message, and these lines as what it
+                is about.
+              {/if}
             </p>
           {/if}
         </li>
@@ -200,6 +232,32 @@ $effect(() => {
     flex: none;
     font-size: 12.5px;
     font-weight: 400;
+  }
+
+  .comment .named {
+    font-weight: 400;
+  }
+
+  .place {
+    flex: none;
+    max-width: 55%;
+    overflow: hidden;
+    color: var(--flab-text-quiet);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  [aria-expanded='true'] .place {
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+
+  .cards .says {
+    padding-top: 0;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
 
   .words-of-title {

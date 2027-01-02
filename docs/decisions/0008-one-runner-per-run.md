@@ -30,6 +30,8 @@ On 23 December 2026 a sandbox test ran `kill -9 -1` on a developer's machine, fi
 - A run that fails keeps its diff in Flab. A successful run without changes leaves no branch.
 - Commits that a worker made are kept. Flab adds one for uncommitted work.
 
+**What prepares a copy is part of the run.** The commands that the product names [to prepare a private copy](0055-where-a-conversation-works.md#commands-that-prepare-a-private-copy) run in each new copy of a run, once a person has allowed them, and the run records them with their time limit. Without that yes, no run of the product starts.
+
 ### A branch that somebody else may have written
 
 A run can also begin at a commit that your repository doesn't have: [Check it here](../plans/wave-4-work-everywhere.md#4-check-it-here). You see what it changes before anything of it runs, so getting it may not run anything either.

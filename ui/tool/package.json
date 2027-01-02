@@ -16,8 +16,10 @@
     "./when": "./src/when.ts",
     "./visibly": "./src/visibly.ts",
     "./protocol": "./src/protocol.ts",
+    "./syntax": "./src/syntax.ts",
     "./theme": "./src/theme.ts",
     "./diff": "./src/blocks/diff.ts",
+    "./parse-diff": "./src/blocks/parse-diff.ts",
     "./base.css": "./base.css"
   },
   "sideEffects": [

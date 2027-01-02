@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::{
     address::has_password,
     fields::{Fields, check_name, own_name, read_file, resolve, some_texts, text, texts},
+    limits::duration,
     problem::{Problem, Reporter, closest, suggest},
     tool::{hides_text, read_title},
     yaml::{self, Entry, Node, Value},
@@ -16,6 +17,11 @@ const PRODUCT_FILE: &str = "product.yaml";
 const LONGEST_ADDRESS: usize = 500;
 const LONGEST_STARTS: usize = 100;
 const LONGEST_PREFIX: usize = 100;
+/// How long each command that prepares a private copy may take, unless the product says otherwise.
+const PREPARE_SECONDS: u64 = 10 * 60;
+/// The question shows them all, so there aren't many and none is long.
+const MOST_PREPARE: usize = 20;
+const LONGEST_COMMAND: usize = 2_000;
 /// Words that a part of an address has when it carries a secret.
 const SECRETS: [&str; 7] = [
     "token", "secret", "key", "password", "passwd", "sig", "auth",
@@ -33,6 +39,19 @@ pub struct Product {
     pub automations: Vec<Automation>,
     /// Those that start elsewhere, which Flab only shows.
     pub elsewhere: Vec<Declared>,
+    /// The commands that prepare each private copy, if there are any.
+    pub prepare: Option<Prepare>,
+}
+
+/// Commands that prepare a private copy before an agent works in it. Flab runs them only once a
+/// person has allowed them as they are. See
+/// `docs/decisions/0055-where-a-conversation-works.md#commands-that-prepare-a-private-copy`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Prepare {
+    /// Each is run by `sh` at the top of the copy, in this order.
+    pub commands: Vec<String>,
+    /// How long each may take.
+    pub timeout_seconds: u64,
 }
 
 /// An automation that another system starts, and that nobody can read for Flab. It is a line of
@@ -154,7 +173,14 @@ fn read_definition(
 ) -> Option<Product> {
     let content = read_file(file, report)?;
     let node = yaml::parse(&content, 1, report)?;
-    let known = ["name", "repositories", "checks", "factory", "automations"];
+    let known = [
+        "name",
+        "repositories",
+        "prepare",
+        "checks",
+        "factory",
+        "automations",
+    ];
     let mut fields = Fields::read(node, 1, "a product", &known, report)?;
     let name = own_name(&mut fields, expected_name, report);
     let repositories = fields
@@ -175,6 +201,9 @@ fn read_definition(
             );
         }
     }
+    let prepare = fields
+        .take("prepare")
+        .and_then(|node| read_prepare(node, report));
     let checks = fields
         .take("checks")
         .map(|node| read_checks(node, report))
@@ -197,6 +226,50 @@ fn read_definition(
         factory,
         automations,
         elsewhere,
+        prepare,
+    })
+}
+
+fn read_prepare(node: Node, report: &mut Reporter) -> Option<Prepare> {
+    let line = node.line;
+    let known = ["commands", "timeout"];
+    let example = "commands: [pnpm install]";
+    let mut fields = Fields::read(node, line, "`prepare`", &known, report)?;
+    let node = fields.require("commands", example, report)?;
+    let commands = some_texts(node, "`commands`", report);
+    if commands.len() > MOST_PREPARE {
+        let message = format!("`prepare` has more than {MOST_PREPARE} commands.");
+        report.add(line, message, "Put them into a script in the repository.");
+    }
+    for (command, line) in &commands {
+        let hides = |c: char| c != '\n' && c != '\t' && hides_text(c);
+        if command.len() > LONGEST_COMMAND || command.contains(hides) {
+            report.add(
+                *line,
+                "A command of `prepare` is too long, or has characters that can't be seen.",
+                "Put it into a script in the repository.",
+            );
+        }
+    }
+    let timeout_seconds = match fields.take("timeout") {
+        Some(node) => {
+            let line = node.line;
+            let text = text(node, "`timeout`", report)?;
+            let time = duration(&text).filter(|time| !time.is_zero());
+            if time.is_none() {
+                report.add(
+                    line,
+                    format!("`{text}` isn't a time limit."),
+                    "Write a number and `s`, `m` or `h`, such as `15m`.",
+                );
+            }
+            time?.as_secs()
+        }
+        None => PREPARE_SECONDS,
+    };
+    Some(Prepare {
+        commands: commands.into_iter().map(|(command, _)| command).collect(),
+        timeout_seconds,
     })
 }
 

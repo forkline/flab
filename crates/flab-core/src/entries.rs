@@ -22,7 +22,7 @@ use crate::search::Text;
 use crate::{Error, Result};
 
 /// Goes up when entries are made in another way or kept in other tables. Then all are made again.
-const VERSION: usize = 1;
+const VERSION: usize = 2;
 const TABLES: &str = "
     CREATE TABLE conversation (
         id TEXT PRIMARY KEY,
@@ -591,17 +591,17 @@ mod tests {
             last: 412,
             growing: vec![(408, 77), (412, 0)],
         };
-        assert_eq!(seen.text(), "1.81234.412.408:77.412:0");
+        assert_eq!(seen.text(), "2.81234.412.408:77.412:0");
         assert_eq!(Seen::parse(&seen.text()), Some(seen));
         for wrong in [
             "",
-            "1",
-            "1.2",
-            "2.1.1",
-            "1.1.1.",
-            "1.1.1.4",
-            "1.1.1.4:-1",
-            "1.a.1",
+            "2",
+            "2.2",
+            "1.1.1",
+            "2.1.1.",
+            "2.1.1.4",
+            "2.1.1.4:-1",
+            "2.a.1",
         ] {
             assert_eq!(Seen::parse(wrong), None, "{wrong}");
         }

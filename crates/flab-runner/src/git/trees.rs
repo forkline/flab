@@ -19,6 +19,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::io::{self, Write as _};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
+use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -84,6 +85,29 @@ impl Drop for Ends {
     fn drop(&mut self) {
         self.0.shorten(Duration::ZERO);
     }
+}
+
+/// Whether the file at this path usually holds a secret, by its name. Such a file is in no tree,
+/// also if Git doesn't ignore it or the commit has it.
+pub(crate) fn is_private(path: &[u8]) -> bool {
+    let name = path.rsplit(|byte| *byte == b'/').next().unwrap_or(path);
+    flab_factory::is_private_name(&String::from_utf8_lossy(name))
+}
+
+/// Whether `folder` is the home folder or has it inside, however either of them is written.
+fn covers_home(folder: &Path, home: &Path) -> bool {
+    let Ok(folder) = fs::metadata(folder) else {
+        return false;
+    };
+    // Where its links and `..` lead.
+    let Ok(home) = fs::canonicalize(home) else {
+        return false;
+    };
+    home.ancestors().any(|one| {
+        // The same folder, also through a mount.
+        let one = fs::metadata(one);
+        one.is_ok_and(|one| one.dev() == folder.dev() && one.ino() == folder.ino())
+    })
 }
 
 /// The folder to keep a tree of.
@@ -621,11 +645,15 @@ impl Store {
             }
         }
 
+        // By their names, also those of the commit. They are looked at, and never read.
+        let (private, paths): (BTreeSet<_>, BTreeSet<_>) =
+            paths.into_iter().partition(|path| is_private(path));
+
         let (top, looking) = (folder.top.clone(), pace.clone());
         let (mut reader, looked) = apart(move || {
             let mut reader = Reader::new(&top)?;
             let mut looked = Vec::new();
-            for path in paths {
+            for path in private.into_iter().chain(paths) {
                 if looking.is_over() {
                     return Err(Error::Invalid("looking at all files took too long".into()));
                 }
@@ -642,7 +670,19 @@ impl Store {
 
         let mut files = BTreeMap::new();
         let (mut unread, mut new) = (Vec::new(), 0);
+        let mut secrets = Vec::new();
         for (path, look) in looked {
+            if is_private(&path) {
+                match look {
+                    Look::Nothing => {}
+                    Look::Strange => secrets.push(LeftOut::new(&path, String::new())),
+                    Look::Is(found) => {
+                        let stamp = format!("{} {}", found.size, found.modified);
+                        secrets.push(LeftOut::new(&path, stamp));
+                    }
+                }
+                continue;
+            }
             let found = match look {
                 // It is gone, or a folder or a link on the way is in its place.
                 Look::Nothing => continue,
@@ -739,6 +779,9 @@ impl Store {
             rest = later;
         }
         check_left_out(&left_out)?;
+        // They don't count for the limit: a repository can have many certificates for its tests.
+        secrets.truncate(MOST_LEFT_OUT);
+        left_out.append(&mut secrets);
         let is_complete = rest.is_empty();
         let cache = Cache(files);
         cache.save(&self.path.join("files"))?;
@@ -782,7 +825,7 @@ impl Store {
                 if let Some((_, before)) = last {
                     let gone = before.into_iter().filter_map(|(path, (mode, hash))| {
                         let is_now = cache.0.get(&path).is_some_and(|now| now.hash == hash);
-                        (mode != LINKED && !is_now).then_some(hash)
+                        (mode != LINKED && !is_now && !is_private(&path)).then_some(hash)
                     });
                     has_both = self.copy_in(borrowed, gone.collect(), &ready, pace).await?;
                 }
@@ -806,6 +849,14 @@ impl Store {
         // Not through a link that was put in its place.
         if !fs::symlink_metadata(&folder.top).is_ok_and(|about| about.is_dir()) {
             return Err(Error::Invalid("the folder isn't there".into()));
+        }
+        // Git ignores little there, so private files would get into Flab's data folder.
+        if std::env::home_dir().is_some_and(|home| covers_home(&folder.top, &home)) {
+            return Err(Error::Invalid(
+                "the folder is your home folder or contains it, so a tree of it would copy your \
+                 private files"
+                    .into(),
+            ));
         }
         self.prepare(folder.sha256)?;
         self.take_over(folder)?;
@@ -1143,6 +1194,32 @@ mod tests {
         assert_eq!(pace.until(), until);
         drop(Ends(pace.clone()));
         assert!(pace.is_over());
+    }
+
+    #[test]
+    fn the_home_folder_is_known_however_it_is_written() {
+        let all = tempfile::tempdir().unwrap();
+        let path = |name: &str| all.path().join(name);
+        fs::create_dir_all(path("people/home/project")).unwrap();
+        fs::create_dir(path("beside")).unwrap();
+        std::os::unix::fs::symlink(path("people/home"), path("link")).unwrap();
+        std::os::unix::fs::symlink(path("people"), path("all")).unwrap();
+        let homes = [
+            "people/home",
+            "people/home/",
+            "people/home/project/..",
+            "beside/../people/home",
+            "link",
+            "all/home",
+        ];
+        for home in homes.map(path) {
+            for folder in ["people/home", "people", "link", "all/home", "all", ""] {
+                assert!(covers_home(&path(folder), &home), "{folder} {home:?}");
+            }
+            for folder in ["people/home/project", "beside", "link/project"] {
+                assert!(!covers_home(&path(folder), &home), "{folder} {home:?}");
+            }
+        }
     }
 
     #[test]
