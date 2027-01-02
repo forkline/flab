@@ -63,8 +63,8 @@ An agent builds a page and starts a server for it. You want to see that page bes
 
 `look_at_page` is an operation of `flab mcp` ([0031](0031-operations-for-agents.md)), which the agent of every conversation has. It gives the model a picture of the page and the errors in the browser's console, within its turn and without you. In the conversation it is a step like the others, "Looked at /cart", with the picture in it. [Tried first](../experiments/0174-the-agent-takes-a-picture-of-the-page.md).
 
-- **Only where you were:** a server whose page you opened beside this conversation, and any path on it. Flab keeps the last ten of them in the conversation's folder, without what stands after `?`, which can sign in. If there is none, the agent is told to write the address in its answer, so that you can open it.
-- **A browser that is already there takes the picture:** Chromium, Chrome, Edge or Brave. `flab mcp` starts it as its own child, without a window, with an empty profile in a temporary folder, over pipes and not over a port. So it has no sign-in of yours. Nothing is downloaded. If there is none, or it doesn't start, the agent is told so, and what to tell you. `FLAB_LOOK_BROWSER` names another one, and with an empty value there is none.
+- **Only where you were:** a server whose page you opened beside this conversation, and any path on it, also after you closed the page. Flab keeps the last ten of them in the conversation's folder, without what stands after `?`, which can sign in. If the server adds such words on the way, the agent isn't told them, and neither are they in the conversation. If there is none, the agent is told to write the address in its answer, so that you can open it.
+- **A browser that is already there takes the picture:** Chromium, Chrome, Edge or Brave. `flab mcp` starts it as its own child, without a window, with an empty profile in a temporary folder, over pipes and not over a port. So it has no sign-in of yours. If `flab mcp` ends suddenly, the folder stays, and a look at least a day later removes it. Nothing is downloaded. If there is none, or it doesn't start, the agent is told so, and what to tell you. `FLAB_LOOK_BROWSER` names another one, and with an empty value there is none.
 - **The agent chooses** the path, as wide as a phone or a desktop, and what is in sight or the whole page, in parts of 2,000 pixels. It can't press or type.
 - **The picture goes to the model as a picture.** The file is in `looks/` in the conversation's folder too, and the answer says where, for an engine that doesn't pass pictures on. Never in your repository.
 - **Flab adds no question.** It is an operation that only reads. Claude Code doesn't ask about those of Flab, in no mode, and OpenCode does as its own rules say.
@@ -75,9 +75,9 @@ An agent builds a page and starts a server for it. You want to see that page bes
 | **The page with all that it asks for, and Flab** | For this browser, no name leads to a port of Flab |
 | **The page, and the agent** | What the console says can be a stranger's words. It is marked as information, each error once, 20 at most and 300 characters of each. So is what the picture shows, and the agent is told that too. |
 | **A page that never finishes, or a loop in it** | 10 seconds to load, then a picture of what is there, which says so. All together it ends before an engine stops waiting. |
-| **Many looks** | One at a time in each conversation, and the last 40 pictures or 40 MB stay. All of them go with the conversation. |
+| **Many looks** | One at a time in each conversation. Another one waits 8 seconds for it, and then the agent is told to look again. The last 40 pictures or 40 MB stay. All of them go with the conversation. |
 
-**Parts of a page can still come from elsewhere,** such as a font or a frame of another site, as they can in the preview.
+**Parts of a page can still come from elsewhere,** such as a font, a frame, a worker or a `fetch`, as they can in the preview: from another site, and from the other servers on this computer. Only Flab is out of reach.
 
 ### In the window of the app it opens in the browser, as before
 

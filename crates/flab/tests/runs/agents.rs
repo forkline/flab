@@ -3,7 +3,7 @@
 use std::fs;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::Stdio;
+use std::process::{Child, Stdio};
 
 use serde_json::{Value, json};
 
@@ -16,7 +16,7 @@ fn flab(operation: &str, arguments: Value) -> Value {
 pub(crate) const MODERN: &str = "2026-07-28";
 
 /// Speaks with a server that some engine was told to start, by hand. Returns the answers in order.
-pub(crate) fn speak(bench: &Bench, server: &Value, messages: &[Value]) -> Vec<Value> {
+pub(crate) fn start(bench: &Bench, server: &Value) -> Child {
     let mut command = bench.command(server["command"].as_str().unwrap());
     let args = server["args"].as_array().unwrap().iter();
     command.args(args.map(|arg| arg.as_str().unwrap()));
@@ -25,7 +25,12 @@ pub(crate) fn speak(bench: &Bench, server: &Value, messages: &[Value]) -> Vec<Va
         command.env(part("name"), part("value"));
     }
     command.stdin(Stdio::piped()).stdout(Stdio::piped());
-    let mut process = command.spawn().unwrap();
+    command.spawn().unwrap()
+}
+
+/// Each message after the answer to the one before.
+pub(crate) fn speak(bench: &Bench, server: &Value, messages: &[Value]) -> Vec<Value> {
+    let mut process = start(bench, server);
     let mut stdin = process.stdin.take().unwrap();
     let mut stdout = BufReader::new(process.stdout.take().unwrap()).lines();
     let mut answers = Vec::new();
