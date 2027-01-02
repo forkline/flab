@@ -23,7 +23,7 @@ The normal state is an agent that works by itself. So nothing on the screen is k
 | "Next step" and "Place and permissions", as links | In "⋯" of the bar |
 | The panel's own menu and "Close" | In "⋯" too |
 | Each step in a box with "Done" | One line: a sign, what it did, and a quiet value such as "+22 −9" |
-| Folded steps of a turn that has ended | One line for all, "5 steps 12 s", which opens. What failed, what still works or asks, and what you answered stay in view ([0061](../decisions/0061-a-conversation.md#reading-what-it-did)). |
+| Folded steps of a turn that has ended | One line for all, "Changed 2 files, ran 5 commands", which opens, and already while the turn works. What failed, what still works or asks, and what you answered stay in view ([0061](../decisions/0061-a-conversation.md#reading-what-it-did)). |
 | A question that you answered: "Answered", in a box | One line: what was asked, quiet, and your answer after it |
 | Code in an answer, in one colour | With [colours](../decisions/0061-a-conversation.md#colours-for-code) from the theme |
 | A conversation that opened at its end | Where your last message begins, if its turn has ended and not all of it fits |

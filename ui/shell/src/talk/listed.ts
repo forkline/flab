@@ -195,7 +195,7 @@ export function lineOf(row: Listed, titleOf: (engine: string) => string, now: nu
     one.product ? visibly(one.product) : repository && partsOf(repository).path,
     one.folder && 'in your own folder',
     one.makes && 'makes a tool',
-    one.aside_of && 'on the side',
+    one.aside_of && (one.aside_of.before ? 'went on from another' : 'on the side'),
   ]
     .filter(Boolean)
     .join(' · ')

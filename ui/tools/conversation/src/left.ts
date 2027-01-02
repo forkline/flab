@@ -66,6 +66,8 @@ export function withLeftBehind(
     const open = button('', () => {
       back.isOpen = !back.isOpen
       hold(show, { place: element })
+      // What it says below the line is what it was opened for.
+      if (back.isOpen) element.scrollIntoView({ block: 'nearest' })
     })
     open.append(words)
     const { takeBack, wrong } = takesBack(note.back ?? '')

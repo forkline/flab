@@ -582,9 +582,10 @@ Flab has one small reader for code, `@forkline/flab-tool/syntax`, and one set of
 
 - **"Go back to here" asks nothing,** because it can be undone. The words of the message come back into the field. If something is there already, they are only offered.
 - **What was left is one line, "3 turns left behind",** at the place where you went back, with "Undo" beside it for as long as that works. It opens to all of it, paler and with nothing to press at the messages. The same line names the files that had changed outside of the turns, and those that stayed, each with its reason.
+- **If going back fails after it began,** the line that says why has "Undo" too.
 - **"Go on from here in a new conversation" opens in the same panel,** with the words of the message in its field.
 - **"Ask on the side" is at the field while the agent works,** and in the menu of the conversation. It opens a second Conversation panel beside the first one, and takes along what you had written. The next question on the side takes that panel's place. You can put it elsewhere, keep it or close it as any other panel.
-- A conversation that came from another one says so above its first message, with a link. In the list it stands below that one, as long as both are in the same group. The first one shows nothing.
+- A conversation that came from another one says so above its first message, with a link. In the list it stands below that one, as long as both are in the same group, and says "on the side" or "went on from another". The first one shows nothing.
 - All three are also among the commands, for the conversation in front and your last message in it.
 - **Conversation asks for them with `flab/conversation.back` and `flab/conversation.aside`,** as any tool can. Flab does them at a press in its own tool. For any other tool it asks you first, and names the tool.
 - The pictures and cards of the message don't come back into the field yet.
