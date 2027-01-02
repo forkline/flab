@@ -136,6 +136,16 @@ fn main() -> anyhow::Result<ExitCode> {
     if env::args_os().skip(1).eq(["sandbox", flab_extension::WASM]) {
         flab_extension::run_wasm_here();
     }
+    // The first steps of the shell of a terminal, which takes this process's place. Before there are
+    // other threads, and nothing of Flab is read.
+    let words: Vec<_> = env::args_os().skip(1).collect();
+    if let [word, shell] = &words[..]
+        && word == "terminal-shell"
+    {
+        let error = flab_core::terminals::become_shell(shell);
+        eprintln!("flab: can't start {}: {error}", shell.display());
+        return Ok(ExitCode::from(127));
+    }
     // Before there are other threads, because it starts this program again.
     desktop::with_the_shells_path(&env::args_os().skip(1).collect::<Vec<_>>());
     run()

@@ -6,6 +6,7 @@ use anyhow::{Context, bail};
 use flab_core::Core;
 use flab_core::http::{self, Listeners};
 use flab_core::interface::{BuiltIn, Interface};
+use flab_core::terminals::Terminals;
 use flab_core::tools::Tools;
 use flab_extension::Host;
 use serde_json::json;
@@ -174,7 +175,18 @@ pub async fn run(core: &Core, args: &Args, front: Front) -> anyhow::Result<()> {
     let (end, ended) = oneshot::channel::<()>();
     let telling = tokio::spawn(notify::run(core.clone(), port, ended));
 
-    let served = http::serve(core.clone(), listeners, token, interface, tools);
+    let terminals = Terminals::new(
+        core.clone(),
+        vec![std::env::current_exe()?.into(), "terminal-shell".into()],
+    );
+    let served = http::serve(
+        core.clone(),
+        listeners,
+        token,
+        interface,
+        tools,
+        terminals.clone(),
+    );
     let stopped: anyhow::Result<()> = async {
         tokio::pin!(served);
         let asks = !args.json && !args.until_stdin_closes;
@@ -201,6 +213,15 @@ pub async fn run(core: &Core, args: &Args, front: Front) -> anyhow::Result<()> {
         Ok(())
     }
     .await;
+    // The shells that Flab started end with it. What they leave running is named and left alone.
+    // Without its arguments, which can hold a secret, because this may go into a log.
+    for left in terminals.close_all().await {
+        let program = left.command.split(' ').next().unwrap_or_default();
+        eprintln!(
+            "flab: process {} ({program}) still runs from a terminal that was closed",
+            left.pid
+        );
+    }
     drop(end);
     // A desktop that doesn't answer doesn't hold up the end.
     let _ = tokio::time::timeout(TO_CLEAN_UP, telling).await;
