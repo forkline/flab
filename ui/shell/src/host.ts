@@ -317,6 +317,8 @@ export interface Host {
   find(): void
   /** The person wants to see this entry of the conversation that it shows. */
   go(at: number): void
+  /** The person just began the conversation with this id, and waits for what comes. */
+  sent(conversation: string): void
   /** The person wants to see what changed in this file. */
   goToFile(path: string): void
   /** `why` is what the person reads, if Flab stopped it. */
@@ -382,6 +384,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   let check: ReturnType<typeof setTimeout> | undefined
 
   const send = (message: FromShell) => port?.postMessage(message)
+  /** What `sent` was called with before the tool was there. */
+  let began: string | undefined
 
   /** Gives an input a new binding, so everything that was read with the old one is over. */
   function bind(name: string, ref: Ref | null) {
@@ -432,6 +436,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     frame.contentWindow?.postMessage(message, '*', [channel.port2])
     for (const [name, waiting] of Object.entries(comments))
       send({ type: 'comments', name, comments: waiting })
+    if (began !== undefined) send({ type: 'sent', conversation: began })
   }
 
   /**
@@ -1070,6 +1075,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     },
     find: () => send({ type: 'find' }),
     go: (at) => send({ type: 'go', at }),
+    sent(conversation) {
+      // A tool that is still loading hears it once it is there.
+      if (port) send({ type: 'sent', conversation })
+      else began = conversation
+    },
     goToFile: (path) => send({ type: 'file', path }),
     close: stop,
   }
