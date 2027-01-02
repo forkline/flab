@@ -84,7 +84,13 @@ const how = $derived(counting ? plainly(counting) : shownMode ? wordsOf(shownMod
 const briefly = $derived(how.startsWith(unsaid) ? unsaid : how)
 /** What a conversation that the person begins has before they choose: it stands in the list as chosen. */
 const first = $derived(own?.from && own.begins?.mode?.mode)
-const value = $derived(chosen ?? (isThere ? mode?.mode : first) ?? '')
+/** The one that they read before they sent, until the engine has started and says its own. */
+const read = $derived.by((): Mode | undefined => {
+  if (!isStarting || mode || shownMode?.type !== 'mode') return
+  const { type: _, words, ...one } = shownMode
+  return { ...one, name: words }
+})
+const value = $derived(chosen ?? (isThere ? (mode ?? read)?.mode : first) ?? '')
 const canChoose = $derived(modes.length > 1)
 const isOff = $derived(isStarting || isSending)
 
@@ -99,7 +105,9 @@ interface Row {
 }
 const rows = $derived.by(() => {
   const all: Row[] = []
-  if (isThere ? !mode && !chosen : !modes.some((one) => one.mode === first)) {
+  // The engine offers it only in this conversation, which Flab hears later.
+  const offered = read && !modes.some((one) => one.mode === read.mode) ? [...modes, read] : modes
+  if (isThere ? !mode && !read && !chosen : !modes.some((one) => one.mode === first)) {
     const asks = shownMode ? capital(shortly(shownMode)) : ''
     all.push({ value: '', name: 'As in its settings', asks, does: asks })
   }
@@ -112,7 +120,7 @@ const rows = $derived.by(() => {
       does: `${title} doesn’t offer it now`,
       isGone: true,
     })
-  for (const one of modes)
+  for (const one of offered)
     all.push({
       value: one.mode,
       name: visibly(one.name ?? one.mode),

@@ -1856,8 +1856,6 @@ test('a mode that is chosen after the first message arrived makes it another one
   await openTalk(page, bench)
   // Flab knows the modes of an engine once it has run.
   await write(page, 'First')
-  // The field couldn't say this one, and the engine doesn't say how much it asks.
-  await click(page, sendsIn)
   await expect(wordsOf(answers(page))).toHaveText('Here.')
   await command(page, 'New conversation')
   const { lose, tries } = await onItsWay(page, true, { losesTwo: true })

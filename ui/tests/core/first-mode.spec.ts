@@ -522,6 +522,10 @@ test('while the engine starts for a message, no key on the list of modes reaches
   await page.keyboard.press('ArrowDown')
   await page.keyboard.press('Enter')
   await expect(modeRow(page, 'Accept edits')).toBeDisabled()
+  // `force` doesn't wait until the list is drawn, and before that a press goes to the tool below it.
+  await page.evaluate(
+    () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+  )
   await modeRow(page, 'Accept edits').click({ force: true })
   await expect(modes(page)).toContainText(wait)
   await page.keyboard.press('Escape')
