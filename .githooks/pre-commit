@@ -1,0 +1,21 @@
+#!/bin/sh
+# The formatting of what is committed, so that CI doesn't go red over a line break. `just hooks`
+# turns it on. Clippy and the tests stay in `just lint`, `just test` and CI. It changes and stages
+# nothing, so that what is half staged stays so.
+cd "$(git rev-parse --show-toplevel)" || exit 1
+
+staged() { ! git diff --cached --quiet --diff-filter=ACMR -- "$@"; }
+failed=0
+
+if staged '*.rs' && ! cargo fmt --all --check; then
+    echo 'Not committed. To repair the Rust files: cargo fmt --all' >&2
+    failed=1
+fi
+
+if staged ui && [ -d ui/node_modules ] &&
+    ! (cd ui && node_modules/.bin/biome check --staged --diagnostic-level=error --no-errors-on-unmatched); then
+    echo 'Not committed. To repair the files of ui/: (cd ui && node_modules/.bin/biome check --write --staged)' >&2
+    failed=1
+fi
+
+exit "$failed"

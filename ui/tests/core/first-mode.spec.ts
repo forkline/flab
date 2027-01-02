@@ -31,6 +31,7 @@ import {
   status,
   strip,
   talk,
+  wordsOf,
   write,
 } from './talking.ts'
 import { add, choose as chooseItem, goToWork } from './work.ts'
@@ -124,7 +125,7 @@ test('the first conversation with an engine says that its mode isn’t known, an
   await expect(waiting(page).getByRole('listitem')).toHaveCount(2)
   await expect(answers(page)).toHaveCount(0)
   await click(page, 'Send both in “Full access” (asks nothing)')
-  await expect(answers(page).last()).toHaveText('Two.')
+  await expect(wordsOf(answers(page).last())).toHaveText('Two.')
   await expect(waiting(page)).toHaveCount(0)
   await expect(field(page)).toBeFocused()
 
@@ -227,7 +228,7 @@ test('one that asks before changes takes the first message at once', async ({ pa
   await openTalk(page, bench)
   await says(page, 'Mode not known yet')
   await write(page, 'First')
-  await expect(answers(page)).toHaveText('One.')
+  await expect(wordsOf(answers(page))).toHaveText('One.')
   await command(page, 'New conversation')
   await says(page, 'Asks before changes')
   await isWhole(page)
@@ -263,7 +264,7 @@ test('asking an engine for its models says its mode too, and another folder can 
   await chooseMode(page, 'Ask')
   await says(page, 'Asks before changes')
   await click(page, 'Send it in “Ask” (asks before changes)')
-  await expect(answers(page)).toHaveText('One.')
+  await expect(wordsOf(answers(page))).toHaveText('One.')
 
   // Each place has its own from then on, and what was chosen isn't one of them.
   await command(page, 'New conversation')
@@ -288,7 +289,7 @@ test('an engine without modes says that it has none', async ({ page, create }) =
   await says(page, 'No modes')
   await inList(page, 'As in its settings: none', 'No modes: it had none the last time')
   await write(page, 'First')
-  await expect(answers(page)).toHaveText('One.')
+  await expect(wordsOf(answers(page))).toHaveText('One.')
   await says(page, 'No modes')
 
   // It got some since.
@@ -319,7 +320,7 @@ test('a mode that says nothing about asking is said as unknown, with its name as
     `${silent('Careful')}: it began so the last time`,
   )
   await write(page, 'First')
-  await expect(answers(page)).toHaveText('One.')
+  await expect(wordsOf(answers(page))).toHaveText('One.')
   await says(page, silent('Careful'))
   await inList(page, 'Unknown how much it asks')
 })
@@ -355,7 +356,7 @@ for (const [what, name, seen] of [
       /^\s*Send it in “[^“”]+” \(unknown how much it asks\)\s*$/,
     )
     await click(page, sendsIn)
-    await expect(answers(page)).toHaveText('One.')
+    await expect(wordsOf(answers(page))).toHaveText('One.')
   })
 }
 
@@ -467,7 +468,7 @@ test('while the engine starts for a message, no key on the list of modes reaches
   await expect(modes(page)).not.toContainText(wait)
   await modeRow(page, 'Accept edits').click()
   await click(page, 'Send it in “Accept edits” (changes files without asking)')
-  await expect(answers(page)).toHaveText('One.')
+  await expect(wordsOf(answers(page))).toHaveText('One.')
   await says(page, 'Changes files without asking')
 })
 
@@ -484,7 +485,7 @@ test('a message that waits for the engine can be taken back, to choose a mode fi
   await says(page, 'Changes files without asking')
   await click(page, 'Send')
   bench.let('go')
-  await expect(answers(page)).toHaveText('One.')
+  await expect(wordsOf(answers(page))).toHaveText('One.')
   await says(page, 'Changes files without asking')
 })
 
@@ -516,7 +517,7 @@ test('a model that is chosen after a mode sends nothing that waits', async ({ pa
 
   // The button sends it with both.
   await button.click()
-  await expect(answers(page)).toHaveText('One.')
+  await expect(wordsOf(answers(page))).toHaveText('One.')
   await says(page, 'Changes files without asking')
   const [{ ref }] = (await bench.flab('conversations')).conversations
   const now = await bench.flab('show', ref.id)
@@ -539,7 +540,7 @@ test('while Flab takes a message, the list of modes is off', async ({ page, crea
   await expect(modeRow(page, 'Accept edits')).toBeDisabled()
   await page.keyboard.press('Escape')
   answer()
-  await expect(answers(page)).toHaveText('One.')
+  await expect(wordsOf(answers(page))).toHaveText('One.')
   await openModes(page)
   await expect(modeRow(page, 'Accept edits')).toBeEnabled()
 })
@@ -567,7 +568,7 @@ test('sending again after no answer keeps the mode that was chosen since', async
     await route.abort()
   })
   await write(page, 'Second')
-  await expect(answers(page).last()).toHaveText('Two.')
+  await expect(wordsOf(answers(page).last())).toHaveText('Two.')
   await expect(strip(page)).toContainText('Flab didn’t answer, so your message may have arrived')
   await expect(field(page)).toHaveValue('Second')
   await says(page, 'Asks nothing')
@@ -588,7 +589,7 @@ test('sending again after no answer keeps the mode that was chosen since', async
   await page.keyboard.press('Escape')
   await write(page, 'Third')
   // It went once, or this would be the fourth.
-  await expect(answers(page).last()).toHaveText('Three.')
+  await expect(wordsOf(answers(page).last())).toHaveText('Three.')
   await expect(answers(page)).toHaveCount(3)
 })
 
@@ -631,7 +632,7 @@ test('the keys choose a mode in its list, and send nothing that waits', async ({
   const button = press(page, sendsIn)
   await expect(button).toBeEnabled()
   await button.press('Enter')
-  await expect(answers(page)).toHaveText('One.')
+  await expect(wordsOf(answers(page))).toHaveText('One.')
   await expect(waiting(page)).toHaveCount(0)
   await expect(field(page)).toBeFocused()
   await says(page, 'Asks nothing')
@@ -658,7 +659,7 @@ test('the button says how many messages it sends, and another message goes in th
   await expect(press(page, 'Send all 3 in “Ask” (asks before changes)')).toBeVisible()
   await expect(answers(page)).toHaveCount(0)
   await write(page, 'Fourth')
-  await expect(answers(page).last()).toHaveText('Four.')
+  await expect(wordsOf(answers(page).last())).toHaveText('Four.')
   await openModes(page)
   await expect(chosenMode(page)).toHaveText('Ask')
 })
@@ -682,7 +683,7 @@ test('a mode chosen for a message that is taken back counts for the next one', a
   await expect(chosenMode(page)).toHaveText('Ask')
   await page.keyboard.press('Escape')
   await click(page, 'Send')
-  await expect(answers(page)).toHaveText('One.')
+  await expect(wordsOf(answers(page))).toHaveText('One.')
 })
 
 test('a message for an engine that lost its modes can be taken back', async ({ page, create }) => {
@@ -766,7 +767,7 @@ test('an engine that lost its modes offers none, also if an earlier conversation
   await bench.serve()
   await openTalk(page, bench)
   await write(page, 'First')
-  await expect(answers(page)).toHaveText('One.')
+  await expect(wordsOf(answers(page))).toHaveText('One.')
   await ended(bench, 1)
   bench.write('modes', settings(null))
   await command(page, 'New conversation')
@@ -845,7 +846,7 @@ test('a model that is chosen after a mode says nothing of the context before Fla
   await expect(menu(page)).toContainText('Context: not known')
   await page.keyboard.press('Escape')
   await click(page, 'Send it in “Accept edits” (changes files without asking)')
-  await expect(answers(page).last()).toHaveText('Two.')
+  await expect(wordsOf(answers(page).last())).toHaveText('Two.')
 })
 
 /** How much the lower edge of the list is covered, because there is more below. */

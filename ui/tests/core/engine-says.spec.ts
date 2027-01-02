@@ -19,6 +19,7 @@ import {
   silent,
   strip,
   talk,
+  wordsOf,
   write,
 } from './talking.ts'
 import { parts } from './today.ts'
@@ -117,7 +118,7 @@ test('one press more says what an engine can’t do, also with the keyboard and 
 
   await chooseEngine(page, 'Claude Code')
   await write(page, 'Hello')
-  await expect(talk(page).getByRole('article', { name: /^Answer/ })).toHaveText('Done.')
+  await expect(wordsOf(talk(page).getByRole('article', { name: /^Answer/ }))).toHaveText('Done.')
   await openChoice(page)
   await expect(menu(page).getByRole('radio')).toHaveCount(0)
   await denied(page, 'Claude Code').click()
@@ -234,7 +235,7 @@ test('a harness that the page has never heard of has all of it', async ({ page, 
   await expect(choice(page)).toHaveText('Engine and model: Third Engine · Local Large')
   await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   await write(page, 'Good morning')
-  await expect(talk(page).getByRole('article', { name: /^Answer/ })).toHaveText('Hello.')
+  await expect(wordsOf(talk(page).getByRole('article', { name: /^Answer/ }))).toHaveText('Hello.')
   await expect(choice(page)).toHaveText('Engine and model: Third Engine · Local Large')
   await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
 })
@@ -287,7 +288,7 @@ test('it is named in “Next step”, at the end of the day and in your Flab rep
 
   await chooseAbout(page, /^shop/)
   await write(page, 'Good morning')
-  await expect(talk(page).getByRole('article', { name: /^Answer/ })).toHaveText('Hello.')
+  await expect(wordsOf(talk(page).getByRole('article', { name: /^Answer/ }))).toHaveText('Hello.')
   await more(page, 'Next step…')
   const next = page.getByRole('dialog', { name: 'Next step' })
   await next.getByRole('radio', { name: 'A run of a factory' }).check()
@@ -329,7 +330,8 @@ test('all that is said of the engines can be got to in a low window', async ({ p
       menu(page).getByRole('combobox', { name: 'Model' }),
       menu(page).getByRole('button', { name: /for its models$/ }),
     ]) {
-      await part.scrollIntoViewIfNeeded()
+      // To the middle: at an edge, half a pixel of a line can stay behind it, which nobody sees.
+      await part.evaluate((one) => one.scrollIntoView({ block: 'center' }))
       await expect(part).toBeInViewport({ ratio: 1 })
     }
     // Nothing is wider than the list.

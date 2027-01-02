@@ -482,8 +482,20 @@ let asking: View | undefined
 let blocks: Lives | undefined
 /** The steps that say something that is only in the conversation, such as the title of a tool. */
 const hearHead = new Set<(now: Conversation) => void>()
+/** The names of files in the answers, which lead to their change. */
+let links: ReturnType<typeof fileLinks> | undefined
+/** When the change was read last, which is once for each turn and once at its end. */
+let changedIn: string | undefined
 
-// With a conversation that is known already, this begins at once: what it needs is above.
+/** The conversation that the person began just now, before the input points at it. */
+let begunHere: string | undefined
+// They follow it, also if its turn ended before a slow page read it.
+flab.onSent((id) => {
+  if (current?.id === id) sent()
+  else begunHere = id
+})
+
+// With a conversation that is known already, this calls `begin` at once: all that it sets is above.
 flab.watch('conversation', (ref, view) => {
   isKnown = true
   current = ref
@@ -556,7 +568,8 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   about.textContent = ''
   notices.replaceChildren()
   setFollowing(true)
-  isOpening = true
+  isOpening = ref.id !== begunHere
+  begunHere = undefined
   setRoom(0)
   waited = undefined
   arriving = arrivals()
@@ -689,11 +702,6 @@ async function loadHead(ref: Ref<'flab/conversation'>, view: View) {
     )
   }
 }
-
-/** The names of files in the answers, which lead to their change. */
-let links: ReturnType<typeof fileLinks> | undefined
-/** When the change was read last, which is once for each turn and once at its end. */
-let changedIn: string | undefined
 
 async function readChange({ ref, turns, state }: Conversation, view: View) {
   const now = `${turns} ${state === 'working' || state === 'asking'}`

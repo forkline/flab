@@ -66,7 +66,12 @@ test('a change stays with its conversation, also after a reload', async ({ page,
   await expect(shown(page)).toHaveCount(2)
 })
 
-test('the page of a server stays with its conversation too', async ({ page, create }) => {
+test('the page of a server stays with its conversation too', async ({
+  page,
+  create,
+  browserName,
+}) => {
+  test.skip(browserName === 'webkit', 'The window of the app opens the browser')
   const server = createServer((_, response) => {
     response.writeHead(200, { 'Content-Type': 'text/html' })
     response.end('<!doctype html><title>Shop</title><h1>The shop</h1>')

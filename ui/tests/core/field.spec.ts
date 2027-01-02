@@ -20,6 +20,7 @@ import {
   status,
   strip,
   talk,
+  wordsOf,
   write,
 } from './talking.ts'
 
@@ -91,7 +92,7 @@ test('a new conversation takes its engine and its model in the field', async ({ 
   await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
 
   await write(page, 'Good morning')
-  await expect(talk(page).getByRole('article', { name: /^Answer/ })).toHaveText('Hello.')
+  await expect(wordsOf(talk(page).getByRole('article', { name: /^Answer/ }))).toHaveText('Hello.')
   const now = await only(bench)
   expect([now.engine, now.model]).toEqual(['other', 'local/large'])
   // A conversation that is there keeps its engine.

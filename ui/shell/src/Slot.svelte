@@ -585,6 +585,12 @@ function connect(frame: HTMLIFrameElement) {
   })
 }
 
+/** What Flab's own part below the tool chose. A tool hears of one that a message just began. */
+function chose(to: Ref | null, isBegun?: boolean) {
+  if (to && isBegun) host?.sent(to.id)
+  onTalk?.(to, isBegun)
+}
+
 const isHereNow = () => status === 'ready' && page?.checkVisibility() === true
 function find() {
   bringTo(page)
@@ -999,7 +1005,7 @@ function togglePins() {
       asksBelowTool={idsAsked}
       isAlone={settings?.list === 'beside'}
       {making}
-      onChoose={onTalk}
+      onChoose={chose}
       {onChange}
       {onAside}
       onGo={(at) => host?.go(at)}

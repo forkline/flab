@@ -73,6 +73,7 @@ test('ten lines are tools side by side that follow each other, and the file chan
   await expect(heading(page)).toHaveText('Requests')
   await expect(nav(page).getByRole('list').getByRole('link')).toHaveText([
     /Today/,
+    /Queue/,
     /Work/,
     /Runs/,
     /Factories/,
@@ -224,6 +225,7 @@ test('a name of Flab’s own, a link out of the folder, and strange titles', asy
   await open(page, bench, 'today')
   await expect(nav(page).getByRole('list').getByRole('link')).toHaveText([
     /Today/,
+    /Queue/,
     /Work\s*$/,
     /Runs/,
     /Factories/,
@@ -385,12 +387,7 @@ test('a phone shows one panel at a time, in the order of the file', async ({ pag
   await expect(tabs).toHaveText(['Runs', 'Run'])
   write(bench, 'requests', file('Requests', run, list))
   await expect(tabs).toHaveText(['Run', 'Runs'])
-  await expect(nav(page).getByRole('list').getByRole('link')).toHaveText([
-    /Today/,
-    /Queue/,
-    /Work/,
-    /Runs/,
-  ])
+  await expect(nav(page).getByRole('list').getByRole('link')).toHaveText([/Today/, /Queue/, /Work/])
   await command(page, 'Go to Today')
   await command(page, 'Go to Requests')
   await expect(heading(page)).toHaveText('Requests')

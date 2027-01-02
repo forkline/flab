@@ -8,6 +8,8 @@ import type { FileColumn, FilePlace, Problem } from './api.ts'
 import { type Arranger, idOf } from './arranging.svelte.ts'
 import { type Board, type Opened, type Tool, titleOf, waits } from './board.svelte.ts'
 import Cover from './Cover.svelte'
+import Elsewhere from './Elsewhere.svelte'
+import { elsewhere } from './elsewhere.svelte.ts'
 import ForNow from './ForNow.svelte'
 import { frameIn } from './frames.ts'
 import Held from './Held.svelte'
@@ -188,7 +190,8 @@ function focusArrange() {
 
 /**
  * A joined one is one page: a line between its panels, and no row above them. What that row has is in
- * the list of conversations and in the menu of each panel. A phone and arranging have the row.
+ * the list of conversations and in the menu of each panel. A phone and arranging have the row, and so
+ * does one without a conversation: nothing else there has a menu and a head in every case.
  */
 const joined = $derived(
   workspace.layout?.joined === true &&
@@ -197,7 +200,7 @@ const joined = $derived(
     !ownHeading &&
     !instead &&
     !crumb &&
-    board.slots.length > 0,
+    board.slots.some(({ tool }) => tool.talks),
 )
 /** What can be done with all of the workspace, for the menus of its panels. */
 const acts = $derived.by((): Act[] | undefined => {
@@ -762,8 +765,9 @@ $effect(() => {
     </button>
   {/if}
   {#if phone}
-    <button aria-label="Commands" onclick={onCommands}>
+    <button aria-label={elsewhere.commands} onclick={onCommands}>
       <Icon path="M11 5a6 6 0 100 12 6 6 0 000-12M15.500 15.500L20 20" />
+      <Elsewhere />
     </button>
   {/if}
   <!-- They stand after the title, so one that came late would push those after it. They are seen
