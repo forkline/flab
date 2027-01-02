@@ -1039,6 +1039,8 @@ test('a picture that got lost is tried again, by a press or when it is seen agai
   await again.focus()
   await again.press('Enter')
   await expect.poll(way.lost).toBe(after + 1)
+  // While it is still being read, a press does nothing.
+  await expect(again).toHaveText('Try again')
   await expect(again).toBeFocused()
   await way.end()
   await again.press('Enter')
