@@ -1,6 +1,6 @@
 /** How it feels under the hands: where the keyboard is, and that no press is lost. */
 import type { Page } from '@playwright/test'
-import { command, resize, slot } from '../flab.ts'
+import { allowClipboard, command, resize, slot } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench } from './bench.ts'
 import {
@@ -158,7 +158,7 @@ test('after a press on the text of the conversation, the next letter is in the f
   await expect(field(page)).toBeFocused()
 
   // What was selected is for copying, also after the first press of two.
-  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  await allowClipboard(page.context())
   const selected = () => text.evaluate(() => String(getSelection()).trim())
   const box = await text.boundingBox()
   if (!box) throw new Error('The answer is not there.')
