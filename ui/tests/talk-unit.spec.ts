@@ -99,15 +99,11 @@ test('two texts become the lines that differ', () => {
   const patch = patchOf('/a/b', before, lines('1', '2', '3', '4', 'five', '6', '7', '8', '9'))
   expect(patch.split('\n')).toEqual([
     'diff --git a/a/b b/a/b',
-    '@@ -2,7 +2,7 @@',
-    ' 2',
-    ' 3',
+    '@@ -4,3 +4,3 @@',
     ' 4',
     '-5',
     '+five',
     ' 6',
-    ' 7',
-    ' 8',
   ])
   expect(patchOf('x', null, 'new')).toContain('@@ -0,0 +1,1 @@\n+new\n\\ No line break at the end')
   // A line that looks like the start of another file stays a line.

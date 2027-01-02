@@ -1,9 +1,12 @@
 /** The field of a conversation: where it stands, what leads in it, and that one Enter is enough. */
 import type { Locator, Page } from '@playwright/test'
+import { untilItCounts } from '../flab.ts'
 import { expectReadable, fits, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
+import type { Step } from './bench.ts'
 import { choosePictures, png } from './making-pictures.ts'
-import { chooseAbout, field, openTalk, press, strip, talk, write } from './talking.ts'
+import { askInShop, edit, file } from './questions.ts'
+import { asked, chooseAbout, ended, field, openTalk, press, strip, talk, write } from './talking.ts'
 
 const answers = (page: Page) => talk(page).getByRole('article', { name: /^Answer/ })
 const topOf = (one: Locator) => one.evaluate((it) => it.getBoundingClientRect().top)
@@ -68,4 +71,121 @@ test('“Send” has its colour only when there is something to send', async ({ 
   // A picture alone is enough.
   await choosePictures(page, [png('one.png', 20, 20)])
   await leads(send)
+})
+
+test('a question about one file names it, and says its rule without taking much of the window', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const { card } = await askInShop(page, create, (bench) =>
+    edit(bench.path('shop/src/receipt.ts'), file, file.replace('line 41', 'line 41, rounded'), {
+      old_string: 'line 41',
+      new_string: 'line 41, rounded',
+    }),
+  )
+  await expect(card).toHaveAccessibleName(/^May .+ change src\/receipt\.ts\?$/)
+  // What a yes for the conversation covers is in sight and is the description of its button.
+  const rule = card.getByText(/for all agents of this conversation/)
+  await expect(rule).toBeInViewport({ ratio: 1 })
+  const here = card.getByRole('button', { name: /^Allow .+ here$/ })
+  await expect(here).toHaveAccessibleDescription((await rule.innerText()).trim())
+  await expect(here).toHaveAttribute('aria-disabled', 'false')
+  const high = await card.evaluate((it) => it.getBoundingClientRect().height)
+  expect(high).toBeLessThan(220)
+  expect(await sticksOut(page)).toEqual(fits)
+})
+
+test('words that are pasted right after a press into the field go with Enter', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'One.' }], [{ say: 'Two.' }], [{ say: 'Three.' }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Hi')
+  await expect(answers(page)).toHaveText(['One.'])
+  const paste = (text: string) =>
+    field(page).evaluate((it, text) => {
+      it.focus()
+      document.execCommand('insertText', false, text)
+    }, text)
+  // As somebody does who copies a passage.
+  await answers(page).click()
+  await page.waitForTimeout(700)
+  await field(page).click()
+  await paste('Again')
+  await page.keyboard.press('Enter')
+  await expect(field(page)).toHaveValue('')
+  await expect(answers(page)).toHaveText(['One.', 'Two.'])
+
+  // Without a word since the press, Enter may have been meant for the tool.
+  await field(page).fill('Not yet')
+  await answers(page).first().click()
+  await page.waitForTimeout(700)
+  await field(page).click()
+  await page.keyboard.press('Enter')
+  await expect(field(page)).toHaveValue('Not yet')
+})
+
+test('“Stop” is in the place of “Send” while nothing is typed, and “Go on” is one press', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [['until_cancelled'], [{ say: 'Further.' }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  const placeOf = (name: string) =>
+    press(page, name).evaluate((it) => it.getBoundingClientRect().right)
+  await write(page, 'Begin')
+  await expect(press(page, 'Stop')).toBeVisible()
+  await expect(press(page, 'Send')).toHaveCount(0)
+  const last = await placeOf('Stop')
+  await field(page).fill('More')
+  await expect(press(page, 'Send')).toBeVisible()
+  expect(await placeOf('Send')).toBe(last)
+  expect(await placeOf('Stop')).toBeLessThan(last)
+  await field(page).fill('')
+  // It waits at its new place, so a second click on “Send” ends nothing.
+  await expect(press(page, 'Stop')).toHaveAttribute('aria-disabled', 'true')
+  await untilItCounts(press(page, 'Stop'))
+  await press(page, 'Stop').click()
+  const again = press(page, 'Go on')
+  await untilItCounts(again)
+  await field(page).fill('x')
+  await expect(again).toHaveCount(0)
+  await field(page).fill('')
+  await untilItCounts(again)
+  await again.click()
+  await expect(answers(page).last()).toHaveText('Further.')
+  await expect(talk(page).getByText('Go on', { exact: true })).toBeVisible()
+  await expect(again).toHaveCount(0)
+})
+
+test('the choices of a question have keys, which are beside them', async ({ page, create }) => {
+  const what = 'How should half a cent be rounded?'
+  const choices = { type: 'string', description: what, enum: ['Up', 'Down', 'Even'] }
+  const ask = { question: [what, { q0: choices }] } satisfies Step
+  const bench = await create({ talk: [[ask, 'answered']] })
+  // One that the person gave away stays with what they gave it to.
+  bench.changeSettings({ keys: { commands: 'Alt+1' } })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Ask me')
+  await asked(bench)
+  const [up, down, even] = ['Up', 'Down', 'Even'].map((name) =>
+    strip(page).getByRole('radio', { name, exact: true }),
+  ) as [Locator, Locator, Locator]
+  await expect(up).not.toHaveAttribute('aria-keyshortcuts')
+  await expect(down).toHaveAttribute('aria-keyshortcuts', 'Alt+2')
+  await expect(strip(page).getByText('Alt+3')).toBeVisible()
+  await untilItCounts(press(page, 'Answer'))
+  await page.keyboard.press('Alt+3')
+  await expect(even).toBeChecked()
+  await page.keyboard.press('Alt+2')
+  await expect(down).toBeChecked()
+  await expect(down).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(talk(page).getByText('"q0":"Down"')).toBeVisible()
+  await ended(bench, 1)
 })

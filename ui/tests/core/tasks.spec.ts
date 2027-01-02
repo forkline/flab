@@ -45,6 +45,9 @@ for (const [width, height] of sizes)
     await write(page, 'Plan the work')
     await expect(press(page, 'Stop')).toBeVisible()
     await expect(talk(page).getByText('I start.')).toBeVisible()
+    // With words in the field, both are there.
+    await field(page).fill('And then')
+    await expect(press(page, 'Send')).toBeVisible()
 
     const writing = await boxes(field(page), press(page, 'Stop'), press(page, 'Send'))
     await expect(tasksButton(page)).toHaveCount(0)

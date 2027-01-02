@@ -51,7 +51,7 @@ const name = $derived(inFlab ? 'your Flab repository' : (subject?.title ?? 'No p
 
 <div class="asks-what">
   <h3>
-    {#if isIn}What should be done in<span class="words"> {name}?</span>{:else}What should be done?{/if}
+    {#if isIn}What should be done in <span class="words">{name}?</span>{:else}What should be done?{/if}
   </h3>
   <Popped id="{id}-about" label="What it is about" about="About" chooses look="heading" width={360} {closeOn} {refuses}>
     {#snippet words()}

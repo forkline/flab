@@ -1393,6 +1393,21 @@ $effect.pre(() => {
   })
 })
 
+/** While it works and nothing is typed, “Stop” is alone in the place of “Send”. */
+const offersSend = $derived(!isWorking || canSend || phase === 'sending')
+// The keyboard doesn’t get lost with “Send”. A finger doesn’t want the keys of the screen for it.
+$effect.pre(() => {
+  if (offersSend) return
+  const at = untrack(() => document.activeElement)
+  if (!at?.matches('.send') || !root?.contains(at)) return
+  void tick().then(() => {
+    if (document.activeElement !== document.body) return
+    if (asking) focusQuestion(asking.id)
+    else if (!matchMedia('(pointer: coarse)').matches) focusField()
+    else root?.querySelector<HTMLElement>('.stop')?.focus({ preventScroll: true })
+  })
+})
+
 /** The menu of commands, files and conversations. */
 let menu = $state<FieldMenu>()
 const filesIn = $derived.by((): FilesIn | undefined => {
@@ -2235,8 +2250,7 @@ $effect(() => {
               <i></i>
             </button>
           {/if}
-          <!-- While it works and nothing is typed, “Stop” is alone in its place. -->
-          {#if !isWorking || canSend || phase === 'sending'}
+          {#if offersSend}
           <button
             class={['round send', canSend && 'can', instead && text.trim() && 'says']}
             aria-label={instead && text.trim() ? undefined : 'Send'}

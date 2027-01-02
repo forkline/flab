@@ -20,7 +20,7 @@ test('a change says its file once, from the folder on, with the numbers of the f
   )
   const text = await card.innerText()
   expect(text.split('receipt.ts')).toHaveLength(2)
-  await expect(card.locator('pre').first()).toHaveText('src/receipt.ts')
+  await expect(card.getByRole('heading')).toHaveText(/ change src\/receipt\.ts\?\s*$/)
   for (const word of [bench.path(''), 'replace_all', 'old_string', 'No line break', 'With'])
     expect(text).not.toContain(word)
   expect((await numbers(card)).join(' ')).toContain('41')
@@ -42,7 +42,9 @@ test('all places that change are there, with a line between them, and the card s
   await expect(card).toContainText('Every place in the file with this text changes')
   await expect(card).not.toContainText('replace_all')
   await expect(card).toContainText('row 19')
-  await expect(card).toContainText('line 7')
+  // One line around each place.
+  await expect(card).toContainText('line 9')
+  await expect(card).not.toContainText('line 8')
   // Far from every change.
   await expect(card).not.toContainText('line 40')
 })
@@ -55,7 +57,7 @@ for (const [what, name] of [
     const { bench, card } = await ask(page, create, (bench) =>
       edit(bench.path(name), '{}\n', '{ "on": true }\n'),
     )
-    await expect(card.locator('pre').first()).toHaveText(bench.path(name))
+    await expect(card.locator('h3 code')).toHaveText(bench.path(name))
     const notes = ['It is outside of the folder of this conversation.']
     if (name.startsWith('shop')) notes.push(`It leads to ${bench.path('another/settings.json')}`)
     for (const note of notes) {
@@ -136,7 +138,7 @@ for (const [width, height] of [
         }
       })
     // The folder is part of the name, and the whole of it can be read.
-    await expect(card.locator('pre').first()).toHaveText(name)
+    await expect(card.locator('h3 code')).toHaveText(name)
     await expect(card).toContainText('Scroll to its end to allow it')
     await expect.poll(async () => (await look()).fades).toBe(true)
     expect((await look()).part).toBeLessThanOrEqual(0.501)

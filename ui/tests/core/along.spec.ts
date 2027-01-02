@@ -175,6 +175,7 @@ for (const [width, height] of [
     await click(page, /^Add (?!a (?:picture|file)\b)/)
     await card(page, /^Work item: Round/).click()
     await expect(field(page)).toBeInViewport({ ratio: 1 })
+    await field(page).fill('With this')
     await expect(press(page, 'Send')).toBeInViewport({ ratio: 1 })
 
     bench.let('go')

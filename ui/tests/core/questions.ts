@@ -37,9 +37,9 @@ export const edit = (
 })
 
 /** A change of which nobody knows where in the file it is. */
-export function partOf(path: string): Step {
-  const input = { file_path: path, old_string: 'one', new_string: 'two' }
-  const content = [{ type: 'diff', path, oldText: 'one', newText: 'two' }]
+export function partOf(path: string, before = 'one', after = 'two'): Step {
+  const input = { file_path: path, old_string: before, new_string: after }
+  const content = [{ type: 'diff', path, oldText: before, newText: after }]
   const call = { toolCallId: '1', name: 'Edit', kind: 'edit', title: 'Edit', content }
   return { request: { ...call, locations: [{ path }], rawInput: input } }
 }
@@ -117,7 +117,18 @@ export const kinds: [what: string, last: string, step: (bench: Bench) => Step][]
       return edit(bench.path('shop/linked/settings.json'), '{}\n', after)
     },
   ],
-  ['a part of a file', 'two', (bench) => partOf(bench.path('shop/src/receipt.ts'))],
+  [
+    'a part of a file',
+    'two 9',
+    (bench) => {
+      const all = (word: string) =>
+        lines
+          .slice(0, 9)
+          .map((_, at) => `${word} ${at + 1}`)
+          .join('\n')
+      return partOf(bench.path('shop/src/receipt.ts'), all('one'), all('two'))
+    },
+  ],
   [
     'a file that stays as it is',
     'The file stays as it is.',
