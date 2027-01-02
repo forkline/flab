@@ -851,7 +851,8 @@ const sendSign = $derived(
 )
 const isFromTool = $derived(draft?.from !== undefined)
 const stopSign = $derived(
-  JSON.stringify([conversation?.id, isWorking, isRunning, talk?.turn, waiting.length > 0]),
+  // It is in the place of “Send” as soon as nothing is typed.
+  JSON.stringify([conversation?.id, isWorking, isRunning, talk?.turn, waiting.length > 0, canSend]),
 )
 $effect(() => {
   void askSign
@@ -1548,6 +1549,28 @@ const isStopping = $derived(
     (isRunning || waiting.length === 0),
 )
 
+/** The turn that the person ended from here, as long as nothing came after it. */
+let ended = $state.raw<{ id: string; turn: number }>()
+const canCarryOn = $derived(
+  ended?.id === conversation?.id &&
+    ended?.turn === talk?.turn &&
+    !isWorking &&
+    !canSend &&
+    !isGone &&
+    open.length === 0 &&
+    waiting.length === 0 &&
+    !talk?.lost &&
+    !talk?.closing,
+)
+/** A message like any other, so the conversation shows what it was told. */
+function carryOn(event: MouseEvent) {
+  // It waits with “Stop”, which begins anew when the turn is over, and so when this appears.
+  if (!canCarryOn || isBusy || !isKnown || !stops.allows(event)) return
+  drafts.write(draftId, 'Go on')
+  letsWait = false
+  go()
+}
+
 async function stop(event: MouseEvent, andSend: boolean) {
   if (!conversation || !talk || isStopping || !(andSend ? asks : stops).allows(event)) return
   const { id } = conversation
@@ -1558,6 +1581,7 @@ async function stop(event: MouseEvent, andSend: boolean) {
   report(id)
   const result = await talks.stop(id, turn, andSend)
   if (result.result === 'done') {
+    if (!andSend) ended = { id, turn }
     const note = putBack(id, result.taken_back ?? [])
     if (note) report(id, note)
     return
@@ -2211,6 +2235,8 @@ $effect(() => {
               <i></i>
             </button>
           {/if}
+          <!-- While it works and nothing is typed, “Stop” is alone in its place. -->
+          {#if !isWorking || canSend || phase === 'sending'}
           <button
             class={['round send', canSend && 'can', instead && text.trim() && 'says']}
             aria-label={instead && text.trim() ? undefined : 'Send'}
@@ -2222,6 +2248,7 @@ $effect(() => {
             {#if instead && text.trim()}{ownForm ? 'Answer with this' : 'No, and send this'}{/if}
             <Icon path="M12 19V5M6 11l6-6 6 6" />
           </button>
+          {/if}
         </div>
       </div>
       <p
@@ -2287,6 +2314,15 @@ $effect(() => {
               onclick={(event) => send(event, true)}
             >
               Let it wait
+            </button>
+          {:else if canCarryOn}
+            <button
+              class="later"
+              title="Sends “Go on”"
+              aria-disabled={!stops.ready || !isKnown}
+              onclick={carryOn}
+            >
+              Go on
             </button>
           {/if}
         </div>
@@ -2791,6 +2827,11 @@ $effect(() => {
     padding: 0 10px 0 14px;
     border-radius: var(--flab-shape-button);
     font-size: 13px;
+  }
+
+  .stop {
+    background: var(--flab-bad-text);
+    color: var(--flab-panel);
   }
 
   .stop i {
