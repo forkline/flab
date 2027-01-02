@@ -254,7 +254,7 @@ test('a message is there before Flab answers, pale until it has it', async ({ pa
   await field(page).fill('Look at the cart')
   await page.keyboard.press('Enter')
   await expect(pale(page)).toContainText('Look at the cart')
-  await expect(pale(page)).toContainText('Sending…')
+  await expect(pale(page).getByText('Sending…', { exact: true })).toBeVisible()
   await expect(field(page)).toHaveValue('')
   const top = async () => (await field(page).boundingBox())?.y ?? 0
   // It goes there in 150 ms, and then it stays.
