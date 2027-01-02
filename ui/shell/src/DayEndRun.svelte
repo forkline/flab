@@ -5,6 +5,7 @@ import { onDestroy, untrack } from 'svelte'
 import type { EndOfDay, FlabApi } from './api.ts'
 import DayEndState from './DayEndState.svelte'
 import { eodChanges } from './eod.svelte.ts'
+import { modal } from './hands.ts'
 import { lastModeOf } from './talk/mode.ts'
 import { visibly } from './visibly.ts'
 
@@ -81,7 +82,7 @@ function show(conversation: Ref) {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="day-end-run-title"
   onclose={onClose}
 >

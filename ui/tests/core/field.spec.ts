@@ -334,9 +334,10 @@ test('the choice works with the keyboard, and says what it is', async ({ page, c
   await expect(list.getByRole('option').first()).toContainText('Local Small')
   await page.keyboard.press('Enter')
   await expect(menu(page)).toHaveCount(0)
-  await expect(choice(page)).toBeFocused()
+  await expect(field(page)).toBeFocused()
   await expect(choice(page)).toHaveText('Engine and model: OpenCode · Local Small')
   await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
+  await choice(page).focus()
 
   // A model that the list doesn't have can be written.
   await page.keyboard.press('Enter')
@@ -344,9 +345,10 @@ test('the choice works with the keyboard, and says what it is', async ({ page, c
   await expect(list.getByRole('option')).toHaveText('Use “mine/own”')
   await page.keyboard.press('Escape')
   await expect(menu(page)).toHaveCount(0)
-  await expect(choice(page)).toBeFocused()
+  await expect(field(page)).toBeFocused()
   await expect(choice(page)).toHaveText('Engine and model: OpenCode · Local Small')
   await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
+  await choice(page).focus()
 
   // Going on with Tab leaves it, and closes it.
   await page.keyboard.press('Enter')

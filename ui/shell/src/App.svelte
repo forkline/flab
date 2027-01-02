@@ -61,6 +61,7 @@ import { eodChanges } from './eod.svelte.ts'
 import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
 import { frameIn, withKeyboard } from './frames.ts'
+import { watchHands } from './hands.ts'
 import { type Consent, type Hold, notCheckedHere, outOfReach, valuesOf, type Would } from './host.ts'
 import Icon from './Icon.svelte'
 import { chosenKeys } from './keys.svelte.ts'
@@ -147,6 +148,8 @@ const { tools: own, api, firstTheme, sample = false }: Props = $props()
 // Theme: loaded with its typefaces, then given to this page and to every open tool.
 
 let theme = $state.raw(untrack(() => firstTheme))
+
+$effect(watchHands)
 
 $effect(() => {
   let outdated = false
@@ -1334,6 +1337,7 @@ async function goBackTo(target: Ref, { before, undo, text = '' }: ActionValues, 
     if (talk.drafts.of(id)?.text === cameBackWith.get(id)) talk.drafts.write(id, '')
     cameBackWith.delete(id)
   } else giveWords(id, String(text), from)
+  if (!from) await toWords(id)
   return { result: 'done' }
 }
 
@@ -2959,15 +2963,17 @@ async function commentFor(
     )
   // The next "Enter" sends, so only a tool that is a part of Flab brings the keyboard there.
   if (tool.from !== 'flab') return { result: 'done' }
+  await toWords(target.id)
+  return { result: 'done' }
+}
+/** The person pressed something in a tool of Flab's, and goes on with what it put into the field. */
+async function toWords(id: string) {
   await tick()
   // On a phone the tool is in front of it, and there is more to read.
-  const field = document.querySelector<HTMLElement>(`textarea[data-draft="${CSS.escape(target.id)}"]`)
-  if (field?.checkVisibility() && isInSight(field)) {
-    field.focus({ preventScroll: true })
-    // The person wrote it, and goes on here.
-    if (document.activeElement === field) field.dispatchEvent(new Event('flab:chosen', { bubbles: true }))
-  }
-  return { result: 'done' }
+  const field = document.querySelector<HTMLElement>(`textarea[data-draft="${CSS.escape(id)}"]`)
+  if (!field?.checkVisibility() || !isInSight(field)) return
+  field.focus({ preventScroll: true })
+  if (document.activeElement === field) field.dispatchEvent(new Event('flab:chosen', { bubbles: true }))
 }
 /** In bytes, as Flab takes it. */
 const mostOfComment = 20 * 1024

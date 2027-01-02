@@ -8,6 +8,7 @@ import { onDestroy, tick, untrack } from 'svelte'
 import { on } from 'svelte/events'
 import { type FlabApi, Refusal } from '../api.ts'
 import { type KnownModels, ModelsOf, nameOfModel } from '../form/models.svelte.ts'
+import { handBack } from '../hands.ts'
 import Icon from '../Icon.svelte'
 import { exactly, quoted, untitled, visibly } from '../visibly.ts'
 import { type Watched, watched } from '../watched.svelte.ts'
@@ -1600,6 +1601,23 @@ function goOn(from: string) {
 const focusQuestion = (request: string) =>
   document.getElementById(`${id}-${request}-title`)?.focus()
 
+/** The keyboard comes here from what closes beside it, unless keys are for a question or a tool. */
+const takesHands = $derived(
+  open.length === 0 && !asksBelowTool && !previewAsks && !guard.fromTool,
+)
+/** The person opened this one from the list, and Flab hasn’t read it yet. */
+let opening = $state<string>()
+const hearsOpened = (element: HTMLElement) =>
+  on(element, 'flab:opened' as 'change', () => {
+    opening = conversation?.id
+  })
+$effect(() => {
+  if (!opening || (opening === conversation?.id && !talk)) return
+  const isHere = opening === conversation?.id
+  opening = undefined
+  if (isHere && asking && !text.trim() && document.activeElement === field) focusQuestion(asking.id)
+})
+
 // Each question is shown from its start.
 $effect(() => {
   void (asking && keyOf(asking.id))
@@ -1652,6 +1670,7 @@ const canCarryOn = $derived(
 function carryOn(event: MouseEvent) {
   // It waits with “Stop”, which begins anew when the turn is over, and so when this appears.
   if (!canCarryOn || isBusy || !isKnown || !stops.allows(event)) return
+  handBack()
   drafts.write(draftId, 'Go on')
   letsWait = false
   go()
@@ -1665,6 +1684,8 @@ async function stop(event: MouseEvent, andSend: boolean) {
   const hadCards = waiting.some(({ along }) => along?.length)
   stopping = { id, turn }
   report(id)
+  // Who stops it says something else next.
+  handBack(event.currentTarget as HTMLElement)
   const result = await talks.stop(id, turn, andSend)
   if (result.result === 'done') {
     if (!andSend) ended = { id, turn }
@@ -1816,10 +1837,13 @@ $effect(() => {
   bind:this={root}
   style:--below="{belowHeight - (offers ? offerHeight : 0)}px"
   aria-label="Write to the engine"
+  data-goes-on={takesHands || undefined}
+  data-types-on={(takesHands && !queue) || undefined}
   onpointerdowncapture={guard.pointed}
   onkeydowncapture={guard.keyboard.touch}
   onfocusin={guard.cameIn}
   {@attach guard.listen}
+  {@attach hearsOpened}
   {@attach hearsLook}
   {@attach hearsSetUp}
   {@attach hearsMenu}

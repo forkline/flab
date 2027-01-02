@@ -10,6 +10,7 @@ import {
 import { openedByItself } from '@forkline/flab-tool/address'
 import { onDestroy, tick, untrack } from 'svelte'
 import { type BranchLook, type FlabApi, type NewLook, NoReply, Refusal } from './api.ts'
+import { modal } from './hands.ts'
 import NotesList from './NotesGoing.svelte'
 import { noneChosen, notesOf } from './notes-going.svelte.ts'
 import { visibly } from './visibly.ts'
@@ -313,12 +314,13 @@ const short = (commit: string) => commit.slice(0, 7)
 const checkCount = (count: number) => (count === 1 ? 'the check' : `${count} checks`)
 
 function open(element: HTMLDialogElement) {
-  element.showModal()
+  const back = modal(element)
   untrack(() => {
     // Never on a button: Enter by accident does nothing.
     if (ticket) heading?.focus()
     else document.getElementById('check-branch')?.focus()
   })
+  return back
 }
 onDestroy(() => {
   isClosed = true

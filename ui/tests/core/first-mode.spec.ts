@@ -616,7 +616,7 @@ test('the keys choose a mode in its list, and send nothing that waits', async ({
   await says(page, 'Changes files without asking')
   await page.keyboard.press('Enter')
   await expect(modes(page)).toHaveCount(0)
-  await expect(modeButton(page)).toBeFocused()
+  await expect(field(page)).toBeFocused()
   await says(page, 'Asks nothing')
   await openModes(page)
   await expect(modes(page)).toContainText(

@@ -6,6 +6,7 @@
 import type { Product } from '@forkline/flab-tool'
 import { untrack } from 'svelte'
 import type { EndOfDay, FlabApi, OwnPlace, Weekday } from './api.ts'
+import { modal } from './hands.ts'
 import { lastModeOf } from './talk/mode.ts'
 import Starts from './talk/Starts.svelte'
 import type { EngineAbout, Where } from './talk/source.ts'
@@ -167,7 +168,7 @@ const places: { type: OwnPlace; title: string }[] = [
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="day-end-title"
   onclose={onClose}
 >

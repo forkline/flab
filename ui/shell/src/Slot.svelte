@@ -57,6 +57,7 @@ import DayEnd from './DayEnd.svelte'
 import DayFile from './DayFile.svelte'
 import Framed from './Framed.svelte'
 import Words from './form/Words.svelte'
+import { toTalk } from './hands.ts'
 import {
   type Consent,
   type Hold,
@@ -945,6 +946,7 @@ function togglePins() {
         onChoose={(ref) => {
           onSelect('conversation', ref)
           onSelectByUser('conversation')
+          if (ref) void toTalk(ref.id)
         }}
         onShow={(ref) => void services.onShow(ref)}
         onRead={() => (listRead = true)}

@@ -15,6 +15,7 @@ import {
   usualWords,
 } from '../form/models.svelte.ts'
 import { withKeyboard } from '../frames.ts'
+import { handBack } from '../hands.ts'
 import { visibly } from '../visibly.ts'
 import { type ContextUse, contextOf } from './context.ts'
 import Efforts from './Efforts.svelte'
@@ -178,7 +179,7 @@ export async function show() {
 function close(back = false) {
   if (!open) return
   open = false
-  if (back) button.focus()
+  if (back) handBack(button)
 }
 
 function choose(chosen: string) {

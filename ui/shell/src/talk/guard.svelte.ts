@@ -55,6 +55,13 @@ export function createGuard(
     const offs = (['pointerdown', 'keydown'] as const).map((type) =>
       on(window, type, elsewhere, { capture: true }),
     )
+    // Who presses a button of Flab's beside this, such as a row of the list, isn't in the tool any more.
+    offs.push(
+      on(window, 'click', (event) => {
+        const isInTool = withKeyboard() instanceof HTMLIFrameElement
+        if (!isKey(event) && !isInTool && !root()?.contains(event.target as Node | null)) here()
+      }),
+    )
     return () => {
       for (const off of offs) off()
     }

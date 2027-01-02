@@ -8,6 +8,7 @@
 import type { Ref } from '@forkline/flab-tool'
 import { onDestroy, untrack } from 'svelte'
 import { type Command, findCommands } from './commands.ts'
+import { modal } from './hands.ts'
 import { shortcut } from './keys.ts'
 import { when } from './shared.ts'
 import Quote from './talk/Quote.svelte'
@@ -245,7 +246,7 @@ function onkeydown(event: KeyboardEvent) {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-label="Commands"
   closedby="any"
   onclose={close}

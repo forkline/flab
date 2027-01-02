@@ -108,12 +108,23 @@ Decided on 2 January 2027. Until then a new conversation was an empty page with 
 - **The mode is never cut.** What gives way first is the name of what is selected, until only its plus is left, and then the name of the model. Where the mode itself has no room, it takes two lines, which together are no higher than "Send".
 - **A list opens above the field, or below it, and never covers what you wrote.**
 
+### The keyboard is in the field
+
+Who works in a conversation writes next, whatever they just did. So the keyboard goes to the field by itself, in every workspace with a conversation. Of two beside each other it is the one in the same panel, or else the one that one wrote in last. Until January 2027 it stayed on the button or nowhere, and one had to press into the field each time.
+
+- **After something beside it is over:** a conversation that one chose from the list, a list of models or modes, a menu, a dialog, "Stop", "Go on", and going back to an earlier message.
+- **A letter that nothing takes goes into the field, and isn't lost.** Not with Ctrl, Alt or Meta, not the space, which presses a button, and not while a dialog or a menu is open. In the [queue](#staying-or-one-after-the-other) letters have their own meaning, so there this doesn't hold.
+- **A question keeps its keys.** While one is open, closing something gives the keyboard back to its button, and letters go nowhere. Who opens a conversation that asks something has the keyboard at the question.
+- **Keys that may be meant for a tool never come here,** as the next part says. After a press into the text of the conversation the keyboard stays there, because that text is a tool's page too. To give it back for the next letter, the tool would have to tell Flab which keys are typed in it, and no tool may tell that.
+- **Who goes through the list with keys stays in it:** after `Esc` in the menu of a row and after "Done". So does who was in a form of a page that opened a dialog.
+- **Not on a screen for fingers,** where the keys would open over the page.
+
 ### A key that was meant for the tool does nothing in the strip
 
 The keyboard is in the tool, and the person can't see the difference between a field there and the field below.
 
 - The first that `Tab` reaches in the strip is the line that says how the conversation is. No key does anything there.
-- **After the keyboard was in a tool, no key counts in the strip until the person says that they are here:** `Enter` on that first line, or a press of the mouse or a finger in the strip, which counts at once because it can't be meant for something else. Time alone doesn't do it, because a form that the tool drew can be gone through as slowly as one likes. The line says so, also to a screen reader.
+- **After the keyboard was in a tool, no key counts in the strip until the person says that they are here:** `Enter` on that first line, or a press of the mouse or a finger in the strip or elsewhere on Flab's page, such as on a row of the list. Such a press counts at once, because it can't be meant for a tool. Time alone doesn't do it, because a form that the tool drew can be gone through as slowly as one likes. The line says so, also to a screen reader.
 - **A line that comes with a press waits for its end.** A press in a tool takes the keyboard from the field as soon as it begins. The line that then says where the keys went takes its room a second later: at once, it would make the tool lower, and what is pressed would move away before the press ends ([experiment 84](../experiments/0084-what-the-tests-found-in-webkit.md)).
 - **When Flab's answer to a press arrives, the keyboard only moves if the person didn't take it elsewhere.** After an answer it goes on to the next question, or else to the field, if it is still in the card that was answered, or nowhere. After "Add" it stays where it is. Somebody who writes in the field by then goes on writing: the rest of their words went nowhere before ([experiment 98](../experiments/0098-four-more-page-tests-that-fail-now-and-then.md)).
 - If a tool shows a conversation with `flab.show`, the keyboard goes to the panel, never into the field. It goes to the field only if the person opened the conversation on Flab's own page, which also counts as being here. When Flab puts the keyboard into the field by itself, a tool that gets it right after may have been clicked into, so it goes to the first line and not back into the field.

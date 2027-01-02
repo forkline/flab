@@ -9,6 +9,13 @@ import type { Folding } from './folding.ts'
 import { button, make, setText } from './make.ts'
 import { openRun } from './runs.ts'
 
+/** It has the keyboard, and nobody went to it with a key. So no line is around it until the next one. */
+function quietly(main: HTMLElement) {
+  main.style.outline = 'none'
+  const over = () => main.style.removeProperty('outline')
+  for (const type of ['keydown', 'blur']) main.addEventListener(type, over, { once: true })
+}
+
 /** What is searched. Spaces and letters are as in a search of all conversations. */
 interface Folded {
   text: string
@@ -555,6 +562,7 @@ export function finder(on: Findable) {
     if (!hadKeyboard) return
     const to = goesBack || !place?.isConnected ? main : place
     to.focus({ preventScroll: true })
+    if (to === main) quietly(main)
   }
 
   input.oninput = () => void search()

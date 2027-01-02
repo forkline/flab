@@ -24,6 +24,7 @@ export interface Act {
 import type { Ref, Ticket } from '@forkline/flab-tool'
 import type { AddedAction, PanelSettings } from './api.ts'
 import { type Board, isSameSource, type Opened, titleOf } from './board.svelte.ts'
+import { modal } from './hands.ts'
 import SettingsForm from './SettingsForm.svelte'
 import { type Adds, titleOfKind } from './shared.ts'
 import { settingsOf } from './tool-settings.ts'
@@ -89,7 +90,7 @@ function leave(then: () => void) {
 
 <dialog
   bind:this={dialog}
-  {@attach (element) => element.showModal()}
+  {@attach modal}
   aria-labelledby="menu-title"
   closedby="any"
   onclose={onClose}
