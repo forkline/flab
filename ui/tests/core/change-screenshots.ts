@@ -8,6 +8,7 @@ import { chromium, expect, type Page } from '@playwright/test'
 import { command } from '../flab.ts'
 import { Bench } from './bench.ts'
 import { change, fill, large, talk } from './changing.ts'
+import { open as openCommit } from './outward.ts'
 import { ended, field, talk as messages, openTalk, strip, write } from './talking.ts'
 
 const folder = process.env.SCREENSHOTS ?? join(import.meta.dirname, '../../screenshots/change')
@@ -112,7 +113,7 @@ const scenes: Record<string, { talk: typeof talk; show(page: Page): Promise<void
   keep: {
     talk,
     async show(page) {
-      await strip(page).getByRole('button', { name: 'Commit…' }).click()
+      await openCommit(page)
       await expect(page.getByRole('dialog').getByRole('region', { name: 'Files' })).toBeVisible()
     },
   },

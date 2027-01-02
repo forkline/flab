@@ -152,7 +152,7 @@ The bar above the conversation has one button, beside the one for the folder. It
 
 #### One way out of a copy
 
-There were two ways that did nearly the same: "Keep…" made a branch `flab/<name>` from a private copy, and a commit makes one too. **Now there is one.** The line that says what the copy holds leads to this dialog with "Commit…", and "A branch only" isn't in "Next step" any more.
+There were two ways that did nearly the same: "Keep…" made a branch `flab/<name>` from a private copy, and a commit makes one too. **Now there is one.** "Commit…" in the head of the conversation leads to this dialog, and "A branch only" isn't in "Next step" any more.
 
 - **Why the commit:** it has your name, your hooks and the files that you chose, and can go on to a pull request. Flab's own branch has none of these, and nobody could say when to take which.
 - **Where Git can't make it,** because it doesn't know your name or a hook is against it, the dialog offers "Keep it as a branch": all files of the copy on a branch `flab/<name>`, in Flab's name and without hooks. So what an agent made never depends on a hook.
@@ -209,7 +209,9 @@ Flab never chooses an engine's "always". If an engine offers no "once", or two o
 
 It is never wider than what both engines offer to remember themselves ([experiment 94](../experiments/0094-what-an-engine-offers-to-remember.md)), and wide enough that the next step of the same work doesn't ask. The core puts it into words, a short one for the button and the whole rule, so every place says the same.
 
-The answers are "No", "Allow once" and, such as for `cargo test`, "Allow cargo test here". The last one leads, because a yes that lasts spares the next question. The whole rule stands directly above the answers: "Commands that begin with cargo test, for all agents of this conversation." It is there for as long as the button is, also on a phone, where nothing can rest on a button to read more.
+The answers are "No", "Allow once" and, such as for `cargo test`, "Allow cargo test here". The last one leads, because a yes that lasts spares the next question. The whole rule stands directly above the answers: "Commands that begin with cargo test, for all agents of this conversation." It is there for as long as the button is, also on a phone, where nothing can rest on a button to read more. Only "Allow this command here" has none since 2 January 2027: it allows exactly the command that stands there, so the sentence said again what one just read, and it is the hint of the button. Every rule that is wider than what stands there keeps its sentence, and has to be seen before the button counts.
+
+**The card says each thing once.** The folder of the conversation goes without saying, and another folder, or one that Flab doesn't know, is always said. "It also names" has only the files that the command doesn't show by itself, and those with something to say about them: that they are outside of the folder, lead somewhere else, or that Flab can't tell.
 
 | Request | A yes is for | Such as |
 | --- | --- | --- |

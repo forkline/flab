@@ -96,7 +96,7 @@ main {
   flex: 1;
   min-height: 0;
   /* With the room of an entry itself, the first words are 14 px below the top. */
-  padding: calc(8px + var(--room, 0px)) var(--side) 4px;
+  padding: 8px var(--side) 4px;
   overflow-y: auto;
   overflow-wrap: anywhere;
   scrollbar-width: thin;
@@ -557,10 +557,16 @@ article + .message {
   right: 6px;
   display: flex;
   gap: 2px;
-  opacity: 0.6;
+  /* A long line goes on below it, and isn't to be seen through it. */
+  background: var(--flab-code);
+  border-radius: var(--flab-shape-control, 6px);
 }
 
-.piece:is(:hover, :focus-within) > .corner {
+.corner > .mini svg {
+  opacity: 0.7;
+}
+
+.piece:is(:hover, :focus-within) > .corner svg {
   opacity: 1;
 }
 
@@ -572,10 +578,6 @@ article + .message {
   padding: 0;
   background: none;
   color: var(--flab-text-quiet);
-}
-
-.corner > .mini {
-  background: var(--flab-code);
 }
 
 .mini:hover,

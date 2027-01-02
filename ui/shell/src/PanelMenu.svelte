@@ -16,6 +16,8 @@ export interface Act {
   words: string
   /** A sentence about this one and those after it with the same. */
   about?: string
+  /** It stands at the top of the menu of a conversation, where one finds it. */
+  isFirst?: boolean
   does(): void
 }
 </script>

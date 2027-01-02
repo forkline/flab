@@ -799,6 +799,31 @@ function roomOfFlabs(
 /** The workspaces whose arrangement you put away just now, in this tab. */
 const putAway = new SvelteSet<WorkspaceId>()
 const savedToFile = new SvelteSet<WorkspaceId>()
+/**
+ * The line that says so goes at the next thing that the person does. After a press and not with it, or
+ * the page would move under it. The way back stays in the menu of the workspace and in the commands.
+ */
+function wentOn(event: Event) {
+  if (putAway.size + savedToFile.size === 0) return
+  const { target } = event
+  if (target instanceof Element && target.closest('.said')) return
+  // These only lead to the button in the line.
+  if (event instanceof KeyboardEvent && ['Tab', 'Shift', 'Control', 'Alt', 'Meta'].includes(event.key))
+    return
+  setTimeout(() => {
+    putAway.clear()
+    savedToFile.clear()
+  })
+}
+$effect(() => {
+  const ended = new AbortController()
+  const { signal } = ended
+  for (const type of ['click', 'keydown', 'wheel']) addEventListener(type, wentOn, { signal, capture: true, passive: true })
+  // A press in a tool, which tells nobody about it.
+  const intoTool = () => document.activeElement instanceof HTMLIFrameElement && wentOn(new Event('blur'))
+  addEventListener('blur', () => setTimeout(intoTool), { signal })
+  return () => ended.abort()
+})
 
 /** The dialog about the file of a workspace. */
 let onFile = $state.raw<{ id: WorkspaceId; mode: 'save' | 'history' | 'remove' }>()
@@ -1240,7 +1265,12 @@ function showsChange() {
 }
 
 /** Opens a tool about the conversation of a panel, beside it. By its name, it is one of Flab's. */
-async function showBeside(by: number, which: string | Tool, without: string[] = [], file?: string) {
+async function showBeside(
+  by: number,
+  which: string | Tool,
+  without: string[] = [],
+  lead?: { file?: string },
+) {
   const board = rooms.find(({ workspace }) => workspace.id === current)?.board
   const tool = typeof which === 'string' ? own.find(({ name }) => name === which) : which
   const before = board?.slots.length
@@ -1248,7 +1278,7 @@ async function showBeside(by: number, which: string | Tool, without: string[] = 
   if (id === undefined) return false
   const isNew = board?.slots.length !== before
   views.get(current)?.show(id)
-  if (file !== undefined) views.get(current)?.lead(id, file)
+  if (lead) views.get(current)?.lead(id, lead.file)
   await tick()
   const panel = document.getElementById(`slot-${id}`)
   panel?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
@@ -1731,8 +1761,7 @@ $effect(() => {
 const position = $derived.by(() => {
   if (phone.current) return 'phone'
   const { value } = navigation
-  if (value !== 'fit') return tight.current && value === 'side' ? 'narrow' : value
-  return tight.current || current === 'work' ? 'narrow' : 'side'
+  return tight.current && value === 'side' ? 'narrow' : value
 })
 /** Without the page of one repository, which is reached by choosing it. */
 /** In your order, without the page of one repository and Tools. */
@@ -2122,6 +2151,13 @@ const commands = $derived<Command[]>([
         },
       ]
     : []),
+  ...rooms
+    .filter(({ workspace: { id, yours } }) => !safe && id === current && yours?.before && !yours.columns)
+    .map(({ workspace }) => ({
+      label: 'Bring back how you arranged it',
+      group: 'Workspace',
+      run: () => void arrange(workspace, { undo: true }),
+    })),
   ...(!safe && api.newWorkspace
     ? [
         { label: 'New workspace', group: 'Workspace', run: () => newWorkspace() },
@@ -3092,12 +3128,12 @@ const services: Services = {
     // Which conversation, the shell knows from the panel. The tool names none that counts.
     if (ref.kind === 'flab/agent' && by !== undefined) return showMap(by)
     if (ref.kind === 'flab/conversation' && typeof ref.file === 'string' && by !== undefined)
-      return showBeside(by, showsChange(), [], ref.file)
+      return showBeside(by, showsChange(), [], { file: ref.file })
     await openThing(ref, true, by)
     return true
   },
   onAside: async (by) => whyNot(await askAside(by)),
-  onChange: (by) => (isBusy() ? Promise.resolve(false) : showBeside(by, showsChange())),
+  onChange: (by) => (isBusy() ? Promise.resolve(false) : showBeside(by, showsChange(), [], {})),
   // After they agreed to the action, this is about what they just did.
   onAllow: allowCommand,
   describe(kind) {

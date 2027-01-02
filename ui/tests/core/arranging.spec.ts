@@ -404,7 +404,9 @@ test('saving to the file ends arranging, and neither undo nor “Put back” goe
   await page.keyboard.press('Control+z')
   await expect(said(page)).toHaveText('There is nothing to undo.')
   await press(page, 'Done')
-  await saved.getByRole('button', { name: 'Bring it back' }).click()
+  // The line went with the next thing that was done, and the commands have the way back.
+  await expect(saved).toHaveCount(0)
+  await command(page, 'Bring back how you arranged it')
   await expect(line(page)).toBeVisible()
   await yours(page).click()
   await expect(yoursMenu(page)).toBeVisible()

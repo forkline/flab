@@ -326,6 +326,8 @@ export interface Host {
   sending(message: Sending | null): boolean
   /** The person wants to see what changed in this file. */
   goToFile(path: string): void
+  /** The person wants to see all that the conversation changed. */
+  goToAll(): void
   /** `why` is what the person reads, if Flab stopped it. */
   close(why?: string): void
 }
@@ -1105,6 +1107,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       return isOwn
     },
     goToFile: (path) => send({ type: 'file', path }),
+    goToAll: () => send({ type: 'all' }),
     close: stop,
   }
 }

@@ -115,6 +115,8 @@ export type FromShell =
   | { type: 'sending'; message: Sending | null }
   /** The person wants to see what changed in this file. */
   | { type: 'file'; path: string }
+  /** The person wants to see all that the conversation changed. */
+  | { type: 'all' }
   | { type: 'reply'; id: number; value: unknown }
   | { type: 'error'; id: number; message: string }
 

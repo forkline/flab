@@ -100,7 +100,10 @@ test('a long text leaves what is below the field in sight', async ({ page, creat
   expect(await sticksOut(page)).toEqual(fits)
 })
 
-test('what changed is said quietly, and “Commit…” doesn’t lead', async ({ page, create }) => {
+test('what changed is said quietly, and the way to a commit stands only above', async ({
+  page,
+  create,
+}) => {
   const two: Step = { run: "echo a > one.txt; printf 'a\\nb\\n' > two.txt" }
   const bench = await create({
     talk: [
@@ -113,7 +116,7 @@ test('what changed is said quietly, and “Commit…” doesn’t lead', async (
   await openTalk(page, bench)
   await write(page, 'Add two files')
   await expect(strip(page).getByText('2 files changed')).toBeVisible()
-  await leads(press(page, 'Commit…'), false)
+  await expect(strip(page).getByRole('button', { name: /Commit/ })).toHaveCount(0)
   await write(page, 'Look at them')
   await expect(press(page, 'Stop')).toBeVisible()
   const words = strip(page).getByText('2 files changed')
@@ -210,6 +213,9 @@ test('“Stop” is in the place of “Send” while nothing is typed, and “Go
   await untilItCounts(press(page, 'Stop'))
   await press(page, 'Stop').click()
   const again = press(page, 'Go on')
+  await untilItCounts(again)
+  // Who stops something and looks at it can go on from there, also in a page that was loaded again.
+  await page.reload()
   await untilItCounts(again)
   await field(page).fill('x')
   await expect(again).toHaveCount(0)

@@ -131,8 +131,8 @@ interface Props {
   onChange?: () => void
   /** For a question on the side. Says what went wrong. */
   onAside?: () => Promise<string | undefined>
-  /** A file in the change that the tool shows, once for each press that leads there. */
-  lead?: { path: string } | undefined
+  /** A file in the change that the tool shows, or all of it, once for each press that leads there. */
+  lead?: { path: string | undefined } | undefined
   /** The person wants to talk in this conversation, or in a new one. `isBegun`: they just began it. */
   onTalk?: (conversation: Ref | null, isBegun?: boolean) => void
   /** On a phone: to the list that this panel came from. */
@@ -630,7 +630,9 @@ $effect(() => {
   if (status === 'ready') page?.dispatchEvent(new Event('flab:ready', { bubbles: true, composed: true }))
 })
 $effect(() => {
-  if (lead && status === 'ready') untrack(() => host?.goToFile(lead.path))
+  if (!lead || status !== 'ready') return
+  const { path } = lead
+  untrack(() => (path === undefined ? host?.goToAll() : host?.goToFile(path)))
 })
 $effect(() => host?.setTheme(theme))
 $effect(() => host?.setSettings(settings))
@@ -753,6 +755,10 @@ function togglePins() {
                 }}>{words}</button
               >
             {/snippet}
+            {#each acts?.filter(({ isFirst }) => isFirst) as act (act.words)}
+              {@render row(act.words, act.does)}
+              <hr>
+            {/each}
             {#if conversation}
               {#if outward && !outward.isNone}
                 {@render row('Commit, push, pull request…', () => ask('commit'))}
@@ -781,10 +787,11 @@ function togglePins() {
               {/if}
               {#if about?.isThere}{@render row('Delete…', () => ask('find', 'delete'))}{/if}
             {/if}
-            {#if acts?.length}
+            {const below = $derived(acts?.filter(({ isFirst }) => !isFirst) ?? [])}
+            {#if below.length > 0}
               <hr>
-              {#each acts as act, at (act.words)}
-                {#if act.about && act.about !== acts[at - 1]?.about}
+              {#each below as act, at (act.words)}
+                {#if act.about && act.about !== below[at - 1]?.about}
                   <p class="no-editor">{act.about}</p>
                 {/if}
                 {@render row(act.words, act.does)}

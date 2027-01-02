@@ -45,6 +45,16 @@ test('an answer and its pieces are copied, and long lines are broken from then o
   const isCut = () => pre.evaluate((one) => one.scrollWidth > one.clientWidth + 1)
   expect(await isCut()).toBe(true)
   await code.hover()
+  // What goes on below the buttons isn't seen through them.
+  const solid = await code.locator('.corner').evaluate((corner) => {
+    const { opacity, backgroundColor } = getComputedStyle(corner)
+    return [
+      opacity,
+      backgroundColor ===
+        getComputedStyle(corner.parentElement?.querySelector('pre') as Element).backgroundColor,
+    ]
+  })
+  expect(solid).toEqual(['1', true])
   // Scrolled to its end, and broken, the code stays free of the buttons in the corner.
   const isCovered = () =>
     code.evaluate((piece) => {

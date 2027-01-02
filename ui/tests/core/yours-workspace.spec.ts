@@ -45,6 +45,23 @@ test('yours counts before the file, and going back can be undone', async ({ page
   await expect(slot(page, 'Work items')).toBeVisible()
 })
 
+test('that yours is put away is said until the next thing one does, and the menu has the way back', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  bench.write('home/data/flab/workspaces/work.json', kept(1, 'flab/run-list'))
+  await open(page, bench, 'work')
+  await doYours(page, 'Back to Flab’s')
+  await expect(line(page)).toContainText('Your arrangement is put away.')
+  await page.keyboard.press('Control+k')
+  await expect(line(page)).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await command(page, 'Bring back how you arranged it')
+  await expect(slot(page, 'Runs')).toBeVisible()
+  await expect(slot(page, 'Conversation')).toHaveCount(0)
+})
+
 test('one of Flab’s own can be yours, without any file', async ({ page, create }) => {
   const bench = await create()
   bench.write('home/data/flab/workspaces/work.json', kept(1, 'flab/run-list'))

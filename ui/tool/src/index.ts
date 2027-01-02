@@ -247,6 +247,11 @@ export interface Flab<C extends Contract> {
    * shows, such as the one that they pressed in an answer. It can come before your inputs.
    */
   onFile(hear: (path: string) => void): void
+  /**
+   * Calls `hear` when the person pressed what counts all changes of the conversation, such as
+   * "3 files changed". If your tool shows only a part of them then, show all.
+   */
+  onAll(hear: () => void): void
   /** Publishes a selection that other tools can follow. */
   select<N extends keyof C['selects'] & string>(
     selection: N,
@@ -469,6 +474,7 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
   let hearingSending: ((message: Sending | null) => void) | undefined
   let earlySending: Sending | null = null
   let hearingFile: ((path: string) => void) | undefined
+  let hearingAll: (() => void) | undefined
   let earlyFile: string | undefined
   const watchingComments = new Map<string, (comments: readonly WaitingComment[]) => void>()
   const watchers = new Map<string, (bound: Bound, before?: Ref | null) => void>()
@@ -592,6 +598,9 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
         if (hearingFile) return hearingFile(data.path)
         earlyFile = data.path
         return
+      // A tool that isn't there yet begins with what it begins with.
+      case 'all':
+        return hearingAll?.()
       case 'selected':
         selections.set(data.name, data.ref)
         return selected.get(data.name)?.(data.ref)
@@ -674,6 +683,9 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
       hearingFile = hear
       if (earlyFile !== undefined) hear(earlyFile)
       earlyFile = undefined
+    },
+    onAll(hear) {
+      hearingAll = hear
     },
     // Without a name, the first one is what to call.
     watch(...given: unknown[]) {

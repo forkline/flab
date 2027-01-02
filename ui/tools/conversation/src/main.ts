@@ -215,17 +215,11 @@ let isOpening = false
 /** Whether that is the place where it is. */
 let isAtTurn = false
 let folding: ReturnType<typeof withLeftBehind> | undefined
-/** What stands above the first message, so that an answer stays where it is when steps fold. */
-let room = 0
 function setFollowing(isOn: boolean) {
   following = isOn
   isOpening = false
   isAtTurn = false
   toEnd.hidden = isOn
-}
-function setRoom(height: number) {
-  room = height
-  main.style.setProperty('--room', `${height}px`)
 }
 const isAtEnd = () => main.scrollHeight - main.scrollTop - main.clientHeight < 8
 /** What somebody does ends the beginning, wherever they are then. */
@@ -308,7 +302,6 @@ function stay() {
     toEnd.hidden = isAtEnd()
     return
   }
-  if (room > 0) useRoom()
   if (following) {
     main.scrollTop = main.scrollHeight
     // As it is now. Somebody can go up before the browser says that the page moved, and next to
@@ -319,16 +312,6 @@ function stay() {
   // At the very top, the browser doesn't keep the place when older ones come.
   // What is known is enough: asking would make it lay out everything with each new word.
   else if (lastTop < 1) main.scrollTop = 1
-}
-/** What has come since takes the room above the first message, and nothing moves. */
-function useRoom() {
-  if (following) main.scrollTop = main.scrollHeight
-  const less = Math.min(room, main.scrollTop)
-  if (less < 1) return
-  const top = main.scrollTop - less
-  setRoom(room - less)
-  main.scrollTop = top
-  lastTop = main.scrollTop
 }
 /** The entries in view, from above. */
 function inView() {
@@ -354,11 +337,8 @@ const reading: Reading = {
     const before = kept?.getBoundingClientRect().top ?? 0
     change()
     if (kept) {
-      const moved = () => kept.getBoundingClientRect().top - before
-      main.scrollTop += moved()
-      // There is nothing more above that could come down.
-      const missing = -moved()
-      if (!place && missing > 0.5) setRoom(room + missing)
+      // With nothing more above that could come down, the page stays at its top, and the answer goes up.
+      main.scrollTop += kept.getBoundingClientRect().top - before
     }
     lastTop = main.scrollTop
     lastHeight = main.clientHeight
@@ -379,6 +359,8 @@ function sent() {
   setFollowing(true)
   stay()
 }
+/** One that was sent at the field below brought the end already. Who goes up after that reads on. */
+let isBrought = false
 /** One that waits for its turn brings the end when it is sent, and not again when it is its turn. */
 function hearWaiting({ waiting = [] }: Conversation) {
   const mine = waiting.filter(({ by }) => isPerson(by)).map(({ id }) => id)
@@ -386,7 +368,8 @@ function hearWaiting({ waiting = [] }: Conversation) {
   waited = new Set([...(waited ?? []), ...mine])
   if (isNew) {
     pending.clear()
-    sent()
+    if (!isBrought) sent()
+    isBrought = false
   }
 }
 toEnd.onclick = () => {
@@ -516,7 +499,9 @@ flab.onSending((message) => {
   sending = message
   if (current === undefined) return
   showPending()
-  if (isNext) sent()
+  if (!isNext) return
+  isBrought = true
+  sent()
 })
 
 // With a conversation that is known already, this calls `begin` at once: all that it sets is above.
@@ -596,8 +581,8 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   setFollowing(true)
   isOpening = ref.id !== begunHere
   begunHere = undefined
-  setRoom(0)
   waited = undefined
+  isBrought = false
   arriving = arrivals()
   pastLine.hidden = true
   const short = {

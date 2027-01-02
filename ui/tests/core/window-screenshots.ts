@@ -13,6 +13,7 @@ import { toDos } from '../../shell/src/setup/todos.ts'
 import { command, slot } from '../flab.ts'
 import { Bench, type Step, type Turns } from './bench.ts'
 import { goTo } from './forms.ts'
+import { open as openCommit } from './outward.ts'
 import { choose, field, press, strip, talk } from './talking.ts'
 import { add } from './work.ts'
 
@@ -435,17 +436,12 @@ const states: Record<string, State> = {
   kept: {
     turns: [[...inCopy, ...done]],
     async show(page) {
-      const keep = press(page, 'Commit…')
-      await expect(field(page)).toBeVisible()
-      await page.waitForTimeout(1_500)
-      if (!(await keep.isVisible())) return
-      await expect(keep).not.toHaveAttribute('aria-disabled', 'true')
-      await keep.click()
       const form = page.getByRole('dialog', { name: 'Commit and push' })
+      await expect(field(page)).toBeVisible()
+      await openCommit(page)
       const commit = form.getByRole('button', { name: 'Commit', exact: true })
       await expect(commit).not.toHaveAttribute('aria-disabled', 'true')
       await commit.click()
-      await expect(keep).toHaveCount(0)
       await form.getByRole('button', { name: 'Close' }).click()
     },
   },

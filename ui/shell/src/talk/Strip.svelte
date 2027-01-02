@@ -839,8 +839,8 @@ const whereItIs = $derived.by(() => {
   if (isWorking) return inCopy.isOld ? ' as of an earlier turn' : ' before this turn'
   if (!inCopy.isNow) return ''
   if (inCopy.unsure) return ', and Flab can’t tell whether a branch has it'
-  // The engine can have branches of its own in the copy.
-  return inCopy.partly ? ', changed since the branch was made' : ', in no branch of your repository'
+  // The button for it is above the conversation. That none has it goes without saying.
+  return inCopy.partly ? ', changed since the branch was made' : ''
 })
 
 // Pressing something never does something else than what it said. See `steady.svelte.ts`.
@@ -1773,8 +1773,15 @@ const isStopping = $derived(
     (isRunning || waiting.length === 0),
 )
 
+/** In this tab, also after a reload: who stops something and looks at it goes on from there. */
+const keptEnd = 'flab stopped'
 /** The turn that the person ended from here, as long as nothing came after it. */
-let ended = $state.raw<{ id: string; turn: number }>()
+let ended = $state.raw<{ id: string; turn: number } | undefined>(
+  JSON.parse(sessionStorage.getItem(keptEnd) ?? 'null') ?? undefined,
+)
+$effect(() => {
+  if (ended) sessionStorage.setItem(keptEnd, JSON.stringify(ended))
+})
 const canCarryOn = $derived(
   ended?.id === conversation?.id &&
     ended?.turn === talk?.turn &&
@@ -2229,18 +2236,6 @@ $effect(() => {
                 {/if}
               {/if}
             </p>
-            {#if inCopy.isNow}
-              <button
-                aria-disabled={!asks.ready}
-                onclick={(event) => {
-                  if (!asks.allows(event)) return
-                  madeNow = ''
-                  commitsFor = which
-                }}
-              >
-                Commit…
-              </button>
-            {/if}
           </div>
         {:else if talk && onChange && open.length === 0 && (!copied || counts[copied]?.sign === countSign)}
           {#key talk.ref.id}<ChangedHere {api} {talk} {isWorking} {onChange} />{/key}
@@ -2964,7 +2959,7 @@ $effect(() => {
     gap: 6px;
     min-width: 0;
     padding: 8px 8px 7px 14px;
-    border: 1.5px solid var(--flab-text-quiet);
+    border: 1.5px solid color-mix(in srgb, var(--flab-text-quiet) 72%, var(--flab-panel));
     border-radius: min(16px, calc(var(--flab-shape-item) * 1.35));
     background: var(--flab-panel);
   }

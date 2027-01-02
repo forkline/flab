@@ -862,7 +862,7 @@ test('the list fades where more is below, in a low window', async ({ page, creat
   await bench.serve()
   await openTalk(page, bench)
   await ask(page)
-  await resize(page, { width: 320, height: 540 })
+  await resize(page, { width: 320, height: 330 })
   await openChoice(page)
   const last = menu(page).getByRole('button', { name: 'Ask again' })
   await expect(last).not.toBeInViewport()
