@@ -329,7 +329,8 @@ test('all that is said of the engines can be got to in a low window', async ({ p
       menu(page).getByRole('combobox', { name: 'Model' }),
       menu(page).getByRole('button', { name: /for its models$/ }),
     ]) {
-      await part.scrollIntoViewIfNeeded()
+      // To the middle: at an edge, half a pixel of a line can stay behind it, which nobody sees.
+      await part.evaluate((one) => one.scrollIntoView({ block: 'center' }))
       await expect(part).toBeInViewport({ ratio: 1 })
     }
     // Nothing is wider than the list.

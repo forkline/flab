@@ -595,6 +595,12 @@ test('a map that shows a run is not taken for the map of a conversation', async 
   await expect(maps).toHaveCount(2)
   // The new one is directly next to the conversation, before the one with the run.
   await expect(maps.first().contentFrame().getByRole('treeitem')).toHaveCount(5)
+  // The conversation keeps room to be read, so the two maps share a column, with a tab for each.
+  await page
+    .getByRole('group', { name: 'Panels here' })
+    .getByRole('button', { name: 'Agents' })
+    .last()
+    .click()
   await expect(
     maps
       .last()

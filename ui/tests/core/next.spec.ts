@@ -720,7 +720,7 @@ test('the form doesn’t come back by itself in a conversation that was left', a
   await title(page).fill('Kept')
   // Something other than a press of the person shows a new one, and then this one again. That button
   // is behind the form, so only a script gets there.
-  const another = page.locator('header button', { hasText: /^New$/ })
+  const another = page.locator('button.new-talk')
   await another.evaluate((button: HTMLButtonElement) => button.click())
   await expect(form(page)).toHaveCount(0)
   await fromList(page, /Round once/)
