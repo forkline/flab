@@ -3,7 +3,7 @@ import type { Locator, Page } from '@playwright/test'
 import { command, slot } from '../flab.ts'
 import { expectReadable, fits, lowControls, sticksOut, unseen } from '../look.ts'
 import { expect, test } from './base.ts'
-import type { Bench, Turns } from './bench.ts'
+import { Bench, type Turns } from './bench.ts'
 import { endedTurns, idOfMaking, openMaking, send, talked } from './making.ts'
 import { more, openTalk, rowOf, status, strip, talk, write } from './talking.ts'
 
@@ -442,4 +442,67 @@ test('a place in a conversation that makes a tool is found in Tools', async ({ p
   await expect(page).toHaveURL(new RegExp(`#tools/make/${id}$`))
   await expect(talked(page).locator('article.sought')).toContainText('The walrus comes first')
   await expect(talked(page).getByText('The walrus comes first')).toBeInViewport()
+})
+
+/** A first answer that is higher than the page, so the end of the conversation is far from it. */
+const pages = `The walrus comes first. ${'And then some more.\n\n'.repeat(60)}`
+
+/** Opens the place where the walrus is, from elsewhere, with a conversation that the page has. */
+async function leadToWalrus(page: Page) {
+  await type(page, 'walrus')
+  await expect(talks(page)).toHaveAttribute('aria-disabled', 'false')
+  await page.keyboard.press('Enter')
+  await expect(talk(page).locator('article.sought')).toContainText('The walrus comes first')
+}
+
+/** A conversation with that answer, which the page has, while the person is on Today. */
+async function leftForToday(page: Page, bench: Bench) {
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'What came?')
+  await expect(status(page)).toContainText('It’s your turn.')
+  await command(page, 'Go to Today')
+  const [only] = (await bench.flab('conversations')).conversations
+  return only.ref.id as string
+}
+
+test('a message that waits since you were elsewhere leaves you at the place you are led to', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [[{ say: pages }], [Bench.until('go'), { say: 'Done' }], [{ say: 'Done too' }]],
+  })
+  const id = await leftForToday(page, bench)
+  const busy = bench.flab('talk', id, 'Take your time')
+  const state = async () => (await bench.flab('show', id)).state
+  await expect.poll(state).toBe('working')
+  const later = bench.flab('talk', id, 'And then this')
+  const waiting = async () => (await bench.flab('show', id)).waiting?.length
+  await expect.poll(waiting).toBe(1)
+  await leadToWalrus(page)
+  await expect(strip(page).getByRole('list', { name: /wait to be sent/ })).toBeVisible()
+  await expect(talk(page).getByText('Take your time')).toBeAttached()
+  await expect(talk(page).getByText('The walrus comes first')).toBeInViewport()
+  bench.let('go')
+  await Promise.all([busy, later])
+})
+
+test('after you were led to a place, your next message takes you to the end, where you stay', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: pages }], [{ say: 'The seal is here' }]] })
+  await leftForToday(page, bench)
+  await leadToWalrus(page)
+  await expect(talk(page).getByText('The walrus comes first')).toBeInViewport()
+  await write(page, 'Once more')
+  await expect(status(page)).toContainText('It’s your turn.')
+  await expect(talk(page).getByText('The seal is here')).toBeInViewport()
+  // The conversation changes once more, and that is no new way to the place.
+  await more(page, 'Rename…')
+  await page.getByRole('textbox', { name: 'Title' }).fill('Seals')
+  await page.keyboard.press('Enter')
+  await expect(heading(page, 'Seals')).toBeVisible()
+  await expect(talk(page).getByText('The seal is here')).toBeInViewport()
 })
