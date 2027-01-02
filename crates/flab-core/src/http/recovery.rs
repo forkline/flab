@@ -202,7 +202,8 @@ impl Recovery {
             return self.new_key(page);
         }
         // The whole link can be pasted as well.
-        let code = code.rsplit("sign-in=").next().unwrap_or_default().trim();
+        let code = code.rsplit("sign-in=").next().unwrap_or_default();
+        let code = code.split('/').next().unwrap_or_default().trim();
         if !code.is_empty() {
             let page = self.core.sign_in(code)?.key;
             return self.new_key(page);

@@ -23,6 +23,7 @@ use super::tasks::Tasks;
 use super::title::{first_line, of_message, short};
 use super::wide::Wide;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
+use crate::asker::{Asker, Who};
 use crate::engine;
 use crate::harness::opencode::is_placeholder_title;
 use crate::harness::{self, Description, ListCalls};
@@ -79,6 +80,9 @@ pub struct Report {
     pub files: usize,
     /// The number of the latest turn, which "Stop" has to name. Zero before the first.
     pub turn: u32,
+    /// How often a person wrote, answered or stopped it, on the page or with the command. Nothing that
+    /// a tool or an agent said counts.
+    pub replies: usize,
     /// A runner works on it. Without one, nobody sends what waits.
     pub runner: bool,
     /// The engine can't say whether agents of the latest turn still work.
@@ -582,6 +586,9 @@ pub struct Look {
     pub report: Report,
     /// The first line of the first message, and the title that this message would give.
     pub beginning: Option<String>,
+    /// The title that a person gave it on Flab's page, if it still counts. Words that they chose as
+    /// a name, so they can be shown where nothing of the conversation may be.
+    pub named: Option<String>,
 }
 
 /// Looks at one conversation again and again, and reads only what is new.
@@ -616,12 +623,14 @@ impl Watch {
         let waiting = talk.waiting().cloned().collect();
         let report = talk.report(alive);
         let beginning = talk.beginning();
+        let named = talk.named_by_person();
         Ok(Look {
             about: talk.about,
             key,
             waiting,
             report,
             beginning,
+            named,
         })
     }
 }
@@ -1814,6 +1823,19 @@ impl Talk {
             .unwrap_or_default()
     }
 
+    /// The title from "Rename…" on Flab's page, as long as nobody else gave another one. The one
+    /// that a conversation began with has a key, and can be made of Flab's words, a program's or a
+    /// message's.
+    fn named_by_person(&self) -> Option<String> {
+        let mut lines = self.said().rev();
+        let (title, said) = lines.find_map(|said| match &said.what {
+            What::Title { title } => Some((title, said)),
+            _ => None,
+        })?;
+        let by_person = said.key.is_none() && said.by == Some(Asker::page(None));
+        short(title).filter(|_| by_person)
+    }
+
     fn first_message(&self, form: fn(&str) -> Option<String>) -> Option<String> {
         self.said().find_map(|said| match &said.what {
             What::Message { text, .. } => form(text),
@@ -1989,6 +2011,22 @@ impl Talk {
         why.map(|why| first_of(why, CAME))
     }
 
+    /// See [`Report::replies`].
+    fn replies(&self) -> usize {
+        let by_person = |said: &&Said| {
+            let by = said.by.as_ref().map(|by| &by.who);
+            matches!(by, Some(Who::Person | Who::Account))
+                && matches!(
+                    said.what,
+                    What::Message { .. }
+                        | What::Answer { .. }
+                        | What::Form { .. }
+                        | What::Stop { .. }
+                )
+        };
+        self.said().filter(by_person).count()
+    }
+
     pub fn report(&self, alive: bool) -> Report {
         let below = self.agents.list().cloned().map(|mut agent| {
             agent.parent.get_or_insert_with(|| MAIN.to_owned());
@@ -2056,6 +2094,7 @@ impl Talk {
             reason: self.interrupted.clone(),
             last: self.last,
             turn: self.turn(),
+            replies: self.replies(),
             runner: alive,
             unasked: self.unasked,
             waiting: self.waiting().map(|said| said.id.clone()).collect(),
@@ -2876,6 +2915,74 @@ mod tests {
         assert_eq!(title_of(&said, &events), "Of the first session");
         events.push(named("s2", &json!("Of the second")));
         assert_eq!(title_of(&said, &events), "Of the second");
+    }
+
+    #[test]
+    fn only_a_title_that_a_person_gave_on_the_page_is_their_name_for_it() {
+        let first = message("m1", 0, "Round the totals of receipts");
+        let title = |by: &str, title: &str| {
+            let by: Value = serde_json::from_str(by).unwrap();
+            json!({ "id": "t1", "at": at(3), "type": "title", "title": title, "by": by })
+        };
+        let of = |titles: &[Value]| {
+            let said = [std::slice::from_ref(&first), titles].concat();
+            read(&said, &[named("s1", &json!("Rounding"))]).named_by_person()
+        };
+        let person = r#"{"who":"person","through":"page"}"#;
+        assert_eq!(of(&[]), None);
+        assert_eq!(
+            of(&[title(person, " My\nreceipts\u{1b} ")]).as_deref(),
+            Some("My receipts")
+        );
+        for by in [
+            r#"{"who":"tool","claimed_name":"flab/conversation","through":"page"}"#,
+            r#"{"who":"agent","conversation":"c1","through":"mcp"}"#,
+            r#"{"who":"account","through":"api"}"#,
+            r#"{"who":"account","through":"command"}"#,
+            r#"{"who":"person","through":"api"}"#,
+            r#"{"who":"flab"}"#,
+            r#"{"who":"somebody new","through":"page"}"#,
+            "null",
+        ] {
+            assert_eq!(of(&[title(by, "Receipts")]), None, "{by}");
+            // What somebody else said last is what the list shows, so the earlier one is gone.
+            let both = [title(person, "Mine"), title(by, "Receipts")];
+            assert_eq!(of(&both), None, "{by}");
+        }
+        // Emptied again.
+        let both = [title(person, "Mine"), title(person, " ")];
+        assert_eq!(of(&both), None);
+        // What it began with has the key of the first message.
+        let mut began = title(person, "Receipts");
+        began["key"] = json!("k1");
+        assert_eq!(of(&[began]), None);
+    }
+
+    #[test]
+    fn only_what_a_person_says_to_go_on_counts_as_a_reply() {
+        let replies = |by: &Value| {
+            let mut said = [
+                message("m1", 0, "Go"),
+                json!({ "id": "a1", "at": at(1), "type": "answer", "request": "r1", "answer": "once" }),
+                json!({ "id": "f1", "at": at(2), "type": "form", "request": "r2" }),
+                json!({ "id": "s1", "at": at(3), "type": "stop", "turn": 1 }),
+                json!({ "id": "t1", "at": at(4), "type": "title", "title": "Receipts" }),
+            ];
+            for one in &mut said {
+                one["by"] = by.clone();
+            }
+            read(&said, &[]).report(false).replies
+        };
+        assert_eq!(replies(&json!({"who": "person", "through": "page"})), 4);
+        assert_eq!(replies(&json!({"who": "account", "through": "command"})), 4);
+        for by in [
+            json!({"who": "tool", "claimed_name": "flab/conversation", "through": "page"}),
+            json!({"who": "agent", "conversation": "c1", "through": "mcp"}),
+            json!({"who": "flab"}),
+            Value::Null,
+        ] {
+            assert_eq!(replies(&by), 0, "{by}");
+        }
     }
 
     #[test]

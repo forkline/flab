@@ -272,6 +272,8 @@ export class Bench {
       FLAB_APP: '',
       DISPLAY: undefined,
       WAYLAND_DISPLAY: undefined,
+      // Nor a notification.
+      DBUS_SESSION_BUS_ADDRESS: 'unix:path=/nonexistent',
       // Nor a real Claude Code.
       FLAB_CLAUDE: '',
       ...this.variables,

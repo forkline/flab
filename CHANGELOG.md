@@ -37,6 +37,7 @@ The first release.
 - A link of a ticket opens at once in any tool. For an address that a tool put together, Flab asks once for the tool and the server, and you take that back in “Tools”. In Firefox and Safari it asks each time.
 - `Ctrl+K`, a word and Enter open a conversation, also an old one: by its title, by what you wrote or by an answer. Commands come first, and what is found below them never moves them. “Find or delete conversations” is a command too. The words that were found are in view in every script, and a long title is there in full.
 - Each conversation has an address. A reload shows the same one again, back and forward lead through those that you looked at, and a copied address opens it in another window of the same Flab. It only shows: no address sends, allows or starts anything.
+- A notification of your desktop says that a conversation asks or has come back while you don’t look at it, once until you look at it or deal with it, and without its text. A press on it opens that conversation. You switch it off in “Settings”, under “Your day”.
 - A place or a mode that you chose isn't shown in the colour of a warning any more.
 - “Open in VS Code” in the title of a conversation opens its folder in your editor, on the computer where Flab runs. It knows VS Code, VS Code Insiders and VSCodium, and you choose among them in “Settings”. With a private copy or an empty folder that Flab made, it says what holds if your editor trusts your home folder.
 - A place that you choose for a conversation stays chosen.

@@ -171,7 +171,7 @@ Besides cost and time, V2 measures how much of a person's attention each accepte
 - Automations of products, on a schedule or an event, a `wait` stage, and running on a server.
 - Secure access from other devices, with a phone version of Today, Work and Runs.
 - A connector for one Git host, so a factory can open a pull request, and one for calendars.
-- Notifications when a person is needed.
+- Notifications when a person is needed, beyond [those of the desktop on your own computer](decisions/0061-a-conversation.md#when-it-tells-you), which are built.
 - Recovering from crashes. This is tested only inside a disposable container with its own process space, never directly on someone's machine.
 
 There is no foreman stage of Flab's own: delegation belongs to the harness ([0081](decisions/0081-every-way-of-working.md)).

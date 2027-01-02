@@ -31,6 +31,7 @@ mod models;
 mod named_commands;
 mod next;
 mod notes;
+mod notify;
 mod opencode;
 mod page;
 mod panels;
