@@ -20,6 +20,7 @@
     "./code": "./src/blocks/code.ts",
     "./diff": "./src/blocks/diff.ts",
     "./parse-diff": "./src/blocks/parse-diff.ts",
+    "./writing": "./src/writing.ts",
     "./base.css": "./base.css"
   },
   "sideEffects": [

@@ -194,6 +194,42 @@ body {
   overflow-wrap: anywhere;
 }
 
+#lost {
+  flex: none;
+  overflow: auto;
+  max-height: 30vh;
+  padding: 0 14px 8px;
+}
+
+#lost[hidden] {
+  display: none;
+}
+
+#lost > div {
+  position: relative;
+  margin-top: 4px;
+  padding: 6px 48px 8px 10px;
+  border-left: 2px solid var(--flab-accent-fill);
+  background: color-mix(in srgb, var(--flab-accent-fill) 7%, var(--flab-panel));
+  overflow-wrap: anywhere;
+}
+
+#lost .said {
+  white-space: pre-wrap;
+}
+
+#lost button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  background: none;
+}
+
 #empty {
   display: flex;
   flex: 1;

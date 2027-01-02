@@ -257,6 +257,8 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 - **It stays at its lines too, until it is sent.** A press there changes it. Removed at one place, it is gone at the other. If a newer turn changed the lines, the card at the field still has them as you saw them, and the tool shows the comment no more.
 - **The agent gets the lines as well as their numbers,** with `+` and `-`, because the numbers can be others by the time it reads them.
 - **The message in the conversation shows each comment,** under its file and line. The lines open with a press.
+- **One that you didn't add yet stays with its conversation,** as what you write in the field does, also through a reload and in the turn that you wrote it on. If its lines are gone when you come back, your words are above the change until you remove them.
+- **The keyboard stays on its line** when the lines around it are drawn again, such as after a comment was removed at the field.
 - **While you write, the change stays as it is.** One sentence says that there is a newer one, and it comes when the comment is done.
 - **"Seen" folds a file,** and the line above says how many you have seen. It is remembered in this browser for what the file holds: once an agent changes it again, it is unfolded and not seen. So is a file that "All" shows with other changes than "This turn".
 
