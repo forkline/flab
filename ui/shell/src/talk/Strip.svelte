@@ -53,6 +53,7 @@ import type {
   TakenBack,
   Talked,
 } from './source.ts'
+import Tasks from './Tasks.svelte'
 import type { TalkAbout } from './talk-about.ts'
 import WaitingPictures from './WaitingPictures.svelte'
 import WorkOnForm from './WorkOnForm.svelte'
@@ -1920,6 +1921,12 @@ $effect(() => {
             {adds}
             onAdd={add}
           />
+          <Tasks
+            id="{id}-tasks"
+            tasks={talk?.tasks}
+            closeOn={`${draftId} ${questions}`}
+            refuses={guard.refuses}
+          />
           <span class="space"></span>
           <!-- It comes back with the whole field. -->
           {#if !isCompact && open.length === 0 && (!conversation || !talk || talk.engine)}
@@ -2632,7 +2639,7 @@ $effect(() => {
     }
 
     .brief .send,
-    .brief :global(:is(.adds, .add-picture)) {
+    .brief :global(:is(.adds, .add-picture, .tasks)) {
       display: none;
     }
   }

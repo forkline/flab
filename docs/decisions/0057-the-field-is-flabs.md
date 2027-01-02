@@ -21,7 +21,7 @@ The good part of a conversation is often its end: "so round once, at the total".
 1. one line with what the agent does now, and its clock
 2. one question of the engine ([0055](0055-where-a-conversation-works.md)), with the agent that asks. If there are more, "1 of 3" and two arrows lead through them. A map of agents ([0081](0081-every-way-of-working.md)) can point at one, and you answer it here.
 3. a message that waits, a tool that the agent made, and [what the private copy holds](#what-the-private-copy-holds-stays-in-view) with "Keep…"
-4. the field, with [what goes along](#what-goes-along), [the engine and the model](#the-engine-and-the-model-are-in-the-field), and "Send" and "Stop"
+4. the field, with [what goes along](#what-goes-along), [the engine and the model](#the-engine-and-the-model-are-in-the-field), [the agent's list of tasks](0061-a-conversation.md#the-agents-list-of-tasks), and "Send" and "Stop"
 5. one quiet line when [the context gets full](0061-a-conversation.md#how-full-the-context-is), and one that says where it works
 
 **What is done now and then is in "⋯" of the bar:** the next step, the work item, what is known of the conversation and what you allowed in it, a new one, finding, removing and deleting.

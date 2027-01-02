@@ -34,12 +34,13 @@ pub enum Name {
     IdleMinutes,
     DailyFile,
     Editor,
+    TaskLists,
     /// The usual model of the engine of this name.
     Model(String),
 }
 
 /// All but the models of the engines, with how they are written.
-const FIXED: [(Name, &str); 7] = [
+const FIXED: [(Name, &str); 8] = [
     (Name::ConversationEngine, "conversation.engine"),
     (Name::ConversationModel, "conversation.model"),
     (Name::ToolMakerEngine, "tool_maker.engine"),
@@ -47,6 +48,7 @@ const FIXED: [(Name, &str); 7] = [
     (Name::IdleMinutes, "idle_minutes"),
     (Name::DailyFile, "daily_file"),
     (Name::Editor, "editor"),
+    (Name::TaskLists, "task_lists"),
 ];
 
 impl TryFrom<String> for Name {
@@ -90,7 +92,11 @@ impl Name {
             Self::ConversationModel => Some(Self::ConversationEngine),
             Self::ToolMakerEngine => Some(Self::ToolMakerModel),
             Self::ToolMakerModel => Some(Self::ToolMakerEngine),
-            Self::IdleMinutes | Self::DailyFile | Self::Editor | Self::Model(_) => None,
+            Self::IdleMinutes
+            | Self::DailyFile
+            | Self::Editor
+            | Self::TaskLists
+            | Self::Model(_) => None,
         }
     }
 
@@ -108,6 +114,7 @@ impl Name {
             Self::IdleMinutes => vec!["idle_minutes"],
             Self::DailyFile => vec!["daily_file"],
             Self::Editor => vec!["editor"],
+            Self::TaskLists => vec!["task_lists"],
             Self::Model(engine) => vec!["models", engine],
         }
     }
@@ -130,6 +137,7 @@ impl Name {
             // The first editor that is there is found at each press.
             Self::DailyFile | Self::Editor => Value::Null,
             Self::IdleMinutes => json!(10),
+            Self::TaskLists => json!(true),
             // What an older file says for the conversations with this engine.
             Self::Model(of) => json!(usage(file, "conversation").model_of(of)),
         }
@@ -313,6 +321,12 @@ fn checked(name: &Name, value: Value, settings: &Settings) -> Result<Value> {
                 "write a number of minutes from 0 to 525600, which is a year, or choose never",
             ))
         }
+        Name::TaskLists => {
+            if value.is_boolean() {
+                return Ok(value);
+            }
+            Err(invalid("choose `true` or `false`"))
+        }
         Name::Editor => {
             let editor = value.as_str().ok_or_else(|| invalid("name an editor"))?;
             if editor::ids().any(|id| id == editor) {
@@ -463,6 +477,7 @@ mod tests {
         assert_eq!(of(Name::ConversationEngine), (json!("opencode"), false));
         assert_eq!(of(Name::ConversationModel), (json!("m"), true));
         assert_eq!(of(Name::DailyFile), (Value::Null, false));
+        assert_eq!(of(Name::TaskLists), (json!(true), false));
         assert_eq!(
             Name::IdleMinutes.value_in(&json!({}), "opencode").value,
             json!(10)

@@ -131,6 +131,7 @@ export type SettingName =
   | 'idle_minutes'
   | 'daily_file'
   | 'editor'
+  | 'task_lists'
 
 /**
  * The usual model of an engine. Its `usual` is what an older `conversation.model` says for that
@@ -145,8 +146,8 @@ export interface DailyFile {
   tasks?: string
 }
 
-/** A name of an engine or a model, minutes (`null` is never), or the daily file. */
-export type SettingData = string | number | DailyFile | null
+/** A name of an engine or a model, minutes (`null` is never), a yes or no, or the daily file. */
+export type SettingData = string | number | boolean | DailyFile | null
 
 export interface SettingValue {
   /** What is in effect. */

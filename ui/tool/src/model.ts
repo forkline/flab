@@ -1001,13 +1001,17 @@ export interface ConversationSummary {
     without_agents: number
     /**
      * How many tokens of the main agent's context are used, and how many there is room for, as the
-     * engine said it last. During a turn that can be from before it. Missing if nobody knows.
+     * engine said it last. During a turn, and after one that was cut off, failed or brought no new
+     * number, that can be from before it. Missing if nobody knows, and always for a tool that isn't
+     * Flab's own.
      */
     context?: {
       used: number
       size: number
       /** The engine may have made the size up, so nothing should be warned from it. */
       size_unsure?: true
+      /** It is from before the latest turn: the engine said nothing new since. */
+      earlier?: true
     }
   }
   /** The addresses of the tickets that a person sent to it on a card. */
@@ -1046,9 +1050,9 @@ export interface ConversationSummary {
 
 /**
  * Everything about a conversation but what was said and done: see `view.entries`. If its folder
- * can't be read, only what is in the summary is there. A tool that isn't Flab's own gets no
- * `chosen_model`, `chosen_mode`, `shown_mode`, `allowed`, `runs_on`, `commands`, `elsewhere`,
- * `kept_diff` and `lost`, and less of `opened`, `waiting`, `open` and `place`.
+ * can't be read, only what is in the summary is there. A tool that isn't Flab's own gets only some
+ * of these fields, and of some only a part: `docs/extensions.md` lists what it gets, and a new one
+ * isn't given until it is named there.
  */
 export interface Conversation extends ConversationSummary, Partial<ConversationDetails> {}
 
@@ -1075,6 +1079,16 @@ export interface Picture {
   height: number
   /** Of the file. Whoever made the file chose it. Missing if it had none that can be shown. */
   name?: string
+}
+
+/** One task of the list that an agent keeps, in its words. */
+export interface Task {
+  text: string
+  /**
+   * `pending`, `in_progress`, `completed`, `cancelled`, or what else the engine calls it. Empty if it
+   * says nothing.
+   */
+  status: string
 }
 
 export interface ConversationDetails {
@@ -1139,6 +1153,11 @@ export interface ConversationDetails {
   commands?: string[]
   /** What they do, by name, in the words of the engine or of the repository. Not each one says it. */
   command_descriptions?: Record<string, string>
+  /**
+   * The main agent’s list of tasks, the latest one. Missing while there is none. `left_out` counts
+   * those of it that aren’t in `entries`. Only for Flab’s own tools.
+   */
+  tasks?: { entries: Task[]; left_out?: number }
   /** Working copies that the engine made beside Flab’s own, and a command that brings their commits. */
   elsewhere?: { folder: string; get?: string }[]
   /** Since when the private copy is gone. What couldn't be removed is in `left`. */

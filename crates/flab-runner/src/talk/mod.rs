@@ -31,6 +31,7 @@ mod same;
 mod shows;
 mod started;
 mod state;
+mod tasks;
 mod title;
 mod turns;
 mod wide;
@@ -65,6 +66,7 @@ pub use state::{
     Allowed, Allows, Asks, Became, Closing, ContextUse, Kind, Look, MAIN, Open, Report, RunsOn,
     State, Usage, Watch, has_runner,
 };
+pub use tasks::{Task, Tasks};
 pub use turns::{ChangedFile, Changes, changes, repository_of};
 pub use wide::Wide;
 

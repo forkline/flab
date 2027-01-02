@@ -280,6 +280,16 @@ test('when an engine ends, and the daily file', async ({ page, create }) => {
   await minutes.selectOption('10 minutes')
   await expect.poll(() => file(bench).idle_minutes).toBeUndefined()
 
+  // On unless somebody takes the tick out, and then the file says so.
+  const lists = page.getByRole('checkbox', { name: 'Agents keep a list of tasks' })
+  await expect(lists).toBeChecked()
+  await lists.uncheck()
+  await expect.poll(() => file(bench).task_lists).toBe(false)
+  await expect(lists).not.toBeChecked()
+  await setting(page, 'Agents keep a list of tasks').getByRole('button', { name: /^Undo/ }).click()
+  await expect(lists).toBeChecked()
+  expect(file(bench).task_lists).toBeUndefined()
+
   await goTo(page, 'settings/day')
   const daily = setting(page, 'Daily file')
   const path = daily.getByRole('textbox')

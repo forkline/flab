@@ -1565,6 +1565,35 @@ fn start_with_claude(server: &Server) -> String {
     id(&server.post("/api/conversations", &new))
 }
 
+/// Claude Code is started with its list of tasks switched on, unless Flab's settings say not to.
+#[test]
+fn the_settings_can_keep_flab_from_switching_on_a_list_of_tasks() {
+    const SWITCH: &str = "CLAUDE_CODE_ENABLE_TODO_TOOLS";
+    // One that this test inherits reaches the engine in both cases.
+    let inherited = std::env::var_os(SWITCH).is_some();
+    for off in [false, true] {
+        let bench = Bench::talking(&json!([]));
+        if off {
+            bench.change_settings(|settings| settings["task_lists"] = json!(false));
+        }
+        let variables = with_claude(&bench, &json!({"turns": [[{"say": "Hello."}]]}));
+        let variables = variables
+            .each_ref()
+            .map(|(name, value)| (*name, value.as_str()));
+        let server = bench.serve_in(&[], &variables);
+        wait_for(&server, &start_with_claude(&server), "ready");
+        let got = fs::read_to_string(bench.path("claude/got.jsonl")).unwrap();
+        let got = got.lines().map(serde_json::from_str::<Value>);
+        let mut sessions = got.map(Result::unwrap).filter(|one| {
+            let args = one["args"].as_array();
+            args.is_some_and(|args| args.contains(&json!("--session-id")))
+        });
+        let session = sessions.next().expect("a session began");
+        let has = session["env"].as_array().unwrap().contains(&json!(SWITCH));
+        assert_eq!(has, !off || inherited, "off: {off}");
+    }
+}
+
 /// What runs after a turn comes as a message of the engine, as its words do. Whoever asks Flab, or
 /// listens to it, learns it from that message, and not only when something else happens.
 #[test]

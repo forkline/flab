@@ -50,7 +50,7 @@ In another conversation the first message counted 340,000 tokens:
 
 ## What follows
 
-- The page needs no change. It shows the size of the last answer and never one from before.
+- The page needs no change. It shows what Claude Code said last, also while the next answer is on its way, and says then that it is from before. It drops it once another model answers.
 - Nothing may keep a size for a model, because the same model can have another one a turn later.
 - That a mode was chosen doesn't say which model answers. Only the answer does, and the adapter goes by it.
 

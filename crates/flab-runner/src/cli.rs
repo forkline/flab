@@ -98,6 +98,7 @@ pub async fn talk(talk: &Talk, shutdown: CancellationToken) -> anyhow::Result<ta
         shutdown,
         idle: talk.idle.0,
         server: None,
+        lists: true,
     };
     talk::work(&talk.dir, &context).await?;
     Ok(talk::inspect(&talk.dir)?)
