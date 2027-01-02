@@ -13,14 +13,19 @@ import {
   choose,
   chooseAbout,
   chooseEngine,
+  chooseMode,
   choosePlace,
+  chosenMode,
   click,
   ended,
   field,
   gated,
   menu,
+  modeButton,
+  modeRow,
   more,
   openChoice,
+  openModes,
   openTalk,
   openWhere,
   press,
@@ -1854,10 +1859,7 @@ test('a mode that is chosen after the first message arrived makes it another one
   // The list of modes is off until Flab has answered, or nobody knows whether it will.
   lose()
   await expect.poll(() => tries.count).toBe(2)
-  await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await mode.selectOption({ label: 'Accept edits' })
-  await page.keyboard.press('Escape')
+  await chooseMode(page, 'Accept edits')
   await expect(alert(page)).toContainText('What you chose below isn’t the same any more')
   await click(page, 'Send')
   await saysItArrived(page, bench, 'in a private copy of shop', 2)
@@ -2324,7 +2326,7 @@ test('one yes is for commands that begin alike, and the question says so', async
   await click(page, 'No')
 })
 
-test('how much an engine asks is chosen where its model is, and nothing warns of it', async ({
+test('how much an engine asks is chosen beside its model, and nothing warns of it', async ({
   page,
   create,
 }) => {
@@ -2343,11 +2345,18 @@ test('how much an engine asks is chosen where its model is, and nothing warns of
   await click(page, sendsIn)
   await expect(answers(page).last()).toHaveText('One.')
   await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
   await expect(menu(page)).toContainText('paid by use')
-  await expect(mode).toHaveValue('plan')
-  await mode.selectOption({ label: 'Asks nothing' })
-  await expect(mode.locator('option:checked')).toHaveText('Asks nothing, from the next message')
+  await page.keyboard.press('Escape')
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('Plan')
+  // What the engine says of it stands in quotes.
+  await expect(modeRow(page, 'Plan')).toContainText(
+    '“Looks around and writes a plan, which you allow before it begins”',
+  )
+  await modeRow(page, 'Asks nothing').click()
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('Asks nothing')
+  await expect(modeRow(page, 'Asks nothing')).toContainText('from the next message')
   // Who chose it knows it. The colour of a warning is for what somebody has to do something about.
   const colours = () =>
     strip(page).evaluate((element) =>
@@ -2369,16 +2378,15 @@ test('how much an engine asks is chosen where its model is, and nothing warns of
   const [one] = await conversationsOf(bench)
   expect((await bench.flab('show', one.ref.id)).mode.mode).toBe('bypassPermissions')
   // The field names it, as it names the model, and says nothing more about it.
-  await expect(choice(page)).toContainText(' · Asks nothing')
+  await expect(modeButton(page)).toContainText('Asks nothing')
   await expect(strip(page).getByText(/never|nothing/i)).toHaveCount(1)
   expect(await colours()).not.toContain(attention)
 
   // A new one can begin with it.
   await command(page, 'New conversation')
-  await openChoice(page)
-  await expect(mode).toHaveValue('')
-  await mode.selectOption({ label: 'Accept edits' })
-  await page.keyboard.press('Escape')
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('As in its settings')
+  await modeRow(page, 'Accept edits').click()
   await write(page, 'Change it')
   const latest = async () => (await conversationsOf(bench))[0]?.mode?.mode
   await expect.poll(latest).toBe('acceptEdits')
@@ -2401,15 +2409,11 @@ test('a mode counts for the new conversation that it was chosen for, and the fie
   // No field could say this mode before, so the message waits for a yes.
   await click(page, sendsIn)
   await ended(bench, 1)
-  await expect(choice(page)).not.toContainText('Ask')
+  await expect(modeButton(page)).toContainText(silent('Plan'))
 
   await command(page, 'New conversation')
-  await openChoice(page)
-  await menu(page)
-    .getByRole('combobox', { name: /^Mode\b/ })
-    .selectOption({ label: 'Asks nothing' })
-  await page.keyboard.press('Escape')
-  await expect(choice(page)).toContainText(' · Asks nothing')
+  await chooseMode(page, 'Asks nothing')
+  await expect(modeButton(page)).toContainText('Asks nothing')
   await write(page, 'First')
   const latest = async () => {
     const [one, ...others] = await conversationsOf(bench)
@@ -2417,7 +2421,7 @@ test('a mode counts for the new conversation that it was chosen for, and the fie
   }
   await expect.poll(latest).toEqual([2, 'bypassPermissions'])
   // Also while it goes on, and whole on a small phone.
-  const mode = choice(page).getByText('Asks nothing')
+  const mode = modeButton(page).getByText('Asks nothing')
   await expect(mode).toBeVisible()
   const { width, height } = page.viewportSize() as { width: number; height: number }
   await page.setViewportSize({ width: 320, height: 640 })
@@ -2426,7 +2430,7 @@ test('a mode counts for the new conversation that it was chosen for, and the fie
   await page.setViewportSize({ width, height })
 
   await command(page, 'New conversation')
-  await expect(choice(page)).not.toContainText('Asks nothing')
+  await expect(modeButton(page)).not.toContainText('Asks nothing')
   await write(page, 'Second')
   await expect.poll(latest).toEqual([3, 'plan'])
 })
@@ -2446,28 +2450,23 @@ test('the field names the mode of a new conversation also before its engine has 
   await click(page, sendsIn)
   await ended(bench, 1)
   await command(page, 'New conversation')
-  await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await mode.selectOption({ label: 'Asks nothing' })
-  await page.keyboard.press('Escape')
+  await chooseMode(page, 'Asks nothing')
   rmSync(bench.path('go'))
   await write(page, 'Second')
   await expect(strip(page).getByText('Waits for the engine')).toBeVisible()
-  await expect(choice(page)).toContainText(' · Asks nothing')
+  await expect(modeButton(page)).toContainText('Asks nothing')
   // Another one can be chosen until then, once the message is taken back.
-  await openChoice(page)
-  await expect(mode).toBeDisabled()
+  await openModes(page)
+  await expect(modeRow(page, 'Accept edits')).toBeDisabled()
   await page.keyboard.press('Escape')
   await click(page, /^Take back /)
-  await openChoice(page)
-  await mode.selectOption({ label: 'Accept edits' })
-  await page.keyboard.press('Escape')
-  await expect(choice(page)).toContainText(' · Changes files without asking')
+  await chooseMode(page, 'Accept edits')
+  await expect(modeButton(page)).toContainText('Changes files without asking')
   await click(page, 'Send')
   bench.let('go')
   const latest = async () => (await conversationsOf(bench))[0]?.mode?.mode
   await expect.poll(latest).toBe('acceptEdits')
-  await expect(choice(page)).toContainText(' · Changes files without asking')
+  await expect(modeButton(page)).toContainText('Changes files without asking')
 })
 
 test('the field says the mode of the engine’s settings, and a message waits if they say another one by now', async ({
@@ -2481,22 +2480,23 @@ test('the field says the mode of the engine’s settings, and a message waits if
   await openTalk(page, bench)
   await write(page, 'First')
   await ended(bench, 1)
-  await expect(choice(page).locator('.how')).toHaveCount(0)
+  await expect(modeButton(page)).toContainText('Asks before changes')
 
   // The settings of the engine can say another one by now, or for another folder.
   bench.write('claude/script.json', JSON.stringify({ mode: 'bypassPermissions', turns }))
   await command(page, 'New conversation')
-  await expect(choice(page)).toContainText(' · Asks before changes')
-  await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await expect(mode.locator('option:checked')).toHaveText('As in its settings: Asks before changes')
+  await expect(modeButton(page)).toContainText('Asks before changes')
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('As in its settings')
+  await expect(modeRow(page, 'As in its settings')).toContainText('Asks before changes')
   await page.keyboard.press('Escape')
   rmSync(bench.path('go'))
   await write(page, 'Second')
   await expect(strip(page).getByText('Waits for the engine')).toBeVisible()
-  await expect(choice(page)).toContainText(' · Asks before changes')
-  await openChoice(page)
-  await expect(mode.locator('option:checked')).toHaveText('As in its settings: Asks before changes')
+  await expect(modeButton(page)).toContainText('Asks before changes')
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('As in its settings')
+  await expect(modeRow(page, 'As in its settings')).toContainText('Asks before changes')
   await page.keyboard.press('Escape')
   // Then the engine says it, and does nothing until the person has.
   bench.let('go')
@@ -2504,8 +2504,8 @@ test('the field says the mode of the engine’s settings, and a message waits if
   await expect(waiting).toContainText(
     'the engine began in the mode “Asks nothing”, and the field said “Asks before changes”',
   )
-  await expect(choice(page)).toContainText(' · Asks nothing')
-  await expect(choice(page)).not.toContainText('settings')
+  await expect(modeButton(page)).toContainText('Asks nothing')
+  await expect(modeButton(page)).not.toContainText('settings')
   await expect(answers(page)).toHaveCount(0)
   await click(page, sendsIn)
   await expect(answers(page).last()).toHaveText('One.')
@@ -2513,7 +2513,7 @@ test('the field says the mode of the engine’s settings, and a message waits if
   // Also where there is little room.
   await command(page, 'New conversation')
   await page.setViewportSize({ width: 320, height: 640 })
-  const words = choice(page).getByText('Asks nothing')
+  const words = modeButton(page).getByText('Asks nothing')
   await expect(words).toBeVisible()
   await expect.poll(() => words.evaluate((one) => one.scrollWidth <= one.clientWidth)).toBe(true)
 })
@@ -2540,23 +2540,22 @@ test('a mode that the engine does not go back to holds the message until another
   await write(page, 'Second')
   const waiting = strip(page).getByRole('list', { name: 'Messages that wait to be sent' })
   await expect(waiting).toContainText("doesn't go back to the mode “nope”")
-  await expect(waiting).toContainText('Choose a mode where the model is')
+  await expect(waiting).toContainText('Choose a mode beside the model')
   // What counts, and not what the engine would do.
-  await expect(choice(page)).toContainText(` · ${silent('nope')}`)
-  await openChoice(page)
-  const mode = menu(page).getByRole('combobox', { name: /^Mode\b/ })
-  await expect(mode.locator('option:checked')).toHaveText('nope, not offered now')
-  await expect(mode.locator('option:checked')).toBeDisabled()
+  await expect(modeButton(page)).toContainText(silent('nope'))
+  await openModes(page)
+  await expect(chosenMode(page)).toHaveText('nope')
+  await expect(modeRow(page, 'nope')).toContainText('doesn’t offer it now')
+  await expect(modeRow(page, 'nope')).toBeDisabled()
   // The others are those of the session that didn't take it, and not of the one before.
-  await expect(mode.locator('option', { hasText: 'Asks nothing' })).toHaveCount(1)
-  await mode.selectOption({ label: 'Plan' })
-  await page.keyboard.press('Escape')
+  await expect(modeRow(page, 'Asks nothing')).toHaveCount(1)
+  await modeRow(page, 'Plan').click()
   // The message goes with the button that then names the mode.
-  await expect(choice(page)).toContainText(` · ${silent('Plan')}`)
+  await expect(modeButton(page)).toContainText(silent('Plan'))
   await expect(waiting).toBeVisible()
   await click(page, 'Send it in “Plan” (unknown how much it asks)')
   await expect(answers(page).last()).toHaveText('Two.')
-  await expect(choice(page)).toContainText(` · ${silent('Plan')}`)
+  await expect(modeButton(page)).toContainText(silent('Plan'))
 })
 
 /** A repository that starts and uses things, and an installed Claude Code to choose. */

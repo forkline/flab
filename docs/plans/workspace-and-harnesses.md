@@ -173,9 +173,9 @@ W21 left these for later:
 | H5 | How full the context is, on a press, and by itself only when it gets full. The agent's list of tasks, and what each command does. For Claude Code the context comes from `get_context_usage`. The size that the adapter passes on today can be too large, and is repaired here. | 2 parts, 500 | H2, and D14 for the list. Real | How full the context is and what each command does are built. The list of tasks is built too, and tried with the fake engine only: neither real engine was asked for it. |
 | H6 | Recordings of real sessions, without private data, that the tests play again. With scripted models, both engines can make them without an account. | 400 | H3. Real | Open |
 | H7 | "Summarized here", and "limit until 15:00" where the engine says it. Flab has to announce `session.compaction` to OpenCode, which says a limit only once it is reached. | 300 | H5. Real | Open |
-| H8 | Effort beside the model, and the mode, as far as `conversation-window` left something open | 250 | H2 | Open |
+| H8 | Effort beside the model, and the mode, as far as `conversation-window` left something open | 250 | H2 | Built: [the field](../decisions/0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field). Not tried with a real engine. |
 | H9 | Pictures in a message, and the field takes them. OpenCode doesn't say which models take pictures. Flab and both engines take them ([0061](../decisions/0061-a-conversation.md#pictures-in-a-message)). You paste, drop or choose them at [the field](../decisions/0057-the-field-is-flabs.md#pictures), and see them in the message. For later: go on without a picture that a model refused, in a new session of the engine. | 500 | H2. Real | Merged |
-| W17 | A menu at `/` for commands and at `@` for files and then conversations, also in the middle of a text, and a file that you drop or choose | 300 | H5 for the words at `/` | Open |
+| W17 | A menu at `/` for commands and at `@` for files and then conversations, also in the middle of a text, and a file that you drop or choose | 300 | H5 for the words at `/` | Built. Before the first message the menu has no commands, because an engine says them in a session. Not tried with a real engine. |
 | W13 | An address in what a command printed is a link, such as that of a server that it started. In an answer it is one already, and it opens in your browser, also from the window. | 100 | 0b | Merged |
 | W24 | The page of a server on this computer, beside the conversation, in the place of the change. A press on an address on this computer then opens it here, with a button for your browser. All other addresses open in your browser, as before. It can be loaded again, and shown as wide as a phone or a desktop. | 400 | W6, W13 | Open |
 | W7 | The queue: what W2 leaves of parts 10 to 12 of making by talking | 3 parts, 1,750 | W2. After H9 and W17 | Open |
@@ -189,7 +189,7 @@ W21 left these for later:
 | W9 | Commands that prepare a private copy, and from which branch it starts | 400 | D8 | Merged. [How](../decisions/0055-where-a-conversation-works.md#commands-that-prepare-a-private-copy). |
 | W10 | Commit, push, open a pull request, see its checks and comments, and send what failed to the agent with a press | 4 parts, 1,100 | D9, W6 | The core is built, the page isn't. [How](../decisions/0055-where-a-conversation-works.md#out-of-your-computer). Not tried with a real GitHub or a real signing. |
 | W11 | Keys that you can change | 200 | – | Built |
-| H10 | Add a message to the turn that works: Claude Code, then OpenCode. While Claude Code writes its answer, the message becomes the next turn. For Claude Code, "Stop" has to take it back with `cancel_queued`. In OpenCode it stays, and the model gets it with the next message. | 2 parts, 750 | D10, 0c, H3. Real | Built for both engines, with the record and the API ([0061](../decisions/0061-a-conversation.md#a-message-for-the-turn-that-works)), and tried with scripted models only. The field comes next: until then the page sends messages that wait. |
+| H10 | Add a message to the turn that works: Claude Code, then OpenCode. While Claude Code writes its answer, the message becomes the next turn. For Claude Code, "Stop" has to take it back with `cancel_queued`. In OpenCode it stays, and the model gets it with the next message. | 2 parts, 750 | D10, 0c, H3. Real | Built for both engines, with the record and the API ([0061](../decisions/0061-a-conversation.md#a-message-for-the-turn-that-works)), and tried with scripted models only. The field has it too ([0057](../decisions/0057-the-field-is-flabs.md#while-it-works)). |
 | W15 | Reading: find in a conversation, and put a passage on a card | 350 | 0b | Built |
 | W25 | Point at a part of the page in the preview, and write what you want. Both go to the agent with your message, as a comment on a line does. It's tried first, with a record, because Flab has to look into a page that isn't its own. | 400 | W8, W24 | Open |
 
@@ -236,7 +236,9 @@ Proposed, and looked at again at each milestone.
 
 **Changed on 31 December 2026:** the week in Flab, which stood between 2 and 3, is dropped. Work goes from one milestone to the next without a pause.
 
-**Within milestone 1,** decided on the same day:
+**Changed on 2 January 2027:** [the comparison with T3 Code](#the-last-step-side-by-side-until-it-feels-the-same) begins before the last parts of milestone 4.
+
+**Within milestone 1,** decided on 31 December 2026:
 
 - **W:** W1, W18, W20, W2 with W19, W3, W21, W4
 - **H:** H2, H15, H16, H4
@@ -264,7 +266,7 @@ The parts of the next milestone don't wait for this. What it finds is repaired b
 
 ### The last step: side by side, until it feels the same
 
-**When the parts of all milestones are merged,** the whole of Work is compared once more, and repaired in rounds. The walks at the milestones look at their own tasks. This step looks at a day.
+**It begins when milestones 1 to 3 and H12 and W14 are merged,** up to W7 and W25, which are built beside it, as H11 is. H14, W16 and W26 come after it, because they change least in how a day in Work feels. The whole of Work is compared, and repaired in rounds. The first round takes the place of the walks at the milestones that are still missing: it does their tasks, and then a whole day.
 
 1. **Compare.** Somebody who built none of it works in both programs with the same repository, the same tasks and both real engines: all tasks of [the tables](#the-tasks-and-their-targets), in the order of a day, with at least ten conversations, a long one and a large change. They take a picture of each state in both, at 1440 and 1024 pixels.
 2. **Write down each difference** in where things are, in the order of steps, in presses, in what is seen without a press, in words and notices on the screen, in keys, and in how fast it feels. Each one is "repair", or "on purpose" with its reason.

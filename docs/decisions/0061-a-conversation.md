@@ -1,6 +1,6 @@
 # 0061. A conversation is a thing of its own, and a runner holds its engine
 
-**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. It is built, and [how they get into the field](0057-the-field-is-flabs.md#pictures) is in 0057. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026, and [its address](#its-address) on 1 January 2027. [A message for the turn that works](#a-message-for-the-turn-that-works) was decided on 2 January 2027, and is built up to the API. [When it tells you](#when-it-tells-you) was decided and built on 2 January 2027.
+**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. It is built, and [how they get into the field](0057-the-field-is-flabs.md#pictures) is in 0057. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026, and [its address](#its-address) on 1 January 2027. [A message for the turn that works](#a-message-for-the-turn-that-works) was decided and built on 2 January 2027. [When it tells you](#when-it-tells-you) was decided and built on 2 January 2027.
 
 ## Context
 
@@ -85,7 +85,7 @@ Decided on 2 January 2027. Until then every message waited, and "Stop and send" 
 **If it can't be added, it waits,** and the conversation says why: the engine can't, or there is another reason:
 
 - It begins with a `/`. A command begins a turn of its own.
-- You chose another mode or model since the turn began. That counts from the next turn on, and you wrote the message for it.
+- You chose another mode, model or level of effort since the turn began. That counts from the next turn on, and you wrote the message for it.
 - One that you wrote before, also to be added, waits. They go in the order in which you wrote them.
 - The engine didn't take it. Flab asks a second time only if the first was before the engine had said anything in this turn, because OpenCode says in that moment that nothing works.
 
@@ -404,7 +404,7 @@ While a turn works, after one that was cut off or failed, and after one that end
 
 ### What each command does
 
-The list of the engine and the model has all of the engine's commands behind one press, until there is a menu at `/` ([W17](../plans/workspace-and-harnesses.md#the-parts)). It says that the words are the engine's or the repository's and not Flab's, and shows them as text only. That sentence stays in view, however long the list is. A command without a description says so.
+The [menu at `/`](0057-the-field-is-flabs.md#commands-and-files) has all of the engine's commands with what they do, in the words of the engine or the repository and not in Flab's, as text only. A command without a description has only its name.
 
 ### What it makes
 

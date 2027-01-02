@@ -96,6 +96,7 @@ impl Chat {
                 name: "claude".into(),
                 command: command.map(str::to_owned).to_vec(),
                 model: model.map(str::to_owned),
+                effort: None,
                 mode: None,
                 shown_mode: None,
             },

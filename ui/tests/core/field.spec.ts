@@ -10,6 +10,7 @@ import {
   click,
   field,
   menu,
+  modeButton,
   openChoice,
   openList,
   openTalk,
@@ -72,23 +73,22 @@ test('a new conversation takes its engine and its model in the field', async ({ 
   await expect(form.getByLabel('Engine', { exact: true })).toHaveCount(0)
   await expect(form.getByRole('combobox', { name: 'Model' })).toHaveCount(0)
 
-  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Mode not known yet')
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode')
+  await expect(modeButton(page)).toHaveText('Mode: Mode not known yet')
   await chooseEngine(page, 'other')
   await ask(page)
-  await expect(choice(page)).toHaveText(
-    `Engine and model: other · OpenAI Middle · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: other · OpenAI Middle')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   await take(page, /^Local Large/)
-  await expect(choice(page)).toHaveText(
-    `Engine and model: other · Local Large · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: other · Local Large')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   // A model of one engine is never another's.
   await chooseEngine(page, 'OpenCode')
-  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Mode not known yet')
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode')
+  await expect(modeButton(page)).toHaveText('Mode: Mode not known yet')
   await chooseEngine(page, 'other')
-  await expect(choice(page)).toHaveText(
-    `Engine and model: other · Local Large · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: other · Local Large')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
 
   await write(page, 'Good morning')
   await expect(talk(page).getByRole('article', { name: /^Answer/ })).toHaveText('Hello.')
@@ -109,27 +109,23 @@ test('the engine’s own, the usual one and a chosen one can be told apart', asy
   await bench.serve()
   await openTalk(page, bench)
   await ask(page)
-  await expect(choice(page)).toHaveText(
-    `Engine and model: OpenCode · OpenAI Middle · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · OpenAI Middle')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   await chooseEngine(page, 'other')
   await ask(page)
-  await expect(choice(page)).toHaveText(
-    `Engine and model: other · Anthropic Small · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: other · Anthropic Small')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   await openChoice(page)
   await expect(menu(page).getByRole('option').first()).toHaveText('Usual: Anthropic Small✓')
   await menu(page)
     .getByRole('option', { name: /^Local Small local\/small$/ })
     .click()
-  await expect(choice(page)).toHaveText(
-    `Engine and model: other · Local Small · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: other · Local Small')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   // And back to the usual one, which only a new conversation can.
   await take(page, 'Usual: Anthropic Small')
-  await expect(choice(page)).toHaveText(
-    `Engine and model: other · Anthropic Small · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: other · Anthropic Small')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
 })
 
 test('another model counts from the next message, also while a turn works', async ({
@@ -146,9 +142,8 @@ test('another model counts from the next message, also while a turn works', asyn
   await openTalk(page, bench)
   await write(page, 'First')
   await expect(status(page)).toHaveText('It works.')
-  await expect(choice(page)).toHaveText(
-    `Engine and model: OpenCode · OpenAI Middle · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · OpenAI Middle')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   await openChoice(page)
   await expect(menu(page).getByRole('option').first()).toHaveText(
     'OpenCode’s own (OpenAI Middle)in use',
@@ -156,9 +151,8 @@ test('another model counts from the next message, also while a turn works', asyn
   await menu(page)
     .getByRole('option', { name: /^Anthropic Large/ })
     .click()
-  await expect(choice(page)).toHaveText(
-    `Engine and model: OpenCode · Anthropic Large · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Anthropic Large')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   await expect(fromNext(page)).toHaveText(
     'From your next message on: Anthropic Large. This turn goes on with OpenAI Middle.',
   )
@@ -207,9 +201,8 @@ test('a model that is gone holds the message, and another one takes it along', a
   await expect(strip(page).getByRole('list', { name: /wait to be sent/ })).toContainText(
     'Why is the total wrong?',
   )
-  await expect(choice(page)).toHaveText(
-    `Engine and model: OpenCode · anthropic/gone · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · anthropic/gone')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
   await take(page, /^Anthropic Large/)
   await expect(talk(page).getByText('Here it is.')).toBeVisible()
   await expect(strip(page).getByText('Waits until it is done')).toHaveCount(0)
@@ -245,9 +238,8 @@ test('nothing is sent until the engine and the model are known', async ({ page, 
   await field(page).press('Enter')
   await expect(field(page)).toHaveValue('Good morning')
   models()
-  await expect(choice(page)).toHaveText(
-    'Engine and model: OpenCode · anthropic/small · Mode not known yet',
-  )
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · anthropic/small')
+  await expect(modeButton(page)).toHaveText('Mode: Mode not known yet')
   await click(page, 'Send')
   await expect(talk(page).getByText('Hello.')).toBeVisible()
 
@@ -302,12 +294,10 @@ test('the choice works with the keyboard, and says what it is', async ({ page, c
   await ask(page)
   await field(page).focus()
   await page.keyboard.press('Tab')
-  await expect(press(page, 'Add a picture')).toBeFocused()
+  await expect(press(page, 'Add a picture or a file')).toBeFocused()
   await page.keyboard.press('Tab')
   await expect(choice(page)).toBeFocused()
-  await expect(choice(page)).toHaveAccessibleName(
-    `Engine and model: OpenCode · OpenAI Middle · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveAccessibleName(`Engine and model: OpenCode · OpenAI Middle`)
   await expect(choice(page)).toHaveAttribute('aria-expanded', 'false')
   await page.keyboard.press('Enter')
   await expect(choice(page)).toHaveAttribute('aria-expanded', 'true')
@@ -343,9 +333,8 @@ test('the choice works with the keyboard, and says what it is', async ({ page, c
   await page.keyboard.press('Enter')
   await expect(menu(page)).toHaveCount(0)
   await expect(choice(page)).toBeFocused()
-  await expect(choice(page)).toHaveText(
-    `Engine and model: OpenCode · Local Small · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Local Small')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
 
   // A model that the list doesn't have can be written.
   await page.keyboard.press('Enter')
@@ -354,9 +343,8 @@ test('the choice works with the keyboard, and says what it is', async ({ page, c
   await page.keyboard.press('Escape')
   await expect(menu(page)).toHaveCount(0)
   await expect(choice(page)).toBeFocused()
-  await expect(choice(page)).toHaveText(
-    `Engine and model: OpenCode · Local Small · ${silent('build')}`,
-  )
+  await expect(choice(page)).toHaveText('Engine and model: OpenCode · Local Small')
+  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
 
   // Going on with Tab leaves it, and closes it.
   await page.keyboard.press('Enter')
@@ -443,7 +431,7 @@ test('on a phone a long name is cut, and the list stays clear of the field', asy
       .locator('.what')
       .evaluate((words) => words.scrollWidth > words.clientWidth)
   expect(await isCut()).toBe(true)
-  await expect(choice(page)).toHaveAttribute('title', `OpenCode · ${long} · ${silent('build')}`)
+  await expect(choice(page)).toHaveAttribute('title', `OpenCode · ${long}`)
   // One that fits on a line is never cut to make room for the buttons.
   await take(page, /^Anthropic Large/)
   expect(await isCut()).toBe(false)
@@ -465,7 +453,8 @@ test('on a phone a long name is cut, and the list stays clear of the field', asy
     await isClear(page, `${width} by ${height}`)
     // All of it can be got to.
     const models = menu(page).getByRole('listbox', { name: 'Model' }).getByRole('option')
-    for (const part of [models.last(), menu(page).getByRole('combobox', { name: /^Mode\b/ })]) {
+    const last = menu(page).getByRole('button', { name: 'Ask again' })
+    for (const part of [models.last(), last]) {
       await part.scrollIntoViewIfNeeded()
       await expect(part).toBeInViewport()
     }

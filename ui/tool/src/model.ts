@@ -957,6 +957,8 @@ export interface ConversationSummary {
     /** The engine's own word for it. */
     mode: string
     name?: string
+    /** What the engine says that it does, in one line. */
+    description?: string
     /** How much it asks, if the engine says it in Flab's words. */
     asks?: string
     /** It uses an API key, so the person pays for what is used. */
@@ -1161,6 +1163,10 @@ export interface ConversationDetails {
    * says it uses, which can still be the one before.
    */
   chosen_model?: string
+  /** How much effort that model takes, as the engine calls the level. Nothing if it has no levels. */
+  effort?: string
+  /** The level that was chosen for it, from the next message on. */
+  chosen_effort?: string
   /** The mode that was chosen for it, if its engine only gets it with the next message. */
   chosen_mode?: string
   /** What the person read about its mode before the first message, if they chose none. */
@@ -1172,7 +1178,11 @@ export interface ConversationDetails {
    * The mode that its latest session was opened with, and what it can be changed to. `modes` is only
    * for Flab's own tools.
    */
-  opened?: { at: string; mode: string; modes?: { mode: string; name?: string }[] }
+  opened?: {
+    at: string
+    mode: string
+    modes?: { mode: string; name?: string; description?: string }[]
+  }
   /**
    * The messages that weren't sent yet. They become entries when they are. Their cards by name only:
    * who takes a message back gets all of them. `text` and `along` are only for Flab's own tools.
@@ -1184,6 +1194,10 @@ export interface ConversationDetails {
     text?: string
     along?: Pick<Card, 'about' | 'title' | 'comment'>[]
     pictures?: Picture[]
+    /** It is to go into the turn that works. */
+    add?: boolean
+    /** Why it waits although it is to be added. Without this, it goes in soon. */
+    why?: string
   }[]
   /**
    * What an agent asks for. Only the person can answer, in Flab's own part of the page. A tool that

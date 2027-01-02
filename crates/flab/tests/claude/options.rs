@@ -87,6 +87,8 @@ fn mode_model_and_effort_are_offered_and_set_in_claude() {
     assert_eq!(option(&opened, "model")["currentValue"], "fake");
     let offered = option(&opened, "model")["options"].as_array().unwrap();
     assert_eq!(offered.len(), 2, "{offered:?}");
+    // ACP has the levels of the current model only, so the adapter says those of each.
+    assert_eq!(offered[1]["_meta"]["flab/efforts"], json!(["low", "high"]));
     assert_eq!(option(&opened, "effort")["currentValue"], "high");
     let mut set = |name: &str, value: &str| {
         let params = json!({"sessionId": session, "configId": name, "value": value});

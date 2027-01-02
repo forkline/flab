@@ -1,7 +1,7 @@
 /**
  * The mode in which a conversation will begin, as far as Flab knows it, in words. What the field
  * says here goes with the first message, which waits if the engine then begins in another one. See
- * `docs/decisions/0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field`.
+ * `docs/decisions/0057-the-field-is-flabs.md#the-mode-has-a-button-of-its-own`.
  */
 import { quoted, visibly } from '../visibly.ts'
 import type { Begins, EngineAbout, Mode, NewPlace, ShownMode, Where } from './source.ts'
@@ -54,7 +54,22 @@ export function ownModeOf(
 export const plainly = (mode: Mode) =>
   mode.asks === 'never' ? 'Asks nothing' : (lastModeOf(mode) ?? '')
 
-export const saysHowMuch = ({ asks = '' }: Pick<Mode, 'asks'>) => Object.hasOwn(ASKS, asks)
+const DOES: Record<string, string> = {
+  changes: 'Asks you before it changes something',
+  files: 'Changes files by itself, and asks before the rest',
+  never: 'Does everything by itself, without a question',
+}
+
+/**
+ * What a mode does, in one line: in Flab's words if the engine says how much it asks, and else in the
+ * engine's. Those stand in quotes, because they are no promise of Flab.
+ */
+export function doesIn({ asks = '', description }: Mode) {
+  if (Object.hasOwn(DOES, asks)) return DOES[asks] as string
+  return description ? quoted(description) : unsaid
+}
+
+const saysHowMuch = ({ asks = '' }: Pick<Mode, 'asks'>) => Object.hasOwn(ASKS, asks)
 
 /** On the button that sends what waits, with the name to tell modes apart that ask the same. */
 export function sendsIn(mode: Mode, messages: number) {

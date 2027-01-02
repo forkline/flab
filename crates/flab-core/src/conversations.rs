@@ -15,7 +15,7 @@ use flab_runner::talk::{
     self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Long, Look, Makes, Open,
     Picture, Place, Said, ShownMode, Started, State, Usage, What, WithBytes,
 };
-use flab_runner::{Begins, Preparation, Spot, offered};
+use flab_runner::{Begins, Preparation, Spot, is_model, offered};
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
@@ -174,6 +174,12 @@ pub struct Details {
     /// that the engine says it uses, which can still be the one before.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_model: Option<String>,
+    /// How much effort the model takes, as the engine says. Nothing if that model has no levels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// The level that was chosen for it, from the next message on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub chosen_effort: Option<String>,
     /// The mode that was chosen for it, if the engine only gets it with the next message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_mode: Option<String>,
@@ -326,6 +332,8 @@ pub struct NewConversation {
     /// As the engine calls it. By default, the usual one of the engine in the settings, and without
     /// one the engine picks.
     pub model: Option<String>,
+    /// How much effort that model takes, as the engine calls the level. By default the engine picks.
+    pub effort: Option<String>,
     /// One that the engine offers, as it calls it. By default the engine's own.
     pub mode: Option<String>,
     /// What the person read about the mode of the settings, if they chose none. If the engine then
@@ -335,8 +343,8 @@ pub struct NewConversation {
     pub title: Option<String>,
     /// Any text that is new for each conversation a person wants. Asking twice with the same key
     /// makes one, so a client that got no reply can safely ask again. With another message, place,
-    /// engine, model, mode or workspace it is refused, and the refusal names the conversation that
-    /// is there.
+    /// engine, model, effort, mode or workspace it is refused, and the refusal names the
+    /// conversation that is there.
     pub key: Option<String>,
     /// The id of the work item that it works on. Only a person on Flab's page can say that.
     pub works_on: Option<String>,
@@ -553,6 +561,9 @@ pub struct ChangeConversation {
     /// and the engine goes on with what it has.
     #[serde(default, deserialize_with = "given")]
     pub model: Option<Option<String>>,
+    /// How much effort the model takes, from the next message on, as the engine calls the level. It is
+    /// for the model that is given with it, or for the one before. Another model takes it back.
+    pub effort: Option<String>,
     /// How much the engine does without a question, from the next message on, as it calls it.
     pub mode: Option<String>,
     /// The id of a message that waits.
@@ -1292,6 +1303,7 @@ impl Core {
                 name: engine.to_owned(),
                 command: command.clone(),
                 model,
+                effort: checked_effort(new.effort.as_deref())?,
                 mode: new.mode.clone(),
                 shown_mode: new.shown_mode.clone(),
             },
@@ -1521,11 +1533,12 @@ impl Core {
             let others = (
                 &change.title,
                 &change.model,
+                &change.effort,
                 &change.mode,
                 &change.take_back,
                 &change.forget,
             );
-            if others != (&None, &None, &None, &None, &None) {
+            if others != (&None, &None, &None, &None, &None, &None) {
                 let message = "change `works_on` alone, and the rest with another request";
                 return Err(Error::Invalid(message.to_owned()));
             }
@@ -1539,8 +1552,10 @@ impl Core {
             None => Vec::new(),
         };
         taken_back.retain(|one| Some(&one.id) == change.take_back.as_ref());
-        // Another model or mode can be what a message needs that couldn't be sent.
-        let tries_again = change.model.is_some() || change.mode.is_some();
+        // Another model, effort or mode can be what a message needs that couldn't be sent.
+        let tries_again =
+            change.model.is_some() || change.effort.is_some() || change.mode.is_some();
+        let effort = checked_effort(change.effort.as_deref())?;
         let model = match change.model {
             Some(Some(model)) => Some(Some(checked_model(&model)?)),
             model => model,
@@ -1548,14 +1563,15 @@ impl Core {
         let all = [
             change.title.map(|title| What::Title { title }),
             model.map(|model| What::Model { model }),
+            effort.map(|effort| What::Effort { effort }),
             change.mode.map(|mode| What::Mode { mode }),
             change.take_back.map(|message| What::TakeBack { message }),
             change.forget.map(|answer| What::Forget { answer }),
         ];
         let all: Vec<_> = all.into_iter().flatten().collect();
         if all.is_empty() {
-            let message =
-                "give a `title`, a `model`, a `mode`, `take_back`, `forget` or `works_on`";
+            let message = "give a `title`, a `model`, an `effort`, a `mode`, `take_back`, `forget` \
+                 or `works_on`";
             return Err(Error::Invalid(message.to_owned()));
         }
         self.say(id, None, &all, by).await?;
@@ -1725,7 +1741,7 @@ impl Core {
 }
 
 /// The Flab repository as a full path without links, if it is there.
-fn flab_folder_of(settings: &Settings) -> Result<PathBuf> {
+pub(crate) fn flab_folder_of(settings: &Settings) -> Result<PathBuf> {
     let folder = settings.flab_folder().ok_or_else(|| {
         let message = "Flab doesn't know your Flab repository yet. Choose one on Flab's page, or \
                        write `flab_repository` into settings.json";
@@ -1836,13 +1852,27 @@ fn asked(new: &NewConversation) -> Value {
         NewPlace::Flab { seen } => json!({"type": "flab", "seen": seen}),
         NewPlace::Empty {} => json!({"type": "empty"}),
     });
-    json!({
+    let mut asked = json!({
         "place": place,
         "engine": new.engine,
         "model": new.model,
         "mode": new.mode,
         "workspace": new.workspace,
-    })
+    });
+    // Conversations from before there was a choice don't say it.
+    if let Some(effort) = &new.effort {
+        asked["effort"] = effort.as_str().into();
+    }
+    asked
+}
+
+fn checked_effort(effort: Option<&str>) -> Result<Option<String>> {
+    match effort {
+        Some(effort) if !is_model(effort) => Err(Error::Invalid(
+            "an `effort` is the engine's name for a level, on one line".to_owned(),
+        )),
+        effort => Ok(effort.map(str::to_owned)),
+    }
 }
 
 fn used_before(id: &str) -> Error {
@@ -2012,6 +2042,8 @@ pub(crate) fn read(
         reason: report.reason,
         turn: report.turn,
         chosen_model: report.chosen_model,
+        effort: report.effort,
+        chosen_effort: report.chosen_effort,
         chosen_mode: report.chosen_mode,
         shown_mode: report.shown_mode,
         waiting: waiting.collect(),

@@ -138,6 +138,12 @@ pub struct Report {
     /// What was chosen for it, from the next message on. Without one, the engine picks.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chosen_model: Option<String>,
+    /// How much effort that takes, as the engine says. Nothing if its model has no levels.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
+    /// The level that was chosen for it, from the next message on.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chosen_effort: Option<String>,
     pub mode: Option<Mode>,
     /// The mode that was chosen for it, if it only counts from the next message on.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -489,6 +495,7 @@ pub struct Talk {
     lost: Option<String>,
     harness: Option<Description>,
     model: Option<String>,
+    effort: Option<String>,
     mode: Option<Mode>,
     opened: Option<Opened>,
     /// The title that the engine gave the session of the main agent.
@@ -739,6 +746,7 @@ impl Talk {
             lost: None,
             harness: None,
             model: None,
+            effort: None,
             mode: None,
             mode_from: None,
             opened: None,
@@ -941,7 +949,10 @@ impl Talk {
             Event::SessionKept { session, reason } => {
                 self.asked_to_delete.push((session, Some(reason)));
             }
-            Event::ModelSet { model } => self.now_uses(model),
+            Event::ModelSet { model, effort } => {
+                self.now_uses(model);
+                self.effort = effort;
+            }
             Event::ModeSet {
                 mode,
                 modes,
@@ -1013,6 +1024,7 @@ impl Talk {
                     }
                     if now.model.is_some() {
                         self.now_uses(now.model);
+                        self.effort = now.effort;
                     }
                 }
                 if speaker == Speaker::Main
@@ -1477,9 +1489,13 @@ impl Talk {
             return Some("a command begins a turn of its own".to_owned());
         }
         let model = self.wanted_model();
-        if self.wanted_mode().is_some() || (model.is_some() && model != self.model.as_deref()) {
+        let effort = self.wanted_effort();
+        if self.wanted_mode().is_some()
+            || (model.is_some() && model != self.model.as_deref())
+            || (effort.is_some() && effort != self.effort.as_deref())
+        {
             return Some(
-                "the mode or model that you chose counts from the next turn on".to_owned(),
+                "the mode, model or effort that you chose counts from the next turn on".to_owned(),
             );
         }
         let (now, last) = (self.turn(), self.turns.last()?);
@@ -1648,6 +1664,11 @@ impl Talk {
         self.mode.as_ref()
     }
 
+    /// The level of effort that the record says the engine uses.
+    pub fn effort(&self) -> Option<&str> {
+        self.effort.as_deref()
+    }
+
     /// Those that the record says the engine offers.
     pub fn modes(&self) -> &[Mode] {
         self.opened.as_ref().map_or(&[], |opened| &opened.modes)
@@ -1735,6 +1756,19 @@ impl Talk {
             _ => None,
         });
         chosen.unwrap_or(&self.about.engine.model).as_deref()
+    }
+
+    /// The effort that a person wants of that model. Another model takes an earlier one back.
+    pub fn wanted_effort(&self) -> Option<&str> {
+        let mut lines = self.said().rev();
+        let chosen = lines.find_map(|said| match &said.what {
+            What::Effort { effort } => Some(Some(effort)),
+            What::Model { .. } => Some(None),
+            _ => None,
+        });
+        chosen
+            .unwrap_or(self.about.engine.effort.as_ref())
+            .map(String::as_str)
     }
 
     /// See [`card`](super::card).
@@ -1963,7 +1997,9 @@ impl Talk {
             }
             What::Message { pictures, .. } => self.check_pictures(pictures),
             What::Mode { mode } if mode.trim().is_empty() => invalid("the mode is empty"),
-            What::Title { .. } | What::Model { .. } | What::Mode { .. } => Ok(()),
+            What::Title { .. } | What::Model { .. } | What::Effort { .. } | What::Mode { .. } => {
+                Ok(())
+            }
             What::TakeBack { message } => {
                 let waits = self.waiting().any(|said| said.id == *message);
                 // With a "Stop", also one that is on its way, in case the turn doesn't take it.
@@ -2430,6 +2466,8 @@ impl Talk {
             agents,
             model: self.model.clone(),
             chosen_model: self.wanted_model().map(str::to_owned),
+            effort: self.effort.clone(),
+            chosen_effort: self.wanted_effort().map(str::to_owned),
             mode: self.mode.clone(),
             chosen_mode: self.wanted_mode().map(|(_, mode)| mode.to_owned()),
             shown_mode: self.about.engine.shown_mode.clone(),
@@ -2752,7 +2790,13 @@ mod tests {
         // The size was that of the model.
         let uses = |talk: &mut Talk, model: &str| {
             let model = Some(model.to_owned());
-            talk.add_event(at(2), Event::ModelSet { model });
+            talk.add_event(
+                at(2),
+                Event::ModelSet {
+                    model,
+                    effort: None,
+                },
+            );
         };
         opens(&mut talk, "s1");
         uses(&mut talk, "small");
