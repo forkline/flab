@@ -109,7 +109,7 @@ fn a_person_goes_on_aside_and_back_with_opencode() {
     let made = id(&made);
     wait_for_turn(&server, &page, &made, 1);
     let path = format!("/api/conversations/{made}/messages");
-    let (status, answer) = page.post(&path, None, &json!({"text": "Make two"}));
+    let (status, answer) = page.post(&path, None, &json!({"text": "Make two", "key": "two"}));
     assert_eq!(status, 200, "{answer}");
     wait_for_turn(&server, &page, &made, 2);
     let files = bench.talk_dir(&made).join("worktree");
