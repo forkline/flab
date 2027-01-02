@@ -6,13 +6,15 @@ import type {
   Card,
   Conversation,
   ConversationSummary,
+  Picture,
   Ref,
   There,
   ThereChange,
 } from '@forkline/flab-tool'
+import type { PictureData } from '@forkline/flab-tool/protocol'
 import { type DraftWorkspace, type KeptWorkspace, type NewNotes, Refusal } from '../api.ts'
 
-export type { Card }
+export type { Card, Picture }
 
 /** A card for each thing that there is one for. */
 export type Carded =
@@ -82,6 +84,8 @@ export type NewPlace =
 export interface NewTalk {
   text: string
   along?: Card[] | undefined
+  /** The ids of those that Flab has already. */
+  pictures?: string[] | undefined
   product?: string | undefined
   place: NewPlace
   engine?: string | undefined
@@ -199,7 +203,17 @@ export interface TakenBack {
   id: string
   text: string
   along?: Card[]
+  pictures?: Picture[]
 }
+
+export type AddedPicture =
+  | { result: 'done'; picture: Picture }
+  | {
+      result: 'refused' | 'unknown'
+      reason?: string | undefined
+      /** The same one could be taken later. */
+      again: boolean
+    }
 
 /**
  * - `refused`: nothing happened, and `reason` says why.
@@ -375,7 +389,13 @@ export interface Talks {
   begin(talk: NewTalk): Promise<Talked>
   /** The exact text of each thing, as it is now. Changes nothing. */
   along(things: Ref[]): Promise<Carded>
-  write(id: string, text: string, key: string, along?: Card[]): Promise<Talked>
+  write(id: string, text: string, key: string, along?: Card[], pictures?: string[]): Promise<Talked>
+  /** Gives Flab a picture, so that a message can name it. */
+  addPicture(name: string, picture: Blob, signal: AbortSignal): Promise<AddedPicture>
+  /** Lets one go that no message names. If it doesn't arrive, Flab does that after a day. */
+  dropPicture(id: string): Promise<void>
+  /** One that a message of this conversation names, also one that waits. */
+  picture(conversation: string, id: string): Promise<Blob>
   answer(id: string, request: string, answer: Answer): Promise<Talked>
   /** `turn` is the one that the person saw. With `send`, the messages that wait go out after it. */
   stop(id: string, turn: number, send: boolean): Promise<Talked>
@@ -426,10 +446,13 @@ export interface Talks {
 interface Core {
   get(path: string): Promise<unknown>
   post(path: string, body: unknown): Promise<unknown>
+  /** Sends bytes as they are. */
+  give(path: string, body: Blob, signal: AbortSignal): Promise<unknown>
+  picture(conversation: string, id: string): Promise<PictureData>
   pathOf(...parts: string[]): string
 }
 
-export function talksOf({ get, post, pathOf }: Core): Talks {
+export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
   async function change(path: string, body: unknown): Promise<Talked> {
     try {
       const { taken_back, ...conversation } = (await post(path, body)) as Conversation & {
@@ -508,7 +531,28 @@ export function talksOf({ get, post, pathOf }: Core): Talks {
     summarize: (id, key, note) => outcome(of(id, 'summary'), { key, note }),
     summary: (id, message) =>
       get(pathOf('conversations', id, 'summary', message)) as Promise<Summary>,
-    write: (id, text, key, along) => change(of(id, 'messages'), { text, key, along }),
+    write: (id, text, key, along, pictures) =>
+      change(of(id, 'messages'), { text, key, along, pictures }),
+    async addPicture(name, bytes, signal) {
+      try {
+        const added = await give(`pictures?${new URLSearchParams({ name })}`, bytes, signal)
+        return { result: 'done', picture: added as Picture }
+      } catch (error) {
+        if (!(error instanceof Refusal)) return { result: 'unknown', again: true }
+        // 400 is about the picture itself, and it won't be another one.
+        const { message: reason, status } = error
+        return { result: 'refused', reason, again: status === 409 || status >= 500 }
+      }
+    },
+    dropPicture: (id) =>
+      post(pathOf('pictures', id, 'remove'), {}).then(
+        () => {},
+        () => {},
+      ),
+    async picture(conversation, id) {
+      const { mime, data } = await picture(conversation, id)
+      return new Blob([data], { type: mime })
+    },
     answer: (id, request, answer) => change(of(id, 'answer'), { request, ...answer }),
     stop: (id, turn, send) => change(of(id, 'stop'), { turn, send }),
     change: (id, what) => change(of(id, 'change'), what),
@@ -608,6 +652,9 @@ export const noTalks: Talks = {
       ? { result: 'done', cards: [], left_out: [] }
       : { result: 'refused', reason },
   write: refused,
+  addPicture: async () => ({ result: 'refused', reason, again: false }),
+  dropPicture: async () => {},
+  picture: () => Promise.reject(new Error(reason)),
   answer: refused,
   stop: refused,
   change: refused,

@@ -16,7 +16,12 @@ import type {
   WorkChange,
   WriteResult,
 } from '@forkline/flab-tool'
-import type { ActionValues, Manifest, WhichEntries } from '@forkline/flab-tool/protocol'
+import type {
+  ActionValues,
+  Manifest,
+  PictureData,
+  WhichEntries,
+} from '@forkline/flab-tool/protocol'
 import type { Added } from './added.ts'
 import type { Connections, Looking } from './connections.ts'
 import type { Followed } from './following.ts'
@@ -775,6 +780,8 @@ export interface Source {
   list(kind: string, of: Ref | null): Promise<unknown[]>
   /** What was said and done in something that grows. Others are refused. */
   entries(ref: Ref, which: WhichEntries & { before?: number | undefined }): Promise<Entries>
+  /** The bytes of a picture that a message of this conversation names. */
+  picture(ref: Ref, id: string): Promise<PictureData>
   /** What came after an earlier answer. */
   news(ref: Ref, followed: Followed, signal: AbortSignal): Promise<News>
   /** Answers a question about many things of one kind. */
@@ -1077,6 +1084,7 @@ export interface FlabApi {
   publish: Source['publish']
   events: Source['events']
   entries(ref: Ref, which: Parameters<Source['entries']>[1], signal?: AbortSignal): Promise<Entries>
+  picture: Source['picture']
   /**
    * Gives everything that comes after an earlier answer, one after the other: the next parts wait
    * for the promise. Ends when the signal aborts.

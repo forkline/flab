@@ -101,6 +101,7 @@ flab.watch('conversation', async (conversation, view) => {
 - **Nothing piles up.** While `show` works, what is new is put together. If it gives back a promise, Flab waits for that too.
 - **Older entries** come with `{ before: entries[0].n }`, as long as `more` is true.
 - **A step that is one of Flab's own operations** has `operation`, such as `show_tool`, and `about`, such as the name of the tool. The engine's name for it is for the agent, so `sayOperation` gives the words for people. `path`, `command`, `new` and `bytes` are there if the engine says them.
+- **A message can have `pictures`,** each with `name`, `mime`, `bytes`, `width` and `height`. `view.picture(conversation, id)` gives its bytes, for now only to Flab’s own tool. Any other shows the name.
 - **Other agents** are one entry each. `{ agent: id }` gives the entries of that one, and `{ agent: 'all' }` those of all.
 - **All texts come from a person, a model or a program.** Show them as text, and never as HTML.
 
@@ -244,7 +245,7 @@ The address says which workspace is open, such as `#runs`, and which page of it,
 
 - A core ends when its stdin closes. No test sends a signal to a process.
 - A test takes `test` from `base.ts` or `pressing.ts`, never from Playwright. Then each press into a tool waits until the browser has drawn it there ([experiment 72](../docs/experiments/0072-presses-before-a-tool-is-drawn.md)).
-- `node tests/core/panel-screenshots.ts` takes pictures of panels, `edit-screenshots.ts` of the Tools workspace, `ask-screenshots.ts` of old requests and the three example tools, `making-screenshots.ts` of “Ask an agent” with how many texts and buttons each screen has, `making-pairs.ts` of the same page beside its prototype, `preview-screenshots.ts` of previews that open by themselves, `tickets-screenshots.ts` of the board of tickets, and `today-screenshots.ts` of Today.
+- `node tests/core/panel-screenshots.ts` takes pictures of panels, `edit-screenshots.ts` of the Tools workspace, `ask-screenshots.ts` of old requests and the three example tools, `making-screenshots.ts` of “Ask an agent” with how many texts and buttons each screen has, `making-pairs.ts` of the same page beside its prototype, `preview-screenshots.ts` of previews that open by themselves, `tickets-screenshots.ts` of the board of tickets, `pictures-screenshots.ts` of pictures in a message with how soon one is seen, and `today-screenshots.ts` of Today.
 - `node tests/core/screenshots.ts` takes a picture of every state of a real run, in Paper and Night, at both widths.
 - `node tests/core/measure.ts` measures how far the page is behind, `measure-panels.ts` what the queries of panels take, `measure-edits.ts` how long a preview and a change take, `measure-asks.ts` what Flab adds when an agent makes a tool, and `measure-today.ts` how soon Today is there.
 - `pnpm ask-a-model` asks a real model for the tools in [`tests/requests`](tests/requests/README.md) and judges them. Without `--start` it only says what it would do.

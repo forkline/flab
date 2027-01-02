@@ -364,7 +364,7 @@ test('a ticket that a person sends to a conversation has its agents, also on the
   const map = tool(page, 'Agents')
   await expect(map.getByText('Nothing works on this ticket.')).toBeVisible()
   await command(page, 'New conversation')
-  await click(page, /^Add /)
+  await click(page, /^Add (?!a picture)/)
   await write(page, 'Look at this.')
   await expect(strip(page).getByRole('button', { name: /Allow/ }).first()).toBeVisible()
 

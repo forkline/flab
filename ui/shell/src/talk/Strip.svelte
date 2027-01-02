@@ -11,6 +11,7 @@ import Icon from '../Icon.svelte'
 import { exactly, untitled, visibly } from '../visibly.ts'
 import { type Watched, watched } from '../watched.svelte.ts'
 import About from './About.svelte'
+import AddPicture from './AddPicture.svelte'
 import AddSelected from './AddSelected.svelte'
 import Along from './Along.svelte'
 import AskCard from './AskCard.svelte'
@@ -19,10 +20,14 @@ import { agentIn, askedOf } from './asks.ts'
 import { isOldIn } from './context.ts'
 import { mostCards, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
+import { noPicturesWith } from './engines.ts'
 import Finder from './Finder.svelte'
+import { createFieldPictures } from './field-pictures.svelte.ts'
 import { formOf, withOwn } from './form.ts'
 import GetsFull from './GetsFull.svelte'
 import { createGuard } from './guard.svelte.ts'
+import { goAlong, mostPictures, nameOf } from './kept-pictures.ts'
+import LargePicture from './LargePicture.svelte'
 import lookPrompt from './look.md?raw'
 import Made from './Made.svelte'
 import type { Making } from './making.ts'
@@ -30,12 +35,15 @@ import NewTalk from './NewTalk.svelte'
 import NewWhere from './NewWhere.svelte'
 import NextStep from './NextStep.svelte'
 import Now from './Now.svelte'
+import PicturesAlong from './PicturesAlong.svelte'
+import { takenBack } from './pictures.svelte.ts'
 import RenameForm from './RenameForm.svelte'
 import ShownTools from './ShownTools.svelte'
 import type { TalkServices } from './services.ts'
 import { FLAB, type SetUp, titleOf, wordsFor } from './set-up.ts'
-import type { Answer, Card, How, InCopy, TakenBack, Talked } from './source.ts'
+import type { Answer, Card, How, InCopy, Picture, TakenBack, Talked } from './source.ts'
 import type { TalkAbout } from './talk-about.ts'
+import WaitingPictures from './WaitingPictures.svelte'
 import WorkOnForm from './WorkOnForm.svelte'
 import { Wish } from './wish.svelte.ts'
 import { hasTurn, helpFor, reasonOf, refusesModel, saysNothing, statusOf, unreadOf, works } from './words.ts'
@@ -437,6 +445,19 @@ const draftId = $derived(conversation?.id ?? fresh)
 const draft = $derived(drafts.of(draftId))
 const text = $derived(draft?.text ?? '')
 const cards = $derived(draft?.along ?? [])
+/** Why no picture can go to this engine, if it says so. */
+const noPictures = $derived(noPicturesWith(talk?.harness ?? wish.about[engine]?.harness))
+const pictures = createFieldPictures({
+  pictures: untrack(() => services.pictures),
+  draft: () => draftId,
+  sign: () => JSON.stringify([text, sendSign, instead, choosing]),
+  denied: () => noPictures,
+  isFree: () => outgoing === undefined,
+  tell: (words) => (goesNow = words),
+  report: (words, id = draftId) => report(id, words),
+  isBusy: () => isBusy,
+  send: () => go(),
+})
 /** The name after a `/` that the engine didn't list. A path has more than one `/`. */
 const unknown = $derived.by(() => {
   const name = /^\/([^\s/]+)(\s|$)/.exec(text)?.[1]
@@ -448,6 +469,8 @@ let outgoing = $state.raw<{
   id: string
   text: string
   along: Card[]
+  /** The ids of its pictures. */
+  shown: string[]
   key: string
   /** It is the first message of a new one. */
   begins?: boolean
@@ -759,7 +782,11 @@ $effect(() => {
   adds.touch()
 })
 const removeSign = $derived(
-  JSON.stringify([conversation?.id, cards.map(({ title, text }) => [title, text])]),
+  JSON.stringify([
+    conversation?.id,
+    cards.map(({ title, text }) => [title, text]),
+    pictures.list.map(({ key }) => key),
+  ]),
 )
 $effect(() => {
   void removeSign
@@ -812,15 +839,17 @@ function remove(event: MouseEvent, at: number) {
 }
 
 /** Puts them back into the field, and says which cards didn’t come with them. */
-function restore(id: string, texts: readonly string[], along: readonly Card[] = []) {
-  return notPutBack(drafts.putBack(id, texts, along))
+function restore(id: string, texts: string[], along: Card[], shown: Picture[]) {
+  return notPutBack(drafts.putBack(id, texts, along, takenBack(id, shown)))
 }
 
-function notPutBack({ replaced, over }: { replaced: string[]; over: string[] }) {
+function notPutBack({ replaced, over, unseen }: ReturnType<typeof drafts.putBack>) {
   const list = (titles: string[]) => titles.map((title) => `“${exactly(title)}”`).join(', ')
   return [
     replaced.length && `Not put back, because a newer card is there: ${list(replaced)}.`,
     over.length && `Not put back, at most ${mostCards} cards go with a message: ${list(over)}.`,
+    unseen.length &&
+      `Not put back, at most ${mostPictures} pictures go with a message: ${list(unseen)}.`,
   ]
     .filter(Boolean)
     .join(' ')
@@ -839,10 +868,18 @@ function send(event: Event) {
   if (phase === 'sending' || adding || isAnswering || !sends.allows(event)) return
   // The one that nobody answered comes first.
   if (phase === 'unknown' && outgoing && isStill(outgoing)) return void deliver()
-  if (!draft?.text.trim()) return focusField()
+  if (!text.trim() && pictures.list.length === 0) return focusField()
   // The line about the field says why.
-  if (!isKnown) return
+  if (!isKnown || pictures.keeps()) return
+  go()
+}
+
+/** What was pressed for goes now, or once its pictures are there. */
+function go() {
+  if (!draft || isBusy) return
   const { text, key, along = [] } = draft
+  const shown = pictures.kept.map(({ id }) => id)
+  const ids = shown.length > 0 ? shown : undefined
   if (instead && ownForm) {
     const kept = drafts.of(`${conversation?.id} ${instead}`)?.text
     return void answer(instead, { values: withOwn(ownForm, kept, text) }, text)
@@ -850,7 +887,7 @@ function send(event: Event) {
   if (instead) return void answer(instead, { answer: 'no', message: text }, text)
   if (conversation) {
     const { id } = conversation
-    outgoing = { id, text, along, key, send: () => talks.write(id, text, key, along) }
+    outgoing = { id, text, along, shown, key, send: () => talks.write(id, text, key, along, ids) }
     return void deliver()
   }
   const place = wish.place(product)
@@ -876,6 +913,7 @@ function send(event: Event) {
     key,
     place,
     ...(along.length > 0 && { along }),
+    ...(ids && { pictures: ids }),
     ...(product && { product }),
     // Flab’s own words, as they were put in, would make a long name that says little.
     ...(product && text === lookPrompt.trim() && { title: `A look at ${product}` }),
@@ -887,15 +925,17 @@ function send(event: Event) {
     ...(making && { makes: { ...(making.tool && { tool: making.tool }) } }),
     ...(making?.workspace && { workspace: { name: making.workspace } }),
   }
-  outgoing = { id: fresh, text, along, key, begins: true, send: () => talks.begin(wanted) }
+  outgoing = { id: fresh, text, along, shown, key, begins: true, send: () => talks.begin(wanted) }
   void deliver()
 }
 
-/** The person still sees it here, as it was sent. */
-const isStill = ({ id, text, along }: { id: string; text: string; along: Card[] }) =>
+/** The person still sees it here, as it was sent. A picture that Flab doesn’t have yet is one more. */
+const isStill = ({ id, text, along, shown }: NonNullable<typeof outgoing>) =>
   id === draftId &&
   drafts.of(id)?.text === text &&
-  JSON.stringify(drafts.of(id)?.along ?? []) === JSON.stringify(along)
+  JSON.stringify(drafts.of(id)?.along ?? []) === JSON.stringify(along) &&
+  pictures.kept.map(({ id }) => id).join() === shown.join() &&
+  pictures.list.length === shown.length
 
 // What the person replaced is never sent after them.
 $effect(() => {
@@ -918,8 +958,9 @@ async function deliver() {
   if (result.result === 'done') {
     outgoing = undefined
     phase = 'writing'
+    services.pictures.sent(mine.shown)
+    drafts.sent(mine.id, mine.text, mine.along, mine.shown)
     if (!mine.begins) {
-      drafts.sent(mine.id, mine.text, mine.along)
       if (conversation?.id === mine.id) written = result.conversation
       return
     }
@@ -927,11 +968,11 @@ async function deliver() {
     // Somebody writes another new one, such as in another workspace. What is there stays with it.
     const at = document.activeElement?.closest('.strip.new')
     const isElsewhere = !making && !!at && at !== root
-    drafts.sent(mine.id, mine.text, mine.along)
     // What “Work on this” put there meanwhile is for a new one.
     if (!making) services.dropWorkOn()
     // In the same go as the switch below, so that the field keeps its words and the cursor.
     const left = isElsewhere ? undefined : drafts.carry(made.id, services.isNotes, mine.id)
+    if (!isElsewhere) services.pictures.carry(made.id, mine.id)
     wish.done()
     // The next conversation begins with the default again, as after “My folder”.
     if (inFlab) wish.chosen = undefined
@@ -951,7 +992,14 @@ async function deliver() {
     return
   }
   phase = result.result === 'unknown' ? 'unknown' : 'writing'
-  report(mine.id, reasonFor(result))
+  const isAboutPictures =
+    result.result === 'refused' && services.pictures.refused(mine.id, result.reason)
+  report(
+    mine.id,
+    isAboutPictures
+      ? 'Not sent: Flab doesn’t have every picture of it any more. Above the field it says which.'
+      : reasonFor(result),
+  )
   if (phase === 'unknown') return
   outgoing = undefined
   // Such as a file that isn't there any more. The person sees what there is now.
@@ -1075,18 +1123,22 @@ const ownForm = $derived.by(() => {
 /** The conversations whose words are on their way with an answer. Nobody sends them twice. */
 let onTheirWay = $state.raw<ReadonlySet<string>>(new Set())
 const isAnswering = $derived(Boolean(conversation && onTheirWay.has(conversation.id)))
+/** No message can go right now, and this passes by itself. */
+const isBusy = $derived(phase === 'sending' || adding || isAnswering || !isKnown)
 $effect(() => {
   const takesWords = asking?.kind === 'permission' || ownForm !== undefined
   const id = asking && takesWords && !answered.has(keyOf(asking.id)) ? asking.id : undefined
-  const isEmpty = !text.trim() && cards.length === 0
+  // An answer is only words.
+  const more = cards.length + pictures.list.length
+  const isEmpty = !text.trim() && more === 0
   const words = draft?.instead
   untrack(() => {
     if (!id) instead = undefined
-    else if (isEmpty || (words === id && cards.length === 0)) instead = id
+    else if (isEmpty || (words === id && more === 0)) instead = id
     // Another one than the words were for. They stay, and wait as a message does.
-    else if (instead !== id || cards.length > 0) instead = undefined
+    else if (instead !== id || more > 0) instead = undefined
     // The draft remembers it for when the person comes back to this conversation.
-    if (id && !isEmpty && (instead || cards.length > 0)) drafts.answers(draftId, instead)
+    if (id && !isEmpty && (instead || more > 0)) drafts.answers(draftId, instead)
   })
 })
 $effect(() => {
@@ -1190,7 +1242,7 @@ async function stop(event: MouseEvent, andSend: boolean) {
   if (!conversation || !talk || isStopping || !(andSend ? asks : stops).allows(event)) return
   const { id } = conversation
   const { turn = 0 } = talk
-  const texts = waiting.map(({ text }) => text)
+  const waited = waiting.map(({ text, pictures }) => ({ text, ...(pictures && { pictures }) }))
   const hadCards = waiting.some(({ along }) => along?.length)
   stopping = { id, turn }
   report(id)
@@ -1203,8 +1255,8 @@ async function stop(event: MouseEvent, andSend: boolean) {
   if (stopping?.id === id) stopping = undefined
   let failed = result.reason ? visibly(result.reason) : 'Flab didn’t answer, so it may still work.'
   // Better twice than not at all.
-  if (result.result === 'unknown' && !andSend && texts.length > 0) {
-    putBack(id, texts.map((text) => ({ text })))
+  if (result.result === 'unknown' && !andSend && waited.length > 0) {
+    putBack(id, waited)
     failed += ' What waited is in the field too, and it may have been sent.'
     // Only Flab has them, and its answer didn’t arrive.
     if (hadCards) failed += ' Its cards aren’t: add them again.'
@@ -1212,12 +1264,13 @@ async function stop(event: MouseEvent, andSend: boolean) {
   report(id, failed)
 }
 
-function putBack(id: string, messages: Pick<TakenBack, 'text' | 'along'>[]) {
+function putBack(id: string, messages: Omit<TakenBack, 'id'>[]) {
   if (messages.length === 0) return ''
   const note = restore(
     id,
     messages.map(({ text }) => text),
     messages.flatMap(({ along = [] }) => along),
+    messages.flatMap(({ pictures = [] }) => pictures),
   )
   if (conversation?.id !== id) return note
   // A second Enter on “Stop” would send it.
@@ -1473,16 +1526,29 @@ $effect(() => {
                       ? `${engineName} doesn’t have the model ${visibly(talk.chosen_model)}.`
                       : [`${reasonOf(talk.held)}.`, help].filter(Boolean).join(' ')}
                   {/if}
-                  <span class="cut" title={visibly(message.text)}>{visibly(message.text)}</span>
+                  {#if message.text}
+                    <span class="cut" title={visibly(message.text)}>{visibly(message.text)}</span>
+                  {/if}
                   {#if message.along?.length}
                     <span class="cut">
                       With it: {message.along.map(({ title }) => exactly(title)).join(', ')}
                     </span>
                   {/if}
                 </p>
+                {#if message.pictures?.length}
+                  <WaitingPictures
+                    conversation={conversation.id}
+                    list={message.pictures}
+                    {talks}
+                    {pictures}
+                    refuses={guard.refuses}
+                  />
+                {/if}
                 <button
                   aria-disabled={!asks.ready}
-                  aria-label="Take back “{visibly(message.text.slice(0, 60))}”"
+                  aria-label="Take back “{message.text
+                    ? visibly(message.text.slice(0, 60))
+                    : visibly(message.pictures?.[0] ? nameOf(message.pictures[0]) : '')}”"
                   onclick={(event) => takeBack(event, message)}
                 >
                   Take back
@@ -1590,17 +1656,23 @@ $effect(() => {
       <!-- The field names it already, and the conversation says where it began. -->
       <p class="words from-next" role="status">{fromNext}</p>
       <!-- In sight only where a question takes the room of the cards. -->
-      {#if cards.length > 0}
+      {#if cards.length + pictures.list.length > 0}
         <p id="{id}-along-count" class="going words">
-          {cards.length === 1 ? '1 card goes along.' : `${cards.length} cards go along.`}
+          {goAlong(cards.length, pictures.list.length)}
         </p>
       {/if}
       <!-- Nothing more can be said once its copy or all of it goes. -->
       <!-- While a question is open, it gets the room, until somebody goes to the field. -->
       <div
-        class={['field', isCompact && 'compact']}
+        class={[
+          'field',
+          isCompact && 'compact',
+          pictures.list.length > 0 && 'full',
+          pictures.isOver && 'over',
+        ]}
         data-field
         bind:this={box}
+        {@attach pictures.takes}
         hidden={talk?.closing !== undefined}
       >
         <!-- It gives way before the question does, and the field never does. -->
@@ -1612,6 +1684,7 @@ $effect(() => {
             refuses={guard.refuses}
             onRemove={remove}
           />
+          <PicturesAlong {pictures} {removes} refuses={guard.refuses} />
         </div>
         <textarea
           {id}
@@ -1646,6 +1719,7 @@ $effect(() => {
               Point
             </button>
           {/if}
+          <AddPicture id="{id}-picture" {pictures} denied={noPictures} refuses={guard.refuses} />
           <AddSelected
             id="{id}-add"
             selected={selected.length}
@@ -1715,8 +1789,8 @@ $effect(() => {
             class={['round send', instead && text.trim() && 'says']}
             aria-label={instead && text.trim() ? undefined : 'Send'}
             title={instead && text.trim() ? undefined : 'Send (Enter)'}
-            aria-disabled={phase === 'sending' || adding || isAnswering || !sends.ready || !text.trim() || !isKnown}
-            aria-describedby={cards.length > 0 ? `${id}-along-count` : undefined}
+            aria-disabled={phase === 'sending' || adding || isAnswering || !sends.ready || (!text.trim() && pictures.list.length === 0) || pictures.waits || !isKnown}
+            aria-describedby={cards.length + pictures.list.length > 0 ? `${id}-along-count` : undefined}
             onclick={send}
           >
             {#if instead && text.trim()}{ownForm ? 'Answer with this' : 'No, and send this'}{/if}
@@ -1728,12 +1802,14 @@ $effect(() => {
         id="{id}-hint"
         class={[
           'hint',
-          !(phase === 'sending' && !isSending) && !isAnswering && !(!conversation && !isShown && !unshown) && 'words',
+          !(phase === 'sending' && !isSending) && !isAnswering && !(!conversation && !isShown && !unshown) && !pictures.waits && 'words',
         ]}
         hidden={talk?.closing !== undefined}
       >
         {#if isAnswering || (phase === 'sending' && !isSending)}
           Sending…
+        {:else if pictures.waits}
+          It goes when the pictures are there.
         {:else if !conversation && !isShown && !unshown}
           Flab is loading the choices for this conversation. You can send it then.
         {:else if isWorking && waiting.length === 0 && !talk?.runs_on?.commands.length}
@@ -1789,6 +1865,16 @@ $effect(() => {
     onShow={(thing) => services.show(thing)}
     onClose={() => {
       showsAbout = false
+    }}
+  />
+{/if}
+{#if pictures.large}
+  <LargePicture
+    id="{id}-large"
+    name={pictures.large.name}
+    whole={pictures.large.whole}
+    onClose={() => {
+      pictures.large = undefined
     }}
   />
 {/if}
@@ -2044,7 +2130,7 @@ $effect(() => {
     font-weight: 600;
   }
 
-  .strip :global(.one button) {
+  .strip :global(.one button:not(.thumb)) {
     flex: none;
     min-height: 36px;
     padding: 0 14px;
@@ -2095,6 +2181,12 @@ $effect(() => {
   .field:has(textarea:focus) {
     border-color: var(--flab-selected-text);
     box-shadow: 0 0 0 3px var(--flab-selected-fill);
+  }
+
+  .field.over {
+    border-style: dashed;
+    border-color: var(--flab-selected-text);
+    background: var(--flab-selected-fill);
   }
 
   /* As a person sees it who uses other colours than those of the page. */
@@ -2187,7 +2279,7 @@ $effect(() => {
   }
 
   /* One thing leads. While Flab asks or offers something, that is it, and not an empty field. */
-  .strip:has(:global(.content .main)) .field:has(textarea:placeholder-shown) .send {
+  .strip:has(:global(.content .main)) .field:not(.full):has(textarea:placeholder-shown) .send {
     background: var(--flab-quiet);
     color: var(--flab-text-quiet);
   }
@@ -2199,7 +2291,7 @@ $effect(() => {
     background: currentColor;
   }
 
-  .send[aria-disabled='true']:not(.field:has(textarea:placeholder-shown) .send),
+  .send[aria-disabled='true']:not(.field:not(.full):has(textarea:placeholder-shown) .send),
   .stop[aria-disabled='true'],
   :is(.waiting, .content) [aria-disabled='true'] {
     opacity: 0.6;
@@ -2322,7 +2414,7 @@ $effect(() => {
     }
 
     .brief .send,
-    .brief :global(.add) {
+    .brief :global(:is(.add, .add-picture)) {
       display: none;
     }
   }
