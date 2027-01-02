@@ -26,7 +26,7 @@ use crate::Preparation;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
 use crate::asker::{Asker, Who};
 use crate::engine;
-use crate::git::trees::Left;
+use crate::git::trees::{Left, LeftOut};
 use crate::harness::opencode::is_placeholder_title;
 use crate::harness::{self, Description, ListCalls};
 use crate::models::{self, LONGEST_DESCRIPTION, fits, shown};
@@ -370,10 +370,20 @@ struct Gone {
     left_turns: Vec<usize>,
     /// How many turns there were then.
     turns_then: usize,
+    /// The tree of the folder as this left it, and what that doesn't have.
+    after: Option<(String, Vec<LeftOut>)>,
     /// What the conversation went on with before.
     session: Option<String>,
     fork: Option<Fork>,
     undone: bool,
+}
+
+/// What there was before somebody went back, and what that made of the folder.
+pub(super) struct Before {
+    pub keep: (String, Vec<LeftOut>),
+    pub left: (String, Vec<LeftOut>),
+    pub session: Option<String>,
+    pub fork: Option<Fork>,
 }
 
 /// A time that somebody went back, or undid that, as a page shows it. See
@@ -1081,6 +1091,7 @@ impl Talk {
                     going: Some(going),
                     end: None,
                     left_turns: Vec::new(),
+                    after: None,
                     turns_then: self.turns.len(),
                     session: self.session.clone(),
                     fork: self.fork.clone(),
@@ -1088,7 +1099,17 @@ impl Talk {
                 };
                 self.gone.push(gone);
             }
-            Event::BackDone { said, left, .. } => self.went_back(&said, left),
+            Event::BackDone {
+                said,
+                left,
+                tree,
+                left_out,
+            } => {
+                if let Some(gone) = self.gone.iter_mut().find(|gone| gone.said == said) {
+                    gone.after = tree.map(|tree| (tree, left_out));
+                }
+                self.went_back(&said, left);
+            }
             Event::BackFailed { said, reason } => {
                 if let Some(gone) = self.gone.iter_mut().find(|gone| gone.said == said) {
                     gone.end = Some(Err(reason));
@@ -1098,6 +1119,7 @@ impl Talk {
                         going: None,
                         end: Some(Err(reason)),
                         left_turns: Vec::new(),
+                        after: None,
                         turns_then: self.turns.len(),
                         session: None,
                         fork: None,
@@ -1491,12 +1513,18 @@ impl Talk {
             .and_then(|gone| gone.going.as_deref())
     }
 
-    /// What was decided when somebody went back as `back` says, and what the conversation went on
-    /// with before.
-    pub(super) fn before_going(&self, back: &str) -> Option<(&Going, Option<&str>, Option<&Fork>)> {
+    /// What was decided when somebody went back as `back` says, what that made of the folder, and
+    /// what the conversation went on with before.
+    pub(super) fn before_going(&self, back: &str) -> Option<Before> {
         let gone = self.gone.iter().find(|gone| gone.said == back)?;
         let going = gone.going.as_deref()?;
-        Some((going, gone.session.as_deref(), gone.fork.as_ref()))
+        let left = gone.after.clone();
+        Some(Before {
+            keep: (going.keep.clone(), going.keep_left_out.clone()),
+            left: left.unwrap_or_else(|| (going.to.clone(), going.to_left_out.clone())),
+            session: gone.session.clone(),
+            fork: gone.fork.clone(),
+        })
     }
 
     /// The number of the turn that began with this message, if nothing left it behind.

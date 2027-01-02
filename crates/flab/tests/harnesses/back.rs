@@ -155,14 +155,20 @@ pub fn go_back(harness: &Harness, can: Result<(), &str>) -> Result<(), String> {
 
     let back = chat.look()?.backs[0].id.clone();
     require(chat.look()?.backs[0].can_undo, "it can't be undone")?;
+    // What somebody writes after going back stays also when that is undone.
+    write(&chat, "one.txt", b"mine\n")?;
     chat.say(What::Undo { back })?;
     runner = chat.runner()?;
-    gone(&chat, &mut runner, 2)?;
+    let left = gone(&chat, &mut runner, 2)?;
+    require(
+        left == [".env", "large.bin", "one.txt"] || left == ["one.txt"],
+        format!("undoing left {left:?}"),
+    )?;
     require(
         read(&chat, "shared.txt").as_deref() == Some("agent\nperson\nagain\nlater\n")
             && read(&chat, "two.txt").as_deref() == Some("two\n")
             && read(&chat, "new-name.txt").as_deref() == Some("same\n")
-            && read(&chat, "one.txt").is_none(),
+            && read(&chat, "one.txt").as_deref() == Some("mine\n"),
         "undoing didn't bring all back",
     )?;
 
@@ -172,7 +178,7 @@ pub fn go_back(harness: &Harness, can: Result<(), &str>) -> Result<(), String> {
     is_before_the_second(&chat)?;
     // A stop before the end was noted: another runner does the rest.
     chat.forget_from_last("back.done")?;
-    fs::remove_file(chat.files().join("one.txt")).map_err(|error| error.to_string())?;
+    write(&chat, "one.txt", b"mine\n")?;
     runner = chat.runner()?;
     gone(&chat, &mut runner, 3)?;
     is_before_the_second(&chat)?;

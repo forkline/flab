@@ -15,13 +15,17 @@ fn first(key: &str) -> Value {
     json!({"text": "Make one", "key": key, "product": "shop"})
 }
 
+fn with_model(mut new: Value) -> Value {
+    new["model"] = json!("mock/m");
+    new
+}
+
 /// Says yes to whatever is asked on the way.
 fn wait_for_turn(server: &Server, page: &Page, conversation: &str, turn: u64) -> Value {
     let path = format!("/api/conversations/{conversation}");
-    let mut last = Value::Null;
     let started = Instant::now();
     loop {
-        last = server.get(&path);
+        let last = server.get(&path);
         if last["state"] == "ready" && last["turn"] == turn {
             return last;
         }
@@ -99,7 +103,8 @@ fn a_person_goes_on_aside_and_back_with_opencode() {
     );
     let server = bench.serve();
     let page = Page::open(&bench, &server);
-    let (status, made) = page.post("/api/conversations", None, &first("a"));
+    let new = with_model(first("a"));
+    let (status, made) = page.post("/api/conversations", None, &new);
     assert_eq!(status, 200, "{made}");
     let made = id(&made);
     wait_for_turn(&server, &page, &made, 1);

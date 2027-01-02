@@ -710,8 +710,14 @@ impl<'a> Runner<'a> {
                 }
             },
         };
-        let trees = (going.keep.as_str(), going.to.as_str());
-        let left_out = (&going.keep_left_out[..], &going.to_left_out[..]);
+        let (expected, its_left_out) = going
+            .from
+            .as_ref()
+            .map_or((&going.keep, &going.keep_left_out), |(tree, out)| {
+                (tree, out)
+            });
+        let trees = (expected.as_str(), going.to.as_str());
+        let left_out = (&its_left_out[..], &going.to_left_out[..]);
         let left = match self.restore(trees, left_out).await {
             Ok(left) => left,
             Err(error) => {
@@ -741,6 +747,7 @@ impl<'a> Runner<'a> {
     /// kept, and the engine copied its history.
     async fn plan_back(&mut self, said: &str, what: &What) -> Result<Going> {
         let refused = |why: String| Error::Refused(why);
+        let mut from = None;
         let (turn, to, to_left_out, mut session, mut fork, cut) = match what {
             What::Back { before } => {
                 let turn = self.talk.turn_of(before);
@@ -753,14 +760,12 @@ impl<'a> Runner<'a> {
                 (Some(turn), to, to_left_out, None, None, cut)
             }
             What::Undo { back } => {
-                let went = self.talk.before_going(back);
-                let went = went.ok_or_else(|| {
+                let before = self.talk.before_going(back).ok_or_else(|| {
                     refused("Flab didn't keep what it would need to undo this".to_owned())
-                });
-                let (going, session, fork) = went?;
-                let (to, to_left_out) = (going.keep.clone(), going.keep_left_out.clone());
-                let (session, fork) = (session.map(str::to_owned), fork.cloned());
-                (None, to, to_left_out, session, fork, None)
+                })?;
+                from = Some(before.left);
+                let (to, to_left_out) = before.keep;
+                (None, to, to_left_out, before.session, before.fork, None)
             }
             _ => return Err(refused("this doesn't ask to go back".to_owned())),
         };
@@ -783,6 +788,7 @@ impl<'a> Runner<'a> {
             turn,
             keep: now.tree,
             keep_left_out: now.left_out,
+            from,
             to,
             to_left_out,
             session,

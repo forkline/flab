@@ -42,7 +42,7 @@ impl Left {
 }
 
 const SYMLINK: &str = "120000";
-const CHANGED: &str = "it changed while Flab was at it, so it stays as it is now";
+const CHANGED: &str = "it changed since, so it stays as it is now";
 const UNKEPT: &str = "something is at this path that no tree has, so it stays";
 const GONE: &str = "its content of then isn't there any more, because Git removed it";
 

@@ -496,7 +496,7 @@ The conversation tool colours code itself, with about 300 lines: comments, words
 - Before anything changes, Flab keeps a tree of the folder as it is, copies the history and writes `back.starting` into the record. After a stop in the middle, the next runner does the rest from that line: a file that is done is left alone.
 - Only what differs between the two trees is touched. Right before a file is replaced or removed, Flab compares it with what the tree of now has. What somebody wrote in between stays, and is named. Your agents have ended by then, but a program that one of them left running, your editor or a terminal can still write. A write in the moment between that look and the replacing is lost.
 - Commits, the Git index and branches stay as they are.
-- **It can be undone** until your next message, from the tree that was kept. Only the latest one.
+- **It can be undone** until your next message, from the tree that was kept. Only the latest one. Undoing changes only what is still as going back left it, so what you wrote since stays, and is named.
 - The record is only added to. The entries that were left stay readable, and a note says from which one.
 - **In your own folder it is refused,** and Flab offers to go on aside instead. Others write there too, and the trees don't have everything that is there.
 
