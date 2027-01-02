@@ -26,7 +26,7 @@ use tokio::sync::mpsc::UnboundedSender;
 use tokio::time::Instant;
 
 use adapter::{Adapter, Start, TRIED};
-pub use adapter::{CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION};
+pub use adapter::{CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, LIMIT};
 use claude::{Claude, LEFT};
 use lines::{Line, Lines};
 pub use mcp::Writing;

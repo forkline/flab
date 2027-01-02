@@ -62,6 +62,11 @@ It comes from the command, the answer to `initialize` and the answer that opens 
 - **OpenCode says 200,000 for a model whose size nobody told it,** and a model can have exactly that. So this one size comes with `size_unsure: true`: show `used`, and warn of nothing from it. After a summary that went through, OpenCode says nothing until the next turn, so what it said before is dropped ([experiment 133](../experiments/0133-how-full-an-engine-says-its-context-is.md)).
 - **For Claude Code only what the adapter marks as said of the session counts** ([0100](0100-claude-code-through-an-adapter-of-flabs-own.md#what-building-it-settled)). Records from before have a size that can be too large.
 
+**A summary and a limit go through the harness too,** and a description says whether it can tell them (`tell_summaries`, `tell_limits`). What a person sees is in [0061](0061-a-conversation.md#a-summary-and-a-limit).
+
+- **A summary** is ACP's `compaction_update`. OpenCode sends it only to a client that announces `session.compaction`, so Flab does, to every engine.
+- **A limit** is read from the error of the prompt. OpenCode names it there (`errorName`, such as `provider.quota` or one that ends in `-limit`), with `retryAfterMs`. For Claude Code the adapter puts it there.
+
 **The agent's list of tasks goes through the harness too** ([D14](../plans/workspace-and-harnesses.md), agreed on 1 January 2027). Both engines have it switched off, and switching it on gives the model a tool that it lacks otherwise. What a person sees of it is in [0061](0061-a-conversation.md#the-agents-list-of-tasks).
 
 - **Only for a conversation.** The same code starts the engine of a stage of a run and of "Try it". Those get the engine as it was.

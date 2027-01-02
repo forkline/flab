@@ -2421,6 +2421,13 @@ mod tests {
         summary(&mut talk, "completed");
         assert_eq!(context(&talk), None);
 
+        // The same in ACP's way, which it uses with a client that announces it.
+        fills(&mut talk, 90, 100);
+        let update = json!({"sessionUpdate": "compaction_update", "compactionId": "c",
+            "status": "completed"});
+        updates(&mut talk, "s1", update);
+        assert_eq!(context(&talk), None);
+
         // It goes with the session, and another process of the same session has it still.
         fills(&mut talk, 20, 100);
         opens(&mut talk, "s1");

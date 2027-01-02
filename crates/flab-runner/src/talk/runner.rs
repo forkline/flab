@@ -1392,6 +1392,11 @@ impl<'a> Runner<'a> {
                 return Err(error);
             }
             Err(error) => {
+                if let Some(limit) = session.limit_in(&error) {
+                    let until = limit.until;
+                    self.record(Event::LimitReached { until })
+                        .map_err(internal)?;
+                }
                 let mut words = engine::report(&self.recorder, &error);
                 if self.talk.a_picture_may_be_why() && !has_another_reason(&error) {
                     say_of_the_picture(&mut words);
@@ -1423,6 +1428,7 @@ fn has_another_reason(error: &acp::Error) -> bool {
     i32::from(error.code) == AUTH_REQUIRED
         || field("status").and_then(|status| status.as_u64()) == Some(429)
         || field("retryAfterMs").is_some()
+        || field(flab_claude::LIMIT).is_some()
         || name.is_some_and(|name| name == "provider.quota" || name.ends_with("-limit"))
 }
 

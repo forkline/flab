@@ -34,6 +34,9 @@ pub const CONTEXT_MARK: &str = "flab/context";
 pub const CONTEXT_OF_SESSION: &str = "session";
 /// They are none: what Claude Code says comes after this, and until then what it said last holds.
 pub const CONTEXT_FOLLOWS: &str = "follows";
+/// Under this in the data of the error of a prompt, the adapter says that a limit was reached, with
+/// `resetsAt` in seconds if `claude` named it.
+pub const LIMIT: &str = "flab/limit";
 
 /// The code of the answer to a prompt when `claude` can't be used any more. The runner sends
 /// nothing more to an adapter that says so.
@@ -157,6 +160,9 @@ pub struct Adapter {
     /// How often it was asked.
     asked: u64,
     setting: Option<Setting>,
+    /// When the limit that `claude` said is reached counts until, if it said a time. `None` while
+    /// it said of none that it is reached.
+    limit: Option<Option<u64>>,
     /// The model of the latest answer. Plan mode can use another than the one that was set.
     answering: String,
     /// What the session cost so far, as of the latest turn.
@@ -482,7 +488,8 @@ impl Adapter {
             "control_response" => self.response(&message["response"], &mut outcome),
             "control_cancel_request" => self.cancelled_by_claude(&message),
             "system" => self.system(&message),
-            "stream_event" | "rate_limit_event" | "command_lifecycle" | "keep_alive" => {}
+            "rate_limit_event" => self.limit_said(&message["rate_limit_info"]),
+            "stream_event" | "command_lifecycle" | "keep_alive" => {}
             other => self.skip(&format!("a message of the kind {other:?}")),
         }
         outcome
@@ -582,6 +589,11 @@ impl Adapter {
             Some("compact_boundary") if message["parent_tool_use_id"].is_null() => {
                 self.context_asked = None;
                 self.speaker = None;
+                // ACP's way to say that what is remembered was shortened.
+                let id = tools::cut(message["uuid"].as_str().unwrap_or("summary"), 100);
+                self.update(json!({
+                    "sessionUpdate": "compaction_update", "compactionId": id, "status": "completed",
+                }));
                 return self.usage(0, 0, CONTEXT_OF_SESSION);
             }
             _ => {}
@@ -603,6 +615,12 @@ impl Adapter {
             }
         }
         self.mode_now(&message["permissionMode"]);
+    }
+
+    /// What `claude` says of the limits of a subscription. Only the latest counts: one that is
+    /// reached ends the turn, and that turn says it.
+    fn limit_said(&mut self, info: &Value) {
+        self.limit = (info["status"] == "rejected").then(|| info["resetsAt"].as_u64());
     }
 
     fn state_now(&mut self, state: &Value) {
@@ -1082,7 +1100,10 @@ impl Adapter {
             "max_turn_requests"
         } else if failed {
             self.held = None;
-            return self.end_turn(Err(why()));
+            return match self.limit.take() {
+                Some(resets) => self.end_at_limit(&why(), resets),
+                None => self.end_turn(Err(why())),
+            };
         } else {
             match result["stop_reason"].as_str() {
                 Some("max_tokens") => "max_tokens",
@@ -1090,6 +1111,9 @@ impl Adapter {
                 _ => "end_turn",
             }
         };
+        if !failed {
+            self.limit = None;
+        }
         let mut held = Held { reason, tokens };
         if let Some(earlier) = self.held.take() {
             held.tokens.input = held.tokens.input.saturating_add(earlier.tokens.input);
@@ -1148,6 +1172,20 @@ impl Adapter {
             Ok(result) => self.reply(&id, result),
             Err(why) => self.refuse(&id, -32603, &why),
         }
+    }
+
+    /// A turn that failed because a limit is reached. The runner reads that from the data of the
+    /// error.
+    fn end_at_limit(&mut self, why: &str, resets: Option<u64>) {
+        let Some(id) = self.prompt.take() else { return };
+        self.cancelled = false;
+        let limit = match resets {
+            Some(resets) => json!({"resetsAt": resets}),
+            None => json!({}),
+        };
+        let error = json!({"code": -32603, "message": why, "data": {LIMIT: limit}});
+        self.to_client
+            .push(json!({"jsonrpc": "2.0", "id": id, "error": error}));
     }
 
     /// `claude` can't be used any more: whoever waits hears why.
@@ -1540,10 +1578,60 @@ mod tests {
         let asked = ends(a);
         let metadata = json!({"compact_metadata": {"trigger": "auto", "pre_tokens": 1}});
         system(a, "compact_boundary", metadata);
+        // In ACP's words, and before the context is taken back.
+        let told: Vec<_> = a
+            .to_client
+            .iter()
+            .map(|one| &one["params"]["update"])
+            .collect();
+        let summary = told
+            .iter()
+            .find(|one| one["sessionUpdate"] == "compaction_update");
+        assert_eq!(summary.expect("a summary")["status"], "completed");
         assert_eq!(usages(a), [(0, 0, 0.0, CONTEXT_OF_SESSION.to_owned())]);
         let said = json!({"totalTokens": 1, "maxTokens": 2});
         answers(a, &asked, "success", said);
         assert!(usages(a).is_empty());
+    }
+
+    #[test]
+    fn a_limit_that_claude_names_is_in_the_error_of_the_turn() {
+        let limit = |a: &mut Adapter, status: &str, more: Value| {
+            let mut info = json!({"status": status});
+            let all = info.as_object_mut().expect("an object");
+            all.extend(more.as_object().expect("an object").clone());
+            claude(
+                a,
+                &json!({"type": "rate_limit_event", "rate_limit_info": info}),
+            );
+        };
+        let fails = |a: &mut Adapter, id: u32| {
+            claude(
+                a,
+                &json!({"type": "result", "subtype": "success", "is_error": true,
+                    "result": "You've hit your limit"}),
+            );
+            let reply = a.to_client.iter().find(|one| one["id"] == id);
+            reply.expect("an answer")["error"]["data"].clone()
+        };
+        let mut adapter = open();
+        let a = &mut adapter;
+        prompt(a, 7);
+        limit(a, "rejected", json!({"resetsAt": 1_798_650_960_u64}));
+        assert_eq!(fails(a, 7), json!({LIMIT: {"resetsAt": 1_798_650_960_u64}}));
+
+        // Said once, and not again for a turn that fails for another reason.
+        prompt(a, 8);
+        assert_eq!(fails(a, 8), Value::Null);
+
+        // Without a time, and only while it is reached.
+        prompt(a, 9);
+        limit(a, "rejected", json!({}));
+        assert_eq!(fails(a, 9), json!({LIMIT: {}}));
+        prompt(a, 10);
+        limit(a, "rejected", json!({}));
+        limit(a, "allowed_warning", json!({}));
+        assert_eq!(fails(a, 10), Value::Null);
     }
 
     /// The longest description of Claude Code 2.1.358 had 1,436 characters. See

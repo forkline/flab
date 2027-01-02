@@ -73,6 +73,7 @@ const OPENCODE: Harness = Harness {
     // It has models that need no sign-in, so it can't say that nobody is signed in.
     signed_out: None,
     key: "OPENAI_API_KEY",
+    with_limits: |_| {},
     // Its server says it, which would run what its settings name.
     on_press: Some("data/opencode/opencode.db"),
 };
@@ -135,6 +136,11 @@ const CLAUDE: Harness = Harness {
     },
     signed_out: Some(false),
     key: "ANTHROPIC_API_KEY",
+    // Only a subscription is told of its limits. The token is made up.
+    with_limits: |variables| {
+        variables.retain(|(name, _)| *name != "ANTHROPIC_API_KEY");
+        variables.push(("CLAUDE_CODE_OAUTH_TOKEN", "made-up".into()));
+    },
     on_press: None,
 };
 
@@ -287,6 +293,7 @@ const SCRIPTED: Harness = Harness {
     quiet: |_| Vec::new(),
     signed_out: None,
     key: "",
+    with_limits: |_| {},
     on_press: None,
 };
 

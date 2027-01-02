@@ -63,6 +63,9 @@ pub struct Harness {
     pub signed_out: Option<bool>,
     /// A variable from which it takes a key.
     pub key: &'static str,
+    /// Changes the variables of `settings` so that the engine is signed in as somebody whose limit
+    /// it names.
+    pub with_limits: fn(&mut Vec<(&'static str, String)>),
     /// For one that only says after a press whether somebody is signed in: a file that its server
     /// makes in the home, and so shows that one has run.
     pub on_press: Option<&'static str>,
@@ -85,7 +88,7 @@ impl Harness {
         let dir = folder();
         let model = Model::new([])?;
         let mut command = Command::new((self.program)());
-        environment(&mut command, self, dir.path(), &model.model);
+        environment(&mut command, self, dir.path(), &model.model, false);
         // A file, so that nothing that holds a pipe open can keep the test waiting.
         let said = dir.path().join("version");
         let out = fs::File::create(&said).map_err(|error| error.to_string())?;
@@ -126,9 +129,19 @@ pub fn folder() -> TempDir {
 }
 
 /// All that the engine gets, and whatever starts it.
-fn environment(command: &mut Command, harness: &Harness, dir: &Path, model: &FakeModel) {
+fn environment(
+    command: &mut Command,
+    harness: &Harness,
+    dir: &Path,
+    model: &FakeModel,
+    limits: bool,
+) {
     empty_environment(command, dir);
-    command.envs((harness.settings)(dir, model));
+    let mut variables = (harness.settings)(dir, model);
+    if limits {
+        (harness.with_limits)(&mut variables);
+    }
+    command.envs(variables);
 }
 
 /// The same without anything of one engine.
@@ -422,6 +435,8 @@ pub struct Chat<'a> {
     turns: Cell<usize>,
     /// How many messages were held back, as far as a check expected it.
     held: Cell<usize>,
+    /// The engine is signed in as somebody whose limit it names.
+    limits: Cell<bool>,
 }
 
 impl<'a> Chat<'a> {
@@ -445,6 +460,7 @@ impl<'a> Chat<'a> {
             model: Model::new(script)?,
             turns: Cell::new(0),
             held: Cell::new(0),
+            limits: Cell::new(false),
         };
         // Flab's server, which the engine gets, opens this as its data folder.
         let data = fs::DirBuilder::new().mode(0o700).create(chat.path("data"));
@@ -523,8 +539,21 @@ impl<'a> Chat<'a> {
 
     fn command(&self, program: &Path) -> Command {
         let mut command = Command::new(program);
-        environment(&mut command, self.harness, self.dir.path(), self.model());
+        let limits = self.limits.get();
+        environment(
+            &mut command,
+            self.harness,
+            self.dir.path(),
+            self.model(),
+            limits,
+        );
         command
+    }
+
+    /// See [`Harness::with_limits`].
+    pub fn with_limits(self) -> Self {
+        self.limits.set(true);
+        self
     }
 
     /// Starts a runner, which keeps its engine until it is stopped.

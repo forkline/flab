@@ -13,11 +13,11 @@ use agent_client_protocol as acp;
 use agent_client_protocol::schema::ProtocolVersion;
 use agent_client_protocol::v1::ConnectionTo;
 use agent_client_protocol::v1::schema::{
-    CancelNotification, ClientCapabilities, ContentBlock, DeleteSessionRequest,
-    ElicitationCapabilities, ElicitationFormCapabilities, EnvVariable, ImageContent,
-    InitializeRequest, LoadSessionRequest, McpServer, McpServerStdio, Meta, NewSessionRequest,
-    PermissionOptionKind, PromptRequest, RequestPermissionRequest, SessionConfigKind,
-    SessionConfigOption, SessionConfigSelect, SessionConfigSelectOption,
+    CancelNotification, ClientCapabilities, ClientSessionCapabilities, CompactionCapabilities,
+    ContentBlock, DeleteSessionRequest, ElicitationCapabilities, ElicitationFormCapabilities,
+    EnvVariable, ImageContent, InitializeRequest, LoadSessionRequest, McpServer, McpServerStdio,
+    Meta, NewSessionRequest, PermissionOptionKind, PromptRequest, RequestPermissionRequest,
+    SessionConfigKind, SessionConfigOption, SessionConfigSelect, SessionConfigSelectOption,
     SessionConfigSelectOptions, SetSessionConfigOptionRequest, StopReason, SubagentCapabilities,
 };
 use base64::Engine as _;
@@ -406,6 +406,9 @@ impl<'a> Connected<'a> {
             let forms = ElicitationFormCapabilities::new();
             capabilities = capabilities.elicitation(ElicitationCapabilities::new().form(forms));
         }
+        // With this, an engine says when it shortens what it remembers.
+        let compaction = ClientSessionCapabilities::new().compaction(CompactionCapabilities::new());
+        capabilities = capabilities.session(compaction);
         let initialize =
             InitializeRequest::new(ProtocolVersion::V1).client_capabilities(capabilities);
         let about = engine.send_request(initialize).block_task().await?;
@@ -800,6 +803,11 @@ impl Session<'_> {
     pub fn cancel(&self) -> acp::Result<()> {
         self.engine
             .send_notification(CancelNotification::new(self.id.clone()))
+    }
+
+    /// The limit that a prompt ran into, if the error says in its fields that it did.
+    pub(crate) fn limit_in(&self, error: &acp::Error) -> Option<harness::Limit> {
+        self.harness.limit_in(error)
     }
 
     /// Why it can't be sent pictures, if it didn't say that it takes them.

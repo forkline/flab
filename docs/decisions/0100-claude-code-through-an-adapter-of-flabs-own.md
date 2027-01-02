@@ -177,6 +177,8 @@ From the first part of [H5](../plans/workspace-and-harnesses.md), how full the c
 - **It asks once after each `result`,** also of a turn that Claude Code began by itself. So it repeats no more than turns do, and nothing asks by a clock.
 - **No turn waits for the answer.** It goes out as a `usage_update` of its own. The one that comes with the turn's end has only the cost, and what was said before holds until the answer is there. If Claude Code can't say, the size is unknown. An answer of before another model, or of before a summary, is thrown away.
 - **A summary in the middle of a turn** (`compact_boundary`) takes back what was said: it is too much then, and the turn's end asks again.
+- **A summary is passed on in ACP's words,** as a `compaction_update`, also one that you asked for with `/compact`.
+- **A limit that stops a turn is in the error of that turn,** as `flab/limit` with `resetsAt`. Claude Code says it in a `rate_limit_event`, which it sends only to somebody with a subscription. Only one with the status `rejected` counts. A warning before the limit isn't shown.
 - **Each of these updates has a mark,** `flab/context` in `_meta`. A record without it is from the time of the window of a model, so its size isn't taken.
 - **A command's name is passed on whole or not at all,** because a cut one can't be sent. Its description keeps its beginning, up to 500 characters.
 - **Not on a press.** That would need a way from the page to the engine, and an engine that ended for being unused would have to start again. What a press shows is what was said after the latest turn.

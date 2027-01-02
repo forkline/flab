@@ -475,6 +475,8 @@ pub fn entry(entry: &Map<String, Value>) -> String {
                 "model" => "Model",
                 "branch" => "Branch",
                 "branch_failed" => "There is no branch",
+                "summary" => "Summarized here",
+                "limit" => return limit(get("until")),
                 other => other,
             };
             match get("text") {
@@ -485,6 +487,16 @@ pub fn entry(entry: &Map<String, Value>) -> String {
         // Nobody asked for what it thought.
         _ => String::new(),
     }
+}
+
+/// That a limit is reached, with the time on this computer's clock until which it counts.
+fn limit(until: Option<&str>) -> String {
+    let until = until.and_then(|until| until.parse::<Timestamp>().ok());
+    let Some(until) = until else {
+        return "  The limit is reached\n\n".to_owned();
+    };
+    let until = until.to_zoned(TimeZone::system());
+    format!("  Limit until {}\n\n", until.strftime("%H:%M"))
 }
 
 /// What it waits for, and how to go on.

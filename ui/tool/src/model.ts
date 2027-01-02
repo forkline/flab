@@ -1423,10 +1423,16 @@ export type Entry = {
         | 'model'
         | 'branch'
         | 'branch_failed'
+        /** The engine shortened what it remembers. */
+        | 'summary'
+        /** The turn ran into a limit of the engine. */
+        | 'limit'
         /** Only elsewhere: what it was given to do. */
         | 'task'
       text?: string
       by?: Asker
+      /** When the limit counts until, if the engine named a time. */
+      until?: string
     }
 )
 
