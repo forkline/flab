@@ -36,6 +36,7 @@ import GetsFull from './GetsFull.svelte'
 import { createGuard } from './guard.svelte.ts'
 import { goAlong, mostPictures, nameOf } from './kept-pictures.ts'
 import LargePicture from './LargePicture.svelte'
+import { notSentOf } from './left-behind.svelte.ts'
 import lookPrompt from './look.md?raw'
 import Made from './Made.svelte'
 import ModeChoice from './ModeChoice.svelte'
@@ -103,6 +104,8 @@ interface Props {
   isAlone?: boolean
   /** It is on the page that makes a tool, which shows beside it what was made. */
   making?: Making | undefined
+  /** Goes up each time that the person wants a new one, also where there is none yet. */
+  newAsked?: number | undefined
   /** Shows another one, or the form for a new one. */
   onChoose(conversation: Ref | null, isBegun?: boolean): void
   /** Shows what it changed, beside it. Missing where there is no room for that. */
@@ -131,6 +134,7 @@ let {
   asksBelowTool = false,
   isAlone = false,
   making,
+  newAsked = 0,
   onChoose,
   onChange,
   onAside,
@@ -237,6 +241,8 @@ $effect(() => {
   const name = inFlab ? FLAB : product
   // A Flab repository that was just set up comes with other products.
   if (inFlab) void [services.products, services.productsRead]
+  // Another new one looks anew, as after any other conversation.
+  void fresher
   untrack(() => void wish.look(name))
 })
 
@@ -596,6 +602,8 @@ $effect(() => {
   if (conversation || !live || making) return
   const name = product
   const work = services.workOn?.ref.id
+  // Another new one gets them again.
+  void fresher
   untrack(() => services.keepNotes(name, work))
 })
 
@@ -637,6 +645,8 @@ $effect(() => {
 
 /** Where the words of a conversation are that doesn't exist yet. */
 const fresh = $derived(making?.draft ?? newOne)
+/** Goes up when another new one takes the place of one whose first message is still on its way. */
+let fresher = $state(0)
 const draftId = $derived(conversation?.id ?? fresh)
 const draft = $derived(drafts.of(draftId))
 const text = $derived(draft?.text ?? '')
@@ -649,7 +659,11 @@ interface Outgoing {
   key: string
   /** For the first message of a new one: what was chosen for it. */
   begins?: { sign: string; files: string }
+  /** The work item that a new one is for. */
+  work?: TalkServices['workOn']
   send(): Promise<Talked>
+  /** What becomes of it, as soon as it is on its way. */
+  sent?: Promise<Talked>
 }
 /** What was sent and not answered yet. */
 let outgoing = $state.raw<Outgoing>()
@@ -896,7 +910,7 @@ const sendSign = $derived(
 )
 const isFromTool = $derived(draft?.from !== undefined)
 const enter = createEnter({
-  draft: () => draftId,
+  draft: () => `${draftId} ${fresher}`,
   // Only what it sends, and not where the button is.
   does: () =>
     JSON.stringify(
@@ -1144,9 +1158,16 @@ let letsWait = false
 /**
  * What the person sent while the message before it was still on its way, or while Flab was still
  * looking at the folder. It goes by itself then, if it is still what the field holds, and for the same
- * conversation. `seen` is what was chosen below the field, which must not be something else by then.
+ * conversation. `seen` is what was chosen below the field, which must not be something else by then, and
+ * no more `cards` may go with it.
  */
-let next = $state.raw<{ id: string; text: string; waits: boolean; seen?: string }>()
+let next = $state.raw<{
+  id: string
+  text: string
+  waits: boolean
+  seen?: string
+  cards?: number
+}>()
 const goesNext = $derived(next !== undefined && next.id === draftId && next.text === text)
 $effect(() => {
   if (!next || phase === 'sending') return
@@ -1156,7 +1177,7 @@ $effect(() => {
     return
   }
   if (!goesNext || isBusy) return
-  const { waits, seen } = next
+  const { waits, seen, cards: along } = next
   const place = seen !== undefined && !wish.problem ? wish.place(product) : undefined
   if (seen !== undefined && !place && isLooking) return
   untrack(() => {
@@ -1164,6 +1185,8 @@ $effect(() => {
     if (instead || !canSend) return
     if (place && (seenNow !== seen || addsSomething))
       return report(fresh, 'Look at where it works, below the field, and send it again.')
+    if (along !== undefined && along !== cards.length)
+      return report(fresh, 'Look at what goes with it, above the field, and send it again.')
     letsWait = waits
     if (!pictures.keeps()) go()
   })
@@ -1207,6 +1230,11 @@ function send(event: Event, waits = false) {
     return void deliver()
   if (!canSend) return focusField()
   letsWait = waits
+  // Right after “New conversation”, what goes along and the folder aren't there yet.
+  if (!isKnown && !conversation) {
+    next = { id: fresh, text, waits, seen: seenNow, cards: cards.length }
+    return
+  }
   // The line about the field says why.
   if (!isKnown || pictures.keeps()) return
   go()
@@ -1286,7 +1314,8 @@ function go() {
     ...(making?.workspace && { workspace: { name: making.workspace } }),
   }
   const begins = { sign: wish.sign(product), files: wish.files(product) }
-  outgoing = { id: fresh, text, along, shown, key, begins, send: () => talks.begin(wanted) }
+  const item = making ? undefined : services.workOn
+  outgoing = { id: fresh, text, along, shown, key, begins, work: item, send: () => talks.begin(wanted) }
   void deliver()
 }
 
@@ -1401,8 +1430,12 @@ async function deliver() {
   drafts.goes(mine.id)
   isPale = onSending(shown)
   if (mine.begins) void tick().then(() => stood !== undefined && comeDown(stood))
-  const result = await mine.send()
+  mine.sent = mine.send()
+  const result = await mine.sent
   if (outgoing !== mine) return
+  // Whoever is somewhere else by now doesn’t find these words among others that they write there.
+  if (mine.begins && !making && result.result !== 'done' && (conversation || writesElsewhere()))
+    return leave(mine)
   if (result.result === 'done') {
     outgoing = undefined
     phase = 'writing'
@@ -1417,8 +1450,7 @@ async function deliver() {
     }
     const made = result.conversation.ref
     // Somebody writes another new one, such as in another workspace. What is there stays with it.
-    const at = document.activeElement?.closest('.strip.new')
-    const isElsewhere = !making && !!at && at !== root
+    const isElsewhere = !making && writesElsewhere()
     // What “Work on this” put there meanwhile is for a new one.
     if (!making) services.dropWorkOn()
     // In the same go as the switch below, so that the field keeps its words and the cursor.
@@ -1468,6 +1500,54 @@ async function deliver() {
   outgoing = undefined
   // Such as a file that isn't there any more. The person sees what there is now.
   if (mine.begins) lookAgain()
+}
+
+/** Another new one is what the person sees or writes, such as in another workspace. */
+function writesElsewhere() {
+  const at = document.activeElement?.closest('.strip.new')
+  if (at) return at !== root
+  const isSeen = (one: Element | undefined) => one?.checkVisibility() === true
+  return !isSeen(root) && [...document.querySelectorAll('.strip.new')].some(isSeen)
+}
+
+/**
+ * The person is somewhere else than where this first message began, and that counts. It goes on by
+ * itself, the conversation that it makes is only in the list, and what they write stays where it is.
+ */
+function leave(mine: Outgoing) {
+  const draft = drafts.leaves(mine.id)
+  // They sent this one too, and for the same conversation.
+  const isAfter = goesNext && !instead && pictures.list.length === pictures.kept.length
+  const after = isAfter ? drafts.takes(mine.id) : undefined
+  next = undefined
+  outgoing = undefined
+  phase = 'writing'
+  onSending(null)
+  if (draft && mine.sent) void services.left.goes(draft, mine.sent, after)
+}
+let newBefore = untrack(() => newAsked)
+$effect(() => {
+  if (newAsked === newBefore) return
+  newBefore = newAsked
+  untrack(() => {
+    if (phase !== 'sending' || !outgoing?.begins || making) return
+    const { work } = outgoing
+    leave(outgoing)
+    // The next one begins as usual. What was put there since is for it.
+    if (services.workOn === work) services.dropWorkOn()
+    wish.done()
+    if (inFlab && !services.workOn) wish.chosen = undefined
+    services.notesSent()
+    fresher += 1
+  })
+})
+
+/** Only what the person presses brings such words back, because they may write something else here. */
+function takeUp(one: (typeof services.left.notSent)[number]) {
+  const left = services.left.putBack(fresh, one)
+  report(fresh, left && notPutBack(left))
+  sendsLater()
+  focusField()
 }
 
 // Only once each time that Flab is back: if it answers with an error, asking faster doesn't help.
@@ -2270,6 +2350,14 @@ $effect(() => {
             </button>
           {/if}
         </div>
+      {/if}
+      {#if isNew && !making}
+        {#each services.left.notSent as one (one.draft.key)}
+          <div class="one problem wrong" role="alert">
+            <span>{notSentOf(one)}</span>
+            <button onclick={() => takeUp(one)}>Put it in the field</button>
+          </div>
+        {/each}
       {/if}
       {#if comesBack}
         <p class="one problem wrong" role="alert">

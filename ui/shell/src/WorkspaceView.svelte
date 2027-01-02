@@ -1006,6 +1006,7 @@ $effect(() => {
               onTalked?.(slot.tool.from === 'flab' ? 'chosen' : 'in a tool')
             }}
             onTogglePin={(name) => board.togglePin(slot, name)}
+            newAsked={board.fresh[slot.id]}
             onTalk={(ref, isBegun) => {
               board.setTalk(slot, ref)
               onTalked?.(isBegun ? 'begun' : 'chosen')

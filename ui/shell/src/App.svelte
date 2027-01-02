@@ -112,6 +112,7 @@ import { Drafts, mostCards, mostComments } from './talk/drafts.svelte.ts'
 import Finder from './talk/Finder.svelte'
 import { createGoalCards } from './talk/goal.ts'
 import { bringTo } from './talk/keyboard.ts'
+import { LeftBehind, notSentOf } from './talk/left-behind.svelte.ts'
 import { createNotesCard } from './talk/notes-card.svelte.ts'
 import { Pictures } from './talk/pictures.svelte.ts'
 import { SET_UP, type SetUp } from './talk/set-up.ts'
@@ -121,7 +122,7 @@ import { loadTheme } from './themes.ts'
 import { act as askFlab } from './tool-commands.svelte.ts'
 import { folderOf, isAdded, nameIn } from './tools.ts'
 import { keepUnsent, unsent } from './unsent.ts'
-import { exactly, quoted, visibly } from './visibly.ts'
+import { exactly, named, quoted, visibly } from './visibly.ts'
 import Where from './Where.svelte'
 import WorkspaceFile from './WorkspaceFile.svelte'
 import Workspaces from './Workspaces.svelte'
@@ -2331,7 +2332,8 @@ function openNotes(work: Work, show: NotesShow = 'text', answer?: (changed: bool
 
 /** The form for a new conversation, which says what it will work on. Nothing is sent. */
 async function workOn(work: Work) {
-  workOnNext = work
+  // Another one each time, also for the same item: what goes out now keeps its own.
+  workOnNext = { ...work }
   await showTalk(null)
   await goalCards.add(work)
 }
@@ -2853,7 +2855,6 @@ interface Done {
 }
 
 /** Words of somebody else that Flab says in one line. They can be as long as a tool likes. */
-const named = (text: string) => quoted(text.length > 80 ? `${text.slice(0, 79)}…` : text)
 
 /** What Flab says after a tool did this, so that nothing happens unseen. */
 async function doneBy(action: string, target: Ref, values: ActionValues): Promise<Done | undefined> {
@@ -3055,12 +3056,25 @@ const isInSight = (element: Element) => {
 }
 
 const drafts = new Drafts()
+const pictures = new Pictures(drafts, () => api.talks)
+const left: LeftBehind = new LeftBehind({
+  drafts,
+  pictures,
+  talks: () => api.talks,
+  tell: (one) => {
+    // A new one in sight says it.
+    const all = document.querySelectorAll('.strip.new')
+    if ([...all].some((strip) => strip.checkVisibility())) return
+    say(notSentOf(one), 'Show it', newTalk)
+  },
+})
 const talk: Services['talk'] = {
   get talks() {
     return api.talks
   },
   drafts,
-  pictures: new Pictures(drafts, () => api.talks),
+  pictures,
+  left,
   get products() {
     return products.value ?? []
   },

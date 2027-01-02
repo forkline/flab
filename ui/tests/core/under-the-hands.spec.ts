@@ -9,6 +9,7 @@ import {
   choose,
   ended,
   field,
+  letItAsk,
   menu,
   openChoice,
   openList,
@@ -112,6 +113,7 @@ test('no letter comes from a tool, and none while something is asked', async ({ 
   const bench = await create({ talk: [[asks('cargo test'), { say: 'Fine.' }]] })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Try it')
   await expect(
     strip(page)
@@ -301,6 +303,7 @@ test('Enter waits if a question has just begun to take the words', async ({ page
   })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Try it')
   await expect(talk(page).getByText('I begin.')).toBeVisible()
   await field(page).focus()

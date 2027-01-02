@@ -25,6 +25,7 @@ The first release.
 - A message that you write while the agent works goes into its turn: the agent reads it between two steps and goes on. With `Ctrl+Enter`, or “Let it wait”, it goes when the turn is over. The message says what became of it, also after “Stop”. “Stop” stands in the place of “Send” while nothing is typed, and after it “Go on” is one press. Where an engine can't take one, it waits.
 - A message stands in the conversation as soon as you press Enter, pale until Flab has it, and the field is free for the next one. If it fails, its words are in the field again.
 - Enter counts at once for what you wrote, also right after “New conversation”, and a press on a row of the list always opens it, also while the rows move.
+- Where you go right after Enter wins: the conversation that you began appears in the list and doesn't open over what you write next. If its message couldn't go, “Put it in the field” brings its words back.
 - The magnifier above the list finds in the list itself: first titles, at once, and then what was said, with the passage. Arrows and Enter open one.
 - After “Stop”, “Go on” is there also when the page was loaded again.
 - The bar at the left is as narrow in every workspace, unless you choose another place for it in “Settings”.
