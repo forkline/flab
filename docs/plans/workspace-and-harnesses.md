@@ -2,7 +2,9 @@
 
 **Agreed on 30 December 2026.** Nothing here is built yet, but the engines were tried: records [96](../experiments/0096-what-opencode-can-do-beyond-a-turn.md) and [97](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md). [The order of work](#the-order-of-work) says what comes when, and [what is still open](#what-is-still-open) what has to be decided before which part.
 
-**The goal:** what a person does in [T3 Code](https://t3.codes) on the desktop in a day, they can do in Flab, with Claude Code and OpenCode in equal depth. Other harnesses come later, without changing the core or the page.
+**This plan is about one workspace of Flab, and not about what Flab is.** Work should give the same feeling as T3 Code. Flab goes further: it has Today, Runs, Factories and Tools beside Work, workspaces that you make yourself, and tools that extend all of them, Work too.
+
+**The goal in Work:** what a person does in [T3 Code](https://t3.codes) on the desktop in a day, they can do in Flab, with Claude Code and OpenCode in equal depth. Other harnesses come later, without changing the core or the page.
 
 Two tracks reach it, and they meet at each milestone:
 
@@ -15,10 +17,12 @@ On 31 December 2026 both were used side by side for the first time ([record 151]
 
 ## What parity means here
 
-**In Work, it's the same way of working.** Agreed on 2 January 2027: whoever works in Work has the same things in the same places, the same order of steps and the same calm as in T3 Code. It isn't equal in everything, because Flab has more: tools, factories, private copies. What only Flab has stays out of the way until somebody wants it.
+**Work gives the same feeling as T3 Code.** Agreed on 2 January 2027: whoever works there finds the same things in the same places, the same order of steps and the same calm. Until then the rule was "the same work, not the same screens".
 
-- **Where the two differ and no reason is written down, Flab does it as T3 Code does.** Until then the rule was the other way round: the same work was enough, on other screens.
-- The other workspaces aren't measured by T3 Code.
+- **Where the two differ in Work and no reason is written down, Flab does it as T3 Code does.**
+- **That is where Work begins, and not where it ends.** You add your own tools, arrange it anew, or make another workspace from it. T3 Code's way is the arrangement that comes with Flab.
+- **Being extended goes before being alike.** What a tool can be is built as a tool, such as the change and its review, so that anybody can replace it. Nothing is built into the page only because T3 Code has it there.
+- **The other workspaces go their own way.** T3 Code is no measure for them, and likeness in Work takes nothing away from them.
 - Flab keeps its own themes, words and code.
 
 A row of the table is finished when it is in one of these states, or "Later" with its version:
@@ -271,6 +275,8 @@ The parts of the next milestone don't wait for this. What it finds is repaired b
 
 **It's done** when somebody who knows T3 Code does the day in Work without looking for anything, no task takes longer, and each difference that is left has its reason. What is still open after five rounds goes to a person, with pictures of both.
 
+**Each round also extends Work:** a tool of one's own is added to it, and it is arranged anew. Both have to work as well as before the repairs.
+
 Each round is a record in `docs/experiments/`.
 
 ### The tasks and their targets
@@ -329,7 +335,7 @@ What T3 Code released since then is read too, and is no part of this plan until 
 
 | Risk | What we do |
 | --- | --- |
-| We copy a product and lose our own | Only Work is like T3 Code. Your own tools and factories stay, and open beside a conversation. A row may end as "No". |
+| We copy a product and lose our own | Only Work feels like T3 Code, and it can be extended like every workspace. The other workspaces and your own tools go further than T3 Code does. A row may end as "No". |
 | The page is rebuilt by several people at once | Milestone 1 begins after the open branches are merged. Until then only 0a, 0c, the core of W3 and the window's side of W4. |
 | Engines change under us | Recordings, tried versions, and unknown messages are kept and counted |
 | A long list and a large diff are slow | Both are measured with 1,000 conversations and 10,000 changed lines before they are merged |
