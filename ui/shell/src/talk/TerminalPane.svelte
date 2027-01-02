@@ -99,17 +99,23 @@ function connect(terminal: Terminal, screen: Screen, host: HTMLElement, isNew: b
   return line
 }
 
+/** Nobody pressed a key in it yet, and already no tool may take the keyboard. */
+function enter(screen: Screen) {
+  screen.focus()
+  if (document.activeElement instanceof HTMLElement)
+    keyboard.brought(document.activeElement, performance.now())
+}
+
 /** What was typed meanwhile goes into the shell, and so does the keyboard. */
 function goTo(line: TerminalLine) {
   const typed = take()
   if (typed) line.type(typed)
-  if (document.activeElement === early || isCalled) line.screen.focus()
+  if (document.activeElement === early || isCalled) enter(line.screen)
   isCalled = false
   isReady = true
 }
 /** Somebody asked for the keyboard here, before there was something to give it to. */
 let isCalled = false
-let isMaking = false
 
 function take() {
   const typed = early?.value.replaceAll('\n', '\r') ?? ''
@@ -124,9 +130,16 @@ function type(line: TerminalLine, data: string, isAnswer: boolean) {
   if (data === '\r' || data === '\x04') void close(line.id)
 }
 
+/** A new one, with its screen first, as the shell begins in its size. */
 async function open() {
-  if (isMaking || terminals.isOpening || isFull) return
-  isMaking = true
+  if (terminals.isOpening || isFull) return
+  terminals.isOpening = true
+  await make()
+  terminals.isOpening = false
+  look()
+}
+
+async function make() {
   /** What is typed before the shell is there. */
   let before = ''
   let line: TerminalLine | undefined
@@ -134,7 +147,6 @@ async function open() {
     if (line) type(line, data, isAnswer)
     else if (!isAnswer) before += data
   }).catch(() => undefined)
-  isMaking = false
   if (!made) {
     terminals.problem = 'The terminal didn’t load. Load the page again.'
     return
@@ -143,19 +155,15 @@ async function open() {
   bring(host)
   screen.fit()
   before = take() + before
-  if (document.activeElement === early || isCalled) screen.focus()
+  if (document.activeElement === early || isCalled) enter(screen)
   const terminal = await terminals.add(screen.size)
   if (!terminal) {
     screen.close()
     host.remove()
-    const shown = terminals.shown && lines.get(terminals.shown)
-    if (shown) bring(hostOf(shown))
     return
   }
   line = connect(terminal, screen, host, true)
   if (before) line.type(before)
-  goTo(line)
-  look()
 }
 
 /** The one in front has a screen, and only that one reads on. */
@@ -163,7 +171,8 @@ function look() {
   const { shown, list } = terminals
   for (const [other, line] of lines) if (other !== shown || !isSeen) line.follow(false)
   const terminal = list.find((one) => one.id === shown)
-  if (!terminal || !isSeen) return
+  // The keyboard is for the one that comes.
+  if (!terminal || !isSeen || terminals.isOpening) return
   const line = lines.get(terminal.id)
   if (!line) return void show(terminal)
   bring(hostOf(line))
@@ -222,6 +231,7 @@ async function called() {
   if (isReady) return look()
   // What they type from now on is for the shell.
   early?.focus({ preventScroll: true })
+  if (early) keyboard.brought(early, performance.now())
   await terminals.ready()
   // The list can be older than the last look.
   if (terminals.list.length === 0) await open()
@@ -243,7 +253,7 @@ $effect(() => {
 $effect(() => void untrack(() => terminals.ready()))
 
 $effect(() => {
-  void [terminals.shown, terminals.list, isSeen]
+  void [terminals.shown, terminals.list, terminals.isOpening, isSeen]
   untrack(() => {
     // Another window closed it while this one didn't look.
     for (const one of lines.keys())
@@ -314,7 +324,7 @@ function drag(event: PointerEvent & { currentTarget: HTMLElement }) {
   if (event.button !== 0) return
   const edge = event.currentTarget
   edge.setPointerCapture(event.pointerId)
-  const from = (pane?.clientHeight ?? height) + event.clientY
+  const from = (pane?.offsetHeight ?? height) + event.clientY
   const off = on(edge, 'pointermove', ({ clientY }) => setHeight(from - clientY))
   const done = () => {
     off()
@@ -440,13 +450,12 @@ const stillWords = (still: StillRunning[]) =>
       <!-- svelte-ignore a11y_interactive_supports_focus -->
       <div class="tabs" role="tablist" aria-label="Terminals" onkeydown={move}>
         {#each terminals.list as terminal (terminal.id)}
-          {@const isShown = terminal.id === terminals.shown}
           <button
             id="{id}-tab-{terminal.id}"
             role="tab"
-            aria-selected={isShown}
+            aria-selected={terminal.id === terminals.shown}
             aria-controls="{id}-screens"
-            tabindex={isShown ? 0 : -1}
+            tabindex={terminal.id === terminals.shown ? 0 : -1}
             title={nameOf(terminal)}
             onclick={() => choose(terminal)}
           >

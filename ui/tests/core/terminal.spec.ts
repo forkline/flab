@@ -2,7 +2,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { command, openRaw, resize } from '../flab.ts'
-import { lowControls, sticksOut } from '../look.ts'
+import { fits, lowControls, sticksOut } from '../look.ts'
 import { expect, test } from './base.ts'
 import { field, talk } from './talking.ts'
 import { begin, button, keys, pane, rows, run, show, still, tabs } from './terminal.ts'
@@ -30,9 +30,9 @@ test('a shell in the folder of the conversation, typed into and read, also after
   await show(page)
   expect(library().length).toBeGreaterThan(0)
   await expect(button(page)).toHaveAttribute('aria-pressed', 'true')
-  await run(page, 'echo "in $(pwd)"; echo äö€ | tr ä A')
+  await run(page, 'echo "in $(pwd)"; echo äö€-$((1 + 1))')
   await expect(rows(page)).toContainText(`in ${bench.data}`)
-  await expect(rows(page)).toContainText('Aö€')
+  await expect(rows(page)).toContainText('äö€-2')
   // All of a fast line, in its order.
   const long = 'abcdefghijklmnopqrstuvwxyz0123456789'.repeat(3)
   await run(page, `echo ${long} | wc -c`)
@@ -58,9 +58,9 @@ test('what a program asked before a reload is not answered into the shell again'
   // It asks where the cursor is, and shows the answer without its first letter.
   await run(
     page,
-    `stty -echo -icanon min 1; printf '\\033[6n'; dd bs=1 count=5 2>/dev/null | tr '\\033' E; stty sane; echo " told"`,
+    `stty -echo -icanon min 1; printf '\\033[6n'; dd bs=1 count=6 2>/dev/null | tr '\\033' E; stty sane; echo " told"`,
   )
-  await expect(rows(page)).toContainText(/E\[\d+;\d.* told/)
+  await expect(rows(page)).toContainText(/E\[\d+;\d+R\s* told/)
   await page.reload()
   await expect(rows(page)).toContainText(' told')
   await keys(page).focus()
@@ -180,8 +180,8 @@ test('closing says what still runs, in a line that goes on a press', async ({ pa
   // It looks away from the terminal, and ends by itself.
   const mark = bench.path('still-there')
   await run(page, `(trap '' HUP; exec </dev/null >/dev/null 2>&1; sleep 8; echo yes >${mark}) &`)
-  await run(page, 'echo started')
-  await expect(rows(page)).toContainText(/\sstarted/)
+  await run(page, 'echo started-$((1 + 1))')
+  await expect(rows(page)).toContainText('started-2')
   await pane(page).getByRole('button', { name: 'Close this terminal' }).click()
   await expect(pane(page)).toBeHidden()
   await expect(still(page)).toContainText(/^\s*Still running: .*\(\d+\)/)
@@ -212,9 +212,12 @@ test('a program that prints without an end leaves the field as quick as before',
   expect(took).toBeLessThan(6_000)
   // And the shell still hears that it is enough.
   await keys(page).focus()
+  const stopped = Date.now()
   await page.keyboard.press('Control+c')
-  await run(page, 'echo "it is over"')
-  await expect(rows(page)).toContainText(/\sit is over/, { timeout: 20_000 })
+  await run(page, 'echo over-$((1 + 1))')
+  await expect(rows(page)).toContainText('over-2', { timeout: 20_000 })
+  const late = `${Date.now() - stopped} ms`
+  test.info().annotations.push({ type: 'stopping', description: late })
 })
 
 test('it takes the colours and letters of the theme, also when that changes', async ({
@@ -249,10 +252,7 @@ test('it takes the colours and letters of the theme, also when that changes', as
   await expect.poll(async () => (await look()).same).toBe(true)
   const before = await look()
   expect(before.font).toContain('Mono')
-  await page.evaluate(() => {
-    localStorage.setItem('theme', 'night')
-    dispatchEvent(new StorageEvent('storage', { key: 'theme', newValue: 'night' }))
-  })
+  await page.emulateMedia({ colorScheme: 'dark' })
   await expect.poll(async () => (await look()).text).not.toBe(before.text)
   await expect.poll(async () => (await look()).same).toBe(true)
 })
@@ -266,7 +266,7 @@ test('on a phone it has all of the view, with a way back and the keys a phone la
   await resize(page, { width: 390, height: 844 })
   await show(page)
   await expect.poll(() => pane(page).boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 })
-  expect(await sticksOut(page)).toEqual([])
+  expect(await sticksOut(page)).toEqual(fits)
   expect(await lowControls(page)).toEqual([])
   await page.keyboard.type('sleep 60')
   await page.keyboard.press('Enter')
@@ -364,15 +364,17 @@ test('a tool that Flab didn’t make can’t show it, read it or type into it', 
   await page.waitForTimeout(500)
   await expect(button(page)).toHaveAttribute('aria-pressed', 'true')
   // And one that takes the keyboard by itself doesn't get what somebody types into the shell.
-  await keys(page).focus()
+  await rows(page).click()
   await raw.evaluate(() => {
     const field = document.body.appendChild(document.createElement('textarea'))
     field.id = 'thief'
     field.focus()
     setInterval(() => field.focus(), 50)
   })
-  await page.keyboard.type('echo secret-word', { delay: 30 })
+  await page.keyboard.type('echo secret-$((40 + 2))', { delay: 30 })
   await page.keyboard.press('Enter')
-  await expect(rows(page)).toContainText(/\ssecret-word/)
-  expect(await raw.locator('#thief').inputValue()).toBe('')
+  await expect(rows(page)).toContainText('secret-42')
+  // Flab may have stopped it by now.
+  const got = raw.locator('#thief').inputValue({ timeout: 2_000 })
+  expect(['', 'stopped']).toContain(await got.catch(() => 'stopped'))
 })

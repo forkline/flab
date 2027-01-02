@@ -25,6 +25,7 @@ export class Terminals {
   /** The one of the list that is in front. */
   shown = $state<string>()
   isOpen = $state(false)
+  /** Until a new one has its screen, its place in the list brings it no other one. */
   isOpening = $state(false)
   /** How often somebody asked for the terminal. Each time it gets the keyboard. */
   calls = $state(0)
@@ -51,9 +52,10 @@ export class Terminals {
     // Without an answer, what is known stays.
     if (!here || mine !== this.#turn) return
     this.most = here.most
+    const isNone = this.list.length === 0 && this.calls > 0
     this.#set(here.terminals)
-    // All were closed somewhere else, or Flab was started again.
-    if (this.isOpen && here.terminals.length === 0 && !this.isOpening) this.#open(false)
+    // All were closed somewhere else, or Flab was started again. If there was none, one is coming.
+    if (this.isOpen && here.terminals.length === 0 && !isNone) this.#open(false)
   }
 
   /** Once for the page. */
@@ -90,10 +92,7 @@ export class Terminals {
 
   /** `size` says how many letters there is room for. */
   async add(size: TerminalSize) {
-    if (this.isOpening) return
-    this.isOpening = true
     const done = await this.#talks.openTerminal(this.conversation, size)
-    this.isOpening = false
     this.problem = whyNot(done)
     // Nobody knows whether it is there, so the list says it.
     if (done.result === 'unknown') void this.read()

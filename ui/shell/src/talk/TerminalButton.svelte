@@ -8,6 +8,7 @@ const { terminals }: { terminals: Terminals } = $props()
 const count = $derived(terminals.list.length)
 /** Shells that go on out of sight. */
 const hidden = $derived(terminals.isOpen ? 0 : count)
+const title = $derived(`${terminals.isOpen ? 'Hide' : 'Show'} the terminal (Ctrl+\`)`)
 </script>
 
 <button
@@ -16,7 +17,7 @@ const hidden = $derived(terminals.isOpen ? 0 : count)
   aria-label={hidden > 0 ? `Terminal, ${hidden} open` : 'Terminal'}
   aria-pressed={terminals.isOpen}
   aria-keyshortcuts="Control+`"
-  title="{terminals.isOpen ? 'Hide' : 'Show'} the terminal (Ctrl+`)"
+  {title}
   onclick={() => terminals.toggle()}
 >
   <Icon path="M4 5h16v14H4zM4 14.5h16" size={17} />
