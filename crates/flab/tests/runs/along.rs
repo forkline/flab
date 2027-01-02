@@ -147,6 +147,7 @@ fn of_more_than_20_kb_the_engine_reads_the_rest_and_nothing_that_is_on_no_card()
         "show_tool",
         "read_workspace",
         "show_workspace",
+        "look_at_page",
         "blocks_in_answers",
     ];
     let expected = [&["read_along"][..], &of_goal, &of_tools].concat();

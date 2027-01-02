@@ -31,8 +31,14 @@ path = "tests/recordings/tape.rs"
 name = "fake-app"
 path = "tests/fake_app/app.rs"
 
+# A stand-in for a browser that is told over two pipes what to do. See `tests/fake_browser`.
+[[example]]
+name = "fake-browser"
+path = "tests/fake_browser/browser.rs"
+
 [dependencies]
 anyhow.workspace = true
+base64 = "0.23"
 clap.workspace = true
 jiff.workspace = true
 flab-build.workspace = true
@@ -55,7 +61,6 @@ url = "2.5"
 zbus = { version = "=6.9.0", default-features = false, features = ["tokio"] }
 
 [dev-dependencies]
-base64 = "0.23"
 hmac = "0.13"
 flab-fake-model = { path = "../flab-fake-model" }
 rusqlite = { version = "0.44", features = ["bundled"] }

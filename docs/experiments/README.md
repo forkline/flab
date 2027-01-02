@@ -131,6 +131,7 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 171 | [Is the change of 25 files as quick to open with lines that can be unfolded?](0171-opening-the-change-of-25-files.md) | Yes: 130 to 151 ms after, 130 to 162 ms before. Folded files had no lines on the page before either. |
 | 172 | [Can Claude Code be given full access without beginning in it?](0172-full-access-without-beginning-in-it.md) | Yes, with `--allow-dangerously-skip-permissions`: it begins as ever and takes the mode when told to. Settings can still switch it off, and `deny` and `ask` rules stay. A hook of a repository can set the mode too, so the adapter sets it back. OpenCode has nothing like it over ACP, and its approvals don't say whether a rule of the person is behind them. |
 | 173 | [Can Flab know what is at a place in the page of a server beside a conversation?](0173-what-is-at-a-place-in-the-page.md) | The place and the size of the view always, with a sheet of its own over the page. The element only if the page has a script for it, and then within 1 ms. A picture not without a dialog of the browser. |
+| 174 | [What can take a picture of a local page for an agent, and go nowhere else?](0174-the-agent-takes-a-picture-of-the-page.md) | An installed Chromium, Chrome, Edge or Brave, told over pipes what to do, in about a second. Two walls together keep it at its one address. Firefox can't be kept there. Both engines give the model the picture. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

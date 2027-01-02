@@ -1227,7 +1227,8 @@ export interface WaitingComment {
   comment: string
 }
 
-/** A picture that a person sent with a message. `view.picture` gives it to Flab's own tool. */
+/** A picture that a person sent with a message. `view.picture` gives it to Flab's own tool, and those
+ * of pages that the agent looked at. */
 export interface Picture {
   id: string
   mime: string
@@ -1597,6 +1598,8 @@ export type Entry = {
       all_output?: Ref<'flab/evidence'>
       /** How long all of it is, for an operation of Flab. */
       bytes?: number
+      /** What it took a picture of, for `look_at_page`. Its name is the address. */
+      picture?: Pick<Picture, 'id' | 'width' | 'height' | 'name'>
       changes?: FileChange[]
     }
   | {

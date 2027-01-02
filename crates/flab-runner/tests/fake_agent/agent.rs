@@ -45,6 +45,8 @@ enum Step {
     Flab(String, Value),
     /// The same, and says nothing about it.
     FlabQuietly(String, Value),
+    /// The same as a tool call, as an engine shows it that passes on pictures too.
+    FlabShown(String, Value),
     /// Writes down how to start that server, for a test that misuses it.
     KeepServer(String),
     /// Reports this session cost.
@@ -117,6 +119,8 @@ static CANCELLED: AtomicBool = AtomicBool::new(false);
 static SLOW: AtomicU64 = AtomicU64::new(0);
 static LISTED: AtomicBool = AtomicBool::new(false);
 static ADDS: Mutex<Option<Adds>> = Mutex::new(None);
+/// How many calls it showed.
+static SHOWN: AtomicUsize = AtomicUsize::new(0);
 static ADDED: AtomicUsize = AtomicUsize::new(0);
 static CLOSES: Mutex<Option<Closes>> = Mutex::new(None);
 static CLOSED: AtomicUsize = AtomicUsize::new(0);
@@ -584,6 +588,24 @@ fn perform(step: Step, file: &str, permission: &Mutex<Receiver<Value>>) {
         Step::Flab(name, arguments) => say(&flab(&name, &arguments)),
         Step::FlabQuietly(name, arguments) => {
             flab(&name, &arguments);
+        }
+        Step::FlabShown(name, arguments) => {
+            let id = format!("flab-{}", SHOWN.fetch_add(1, Ordering::SeqCst));
+            update(json!({
+                "sessionUpdate": "tool_call", "toolCallId": id, "title": format!("flab_{name}"),
+                "kind": "other", "status": "in_progress", "rawInput": arguments,
+            }));
+            let answer = ask_server("tools/call", json!({"name": name, "arguments": arguments}));
+            let parts = answer["result"]["content"].as_array().cloned();
+            let parts = parts.unwrap_or_default().into_iter();
+            let content: Vec<_> = parts
+                .map(|part| json!({"type": "content", "content": part}))
+                .collect();
+            let failed = answer["result"]["isError"] == true;
+            update(json!({
+                "sessionUpdate": "tool_call_update", "toolCallId": id, "content": content,
+                "status": if failed { "failed" } else { "completed" },
+            }));
         }
         Step::KeepServer(path) => fs::write(path, server().to_string()).unwrap(),
         Step::Cost(amount) => update(json!({

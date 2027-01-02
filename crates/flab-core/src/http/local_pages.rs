@@ -2,7 +2,7 @@
 //!
 //! | Request | Result |
 //! | --- | --- |
-//! | `POST /api/local-pages` | Looks whether `{"address": "http://localhost:5173/"}` can be shown, and answers `{"id"}` for [`HOLDER`], or `{"refused": "flab"}`, `"silent"` or `"framing"`: [`Refused`] |
+//! | `POST /api/local-pages` | Looks whether `{"address": "http://localhost:5173/"}` can be shown, and answers `{"id"}` for [`HOLDER`], or `{"refused": "flab"}`, `"silent"` or `"framing"`: [`Refused`]. With `conversation`, the id of the one that it is beside, its agent may look at that server |
 //! | `GET /local-page/{id}` | A page without a script that holds the one frame with that address. It is there once |
 //!
 //! **Who may:** only Flab's own page with the person's session. Not a tool that the page asks for, not
@@ -13,9 +13,11 @@
 //! or to Flab. The policy of Flab's own page stays closed, and no tool learns the id of a holder.
 
 use std::collections::VecDeque;
+use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
+use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{Html, IntoResponse, Response};
 use axum::routing::post;
@@ -64,9 +66,13 @@ enum Refused {
 #[serde(deny_unknown_fields)]
 struct Wanted {
     address: String,
+    /// The conversation that the page is beside. Its agent may look at this server then.
+    #[serde(default)]
+    conversation: Option<String>,
 }
 
 async fn open(
+    State(core): State<Core>,
     Extension(by): Extension<Asker>,
     Extension(pages): Extension<LocalPages>,
     Json(wanted): Json<Wanted>,
@@ -81,6 +87,10 @@ async fn open(
     if address.port == pages.port {
         return reply(json!({"refused": Refused::Flab}));
     }
+    // Also if it can't be shown: the person asked for it, and a browser of its own needs no frame.
+    if let Some(conversation) = &wanted.conversation {
+        core.opened_beside(conversation, &address)?;
+    }
     match address.look(pages.port).await {
         Some(refused) => reply(json!({"refused": refused})),
         None => reply(json!({"id": pages.hold(address)?})),
@@ -89,7 +99,7 @@ async fn open(
 
 /// An `http` address on this computer, which a policy can name.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Address {
+pub(crate) struct Address {
     host: String,
     port: u16,
     /// From the first `/` on.
@@ -99,7 +109,7 @@ struct Address {
 impl Address {
     /// As a browser writes it: small letters, and nothing but ASCII. A name before the host is none,
     /// and neither is an IPv6 address, which no policy can name.
-    fn read(text: &str) -> Option<Self> {
+    pub(crate) fn read(text: &str) -> Option<Self> {
         let rest = text.strip_prefix("http://")?;
         if text.len() > LONGEST_ADDRESS || !text.bytes().all(|byte| byte.is_ascii_graphic()) {
             return None;
@@ -122,10 +132,23 @@ impl Address {
         })
     }
 
-    fn server(&self) -> String {
+    pub(crate) fn server(&self) -> String {
         match self.port {
             80 => self.host.clone(),
             port => format!("{}:{port}", self.host),
+        }
+    }
+
+    pub(crate) const fn port(&self) -> u16 {
+        self.port
+    }
+
+    /// Without what comes after `?` or `#`, where a word can be that signs in.
+    pub(crate) fn plain(&self) -> Self {
+        let path = self.rest.split(['?', '#']).next().unwrap_or("/");
+        Self {
+            rest: path.to_owned(),
+            ..self.clone()
         }
     }
 
@@ -167,6 +190,12 @@ impl Address {
             }
         }
         None
+    }
+}
+
+impl fmt::Display for Address {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "http://{}{}", self.server(), self.rest)
     }
 }
 
@@ -268,7 +297,7 @@ impl LocalPages {
             return StatusCode::NOT_FOUND.into_response();
         };
         let server = address.server();
-        let shown = escaped(&format!("http://{server}{}", address.rest));
+        let shown = escaped(&address.to_string());
         let page = format!(
             "<!doctype html>\n<meta charset=\"utf-8\">\n<title>{server}</title>\n\
              <style>html, body {{ height: 100%; margin: 0 }} iframe {{ display: block; width: 100%; \
