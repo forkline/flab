@@ -49,6 +49,19 @@ export async function chooseMode(page: Page, name: string) {
   await expect(modes(page)).toHaveCount(0)
 }
 
+/**
+ * Lets the scripted engine ask the person, as its own settings have it. A new conversation begins with
+ * full access, in which Flab would say yes before anybody sees the question. Before the engine was
+ * heard, the list has no name for that mode.
+ */
+export async function letItAsk(page: Page, inside = strip(page)) {
+  const list = inside.getByRole('dialog', { name: 'Mode', exact: true })
+  await pressToOpen(inside.getByRole('button', { name: /^Mode: / }), list)
+  const names = page.locator('.name').getByText(/^(As in its settings|build)$/)
+  await list.getByRole('menuitemradio').filter({ has: names }).click()
+  await expect(list).toHaveCount(0)
+}
+
 /** Before the first message. */
 export async function chooseEngine(page: Page, name: string) {
   await openChoice(page)
@@ -206,11 +219,17 @@ export const asks = (command: string, folder = '/copy', name: 'cwd' | 'workdir' 
 })
 
 /** A tool call that has ended. `run` prints into the engine's own answers, so it has no output. */
-export const ran = (id: string, title: string, output: string, exit = 0): Step => ({
+export const ran = (
+  id: string,
+  title: string,
+  output: string,
+  exit = 0,
+  sessionId = 's1',
+): Step => ({
   send: [
     'session/update',
     {
-      sessionId: 's1',
+      sessionId,
       update: {
         sessionUpdate: 'tool_call',
         toolCallId: id,

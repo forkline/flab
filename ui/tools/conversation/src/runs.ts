@@ -7,11 +7,11 @@
  */
 import { button, make, setText } from './make.ts'
 
-export type What = 'change' | 'read' | 'find' | 'web' | 'run' | 'use'
+export type What = 'change' | 'read' | 'find' | 'web' | 'look' | 'run' | 'use'
 
 export interface Did {
   what: What
-  /** The files of it, each of which counts once. */
+  /** The files of it, or the page, each of which counts once. */
   paths?: string[]
   added?: number
   removed?: number
@@ -29,6 +29,7 @@ const say: Record<What, (number: number) => string> = {
   read: (number) => `read ${count(number, 'file')}`,
   find: (number) => (number === 1 ? 'searched once' : `searched ${number} times`),
   web: (number) => `opened ${count(number, 'page')}`,
+  look: (number) => `looked at ${count(number, 'page')}`,
   run: (number) => `ran ${count(number, 'command')}`,
   use: (number) => `used ${number === 1 ? 'a tool' : `tools ${number} times`}`,
 }

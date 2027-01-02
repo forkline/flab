@@ -3,7 +3,7 @@ import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { chromium } from '@playwright/test'
 import { Bench, type Step } from './bench.ts'
-import { asked, asks, field, openTalk, press, write } from './talking.ts'
+import { asked, asks, field, letItAsk, openTalk, press, write } from './talking.ts'
 import { few, many, plans, tasksButton, tasksList } from './tasks.ts'
 
 const folder = join(
@@ -43,6 +43,7 @@ async function take(theme: string, width: number, state: string, steps: Step[]) 
   bench.changeSettings({ engines: { opencode: bench.engine('opencode', turns) } })
   await bench.serve()
   await openTalk(page, bench)
+  if (state === 'asks') await letItAsk(page)
   await write(page, 'How do we round?')
   if (state === 'none') {
     await press(page, 'Stop').waitFor()

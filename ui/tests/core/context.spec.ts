@@ -12,12 +12,12 @@ import {
   click,
   ended,
   field,
+  letItAsk,
   menu,
   modeButton,
   openChoice,
   openTalk,
   press,
-  silent,
   strip,
   talk,
   write,
@@ -192,7 +192,7 @@ test('once another model is chosen, nothing is said of the one before', async ({
     .getByRole('option', { name: /^Local Large/ })
     .click()
   await expect(choice(page)).toHaveText('Engine and model: OpenCode · Local Large')
-  await expect(modeButton(page)).toHaveText(`Mode: ${silent('build')}`)
+  await expect(modeButton(page)).toHaveText('Mode: Full access')
   await expect(line(page)).toHaveCount(0)
   await openChoice(page)
   await expect(menu(page)).toContainText('Context: not known')
@@ -213,6 +213,7 @@ test('the line gives way to an approval, whose buttons stay in view', async ({ p
   })
   await bench.serve()
   await openTalk(page, bench)
+  await letItAsk(page)
   await write(page, 'Run them')
   await asked(bench)
   const allow = press(page, 'Allow once')

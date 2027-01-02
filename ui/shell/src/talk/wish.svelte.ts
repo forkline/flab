@@ -2,7 +2,7 @@
 import { SvelteSet } from 'svelte/reactivity'
 import { Checks } from './checks.svelte.ts'
 import { type EngineShown, shownAs } from './engines.ts'
-import { firstModeOf, ownModeOf } from './mode.ts'
+import { firstModeOf } from './mode.ts'
 import { FLAB } from './set-up.ts'
 import type { Described, EngineAbout, NewPlace, Talks, Where } from './source.ts'
 
@@ -120,14 +120,12 @@ export class Wish {
   }
 
   /**
-   * The mode in which the conversation begins there if nobody chooses one, as far as Flab knows it. What
-   * makes something for Flab has another usual engine, and the mode of that one's own settings.
+   * The mode in which the conversation begins there if nobody chooses one, as far as Flab knows it.
    */
   ownMode(product: string) {
     const about = this.about[this.engine]
     const where = this.at(this.chosen === FLAB ? FLAB : product)
-    const modeOf = this.#usual ? ownModeOf : firstModeOf
-    return modeOf(this.engine, about, this.type(product), where)
+    return firstModeOf(this.engine, about, this.type(product), where)
   }
 
   /** What the engine could be asked for when it last began there. */

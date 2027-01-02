@@ -382,6 +382,7 @@ const announced = $derived(question ? `${service} asks you something.` : '')
   aria-label="Write to {service}"
   data-goes-on={(!guard.fromTool && !question) || undefined}
   data-types-on={(!guard.fromTool && !question) || undefined}
+  data-is-free={!question || undefined}
   onpointerdowncapture={guard.pointed}
   onkeydowncapture={guard.keyboard.touch}
   onfocusin={guard.cameIn}

@@ -9,6 +9,7 @@ import { open as openCommit } from './outward.ts'
 import {
   asks,
   choose as fromList,
+  letItAsk,
   more,
   openTalk,
   openWhere,
@@ -37,8 +38,14 @@ async function open(page: Page) {
   await expect(title(page)).toBeVisible()
 }
 
-async function ready(page: Page, bench: Bench, message = 'Round once, at the total') {
+async function ready(
+  page: Page,
+  bench: Bench,
+  message = 'Round once, at the total',
+  { doesAsk = false } = {},
+) {
   await openTalk(page, bench)
+  if (doesAsk) await letItAsk(page)
   await write(page, message)
   await expect(status(page)).toContainText('It’s your turn.')
 }
@@ -206,7 +213,7 @@ test('a press that comes too early makes nothing, and a question is said', async
     talk: [[{ say: 'So once.' }], [Bench.until('go'), asks('make'), 'answered']],
   })
   await bench.serve()
-  await ready(page, bench)
+  await ready(page, bench, undefined, { doesAsk: true })
   await open(page)
   const button = form(page).getByRole('button', { name: 'Make the work item' })
   // As a double click that was meant for something else would.
@@ -250,7 +257,7 @@ test.describe('on a phone', () => {
     const bench = await create({ talk: [[{ say: 'So once.' }], [asks('make'), 'answered']] })
     bench.write('shop/a-very-long-name-of-a-file-that-does-not-fit-on-a-phone.txt', 'x\n')
     await bench.serve()
-    await ready(page, bench)
+    await ready(page, bench, undefined, { doesAsk: true })
     await open(page)
     await choose(page, 'A run of a factory')
     await expect(form(page)).toContainText('a-very-long-name')

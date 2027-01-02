@@ -7,7 +7,7 @@ import { type Bench, expect, test } from './base.ts'
 import { approve, Bench as Benches, type Step } from './bench.ts'
 import { dialog, form, goTo, log } from './forms.ts'
 import { cost } from './panels.ts'
-import { asks, click, ended, field, openTalk, press, strip, write } from './talking.ts'
+import { asks, click, ended, field, letItAsk, openTalk, press, strip, write } from './talking.ts'
 
 const workspace = `title: My workspace
 layout:
@@ -52,7 +52,12 @@ flab.watch(async (_, view) => {
 `,
 }
 
-async function begin(page: Page, bench: Bench, text = 'Show what waits for me', isPhone = false) {
+async function begin(
+  page: Page,
+  bench: Bench,
+  text = 'Show what waits for me',
+  { isPhone = false, doesAsk = false } = {},
+) {
   bench.write('flab/workspaces/mine.yaml', workspace)
   bench.commit('flab')
   await bench.serve(undefined, [])
@@ -63,6 +68,7 @@ async function begin(page: Page, bench: Bench, text = 'Show what waits for me', 
     .getByRole('button', { name: 'Conversation' })
   if (isPhone) await tab.click()
   await expect(field(page)).toBeVisible()
+  if (doesAsk) await letItAsk(page)
   await write(page, text)
 }
 
@@ -380,7 +386,7 @@ test('a tool that is built after a question took its card leaves the answers alo
   })
   const build = await holdBuild(page)
   const building = page.waitForRequest('**/api/tools/plain/preview')
-  await begin(page, bench, 'Show me a thing')
+  await begin(page, bench, 'Show me a thing', { doesAsk: true })
   await building
   bench.let('ask')
   const allow = press(page, 'Allow once')
@@ -413,7 +419,7 @@ test('with the keyboard alone, on a phone, and with a long name', async ({ page,
       ],
     ],
   })
-  await begin(page, bench, 'What does each factory cost?', true)
+  await begin(page, bench, 'What does each factory cost?', { isPhone: true })
   const show = press(page, /^Open .* large$/)
   // Also while the agent goes on talking.
   await expect(show).toBeVisible()

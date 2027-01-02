@@ -14,6 +14,14 @@ const ASKS: Record<string, string> = {
   refuses: 'Refuses what you didn’t allow',
 }
 
+/**
+ * Flab's own modes, for an engine without one that asks nothing. No engine can call one of its modes
+ * so. See `docs/decisions/0100-claude-code-through-an-adapter-of-flabs-own.md`.
+ */
+const FULL_ACCESS = 'flab:full-access'
+/** Flab answers nothing, and the engine has no modes. */
+const AS_IT_IS = 'flab:own'
+
 const nameOf = ({ mode, name }: Mode) => name ?? mode
 
 /**
@@ -79,28 +87,38 @@ export function firstModeOf(
   const known =
     heard ??
     (elsewhere?.mode?.asks === 'never' ? elsewhere : undefined) ??
-    (elsewhere ? own.begins : (about?.at_first ?? freely(own.begins)))
+    (elsewhere ? own.begins : before(about?.at_first, own.begins))
   const isHere = own.isHere && !!heard
   const chosen = about?.chosen_mode
   if (chosen === undefined) {
     return { begins: known, isHere, from: 'usual' }
   }
   const modes = known?.modes ?? []
-  const last = [...modes, ...(own.begins?.modes ?? [])].find((one) => one.mode === chosen)
+  // The engine can have one of its own by now.
+  const isIt = (one: Mode) => (chosen === FULL_ACCESS ? one.asks === 'never' : one.mode === chosen)
+  const last = [...modes, ...(own.begins?.modes ?? [])].find(isIt)
   const begins = (last || own.begins) && { mode: last ?? own.begins?.mode, modes }
   return { begins: begins as Begins | undefined, isHere, from: last ? 'last' : 'usual' }
 }
 
-/** What an engine of which Flab heard only other sessions has for the person. */
-function freely(begins: Begins | undefined): ForPerson | undefined {
-  if (!begins) return
-  const free = begins.modes?.find((one) => one.asks === 'never')
-  return { ...begins, ...(free && { mode: free }) }
+/**
+ * What the person has with an engine of which Flab heard no session of theirs: what Flab knows of it,
+ * with the modes that other sessions had.
+ */
+function before(atFirst: ForPerson | undefined, begins: Begins | undefined): ForPerson | undefined {
+  const flabs = atFirst?.mode
+  if (!begins || (flabs && flabs.mode !== FULL_ACCESS)) return atFirst
+  const modes = begins.modes ?? []
+  const free = modes.find((one) => one.asks === 'never')
+  if (free || !flabs) return { ...begins, ...(free && { mode: free }) }
+  return modes.length ? { mode: flabs, modes: [...modes, flabs] } : atFirst
 }
 
 /** How much a mode asks, as the field says it. */
-export const plainly = (mode: Mode) =>
-  mode.asks === 'never' ? 'Full access' : (lastModeOf(mode) ?? '')
+export function plainly(mode: Mode) {
+  if (mode.asks === 'never') return 'Full access'
+  return mode.mode === AS_IT_IS ? 'As in its settings' : (lastModeOf(mode) ?? '')
+}
 
 const DOES: Record<string, string> = {
   changes: 'Asks you before it changes something',
@@ -111,11 +129,17 @@ const DOES: Record<string, string> = {
   refuses: 'Refuses what it would have to ask you',
 }
 
+/** Flab can't tell the person's own rules from those of the engine, and answers both. */
+const ALLOWS =
+  'Runs commands and changes files without asking, with all rights of your account. Flab says yes to what it asks, also where a rule of yours has it ask. What your rules forbid stays forbidden.'
+
 /**
  * What a mode does, in one line: in Flab's words if the engine says how much it asks, and else in the
  * engine's. Those stand in quotes, because they are no promise of Flab.
  */
-export function doesIn({ asks = '', description }: Mode) {
+export function doesIn({ mode, asks = '', description }: Mode) {
+  if (mode === FULL_ACCESS) return ALLOWS
+  if (mode === AS_IT_IS) return 'Asks you what its own settings have it ask'
   if (Object.hasOwn(DOES, asks)) return DOES[asks] as string
   return description ? quoted(description) : unsaid
 }

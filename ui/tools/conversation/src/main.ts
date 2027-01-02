@@ -400,6 +400,24 @@ main.addEventListener('keydown', (event) => {
   next.scrollIntoView({ block: 'nearest' })
 })
 
+/** What a press does something with, or what takes keys. */
+const pressed = 'a, button, input, textarea, select, label, summary, audio, video, [role="button"]'
+/** A browser selects a word at the second press only in a page that has the keyboard already. */
+const secondPress = 400
+let goesOn: ReturnType<typeof setTimeout> | undefined
+// Flab's field has the next letter, and no key has to be told to it. What was selected is for copying.
+addEventListener('click', ({ target, button, detail, defaultPrevented }) => {
+  if (defaultPrevented || button !== 0 || detail === 0) return
+  if (target instanceof Element && target.closest(pressed)) return
+  const place = document.activeElement
+  clearTimeout(goesOn)
+  goesOn = setTimeout(() => {
+    const isThere = document.hasFocus() && document.activeElement === place
+    if (isThere && (getSelection()?.isCollapsed ?? true)) flab.goOn()
+  }, secondPress)
+})
+addEventListener('pointerdown', () => clearTimeout(goesOn))
+
 // Finding words, and putting a passage at the field
 
 const find = finder({
@@ -416,6 +434,7 @@ const find = finder({
   },
   stand: () => setFollowing(false),
   inView,
+  done: () => flab.goOn(),
   leave() {
     const wasFollowing = following
     const place = [...inView()][0]

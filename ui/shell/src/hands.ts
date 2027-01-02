@@ -23,9 +23,8 @@ const fieldsInSight = () =>
         (one) => one.checkVisibility({ visibilityProperty: true }) && !one.closest('[inert]'),
       )
 
-/** `types`: a letter goes there. Otherwise somebody is done with something beside it. */
-function fieldFor(from: Element | null | undefined, types = false) {
-  const takes = types ? '[data-types-on]' : '[data-goes-on]'
+/** `takes` is where it may go: as it is, when somebody is done with something beside it. */
+function fieldFor(from: Element | null | undefined, takes = '[data-goes-on]') {
   const fields = fieldsInSight()
   const panel = from?.closest('[data-panel]')
   const field =
@@ -45,6 +44,18 @@ export function handBack(opener?: HTMLElement | null) {
   const field = fieldFor(opener)
   if (field) goTo(field)
   else opener?.focus({ preventScroll: true })
+}
+
+/**
+ * In a tool of Flab's own, the person pressed on mere text, or is done finding. So that the next letter
+ * is in the field, and no tool has to say what is typed in it.
+ */
+export function backFrom(panel: Element | undefined) {
+  const field = fieldFor(panel, '[data-is-free]')
+  if (!field) return
+  // Before the keyboard comes, which would look like one that `Tab` brought out of the tool.
+  field.dispatchEvent(new Event('flab:back', { bubbles: true }))
+  goTo(field)
 }
 
 /** The person chose this conversation from a list. If it asks something, its strip leads there. */
@@ -90,7 +101,7 @@ function typeOn(event: KeyboardEvent) {
   // Flab put the keyboard at this panel, because a tool showed something while somebody may type in it.
   if (target.matches('[id^="slot-"]')) return
   if (document.querySelector('dialog[open], :popover-open')) return
-  const field = fieldFor(target, true)
+  const field = fieldFor(target, '[data-types-on]')
   if (field) goTo(field)
 }
 

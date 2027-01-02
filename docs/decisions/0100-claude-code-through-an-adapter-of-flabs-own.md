@@ -37,7 +37,7 @@ The parts that it needs are [step 27](../plans/wave-4-the-working-day.md#step-27
 | --- | --- | --- | --- |
 | Writing in the folder | Doesn't ask | Asks, unless the mode or your rules allow it | The mode, next to the field |
 | Writing outside | Its shell doesn't ask | Asks, except in `bypassPermissions` | That a copy isn't protection, as before |
-| Mode at the start | Its own: it changes files and runs commands without asking, and asks for a few things, such as reading `.env` | In a conversation that you begin on Flab's page [the one that you chose last, or full access](#full-access-in-a-conversation-that-you-begin). Anywhere else the default in your settings | The mode, next to the field |
+| Mode at the start, except in a conversation that you begin on Flab's page, which has [the one that you chose last, or full access](#full-access-in-a-conversation-that-you-begin) | Its own: it changes files and runs commands without asking, and asks for a few things, such as reading `.env` | The default in your settings | The mode, next to the field |
 | "Reject" | Ends the turn | The agent goes on | For each engine what it does |
 | A message that you add while it works | Gets it between two steps. Nobody hears when. | The same, and says when the model reads it. One that comes while it writes its answer gets the next answer. | In the message, [what became of it](0061-a-conversation.md#a-message-for-the-turn-that-works) |
 | The same after "Stop" | Keeps it, and the model gets it with your next message | Gives it back, if the model hadn't got it | The same |
@@ -198,14 +198,31 @@ A conversation that a person begins in the field on Flab's page has, in this ord
 3. the default mode that their own Claude Code settings or their organisation's name,
 4. full access.
 
+**One that makes a tool or a workspace is no exception** (the owner, on the same day): "Ask an agent", "Ask for a change" and "Change with an agent". Full access is for the agent while it works. What Flab checks before a tool is kept, and what the finished tool may do, is as it was.
+
 The remembered one comes before the settings because it is the later choice, and it was made here. The settings come before full access because whoever wrote a default there has said what they want. **The `defaultMode` of a repository counts for none of it:** it doesn't widen anything, and doesn't make a conversation ask more than the field said either.
 
 - **How:** the adapter starts `claude` with `--allow-dangerously-skip-permissions`. The session then begins in its usual mode, and takes `bypassPermissions` when it is told to, before the first message ([experiment 172](../experiments/0172-full-access-without-beginning-in-it.md)). The other modes are as without it. Only the runner says that a conversation may have it, from what the core wrote down when a person began it.
 - **A narrower rule wins.** `disableBypassPermissionsMode` in any of Claude Code's settings switches full access off, also in those of a repository, which can narrow and not widen. As root, `claude` doesn't start with the option, so the adapter starts it once more without. In both cases the conversation begins in the mode that Claude Code takes by itself, the field shows that one, and the message goes.
 - **Your `deny` and `ask` rules stay,** because Claude Code keeps them in this mode too. So do its questions before a few commands that remove a home or a root folder, and the questions that an agent asks you.
 - **A repository can't set it from within.** A hook of a repository can answer an approval and set a mode with it, and with the option `claude` follows. If the mode becomes `bypassPermissions` and nobody chose that here, or allowed a plan in this turn after which it comes back, the adapter sets the one before again and writes it in the log. If Claude Code doesn't say by the end of the turn that it went back, the field shows full access until it does. What the same answer of the model had already started may have run by then, as a hook runs commands by itself anyway.
-- **Nothing else gets the option:** not a run or a stage of a factory, an automation, a conversation that the command line, a program, a tool or an agent begins, or one that makes a tool. Their mode is as it was. Nobody but a person on Flab's page can give a conversation full access: for everyone else the core refuses it.
+- **Nothing else gets the option:** not a run or a stage of a factory, an automation, or a conversation that the command line, a program, a tool or an agent begins. Their mode is as it was. Nobody but a person on Flab's page can give a conversation full access: for everyone else the core refuses it.
 - **A conversation that was there keeps its mode,** after a restart and after an update. Its list now offers full access too.
+
+### Full access where the engine has none
+
+Decided by the owner on 2 January 2027, for the same experience with OpenCode. It has no mode that asks nothing, and its own config could only force it above the person's rules ([experiment 172](../experiments/0172-full-access-without-beginning-in-it.md#opencode)).
+
+**So Flab answers.** While a conversation has Flab's "Full access", Flab says yes to each approval that the engine asks for, and no card appears. It is for every engine that offers no mode that asks nothing, and not for OpenCode by name. An engine that has one uses its own. The order, the remembering and who can choose it are [the same](#full-access-in-a-conversation-that-you-begin), and everybody else is refused it, also before the engine was heard.
+
+- **The engine stays in the mode that it is in,** for OpenCode "Build". Choosing one of its modes ends full access. In "Plan" nothing is answered for you.
+- **The yes is for this once, never "always".** So nothing of it is written into the engine, and the next request after you chose another mode is a question again, also in the middle of a turn. If an engine offers no yes for once, you are asked.
+- **What you forbid stays forbidden.** A `deny` rule refuses before there is a request.
+- **What you want to be asked isn't asked with full access.** This differs from Claude Code. OpenCode's request is the same for a rule of yours as for one of its own, and it doesn't say which rule it was. Choose "Build" to be asked what your rules name.
+- **Only an approval of a tool is answered.** An agent's questions to you, Flab's own before a push, a pull request or deleting, and everything that isn't clearly an approval still come to you.
+- **The conversation shows the step** with what ran, as in each other mode. Its record says that full access allowed it (`permission.allowed`), where a person's answer has `permission.answered`.
+- **A question that is open when you choose full access stays open** until you answer it.
+- **"End of the day" begins as the engine does,** also when you press its button, because it has no field that would say the mode. That goes for Claude Code too.
 
 ### What changes something in Flab
 

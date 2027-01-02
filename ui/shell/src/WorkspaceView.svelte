@@ -633,6 +633,13 @@ async function bringBack(id: number) {
   document.getElementById(`slot-${id}`)?.focus({ preventScroll: true })
 }
 
+/** The conversation that a page is beside, if it has begun. */
+function besides(): string | undefined {
+  const talking = board.talking()
+  const talk = talking && board.talk(talking)
+  return talk?.id
+}
+
 /** The page of a server on this computer is beside a conversation, and what one writes on it goes there. */
 function commentsOnPage(): Comments | undefined {
   const talking = board.talking()
@@ -944,6 +951,7 @@ $effect(() => {
               id={slot.id}
               address={slot.web}
               api={services.api}
+              conversation={besides()}
               comments={commentsOnPage()}
               mark={slot.mark}
               onMarked={() => (slot.mark = undefined)}

@@ -162,6 +162,7 @@ export const inPreview = {
   // Going somewhere in Flab, and other panels
   choose: 'press',
   commands: 'press',
+  'goes-on': 'press',
   'new-work': 'press',
   terminal: 'press',
   select: 'press',
@@ -280,6 +281,8 @@ interface Options {
   onPointed?(part: Part | null): void
   /** It can find words in what it shows. */
   onFinds?(): void
+  /** The person is done with what takes keys in it. Only from a tool of Flab's own. */
+  onGoesOn?(): void
   /** The user pressed the keys for finding words inside the tool. */
   onFind?(): void
   /** Opens an address, or shows it to the person first. True if it was opened. */
@@ -477,6 +480,10 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     setStatus('ready')
     if (message.type === 'alive') return
     if (message.type === 'finds') return options.onFinds?.()
+    if (message.type === 'goes-on') {
+      if (isOwn && !isPreview) options.onGoesOn?.()
+      return
+    }
     if (message.type === 'stop') return ongoing.get(message.id)?.end.abort()
     if (message.type === 'got') return took(message.id)
     if (message.type === 'pointed') {

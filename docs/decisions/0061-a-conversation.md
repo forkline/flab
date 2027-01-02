@@ -24,6 +24,7 @@ The process that holds an engine must not be the page or the core, or a restart 
 | `repo.git`, `worktree` or `files` | The private copy, or the empty folder | |
 | `trees.git` | [What that folder held before and after each turn](#the-change-of-each-turn) | The runner |
 | `pictures/` | [The pictures of its messages](#pictures-in-a-message) | The core |
+| `looks/` | [What its agent looked at](0111-the-page-of-a-server-on-this-computer.md#the-agent-looks-at-it-too): the addresses that you opened beside it, and the last pictures | The core and `flab mcp` |
 | `engine/<n>.log` | What the engine wrote to stderr after its nth start | The engine |
 | `lock`, `runner.log`, `agent.json`, `operations.jsonl` | As in a run | |
 | `shown.jsonl`, `shown/`, `tools/` | [Tools that its agent made](0015-three-ways-to-make-a-tool.md#the-agent-that-you-talk-to-can-make-one-too): what was shown and decided, the last revisions, and what the agent is writing | The core and `flab mcp` |
@@ -554,7 +555,7 @@ Flab has one small reader for code, `@forkline/flab-tool/syntax`, and one set of
 
 **What a photo can give away is removed** before anything keeps it: EXIF with the place, the time and the device, XMP, IPTC, comments, small preview pictures and whatever follows the end. A person doesn't see any of this when they look at the photo, and would send it to a provider without knowing. No pixel changes, and the colour profile and which way up stay. Of a moving picture the frames stay, how long each shows and how often it all plays. The name of the file is kept to show it, and isn't sent to the engine.
 
-**The page gets it back** from `GET /api/conversations/{id}/pictures/{picture}`, with the same rights as the conversation, and only a picture that a message of it names. The content type follows from the bytes, with `nosniff` and a policy under which it is never run as a page. The page asks with its key and shows what it got, so its own policy allows `blob:` for images.
+**The page gets it back** from `GET /api/conversations/{id}/pictures/{picture}`, with the same rights as the conversation, and only a picture that a message of it names, or that its agent took of a page. The content type follows from the bytes, with `nosniff` and a policy under which it is never run as a page. The page asks with its key and shows what it got, so its own policy allows `blob:` for images.
 
 **Whether an engine takes pictures, it says itself:** `promptCapabilities.image` in ACP, which is [`take_pictures` of its description](0007-acp-for-engines.md#a-harness-describes-itself), with the reason if not. It never follows from a name. Before the first session with OpenCode, nobody knows, so the message is accepted, and held with the reason if the engine can't. Once it is known, such a message is refused.
 

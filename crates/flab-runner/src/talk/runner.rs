@@ -23,7 +23,7 @@ use super::pictures::{PICTURES, Picture, WithBytes, get as get_picture};
 use super::said::{self, BeginsIn, Fork, Pen, Place, Prompt, What, keep_steps_out, prompt};
 use super::same;
 use super::shows::Shows;
-use super::state::{Answer, Closing, Talk, stop_came_to};
+use super::state::{Answer, Closing, Talk, allows_once, stop_came_to};
 use super::turns;
 use super::wide::Wide;
 use crate::access::{self, Access, Server};
@@ -35,7 +35,7 @@ use crate::engine::{
 use crate::git::checkout::{self, Copied};
 use crate::git::trees::{Left, LeftOut, Pace, Store, Taken};
 use crate::harness::{ENGINE_ENDED, by_command, opencode};
-use crate::models::{self, Spot};
+use crate::models::{self, FULL_ACCESS, Spot};
 use crate::prepare;
 use crate::record::{
     self, Event, Going, Joined, Mode, Moment, Recorder, Settled, Stopped, TREE_FORMAT, TreeMoment,
@@ -126,6 +126,8 @@ struct Runner<'a> {
     shutdown: CancellationToken,
     /// For how long the next message has waited for trees already.
     waited: Duration,
+    /// Flab's full access just said yes to something, so the engine goes on.
+    allowed: bool,
 }
 
 /// Until when to read for a tree that somebody waits for: a little less, so that what was read can
@@ -248,6 +250,7 @@ impl<'a> Runner<'a> {
             context,
             shutdown: context.shutdown.child_token(),
             waited: Duration::ZERO,
+            allowed: false,
         };
         runner.record(Event::RunnerStarted {
             runner_pid: std::process::id(),
@@ -1263,7 +1266,7 @@ impl<'a> Runner<'a> {
                     Some(request) = asked.recv() => {
                         // Nobody asked for anything yet, and the engine may wait for this.
                         let mut open = Vec::new();
-                        self.take(request, &mut open)?;
+                        self.take(request, &mut open, None)?;
                         self.cancel_all(&mut open)?;
                     }
                 }
@@ -1326,7 +1329,16 @@ impl<'a> Runner<'a> {
             let name = had.name.as_deref().unwrap_or(&had.mode);
             let name = models::in_quotes(name, 100);
             let refused = format!("the engine doesn't go back to the mode “{name}”");
-            let why = self.enter_mode(session, &had.mode, &refused).await?;
+            // Flab's own lies over one of the engine.
+            let within = self.talk.within().map(str::to_owned);
+            let within = within.filter(|mode| !session.is_in(mode));
+            let mut why = match within {
+                Some(mode) => self.enter_mode(session, &mode, &refused).await?,
+                None => None,
+            };
+            if why.is_none() {
+                why = self.enter_mode(session, &had.mode, &refused).await?;
+            }
             if why.is_some() {
                 self.offers_now(session, had)?;
                 return Ok(why);
@@ -1341,6 +1353,7 @@ impl<'a> Runner<'a> {
             self.record(Event::ModeSet {
                 mode,
                 modes: session.modes(),
+                within: session.within(),
                 chosen: None,
             })
             .map_err(internal)?;
@@ -1355,7 +1368,12 @@ impl<'a> Runner<'a> {
     async fn enter_first_mode(&mut self, session: &Session<'_>) -> acp::Result<bool> {
         let first = match self.talk.begins_in() {
             Some(BeginsIn::Last { mode }) => {
-                session.modes().into_iter().find(|one| one.mode == *mode)
+                let is_it = |one: &Mode| match mode.as_str() {
+                    // The engine can have one of its own by now.
+                    FULL_ACCESS => one.asks.as_deref() == Some("never"),
+                    mode => one.mode == mode,
+                };
+                session.modes().into_iter().find(is_it)
             }
             Some(BeginsIn::Usual {}) => session.usual_mode(),
             None => None,
@@ -1383,6 +1401,7 @@ impl<'a> Runner<'a> {
             return Ok(());
         }
         self.record(Event::ModeSet {
+            within: self.talk.within().map(str::to_owned),
             mode: Some(keeps),
             modes,
             chosen: None,
@@ -1497,6 +1516,10 @@ impl<'a> Runner<'a> {
         if why.is_some() && begins_without {
             why = self.enter_both(session, None).await?;
         }
+        // While the message waits for another model, the field says the mode in which it then goes.
+        if why.is_some() && self.talk.takes_own_mode() {
+            self.enter_first_mode(session).await?;
+        }
         let is_in = begins_without || mode.is_none_or(|mode| session.is_in(mode));
         let changed = needs_model && session.modes() != self.talk.modes();
         if (chosen.is_some() && is_in) || session.mode() != before || (why.is_none() && changed) {
@@ -1505,6 +1528,7 @@ impl<'a> Runner<'a> {
             self.record(Event::ModeSet {
                 mode: session.mode(),
                 modes: session.modes(),
+                within: session.within(),
                 chosen: from,
             })
             .map_err(internal)?;
@@ -1614,10 +1638,11 @@ impl<'a> Runner<'a> {
                 }
                 return Ok(Why::Closed);
             }
+            self.hear_mode(session)?;
             while let Ok(request) = asked.try_recv() {
-                self.take(request, &mut open)?;
+                self.take(request, &mut open, Some(session))?;
             }
-            if self.answer(&mut open)? {
+            if self.answer(&mut open)? | std::mem::take(&mut self.allowed) {
                 live.expect();
                 // The silence until now says nothing about what works.
                 rest = rest
@@ -1759,7 +1784,7 @@ impl<'a> Runner<'a> {
                 end = done(&mut turn) => {
                     // They came before the end, so the record says it like that.
                     while let Ok(request) = asked.try_recv() {
-                        self.take(request, &mut open)?;
+                        self.take(request, &mut open, Some(session))?;
                     }
                     // The same counts for an answer that is there already.
                     let came = tokio::select! {
@@ -1804,7 +1829,9 @@ impl<'a> Runner<'a> {
                             self.record(Event::AgentsWaiting { unasked }).map_err(internal)?;
                     rest = Some(Box::pin(session.settle()));
                 }
-                Some(request) = asked.recv() => self.take(request, &mut open)?,
+                Some(request) = asked.recv() => {
+                    self.take(request, &mut open, Some(session))?;
+                }
                 (at, came) = answered(&mut stops) => self.agent_answered(&mut stops, at, came)?,
                 taken = done(&mut keeping) => {
                     let before = wanted.iter().find(|one| one.moment == Moment::Before);
@@ -1837,8 +1864,48 @@ impl<'a> Runner<'a> {
         }
     }
 
-    /// Writes down what the engine wants to know.
-    fn take(&mut self, asked: Asked, open: &mut Vec<Request>) -> acp::Result<()> {
+    /// Flab's own full access needs nothing of the engine, so a person who ends it or begins it in
+    /// the middle of a turn has it at once. The engine gets its own mode before the next message, as
+    /// always.
+    fn hear_mode(&mut self, session: &Session<'_>) -> acp::Result<()> {
+        let Some((from, wanted)) = self.talk.wanted_mode() else {
+            return Ok(());
+        };
+        let (from, wanted) = (from.to_owned(), wanted.to_owned());
+        match wanted == FULL_ACCESS {
+            true if !session.allows_itself() && session.can_allow_at_once() => {
+                session.allow_at_once();
+            }
+            false if session.allows_itself() => session.end_full_access(),
+            _ => return Ok(()),
+        }
+        self.record(Event::ModeSet {
+            mode: session.mode(),
+            modes: session.modes(),
+            within: session.within(),
+            chosen: session.is_in(&wanted).then_some(from),
+        })
+        .map_err(internal)
+    }
+
+    /// The option of a request that Flab's full access chooses by itself. Not after "Stop", and only
+    /// what Flab knows as an approval: everything else is for the person.
+    fn allows(&self, request: &Value, session: &Session<'_>) -> Option<String> {
+        let is_on = session.allows_itself()
+            && self.talk.is_allowed_all()
+            && self.talk.may_ask_nothing()
+            && self.talk.open_stops().next().is_none();
+        let option = is_on.then(|| allows_once(request)).flatten();
+        option.map(str::to_owned)
+    }
+
+    /// Writes down what the engine wants to know. Without a session, it is still opening.
+    fn take(
+        &mut self,
+        asked: Asked,
+        open: &mut Vec<Request>,
+        session: Option<&Session<'_>>,
+    ) -> acp::Result<()> {
         let Asked {
             what,
             params,
@@ -1852,6 +1919,23 @@ impl<'a> Runner<'a> {
         };
         if !is_valid {
             return responder.respond_with_error(acp::Error::invalid_params());
+        }
+        if what == Wanted::Permission
+            && let Some(session) = session
+            && !responder.cancellation().is_cancelled()
+        {
+            // So that nobody chooses to be asked between the look and the answer.
+            let _pen = Pen::take(&self.dir).map_err(internal)?;
+            self.read().map_err(internal)?;
+            self.hear_mode(session)?;
+            if let Some(option) = self.allows(&params, session) {
+                let response = engine::chosen(Some(&option));
+                let request = params;
+                self.record(Event::PermissionAllowed { request, option })
+                    .map_err(internal)?;
+                self.allowed = true;
+                return responder.respond(response);
+            }
         }
         let id = self.talk.next_request();
         open.push(Request {
@@ -1968,6 +2052,7 @@ impl<'a> Runner<'a> {
                 self.record(Event::ModeSet {
                     mode: session.mode(),
                     modes: session.modes(),
+                    within: session.within(),
                     chosen: None,
                 })
                 .map_err(internal)?;

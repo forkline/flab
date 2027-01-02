@@ -646,6 +646,9 @@ pub struct Talk {
     aside_failed: Option<(usize, String)>,
     /// The latest choice of a mode that the engine took.
     mode_from: Option<String>,
+    /// With Flab's own full access: the mode of the engine over which it lies, or nothing if the
+    /// engine has none.
+    within: Option<String>,
     runs_on: RunsOn,
     commands: Vec<String>,
     command_descriptions: BTreeMap<String, String>,
@@ -754,6 +757,17 @@ impl Asked {
 
 /// The only kind of option that Flab ever chooses to allow something.
 const ONCE: &str = "allow_once";
+
+/// The option that says yes to this request, once, if it is an approval of something that the engine is
+/// about to do. Nothing for what Flab doesn't know as one: a plan that wants to go on in another mode,
+/// several ways to say yes, or none to say no.
+pub(super) fn allows_once(request: &Value) -> Option<&str> {
+    let options = request["options"].as_array()?;
+    let refuses =
+        |one: &Value| matches!(one["kind"].as_str(), Some("reject_once" | "reject_always"));
+    let goes_on = request["toolCall"]["kind"] == "switch_mode";
+    option(request, ONCE).filter(|_| options.iter().any(refuses) && !goes_on)
+}
 
 /// The engine's name for its option of this kind. Nothing if there are two, because nobody knows
 /// what the difference is.
@@ -901,6 +915,7 @@ impl Talk {
             effort: None,
             mode: None,
             mode_from: None,
+            within: None,
             opened: None,
             named: None,
             gone: Vec::new(),
@@ -1169,7 +1184,9 @@ impl Talk {
                 mode,
                 modes,
                 chosen,
+                within,
             } => {
+                self.within = within;
                 self.opened = mode.clone().map(|mode| Opened { at, mode, modes });
                 self.mode_from = chosen.or(self.mode_from.take());
                 self.mode = mode;
@@ -1237,10 +1254,18 @@ impl Talk {
                 if speaker == Speaker::Main
                     && let Some(now) = engine::settings_in(&params["update"])
                 {
-                    if now.mode.is_some() {
-                        self.mode = now.mode;
+                    if let Some(mode) = now.mode {
+                        // It lies over that one, and ends as soon as the engine is in another.
+                        if !(self.is_allowed_all() && self.within.as_ref() == Some(&mode.mode)) {
+                            self.within = None;
+                            self.mode = Some(mode);
+                        }
                         if let Some(opened) = &mut self.opened {
-                            opened.modes = now.modes;
+                            let gives = opened.modes.iter().any(models::is_flabs);
+                            opened.modes = match gives {
+                                true => models::with_full_access(now.modes),
+                                false => now.modes,
+                            };
                         }
                     }
                     if now.model.is_some() {
@@ -2203,6 +2228,17 @@ impl Talk {
         self.mode.as_ref()
     }
 
+    /// It has Flab's own full access, as far as the record goes. What the person chose since counts
+    /// before it.
+    pub fn is_allowed_all(&self) -> bool {
+        self.mode.as_ref().is_some_and(models::is_flabs)
+    }
+
+    /// The mode of the engine over which that lies, if the engine has modes.
+    pub fn within(&self) -> Option<&str> {
+        self.within.as_deref()
+    }
+
     /// The level of effort that the record says the engine uses.
     pub fn effort(&self) -> Option<&str> {
         self.effort.as_deref()
@@ -2274,6 +2310,14 @@ impl Talk {
         if !self.takes_own_mode() {
             return None;
         }
+        // One that asks more than the person read takes nothing from them.
+        if self.begins_in().is_some() && now.is_some_and(|now| self.read_about(now)) {
+            return None;
+        }
+        // An engine without modes is as a field that has none for it said, and not as one that named
+        // a mode.
+        let is_as_said = !matches!(shown, ShownMode::Mode { .. });
+        let now = now.filter(|now| now.mode != models::AS_IT_IS || !is_as_said);
         // Longer than a name, because the field can say one with words of its own around it.
         let words = |text: &str| models::in_quotes(text, 200);
         let Some(now) = now else {
@@ -2285,10 +2329,6 @@ impl Talk {
                 "the engine has no modes now, and the field said “{read}”"
             ));
         };
-        // One that asks more than the person read takes nothing from them.
-        if self.begins_in().is_some() && self.read_about(now) {
-            return None;
-        }
         let asks = now.asks.as_deref();
         let field = match shown {
             ShownMode::Mode { mode, asks, .. } if (mode, asks) == (&now.mode, &now.asks) => {
