@@ -236,6 +236,8 @@ What it is for, and why it isn't a second kind of conversation, is in [0019](../
 
 ### 10. The queue
 
+**Built** on 2 January 2027. Left out: what changed, in the short view, because the panel of changes says it.
+
 **Result:** a workspace "Queue", after Today: one in the middle, the others at the edge, and the next one after your press.
 
 - **Library:** `queue`, the order in words, next to `needsYou` and with its cases, so the two can't disagree. The tool `flab/queue` for the edge.
@@ -250,7 +252,7 @@ What it is for, and why it isn't a second kind of conversation, is in [0019](../
 
 ### 12. Both ways, and one list
 
-- "Stay in it" and "Back to the queue", "Send and go on" with `Ctrl+Enter` in every field, and back to the same place in each.
+- "Stay in it" and "Back to the queue", "Send and go on" with `Ctrl+Shift+Enter` in every field, and back to the same place in each.
 - Rows of "Needs you" that are conversations lead into the queue. `flab/at-work` leaves the list of tools, and the example that uses it changes. The first page of the conversation tool takes the order of the queue.
 - On a phone: the row of names, and four buttons below the field.
 - **Tests:** one in each way, moved there and back with a draft in its field. With the queue hidden, everything leads to Work.

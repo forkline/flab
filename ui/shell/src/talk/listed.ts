@@ -38,6 +38,10 @@ export const waits = (one: ConversationSummary) =>
 /** A message that can't be sent needs the person more than the work before it. */
 export const works = (one: ConversationSummary) => one.state === 'working' && one.held === undefined
 
+/** Whether nothing came since. The mark of one that can't be read is 0, which would hide it for good. */
+export const isUpTo = (one: ConversationSummary, fact: { seen: number } | undefined) =>
+  fact !== undefined && !isUnread(one) && fact.seen >= one.mark
+
 /** When what was put off comes back by itself, or `undefined`. */
 const untilOf = ({ later }: Attended) => (later?.until ? timeOf(later.until) : undefined)
 
@@ -59,10 +63,7 @@ function placeOf(
 ): Listed {
   const since = timeOf(one.since ?? one.changed ?? one.started)
   const until = untilOf(attended)
-  // The mark of one that can't be read is 0, which would hide it for good.
-  const isUpTo = (fact: { seen: number } | undefined) =>
-    fact !== undefined && !isUnread(one) && fact.seen >= one.mark
-  const isLeft = isUpTo(attended.later)
+  const isLeft = isUpTo(one, attended.later)
   const back = isLeft && until !== undefined && until <= now ? until : undefined
   // Unlike an answer that comes while they look at it: they asked to be told at that time.
   const wasLooked = back !== undefined && timeOf(looked.opened[one.ref.id] ?? looked.since) >= back
@@ -71,7 +72,7 @@ function placeOf(
     one.state === 'ready' && (cameBack !== undefined || seesNew(one.ref.id, since, looked))
   const group = (): Group => {
     if (works(one)) return 'At work'
-    if (isUpTo(attended.done)) return 'Done'
+    if (isUpTo(one, attended.done)) return 'Done'
     if (isLeft && (until === undefined || until > now)) return 'Later'
     if (one.state !== 'ready' || one.held !== undefined) return 'Needs you'
     return isNew ? 'New' : 'Earlier'

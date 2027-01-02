@@ -25,7 +25,7 @@ use crate::{
 pub const WORKSPACES: &str = "workspaces";
 /// Flab's own workspaces. A file with one of these names takes the place of Flab's only after the
 /// person said so on this computer.
-pub const OWN_WORKSPACES: [&str; 4] = ["today", "work", "runs", "factories"];
+pub const OWN_WORKSPACES: [&str; 5] = ["today", "queue", "work", "runs", "factories"];
 /// Pages of Flab that aren't made of panels, or not from a file.
 const TAKEN: [&str; 5] = ["tools", "repository", "setup", "settings", "ready"];
 /// The tools whose panel can stay out while there is nothing to show. The page has to know how to

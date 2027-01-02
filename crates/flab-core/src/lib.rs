@@ -82,6 +82,7 @@ mod product_notes;
 #[cfg(test)]
 mod program;
 mod query;
+pub mod queue;
 pub mod ready;
 pub mod records;
 mod removal;

@@ -1,0 +1,12 @@
+# Flab's own Queue. The page reads this file when it is built.
+title: Queue
+# The order on a phone, which is also the one that Tab goes.
+phone: [talk, edge]
+layout:
+  columns:
+    - panels:
+        - id: talk
+          tool: flab/conversation
+          settings: { list: beside, shows: last }
+    - panels:
+        - { id: edge, tool: flab/queue }

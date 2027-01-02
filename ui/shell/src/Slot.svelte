@@ -81,6 +81,8 @@ import Listed from './talk/Listed.svelte'
 import type { Making } from './talk/making.ts'
 import OpenFolder from './talk/OpenFolder.svelte'
 import Popped from './talk/Popped.svelte'
+import Queued from './talk/Queued.svelte'
+import { type Queue, reasonWords, titleOf } from './talk/queue.svelte.ts'
 import Strip from './talk/Strip.svelte'
 import type { TalkServices } from './talk/services.ts'
 import TerminalButton from './talk/TerminalButton.svelte'
@@ -133,6 +135,10 @@ interface Props {
   hasList?: boolean
   /** Brings that list back, where it gave way to something else. */
   onOthers?: (() => void) | undefined
+  /** The queue of this workspace, in the panel where the person goes through it. */
+  queue?: Queue | undefined
+  /** This panel has the queue, or hasn't any more. */
+  onQueue?: ((queue: Queue | undefined) => void) | undefined
   /** What the panels here have selected, which a person can add to a message. */
   picked?: readonly Ref[]
   /** Opens what else there is to choose and do. */
@@ -190,6 +196,8 @@ const {
   isBare = false,
   hasList = false,
   onOthers,
+  queue,
+  onQueue,
   picked = [],
   onMenu,
   onReload,
@@ -334,7 +342,7 @@ const dayEndForm = Symbol()
  * copy of the tool that somebody changed is a tool like any other.
  */
 const attention = $derived(
-  tool.name === 'flab/conversations' && tool.from === 'flab' && !preview
+  ['flab/conversations', 'flab/queue'].includes(tool.name) && tool.from === 'flab' && !preview
     ? services.api.attention
     : undefined,
 )
@@ -611,8 +619,9 @@ function togglePins() {
 
 <Panel
   title={tool.title}
-  heading={isTalk && isHere ? (about?.title ?? '') : undefined}
-  {tag}
+  heading={isTalk && isHere ? ((queue?.current && titleOf(queue.current)) ?? about?.title ?? '') : undefined}
+  tag={tag ?? (isTalk && queue?.reason ? reasonWords[queue.reason] : undefined)}
+  tone={tag || !isTalk ? undefined : queue?.reason && (queue.reason === 'stopped' ? 'bad' : queue.reason === 'back' ? 'good' : 'waits')}
   {subject}
   {isBare}
   id="slot-{id}"
@@ -639,7 +648,7 @@ function togglePins() {
         Stop
       </button>
     {/if}
-    {#if isTalk && conversation && others && !onList && !hasList && !making}
+    {#if isTalk && conversation && others && !onList && !hasList && !queue && !making}
       <button class="others" onclick={() => (onOthers ? onOthers() : onTalk?.(null))}>
         {others} more {others === 1 ? 'needs' : 'need'} you
       </button>
@@ -848,7 +857,23 @@ function togglePins() {
         asks={'asks' in tool ? (tool.asks as string[]) : []}
       />
     {/if}
-    {#if attention}
+    {#if attention && tool.name === 'flab/queue'}
+      <Queued
+        api={services.api}
+        {attention}
+        services={services.talk}
+        repository={inputs.find(({ name }) => name === 'repository')?.ref?.id}
+        selected={selections.conversation?.id}
+        {flows}
+        onChoose={(ref) => {
+          onSelect('conversation', ref)
+          onSelectByUser('conversation')
+        }}
+        onShow={(ref) => void services.onShow(ref)}
+        onRead={() => (listRead = true)}
+        {onQueue}
+      />
+    {:else if attention}
       <Listed
         id="list-{id}"
         api={services.api}
@@ -916,6 +941,7 @@ function togglePins() {
       {onChange}
       onGo={(at) => host?.go(at)}
       bind:about
+      {queue}
     />
   {/if}
   {#if terminals}
