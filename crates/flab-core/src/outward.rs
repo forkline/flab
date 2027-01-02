@@ -146,6 +146,9 @@ pub struct GitLook {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub current: Option<String>,
     pub new_branch: bool,
+    /// The branch has commits from a private copy that the person's checkout hasn't.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub bring: bool,
     /// The default branch of the remote, which a pull request goes into.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub base: Option<String>,
@@ -831,7 +834,12 @@ impl Core {
                 "Git doesn't know your name and email. Set `user.name` and `user.email`".to_owned()
             })
         });
+        let bring = match &local.tip {
+            Some(tip) if of.copy.is_some() && local.ours => !of.git.in_checkout(tip).await,
+            _ => false,
+        };
         Ok(GitLook {
+            bring,
             folder: of.git.top().to_owned(),
             place: if of.copy.is_some() { "copy" } else { "folder" },
             new_branch: local.tip.is_none(),

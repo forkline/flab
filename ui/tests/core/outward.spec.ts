@@ -238,15 +238,30 @@ test('in my folder it names a new branch, leaves secrets out and never pushes to
 
 test('without a remote, with one that isn’t GitHub, and with a step that was cut off', async ({
   page,
+  context,
   create,
 }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   const bench = await create({ talk: [[change, { say: 'Done.' }]] })
   const id = await begin(page, bench)
   await open(page)
   await expect(way(page, 'Push')).toHaveAccessibleName(/no remote to push to/)
   await expect(way(page, 'Pull request')).toHaveCount(0)
   await expect(dialog(page).getByRole('button', { name: 'Commit', exact: true })).toBeVisible()
+  // Nothing brings it into the folder but the person, so what does that is there to be copied.
+  const merge = dialog(page).getByRole('button', { name: `Copy git merge ${branch}` })
+  await expect(merge).toHaveCount(0)
+  await press(page, 'Commit')
+  await merge.click()
+  await expect(merge).toHaveText('Copied')
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`git merge ${branch}`)
   await press(page, 'Close')
+  bench.git('shop', 'merge', '--quiet', branch)
+  await open(page)
+  await expect(way(page, 'Commit')).toHaveAccessibleName(/all of it is on/)
+  await expect(merge).toHaveCount(0)
+  await press(page, 'Close')
+  bench.write(`${copyOf(id)}/greeting.txt`, 'once more\n')
 
   giveRemote(bench, 'elsewhere')
   const answer = 'https://git.example.com/acme/shop/compare/main...round'
@@ -280,6 +295,18 @@ test('without a remote, with one that isn’t GitHub, and with a step that was c
   await expect(trouble(page)).toContainText('was cut off, because Flab stopped')
   await press(page, 'Hide')
   await expect(trouble(page)).toHaveCount(0)
+})
+
+test('in my folder, without a remote, a commit leaves nothing to do and closes', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[change, { say: 'Done.' }]] })
+  await begin(page, bench, wish, '--in-my-folder')
+  await command(page, 'Commit, push or open a pull request')
+  await press(page, 'Commit')
+  await expect(dialog(page)).toHaveCount(0)
+  expect(bench.git('shop', 'log', '--format=%s', '-1')).toBe(wish)
 })
 
 test('without GitHub’s program it says so, and a push still works', async ({ page, create }) => {

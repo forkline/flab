@@ -432,6 +432,18 @@ impl Outward {
         Some(name.trim().to_owned()).filter(|name| !name.is_empty())
     }
 
+    /// Whether what the checkout is on has this commit already.
+    pub async fn in_checkout(&self, commit: &str) -> bool {
+        let args = [
+            "merge-base",
+            "--is-ancestor",
+            "--end-of-options",
+            commit,
+            "HEAD",
+        ];
+        self.reads(&args).await.is_ok()
+    }
+
     pub async fn tip(&self, branch: &str) -> Option<String> {
         self.commit_of(&format!("refs/heads/{branch}")).await
     }
