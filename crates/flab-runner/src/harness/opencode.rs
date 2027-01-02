@@ -15,11 +15,11 @@ use serde_json::{Value, json};
 use tokio::process::Command;
 
 use super::{
-    BuiltIn, Check, Checking, Description, Harness, Holder, LONGEST_VERSION, SAY_IF_WORKING,
-    SHOW_AGENTS, SigningIn,
+    BuiltIn, Check, Checking, Description, Harness, Holder, LONGEST_VERSION, ListCalls, ListSwitch,
+    SAY_IF_WORKING, SHOW_AGENTS, SigningIn, Theirs, plan_in,
 };
 use crate::models::shown;
-use crate::talk::ContextUse;
+use crate::talk::{ContextUse, Tasks};
 
 /// Its own notification about a subagent.
 pub(crate) const CHILD_UPDATE: &str = "opencode/session/child_update";
@@ -45,6 +45,13 @@ const TOOLS_READ: Duration = Duration::from_millis(500);
 const ASK_LIMIT: Duration = Duration::from_secs(10);
 /// As much of each of those answers is read.
 const MOST_SAID: usize = 1 << 20;
+/// Its tool that sets its list of tasks, which it calls experimental. As many calls of it are
+/// remembered until they end.
+const LIST_TOOL: &str = "todowrite";
+const LIST_CALLS: usize = 8;
+/// Its flags, with commas between them. `todo` switches that tool on, and `-todo` off. See
+/// `docs/research/opencode.md`.
+const FLAGS: &str = "OPENCODE_FLAGS";
 /// Settings of its own that a person's environment can name.
 const SETTINGS_FROM: [&str; 4] = [
     "OPENCODE_CONFIG",
@@ -134,6 +141,68 @@ impl Harness for OpenCode {
             said.size_unsure = said.size == TAKEN_SIZE;
             Some(said)
         })
+    }
+
+    /// A flag in a variable, added to the person's own flags. Its settings could switch it on too,
+    /// but what Flab passed there would take the place of all experimental settings of theirs. The
+    /// flag wins over `experimental.todo: false` in their files, which Flab doesn't read.
+    fn list_of_tasks(&self, theirs: Theirs) -> Option<ListSwitch> {
+        let switch = |variables: Vec<(&'static str, String)>, gives| {
+            Some(ListSwitch {
+                of: self.id(),
+                variables,
+                gives,
+            })
+        };
+        let flags = theirs(FLAGS).unwrap_or_default();
+        let Some(flags) = flags.to_str() else {
+            return switch(Vec::new(), Err("Flab can’t read your OPENCODE_FLAGS"));
+        };
+        let named = || flags.split(',').map(str::trim);
+        if named().any(|one| one == "-todo") {
+            let why = "your OPENCODE_FLAGS keeps its list of tasks off";
+            return switch(Vec::new(), Err(why));
+        }
+        if named().any(|one| one == "todo") {
+            return switch(Vec::new(), Ok(()));
+        }
+        let all = match flags.trim() {
+            "" => "todo".to_owned(),
+            theirs => format!("{theirs},todo"),
+        };
+        switch(vec![(FLAGS, all)], Ok(()))
+    }
+
+    /// It never sends `plan`. The list is the input of a call of its tool, and counts once that ran
+    /// to its end: one that failed or that was refused changed nothing. Only the start of a call
+    /// names the tool.
+    fn tasks_in(&self, update: &Value, calls: &mut ListCalls) -> Option<Tasks> {
+        let id = update["toolCallId"].as_str();
+        let set = || Tasks::said(&update["rawInput"]["todos"]);
+        match (update["sessionUpdate"].as_str(), id) {
+            (Some("tool_call"), Some(id)) if update["name"] == LIST_TOOL => {
+                if calls.len() >= LIST_CALLS {
+                    calls.remove(0);
+                }
+                calls.push((id.to_owned(), set()));
+                None
+            }
+            (Some("tool_call_update"), Some(id)) => {
+                let at = calls.iter().position(|(one, _)| one == id)?;
+                if let Some(said) = set() {
+                    calls[at].1 = Some(said);
+                }
+                match update["status"].as_str() {
+                    Some("completed") => calls.remove(at).1,
+                    Some("failed") => {
+                        calls.remove(at);
+                        None
+                    }
+                    _ => None,
+                }
+            }
+            _ => plan_in(update),
+        }
     }
 
     fn client_option(&self) -> Option<&'static str> {
@@ -373,6 +442,82 @@ mod tests {
             .sign_in_on_press(&command, folder.path())
             .unwrap()
             .await
+    }
+
+    /// What is added to the flags, and whether the session has the list, with these variables.
+    fn switched(theirs: &[(&str, &str)]) -> (Option<String>, bool) {
+        let read = |name: &str| {
+            let one = theirs.iter().find(|(one, _)| *one == name);
+            one.map(|(_, value)| std::ffi::OsString::from(value))
+        };
+        let mut switch = OpenCode.list_of_tasks(&read).unwrap();
+        assert!(switch.variables.iter().all(|(name, _)| *name == FLAGS));
+        let added = switch.variables.pop().map(|(_, value)| value);
+        (added, switch.gives.is_ok())
+    }
+
+    #[test]
+    fn its_list_of_tasks_is_a_flag_beside_the_persons_own() {
+        for (theirs, added, gives) in [
+            (None, Some("todo"), true),
+            (Some(" "), Some("todo"), true),
+            (
+                Some("artifacts,-media_blob"),
+                Some("artifacts,-media_blob,todo"),
+                true,
+            ),
+            (Some("all"), Some("all,todo"), true),
+            (Some("a, todo"), None, true),
+            (Some("all,-todo"), None, false),
+        ] {
+            let flags: Vec<_> = theirs.map(|flags| (FLAGS, flags)).into_iter().collect();
+            let expected = (added.map(str::to_owned), gives);
+            assert_eq!(switched(&flags), expected, "{theirs:?}");
+        }
+    }
+
+    #[test]
+    fn its_list_counts_once_the_call_that_sets_it_ran_to_its_end() {
+        let mut calls = ListCalls::new();
+        let mut heard = |update: Value| OpenCode.tasks_in(&update, &mut calls);
+        let begins = |id: &str, name: &str| {
+            json!({"sessionUpdate": "tool_call", "toolCallId": id, "name": name,
+                "title": name, "status": "pending", "rawInput": {}})
+        };
+        let then = |id: &str, status: &str, more: Value| {
+            let mut update = json!({"sessionUpdate": "tool_call_update", "toolCallId": id,
+                "status": status});
+            for (name, value) in more.as_object().into_iter().flatten() {
+                update[name] = value.clone();
+            }
+            update
+        };
+        let input = |todos: Value| json!({"rawInput": {"todos": todos}});
+        let one = json!([{"content": "Read", "status": "completed"}]);
+
+        assert_eq!(heard(begins("c1", "todowrite")), None);
+        assert_eq!(heard(then("c1", "in_progress", input(one.clone()))), None);
+        let done = then("c1", "completed", json!({"rawOutput": {}}));
+        assert_eq!(heard(done.clone()), Tasks::said(&one));
+        // It ended, so nothing more is said of it.
+        assert_eq!(heard(done), None);
+
+        // One that was refused, or failed, changed nothing.
+        assert_eq!(heard(begins("c2", "todowrite")), None);
+        assert_eq!(heard(then("c2", "in_progress", input(one.clone()))), None);
+        assert_eq!(heard(then("c2", "failed", input(one.clone()))), None);
+
+        // An empty list is one.
+        assert_eq!(heard(begins("c1", "todowrite")), None);
+        assert_eq!(heard(then("c1", "in_progress", input(json!([])))), None);
+        assert_eq!(
+            heard(then("c1", "completed", json!({}))),
+            Some(Tasks::default())
+        );
+
+        // Another tool with such an input is none of it.
+        assert_eq!(heard(begins("c3", "shop_todowrite")), None);
+        assert_eq!(heard(then("c3", "completed", input(one.clone()))), None);
     }
 
     #[tokio::test]

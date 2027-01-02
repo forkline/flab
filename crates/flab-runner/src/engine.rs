@@ -29,7 +29,7 @@ use tokio_util::compat::{TokioAsyncReadCompatExt, TokioAsyncWriteCompatExt};
 
 use crate::access::{self, Access};
 use crate::agents;
-use crate::harness::{self, Can, Description, Harness};
+use crate::harness::{self, Can, Description, Harness, ListSwitch};
 use crate::models;
 use crate::process::{self, Process};
 use crate::record::{Cost, Event, Mode, Recorder, Settled, Stopped, Tokens, Usage};
@@ -54,6 +54,9 @@ pub struct Engine<'a> {
     /// Flab's server tells it that it can write `flab` blocks. For the record.
     pub blocks: bool,
     pub keeps: Option<Keep<'a>>,
+    /// It is the engine of a conversation, and its model gets a list of tasks: the switch for
+    /// that in Flab's settings isn't off. See [`harness::list_of_tasks`].
+    pub lists: bool,
 }
 
 /// To keep which models an engine offers and in which mode it begins. See [`crate::models`].
@@ -120,7 +123,11 @@ impl Engine<'_> {
             log: self.log.clone(),
             blocks: self.blocks,
         })?;
+        let list = self.lists.then(|| harness::list_of_tasks(self.command));
+        let list = list.flatten();
         let mut command = process::command(&now[0], run_dir, self.folder);
+        let added = list.iter().flat_map(|list| &list.variables);
+        command.envs(added.map(|(name, value)| (name, value)));
         command
             .args(&now[1..])
             .stdin(Stdio::piped())
@@ -148,7 +155,7 @@ impl Engine<'_> {
         let transport = acp::ByteStreams::new(stdin.compat_write(), stdout.compat());
         // The connection is dropped at the end of this statement, which closes the engine's stdin.
         let end = tokio::select! {
-            result = self.connect(transport, live, asked, keeps, work) => match result {
+            result = self.connect(transport, live, asked, keeps, list, work) => match result {
                 Ok(done) => End::Done(done),
                 Err(error) => {
                     // The library says this only after everything before it was handled.
@@ -185,6 +192,7 @@ impl Engine<'_> {
         live: &Live,
         asked: &(dyn Fn(Asked) -> acp::Result<()> + Sync),
         keeps: Option<Keeps<'_>>,
+        list: Option<ListSwitch>,
         work: impl AsyncFnOnce(Connected<'_>) -> acp::Result<T>,
     ) -> acp::Result<T> {
         let recorder = self.recorder;
@@ -240,6 +248,7 @@ impl Engine<'_> {
                     settings,
                     forms: self.forms,
                     keeps,
+                    list,
                 })
                 .await
             })
@@ -344,6 +353,7 @@ pub struct Connected<'a> {
     settings: Settings,
     forms: bool,
     keeps: Option<Keeps<'a>>,
+    list: Option<ListSwitch>,
 }
 
 /// Where to keep which models the engine offers, and what tells it apart.
@@ -446,6 +456,7 @@ impl<'a> Connected<'a> {
             session: id.clone(),
         })?;
         harness::opened(harness, &mut description, meta.as_ref(), options.as_deref());
+        harness::listed(harness, &mut description, self.list.as_ref());
         record(Event::SessionDescribed {
             harness: Some(description.clone()),
         })?;
@@ -878,6 +889,8 @@ impl Turn<'_> {
                     spot: None,
                     mode_later: false,
                 }),
+            // A stage of a run gets the engine as it is.
+            lists: false,
         };
         let live = Live::default();
         let refused = Mutex::new(None);
@@ -1354,6 +1367,49 @@ mod tests {
         assert_eq!(repeated("user_message_chunk"), "");
         // What an engine says itself stays as it came.
         assert_eq!(repeated("agent_message_chunk"), "R0lG");
+    }
+
+    /// A stage of a run gets the engine as it is, see [`Turn::run`], and a conversation has its
+    /// list of tasks switched on.
+    #[tokio::test]
+    async fn only_the_engine_of_a_conversation_gets_the_variables_for_a_list_of_tasks() {
+        let names = ["CLAUDE_CODE_ENABLE_TODO_TOOLS", "CLAUDE_CODE_ENABLE_TASKS"];
+        let inherited = names.map(|name| std::env::var(name).ok());
+        for (lists, ours) in [(false, ["none", "none"]), (true, ["1", "0"])] {
+            let dir = tempfile::tempdir().unwrap();
+            let got = dir.path().join("got");
+            let [tools, single] = names;
+            let body = format!(
+                "echo \"${{{tools}-none}} ${{{single}-none}}\" > '{}'",
+                got.display()
+            );
+            // As Claude Code's adapter is started.
+            let program = harness::scripted(dir.path(), "engine", &body);
+            let command = [program, "claude-acp".to_owned()];
+            let recorder = Recorder::open(dir.path()).unwrap();
+            let engine = Engine {
+                recorder: &recorder,
+                command: &command,
+                folder: dir.path(),
+                log: "engine.log".into(),
+                forms: false,
+                blocks: false,
+                keeps: None,
+                lists,
+            };
+            let asked = |_: Asked| Ok(());
+            let stop = std::future::pending();
+            let work = async |_: Connected<'_>| Ok(());
+            let end = engine.hold(&Live::default(), &asked, stop, work).await;
+            assert!(!matches!(end.unwrap(), End::NotStarted(_)));
+            let mut theirs = inherited.iter().zip(ours);
+            let mut expected = || {
+                let (inherited, ours) = theirs.next().unwrap();
+                inherited.clone().unwrap_or_else(|| ours.to_owned())
+            };
+            let expected = format!("{} {}\n", expected(), expected());
+            assert_eq!(std::fs::read_to_string(got).unwrap(), expected, "{lists}");
+        }
     }
 
     fn call(input: Value) -> Value {

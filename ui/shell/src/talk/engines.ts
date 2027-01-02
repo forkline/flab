@@ -31,6 +31,7 @@ const OPERATIONS = {
   choose_model: 'Let you choose the model',
   choose_mode: 'Let you choose the mode',
   take_pictures: 'Take pictures in a message',
+  list_tasks: 'Show a list of its tasks',
 }
 
 /** What it says that it can't do. One that this page has no words for is left out. */

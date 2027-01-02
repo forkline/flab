@@ -96,6 +96,13 @@ function choices(name: 'conversation.engine' | 'tool_maker.engine') {
   return all.includes(chosen) ? all : [...all, chosen]
 }
 
+const listing = $derived(values.saving('task_lists'))
+/** The box says what the file says, also when the change didn’t get there. */
+async function list(box: HTMLInputElement) {
+  await values.save('task_lists', box.checked)
+  box.checked = said.task_lists.value === true
+}
+
 const MINUTES = [5, 10, 30, 60, 240]
 const minutes = $derived(said.idle_minutes.value as number | null)
 /** Another number can be written into the file, and is then one of them. */
@@ -272,4 +279,23 @@ async function lookAgain() {
       </select>
     {/snippet}
   </Setting>
+  <div class="setting" id="setting-task_lists">
+    <label class="choice">
+      <input
+        id="task_lists"
+        type="checkbox"
+        checked={said.task_lists.value === true}
+        disabled={listing.busy}
+        aria-describedby="task_lists-help"
+        onchange={(event) => void list(event.currentTarget)}
+      >
+      Agents keep a list of tasks
+    </label>
+    <p id="task_lists-help" class="help small quiet">
+      Flab switches it on for your conversations, also where a settings file of OpenCode says no.
+      Counts from the next start of an engine.
+    </p>
+    <Saved saving={listing} title="the list of tasks" />
+    {#if listing.problem}<p class="note" role="alert">{visibly(listing.problem)}</p>{/if}
+  </div>
 </div>

@@ -69,6 +69,7 @@ pub async fn try_engine(
             spot: Some(&Spot::Empty),
             mode_later: false,
         }),
+        lists: false,
     };
     let live = Live::default();
     // Nothing is sent to it, so it has nothing to ask.

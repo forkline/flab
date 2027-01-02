@@ -177,7 +177,7 @@ One title, worked out from the two files each time, so that the list, the bar ab
 
 **No limits** for time, turns or cost. Tokens and cost are shown if the engine reports them. OpenCode leaves out what the agents below used, so the screen says "without its 3 agents".
 
-**How full the context is** comes with them, if the engine says it: how many tokens of the main agent's context are used, and how many there is room for, as it said last. Flab works out neither number. It's missing where the engine says nothing, and after another model or a new session until the engine says it again. Where an engine may have taken a size without knowing it, it comes with `size_unsure`, and nothing should be warned from it ([0007](0007-acp-for-engines.md#a-harness-describes-itself)). If Claude Code answers with another model by itself, such as after plan mode, it's missing from that answer on until the end of the turn. The first answer after its process started anew says nothing about a change, so what was said before stays until that turn ends. [Where you see it](#how-full-the-context-is) is below.
+**How full the context is** comes with them, if the engine says it: how many tokens of the main agent's context are used, and how many there is room for, as it said last. Flab works out neither number. It's missing where the engine says nothing, and after another model or a new session until the engine says it again. One from before the latest turn comes with `earlier`. Where an engine may have taken a size without knowing it, it comes with `size_unsure`, and nothing should be warned from it ([0007](0007-acp-for-engines.md#a-harness-describes-itself)). If Claude Code answers with another model by itself, such as after plan mode, it's missing from that answer on until the end of the turn. The first answer after its process started anew says nothing about a change, so what was said before stays until that turn ends. [Where you see it](#how-full-the-context-is) is below.
 
 **What a command does** comes with its name, in the engine's words, cut and cleaned like other text of a stranger. A name that couldn't be shown and sent as it is is left out. [Where you see it](#what-each-command-does) is below.
 
@@ -245,9 +245,22 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 | A size that may be made up | How much is used, that the size isn't certain, and no share |
 | Nothing, or you chose another model that hasn't answered yet | That it isn't known, and that an engine says it after a turn, if it does. An old number never stands there. |
 
-While a turn works, and after one that was cut off or failed, it adds that the numbers are from when the engine last said them, and can have changed since. The line below the field says "was" then, and not "is". This holds until the engine says a new number. After a "Stop", nothing tells the page whether the engine still got to say one, so Flab drops a number that is from before the turn that was stopped. A share is rounded down, and is never more than 100%.
+While a turn works, after one that was cut off or failed, and after one that ended without a new number, it adds that the numbers are from when the engine last said them, and can have changed since. The line below the field says "was" then, and not "is". This holds until the engine says a new number. After a "Stop", nothing tells the page whether the engine still got to say one, so Flab drops a number that is from before the turn that was stopped. A share is rounded down, and is never more than 100%.
 
 **By itself Flab says it only from 80% on,** in [one quiet line below the field](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field). Engines make a summary of what was said earlier before the context is full: Claude Code at 92 to 97% of it in [experiment 133](../experiments/0133-how-full-an-engine-says-its-context-is.md). Details can get lost then, so the line says that, and names the engine as the one that does it. There is no line from an unsure size. A screen reader hears once that the context gets full, and gets the numbers as the description of the list.
+
+### The agent's list of tasks
+
+**Built on 1 January 2027.** An agent can keep a list of what it has to do, where its engine has one ([0007](0007-acp-for-engines.md#a-harness-describes-itself)). A conversation gives it as `tasks`: `entries` with `text` and `status`, and `left_out` for those that are too many. It is missing while there is none. It follows from the record, so it is the same after a reload and after a restart. A tool of your own doesn't get it. Flab switches the engine's list on for its conversations, unless you [switched that off in Settings](0007-acp-for-engines.md#a-harness-describes-itself).
+
+**You see how far it is in the field,** on a button such as "Tasks 2/5", beside "+": those that are completed, of those that weren't cancelled. A press opens the list.
+
+- **Nothing moves when it arrives, grows or ends.** The row of the field is always there and has one height, and the button is on the side where nothing else gives way. Above the field, a list would push what you read and the answers of a question. A line of its own below would move the field when it arrives. In a narrow window the button has no word, only a sign and the numbers.
+- **Where a narrow or low window shows the field as one line, while a question is open,** the button isn't there, like "+".
+- **The open list keeps its size,** and what is added to it scrolls. If the agent empties it while you look, it says so, and the button goes once you close it. A question that arrives closes it, so that it doesn't cover the answers.
+- **Each status has a sign and words for a screen reader.** What is in progress or cancelled says so in words too, and a status that Flab doesn't know is shown as the engine calls it.
+- **It is the list as the agent left it.** A task can stay "in progress" after the turn ended.
+- **A screen reader hears once that there is a list,** and gets how far it is as the name of the button.
 
 ### What each command does
 

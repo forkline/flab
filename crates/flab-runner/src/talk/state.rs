@@ -19,12 +19,13 @@ use super::said::{Card, Choice, Conversation, Place, SAID, Said, ShownMode, Tail
 use super::same::{Covers, Same};
 use super::shows::Shows;
 use super::started::{Started, Starts};
+use super::tasks::Tasks;
 use super::title::{first_line, of_message, short};
 use super::wide::Wide;
 use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
 use crate::engine;
 use crate::harness::opencode::is_placeholder_title;
-use crate::harness::{self, Description};
+use crate::harness::{self, Description, ListCalls};
 use crate::models::{self, LONGEST_DESCRIPTION, fits, shown};
 use crate::record::{self, Cost, Event, Mode, Moment, Opened, Tokens, TreeMoment};
 use crate::run::Branch;
@@ -148,6 +149,9 @@ pub struct Report {
     /// engine says nothing about isn't in here.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub command_descriptions: BTreeMap<String, String>,
+    /// The main agent's list of tasks. Empty while there is none.
+    #[serde(default, skip_serializing_if = "Tasks::is_empty")]
+    pub tasks: Tasks,
     /// The engine's name for the session.
     pub session: Option<String>,
     /// All that the engine gave this conversation.
@@ -271,6 +275,9 @@ pub struct ContextUse {
     /// The engine may have taken this size without knowing it, so nothing should be warned from it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub size_unsure: bool,
+    /// The engine said it before the latest turn, and nothing new since.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub earlier: bool,
 }
 
 impl ContextUse {
@@ -282,6 +289,7 @@ impl ContextUse {
             used,
             size,
             size_unsure: false,
+            earlier: false,
         })
     }
 }
@@ -444,6 +452,9 @@ pub struct Talk {
     runs_on: RunsOn,
     commands: Vec<String>,
     command_descriptions: BTreeMap<String, String>,
+    /// The latest list of the main agent, and the calls that will set the next one.
+    tasks: Tasks,
+    list_calls: ListCalls,
     usage: Usage,
     /// How often an engine was started.
     pub engines: u32,
@@ -660,6 +671,8 @@ impl Talk {
             runs_on: RunsOn::default(),
             commands: Vec::new(),
             command_descriptions: BTreeMap::new(),
+            tasks: Tasks::default(),
+            list_calls: ListCalls::new(),
             usage: Usage::default(),
             engines: 0,
             has_place: false,
@@ -799,6 +812,8 @@ impl Talk {
                 if self.session.as_ref() != Some(&session) {
                     self.usage.context = None;
                     self.turns_before_session = self.turns.len();
+                    self.tasks = Tasks::default();
+                    self.list_calls.clear();
                 }
                 self.session = Some(session);
                 self.harness = None;
@@ -807,6 +822,7 @@ impl Talk {
             Event::SessionDescribed { harness } => self.harness = harness,
             Event::SessionLost { reason, .. } => {
                 self.usage.context = None;
+                self.tasks = Tasks::default();
                 self.lost = Some(reason);
             }
             Event::SessionDeleting { session } => self.asking_to_delete.push(session),
@@ -905,6 +921,11 @@ impl Talk {
                 {
                     self.usage.context = context;
                     self.context_is_new = true;
+                }
+                if speaker == Speaker::Main
+                    && let Some(tasks) = harness.tasks_in(&params["update"], &mut self.list_calls)
+                {
+                    self.tasks = tasks;
                 }
                 if speaker == Speaker::Main
                     && let Some(queued) = meta["flab/queued"].as_bool()
@@ -2014,6 +2035,9 @@ impl Talk {
             });
         let mut usage = self.usage.clone();
         usage.without_agents = self.agents.list().count();
+        if let Some(context) = &mut usage.context {
+            context.earlier = !self.context_is_new && !self.turns.is_empty();
+        }
         let (answered, files) = self.last_answer();
         let state = self.state(alive);
         // Without a message that waits, nothing is held.
@@ -2053,6 +2077,7 @@ impl Talk {
             opened: self.opened.clone(),
             commands: self.commands.clone(),
             command_descriptions: self.command_descriptions.clone(),
+            tasks: self.tasks.clone(),
             runs_on: (self.runs_on() && !self.has_open_turn()).then(|| self.runs_on.clone()),
             session: self.session.clone(),
             sessions: self.sessions.clone(),
@@ -2376,6 +2401,102 @@ mod tests {
         assert_eq!(context(&talk), Some((20, 100)));
         uses(&mut talk, "large");
         assert_eq!(context(&talk), None);
+    }
+
+    #[test]
+    fn a_number_of_the_context_from_before_the_latest_turn_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut talk = begun(dir.path());
+        let earlier = |talk: &Talk| talk.report(false).usage.context.map(|one| one.earlier);
+        let turn = |talk: &mut Talk, turn: u32| {
+            let message = format!("m{turn}");
+            talk.add_event(at(1), Event::MessageSending { message, turn });
+        };
+        let ends = |talk: &mut Talk, turn: u32| {
+            let ended = Event::TurnEnded {
+                stop_reason: "end_turn".into(),
+                error: None,
+                turn: Some(turn),
+            };
+            talk.add_event(at(2), ended);
+        };
+        // Before the first turn there is nothing that it could be older than.
+        fills(&mut talk, 10, 100);
+        assert_eq!(earlier(&talk), Some(false));
+        turn(&mut talk, 1);
+        fills(&mut talk, 20, 100);
+        ends(&mut talk, 1);
+        assert_eq!(earlier(&talk), Some(false));
+        // A turn that ends well, and the engine says nothing of the context.
+        turn(&mut talk, 2);
+        ends(&mut talk, 2);
+        assert_eq!(earlier(&talk), Some(true));
+        // It can still say it after the turn.
+        fills(&mut talk, 30, 100);
+        assert_eq!(earlier(&talk), Some(false));
+    }
+
+    #[test]
+    fn the_list_of_tasks_is_the_latest_of_the_main_agent_in_its_session() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut talk = begun(dir.path());
+        let list = |talk: &Talk| {
+            let tasks = talk.report(false).tasks;
+            let entries = tasks.entries.into_iter();
+            entries
+                .map(|task| (task.text, task.status))
+                .collect::<Vec<_>>()
+        };
+        let one = |text: &str| vec![(text.to_owned(), "pending".to_owned())];
+        let plan = |talk: &mut Talk, session: &str, texts: &[&str]| {
+            let entry = |text: &&str| json!({ "content": text, "status": "pending" });
+            let entries: Vec<_> = texts.iter().map(entry).collect();
+            let update = json!({ "sessionUpdate": "plan", "entries": entries });
+            updates(talk, session, update);
+        };
+        assert_eq!(list(&talk), []);
+        plan(&mut talk, "s1", &["a"]);
+        plan(&mut talk, "s1", &["b"]);
+        assert_eq!(list(&talk), one("b"));
+        // Of an agent below it.
+        plan(&mut talk, "another", &["c"]);
+        assert_eq!(list(&talk), one("b"));
+
+        // As OpenCode sets it, which this conversation has.
+        let call = |talk: &mut Talk, kind: &str, more: Value| {
+            let mut update = json!({ "sessionUpdate": kind, "toolCallId": "t" });
+            for (name, value) in more.as_object().into_iter().flatten() {
+                update[name] = value.clone();
+            }
+            updates(talk, "s1", update);
+        };
+        call(&mut talk, "tool_call", json!({ "name": "todowrite" }));
+        let input = json!({ "todos": [{ "content": "d", "status": "pending" }] });
+        let runs = json!({ "status": "in_progress", "rawInput": input });
+        call(&mut talk, "tool_call_update", runs);
+        assert_eq!(list(&talk), one("b"));
+        call(
+            &mut talk,
+            "tool_call_update",
+            json!({ "status": "completed" }),
+        );
+        assert_eq!(list(&talk), one("d"));
+
+        // The same session in a new process has it still, and another one has none.
+        opens(&mut talk, "s1");
+        assert_eq!(list(&talk), one("d"));
+        opens(&mut talk, "s2");
+        assert_eq!(list(&talk), []);
+        plan(&mut talk, "s2", &["e"]);
+        plan(&mut talk, "s2", &[]);
+        assert_eq!(list(&talk), []);
+        plan(&mut talk, "s2", &["f"]);
+        let lost = Event::SessionLost {
+            session: "s2".into(),
+            reason: "gone".into(),
+        };
+        talk.add_event(at(2), lost);
+        assert_eq!(list(&talk), []);
     }
 
     #[test]

@@ -15,6 +15,7 @@ mod claude;
 pub(crate) mod opencode;
 
 use std::collections::BTreeMap;
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::time::Duration;
@@ -29,7 +30,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 
 use crate::models::shown;
-use crate::talk::ContextUse;
+use crate::talk::{ContextUse, Tasks};
 
 /// One thing that an engine starts or uses of a repository without asking.
 pub use flab_claude::{Kind as StartKind, Starts};
@@ -45,6 +46,8 @@ pub const CHOOSE_MODEL: &str = "choose_model";
 pub const CHOOSE_MODE: &str = "choose_mode";
 /// Take pictures with a message.
 pub const TAKE_PICTURES: &str = "take_pictures";
+/// Keep a list of tasks that Flab shows. Only a session of a conversation says it.
+pub const LIST_TASKS: &str = "list_tasks";
 
 const CANT_CONTINUE: &str = "this engine can't continue a session";
 const CANT_DELETE: &str = "this engine doesn't offer to delete a session";
@@ -332,6 +335,48 @@ pub type Checking = Pin<Box<dyn Future<Output = Check> + Send>>;
 /// Whether somebody is signed in, if that can be said surely.
 pub type SigningIn = Pin<Box<dyn Future<Output = Option<bool>> + Send>>;
 
+/// What a conversation adds to the environment of an engine so that its model has a list of tasks.
+/// Only what the person left open: nothing of theirs is replaced.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ListSwitch {
+    /// The harness that the command starts, whose engine these are for.
+    pub of: Option<&'static str>,
+    pub variables: Vec<(&'static str, String)>,
+    /// Whether the session has the list then, or why not.
+    pub gives: Result<(), &'static str>,
+}
+
+/// Reads a variable that the engine inherits.
+pub(crate) type Theirs<'a> = &'a dyn Fn(&str) -> Option<OsString>;
+
+/// The calls of tools that set a list of tasks and haven't ended, with what each sets.
+pub(crate) type ListCalls = Vec<(String, Option<Tasks>)>;
+
+/// The list that ACP's own `plan` says, which is always the whole one.
+fn plan_in(update: &Value) -> Option<Tasks> {
+    (update["sessionUpdate"] == "plan")
+        .then(|| Tasks::said(&update["entries"]))
+        .flatten()
+}
+
+/// See [`Harness::list_of_tasks`]. For the engine of a conversation only.
+pub(crate) fn list_of_tasks(command: &[String]) -> Option<ListSwitch> {
+    let harness = by_command(command).harness;
+    harness.list_of_tasks(&|name| std::env::var_os(name))
+}
+
+/// Says in the description of a session whether it has its list. Nothing if the engine that answered
+/// isn't the one that the variables were for, such as one behind a wrapper of your own.
+pub(crate) fn listed(
+    harness: &dyn Harness,
+    description: &mut Description,
+    switch: Option<&ListSwitch>,
+) {
+    if let Some(switch) = switch.filter(|switch| switch.of == harness.id()) {
+        description.set(LIST_TASKS, switch.gives);
+    }
+}
+
 /// What one harness does in its own way. The answers given here are those for an engine that Flab
 /// doesn't know.
 pub(crate) trait Harness: Sync {
@@ -413,6 +458,19 @@ pub(crate) trait Harness: Sync {
     /// stands for one that isn't known.
     fn context_in(&self, update: &Value) -> Option<Option<ContextUse>> {
         (update["sessionUpdate"] == "usage_update").then(|| ContextUse::said(update))
+    }
+
+    /// What switches its list of tasks on for a conversation, for an engine that has it off by
+    /// itself.
+    fn list_of_tasks(&self, _theirs: Theirs) -> Option<ListSwitch> {
+        None
+    }
+
+    /// What an update of a main agent says of its list of tasks, which then takes the place of the
+    /// one before. ACP's own way is `plan`. `calls` is for an engine whose list is the input of a
+    /// tool call.
+    fn tasks_in(&self, update: &Value, _calls: &mut ListCalls) -> Option<Tasks> {
+        plan_in(update)
     }
 
     /// How it names a tool of an MCP server: what comes before the server's name, and what between
@@ -498,7 +556,7 @@ pub(crate) trait Harness: Sync {
 /// A program of this name that does what `body` says. A process of its own writes it: one that
 /// this process holds open for writing can't be started.
 #[cfg(test)]
-fn scripted(folder: &Path, name: &str, body: &str) -> String {
+pub(crate) fn scripted(folder: &Path, name: &str, body: &str) -> String {
     use std::io::Write as _;
     use std::process::{Command, Stdio};
 

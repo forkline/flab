@@ -214,6 +214,9 @@ pub struct Details {
     /// isn't in here. The text is the engine's, cut and cleaned.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub command_descriptions: BTreeMap<String, String>,
+    /// The main agent's list of tasks, the latest one. Missing while there is none.
+    #[serde(default, skip_serializing_if = "flab_runner::talk::Tasks::is_empty")]
+    pub tasks: flab_runner::talk::Tasks,
     /// Working copies that the engine made beside Flab's own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub elsewhere: Vec<flab_runner::talk::Elsewhere>,
@@ -1517,12 +1520,17 @@ impl Core {
         if talk::has_runner(&dir)? || self.conversation(id)?.summary.closing.is_some() {
             return Ok(());
         }
-        let idle = match self.settings()?.idle_minutes {
+        let settings = self.settings()?;
+        let idle = match settings.idle_minutes {
             Some(minutes) => (minutes * 60.0).to_string(),
             None => "never".to_owned(),
         };
+        let mut args = vec!["talk", "--idle", &idle];
+        if !settings.lists_tasks() {
+            args.push("--no-task-lists");
+        }
         // If another one is faster, this one leaves it alone and ends.
-        runner::launch(&self.shared.runner, &dir, &["talk", "--idle", &idle], "").await
+        runner::launch(&self.shared.runner, &dir, &args, "").await
     }
 }
 
@@ -1813,6 +1821,7 @@ pub(crate) fn read(
         unasked: report.unasked,
         commands: report.commands,
         command_descriptions: report.command_descriptions,
+        tasks: report.tasks,
         elsewhere: flab_runner::talk::elsewhere(dir),
         copy_removed: removal::copy_removed_so_far(dir),
         kept_diff: removal::kept_diff(dir, id),

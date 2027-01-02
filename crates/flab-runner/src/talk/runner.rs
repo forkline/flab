@@ -70,6 +70,8 @@ pub struct Context {
     pub idle: Option<Duration>,
     /// How the engine gets Flab's operations. Without it, it has none.
     pub server: Option<Server>,
+    /// Whether the engine's model gets a list of tasks, as Flab's settings say.
+    pub lists: bool,
     /// How often it looks whether its folder is still there, such as [`LOOK`].
     pub look: Duration,
 }
@@ -371,6 +373,7 @@ impl<'a> Runner<'a> {
             forms: false,
             blocks: false,
             keeps: None,
+            lists: false,
         };
         let shutdown = self.shutdown.clone();
         let stop = async {
@@ -658,6 +661,7 @@ impl<'a> Runner<'a> {
                 spot: Some(&spot),
                 mode_later: true,
             }),
+            lists: self.context.lists,
         };
         let live = Live::default();
         let turn = self.talk.turn();
@@ -1498,6 +1502,7 @@ mod tests {
             shutdown: CancellationToken::new(),
             idle: None,
             server: None,
+            lists: true,
             look: LOOK,
         };
         let runner = || Runner::new(Recorder::open(&dir).unwrap(), &context).unwrap();

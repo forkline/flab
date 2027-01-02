@@ -895,6 +895,7 @@ fn a_runner_that_is_told_to_stop_interrupts_the_turn() {
         shutdown: CancellationToken::new(),
         idle: None,
         server: None,
+        lists: true,
     };
     let runtime = tokio::runtime::Runtime::new().unwrap();
     runtime.block_on(async {
@@ -1014,6 +1015,7 @@ fn a_runner_whose_folder_is_gone_or_another_one_ends_its_engine_and_itself() {
             shutdown: CancellationToken::new(),
             idle: None,
             server: None,
+            lists: true,
         };
         let runtime = tokio::runtime::Runtime::new().unwrap();
         runtime.block_on(async {
