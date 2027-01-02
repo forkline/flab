@@ -244,6 +244,8 @@ interface Options {
   onNewWork(below?: Ref): void
   /** Missing for a tool that may not ask for it, which is every one that isn't Flab's own. */
   onTerminal?: (() => void) | undefined
+  /** The keys for a new conversation, pressed in the tool. */
+  onNewTalk?: (() => void) | undefined
   /** The tool wants to go to where Flab shows this. True if it did. */
   onShow(ref: Ref): Promise<boolean>
   /**
@@ -372,6 +374,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   const noted = notePresses(frame, (action) => {
     if (action === 'commands') void openForm({ type: 'commands' })
     else if (action === 'new_work') void openForm({ type: 'new-work' })
+    else if (action === 'new_conversation') void newTalk()
     else if (action === 'terminal') void showTerminal()
     else if (action === 'find') options.onFind?.()
   })
@@ -492,6 +495,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   async function showTerminal() {
     if (!options.onTerminal || !(await mayGo('terminal')) || status === 'stopped') return
     options.onTerminal()
+  }
+
+  async function newTalk() {
+    if (!options.onNewTalk || !(await mayGo('new-work')) || status === 'stopped') return
+    options.onNewTalk()
   }
 
   function took(id: number) {

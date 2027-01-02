@@ -153,6 +153,8 @@ pub struct ListedWorkspace {
     pub moved_from: Option<String>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub flows: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub joined: bool,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub phone: Vec<String>,
     /// From the last file that had a layout.
@@ -301,6 +303,7 @@ impl Tools {
             off,
             used: kept.used && OWN_WORKSPACES.contains(&name.as_str()),
             flows: workspace.flows,
+            joined: workspace.joined,
             phone: workspace.phone,
             name,
             title: workspace.title,

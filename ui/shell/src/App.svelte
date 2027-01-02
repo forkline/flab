@@ -62,7 +62,9 @@ import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
 import { frameIn, withKeyboard } from './frames.ts'
 import { type Consent, type Hold, notCheckedHere, outOfReach, valuesOf, type Would } from './host.ts'
+import Icon from './Icon.svelte'
 import { chosenKeys } from './keys.svelte.ts'
+import { shortcut } from './keys.ts'
 import LinksForm, { type LinkWords } from './LinksForm.svelte'
 import { latePanels } from './late-automations.svelte.ts'
 import { add, addInSight, panelsIn, type Spot } from './layout.ts'
@@ -80,7 +82,7 @@ import NotesForm from './NotesForm.svelte'
 import Notices from './Notices.svelte'
 import { type NoteWish, noteForm, writeNote } from './notes.svelte.ts'
 import { openedFolder, readFolder, type Wanted } from './opened-folder.svelte.ts'
-import PanelMenu, { type Thing } from './PanelMenu.svelte'
+import PanelMenu, { type Act, type Thing } from './PanelMenu.svelte'
 import { newPanelPlace, panelFrom, seedPanel } from './panel-seed.ts'
 import { openWindow } from './press.ts'
 import { isActivated } from './preview-keyboard.ts'
@@ -685,7 +687,7 @@ $effect(() => {
       })
     }
     const now = board.forNow()
-    if (now.closed.length || now.opened.length || now.inputs.length) {
+    if (now.closed.length || now.opened.length || now.inputs.length || now.beside) {
       sessionStorage.setItem(key, JSON.stringify(now))
     } else sessionStorage.removeItem(key)
   }
@@ -1462,7 +1464,7 @@ async function openTool(
 
 // Things: what panels are about, whichever tool brought their kind
 
-let menu = $state.raw<{ board: Board; slot: Opened; things: Thing[] }>()
+let menu = $state.raw<{ board: Board; slot: Opened; acts: Act[] | undefined; things: Thing[] }>()
 /** The one that Flab shows itself, because no tool has a page for it. */
 let shownThing = $state.raw<Ref>()
 /** What the panels in front of the person are about, for the commands. */
@@ -1597,8 +1599,8 @@ function thingsIn(board: Board, slots: Opened[]) {
   return Promise.all(once.map(thingOf))
 }
 
-async function openMenu(board: Board, slot: Opened) {
-  menu = { board, slot, things: await thingsIn(board, [slot]) }
+async function openMenu(board: Board, slot: Opened, acts?: Act[]) {
+  menu = { board, slot, acts, things: await thingsIn(board, [slot]) }
 }
 
 async function openThing(ref: Ref, byTool = false) {
@@ -1795,6 +1797,7 @@ async function makeWorkspace({ title, name, icon, from }: { title: string; name?
     ...(copied && {
       from,
       flows: room?.workspace.layout?.flows === true,
+      joined: room?.workspace.layout?.joined === true,
       to: { base: 'new', columns: forCore(copied.columns), phone: copied.phone },
       opened: copied.opened,
     }),
@@ -1976,12 +1979,17 @@ const talkInFront = $derived.by(() => {
 })
 
 const commands = $derived<Command[]>([
+  {
+    label: 'New conversation',
+    group: 'Conversation',
+    keys: chosenKeys.of('new_conversation'),
+    run: () => showTalk(null),
+  },
   { label: 'New work item', group: 'Work', keys: chosenKeys.of('new_work'), run: () => newWork() },
   ...(api.ready
     ? [{ label: 'Setup', group: 'Flab', words: 'get ready', run: () => goTo('setup') }]
     : []),
   { label: 'New product note', group: 'Work', run: () => void editNote({}) },
-  { label: 'New conversation', group: 'Conversation', run: () => showTalk(null) },
   { label: 'Find or delete conversations', group: 'Conversation', words: 'all old search', run: () => findTalk('') },
   { label: 'Look at this repository with me', group: 'Conversation', run: () => lookAt(product?.name) },
   ...(Object.keys(SET_UP) as SetUp[]).map((what) => ({
@@ -3050,6 +3058,7 @@ const services: Services = {
   onCommands: openCommandsFromTool,
   onNewWork: newWorkFromTool,
   onTerminal: () => void toggleTerminal(),
+  onNewTalk: () => void newTalk(),
   isBusy: () => isBusy(),
   async onShow(ref, by) {
     if (isBusy()) return false
@@ -3235,7 +3244,7 @@ function onkeydown(event: KeyboardEvent) {
     if (event.repeat || toggleTerminal()) event.preventDefault()
     return
   }
-  if (action !== 'commands' && action !== 'new_work') return
+  if (action !== 'commands' && action !== 'new_work' && action !== 'new_conversation') return
   event.preventDefault()
   // What somebody writes there must not go away. A form that has closed says so a moment later,
   // and until then only the page shows that no dialog is open.
@@ -3252,6 +3261,7 @@ function onkeydown(event: KeyboardEvent) {
     talk.forms.size
   if (inForm && document.querySelector('dialog[open]')) return
   if (action === 'commands') openCommands()
+  else if (action === 'new_conversation') void newTalk()
   else newWork()
 }
 
@@ -3349,7 +3359,14 @@ $effect(() => {
 
 {#snippet workControls()}
   {@render productChoice()}
-  <button onclick={() => void newTalk()}>New</button>
+  <button
+    class="new-talk"
+    title="New conversation ({chosenKeys.of('new_conversation')})"
+    aria-keyshortcuts={shortcut(chosenKeys.of('new_conversation'))}
+    onclick={() => void newTalk()}>
+    <Icon path="M4 20h4L19 9l-4-4L4 16zM13 7l4 4" size={18} />
+    <span>New</span>
+  </button>
 {/snippet}
 
 {#snippet runControls()}
@@ -3534,7 +3551,7 @@ $effect(() => {
             onCommands={openCommands}
             onMake={!safe && api.edits && api.arrange ? (spot) => makePanel(workspace.id, spot) : undefined}
             isMaking={making.has(workspace.id)}
-            onMenu={(slot) => openMenu(board, slot)}
+            onMenu={(slot, acts) => openMenu(board, slot, acts)}
             arranger={safe ? undefined : arranger}
             {tools}
             {adds}
@@ -3814,6 +3831,63 @@ $effect(() => {
     font: inherit;
   }
 
+  /* In a row with words, it is one. In the head of a panel, it is a pen with the same name. */
+  .new-talk > :global(svg) {
+    display: none;
+  }
+
+  :global(.joined) .new-talk {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 32px;
+    min-height: 32px;
+    padding: 0;
+    border-radius: var(--flab-shape-item);
+    background: none;
+
+    &:hover {
+      background: var(--flab-quiet);
+      box-shadow: none;
+    }
+
+    > :global(svg) {
+      display: block;
+    }
+
+    > span {
+      position: absolute;
+      overflow: hidden;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+    }
+
+    @media (pointer: coarse) {
+      width: 44px;
+      min-height: 44px;
+    }
+  }
+
+  :global(.joined) .product {
+    flex: 0 1 auto;
+    min-width: 0;
+
+    .quiet {
+      position: absolute;
+      overflow: hidden;
+      clip-path: inset(50%);
+      width: 1px;
+      height: 1px;
+    }
+
+    select {
+      min-width: 0;
+      min-height: 32px;
+      font-size: 13px;
+    }
+  }
+
   .start {
     background: var(--flab-accent-fill);
     color: var(--flab-accent-text);
@@ -3878,6 +3952,12 @@ $effect(() => {
     min-width: 0;
     height: 100%;
     padding: var(--flab-space-page);
+  }
+
+  /* Its panels are the page, up to its edges. */
+  .workspace:has(> :global(.slots.joined)) {
+    gap: 0;
+    padding: 0;
   }
 
   /* As high as what it shows, so that its end keeps away from the edge like its beginning. */

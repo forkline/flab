@@ -534,6 +534,8 @@ export interface FileWorkspace {
   moved_from?: string
   /** Each column fills up on its own, and the page scrolls. */
   flows?: boolean
+  /** Like one page: a line between the panels, and no heading above them. */
+  joined?: boolean
   /** The ids of panels in the order on a phone. Those that aren't named come after. */
   phone?: string[]
   columns: FileColumn[]
@@ -565,6 +567,7 @@ export interface DraftWorkspace {
   icon: string | null
   note: string | null
   flows?: boolean
+  joined?: boolean
   phone?: string[]
   columns: FileColumn[]
   taken_out: { id: string; tool?: string; title?: string }[]
@@ -662,6 +665,7 @@ export interface NewWorkspace {
   /** The one that this is a copy of. */
   from?: string
   flows?: boolean
+  joined?: boolean
   to?: { base: string; columns: FileColumn[]; phone?: string[] }
   opened?: string[]
   /** One of the examples that Flab brings, to begin from. */
@@ -766,6 +770,8 @@ export interface Attention {
 export interface Attending extends Attention {
   /** When each was on the screen, and which are there now. */
   looked(): Promise<Looked>
+  /** Marks it as not read, until the person opens it again. */
+  unread(id: string): void
   /** Tells that any of this may be different, until the returned function is called. */
   onChange(tell: () => void): () => void
 }

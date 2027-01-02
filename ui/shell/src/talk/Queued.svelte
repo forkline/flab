@@ -5,7 +5,7 @@
  */
 import type { ConversationSummary, Ref } from '@forkline/flab-tool'
 import { agoOf } from '@forkline/flab-tool/when'
-import { onDestroy, untrack } from 'svelte'
+import { onDestroy, type Snippet, untrack } from 'svelte'
 import type { Attending, FlabApi } from '../api.ts'
 import { visibly } from '../visibly.ts'
 import { attending } from './attending.svelte.ts'
@@ -23,6 +23,10 @@ interface Props {
   selected: string | undefined
   /** It is as high as what is in it, up to a limit. */
   flows: boolean
+  /** What begins something new, where this is the head of the workspace. */
+  head?: Snippet | undefined
+  /** Where the queue stands, if nothing above says it. */
+  stands?: string | undefined
   /** `null` is the form for a new one. */
   onChoose(conversation: Ref | null): void
   /** Goes to one that is shown elsewhere, beside what it makes. */
@@ -40,6 +44,8 @@ const {
   repository,
   selected,
   flows,
+  head,
+  stands,
   onChoose,
   onShow,
   onRead,
@@ -87,7 +93,8 @@ const rows = $derived(
     ]),
     ...queue.atWork.map((one): [string, Row] => [
       one.ref.id,
-      { one, words: 'Works', mark: 'works', since: timeOf(one.since ?? one.changed) },
+      // The heading above them says that they work.
+      { one, words: '', mark: 'works', since: timeOf(one.since ?? one.changed) },
     ]),
   ]),
 )
@@ -181,8 +188,10 @@ function open(event: MouseEvent, { one }: Row) {
             >
               <i></i>
               <strong>{titleOf(row.one)}</strong>
-              <time>{agoOf(row.since, from.now)}</time>
-              <small>{isHere ? 'You are here' : row.words}</small>
+              <span class="about">
+                {#if row.words}<small>{row.words}</small>{/if}
+                <time>{agoOf(row.since, from.now)}</time>
+              </span>
             </button>
           </li>
         {/each}
@@ -201,6 +210,14 @@ function open(event: MouseEvent, { one }: Row) {
     isIn = relatedTarget instanceof Node && currentTarget.contains(relatedTarget)
   }}
 >
+  {#if stands !== undefined || head}
+    <div class="top">
+      <!-- The heading of the panel says it to a screen reader. -->
+      <span class="name" aria-hidden="true">Queue</span>
+      {#if stands}<span class="stands">{stands}</span>{/if}
+      {@render head?.()}
+    </div>
+  {/if}
   {#if from.unread && !from.read}
     <p role="alert">The conversations can’t be read. {visibly(String(from.unread))}</p>
   {:else if from.problem}
@@ -258,6 +275,32 @@ function open(event: MouseEvent, { one }: Row) {
     font-size: 13px;
   }
 
+  /* As high as the head of the conversation beside it, and it stays while the rows move. */
+  .top {
+    position: sticky;
+    z-index: 1;
+    top: -12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 44px;
+    margin: -12px -6px 10px;
+    padding: 0 8px 0 16px;
+    background: var(--flab-panel);
+  }
+
+  .name {
+    flex: 1;
+    font-size: 14px;
+    font-weight: 600;
+  }
+
+  .stands {
+    padding-right: 8px;
+    color: var(--flab-text-quiet);
+    font-size: 12.5px;
+  }
+
   .words {
     position: absolute;
     overflow: hidden;
@@ -294,9 +337,9 @@ function open(event: MouseEvent, { one }: Row) {
 
   button {
     display: grid;
-    grid-template-columns: 10px minmax(0, 1fr) auto;
+    grid-template-columns: 12px minmax(0, 1fr);
     align-items: start;
-    gap: 0 9px;
+    gap: 0 8px;
     width: 100%;
     min-height: 44px;
     padding: 7px 9px;
@@ -322,18 +365,30 @@ function open(event: MouseEvent, { one }: Row) {
   }
 
   strong {
+    font-weight: 450;
+  }
+
+  /* It can't go on without the person. */
+  [data-mark='asks'] strong {
     font-weight: 600;
   }
 
-  small {
-    grid-column: 2 / 4;
+  .about {
+    display: flex;
+    grid-column: 2;
+    gap: 4px;
+    color: var(--flab-text-quiet);
+    font-size: 12.5px;
     line-height: 1.4;
   }
 
-  small,
-  time {
-    color: var(--flab-text-quiet);
-    font-size: 12.5px;
+  small {
+    font-size: inherit;
+  }
+
+  small + time::before {
+    content: '·';
+    margin-right: 4px;
   }
 
   time {

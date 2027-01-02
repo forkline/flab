@@ -34,6 +34,8 @@ let isLate = false
 
 /** The newest turn, one of the earlier ones, or the whole conversation. */
 let scope: 'newest' | 'all' | number = 'newest'
+/** Nobody chose the whole conversation: the newest turn changed nothing, and others did. */
+let isAllByItself = false
 let conversation: Conversation | undefined
 let view: View | undefined
 /** What Flab said last, and for which turn. */
@@ -44,14 +46,19 @@ let files: File[] = []
 const views = new Map<string, FileView>()
 const folded = new Set<string>()
 /** What a person changed about it holds for every change that they look at. */
-const look: Look = {
+const look: Omit<Look, 'wraps'> & { breaks?: boolean } = {
   columns: 1,
-  wraps: true,
   ignoresSpace: false,
   ...(await flab.store.get<Partial<Look>>('look').catch(() => undefined)),
 }
 const isNarrow = matchMedia('(width < 400px)')
-const lookNow = (): Look => (isNarrow.matches ? { ...look, columns: 1, wraps: true } : look)
+/** Broken lines of code are hard to read where each breaks, so there they do only if somebody says so. */
+const isWide = matchMedia('(width >= 600px)')
+const lookNow = (): Look => ({
+  columns: isNarrow.matches ? 1 : look.columns,
+  wraps: look.breaks ?? isWide.matches,
+  ignoresSpace: look.ignoresSpace,
+})
 
 // The parts of the page
 
@@ -75,6 +82,7 @@ const top = bar({
   onScope(next) {
     if (isWriting()) return form?.focus()
     scope = next
+    isAllByItself = false
     void load()
   },
   onFiles: () => {
@@ -94,7 +102,8 @@ const top = bar({
       closeForm()
     }
     const place = placeNow()
-    Object.assign(look, change)
+    const { wraps, ...others } = change
+    Object.assign(look, others, wraps !== undefined && { breaks: wraps })
     void flab.store.set('look', look)
     if ('ignoresSpace' in change) setFiles()
     drawAgain()
@@ -126,6 +135,8 @@ async function load(tries = 0) {
   isLate = false
   const mine = ++asked
   const { turns } = conversation
+  if (isAllByItself) scope = 'newest'
+  isAllByItself = false
   showBar()
   if (turns === 0) return say('Nothing was said here yet.')
   const slow = setTimeout(() => {
@@ -138,6 +149,17 @@ async function load(tries = 0) {
     if (scope === 'newest' && changes.missing && works() && turns > 1) {
       turn = turns - 1
       changes = await reader.changes(ref, { turn })
+    }
+    // Somebody who came for what the conversation changed isn't told that its last turn changed nothing.
+    if (scope === 'newest' && !changes.missing && changes.files.length === 0 && turns > 1) {
+      const all = await reader.changes(ref, {})
+      if (mine !== asked) return
+      if (all.files.length > 0) {
+        changes = all
+        turn = undefined
+        scope = 'all'
+        isAllByItself = true
+      }
     }
     if (mine !== asked) return
     if (changes.missing && !works() && tries < again.length)
@@ -156,6 +178,7 @@ async function load(tries = 0) {
     shown = { changes, turn, patch }
     closeForm()
     setFiles()
+    foldLarge()
     foldSeen()
     drawAgain()
     if (place) goBackTo(place)
@@ -234,6 +257,7 @@ function sayWhatIsMissing() {
   button.type = 'button'
   button.onclick = () => {
     scope = 'all'
+    isAllByItself = false
     void load()
   }
   say(words, !isAll && (conversation?.turns ?? 0) > 1 ? button : undefined)
@@ -249,7 +273,7 @@ function showBar() {
   top.show({
     scope,
     turns: conversation?.turns ?? 0,
-    look,
+    look: lookNow(),
     files: files.length,
     seen: files.filter(isSeen).length,
     lines: {
@@ -462,6 +486,32 @@ function foldSeen() {
       foldedBySeen.add(path)
       folded.add(path)
     } else if (!is && foldedBySeen.delete(path)) folded.delete(path)
+  }
+}
+
+/** So many files or lines are a list to choose from, and not a text to read from its beginning. */
+const mostOpen = { files: 5, lines: 400 }
+/** Which change the files below were met in. What somebody unfolds stays so, as long as it is that. */
+let foldedFor: 'all' | number | undefined
+const met = new Set<string>()
+const foldedBySize = new Set<string>()
+function foldLarge() {
+  const now = shown?.turn ?? 'all'
+  if (now !== foldedFor) {
+    for (const path of foldedBySize) folded.delete(path)
+    foldedBySize.clear()
+    met.clear()
+    foldedFor = now
+  }
+  const lines = files.reduce((sum, { added, removed }) => sum + added + removed, 0)
+  // One alone is what somebody came for, however long it is.
+  const isLarge = files.length > 1 && (files.length > mostOpen.files || lines > mostOpen.lines)
+  for (const { path } of files) {
+    if (isLarge && !met.has(path) && !folded.has(path)) {
+      folded.add(path)
+      foldedBySize.add(path)
+    }
+    met.add(path)
   }
 }
 
@@ -995,8 +1045,10 @@ flab.watch('conversation', async (ref, next) => {
     conversation = undefined
     shown = undefined
     scope = 'newest'
+    isAllByItself = false
     folded.clear()
     foldedBySeen.clear()
+    foldedFor = undefined
     form = undefined
     others = []
     showLost()

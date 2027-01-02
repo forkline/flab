@@ -4,6 +4,7 @@
  */
 
 import type { Ref } from '@forkline/flab-tool'
+import { SvelteSet } from 'svelte/reactivity'
 import { isPictureKept, type KeptPicture, mostPictures, nameOf } from './kept-pictures.ts'
 import type { Card } from './source.ts'
 import { elsewhere } from './there.ts'
@@ -84,6 +85,12 @@ const load = (id: string) => read(localStorage.getItem(placeOf(id)))
 
 export class Drafts {
   #all = $state.raw<Record<string, Draft | undefined>>({})
+  /** Which conversations have one. What is typed in it changes nothing here. */
+  readonly waiting = new SvelteSet(
+    Object.keys(localStorage).flatMap((key) =>
+      key.startsWith(placeOf('')) ? [key.slice(placeOf('').length)] : [],
+    ),
+  )
   /** Where another tab was the last to change the words. */
   #theirs = new Set<string>()
   /** The browser doesn't keep them, for example because its storage is full. */
@@ -103,6 +110,7 @@ export class Drafts {
       const here = id in this.#all ? this.#all[id] : before
       if (here?.key !== before?.key) return
       const next = read(newValue)
+      this.#count(id, next)
       const isSameMessage =
         !!next && JSON.stringify({ ...next, key: '' }) === JSON.stringify({ ...here, key: '' })
       // Not under somebody's fingers: from here on this one stays as it is. The same message with
@@ -123,7 +131,13 @@ export class Drafts {
     return id in this.#all ? this.#all[id] : load(id)
   }
 
+  #count(id: string, draft: Draft | undefined) {
+    if (draft) this.waiting.add(id)
+    else this.waiting.delete(id)
+  }
+
   #set(id: string, draft: Draft | undefined) {
+    this.#count(id, draft)
     this.#all = { ...this.#all, [id]: draft }
     try {
       if (draft) localStorage.setItem(placeOf(id), JSON.stringify(draft))

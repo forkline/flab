@@ -102,13 +102,10 @@ try {
     for (const one of await folds.all()) await one.click()
     await openMore('Move billing')
     await page.getByRole('menuitem', { name: 'Done' }).click()
-    await expect(list.locator('.listed').getByRole('status')).toContainText(
-      'Remove its private copy too?',
-    )
+    // Its copy goes later, by itself, so nothing is asked.
+    await expect(list.getByRole('button', { name: 'Undo' })).toBeVisible()
     await page.waitForTimeout(700)
     await shot('done', theme, width)
-    await list.getByRole('button', { name: 'Keep it' }).click()
-    await page.waitForTimeout(700)
     await list.getByRole('button', { name: 'Undo' }).click()
     await expect(rowOf(page, /^Move billing/)).toBeVisible()
     await page.waitForTimeout(700)

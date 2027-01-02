@@ -27,6 +27,8 @@ export function whileSeen(element: Element, saw: (isOn: boolean) => void) {
 
 /** Under which name the page keeps when each conversation was last on the screen. */
 const place = ['flab/opened', 'conversations'] as const
+/** When a person looked at what they marked as not read. */
+const never = new Date(0).toISOString()
 /** So many are kept. */
 export const mostOpened = 500
 
@@ -51,7 +53,10 @@ interface Kept {
 /** Keeps when each conversation was last on the screen. `changed` runs after each time. */
 export function createOpened(kept: Kept, changed: () => void) {
   /** Those on the screen now. Two panels can show the same one. */
-  const looks = new Map<string, { panels: number; began: string; before?: string | undefined }>()
+  const looks = new Map<
+    string,
+    { panels: number; began: string; before?: string | undefined; unread?: boolean }
+  >()
   /** One after the other, so that none overwrites what another one added. */
   let turn = Promise.resolve()
 
@@ -72,12 +77,27 @@ export function createOpened(kept: Kept, changed: () => void) {
         const all = await read()
         const now = looks.get(id)
         if (isNew && now?.began === at) now.before = all[id]
+        // They said that they haven't read it, while they had it open. So leaving it says nothing.
+        if (!isOn && look?.unread) return
         const newest = Object.entries({ ...all, [id]: at }).sort(([, a], [, b]) =>
           b.localeCompare(a),
         )
         await kept.save(...place, JSON.stringify(Object.fromEntries(newest.slice(0, mostOpened))))
       })
       // Then it shows as not opened, which only shows it once more.
+      .catch(() => {})
+      .then(changed)
+  }
+
+  /** As if nobody had looked at it yet, also if it is on the screen: until it is opened again. */
+  function unread(id: string) {
+    const look = looks.get(id)
+    if (look) look.unread = true
+    turn = turn
+      .then(async () => {
+        if (look) look.before = never
+        await kept.save(...place, JSON.stringify({ ...(await read()), [id]: never }))
+      })
       .catch(() => {})
       .then(changed)
   }
@@ -97,5 +117,5 @@ export function createOpened(kept: Kept, changed: () => void) {
     return { opened, on, since }
   }
 
-  return { read, saw, looked }
+  return { read, saw, unread, looked }
 }

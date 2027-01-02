@@ -58,6 +58,7 @@ test('a turn that works leaves the last change there, and says so', async ({ pag
       turns[0] ?? [],
       [Bench.until('go'), { run: 'echo more >> README.md' }, { say: 'More.' }],
       [{ say: 'Nothing to do.' }],
+      [{ run: 'echo again >> README.md' }, { say: 'Again.' }],
     ],
   })
   await ready(page, bench, 1)
@@ -69,10 +70,16 @@ test('a turn that works leaves the last change there, and says so', async ({ pag
   bench.let('go')
   await expect(file(page, 'README.md')).toContainText('more')
   await expect(files(page)).toHaveCount(1)
+  // A turn that changed nothing shows what there is of the conversation, and the next one itself.
   await write(page, 'Message 3')
-  await expect(change(page).getByText('This turn changed no file.')).toBeVisible()
-  await press(page, 'See all changes')
   await expect(files(page)).toHaveCount(3)
+  await expect(change(page).getByRole('button', { name: 'All', exact: true })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+  await write(page, 'Message 4')
+  await expect(files(page)).toHaveCount(1)
+  await expect(file(page, 'README.md')).toContainText('again')
 })
 
 test('one reads it in two columns, without white space, and finds words', async ({
@@ -140,6 +147,38 @@ test('files fold, and the list leads to one', async ({ page, create }) => {
   await expect(change(page).locator('.file > .lines:visible')).toHaveCount(1)
 })
 
+test('of many files one unfolds what one reads, and it stays so', async ({ page, create }) => {
+  const many = { run: 'for n in 1 2 3 4 5 6; do echo "file $n" > "src/file-$n.js"; done' }
+  const bench = await create({
+    talk: [
+      [many, { say: 'Done.' }],
+      [{ run: 'echo more > README.md' }, { say: 'Done.' }],
+    ],
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await ready(page, bench, 1)
+  await opener(page).click()
+  await expect(files(page)).toHaveCount(6)
+  await expect(change(page).locator('.row:visible')).toHaveCount(0)
+  await file(page, 'src/file-2.js')
+    .getByRole('button', { name: /file-2/ })
+    .first()
+    .click()
+  await expect(file(page, 'src/file-2.js')).toContainText('file 2')
+  // The same change is read again when something else about the conversation is new.
+  await press(page, 'Leave out white space')
+  await expect(change(page).locator('.file > .lines:visible')).toHaveCount(1)
+  // Long lines go on to the right in a narrow panel, until somebody wants them broken.
+  const breaks = change(page).getByRole('button', { name: 'Break long lines' })
+  await expect(breaks).toHaveAttribute('aria-pressed', 'false')
+  await breaks.click()
+  await expect(breaks).toHaveAttribute('aria-pressed', 'true')
+  // A turn with little in it is open.
+  await write(page, 'Message 2')
+  await expect(files(page)).toHaveCount(1)
+  await expect(file(page, 'README.md')).toContainText('more')
+})
+
 test('in a narrow window the list gives way to it, and comes back', async ({ page, create }) => {
   const bench = await create({ talk: turns })
   await page.setViewportSize({ width: 1440, height: 900 })
@@ -174,6 +213,9 @@ test('a change of 10,000 lines opens at once', async ({ page, create }) => {
   await ready(page, bench, 1)
   await opener(page).click()
   await expect(files(page)).toHaveCount(10)
+  // So much is a list to choose from, at first.
+  await expect(change(page).locator('.row:visible')).toHaveCount(0)
+  await press(page, 'Unfold all files')
   // Only what is near is there, and the last line is where it belongs.
   expect(await change(page).locator('.row').count()).toBeLessThan(1_000)
   await change(page).getByRole('main').press('End')

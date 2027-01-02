@@ -7,7 +7,8 @@ import type { FoundIn } from './source.ts'
 export const sizeOf = (bytes: number | undefined) => {
   if (bytes === undefined) return 'gone'
   if (bytes < 1_000) return `${bytes} bytes`
-  return bytes < 1_000_000 ? `${Math.round(bytes / 1_000)} kB` : `${(bytes / 1e6).toFixed(1)} MB`
+  if (bytes < 1_000_000) return `${Math.round(bytes / 1_000)} kB`
+  return bytes < 1e9 ? `${(bytes / 1e6).toFixed(1)} MB` : `${(bytes / 1e9).toFixed(1)} GB`
 }
 
 export const works = ({ state }: Conversation) => state === 'working' || state === 'asking'

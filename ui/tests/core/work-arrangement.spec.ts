@@ -2,8 +2,8 @@
 import type { Page } from '@playwright/test'
 import { command, resize, slot } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
-import { asks, field, openTalk, rowOf } from './talking.ts'
-import { doYours, yours, yoursMenu } from './yours.ts'
+import { asks, field, more, openTalk, rowOf } from './talking.ts'
+import { isArranged, keep, putBack, yours } from './yours.ts'
 
 const list = (page: Page) => slot(page, 'Conversations')
 const tabs = (page: Page) =>
@@ -55,8 +55,8 @@ test('the list is at the left, and what you open has one place at the right', as
 
   // “Keep” keeps what one sees.
   const agents = await box(page, 'Agents')
-  await page.getByRole('button', { name: 'Keep', exact: true }).click()
-  await expect(yours(page)).toHaveText('Arranged by you')
+  await keep(page)
+  await isArranged(page)
   await expect
     .poll(async () => Math.abs((await box(page, 'Agents')).left - agents.left))
     .toBeLessThan(30)
@@ -159,8 +159,8 @@ test('a list that was closed comes back to its place, and leads to the detail', 
   await inList(page, other).click()
   await expect(detail(page)).toHaveText(other)
 
-  await page.getByRole('button', { name: 'Keep', exact: true }).click()
-  await expect(yours(page)).toHaveText('Arranged by you')
+  await keep(page)
+  await isArranged(page)
   await expect.poll(isAtLeft).toBe(true)
   await expect(slot(page, 'Work items')).toHaveCount(1)
 })
@@ -191,7 +191,7 @@ test('a list that “Put back” brings leads to the detail too', async ({ page,
   const { was, other } = await shownFirst(page)
   await slot(page, 'Work items').getByRole('button', { name: 'Close Work items' }).click()
   await expect(slot(page, 'Work items')).toHaveCount(0)
-  await page.getByRole('button', { name: 'Put back', exact: true }).click()
+  await putBack(page)
   await expect(inList(page, was)).toHaveAttribute('aria-current', 'true')
   await inList(page, other).click()
   await expect(detail(page)).toHaveText(other)
@@ -220,7 +220,19 @@ test('what somebody pinned stays when its list is closed and opened again', asyn
 
 test('nothing in the list sticks out of the corners of its panel', async ({ page, create }) => {
   const bench = await create({ talk: [[{ say: 'Yes.' }]] })
+  // In a workspace with frames: the panels of a joined one have no corners to stick out of.
+  bench.write(
+    'flab/workspaces/day.yaml',
+    `title: All day
+layout:
+  columns:
+    - panels: [{ id: talks, tool: flab/conversations }]
+    - panels: [{ id: talk, tool: flab/conversation, settings: { list: beside } }]
+`,
+  )
   await work(page, bench, 1440)
+  await page.goto(new URL('#day', page.url()).href)
+  await expect(rowOf(page, 'An answer')).toBeVisible()
   const box = await list(page).boundingBox()
   if (!box) throw new Error("The list isn't seen")
   const { x, y, width, height } = box
@@ -375,8 +387,8 @@ test('the ring around “Arranged by you” is whole on a phone', async ({ page,
   const bench = await create({ talk: [[{ say: 'Yes.' }]] })
   await work(page, bench, 1440)
   await command(page, 'Open Runs')
-  await page.getByRole('button', { name: 'Keep', exact: true }).click()
-  await expect(yours(page)).toBeVisible()
+  await keep(page)
+  await isArranged(page)
   // Runs is in front there, below the row with the button.
   await resize(page, { width: 390, height: 844 })
   await expect(slot(page, 'Runs')).toBeVisible()
@@ -431,19 +443,14 @@ test('what somebody arranged, and where they put the bar, stays theirs', async (
   await expect(list(page)).toBeVisible()
 
   // Flab's own one is different, which the button says.
-  await page.getByRole('button', { name: 'Put back', exact: true }).click()
-  await expect(yours(page)).toHaveText('Flab’s own one is different now')
-  await yours(page).focus()
-  await page.keyboard.press('Enter')
-  await expect(yoursMenu(page)).toContainText('You see yours.')
-  await page.keyboard.press('Escape')
-  await expect(yours(page)).toBeFocused()
-  await doYours(page, 'Back to Flab’s')
-  await expect(yours(page)).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Arrange', exact: true })).toBeFocused()
+  await putBack(page)
+  await isArranged(page, 'Flab’s own one is different now. You see yours.')
+  await more(page, 'Back to Flab’s')
   await expect
-    .poll(async () => (await box(page, 'Conversations')).left)
-    .toBeLessThan((await box(page, 'Conversation')).left)
+    .poll(
+      async () => (await box(page, 'Conversation')).left - (await box(page, 'Conversations')).left,
+    )
+    .toBeGreaterThan(0)
   await expect(field(page)).toBeVisible()
 })
 

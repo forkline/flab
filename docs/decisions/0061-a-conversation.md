@@ -178,7 +178,12 @@ One title, worked out from the two files each time, so that the list, the bar ab
 
 **Decided on 31 December 2026.** Flab's own page draws this list, in the panel of the tool `flab/conversations`. The buttons for "Done", "Later" and "Pin" are in its rows, and what you did there is nobody else's business, so the tool in the panel neither draws them nor learns of them. A copy of the tool that you changed is a tool like any other: it is shown instead, without these buttons.
 
-**A row has two lines.** The title and since when it is so, and below it the state, the engine and the product, such as "Asks you · Claude Code · shop". The state is first, because a narrow list cuts the end. Without a product it is the repository.
+**A row has two lines.** The title, and below it the state, the product and since when it is so, such as "Asks you · shop · 4 min". The state is first, because a narrow list cuts the end. Without a product it is the repository.
+
+- **What every row would say is in none.** Under "Earlier" and "Done" it is your turn or you are done, so the line doesn't say it. The product is there only if the list has more than one. The engine is a small sign with its first letter at the end, also only if there is more than one, and its name is in the words that come under the pointer and to a screen reader.
+- **Only what waits for you is in heavy letters:** "Needs you" and "New". In a list where all are heavy, none stands out.
+- **What you began to write and didn't send** has a pen in the place of the mark, and the word "Draft". Not in the conversation that is open, where you see it. A mark of its state goes before the pen.
+- **Rows don't move under the pointer.** While a mouse goes through the list, they stay where they were when it came, and only say what is new about each. They move when it has gone, rested for 3 seconds, or when you type elsewhere. What you do in the list yourself shows at once. At first they moved at any time, and one pressed the wrong one.
 
 **Each conversation is in one group,** the first of these that is true:
 
@@ -205,12 +210,18 @@ One title, worked out from the two files each time, so that the list, the bar ab
 | Done | A button in the row. Not where something waits for you or works. | 1 | "Undo" below the list, or "Not done" under "Done" |
 | Later | The menu of the row: in 1 hour, this evening, tomorrow, next week, or when something new comes. Each says its time. | 2 | "Undo", or "Bring back" under "Later" |
 | Pin | The menu of the row | 2 | "Unpin" |
-| Remove its private copy | "Done" asks at once, and says what would be lost. Or in the menu. | 2 with "Done" | None, so nothing goes without this second press |
+| Mark as not read | The menu of the row, where an answer is there and it isn't under "New" | 2 | Open it |
+| Rename | The menu of the row | 2 | |
+| Remove its private copy | The menu, which says what would be lost. Or for all with nothing in them, in the group "Done". | 3, or 2 for all | None |
 
-- **The buttons take the place of the time** while the pointer or the keyboard is on the row. With a finger they are always there, in a narrow list beside the second line.
+- **The menu of a row opens also with the other button of the mouse,** at the pointer, and with the key for menus.
+- **One marked as not read is new until you open it again,** also if it was on the screen when you marked it. It is in the same file as when you opened it, so other tabs and devices have it too.
+- **The buttons take the end of the first line** while the pointer or the keyboard is on the row. With a finger they are always there, in a narrow list beside the second line.
 - **"Undo" takes back only your own press.** If another tab changed the same thing since, it stays as it is, and the list says so.
-- **"Done" never removes anything by itself.** What it says of the private copy are the facts of ["Remove the copy"](0088-finding-and-deleting.md) in one line: how many changed files are kept as a patch, and what is lost, such as commits. The whole list of it is one press away. Without an answer, the copy stays. While Flab removes it, nothing offers to keep it or to undo anything, because that would come too late. What became of it is always said, also after you went on with another conversation: what couldn't be removed is named. If the answer gets lost or the removal takes longer than an answer waits, the list says so and looks at the conversation until it is known, for at most ten minutes. It never sends the removal again. An answer with an error is said with its reason, after one look at the conversation, because the error can come after the decision. Only if nothing was decided does the list say that the copy wasn't removed. Otherwise it says that [Flab tries again by itself](0088-finding-and-deleting.md), and if the look fails too, that it isn't known.
-- **What was said about a press stays until the next one,** or until "Hide". Nobody has to be quick to undo something.
+- **"Done" asks nothing.** It removes nothing either, so there is nothing to lose by it: the private copy stays, and "Undo" gives back all of it. At first it asked each time whether the copy goes too, and the most frequent press of a day became two, with a text to read.
+- **The room that copies take is freed from the group "Done",** when one unfolds it: how much they take, and one press that says how much it frees. It removes the copies with nothing in them that is only there: no changed file, no commit, nothing that Git ignores ([0088](0088-finding-and-deleting.md)). The others stay, and the button says how many. One can read such a conversation after that, and not go on with it. Nothing is removed by its age, because nobody would expect it.
+- **What became of each is always said** if it isn't as one expects: what couldn't be removed is named. Before each, the page looks if it is still done and nothing came since. If an answer gets lost or the removal takes longer than an answer waits, the group says so and looks at the conversation until it is known, for at most ten minutes. It never sends the removal again. An answer with an error is said with its reason, after one look at the conversation, because the error can come after the decision. Only if nothing was decided does it say that the copy wasn't removed. Otherwise it says that [Flab tries again by itself](0088-finding-and-deleting.md), and if the look fails too, that it isn't known.
+- **What was said about a press is one quiet line** below the list. It goes when one opens another conversation, with the next press or with "Hide", and not with time: nobody has to be quick to undo something. One that didn't work stays until it is hidden.
 - **A press right after the rows moved counts for nothing,** for half a second from when a frame showed them there. The rows move up after "Done", and a double click would be done with two, or open the next one. An answer or another tab can move a row under the pointer too. Then only the rows that moved wait.
 - **The keyboard goes to the next row after "Done",** unless you went on to something else before the answer came.
 - **"Later" is a promise.** The list reads the 500 conversations that began last, and also every older one that you pinned or put off.
@@ -291,15 +302,19 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 
 **Built with W6.** The words "2 files changed" at the field are a button. It opens the tool **Change** directly after the conversation, and a second press leads to the one that is open. It is a tool like any other, in `ui/tools/change`: it reads `flab/conversation` and `flab/evidence`, and has nothing that a tool of yours can't have.
 
-- **The files are open at first.** What one came for are the lines. A press on a file folds it, and its head stays in view while one reads it.
-- **"This turn" follows the newest one.** While that one works, the change of the turn before stays there, with a sentence that says so. An earlier turn is in a list beside "All".
-- **One or two columns, broken lines and white space** are buttons, and stay as somebody chose them. In two columns, a line stands beside the one that replaced it, which is the one that has most words in common, and the words that differ are marked.
+- **The files are open at first, unless there are many.** What one came for are the lines. A press on a file folds it, and its head stays in view while one reads it. With more than 5 files or 400 lines, all are folded at first: one chooses from their names and how much changed in each. What somebody unfolds stays so as long as it is the change of that turn. One file alone is always open.
+- **"This turn" follows the newest one.** While that one works, the change of the turn before stays there, with a sentence that says so. An earlier turn is in a list beside "All". If the newest turn changed no file, "All" is shown by itself, and the next turn that changes one takes its place again. What somebody chose stays as they chose it.
+- **One or two columns, broken lines and white space** are buttons, and stay as somebody chose them. Until then, long lines break only from 600 px: in a narrower panel most of them would, and nobody can read code like that. In two columns, a line stands beside the one that replaced it, which is the one that has most words in common, and the words that differ are marked.
 - **Without white space** the tool itself compares the lines. So it holds for the change that is there, and nothing is read again.
 - **What was added has a solid edge and what was removed a broken one,** so nobody has to tell the two by their colour.
 - **Code has the colours of the theme's groups,** the same ones as in an answer. See [Colours for code](#colours-for-code). Each side of a change is read by itself, so a comment that was taken out colours nothing that stays.
 - **Lines that are as before are left out,** with how many. They can't be unfolded: the patch has three of them around each change, and the tool gets no whole files.
 
 **Only the lines near the ones in view are on the page.** The rest has its place and no content, so 10,000 lines can be read 0.15 to 0.18 s after the press, and 100 after 0.10 s ([measured](../experiments/0164-a-change-of-10000-lines.md)).
+
+**What is open beside a conversation belongs to it:** the change, [the page of a local server](0111-the-page-of-a-server-on-this-computer.md), and [a conversation on the side](#going-back-and-going-on-aside), with what was opened from that one. The next conversation begins without them, and they are there again when one comes back. Flab remembers all but the page of the server over a reload, and for the last 50 conversations that had something open. Before, the change stayed beside every other conversation, and was empty there. Whoever wants it beside all of them pins it, or arranges it as a panel.
+
+**A conversation is never narrower than 480 px because something opened beside it.** If another panel stands beside it, such as a tool of yours, what opens shares its column as a tab, and the panel is there again when it closes. What you arranged stays as it is. Only with the list and nothing else there, the conversation can get narrower.
 
 ### Comments on lines, and what you have seen
 
@@ -584,7 +599,7 @@ Flab has one small reader for code, `@forkline/flab-tool/syntax`, and one set of
 - **What was left is one line, "3 turns left behind",** at the place where you went back, with "Undo" beside it for as long as that works. It opens to all of it, paler and with nothing to press at the messages. The same line names the files that had changed outside of the turns, and those that stayed, each with its reason.
 - **If going back fails after it began,** the line that says why has "Undo" too.
 - **"Go on from here in a new conversation" opens in the same panel,** with the words of the message in its field.
-- **"Ask on the side" is at the field while the agent works,** and in the menu of the conversation. It opens a second Conversation panel beside the first one, and takes along what you had written. The next question on the side takes that panel's place. You can put it elsewhere, keep it or close it as any other panel.
+- **"Ask on the side" is at the field while the agent works,** and in the menu of the conversation. It opens a second Conversation panel beside the first one, and takes along what you had written. The next question on the side takes that panel's place. It goes and comes back with the first one, and [shares a column as a tab](#the-change-beside-it) where there is no room for two conversations. You can put it elsewhere, keep it or close it as any other panel.
 - A conversation that came from another one says so above its first message, with a link. In the list it stands below that one, as long as both are in the same group, and says "on the side" or "went on from another". The first one shows nothing.
 - All three are also among the commands, for the conversation in front and your last message in it.
 - **Conversation asks for them with `flab/conversation.back` and `flab/conversation.aside`,** as any tool can. Flab does them at a press in its own tool. For any other tool it asks you first, and names the tool.

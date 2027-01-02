@@ -33,6 +33,8 @@ A workspace is `workspaces/<name>.yaml` in the Flab repository: a title and a tr
 - To the rest of Flab it is a tool called `local/<workspace>.<id>`. It is in no list of tools, so you can't open it elsewhere, copy it or ask for a change. What it keeps stays under that name.
 - It is built when its own part of the file changes, or Flab. Moving it, or changing its height or what it follows, builds nothing.
 
+**A workspace can be joined** (`joined: true`): its panels reach the edges, with a line between them in place of a frame each, and no row with the title stands above them. It is for a workspace that one works in all day, as Flab's own Work and Queue are: in Work, two rows of buttons above the conversation took 100 pixels, and said the name of the place that the bar says already. Nothing that the row had is lost: it is under "This workspace" in the menu of each panel, at the end of the "…" of a conversation, and in the commands. What makes something new, such as "New", stands in the head of the list. The title stays the heading of the page for a screen reader. While one arranges, on a phone and in a workspace with nothing open, the row is there as before. It is an attribute of the file and not of Work, so yours can have it too. It can't go with `flows`, where panels are as high as what they show.
+
 ### Flab's own workspaces
 
 - **Today, Work, Runs and Factories are such files,** in `crates/flab-core/src/workspaces`. The page reads them when it is built, so it shows them before Flab has answered. Nothing else in the page knows their panels, except where Flab shows a thing by itself: in the workspace that you look at, if something there selects it and a panel shows what is selected, otherwise in Flab's own one for that kind. Their icons and the line below the title are in the page.
@@ -65,7 +67,7 @@ A workspace is `workspaces/<name>.yaml` in the Flab repository: a title and a tr
 **For now:**
 
 - **It is what you changed, not a layout:** what you closed, what you opened, and what you pinned or chose to follow. So a new file changes below it. What is about a panel that is gone is left out.
-- **The title says it:** "Changed for now", with "Keep" and "Put back", beside it, so that no panel moves down. What Flab opened by itself, such as a map or a note, stays across a reload too, and doesn't count.
+- **The title says it:** "Changed for now", with "Keep" and "Put back", beside it, so that no panel moves down. In a joined workspace both are in the menus, as "Keep what is open here" and "Put back what was here". What Flab opened by itself, such as a map or a note, stays across a reload too, and doesn't count.
 - **"Keep" writes what you see as yours.** Each input says what it follows, or that it shows nothing, so that it doesn't change with the next panel. Which conversation is talked in isn't part of it. A panel that stays out while empty keeps its place. What stays isn't loaded again.
 
 A note that you keep from what a panel shows, with "Keep as a note" or "Keep as a decision", isn't opened over that panel: you are likely still busy there. A line says that it is committed, with "Open it". "Keep in the product" says so in its form. "New note" opens what it made.
@@ -74,7 +76,7 @@ A note that you keep from what a panel shows, with "Keep as a note" or "Keep as 
 
 - **Yours counts before the file,** and is a whole arrangement, not a list of differences. Merging layouts gave results that nobody wanted ([earlier design](../research/earlier-design.md#clean-merges-that-nobody-wanted)). It says which panels there are, their places, sizes and what follows what. The title and the note stay those of the file, and so does what a panel without code is: yours names it by its id, as it names a tool.
 - **It is kept as data, not as YAML,** so that nothing has to write a file to keep it.
-- **One small button says it,** "Arranged by you", beside "Arrange". It opens "Arranged only on this computer" with "Show the difference", "Save to the file" and "Use the file" or "Back to Flab's". The last one puts yours away, and a line with "Bring it back" undoes it. This was a line of its own above the panels until 31 December 2026, and cost them its height on every visit for something that is said once.
+- **One small button says it,** "Arranged by you", beside "Arrange". In a joined workspace the same sentence and the same entries are in the menus. It opens "Arranged only on this computer" with "Show the difference", "Save to the file" and "Use the file" or "Back to Flab's". The last one puts yours away, and a line with "Bring it back" undoes it. This was a line of its own above the panels until 31 December 2026, and cost them its height on every visit for something that is said once.
 - **A tool with commands waits in yours as in a file,** unless you had opened it in what you kept. The yes is for the whole wiring of yours, so a change of the file doesn't ask again.
 - **Nothing of it is lost by itself.** What a newer Flab wrote and this one can't read stays as it is, with a line that says so. A file that isn't JSON is put aside, as `<name>.json.unreadable`, before anything is written there. Files with an arrangement are never removed to make room. With `--safe`, yours isn't read and Flab refuses every change of a workspace, so the page offers none and says why.
 - **Only Flab's page changes yours.** A tool, an agent and a program with Flab's token get no.
@@ -104,7 +106,7 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 
 ### Arranging
 
-"Arrange", in the heading and in the commands, begins with what you see, so what is there for now is kept. While you arrange, a cover is over each panel: the tools go on, and get no click and no key. **Built,** in all three ways and for a phone ([parts 7 to 9](../plans/wave-4-the-working-day.md#7-arranging-in-words-and-with-keys)).
+"Arrange", in the heading, in the menus of a joined workspace and in the commands, begins with what you see, so what is there for now is kept. While you arrange, a cover is over each panel: the tools go on, and get no click and no key. **Built,** in all three ways and for a phone ([parts 7 to 9](../plans/wave-4-the-working-day.md#7-arranging-in-words-and-with-keys)).
 
 - **Six operations, and every way of asking uses the same ones:** put a panel at a side of another or as its tab, swap two, resize, add, change what is in a place, remove. All of them are there in words, under "Place". Keys and dragging are only quicker. The gestures are in [Design](../design/README.md#arranging-a-workspace).
 - **Every step is kept as yours,** so there is no button to keep it. Steps go to Flab one after the other, and [leaving the page asks first](#leaving-the-page-while-something-is-on-its-way) while one is on its way, so a reload doesn't lose one. Opening the mode alone changes nothing.
@@ -138,7 +140,7 @@ Not chosen: `keepalive` on the request, which has a limit of size and keeps only
 - **A panel keeps its id** as long as it stays, so that the page doesn't load it again.
 - **The draft is in the folder of the conversation,** with its versions. The page shows it on top of what you have. Nothing of yours is written before "Keep".
 - **`read_workspace` gives how the workspace is made** as it is now, with what you arranged, and the tools that can be in it with what they select and follow. Not what they show. Titles are a stranger's words, and are between marks.
-- **The file's own words stay.** For a workspace that has a file, or is Flab's own, the title, the note, the icon and `flows` can't be changed in a draft, because what you keep of it is an arrangement.
+- **The file's own words stay.** For a workspace that has a file, or is Flab's own, the title, the note, the icon, `flows` and `joined` can't be changed in a draft, because what you keep of it is an arrangement.
 - **"This panel" is what you point at.** "Point" in the field, or `⋯` of the panel, puts it on a card that you see and can remove. Flab never adds what you happened to look at.
 
 **It moves so that the eye can follow:** the others glide, the new place comes up in the gap, and its step in the conversation lights up at the same moment ([what moves](../plans/live-making.md#what-moves)). Nothing scrolls by itself.
@@ -225,7 +227,7 @@ A repository can be changed by others. Opening a workspace lets its file do this
 
 A person makes a workspace in the page, empty, as a copy of one that they have, or from an example that Flab brings, with a name, a title and an icon. **It is yours first,** as an arrangement, and becomes a file with "Save to the file". An empty one says what to do with one button, "Add a panel", and starts in arranging.
 
-- **Without a file, what a workspace is lives with what you arranged,** in `workspaces/<name>.json` of the data folder: its title, its icon, whether it flows, and the panels without code that you made for it, each as a file would write it. Nothing needs a Flab repository. Saving writes the file from this, and from then on the file counts, as for every other.
+- **Without a file, what a workspace is lives with what you arranged,** in `workspaces/<name>.json` of the data folder: its title, its icon, whether it flows or is joined, and the panels without code that you made for it, each as a file would write it. Nothing needs a Flab repository. Saving writes the file from this, and from then on the file counts, as for every other.
 - **A copy takes what you see,** with your arrangement and your settings. A panel without code is copied into it, and is then its own.
 - **The examples are the files of `examples/`,** taken in at build time, and only those that need no code of their own: "What others ask of you" and "One repository". One lands as a copy does, yours and on this computer. If it asks a connection that you don't have, Flab writes the example's file of it as your own. It lacks what is yours, so nothing is asked until you set it up and allow it, and the dialog says which one it is. A connection of that name that you have stays as it is. Removing the workspace leaves the connection.
 - **A name is never taken over.** The file name comes from the title, with a number if a file, Flab, or one of yours has it. If a `git pull` brings a file with the name of one that you made and haven't saved, yours gets the next free name, with its panels, and says so. The file is what the old address shows.

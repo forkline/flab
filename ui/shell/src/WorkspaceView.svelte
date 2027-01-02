@@ -13,8 +13,9 @@ import { frameIn } from './frames.ts'
 import Held from './Held.svelte'
 import Icon from './Icon.svelte'
 import LocalPage from './LocalPage.svelte'
-import { type Cell, type Column, panelsIn, place, type Spot, stack } from './layout.ts'
+import { type Cell, type Column, panelsIn, place, type Spot, stack, wideAt } from './layout.ts'
 import Overlay from './Overlay.svelte'
+import type { Act } from './PanelMenu.svelte'
 import type { Wired } from './Preview.svelte'
 import ProblemList from './ProblemList.svelte'
 import { openRecovery } from './recovery.ts'
@@ -25,7 +26,7 @@ import type { Queue } from './talk/queue.svelte.ts'
 import { settingsOf, valuesOf } from './tool-settings.ts'
 import { quoted } from './visibly.ts'
 import { isFlabs, type Workspace } from './workspaces.ts'
-import YoursButton from './YoursButton.svelte'
+import YoursButton, { whatChanged } from './YoursButton.svelte'
 import YoursLine from './YoursLine.svelte'
 
 interface Draft {
@@ -94,7 +95,7 @@ interface Props {
    */
   onTalked?: (how: 'chosen' | 'begun' | 'in a tool') => void
   /** The person wants to choose or do something else with this panel. */
-  onMenu(slot: Opened): void
+  onMenu(slot: Opened, acts?: Act[]): void
   /** Missing where nothing can be kept, such as with sample data. */
   arranger?: Arranger | undefined
   /** What can be added while arranging. */
@@ -177,7 +178,46 @@ $effect.pre(() => {
 $effect(() => {
   if (isYours || !wasInYours) return
   wasInYours = false
-  if (!isArranging) arrangeButton?.focus()
+  if (!isArranging) focusArrange()
+})
+/** The button that leads to arranging, or the panel whose menu has it. */
+function focusArrange() {
+  const talks = `#slot-${(talker ?? panels[0])?.id}`
+  ;(arrangeButton ?? view?.querySelector<HTMLElement>(talks))?.focus({ preventScroll: true })
+}
+
+/**
+ * A joined one is one page: a line between its panels, and no row above them. What that row has is in
+ * the list of conversations and in the menu of each panel. A phone and arranging have the row.
+ */
+const joined = $derived(
+  workspace.layout?.joined === true &&
+    !phone &&
+    !isArranging &&
+    !ownHeading &&
+    !instead &&
+    !crumb &&
+    board.slots.length > 0,
+)
+/** What can be done with all of the workspace, for the menus of its panels. */
+const acts = $derived.by((): Act[] | undefined => {
+  if (!joined) return
+  const found: Act[] = []
+  if (board.changed) {
+    if (onKeep) found.push({ words: 'Keep what is open here', does: onKeep })
+    found.push({ words: 'Put back what was here', does: onPutBack })
+  }
+  if (canArrange) found.push({ words: 'Arrange this workspace', does: arrange })
+  if (isYours) {
+    const changed = whatChanged(workspace)
+    const about = changed ? `${changed}. You see yours.` : 'Arranged by you.'
+    if (onPutBackYours) found.push({ words: 'Undo how you arranged it', does: onPutBackYours, about })
+    found.push({ words: 'Show the difference', does: onDifference, about })
+    if (onSave) found.push({ words: 'Save to the file', does: onSave, about })
+    found.push({ words: workspace.file ? 'Use the file' : 'Back to Flab’s', does: onBack, about })
+  }
+  if (shareAt) found.push({ words: 'Share', does: () => (location.hash = shareAt) })
+  return found
 })
 
 /** The one button of a workspace with nothing in it. */
@@ -346,6 +386,12 @@ const givesWay = $derived.by(() => {
   )
   return sides.lists.some(({ id }) => id === last) ? [] : sides.lists
 })
+/** The one that has what stands beside the title elsewhere: the list, or the conversation without one. */
+const headed = $derived(
+  [list, edge].find((slot) => slot && !givesWay.includes(slot)) ??
+    talker ??
+    panels.find(({ web }) => web === undefined),
+)
 
 // Whoever was in what gives way goes on in what came instead, or in the conversation.
 let wasInIt = false
@@ -364,6 +410,28 @@ $effect(() => {
   })
   document.getElementById(`slot-${next}`)?.focus({ preventScroll: true })
 })
+
+/** A conversation isn't read in less than this, if something can give way. */
+const readable = 480
+/** How much room the panels have. */
+let room = $state(0)
+/**
+ * Whether the conversation would be too narrow with one more column after this one. Then what is
+ * opened beside it shares the column of another panel, and the one whose cell it gets is said.
+ */
+function sharesWith(columns: Column[], from: number, added: Column, slotsIn: (cell: Cell) => Opened[]) {
+  // Another one on the side is opened beside it, as anything else.
+  const main = board.talking()
+  const talks = columns.findIndex(({ cells }) => cells.flatMap(slotsIn).some((slot) => slot === main))
+  if (talks < 0 || room === 0) return
+  const all = columns.toSpliced(from + 1, 0, added)
+  if (wideAt(all, all.indexOf(columns[talks] as Column), room, gap) >= readable) return
+  const isOther = (slot: Opened) => slot !== main && slot.tool.name !== 'flab/conversations'
+  // The nearest after the conversation, or else before it.
+  return [...columns.slice(talks + 1), ...columns.slice(0, talks).reverse()]
+    .flatMap(({ cells }) => cells.flatMap(leaves))
+    .find((cell) => slotsIn(cell).some(isOther))
+}
 
 const grid = $derived.by(() => {
   const { layout, file } = workspace
@@ -413,7 +481,10 @@ const grid = $derived.by(() => {
     const from = columns.findIndex((one) =>
       one.cells.flatMap(inside).some(({ id }) => id === slot.from),
     )
-    columns.splice(from < 0 ? columns.length : from + 1, 0, column(undefined, [cell]))
+    const added = column(undefined, [cell])
+    const shared = sharesWith(columns, from < 0 ? columns.length - 1 : from, added, inside)
+    if (shared) shared.ids.push(slot.id)
+    else columns.splice(from < 0 ? columns.length : from + 1, 0, added)
   }
   if (after && flows) {
     const cell: Cell = { height: 1, ids: [afterId] }
@@ -427,6 +498,13 @@ const grid = $derived.by(() => {
   return flows ? stack(columns, height, gap) : place(columns)
 })
 const cells = $derived(new Map(grid?.cells.flatMap((cell) => cell.ids.map((id) => [id, cell]))))
+// What one arranges or keeps is what one sees.
+$effect(() => {
+  for (const slot of board.slots) {
+    const ids = slot.panel || slot.over !== undefined ? [] : (cells.get(slot.id)?.ids ?? [])
+    slot.shares = ids.find((id) => id !== slot.id && board.slots.some((one) => one.id === id && one.panel))
+  }
+})
 const tabbed = $derived(grid?.cells.filter(({ ids }) => ids.length > 1) ?? [])
 /**
  * When `Tab` comes to a panel: in what you arranged, when you see it. Otherwise in the order of
@@ -660,6 +738,11 @@ $effect(() => {
   <div class="own" bind:this={heading}>
     {@render ownHeading(canArrange && !isArranging ? arrange : undefined)}
   </div>
+{:else if joined}
+  <header class="read" bind:this={heading}>
+    <h1>{workspace.title}</h1>
+    {#if note ?? workspace.note}<p>{note ?? workspace.note}</p>{/if}
+  </header>
 {:else}
 <header class={[isTalking && 'talking', phone && 'on-phone']} bind:this={heading}>
   {#if crumb}
@@ -745,7 +828,7 @@ $effect(() => {
     {onMake}
     onDone={async () => {
       await tick()
-      arrangeButton?.focus()
+      focusArrange()
     }}
   />
 {/if}
@@ -800,11 +883,12 @@ $effect(() => {
     </fieldset>
   {/if}
   <div
-    class={['slots', flows && 'flows', grid && (flows ? 'stacked' : 'placed')]}
+    class={['slots', joined && 'joined', flows && 'flows', grid && (flows ? 'stacked' : 'placed')]}
     style:display={isArranging && phone && panels.length > 0 ? 'none' : undefined}
     style:grid-template-columns={grid?.columns}
     style:grid-template-rows={grid?.rows}
     bind:this={row}
+    bind:clientWidth={room}
     {@attach (slots) => {
       gap = Number.parseFloat(getComputedStyle(slots).columnGap) || 0
     }}
@@ -903,10 +987,16 @@ $effect(() => {
             onList={isTalking && slot === shown && list ? () => show(list.id) : undefined}
             hasList={!phone && [list, edge].some((slot) => slot && !givesWay.includes(slot))}
             queue={slot === talker ? queue : undefined}
+            stands={joined && slot === edge ? about : undefined}
             onQueue={slot === edge ? (one) => (queue = one) : undefined}
             onOthers={list && givesWay.includes(list) ? () => void bringBack(list.id) : undefined}
-            isBare={(slot === list ? talksAmongOthers : slot === edge && talker !== undefined) && isFlabs(workspace.id) && !workspace.file}
-            onMenu={() => onMenu(slot)}
+            isBare={(joined && slot === headed && slot !== talker) ||
+              (isFlabs(workspace.id) &&
+                !workspace.file &&
+                (slot === list ? talksAmongOthers : slot === edge && talker !== undefined))}
+            onMenu={() => onMenu(slot, acts)}
+            {acts}
+            head={joined && slot === headed ? controls : undefined}
             onReload={() => slot.load++}
             onClose={() => close(slot)}
           />
@@ -1168,6 +1258,59 @@ $effect(() => {
     /* Room for the outline of the panel that has the keyboard. */
     margin: -4px;
     padding: 4px;
+  }
+
+  /* One page: nothing around it, and a line where two panels meet. */
+  .slots.joined {
+    gap: 1px;
+    margin: 0;
+    padding: 0;
+    background: var(--flab-panel);
+  }
+
+  /* What is said above them has its place in the page, which has none around it. */
+  :is(:global(.said), .mistakes):has(~ .slots.joined) {
+    padding: 8px var(--flab-space-panel);
+    border-bottom: 1px solid var(--flab-line);
+    border-radius: 0;
+  }
+
+  .joined > .slot {
+    --flab-shape-panel: 0px;
+    --flab-shape-border: 0px;
+    --flab-shape-shadow: 0 0 0 1px var(--flab-line);
+  }
+
+  .joined > .slot.tabbed {
+    margin-top: 49px;
+  }
+
+  .slots.joined > .tabs {
+    z-index: 1;
+    align-items: center;
+    height: 48px;
+    margin: 0;
+    padding: 0 10px;
+    background: var(--flab-panel);
+    box-shadow: 0 0 0 1px var(--flab-line);
+  }
+
+  .joined > .tabs button {
+    flex: 0 1 auto;
+    min-height: 32px;
+  }
+
+  /* The panel with the keyboard has its ring inside, because its neighbour begins there. */
+  .joined > .slot > .inside > :global(section:focus-visible) {
+    outline-offset: -3px;
+  }
+
+  header.read {
+    position: absolute;
+    overflow: hidden;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
   }
 
   .slots > .none {

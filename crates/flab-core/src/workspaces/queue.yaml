@@ -1,5 +1,6 @@
 # Flab's own Queue. The page reads this file when it is built.
 title: Queue
+joined: true
 # The order on a phone, which is also the one that Tab goes.
 phone: [talk, edge]
 layout:

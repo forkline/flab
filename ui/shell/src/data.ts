@@ -531,6 +531,7 @@ export function createData(source: Source): FlabApi {
     attention: source.attention && {
       ...source.attention,
       looked: opened.looked,
+      unread: opened.unread,
       onChange(tell) {
         attending.add(tell)
         return () => void attending.delete(tell)

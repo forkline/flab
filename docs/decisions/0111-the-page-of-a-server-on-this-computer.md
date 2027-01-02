@@ -37,7 +37,7 @@ An agent builds a page and starts a server for it. You want to see that page bes
 
 - **Only `http`, and only `localhost`, names that end in `.localhost`, `127.0.0.1` and `0.0.0.0`,** which is asked at `127.0.0.1`. Everything else opens in your browser, as before. So do `https`, because nobody trusts the certificate of such a server, and `[::1]`, because no policy can name it.
 - **The address stands above the page,** with an edge around the page. If the page went on by itself, only the server stands there, because Flab can't see where on it the page is.
-- **There is one such page,** and the next press takes its place. It is never part of your workspace.
+- **There is one such page beside each conversation,** and the next press takes its place. It goes when one opens another conversation, and is loaded anew when one comes back. It is never part of your workspace.
 - **After a reload it is there again with its conversation,** as long as you didn't close it. Your press from before counts for that one address, which only this tab keeps, and the core looks at it again. If its server is gone, Flab says so. It doesn't come back if Flab closed it, or if Flab was loaded again within 5 seconds after it came back: it may have been what kept Flab from going on.
 - **Each of these has its words, and a button for your browser:** nothing answers, it doesn't allow others to show it, it wanted to go to another address, and it is Flab itself.
 - **The page can't take your words.** What it takes without a press of yours goes back, and if it goes on, Flab closes it, as it does with a preview of a tool.

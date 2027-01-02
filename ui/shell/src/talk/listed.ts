@@ -182,24 +182,42 @@ const stateOf = ({ one, isNew, cameBack }: Listed, now: number) => {
   return isNew ? 'New' : undefined
 }
 
-/** The second line, with what matters most first, because a narrow list cuts the end. */
-export function lineOf(row: Listed, titleOf: (engine: string) => string, now: number) {
-  const { one, group, attended } = row
+/**
+ * The second line, with what matters most first, because a narrow list cuts the end. What is the same
+ * in every row says nothing there: that it is your turn below "Earlier", and the product and the
+ * repository of a list that has only one, which is `isOneOnly`.
+ */
+export function lineOf(row: Listed, now: number, isOneOnly = false, hasDraft = false) {
+  const { one, attended } = row
   const until = untilOf(attended)
   const state = stateOf(row, now)
   const [repository] = one.repository ?? []
   return [
-    group === 'Later' &&
+    row.group === 'Later' &&
       (until === undefined ? 'Until something new comes' : `Until ${atTime(until, now)}`),
-    state ?? (group === 'Done' ? 'Done' : group === 'Later' ? undefined : 'Your turn'),
-    one.engine && visibly(titleOf(one.engine)),
-    one.product ? visibly(one.product) : repository && partsOf(repository).path,
+    state,
+    hasDraft && 'Draft',
+    !isOneOnly && (one.product ? visibly(one.product) : repository && partsOf(repository).path),
     one.folder && 'in your own folder',
     one.makes && 'makes a tool',
     one.aside_of && (one.aside_of.before ? 'went on from another' : 'on the side'),
   ]
     .filter(Boolean)
     .join(' · ')
+}
+
+/** What is one and the same for all of them can stay out of each row. */
+export const areOneOnly = (all: readonly ConversationSummary[]) =>
+  new Set(all.map(({ product, repository }) => product ?? repository?.[0] ?? '')).size <= 1
+
+/**
+ * The rows where they stood in `was`, with what is known of each now, so that none moves under a
+ * pointer. What came since has no place yet.
+ */
+export function asBefore(now: Map<Group, Listed[]>, was: Map<Group, Listed[]>) {
+  const known = new Map([...now.values()].flat().map((row) => [row.one.ref.id, row]))
+  const stays = (rows: Listed[]) => rows.flatMap(({ one }) => known.get(one.ref.id) ?? [])
+  return new Map([...was].map(([group, rows]) => [group, stays(rows)]))
 }
 
 /** What the mark before the title is for. The words say the same. */
