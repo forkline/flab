@@ -194,6 +194,42 @@ body {
   overflow-wrap: anywhere;
 }
 
+#lost {
+  flex: none;
+  overflow: auto;
+  max-height: 30vh;
+  padding: 0 14px 8px;
+}
+
+#lost[hidden] {
+  display: none;
+}
+
+#lost > div {
+  position: relative;
+  margin-top: 4px;
+  padding: 6px 48px 8px 10px;
+  border-left: 2px solid var(--flab-accent-fill);
+  background: color-mix(in srgb, var(--flab-accent-fill) 7%, var(--flab-panel));
+  overflow-wrap: anywhere;
+}
+
+#lost .said {
+  white-space: pre-wrap;
+}
+
+#lost button {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  display: grid;
+  place-items: center;
+  width: 32px;
+  min-height: 32px;
+  padding: 0;
+  background: none;
+}
+
 #empty {
   display: flex;
   flex: 1;
@@ -559,14 +595,6 @@ button.number:focus-visible {
   background: color-mix(in srgb, var(--flab-quiet) 50%, transparent);
 }
 
-.code .differs {
-  background: color-mix(in srgb, var(--flab-removed-text) 20%, transparent);
-}
-
-.code.added .differs {
-  background: color-mix(in srgb, var(--flab-added-text) 20%, transparent);
-}
-
 .code .hit {
   border-radius: 3px;
   background: var(--flab-attention-fill);
@@ -575,24 +603,6 @@ button.number:focus-visible {
 
 .code .hit.current {
   outline: 2px solid var(--flab-attention-text);
-}
-
-/* The colours of code. Mixed with that of the text, so that each is readable in every theme. */
-.code .comment {
-  color: var(--flab-text-quiet);
-}
-.code .word {
-  color: color-mix(in oklab, var(--flab-groups-d) 65%, var(--flab-text));
-}
-.code .string {
-  color: color-mix(in oklab, var(--flab-groups-c) 60%, var(--flab-text));
-}
-.code .number-in-code,
-.code .type {
-  color: color-mix(in oklab, var(--flab-groups-a) 65%, var(--flab-text));
-}
-.code .call {
-  color: color-mix(in oklab, var(--flab-groups-b) 55%, var(--flab-text));
 }
 
 .gap,

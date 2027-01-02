@@ -8,6 +8,7 @@ import type { Page } from '@playwright/test'
 import { command, tool } from '../flab.ts'
 import { type Bench, expect, test } from './base.ts'
 import { goTo } from './forms.ts'
+import { ended, field, openTalk, talk, write } from './talking.ts'
 
 declare global {
   interface Window {
@@ -168,6 +169,45 @@ document.body.append(Object.assign(document.createElement('input'), { ariaLabel:
   await page.keyboard.press('Control+i')
   await expect(page.getByRole('dialog')).toBeVisible()
   expect(await heard()).toEqual(['k'])
+})
+
+test('the keys for finding are the chosen ones, from the field and in the conversation', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: 'A needle.' }]] })
+  bench.changeSettings({ keys: { find: 'Ctrl+Shift+F' } })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Look for it')
+  await ended(bench, 1)
+  // Until the tool has drawn the turn, as the tests of finding wait for it.
+  await expect(talk(page).getByText('A needle.')).toBeVisible()
+  const words = talk(page).getByRole('textbox', { name: 'Find in this conversation' })
+
+  await field(page).click()
+  await page.keyboard.press('Control+Shift+F')
+  await expect(words).toBeFocused()
+  await words.press('Escape')
+  await expect(words).toBeHidden()
+
+  await talk(page).getByRole('main').click()
+  await page.keyboard.press('Control+Shift+F')
+  await expect(words).toBeFocused()
+  await words.press('Escape')
+  await expect(words).toBeHidden()
+
+  // The usual ones are the browser's again, which has its own search for them.
+  const main = talk(page).getByRole('main')
+  await main.evaluate(() => {
+    window.heard = []
+    addEventListener('keydown', (event) => {
+      if (event.key === 'f') window.heard.push(String(event.defaultPrevented))
+    })
+  })
+  await main.press('Control+f')
+  await expect.poll(() => main.evaluate(() => window.heard)).toEqual(['false'])
+  await expect(words).toBeHidden()
 })
 
 test('keys in settings.json that Flab can’t use are named, and the usual ones count', async ({

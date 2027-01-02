@@ -185,7 +185,7 @@ A tool contains only the blocks it uses, if its bundler removes unused code. Fla
 - `import '@forkline/flab-tool/base.css'` adds the look of plain text, buttons, labels and the focus ring. It's optional.
 - Use `--flab-space-frame` at the edges of your page. The panel around it has no padding of its own.
 - Controls are at least 44 px high, and a narrow frame can also be on a large screen. So use `@media (width < 640px)` for the room you have, not to detect a phone.
-- The keys of Flab's actions belong to Flab, such as Ctrl+K for the commands, Ctrl+I for a new work item and ``Ctrl+` `` for the terminal of a conversation, which does nothing from a tool that isn't Flab's own. A person can change them, and your tool never gets to hear them.
+- The keys of Flab's actions belong to Flab, such as Ctrl+K for the commands, Ctrl+I for a new work item and ``Ctrl+` `` for the terminal of a conversation, which does nothing from a tool that isn't Flab's own. A person can change them, and your tool never gets to hear them. The keys for finding, such as Ctrl+F, are yours and the browser's until your tool calls `flab.onFind`. Then Flab takes them and calls you.
 
 Without the library, the theme is `theme` in the first message, and later messages of type `theme` replace it. See `Theme` in `tool/src/protocol.ts`.
 

@@ -120,6 +120,7 @@ export const inPreview = {
   // About the frame
   alive: 'happens',
   failed: 'happens',
+  finds: 'happens',
   got: 'happens',
   height: 'happens',
   pointed: 'happens',
@@ -263,6 +264,10 @@ interface Options {
   ): Promise<CommandResult>
   /** The person chose a part of the tool, or changed their mind. */
   onPointed?(part: Part | null): void
+  /** It can find words in what it shows. */
+  onFinds?(): void
+  /** The user pressed the keys for finding words inside the tool. */
+  onFind?(): void
   /** Opens an address, or shows it to the person first. True if it was opened. */
   onOpen(address: string, link: Link): Promise<boolean>
 }
@@ -295,6 +300,10 @@ export interface Host {
   setKeys(keys: string[]): void
   /** Lets the person choose a part of the tool. `onPointed` says which. */
   point(on: boolean): void
+  /** The person wants to find words in it. Only after `onFinds`. */
+  find(): void
+  /** The person wants to see this entry of the conversation that it shows. */
+  go(at: number): void
   /** `why` is what the person reads, if Flab stopped it. */
   close(why?: string): void
 }
@@ -349,6 +358,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     if (action === 'commands') void openForm({ type: 'commands' })
     else if (action === 'new_work') void openForm({ type: 'new-work' })
     else if (action === 'terminal') void showTerminal()
+    else if (action === 'find') options.onFind?.()
   })
   /** The addresses in the tickets that the tool got. */
   const given = new Set<string>()
@@ -435,6 +445,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     if (message.type === 'failed') return options.onFailed(message.message, message.stack)
     setStatus('ready')
     if (message.type === 'alive') return
+    if (message.type === 'finds') return options.onFinds?.()
     if (message.type === 'stop') return ongoing.get(message.id)?.end.abort()
     if (message.type === 'got') return took(message.id)
     if (message.type === 'pointed') {
@@ -1040,6 +1051,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       isPointing = on
       send({ type: 'point', on })
     },
+    find: () => send({ type: 'find' }),
+    go: (at) => send({ type: 'go', at }),
     close: stop,
   }
 }

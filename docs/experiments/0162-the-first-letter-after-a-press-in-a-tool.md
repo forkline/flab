@@ -75,6 +75,15 @@ At the pace of a person, a letter was lost only when the page stood still just t
 - A tool that waits longer in between can still get a single letter, as it could before the first repair. The next letters reach Flab's page, and then the tool is stopped.
 - If the person pressed in another tool than the one that took the keyboard, Flab took it out of that one too, and for good. Now it stays there, or comes back when Flab hears of the press late.
 
+## The same sign with another cause
+
+2 January 2027. In the tool Change, `Enter` after `Shift+↓` once did nothing in a run of 164 page tests, which looked like a word that came too late. With a record of every key and focus, 11 workers and 33 runs, it happened 10 times, and the keyboard never left the tool. The news that a comment was removed at the field arrived about a millisecond after the arrow. The tool drew that line again, so the number with the keyboard was gone, and `Enter` went to the page of the tool. Somebody who writes a comment below such a line would have lost letters in the same way.
+
+- **The tool now gives the keyboard to what took the place** of the element that had it, in the same moment.
+- After that, all 33 runs passed.
+- If the keyboard is somewhere else when the lines are drawn again, such as in another window, it is on the same line when somebody comes back. A new test does that.
+- A lost `Enter` on the line of the steps, 4 of 33 runs, was this guard after all, and right. That test put the keyboard into the tool by script without any press, so Flab took it back after 50 ms. It presses there first now.
+
 ## Repeat it
 
 `pnpm build:tests`, then in `ui/`: `FLAB_WEBKIT=1 pnpm exec playwright test tests/core/making.spec.ts tests/core/talk-tricks.spec.ts --project=webkit --project=core -g "the first letter is in the tool|waits for the word" --repeat-each=4`. To see the first one fail, take `host.ts` and `talk/keyboard.ts` in `ui/shell/src` from commit `3db42f4`.

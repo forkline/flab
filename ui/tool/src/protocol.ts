@@ -105,6 +105,10 @@ export type FromShell =
   | { type: 'parts'; id: number; parts: EntryPart[] }
   /** The person wants to choose a part of the page, or doesn't want to any more. */
   | { type: 'point'; on: boolean }
+  /** The person wants to find words in what the tool shows. Only if it said that it `finds`. */
+  | { type: 'find' }
+  /** The person wants to see this entry of the conversation that the tool shows. */
+  | { type: 'go'; at: number }
   | { type: 'reply'; id: number; value: unknown }
   | { type: 'error'; id: number; message: string }
 
@@ -206,7 +210,6 @@ export type Request =
   | { type: 'save'; id: number; key: string; json: string }
 
 /**
- * `commands` asks for the command palette, and `new-work` for the field that makes a work item. Only
  * `commands` asks for the command palette, `new-work` for the field that makes a work item, and
  * `terminal` to show or hide the terminal, which only one of Flab's own tools gets. Only the tool that
  * has the keyboard gets any of them. The keys for these are taken by Flab's first script in the
@@ -217,6 +220,8 @@ export type FromTool =
   | { type: 'alive' }
   | { type: 'commands' }
   | { type: 'new-work'; below?: Ref }
+  /** It can find words in what it shows, when the person asks for that outside of it. */
+  | { type: 'finds' }
   | { type: 'terminal' }
   /** How high the page is, in pixels. Only if the panel `flows`. */
   | { type: 'height'; height: number }

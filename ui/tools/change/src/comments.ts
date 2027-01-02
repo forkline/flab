@@ -44,7 +44,10 @@ export class CommentForm {
   constructor(
     spot: Spot,
     before: string,
+    /** What somebody wrote already, and didn't add. */
+    words: string,
     hear: {
+      onWrite(): void
       /** Gives back why it doesn't work. */
       onAdd(comment: string): Promise<string | undefined>
       onCancel(): void
@@ -54,7 +57,7 @@ export class CommentForm {
     this.#before = before
     const title = visibly(titleOf(spot))
     this.#input.rows = 1
-    this.#input.value = before
+    this.#input.value = words
     this.#input.placeholder = 'What should be different here?'
     this.#input.setAttribute('aria-label', `Comment on ${title}`)
     this.#problem.setAttribute('role', 'alert')
@@ -80,7 +83,10 @@ export class CommentForm {
       this.#input.style.height = 'auto'
       this.#input.style.height = `${this.#input.scrollHeight + 2}px`
     }
-    this.#input.oninput = grow
+    this.#input.oninput = () => {
+      grow()
+      hear.onWrite()
+    }
     this.element.onkeydown = (event) => {
       if (event.isComposing) return
       if (event.key === 'Escape') {
@@ -95,14 +101,23 @@ export class CommentForm {
     }
   }
 
+  get words() {
+    return this.#input.value
+  }
+
   get isTouched() {
     return this.#input.value.trim() !== this.#before
   }
 
-  focus() {
-    this.#input.focus({ preventScroll: true })
+  /** As high as its words, which it only knows when it is on the page. */
+  show() {
     this.#input.style.height = `${this.#input.scrollHeight + 2}px`
     this.element.scrollIntoView({ block: 'nearest' })
+  }
+
+  focus() {
+    this.#input.focus({ preventScroll: true })
+    this.show()
   }
 }
 

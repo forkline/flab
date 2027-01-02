@@ -1,5 +1,4 @@
 /** What the lines of a change are, before they are on the page. */
-import { type Syntax, syntaxOf } from '@forkline/flab-tool/syntax'
 import { expect, test } from '@playwright/test'
 import { filesOf, isLine, pairsOf } from '../tools/change/src/files.ts'
 import { keyOf, spotAt, spotOf, textOf, titleOf } from '../tools/change/src/spots.ts'
@@ -89,43 +88,6 @@ test('a file without lines says why', () => {
   expect(picture?.items[0]).toMatchObject({ text: 'This file has no text to show.' })
   expect(secret?.items[0]).toMatchObject({ text: expect.stringContaining('keeps no content') })
   expect(cut).toMatchObject({ added: 4, removed: 0 })
-})
-
-/** The parts of a text with several lines, as `part:words`. */
-function partsOf(path: string, ...lines: string[]) {
-  const syntax = syntaxOf(path) as Syntax
-  let open: ReturnType<Syntax['read']>['open']
-  return lines.map((line) => {
-    const read = syntax.read(line, open)
-    open = read.open
-    return read.pieces.map(({ from, to, part }) => `${part}:${line.slice(from, to)}`).join(' ')
-  })
-}
-
-test('code has its parts, also over several lines', () => {
-  expect(
-    partsOf('a.ts', "const a = f('x // y') // 1", '/* one', 'const', 'two */ 3', "don't"),
-  ).toEqual([
-    "word:const call:f string:'x // y' comment:// 1",
-    'comment:/* one',
-    'comment:const',
-    'comment:two */ number:3',
-    '',
-  ])
-  expect(partsOf('b.py', 'def f(): # no', '"""long', 'text"""')).toEqual([
-    'word:def call:f comment:# no',
-    'string:"""long',
-    'string:text"""',
-  ])
-  expect(partsOf('README.md', '# Shop', 'Run `npm test`.', '```', '# no', '```', 'x')).toEqual([
-    'word:# Shop',
-    'string:`npm test`',
-    'string:```',
-    'string:# no',
-    'string:```',
-    '',
-  ])
-  expect(syntaxOf('notes.txt')).toBeUndefined()
 })
 
 test('a comment is on lines of one side, and found again only while they are the same', () => {

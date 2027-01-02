@@ -7,13 +7,14 @@
 export interface Action {
   name: string
   usual: string
-  /** It also counts while a tool has the keyboard. */
-  inTools?: boolean
+  /** It also counts while a tool has the keyboard. `search`: only one that finds words in itself. */
+  inTools?: boolean | 'search'
 }
 
 export const ACTIONS = {
   commands: { name: 'Commands', usual: 'Ctrl+K', inTools: true },
   new_work: { name: 'New work item', usual: 'Ctrl+I', inTools: true },
+  find: { name: 'Find in this conversation', usual: 'Ctrl+F', inTools: 'search' },
   terminal: { name: 'Show or hide the terminal', usual: 'Ctrl+`', inTools: true },
   arrange_undo: { name: 'Undo while arranging', usual: 'Ctrl+Z' },
   arrange_redo: { name: 'Redo while arranging', usual: 'Ctrl+Shift+Z' },

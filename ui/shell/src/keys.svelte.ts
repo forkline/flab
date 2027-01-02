@@ -21,10 +21,13 @@ class Chosen {
     return (Object.keys(ACTIONS) as ActionId[]).find((id) => this.now.keys[id] === chord)
   }
 
-  /** Those that a tool's page has to know, for its first script: keys and their action in turn. */
-  inTools(): string[] {
+  /**
+   * Those that a tool's page has to know, for its first script: keys and their action in turn.
+   * `searches`: the tool finds words in what it shows. Otherwise those keys are the browser's.
+   */
+  inTools(searches: boolean): string[] {
     return (Object.entries(ACTIONS) as [ActionId, Action][])
-      .filter(([, action]) => action.inTools)
+      .filter(([, action]) => action.inTools === true || (searches && action.inTools === 'search'))
       .flatMap(([id]) => [this.now.keys[id], id])
   }
 }

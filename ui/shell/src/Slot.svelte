@@ -318,6 +318,10 @@ const slow = $derived([...new Set(commands.slow.map(({ command }) => command))].
  */
 let looking = $state.raw<Asked>()
 let page = $state<HTMLIFrameElement>()
+/** The tool finds words in what it shows. */
+let finds = $state(false)
+/** There is something to look through: a panel for a conversation can have none yet. */
+const searches = $derived(finds && !(isTalk && !conversation))
 let panel = $state<HTMLElement>()
 /** Whether the person set their own end of the day. Missing until Flab has looked. */
 let ownDay = $state<boolean>()
@@ -485,6 +489,7 @@ const known = untrack(() => ({ ...selections }))
 function connect(frame: HTMLIFrameElement) {
   return untrack(() => {
     let isHere = true
+    finds = false
     const connected = hostTool(frame, {
       manifest: tool,
       api: services.api,
@@ -525,6 +530,12 @@ function connect(frame: HTMLIFrameElement) {
       onOpen: (address, link) => services.onOpen(tool, address, link),
       onFailed,
       onPointed: pointed,
+      onFinds: () => {
+        finds = true
+      },
+      onFind: () => {
+        if (searches && !services.isBusy()) find()
+      },
     })
     host = connected
     return () => {
@@ -535,13 +546,31 @@ function connect(frame: HTMLIFrameElement) {
   })
 }
 
+const isHereNow = () => status === 'ready' && page?.checkVisibility() === true
+function find() {
+  bringTo(page)
+  host?.find()
+}
+/**
+ * The keys for finding look through the conversation, also from the field. In a tool, Flab's script
+ * there takes them, and where no tool finds anything, they are the browser's.
+ */
+function findHere(event: KeyboardEvent) {
+  if (event.defaultPrevented || !searches || chosenKeys.actionFor(event) !== 'find') return
+  if (!isHereNow() || services.isBusy()) return
+  const at = event.target instanceof Element ? event.target.closest('section:has(> iframe)') : null
+  if (at ? at !== panel : !isTalk) return
+  event.preventDefault()
+  find()
+}
+
 // For who wants the keyboard in the tool: before now, its frame couldn't take it.
 $effect(() => {
   if (status === 'ready') page?.dispatchEvent(new Event('flab:ready', { bubbles: true }))
 })
 $effect(() => host?.setTheme(theme))
 $effect(() => host?.setSettings(settings))
-$effect(() => host?.setKeys(chosenKeys.inTools()))
+$effect(() => host?.setKeys(chosenKeys.inTools(searches)))
 $effect(() => {
   if (!onPointed || status !== 'ready') return
   host?.point(pointing)
@@ -663,6 +692,7 @@ function togglePins() {
               {/if}
               {#if isHere && about?.isThere}{@render row('Rename…', () => ask('rename'))}{/if}
               {#if about?.isThere}{@render row('About this conversation', () => ask('about'))}{/if}
+              {#if finds && isHereNow()}{@render row('Find in it', find)}{/if}
               {@render row('New conversation', () => onTalk?.(null))}
             {/if}
             {#if folder && yours.here?.problem && yours.here.editors.length === 0}
@@ -885,6 +915,7 @@ function togglePins() {
       {making}
       onChoose={onTalk}
       {onChange}
+      onGo={(at) => host?.go(at)}
       bind:about
     />
   {/if}
@@ -910,7 +941,7 @@ function togglePins() {
   />
 {/if}
 
-<svelte:window onfocus={() => folder && void yours.read()} />
+<svelte:window onfocus={() => folder && void yours.read()} onkeydown={findHere} />
 
 <style>
   button {
