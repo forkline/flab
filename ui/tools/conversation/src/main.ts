@@ -719,13 +719,21 @@ async function loadHead(ref: Ref<'flab/conversation'>, view: View) {
 }
 
 async function readChange({ ref, turns, state }: Conversation, view: View) {
-  const now = `${turns} ${state === 'working' || state === 'asking'}`
+  const isBusy = state === 'working' || state === 'asking'
+  const now = `${turns} ${isBusy}`
   if (ref.connection !== 'local' || now === changedIn) return
   changedIn = now
   const mine = links
-  // Without an answer, the names are only names.
-  const { files } = (await view.changes(ref).catch(() => undefined)) ?? { files: [] }
-  if (mine === links && files.length > 0) mine?.know(files.map(({ path }) => path))
+  // The tree of a turn can come a moment after it ended, and what it changed only with it.
+  for (const seconds of [0, 1, 2, 4, 8]) {
+    if (seconds > 0) await new Promise((done) => setTimeout(done, seconds * 1_000))
+    if (mine !== links || now !== changedIn) return
+    // Without an answer, the names are only names.
+    const changes = await view.changes(ref).catch(() => undefined)
+    if (mine !== links || !changes) return
+    if (changes.files.length > 0) mine?.know(changes.files.map(({ path }) => path))
+    if (isBusy || !changes.behind) return
+  }
 }
 
 function showHead(now: Conversation) {
