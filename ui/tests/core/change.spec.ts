@@ -279,7 +279,12 @@ test('of many files one unfolds what one reads, and it stays so', async ({ page,
   // Long lines are broken, also beside a wide window, until somebody wants them to go on.
   const breaks = pressed(page, 'Break long lines')
   await expect(breaks).toHaveAttribute('aria-pressed', 'true')
+  // The page doesn't ask before it leaves for what a tool stores, so the reload waits for it.
+  const kept = page.waitForResponse(
+    (response) => response.request().postData()?.includes('breaks') === true,
+  )
   await breaks.click()
+  await kept
   await page.reload()
   await opener(page).click()
   await expect(breaks).toHaveAttribute('aria-pressed', 'false')
@@ -547,19 +552,45 @@ test('words that were added are no draft again, also if Flab hears late what is 
   await expect(form).toHaveCount(0)
 })
 
+/** The second message, sent while the change is open, and time to get to a line of it. */
+async function sendAndReadOn(page: Page) {
+  // Opening the change took the keyboard there, and a press into the field says that one is back.
+  await field(page).click()
+  await write(page, 'Message 2')
+  // Nobody presses in a tool this soon after “Send”, and Flab would take the keyboard back from it.
+  await page.waitForTimeout(500)
+}
+
 test('a newer change waits for a comment that somebody writes', async ({ page, create }) => {
   const bench = await create({
     talk: [turns[0] ?? [], [Bench.until('go'), ...(turns[1] ?? [])]],
   })
   await ready(page, bench, 1)
   await opener(page).click()
-  await write(page, 'Message 2')
+  await sendAndReadOn(page)
   await numberOf(page, 'src/cart.js', 'added line 27').click()
   await page.keyboard.type('Half')
   bench.let('go')
   await ended(bench, 2)
   await expect(change(page).getByText('There is a newer change.')).toBeVisible()
   await page.keyboard.type(' of it')
+  await page.keyboard.press('Enter')
+  await expect(going(page).getByText('Half of it')).toBeVisible()
+  await expect(file(page, 'README.md')).toBeVisible()
+})
+
+test('a newer change doesn’t close a comment that was only begun', async ({ page, create }) => {
+  const bench = await create({
+    talk: [turns[0] ?? [], [Bench.until('go'), ...(turns[1] ?? [])]],
+  })
+  await ready(page, bench, 1)
+  await opener(page).click()
+  await sendAndReadOn(page)
+  await numberOf(page, 'src/cart.js', 'added line 27').click()
+  bench.let('go')
+  await ended(bench, 2)
+  await expect(change(page).getByText('There is a newer change.')).toBeVisible()
+  await page.keyboard.type('Half of it')
   await page.keyboard.press('Enter')
   await expect(going(page).getByText('Half of it')).toBeVisible()
   await expect(file(page, 'README.md')).toBeVisible()
