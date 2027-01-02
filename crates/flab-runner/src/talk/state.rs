@@ -23,9 +23,7 @@ use super::tasks::Tasks;
 use super::title::{name_of, of_message, short};
 use super::wide::Wide;
 use crate::Preparation;
-use crate::agents::{
-    Agent, AgentState, AgentStop, Agents, Span, SpanState, Speaker, StopState,
-};
+use crate::agents::{Agent, AgentState, AgentStop, Agents, Span, SpanState, Speaker, StopState};
 use crate::asker::{Asker, Who};
 use crate::engine;
 use crate::harness::opencode::is_placeholder_title;
@@ -2004,9 +2002,10 @@ impl Talk {
 
     /// What came of the latest line that asked to stop this agent, if it still says something.
     fn stop_of(&self, agent: &Agent, alive: bool) -> Option<AgentStop> {
-        let line = self.said().rev().find(
-            |said| matches!(&said.what, What::StopAgent { agent: of } if *of == agent.id),
-        )?;
+        let line = self
+            .said()
+            .rev()
+            .find(|said| matches!(&said.what, What::StopAgent { agent: of } if *of == agent.id))?;
         let came = self.agent_stops.get(&line.id);
         let (state, why) = match came {
             // What the engine said since counts for more than that it didn't say it in time.
@@ -2026,8 +2025,7 @@ impl Talk {
             },
         };
         // It got more work since, so this is of the work before.
-        let is_old =
-            agent.state.works() && matches!(state, StopState::Stopped | StopState::Ended);
+        let is_old = agent.state.works() && matches!(state, StopState::Stopped | StopState::Ended);
         (!is_old).then_some(AgentStop { state, why })
     }
 

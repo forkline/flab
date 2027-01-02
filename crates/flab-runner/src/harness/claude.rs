@@ -7,15 +7,17 @@ use std::path::{Path, PathBuf};
 
 use agent_client_protocol as acp;
 use agent_client_protocol::v1::schema::{InitializeResponse, Meta};
-use flab_claude::{CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, LIMIT, STEER, STOP_AGENT as STOP_ONE};
+use flab_claude::{
+    CONTEXT_FOLLOWS, CONTEXT_MARK, CONTEXT_OF_SESSION, LIMIT, STEER, STOP_AGENT as STOP_ONE,
+};
 use jiff::Timestamp;
 use serde_json::{Value, json};
 
 use super::{
     ADD_TO_TURN, BuiltIn, CANT_DELETE, CONTINUE_SESSION, Check, Checking, DELETE_SESSION,
     Description, Harness, Holder, Installed, LONGEST_NAME, LONGEST_VERSION, Limit, ListSwitch,
-    RepositoryFiles, SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, TAKE_BACK_ADDED, TAKE_PICTURES, TELL_LIMITS,
-    TELL_SUMMARIES, Theirs,
+    RepositoryFiles, SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, TAKE_BACK_ADDED, TAKE_PICTURES,
+    TELL_LIMITS, TELL_SUMMARIES, Theirs,
 };
 use crate::models::shown;
 use crate::talk::ContextUse;

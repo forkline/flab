@@ -416,7 +416,10 @@ impl<'a> Runner<'a> {
             };
             if one.now.as_ref().is_none_or(has_ended) {
                 let below = self.talk.working_below(&one.agent);
-                let next = below.into_iter().next().unwrap_or_else(|| one.agent.clone());
+                let next = below
+                    .into_iter()
+                    .next()
+                    .unwrap_or_else(|| one.agent.clone());
                 one.call = Some(Box::pin(session.stop_agent(&next)));
                 one.now = Some(next);
             }

@@ -320,11 +320,17 @@ fn one_agent_is_stopped_with_the_one_below_it_and_the_others_go_on() {
         ("Read one", "stopped"),
         ("Look at the docs", "done"),
     ];
-    assert_eq!(agents(&chat), all.map(|(a, b)| (a.to_owned(), b.to_owned())));
+    assert_eq!(
+        agents(&chat),
+        all.map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
     let report = chat.look();
     assert!(report.open.is_empty(), "{:?}", report.open);
     let stop = report.agents.iter().find(|one| one.id == "outer");
-    assert_eq!(stop.unwrap().stop.as_ref().unwrap().state, StopState::Stopped);
+    assert_eq!(
+        stop.unwrap().stop.as_ref().unwrap().state,
+        StopState::Stopped
+    );
     let ends = chat.events_of("agent.stop_ended");
     assert_eq!(ends.len(), 1);
     assert_eq!(ends[0]["came"], "stopped");
@@ -349,7 +355,9 @@ fn a_claude_code_that_refuses_to_stop_one_is_said_so() {
     let mut runner = chat.runner("0.1");
     wait_until("the agent", || !agents(&chat).is_empty());
     stop_agent(&chat, "a");
-    wait_until("the refusal", || !chat.events_of("agent.stop_ended").is_empty());
+    wait_until("the refusal", || {
+        !chat.events_of("agent.stop_ended").is_empty()
+    });
     let came = chat.events_of("agent.stop_ended").pop().unwrap();
     assert_eq!(came["came"], "refused");
     assert_eq!(came["why"], "not this one");

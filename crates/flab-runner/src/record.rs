@@ -18,8 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 
-use crate::agents::{AgentState, Agents, Speaker};
 use crate::agents::StopState;
+use crate::agents::{AgentState, Agents, Speaker};
 use crate::asker::{self, Asker};
 use crate::git::trees::LeftOut;
 use crate::harness::{self, Description};

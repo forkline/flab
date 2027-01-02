@@ -13,7 +13,8 @@ use flab_fake_model::{RETRY_AFTER, Reply};
 use flab_runner::Description;
 use flab_runner::harness::{
     ADD_TO_TURN, CHOOSE_MODE, CHOOSE_MODEL, CONTINUE_SESSION, DELETE_SESSION, Holder, LIST_TASKS,
-    SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, TAKE_BACK_ADDED, TAKE_PICTURES, TELL_LIMITS, TELL_SUMMARIES,
+    SAY_IF_WORKING, SHOW_AGENTS, STOP_AGENT, TAKE_BACK_ADDED, TAKE_PICTURES, TELL_LIMITS,
+    TELL_SUMMARIES,
 };
 use flab_runner::run::{Agent, AgentState};
 use flab_runner::talk::{Choice, State, What};
@@ -587,12 +588,10 @@ fn stop_agent(case: &Case, can: Result<(), &str>) -> Result<(), String> {
         start("Look around", "LOOKER: look around"),
         start("Look aside", "ASIDE: look aside"),
     ];
-    let main = main.into_iter().chain(["I started them."; 1].map(text));
-    let chat = Chat::new(
-        case.harness,
-        main.chain(["I heard of it."; 6].map(text)),
-    )?
-    .tapped()?;
+    // How often the main agent is asked differs, so there are answers to spare.
+    let main = main.into_iter().chain([text("Started.")]);
+    let main = main.chain(["Noted."; 6].map(text));
+    let chat = Chat::new(case.harness, main)?.tapped()?;
     let below = start("Look below", "BELOW: look below");
     chat.model()
         .answer("LOOKER", [below, slow(40, "Looked."), slow(40, "Looked.")]);
@@ -638,10 +637,13 @@ fn stop_agent(case: &Case, can: Result<(), &str>) -> Result<(), String> {
         let settled = chat.events("agents.settled").len();
         Ok(report.state == State::Ready && !works && waits == settled)
     })?;
-    let state = |title| -> Result<Option<AgentState>, String> {
-        Ok(agent(title)?.map(|one| one.state))
-    };
-    let states = (state("Look around")?, state("Look below")?, state("Look aside")?);
+    let state =
+        |title| -> Result<Option<AgentState>, String> { Ok(agent(title)?.map(|one| one.state)) };
+    let states = (
+        state("Look around")?,
+        state("Look below")?,
+        state("Look aside")?,
+    );
     let (stopped, done) = (Some(AgentState::Stopped), Some(AgentState::Done));
     require(
         states == (stopped, stopped, done),
@@ -655,8 +657,7 @@ fn stop_agent(case: &Case, can: Result<(), &str>) -> Result<(), String> {
     let record = chat.record();
     let after = record.split_once(r#""type":"agent.stop_ended""#);
     require(
-        after.is_some_and(|(_, after)| after.contains("I heard of it")
-            || after.contains("heard ")),
+        after.is_some_and(|(_, after)| after.contains("Noted.")),
         "the main agent didn't go on",
     )
 }

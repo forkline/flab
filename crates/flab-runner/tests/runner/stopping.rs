@@ -97,7 +97,9 @@ fn only_the_one_that_was_asked_for_stops_with_what_is_below_it() {
     assert_eq!(state_of_stop(&chat, "inner"), None);
     assert!(!agent(&chat, "outer").stoppable);
     let said = talk::said(&chat.dir()).unwrap();
-    let line = said.iter().find(|one| matches!(one.what, What::StopAgent { .. }));
+    let line = said
+        .iter()
+        .find(|one| matches!(one.what, What::StopAgent { .. }));
     assert_eq!(line.unwrap().by, Some(Asker::page(None)));
     // A press on one that has stopped is refused.
     let refused = press(&chat, "outer").unwrap_err().to_string();
@@ -202,7 +204,11 @@ fn an_engine_that_cannot_stop_one_is_never_asked() {
 fn a_question_of_the_stopped_one_is_not_asked_any_more() {
     let mark = json!({"opencode/child-session": {"id": "other", "parentID": "s1"}});
     let call = json!({"toolCallId": "x", "title": "ls", "_meta": mark});
-    let after = [json!({"request": call}), json!({"until_closed": 1}), json!("answered")];
+    let after = [
+        json!({"request": call}),
+        json!({"until_closed": 1}),
+        json!("answered"),
+    ];
     let (chat, go) = chat(&json!({}), &after);
     let runner = begin(&chat);
     wait_until("the question", || !chat.look().open.is_empty());
