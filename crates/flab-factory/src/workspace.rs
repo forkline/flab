@@ -326,7 +326,9 @@ pub fn read_workspace(content: &str, file: &Path) -> (Option<Workspace>, Vec<Pro
 
 fn read_top(content: &str, name: &str, report: &mut Reporter) -> Option<Workspace> {
     let node = yaml::parse(content, 1, report)?;
-    let known = ["title", "note", "icon", "layout", "flows", "joined", "phone"];
+    let known = [
+        "title", "note", "icon", "layout", "flows", "joined", "phone",
+    ];
     let mut fields = Fields::read(node, 1, "a workspace", &known, report)?;
     let title = fields.require("title", "title: Requests", report);
     let title = title.and_then(|node| line(node, "`title`", LONGEST_TITLE, report));
