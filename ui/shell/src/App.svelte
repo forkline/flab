@@ -57,6 +57,7 @@ import type { Command } from './commands.ts'
 import DayEndBand from './DayEndBand.svelte'
 import DayEndForm from './DayEndForm.svelte'
 import DayEndRun from './DayEndRun.svelte'
+import { elsewhere } from './elsewhere.svelte.ts'
 import { eodChanges } from './eod.svelte.ts'
 import FactorySave from './FactorySave.svelte'
 import FirstSteps from './FirstSteps.svelte'
@@ -909,6 +910,14 @@ const askingTalks = untrack(() =>
 /** Those that make a tool belong to the Tools workspace, as the runs for one do. */
 const makingTalks = $derived((askingTalks.value ?? []).filter(({ makes }) => makes).length)
 const waitingTalks = $derived((askingTalks.value?.length ?? 0) - makingTalks)
+/** How many things wait for you, by workspace. */
+const waitingIn = $derived<Partial<Record<WorkspaceId, number>>>({
+  runs: waiting - waitingTools,
+  tools: waitingTools + makingTalks,
+  work: waitingTalks,
+})
+/** A name from a file can be one of an object's own, such as `constructor`. */
+const waitingAt = (id: WorkspaceId) => (Object.hasOwn(waitingIn, id) ? (waitingIn[id] ?? 0) : 0)
 
 $effect(() => {
   const title =
@@ -1240,9 +1249,11 @@ async function showBeside(by: number, which: string | Tool, without: string[] = 
   // The press was in the panel that wanted it. See `giveBack` for why it goes to the window in there:
   // otherwise, the next press in another tool counts as none.
   bringTo(frame)
-  // A tool that is still loading gets it again, unless the person has gone elsewhere since.
+  // A tool that is still loading gets it again, unless the person has gone elsewhere since. Chromium
+  // leaves it with nothing when the page comes into a frame that has it, and that isn't elsewhere.
   const again = () => {
-    if (withKeyboard() !== frame) return
+    const at = withKeyboard()
+    if (at !== frame && at !== document.body) return
     frame?.blur()
     bringTo(frame)
   }
@@ -1737,6 +1748,11 @@ const reachable = $derived(
     ? shownOnes.slice(0, 3)
     : [...shownOnes, ...workspaces.filter(({ id }) => id === 'tools')],
 )
+$effect(() => {
+  const inBar = new Set(reachable.map(({ id }) => id))
+  const others = position === 'phone' ? places.filter(({ id }) => !inBar.has(id)) : []
+  elsewhere.say(others.map(({ id, title }) => ({ title, count: waitingAt(id) })))
+})
 const opensOn = $derived(shownOnes[0]?.id ?? 'today')
 let landed = $state(false)
 $effect(() => {
@@ -2107,6 +2123,7 @@ const commands = $derived<Command[]>([
   ...places.map(({ id, title }) => ({
     label: `Go to ${title}`,
     group: 'Workspace',
+    waiting: waitingAt(id),
     run: () => goTo(id),
   })),
   // The first way to a goal: these are there for whatever work item is in front.
@@ -3436,7 +3453,7 @@ $effect(() => {
     workspaces={reachable}
     {current}
     address={address.startsWith(`${current}/`) && !readsItself(current) ? address : current}
-    waiting={{ runs: waiting - waitingTools, tools: waitingTools + makingTalks, work: waitingTalks }}
+    waiting={waitingIn}
     onNewWork={() => newWork()}
     onCommands={openCommands}
     setUp={api.ready ? toDo : undefined}

@@ -246,6 +246,87 @@ test('who follows an answer sees its end when the turn ends', async ({ page, cre
   expect(await isBelow()).toBeLessThan(2)
 })
 
+/** As an engine says it while the step runs, and then that it is done. */
+const runs = (toolCallId: string): Step => ({
+  send: [
+    'session/update',
+    {
+      sessionId: 's1',
+      update: {
+        sessionUpdate: 'tool_call',
+        toolCallId,
+        title: 'pnpm build',
+        kind: 'execute',
+        status: 'in_progress',
+      },
+    },
+  ],
+})
+const built = (toolCallId: string): Step => ({
+  send: [
+    'session/update',
+    {
+      sessionId: 's1',
+      update: { sessionUpdate: 'tool_call_update', toolCallId, status: 'completed' },
+    },
+  ],
+})
+
+// The page keeps its entries in boxes, and a line can only say the steps of one.
+test('the steps of a turn that works are one line, however they reach the page', async ({
+  page,
+  create,
+}) => {
+  const turn = [
+    ...steps(30),
+    runs('b'),
+    Bench.until('built'),
+    built('b'),
+    ...steps(30).map((_, n) => ran(`t${n}`, `ls ${n}`, '')),
+    { say: long },
+    Bench.until('go'),
+  ]
+  const bench = await create({ talk: [turn] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Tell me')
+  // One that runs when it comes to the page, after more than a box holds. Each `Bench.until` counts.
+  await expect(talk(page).getByText('pnpm build').first()).toBeVisible()
+  bench.let('built')
+  await expect(talk(page).getByText('Line 59 of')).toBeVisible()
+  await expect(line(page, /^Ran /)).toHaveText(['Ran 62 commands'])
+  // Opened later, when all of them are there: the newest come first, and then the older ones.
+  await page.reload()
+  await expect(talk(page).getByText('Line 59 of')).toBeVisible()
+  await expect(line(page, /^Ran /)).toHaveText(['Ran 62 commands'])
+})
+
+// A slow page reads it only then, and one that is opened later begins where the turn does.
+test('what you just began is at its end, also if the turn ended before the page read it', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: [[{ say: long }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  let read = () => {}
+  const held = new Promise<void>((done) => {
+    read = done
+  })
+  await page.route(/\/api\/conversations\/[^/?]+(\/entries)?(\?|$)/, async (route) => {
+    if (route.request().method() === 'GET') await held
+    await route.continue()
+  })
+  await write(page, 'Tell me')
+  await ended(bench, 1)
+  read()
+  await expect(talk(page).getByText('Line 59 of')).toBeInViewport()
+  // Opened again, it begins with the message.
+  await page.reload()
+  await expect(talk(page).getByText('Line 0 of')).toBeInViewport()
+  await expect(talk(page).getByText('Line 59 of')).not.toBeInViewport()
+})
+
 test('steps that somebody reads stay open when the turn ends', async ({ page, create }) => {
   const bench = await create({ talk: [[...steps(60), { say: long }, Bench.until('go')]] })
   await bench.serve()

@@ -5,6 +5,8 @@ export interface Command {
   words?: string
   /** The keys that do it without the list. */
   keys?: string
+  /** How many things need you where it leads. */
+  waiting?: number
   run(): void
 }
 

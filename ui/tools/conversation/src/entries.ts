@@ -121,7 +121,8 @@ export async function showAll(
   }
   void follow(uses, ref, { after: first.end, signal }, take, settle).catch(fail)
 
-  let box: HTMLElement | undefined
+  // The steps that go on into older ones go on in their box.
+  let box = (newest.firstElementChild ?? undefined) as HTMLElement | undefined
   let { more } = first
   while (more && !signal.aborted) {
     const part = await view.entries(ref, { before: oldest, limit: page })

@@ -220,6 +220,11 @@ function onkeydown(event: KeyboardEvent) {
   >
     {#if row.is === 'command'}
       <span>{row.command.label}</span>
+      {#if row.command.waiting}
+        <span class="waiting">
+          {row.command.waiting}<span class="words">{' '}{row.command.waiting === 1 ? 'needs' : 'need'} you</span>
+        </span>
+      {/if}
       {#if row.command.keys}<kbd class="quiet" aria-hidden="true">{row.command.keys}</kbd>{/if}
       <small class="quiet">{row.command.group}</small>
     {:else if row.is === 'finder'}
@@ -372,6 +377,28 @@ function onkeydown(event: KeyboardEvent) {
     padding: 0 12px;
     border-radius: var(--flab-shape-item);
     cursor: default;
+  }
+
+  /* As in the navigation, beside the name. */
+  .waiting {
+    min-width: 22px;
+    margin-right: auto;
+    padding: 0 7px;
+    border-radius: 999px;
+    background: var(--flab-attention-fill);
+    color: var(--flab-attention-text);
+    font-size: 12.5px;
+    font-weight: 700;
+    line-height: 20px;
+    text-align: center;
+  }
+
+  .words {
+    position: absolute;
+    overflow: hidden;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
   }
 
   .heading {

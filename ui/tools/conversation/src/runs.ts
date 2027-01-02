@@ -171,6 +171,10 @@ export function openRun(step: Element) {
   return () => set(false)
 }
 
-/** Steps that stand one after the other stay in one box, so that one line can say them. */
+/**
+ * Steps that stand one after the other stay in one box, so that one line can say them. Also one that
+ * still runs, and what can stand between them without ending the line.
+ */
 export const goesOn = (one: Element | null | undefined, next: Element) =>
-  one !== null && one !== undefined && did.has(one) && did.has(next)
+  one?.matches(inRun) === true && next.matches(inRun)
+const inRun = '.tool, .thought, .permission, .run'

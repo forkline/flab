@@ -230,6 +230,11 @@ export interface Flab<C extends Contract> {
    */
   onGo(hear: (entry: number) => void): void
   /**
+   * Calls `hear` with the id of a conversation that the person just began from the field below your
+   * tool, so they wait for what comes. It can come before or after your input points at it.
+   */
+  onSent(hear: (conversation: string) => void): void
+  /**
    * Calls `hear` with the path of a file that the person wants to see in the change that your tool
    * shows, such as the one that they pressed in an answer. It can come before your inputs.
    */
@@ -451,6 +456,8 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
   const comments = new Map<string, WaitingComment[]>()
   let hearingFind: (() => void) | undefined
   let hearingGo: ((entry: number) => void) | undefined
+  let hearingSent: ((conversation: string) => void) | undefined
+  let earlySent: string | undefined
   let hearingFile: ((path: string) => void) | undefined
   let earlyFile: string | undefined
   const watchingComments = new Map<string, (comments: readonly WaitingComment[]) => void>()
@@ -563,6 +570,10 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
         return hearingFind?.()
       case 'go':
         return hearingGo?.(data.at)
+      case 'sent':
+        if (hearingSent) return hearingSent(data.conversation)
+        earlySent = data.conversation
+        return
       case 'file':
         if (hearingFile) return hearingFile(data.path)
         earlyFile = data.path
@@ -634,6 +645,11 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
     },
     onGo(hear) {
       hearingGo = hear
+    },
+    onSent(hear) {
+      hearingSent = hear
+      if (earlySent !== undefined) hear(earlySent)
+      earlySent = undefined
     },
     onFile(hear) {
       hearingFile = hear
