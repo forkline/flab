@@ -21,6 +21,8 @@ export interface Services {
   onShow(ref: Ref, by?: number): Promise<boolean>
   /** Shows what the conversation of this panel changed, beside it. */
   onChange(by: number): Promise<boolean>
+  /** Goes on from the conversation of this panel in a second one, beside it. Says what went wrong. */
+  onAside(by: number): Promise<string | undefined>
   /** Gives back why it doesn't happen, or how it can go on. */
   onConfirm(
     tool: Tool,
@@ -122,6 +124,8 @@ interface Props {
   onTogglePin(name: string): void
   /** Shows what the conversation of this panel changed, beside it. */
   onChange?: () => void
+  /** For a question on the side. Says what went wrong. */
+  onAside?: () => Promise<string | undefined>
   /** The person wants to talk in this conversation, or in a new one. `isBegun`: they just began it. */
   onTalk?: (conversation: Ref | null, isBegun?: boolean) => void
   /** On a phone: to the list that this panel came from. */
@@ -185,6 +189,7 @@ const {
   onTogglePin,
   onTalk,
   onChange,
+  onAside,
   onList,
   isBare = false,
   hasList = false,
@@ -285,7 +290,7 @@ const others = $derived(
 let about = $state.raw<TalkAbout>()
 const isTalk = $derived(!!tool.talks && onTalk !== undefined)
 /** Asks that part for one of its forms. */
-const ask = (what: 'next' | 'commit' | 'work-on' | 'find' | 'about' | 'rename', detail?: string) =>
+const ask = (what: 'next' | 'commit' | 'work-on' | 'find' | 'about' | 'rename' | 'aside', detail?: string) =>
   panel?.querySelector('.strip')?.dispatchEvent(new CustomEvent(`flab:${what}`, { detail }))
 /** There the shell shows it, and so do its panels. */
 const isHere = $derived(!conversation || !isThere(conversation))
@@ -702,6 +707,7 @@ function togglePins() {
                 {@render row('Commit, push, pull request…', () => ask('commit'))}
               {/if}
               {#if about?.canGoOn}{@render row('Next step…', () => ask('next'))}{/if}
+              {#if about?.canGoAside}{@render row('Ask on the side', () => ask('aside'))}{/if}
               {#if about?.isOpen}
                 {@render row(
                   about.hasWork ? 'Another work item…' : 'Put it on a work item…',
@@ -936,6 +942,7 @@ function togglePins() {
       {making}
       onChoose={onTalk}
       {onChange}
+      {onAside}
       onGo={(at) => host?.go(at)}
       bind:about
     />

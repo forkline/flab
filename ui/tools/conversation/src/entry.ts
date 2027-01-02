@@ -22,11 +22,12 @@ import {
   answered,
   type Lives,
 } from '@forkline/flab-tool/answer'
+import { actsOf, type Goes } from './acts.ts'
 import type { arrivals } from './arriving.ts'
 import { isCode, showCode } from './code.ts'
 import { button, make, setText } from './make.ts'
 import { picturesOf } from './pictures.ts'
-import type { replies } from './replies.ts'
+import { isPerson, type replies } from './replies.ts'
 import {
   agentStates,
   answersOf,
@@ -57,6 +58,8 @@ export interface Uses {
   agent(place: HTMLElement, id: string, signal: AbortSignal): void
   /** Calls `hear` with what the conversation says beside its entries, now and after each change. */
   head(hear: (now: Conversation) => void): void
+  /** What one can do at a message of one's own. Without it, there is nothing at them. */
+  goes?: Goes | undefined
   /** It goes on elsewhere, so each answer says when it was. */
   elsewhere?: boolean
   /** Opens Flab's form for a decision of the product: a question, its options and the answer. */
@@ -114,7 +117,8 @@ function article(type: string) {
 const timeOf = (at: string) =>
   new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
-function said(first: Entry, { open, view, picture, signal, elsewhere, asking, live }: Uses): Drawn {
+function said(first: Entry, uses: Uses): Drawn {
+  const { open, view, picture, signal, elsewhere, asking, live, goes, head } = uses
   const element = article(first.type)
   const words = make('div')
   const along = make('div')
@@ -138,6 +142,10 @@ function said(first: Entry, { open, view, picture, signal, elsewhere, asking, li
       answerCode(code, answer, isCode(shown) ? undefined : shown) ?? showCode(code, shown)
     options.drawCode = (source, language) => showCode({ source, language })
   }
+
+  // One that was added to a turn is a part of it, and no place to go back to.
+  if (goes && first.type === 'message' && isPerson(first.by) && !first.added && !first.mark)
+    head(actsOf(element, { id: first.id, at: timeOf(first.at) }, () => source, goes))
 
   function write() {
     block ??= text(words, options)
@@ -667,8 +675,10 @@ function report(_: Entry, { open }: Uses): Drawn {
   }
 }
 
-function note(_: Entry): Drawn {
-  const element = article('note')
+function note(first: Entry): Drawn {
+  // What was left behind is a line that opens. See `left.ts`.
+  const isBack = first.type === 'note' && first.what === 'went_back' && first.since !== undefined
+  const element = article(isBack ? 'back' : 'note')
   const line = make('p', 'small')
   element.append(line)
   return {
@@ -679,10 +689,18 @@ function note(_: Entry): Drawn {
       // What went wrong is a line that one looks for, and not one between two parts.
       element.classList.toggle(
         'wrong',
-        ['turn_failed', 'interrupted', 'session_lost', 'branch_failed', 'no_tools'].includes(
-          entry.what,
-        ),
+        [
+          'turn_failed',
+          'interrupted',
+          'session_lost',
+          'branch_failed',
+          'no_tools',
+          'back_failed',
+          'aside_failed',
+        ].includes(entry.what),
       )
+      // The line above the first message says it. See `begun.ts`.
+      element.hidden = entry.what === 'aside'
       setText(line, words)
       element.setAttribute('aria-label', words)
     },

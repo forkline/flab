@@ -123,6 +123,16 @@ export function noteOf(note: Of<'note'>) {
     case 'unprepared':
       return 'The agent began without the commands that prepare the copy'
 
+    case 'went_back':
+      return 'You went back to before this'
+    case 'undone':
+      return 'You went back and undid it. All of it counts again'
+    case 'back_failed':
+      return `Going back didn’t work${more}`
+    case 'aside':
+      return 'Its history and its files are there'
+    case 'aside_failed':
+      return `Its history and its files couldn’t be brought here${more}`
     case 'task':
       return `What it was given to do${more}`
   }

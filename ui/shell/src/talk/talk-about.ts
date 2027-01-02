@@ -6,6 +6,8 @@ export interface TalkAbout {
   title: string
   /** Something was said, so something can be made of it. */
   canGoOn: boolean
+  /** A question can be asked on the side, in a second conversation. */
+  canGoAside: boolean
   /** It has a private copy that can be removed. */
   hasCopy: boolean
   /** Where it works, if that is a folder that can be opened. */

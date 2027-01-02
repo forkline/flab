@@ -73,6 +73,20 @@ const count = (number: number, what: string) => `${number} ${what}${number === 1
 /** About how high an entry is, so that the page is about right before it was laid out. */
 const heights: Partial<Record<Entry['type'], number>> = { message: 76, answer: 200 }
 
+/** A box of which nothing is drawn takes no room, and one with less takes less. */
+export function measure(box: HTMLElement) {
+  let height = 0
+  let isSeen = false
+  for (const child of box.children as HTMLCollectionOf<HTMLElement>) {
+    if (child.matches('.folded, .gone, .over')) continue
+    isSeen = true
+    const type = child.classList[0] as Entry['type']
+    if (!child.hidden) height += heights[type] ?? 32
+  }
+  box.hidden = !isSeen
+  box.style.setProperty('--height', `${height}px`)
+}
+
 export function foldings({ goesOn, hold, isReading }: Reading): Folding {
   const turns: Turn[] = []
   const of = new Map<number, { turn: Turn; item: Item }>()
@@ -191,20 +205,6 @@ export function foldings({ goesOn, hold, isReading }: Reading): Folding {
     for (const box of boxes) measure(box)
   }
 
-  /** A box of which nothing is drawn takes no room, and one with less takes less. */
-  function measure(box: HTMLElement) {
-    let height = 0
-    let isSeen = false
-    for (const child of box.children as HTMLCollectionOf<HTMLElement>) {
-      if (child.classList.contains('folded')) continue
-      isSeen = true
-      const type = child.classList[0] as Entry['type']
-      if (!child.hidden) height += heights[type] ?? 32
-    }
-    box.hidden = !isSeen
-    box.style.setProperty('--height', `${height}px`)
-  }
-
   function apply({ turn, folded, words, more }: Plan) {
     turn.folded = folded
     const [first] = folded
@@ -292,7 +292,9 @@ export function foldings({ goesOn, hold, isReading }: Reading): Folding {
     last() {
       const turn = turns.at(-1)
       if (!turn || !hasEnded(turn)) return
-      const seen = turn.items.filter(({ element }) => !element.matches('.folded, .before, .open'))
+      const seen = turn.items.filter(
+        ({ element }) => !element.matches('.folded, .gone, .over, .before, .open'),
+      )
       const first = seen[0]
       if (!first) return
       const answer = seen.findLast(({ entry }) => entry.type === 'answer')

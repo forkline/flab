@@ -881,6 +881,7 @@ $effect(() => {
               onTalked?.(isBegun ? 'begun' : 'chosen')
             }}
             onChange={() => void services.onChange(slot.id)}
+            onAside={() => services.onAside(slot.id)}
             picked={slot.tool.talks ? board.picked() : []}
             onList={isTalking && slot === shown && list ? () => show(list.id) : undefined}
             hasList={list !== undefined && !phone && !givesWay.includes(list)}

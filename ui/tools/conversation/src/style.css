@@ -129,7 +129,7 @@ article {
   contain-intrinsic-height: auto 32px;
 }
 
-article:is([hidden], .folded) {
+article:is([hidden], .folded, .gone, .over) {
   display: none;
 }
 
@@ -171,6 +171,175 @@ main > div > .box:nth-last-child(-n + 2 of .box:not([hidden])) > article,
 /* Its width follows from its words, so nothing in it may be as wide as there is room. */
 .message .flab-text.flab-block {
   container-type: normal;
+}
+
+/*
+ * Under one's own message is a row of what one can do there. It has its place also while nobody sees
+ * it, so that nothing moves when the pointer goes by. The colour is only behind the words.
+ */
+.goes {
+  position: relative;
+  isolation: isolate;
+  min-width: 120px;
+  margin-bottom: 0;
+  padding-bottom: 37px;
+  background: none;
+}
+
+.goes::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 28px;
+  border-radius: inherit;
+  background: var(--flab-selected-fill);
+  content: "";
+}
+
+.goes.sought::before {
+  background: none;
+}
+
+.acts {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  opacity: 0;
+}
+
+.goes:is(:hover, :focus, :focus-within) > .acts {
+  opacity: 1;
+}
+
+.acts > time {
+  margin-right: 4px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.acts > button {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  min-height: 26px;
+  padding: 0;
+  background: none;
+  color: var(--flab-text-quiet);
+}
+
+.acts > button[hidden] {
+  display: none;
+}
+
+.acts > button:hover {
+  background: var(--flab-quiet);
+  color: inherit;
+}
+
+.acts > button[aria-disabled="true"],
+.acts > button[aria-busy="true"] {
+  opacity: 0.45;
+}
+
+.acts svg {
+  width: 15px;
+  height: 15px;
+  fill: none;
+  stroke: currentcolor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.why:not(:empty) {
+  margin-top: 6px;
+  color: var(--flab-attention-text);
+}
+
+@media (pointer: coarse) {
+  .goes {
+    padding-bottom: 45px;
+  }
+
+  .goes::before {
+    inset: 0 0 36px;
+  }
+
+  .acts {
+    height: 36px;
+    opacity: 1;
+  }
+
+  .acts > button {
+    width: 40px;
+    min-height: 36px;
+  }
+}
+
+/* What the engine doesn't know any more, while somebody looks at it. */
+.behind {
+  opacity: 0.62;
+}
+
+.behind > :is(.acts, .why) {
+  display: none;
+}
+
+.back > div {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+}
+
+.back {
+  border-bottom: 1px solid var(--flab-line);
+}
+
+.back > ul,
+#from ul {
+  margin: 4px 0 2px;
+  padding-left: 18px;
+}
+
+.back > p:empty,
+#from > p:empty {
+  display: none;
+}
+
+.back .undo {
+  min-height: 28px;
+  padding: 2px 10px;
+  font-size: 13px;
+}
+
+#from {
+  margin-bottom: 12px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--flab-line);
+}
+
+#from > p {
+  margin: 0 0 2px;
+}
+
+#from button {
+  min-height: 0;
+  padding: 0;
+  background: none;
+  color: var(--flab-link, inherit);
+  font-size: inherit;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#from .wrong,
+.back .wrong {
+  color: var(--flab-attention-text);
 }
 
 /* None is stretched to the height of the one beside it, which would cut its sides. */
@@ -297,7 +466,7 @@ article + .message {
   border-bottom: 1px solid var(--flab-line);
 }
 
-.fold > button {
+:is(.fold, .back > div) > button:first-child {
   display: inline-flex;
   /* So that the line is in the middle where a finger needs more room. */
   flex-wrap: wrap;
@@ -315,12 +484,12 @@ article + .message {
   line-height: 1.45;
 }
 
-.fold > button:hover > span:first-child {
+:is(.fold, .back > div) > button:first-child:hover > span:first-child {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
 
-.fold > button::after {
+:is(.fold, .back > div) > button:first-child::after {
   content: "";
   align-self: center;
   width: 6px;
@@ -331,7 +500,7 @@ article + .message {
   rotate: 45deg;
 }
 
-.fold > button[aria-expanded="true"]::after {
+:is(.fold, .back > div) > button:first-child[aria-expanded="true"]::after {
   translate: 0 -2px;
   rotate: 135deg;
 }

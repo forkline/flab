@@ -3,7 +3,13 @@ title: Conversation
 inputs: { conversation: flab/conversation, product: flab/product }
 talks: conversation
 reads: [flab/connection, flab/conversation, flab/evidence, flab/product, flab/run, flab/work]
-requests: [flab/conversation.comment, flab/conversation.draft, flab/note.edit, flab/panel.make]
+requests:
+  - flab/conversation.aside
+  - flab/conversation.back
+  - flab/conversation.comment
+  - flab/conversation.draft
+  - flab/note.edit
+  - flab/panel.make
 settings:
   list:
     {

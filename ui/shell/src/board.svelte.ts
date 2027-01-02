@@ -684,6 +684,29 @@ export class Board {
   }
 
   /**
+   * A second conversation, directly after the panel that it went on from, with a field of its own. It
+   * is a panel like any other, and the next one from there takes its place.
+   */
+  openAside(tool: Tool, by: number, ref: Ref): Opened | undefined {
+    const at = this.slots.findIndex(({ id }) => id === by)
+    const name = tool.talks
+    if (at < 0 || !name) return
+    const open = this.slots.find((slot) => slot.moves && slot.from === by && slot.tool.talks)
+    if (open) {
+      this.setTalk(open, ref)
+      return open
+    }
+    const inputs = Object.entries(tool.inputs).map(([input, kind]): [string, Source] => [
+      input,
+      // Nothing that is chosen nearby changes what it shows.
+      input === name ? { pin: ref } : this.#sourceFor(kind, undefined, name),
+    ])
+    const added = { id: ++lastId, tool, gone: false, load: 0, inputs: Object.fromEntries(inputs) }
+    this.slots.splice(at + 1, 0, { ...added, from: by, moves: true, yes: this.wiring })
+    return this.slots[at + 1]
+  }
+
+  /**
    * The page of a server on this computer, directly after the panel that it was opened from. There is
    * one of it: another address takes its place.
    */

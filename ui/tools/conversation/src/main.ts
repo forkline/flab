@@ -18,10 +18,12 @@ import {
 import { type Lives, lives, oldAfter } from '@forkline/flab-tool/answer'
 import { writing } from '@forkline/flab-tool/writing'
 import { arrivals } from './arriving.ts'
+import { begunFrom } from './begun.ts'
 import { inTheMiddle, neighbour, showAgent, showAll } from './entries.ts'
 import { finder } from './find.ts'
-import { type Folding, foldings, type Reading } from './folding.ts'
+import { foldings, type Reading } from './folding.ts'
 import { gathered } from './gather.ts'
+import { withLeftBehind } from './left.ts'
 import { make, setText } from './make.ts'
 import { quotes, type Written } from './passage.ts'
 import { isPerson, replies } from './replies.ts'
@@ -112,6 +114,9 @@ const readRuns = gathered(
 const timeOf = (at: string) =>
   new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })
 
+/** Where it came from, if it went on from another one. */
+let begun: ReturnType<typeof begunFrom> | undefined
+
 /** What its agents started elsewhere. It is only asked for if its record has a start call. */
 let there: { id?: string; rows: AgentRow[]; behind?: string } = { rows: [] }
 
@@ -185,7 +190,7 @@ let lastHeight = 0
 let isOpening = false
 /** Whether that is the place where it is. */
 let isAtTurn = false
-let folding: Folding | undefined
+let folding: ReturnType<typeof withLeftBehind> | undefined
 /** What stands above the first message, so that an answer stays where it is when steps fold. */
 let room = 0
 function setFollowing(isOn: boolean) {
@@ -530,7 +535,12 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   setRoom(0)
   waited = undefined
   arriving = arrivals()
-  folding = foldings(reading)
+  const undo = (back: string) => flab.request('flab/conversation.back', ref, { undo: back })
+  folding = withLeftBehind(foldings(reading), reading, undo)
+  begun = begunFrom(
+    (from) => view.read(from),
+    (from) => void flab.show(from),
+  )
   /** What the last press put into the field, which the next one may take the place of. */
   const putKey = `put ${ref.connection} ${ref.id}`
   let put: string | undefined
@@ -563,6 +573,15 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
     signal,
     elsewhere: ref.connection !== 'local',
     keep: ref.connection === 'local' ? keepDecision : undefined,
+    goes:
+      ref.connection === 'local'
+        ? {
+            back: (values: { before: string; text: string }) =>
+              flab.request('flab/conversation.back', ref, values),
+            aside: (values: { before: string; text: string }) =>
+              flab.request('flab/conversation.aside', ref, values),
+          }
+        : undefined,
     open: (address: string) => void flab.open(address),
     head(hear: (now: Conversation) => void) {
       hearHead.add(hear)
@@ -593,7 +612,7 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
         },
     goTo,
   )
-  showAll(main, ref, uses, signal, stay, came, folding).catch((error: Error) => {
+  showAll(main, ref, uses, signal, stay, came, folding, begun.element).catch((error: Error) => {
     if (signal.aborted) return
     main.setAttribute('aria-busy', 'false')
     main.append(make('p', 'problem', `The messages can’t be read. ${error.message}`))
@@ -639,6 +658,8 @@ function showHead(now: Conversation) {
   // What ends while somebody looks is read at the end, where it came.
   if (goes) isOpening = false
   folding?.hear()
+  folding?.tell(now)
+  begun?.hear(now)
   // An answer that nothing more comes to can be drawn in another way, and get longer.
   if (following) stay()
   const { unsure = [] } = now
@@ -648,6 +669,7 @@ function showHead(now: Conversation) {
   // Flab says the rest around the tool: its title above, and what it does now at the field.
   setText(about, now.there ? aboutThere(now) : '')
   const words = noticesOf(now)
+  if (now.backs?.at(-1)?.state === 'going') words.push('It goes back, and puts the files back.')
   if (unsure.length > 0)
     words.push('Nobody knows whether your last message arrived. Look before you send it again.')
   const old = [...notices.children].map(({ textContent }) => textContent)

@@ -605,6 +605,15 @@ export interface Talks {
       | { model?: string | null; effort?: string; mode?: string }
       | { title: string },
   ): Promise<Talked>
+  /** Goes back to before this message of the person, with the files that its turns changed. */
+  goBack(id: string, before: string): Promise<Talked>
+  /** Undoes a going back, until the next message. */
+  undoBack(id: string, back: string): Promise<Talked>
+  /**
+   * Goes on in a second conversation, which it gives: from before this message, or else from now, and
+   * while a turn runs from before that turn. The same `key` makes one only once.
+   */
+  goAside(id: string, wish: { key: string; before?: string | undefined }): Promise<Talked>
   /** The person doesn’t want this tool, as its agent shows it now. */
   putAway(id: string, tool: string, revision: number): Promise<Talked>
   /** The workspace that this conversation makes or changes. These throw what went wrong. */
@@ -752,6 +761,9 @@ export function talksOf({ get, post, give, follow, picture, pathOf }: Core): Tal
       get(pathOf('conversations', id, 'summary', message)) as Promise<Summary>,
     write: (id, text, key, along, pictures, add) =>
       change(of(id, 'messages'), { text, key, along, pictures, add }),
+    goBack: (id, before) => change(of(id, 'back'), { before }),
+    undoBack: (id, back) => change(pathOf('conversations', id, 'back', 'undo'), { back }),
+    goAside: (id, wish) => change(of(id, 'aside'), wish),
     async addPicture(name, bytes, signal) {
       try {
         const added = await give(`pictures?${new URLSearchParams({ name })}`, bytes, signal)
@@ -899,6 +911,9 @@ export const noTalks: Talks = {
   changeDraft: () => Promise.reject(new Error(reason)),
   keepDraft: () => Promise.reject(new Error(reason)),
   takeBackDraft: () => Promise.reject(new Error(reason)),
+  goBack: refused,
+  undoBack: refused,
+  goAside: refused,
   press: async () => ({ result: 'refused', reason }),
   allowPreparing: async () => ({ result: 'refused', reason }),
   withdrawPreparing: async () => ({ result: 'refused', reason }),

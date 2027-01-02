@@ -86,6 +86,8 @@ const ofWork = [
  */
 const goesThroughPage = [
   'flab/branch.check',
+  'flab/conversation.aside',
+  'flab/conversation.back',
   'flab/conversation.comment',
   'flab/conversation.draft',
   'flab/conversation.start',
@@ -100,8 +102,13 @@ const goesThroughPage = [
   'flab/work.link',
   'flab/work.notes',
 ]
-/** These put something at the field of a conversation. */
-const ofField = ['flab/conversation.comment', 'flab/conversation.draft']
+/** These put something at the field of a conversation, or go to another place in it. */
+const ofField = [
+  'flab/conversation.aside',
+  'flab/conversation.back',
+  'flab/conversation.comment',
+  'flab/conversation.draft',
+]
 /** The one thing that Flab asks about, for every tool: nothing brings back the work that ends. */
 export const asksFirst = 'flab/run.cancel'
 
@@ -1301,6 +1308,26 @@ const ofConversation = {
   agents: ofAgentAndItsConversation,
   started_elsewhere: { agent: true, server: true, task: true },
   copy_removed: { at: true, files: true },
+  aside_of: {
+    conversation: true,
+    before: true,
+    turns: true,
+    ready: true,
+    failed: true,
+    left: { path: true, why: true },
+  },
+  backs: {
+    id: true,
+    before: true,
+    undoes: true,
+    state: true,
+    failed: true,
+    left: { path: true, why: true },
+    also: true,
+    undone: true,
+    can_undo: true,
+  },
+  limits: true,
   there: { service: true, container: true, seen: true, word: true, can: true },
 } as const satisfies Fields<Omit<Conversation, 'agents'>> & { agents: AnyFields }
 

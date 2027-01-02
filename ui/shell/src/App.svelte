@@ -110,6 +110,7 @@ import { bringTo } from './talk/keyboard.ts'
 import { createNotesCard } from './talk/notes-card.svelte.ts'
 import { Pictures } from './talk/pictures.svelte.ts'
 import { SET_UP, type SetUp } from './talk/set-up.ts'
+import type { Talked } from './talk/source.ts'
 import { draftOf, isThere } from './talk/there.ts'
 import { loadTheme } from './themes.ts'
 import { act as askFlab } from './tool-commands.svelte.ts'
@@ -1200,6 +1201,157 @@ async function showBeside(by: number, which: string | Tool, without: string[] = 
   return true
 }
 
+/** The panel in front that shows this conversation, with its field. */
+function panelOf(conversation: Ref) {
+  const board = rooms.find(({ workspace }) => workspace.id === current)?.board
+  const isIt = (ref: Ref | null) => ref !== null && isSameRef(ref, conversation)
+  return board?.slots.find((slot) => isIt(board.talk(slot)))
+}
+
+const isRefused = (result: Exclude<Talked, { result: 'done' }>): ActionResult =>
+  result.result === 'refused'
+    ? { result: 'refused', reason: result.reason }
+    : { result: 'unknown', ...(result.reason && { reason: result.reason }) }
+
+/** The key of each request that nobody knows the end of. The next press for the same asks for it again. */
+const asideKeys = new Map<string, string>()
+/** Goes on in a second conversation: from before this message, or else from now. */
+async function makeAside({ id }: Ref, before?: string) {
+  const what = `${id} ${before ?? ''}`
+  const key = asideKeys.get(what) ?? crypto.randomUUID()
+  asideKeys.set(what, key)
+  const made = await talk.talks.goAside(id, { key, before })
+  if (made.result !== 'unknown') asideKeys.delete(what)
+  return made
+}
+
+/**
+ * A question on the side: a second conversation in a panel of its own beside this one, which goes on.
+ * What the person wrote goes along into its field.
+ */
+async function askAside(by: number): Promise<ActionResult> {
+  const board = rooms.find(({ workspace }) => workspace.id === current)?.board
+  const slot = board?.slots.find(({ id }) => id === by)
+  const from = slot && board?.talk(slot)
+  if (!board || !slot || !from) return { result: 'refused', reason: 'No conversation is open there.' }
+  const made = await makeAside(from)
+  if (made.result !== 'done') return isRefused(made)
+  const { ref } = made.conversation
+  talk.drafts.carry(ref.id, () => false, from.id)
+  const tool = own.find(({ name }) => name === 'flab/conversation') ?? slot.tool
+  const beside = board.openAside(tool, by, ref)
+  if (!beside) {
+    await showTalk(ref)
+    return { result: 'done' }
+  }
+  views.get(current)?.show(beside.id)
+  await tick()
+  document.getElementById(`slot-${beside.id}`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  const field = document.getElementById(`talk-${beside.id}`)
+  field?.focus({ preventScroll: true })
+  field?.dispatchEvent(new Event('flab:chosen', { bubbles: true }))
+  return { result: 'done' }
+}
+
+const whyNot = (result: ActionResult) =>
+  result.result === 'done' || result.result === 'declined'
+    ? undefined
+    : (result.reason ?? 'Nobody knows whether it worked. Look in the list before you press it again.')
+
+/** The words that going back put into a field, which undoing it takes out again. */
+const cameBackWith = new Map<string, string>()
+
+/** What the person wrote is in the field again, to change it. Nothing that is there is lost. */
+function giveWords(id: string, text: string, from: string) {
+  if (!text.trim()) return
+  const before = talk.drafts.of(id)?.text
+  if (!before?.trim()) {
+    if (from) talk.drafts.suggest(id, text, from)
+    else talk.drafts.putBack(id, [text])
+    cameBackWith.set(id, text)
+  } else if (before !== text) {
+    say('There is something in the field, so the words of that message aren’t in it.', 'Put them before it', () =>
+      talk.drafts.putBack(id, [text]),
+    )
+  }
+}
+
+/** Goes back to before a message in the same conversation, or undoes that. */
+async function goBackTo(target: Ref, { before, undo, text = '' }: ActionValues, from = ''): Promise<ActionResult> {
+  const { id } = target
+  const done = undo ? await talk.talks.undoBack(id, String(undo)) : await talk.talks.goBack(id, String(before))
+  if (done.result !== 'done') return isRefused(done)
+  if (undo) {
+    if (talk.drafts.of(id)?.text === cameBackWith.get(id)) talk.drafts.write(id, '')
+    cameBackWith.delete(id)
+  } else giveWords(id, String(text), from)
+  return { result: 'done' }
+}
+
+/** Goes on from before a message in a second conversation, in the same panel. */
+async function goOnAside(target: Ref, { before, text = '' }: ActionValues, from = ''): Promise<ActionResult> {
+  const made = await makeAside(target, String(before))
+  if (made.result !== 'done') return isRefused(made)
+  const { ref } = made.conversation
+  giveWords(ref.id, String(text), from)
+  const board = rooms.find(({ workspace }) => workspace.id === current)?.board
+  const slot = panelOf(target)
+  if (!board || !slot || slot === board.talking()) await showTalk(ref)
+  else board.setTalk(slot, ref)
+  return { result: 'done' }
+}
+
+/** What a tool asks for when the person pressed it at a message. */
+async function goForTool(tool: Tool, action: string, target: Ref, values: ActionValues, hold?: Hold): Promise<ActionResult> {
+  const refused = (reason: string): ActionResult => ({ result: 'refused', reason })
+  if (target.kind !== 'flab/conversation' || !panelOf(target))
+    return refused('This conversation isn’t open.')
+  if (isThere(target)) return refused('It is elsewhere, and goes on there.')
+  const isBack = action === 'flab/conversation.back'
+  const { before, undo } = values
+  if (isBack ? (before === undefined) === (undo === undefined) : undo !== undefined)
+    return refused(isBack ? 'It needs either “before” or “undo”.' : 'It has no “undo”.')
+  const from = tool.from === 'flab' ? '' : `the tool ${quoted(tool.title)} in ${folderOf(tool)}`
+  // A preview has asked already.
+  if (from && !hold) {
+    const title = quoted((await nameOfThing(target).catch(() => undefined)) ?? 'this conversation')
+    const instead = await askOr({
+      title: undo ? `Undo going back in ${title}?` : isBack ? `Go back in ${title}?` : `Go on from ${title} in a second conversation?`,
+      text: `The tool ${quoted(tool.title)} in ${folderOf(tool)} wants to do this.${isBack && !undo ? ' The engine forgets what was said from there on, and the files are as they were then. You can undo it until the next message.' : ''}`,
+      yes: undo ? 'Undo it' : isBack ? 'Go back' : 'Go on there',
+      no: 'Leave it',
+      line: { would: 'go to another place in a conversation' },
+    }, {})
+    if (instead) return instead
+  }
+  if (isBack) return goBackTo(target, values, from)
+  if (before !== undefined) return goOnAside(target, values, from)
+  return askAside(panelOf(target)?.id ?? -1)
+}
+
+/** The last message of the person that counts, for a command. */
+async function atLastMessage(ref: Ref, does: (ref: Ref, values: ActionValues) => Promise<ActionResult>) {
+  let messages: { n: number; id: string; text: string }[] = []
+  const left = new Map<string, typeof messages>()
+  const { entries } = await api.entries(ref as Ref<'flab/conversation'>, { limit: 200 })
+  for (const entry of entries) {
+    if (entry.type === 'message' && !entry.added) messages.push(entry)
+    if (entry.type !== 'note' || !entry.back) continue
+    const { back, undoes, since } = entry
+    if (entry.what === 'went_back' && since !== undefined) {
+      left.set(back, messages.filter(({ n }) => n >= since))
+      messages = messages.filter(({ n }) => n < since)
+    } else if (entry.what === 'undone' && undoes) messages.push(...(left.get(undoes) ?? []))
+  }
+  const last = messages.at(-1)
+  if (!last) {
+    said = 'There is no message of yours to go back to.'
+    return
+  }
+  const why = whyNot(await does(ref, { before: last.id, text: last.text }))
+  if (why) said = why
+}
+
 /** Shows the page of a server on this computer beside the panel where the person pressed its address. */
 async function showLocal(address: string, by: number) {
   const id = rooms.find(({ workspace }) => workspace.id === current)?.board.openWeb(address, by)
@@ -1801,6 +1953,28 @@ const commands = $derived<Command[]>([
           label: 'Put this conversation on a work item',
           group: 'Conversation',
           run: () => workOnFor(talkInFront),
+        },
+        {
+          label: 'Ask on the side',
+          group: 'Conversation',
+          words: 'second conversation branch question fork',
+          run: async () => {
+            const slot = panelOf(talkInFront)
+            const why = slot && whyNot(await askAside(slot.id))
+            if (why) said = why
+          },
+        },
+        {
+          label: 'Go back to your last message',
+          group: 'Conversation',
+          words: 'undo revert rewind files',
+          run: () => atLastMessage(talkInFront, goBackTo),
+        },
+        {
+          label: 'Go on from your last message in a new conversation',
+          group: 'Conversation',
+          words: 'fork branch',
+          run: () => atLastMessage(talkInFront, goOnAside),
         },
         {
           label: 'Commit, push or open a pull request',
@@ -2806,6 +2980,7 @@ const services: Services = {
     await openThing(ref, true)
     return true
   },
+  onAside: async (by) => whyNot(await askAside(by)),
   onChange: (by) => (isBusy() ? Promise.resolve(false) : showBeside(by, showsChange())),
   // After they agreed to the action, this is about what they just did.
   onAllow: allowCommand,
@@ -2848,6 +3023,8 @@ const services: Services = {
     const forms = ['flab/work.attach', 'flab/work.link', 'flab/work.notes', 'flab/conversation.start']
     if (forms.includes(action))
       return formForTool(tool, action, target, values)
+    if (action === 'flab/conversation.aside' || action === 'flab/conversation.back')
+      return goForTool(tool, action, target, values, hold)
     if (action === 'flab/conversation.comment') return commentFor(tool, target, values)
     if (action === 'flab/conversation.draft') return draftFor(tool, target, values)
     if (action === 'flab/factory.save') return saveFactory(tool, target, values)

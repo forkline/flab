@@ -24,6 +24,8 @@ export interface Listed {
   attended: Attended
   /** Since when it is in its state, or back in the list. 0 if nobody knows. */
   since: number
+  /** It went on from the one above it. */
+  isAside?: boolean
 }
 
 const timeOf = (text: string | undefined) => (text && Date.parse(text)) || 0
@@ -89,6 +91,34 @@ function placeOf(
   }
 }
 
+/**
+ * One that went on from another one stands directly below that, as long as both are in the same group.
+ * One that only waits for the next message goes along to where the other one is.
+ */
+function withAsides(found: Map<Group, Listed[]>) {
+  const groupOf = new Map<string, Group>()
+  for (const [group, rows] of found) for (const { one } of rows) groupOf.set(one.ref.id, group)
+  const below = new Map<string, Listed[]>()
+  for (const [group, rows] of found) {
+    const stays = rows.filter((row) => {
+      const from = row.one.aside_of?.conversation
+      const there = from === undefined ? undefined : groupOf.get(from)
+      const goes = there === group || (group === 'Earlier' && there !== 'Done' && there !== 'Later')
+      if (from === undefined || from === row.one.ref.id || there === undefined || !goes) return true
+      below.set(from, [...(below.get(from) ?? []), { ...row, isAside: true }])
+      return false
+    })
+    found.set(group, stays)
+  }
+  if (below.size === 0) return found
+  const withThose = (row: Listed): Listed[] => [
+    row,
+    ...(below.get(row.one.ref.id) ?? []).flatMap(withThose),
+  ]
+  for (const [group, rows] of found) found.set(group, rows.flatMap(withThose))
+  return found
+}
+
 /** All of them, by group and in the order of each. */
 export function listed(
   all: readonly ConversationSummary[],
@@ -111,7 +141,7 @@ export function listed(
         (untilOf(a.attended) ?? Infinity) - (untilOf(b.attended) ?? Infinity) || newest(a, b),
     )
   found.get('Pinned')?.sort((a, b) => timeOf(a.attended.pinned) - timeOf(b.attended.pinned))
-  return found
+  return withAsides(found)
 }
 
 /** When the next one comes back, if one does. */
@@ -165,6 +195,7 @@ export function lineOf(row: Listed, titleOf: (engine: string) => string, now: nu
     one.product ? visibly(one.product) : repository && partsOf(repository).path,
     one.folder && 'in your own folder',
     one.makes && 'makes a tool',
+    one.aside_of && 'on the side',
   ]
     .filter(Boolean)
     .join(' · ')

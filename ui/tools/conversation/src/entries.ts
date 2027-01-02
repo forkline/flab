@@ -44,6 +44,8 @@ export async function showAll(
   /** Hears of each entry that comes while the conversation is shown. */
   came: (entry: Entry) => void,
   folding: Folding,
+  /** What stands above the first one. */
+  above: HTMLElement,
 ) {
   const newestOne = uses.arrivals.list(signal)
   const reply = uses.replies(signal)
@@ -106,7 +108,7 @@ export async function showAll(
     folding.add(entry, element, 'after')
   }
   folding.settle(true)
-  place.replaceChildren(older, newest)
+  place.replaceChildren(above, older, newest)
   stay()
   const settle = () => {
     folding.settle()
@@ -162,7 +164,7 @@ export function neighbour(entry: Element, step: 1 | -1): HTMLElement | undefined
     }
     at = at?.[next] ?? null
     while (at && at.localName !== 'article' && !at.matches('[hidden]')) at = at[end]
-  } while (at?.matches('[hidden], .folded'))
+  } while (at?.matches('[hidden], .folded, .gone, .over'))
   return (at as HTMLElement | null) ?? undefined
 }
 
@@ -222,7 +224,7 @@ export async function showAgent(
   const known = new Map<number, Drawn>()
   const newestOne = uses.arrivals.list(signal)
   // Only the conversation itself can be answered.
-  const below = { ...uses, asking: undefined, live: undefined }
+  const below = { ...uses, asking: undefined, live: undefined, goes: undefined }
   function add(entry: Entry) {
     const drawn = draw(entry, below)
     newestOne(entry, drawn)

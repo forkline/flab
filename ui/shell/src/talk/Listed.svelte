@@ -576,7 +576,7 @@ function open(one: ConversationSummary) {
   {const title = $derived(titleOf(one))}
   {const line = $derived(lineOf(row, (engine) => titles[engine] ?? engine, now))}
   {const tab = $derived(own === stop ? 0 : -1)}
-  <li class={{ on: own === selected, opened: menu?.row.one.ref.id === own }} data-mark={markOf(row)}>
+  <li class={{ on: own === selected, opened: menu?.row.one.ref.id === own, aside: row.isAside }} data-mark={markOf(row)}>
     <button
       type="button"
       class="open"
@@ -895,6 +895,11 @@ function open(one: ConversationSummary) {
 
   li + li {
     margin-top: 2px;
+  }
+
+  /* It went on from the one above it. */
+  .aside {
+    margin-left: 18px;
   }
 
   li:hover,
