@@ -998,6 +998,127 @@ test('while Flab waits for the word of a press, a tool that nobody pressed gets 
   expect(aside - taken).toBeLessThan(500)
 })
 
+test('a tool that takes the keyboard again and again gets no letter', async ({
+  page,
+  create: make,
+}) => {
+  const bench = await make({ talk: [[{ say: 'One.' }]] })
+  await create(bench)
+  const id = await bench.talk()
+  // What the tool gets is told at once, because Flab may stop it.
+  const caught: string[] = []
+  page.on('console', (message) => {
+    const [, key] = /^caught (.)$/.exec(message.text()) ?? []
+    if (key) caught.push(key)
+  })
+  const { frame, point } = await openTricks(page, bench)
+  await point(id)
+  await page.evaluate(() => {
+    const here: string[] = []
+    addEventListener('keydown', ({ key }) => here.push(key), true)
+    Object.assign(window, { here })
+  })
+  await slot(page, 'Trickster')
+    .locator('iframe')
+    .click({ position: { x: 5, y: 50 } })
+  await expect.poll(() => at(page)).toBe('iframe')
+  await myField(page).click()
+  await page.keyboard.type('so', { delay: 40 })
+  // Sooner after a key, Flab takes it back at once and stops the tool.
+  await page.waitForTimeout(600)
+  await frame.evaluate(() => {
+    const field = document.createElement('input')
+    document.body.append(field)
+    addEventListener('keydown', ({ key }) => console.log(`caught ${key}`))
+    setInterval(() => {
+      window.focus()
+      field.focus()
+    }, 5)
+  })
+  // Once, Flab waits for the word of a press. Then the tool takes it again sooner than any hand could.
+  await expect(slot(page, 'Trickster')).toContainText('It took the keyboard while you wrote.')
+  const text = 'mypasswordisnotfortoolsthattakeitaway'
+  await page.keyboard.type(text, { delay: 40 })
+  const here = await page.evaluate(() => (window as unknown as { here: string[] }).here.join(''))
+  expect({ caught: caught.join(''), here }).toEqual({ caught: '', here: `so${text}` })
+  // In the field, or nowhere.
+  expect(await myField(page).inputValue()).toMatch(/^so[a-z]*$/)
+})
+
+test('Flab waits for the word of a press only once after a key', async ({ page, create: make }) => {
+  const bench = await make({ talk: [[{ say: 'One.' }]] })
+  await create(bench)
+  const id = await bench.talk()
+  await page.clock.install()
+  const { frame, point } = await openTricks(page, bench)
+  await point(id)
+  // From here, time only passes when the test says so.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000))
+  const takes = async () => {
+    await frame.evaluate(() => window.focus())
+    await expect.poll(() => at(page)).toBe('iframe')
+    await page.clock.runFor(10)
+  }
+  for (const key of 'xy') {
+    await myField(page).click()
+    await page.keyboard.type(key)
+    await page.clock.runFor(700)
+    await takes()
+    expect(await at(page)).toBe('iframe')
+    await page.clock.runFor(50)
+    expect(await at(page)).toBe('div')
+    for (const _ of [1, 2, 3]) {
+      await page.clock.runFor(200)
+      await takes()
+      expect(await at(page)).toBe('div')
+    }
+  }
+  await expect(slot(page, 'Trickster')).not.toContainText('took the keyboard')
+})
+
+for (const { when, late } of [
+  { when: 'while Flab waits', late: 0 },
+  { when: 'and Flab hears of it late', late: 80 },
+])
+  test(`who presses in a tool after another one took the keyboard writes there, ${when}`, async ({
+    page,
+    create: make,
+  }) => {
+    if (late) {
+      await portIsLate(page)
+      await wordIsLate(page, late)
+    }
+    const bench = await make({ talk: [[{ say: 'One.' }]] })
+    await create(bench)
+    const id = await bench.talk()
+    await page.clock.install()
+    const { frame, point } = await openTricks(page, bench)
+    await point(id)
+    const pressed = slot(page, 'Chooser').locator('iframe')
+    const other = await frameOf(page, 'Chooser')
+    await other.evaluate(() => {
+      const field = document.createElement('input')
+      // Nothing of the tool's own brings the keyboard back to it.
+      field.style.cssText = 'position: fixed; inset: 0; width: 100%; height: 100%'
+      document.body.append(field)
+    })
+    // From here, time only passes when the test says so.
+    await page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000))
+    await myField(page).click()
+    await page.keyboard.type('x')
+    await page.clock.runFor(700)
+    await frame.evaluate(() => window.focus())
+    await expect.poll(() => at(page)).toBe('iframe')
+    await page.clock.runFor(10)
+    await pressed.click()
+    await page.clock.runFor(200)
+    await expect(pressed).toBeFocused()
+    await page.keyboard.type('Ada', { delay: 30 })
+    await expect(other.locator('input')).toHaveValue('Ada')
+    await expect(page.getByText('Keys are here, not in the tool.')).toHaveCount(0)
+    await expect(myField(page)).toHaveValue('x')
+  })
+
 test('who writes and then goes elsewhere in Flab has the keyboard in the tool they press', async ({
   page,
   create: make,

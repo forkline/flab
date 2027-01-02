@@ -15,6 +15,8 @@ const letGo = 400
 /** As long as a click counts. */
 export const rightOfClick = 5_000
 const mostTimes = 3
+/** So soon after Flab took the keyboard out of a tool, no hand has pressed there once more. */
+const noHand = 50
 
 const stops = new WeakMap<Element, () => void>()
 const times = new WeakMap<Element, number[]>()
@@ -172,6 +174,10 @@ export function createKeyboardGuard(aside: () => HTMLElement | undefined) {
   let place: HTMLElement | undefined
   /** The last thing here was to type, or to go where one types. */
   let writes = false
+  /** The `last` after which Flab has waited for the word of a press already. */
+  let waitedAfter: number | undefined
+  /** What this took the keyboard from last. */
+  let lost: { from: Element; time: number } | undefined
   return {
     /** The person did something here. */
     touch(event: Event) {
@@ -209,12 +215,18 @@ export function createKeyboardGuard(aside: () => HTMLElement | undefined) {
         waiting?.end()
         return
       }
-      // Only what no person can have meant counts against the tool.
-      if (since <= letGo) tookIt(frame, timeStamp)
       const isAtOnce = since <= letGo
+      // Only what no person can have meant counts against the tool.
+      const counts = isAtOnce || (lost?.from === frame && timeStamp - lost.time < noHand)
+      if (counts) tookIt(frame, timeStamp)
       const quiet = isAtOnce ? undefined : aside()
       const [back, then, didWrite] = [quiet ?? place, last, writes]
-      let isMoved = false
+      // One wait for each key or press here. A tool that takes the keyboard again and again would have
+      // it nearly all the time otherwise, and get what the person types.
+      const waits = !isAtOnce && (waitedAfter !== last || waiting !== undefined)
+      if (waits) waitedAfter = last
+      /** The tool that it was taken from, and when. That can be another one than it went into first. */
+      let moved: { from: Element; time: number } | undefined
       if (quiet) remember(frame, quiet, timeStamp)
       const move = () => {
         const { activeElement: at } = document
@@ -222,7 +234,16 @@ export function createKeyboardGuard(aside: () => HTMLElement | undefined) {
         // can only give the keyboard back to the page, and then nothing in it has it.
         const isInTool = at instanceof HTMLIFrameElement && at !== meant
         if (!isAtOnce && !isInTool && at !== document.body) return
-        isMoved = true
+        const now = performance.now()
+        // The person pressed in another tool meanwhile, and no `blur` of this window tells of that.
+        if (isInTool && at !== frame && wentIn(at, now, then)) {
+          unsure = undefined
+          for (const call of whenIn) call()
+          return
+        }
+        moved = { from: isInTool ? at : frame, time: now }
+        lost = moved
+        if (quiet && taken?.frame === frame) remember(moved.from, quiet, timeStamp)
         window.focus()
         back?.focus({ preventScroll: true })
         // Giving it back is nothing that the person did, so the time goes on from their key.
@@ -230,16 +251,18 @@ export function createKeyboardGuard(aside: () => HTMLElement | undefined) {
       }
       // Right after a key it can't have been the person, and the next key may come at any moment. So
       // that waits only until the browser has handed it over, because it would go on with that.
-      const timer = isAtOnce ? setTimeout(move) : undefined
-      const end = isAtOnce ? () => clearTimeout(timer) : waitForWord(move)
+      const timer = waits ? undefined : setTimeout(move)
+      const end = waits ? waitForWord(move) : () => clearTimeout(timer)
       // The tool's page can still tell of the press after that.
       unsure = () => {
         // Who did something in Flab since then is there.
-        if (last !== then || !wentIn(frame, timeStamp, then)) return
+        if (last !== then) return
+        const isHere = wentIn(frame, timeStamp, then)
+        if (!isHere && !(moved && wentIn(moved.from, moved.time, then))) return
         unsure = undefined
         end()
-        if (isAtOnce) didNotTake(frame, timeStamp)
-        if (isMoved) bringTo(frame)
+        if (isHere && counts) didNotTake(frame, timeStamp)
+        if (moved) bringTo(isHere ? frame : (moved.from as HTMLIFrameElement))
         for (const call of whenIn) call()
       }
       answered.set(event, isAtOnce ? 'back' : 'aside')

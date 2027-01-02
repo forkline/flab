@@ -57,6 +57,24 @@ At the pace of a person, a letter was lost only when the page stood still just t
 - The test “who writes and then goes back to another workspace types in the tool they press there” now has the word 20 ms late too. It pressed in the tool within 0.4 seconds of a key, where Flab doesn't wait, and so failed in 4 of 4 runs also with the repair. No person goes back and presses that soon, so the test now pauses for 0.6 seconds after the key, as others there do. With that it passed in 6 of 6 runs in Chromium and 4 of 4 in WebKit.
 - A word that comes later than 50 ms, from a tool whose page is busy, still comes too late. Then the keyboard goes out and back as before.
 
+## A tool that takes the keyboard again and again
+
+2 January 2027. The first repair waited each time the keyboard went into the tool, so a tool that took it in a loop had it nearly all the time. Measured with a press in the tool, two letters in Flab's field, a pause of 0.6 seconds, the loop, and 0.15 seconds later 37 letters, 40 ms apart. Four runs each, and three where it says 111: in the fourth, Playwright got no answer to a key.
+
+| Letters that the tool got, by how often it takes the keyboard | Waits each time | Waits once after a key |
+| --- | --- | --- |
+| Chromium, every 5 ms | 22 of 148 | 0 of 148 |
+| Chromium, every 20 ms | 4 of 148 | 0 of 148 |
+| Chromium, every 100 ms | 1 of 111 | 3 of 111 |
+| WebKit, every 5 ms | 56 of 148 | 0 of 148 |
+| WebKit, every 20 ms | 8 of 148 | 0 of 148 |
+| WebKit, every 100 ms | 1 of 148 | 1 of 148 |
+
+- **Flab now waits only once after each key or press in its part.** That alone wasn't enough: with a loop of 5 ms, the tool still got one to four letters in 4 of 6 runs. Without any wait, as in commit `e23387e`, it got one or two in 5 of 10. It has the keyboard for some milliseconds before Flab takes it out, and a letter can come just then.
+- **So it also counts against a tool if it takes the keyboard again within 50 ms of losing it,** which no hand can do. The third time stops it, before anybody types on.
+- A tool that waits longer in between can still get a single letter, as it could before the first repair. The next letters reach Flab's page, and then the tool is stopped.
+- If the person pressed in another tool than the one that took the keyboard, Flab took it out of that one too, and for good. Now it stays there, or comes back when Flab hears of the press late.
+
 ## Repeat it
 
 `pnpm build:tests`, then in `ui/`: `FLAB_WEBKIT=1 pnpm exec playwright test tests/core/making.spec.ts tests/core/talk-tricks.spec.ts --project=webkit --project=core -g "the first letter is in the tool|waits for the word" --repeat-each=4`. To see the first one fail, take `host.ts` and `talk/keyboard.ts` in `ui/shell/src` from commit `3db42f4`.
