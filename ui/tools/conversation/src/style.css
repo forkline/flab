@@ -173,6 +173,109 @@ main > div > .box:nth-last-child(-n + 2) > article,
   container-type: normal;
 }
 
+/* None is stretched to the height of the one beside it, which would cut its sides. */
+.pictures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 2px 0 6px;
+}
+
+.pictures:has(+ [hidden]) {
+  margin-bottom: 2px;
+}
+
+/* As large as it is, up to these. One that is very narrow is cut, and whole when it is open. */
+.picture {
+  --most-width: 360px;
+  --most-height: 240px;
+
+  display: block;
+  overflow: hidden;
+  width: min(
+    var(--most-width),
+    var(--width) *
+    1px,
+    var(--most-height) *
+    var(--width) /
+    var(--height)
+  );
+  min-width: min(44px, 100%);
+  /* Not in the width: WebKit makes a message of only pictures as narrow as nothing then. */
+  max-width: 100%;
+  min-height: 0;
+  max-height: var(--most-height);
+  aspect-ratio: var(--width) / var(--height);
+  padding: 0;
+  border: 1px solid var(--flab-line);
+  border-radius: 9px;
+  background: var(--flab-code);
+}
+
+.several > .picture {
+  --most-width: 220px;
+  --most-height: 160px;
+}
+
+.picture > img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.large {
+  width: max-content;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  padding: 12px;
+  overflow: auto;
+  border: 1px solid var(--flab-line);
+  border-radius: min(16px, calc(var(--flab-shape-item) * 1.35));
+  background: var(--flab-panel);
+  color: inherit;
+}
+
+.large::backdrop {
+  background: rgb(0 0 0 / 0.5);
+}
+
+.large > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-height: none;
+  margin-bottom: 8px;
+  padding: 0;
+  /* The ring around "Close" is outside of it. */
+  overflow: visible;
+}
+
+.large h2 {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font: inherit;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.large > header > button {
+  flex: none;
+}
+
+.large > img {
+  display: block;
+  max-width: 100%;
+  max-height: calc(100dvh - 90px);
+  margin: auto;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
 /* Where another one began to be about something else. */
 .box:not(:first-child) > .message:first-child,
 article + .message {
@@ -558,7 +661,7 @@ pre {
   color: var(--flab-selected-text);
 }
 
-.message.unlisted > div:first-child {
+.message.unlisted > :is(div:first-child, .pictures + div) {
   opacity: 0.75;
 }
 

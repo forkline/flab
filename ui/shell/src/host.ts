@@ -129,6 +129,8 @@ export const inPreview = {
   list: 'happens',
   load: 'happens',
   notes: 'happens',
+  // `perform` has the rest: only Flab's own tool gets one, and that is never in a preview.
+  picture: 'happens',
   query: 'happens',
   read: 'happens',
   // It waits for a yes, once for all that the conversation or the run of the preview makes.
@@ -456,6 +458,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       const lasts =
         request.type === 'follow' ||
         request.type === 'entries' ||
+        request.type === 'picture' ||
         (request.type === 'read' && request.ref.kind === 'flab/evidence')
       if (lasts && request.input !== undefined)
         return !((begins[request.input] ?? Infinity) <= request.binding)
@@ -665,6 +668,16 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
         } finally {
           followed--
         }
+      case 'picture': {
+        const { ref, picture } = request
+        declared(manifest.reads.includes(ref.kind), 'reads', ref.kind)
+        // Whoever lets a tool read conversations thinks of words, and a picture can show anything.
+        if (!isOwn || isPreview)
+          throw new Error('Refused: only Flab’s own tool gets the pictures of a message.')
+        if (ref.kind !== 'flab/conversation' || isThere(ref))
+          throw new Error('Only a conversation on this computer has pictures.')
+        return api.picture(ref, picture)
+      }
       case 'list':
         declared(manifest.reads.includes(request.kind), 'reads', request.kind)
         // The kind is in `reads` because of an input. That is the one that is chosen, and not all.
