@@ -10,6 +10,9 @@
  *     node conversation.ts 1000 --limits   what is lost for searching, selecting and screen readers
  *     node conversation.ts 500 --turns=5   only late frames with the slow CPU, 5 times, beside a
  *                                          page of plain text that is scrolled the same way
+ *     node conversation.ts 1000 --code=2000   200 turns, and a block of code of 2,000 lines at the
+ *                                          end: opening it, its colours, and scrolling both
+ *                                          (with --slow too)
  *
  * It needs the built page, `pnpm build` in `ui/`, and `flab` with its examples. For a release build,
  * which the package script makes, it uses `target/release`.
@@ -83,7 +86,7 @@ await until(async () => (await bench.flab('show', id)).runner === false)
 const folder = join(bench.data, 'conversations', id)
 const record = join(folder, 'events.jsonl')
 const { by } = JSON.parse(readFileSync(join(folder, 'said.jsonl'), 'utf8').split('\n')[0] as string)
-const made = conversation(count, by)
+const made = conversation(count, by, numberOf('code', 0))
 const lines = (all: object[]) => all.map((one) => `${JSON.stringify(one)}\n`).join('')
 appendFileSync(join(folder, 'said.jsonl'), lines(made.said))
 appendFileSync(record, lines(made.events))
@@ -142,6 +145,11 @@ function watch(pattern: string) {
   }
   window.measured = { down: 0, first: 0, all: 0, pieces: new Map(), typed: [], framed: 0 }
   const { measured } = window
+  addEventListener(
+    'pointerdown',
+    () => Object.assign(measured, { down: now(), first: 0, all: 0 }),
+    true,
+  )
   if (window === window.top) {
     addEventListener(
       'keydown',
@@ -158,11 +166,6 @@ function watch(pattern: string) {
     }).observe(document, { childList: true, subtree: true })
     return
   }
-  addEventListener(
-    'pointerdown',
-    () => Object.assign(measured, { down: now(), first: 0, all: 0 }),
-    true,
-  )
   let waits = false
   new MutationObserver(() => {
     if (waits) return
@@ -193,12 +196,21 @@ function watch(pattern: string) {
 const whole = (frame: Frame) =>
   frame.waitForFunction(() => window.measured.all > 0, undefined, { timeout: 120_000 })
 
-/** Opens it as a person does, from the list. Gives the time to the last message, and to all. */
-async function choosing(flab: Flab) {
+/** Opens it as a person does, from the list. Gives when that was pressed. */
+async function pressing(flab: Flab) {
+  await (await flab.frame())?.evaluate(() => Object.assign(window.measured, { first: 0, all: 0 }))
   await choose(flab.page, title)
+  // The list isn't in the frame of the messages.
+  const downs = flab.page.frames().map((frame) => frame.evaluate(() => window.measured.down))
+  return Math.max(...(await Promise.all(downs)))
+}
+
+/** The time to the last message, and to all. */
+async function choosing(flab: Flab) {
+  const down = await pressing(flab)
   const frame = await flab.frame()
   await whole(frame)
-  const { down, first, all } = await frame.evaluate(() => window.measured)
+  const { first, all } = await frame.evaluate(() => window.measured)
   return [first - down, all - down] as const
 }
 
@@ -388,6 +400,89 @@ async function speeds() {
   await scrolling(flab)
   await writing(flab)
   control('end')
+}
+
+/** A long block of code in the last answer: when it is there, has all its colours, and how it scrolls. */
+async function code() {
+  const flab = await open(slower)
+  const shown: number[] = []
+  const all: number[] = []
+  const coloured: number[] = []
+  for (let n = 0; n < opens; n++) {
+    await command(flab.page, 'New conversation')
+    const down = await pressing(flab)
+    const frame = await flab.frame()
+    const end = await frame.waitForFunction(() => {
+      const last = [...document.querySelectorAll('pre.code')].at(-1)?.querySelectorAll('.lines')
+      // The last part is done when a word in it has its colour.
+      return last && last.length > 10 && last[last.length - 1]?.firstElementChild
+        ? performance.timeOrigin + performance.now()
+        : undefined
+    })
+    await whole(frame)
+    const { first, all: there } = await frame.evaluate(() => window.measured)
+    shown.push(first - down)
+    all.push(there - down)
+    coloured.push(Number(await end.jsonValue()) - down)
+  }
+  console.log(
+    `From a press in the list, to the last message: ${middle(shown)}, to all: ${middle(all)}, to all colours: ${middle(coloured)}, load ${load()}`,
+  )
+  const frame = await flab.frame()
+  const box = await flab.page.locator('iframe[title="Conversation"]').boundingBox()
+  if (!box) throw new Error('There is no tool')
+  for (const name of ['the conversation', 'the code'] as const) {
+    const times: number[] = []
+    for (let n = 0; n < 5; n++) {
+      const at = await frame.evaluate((isCode) => {
+        const main = document.querySelector('main') as HTMLElement
+        const code = [...document.querySelectorAll('pre.code')].at(-1) as HTMLElement
+        main.scrollTop = main.scrollHeight
+        code.scrollTop = code.scrollHeight
+        const { left, top, height } = code.getBoundingClientRect()
+        return isCode ? { x: left + 40, y: top + height / 2 } : { x: 4, y: 200 }
+      }, name === 'the code')
+      await flab.page.waitForTimeout(300)
+      await flab.page.mouse.move(box.x + at.x, box.y + at.y)
+      times.push(...(await wheel(flab, name === 'the code')))
+    }
+    console.log(`Frames while scrolling ${name}: ${frames(times)}, load ${load()}`)
+  }
+}
+
+/** Turns the wheel upwards where the pointer is, for a second, and gives the time of each frame. */
+async function wheel(flab: Flab, isCode: boolean) {
+  const frame = await flab.frame()
+  const recording = frame.evaluate(async (isCode) => {
+    const all = document.querySelectorAll(isCode ? 'pre.code' : 'main')
+    const scroller = all[all.length - 1] as HTMLElement
+    const before = scroller.scrollTop
+    const times: number[] = []
+    let last = await new Promise<number>(requestAnimationFrame)
+    const end = last + 1_000
+    while (last < end) {
+      const now = await new Promise<number>(requestAnimationFrame)
+      times.push(now - last)
+      last = now
+    }
+    return { times, moved: before - scroller.scrollTop }
+  }, isCode)
+  let done = false
+  void recording.finally(() => {
+    done = true
+  })
+  const began = performance.now()
+  let turned = 0
+  while (!done) {
+    const due = Math.round((performance.now() - began) * wheelSpeed)
+    await flab.page.mouse.wheel(0, turned - due)
+    turned = due
+    await flab.page.waitForTimeout(8)
+  }
+  const { times, moved } = await recording
+  // What was laid out changes the height, so this is only about how far it went.
+  if (Math.abs(moved) < 3_000) console.log(`Only moved ${moved} pixels`)
+  return times
 }
 
 /** How long it takes until what somebody says is kept, and until it is among the messages. */
@@ -597,7 +692,8 @@ async function limits() {
 
 const began = Date.now()
 try {
-  if (flag('say')) await saying()
+  if (flag('code')) await code()
+  else if (flag('say')) await saying()
   else if (flag('hour')) await hour()
   else if (flag('turns')) await turns()
   else if (flag('limits')) await limits()

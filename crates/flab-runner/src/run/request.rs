@@ -49,6 +49,9 @@ pub struct Request {
     /// the repository may not have it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub is_fetched: bool,
+    /// What prepares each working copy of the run, as the product named it and a person allowed it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub prepare: Option<crate::Preparation>,
 }
 
 impl Request {
@@ -128,6 +131,7 @@ impl Request {
         };
         let checks = checks.iter().filter_map(|name| self.check(name));
         Stage {
+            prepare: self.prepare.clone(),
             repository: self.repository.clone(),
             commit: self.commit.clone(),
             engine: worker
@@ -200,6 +204,7 @@ mod tests {
         let factory =
             Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/factories/feature");
         Request {
+            prepare: None,
             factory: Factory::load(&factory).unwrap(),
             checks: Vec::new(),
             repository: PathBuf::new(),

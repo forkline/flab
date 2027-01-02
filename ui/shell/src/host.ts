@@ -121,6 +121,7 @@ export const inPreview = {
   // About the frame
   alive: 'happens',
   failed: 'happens',
+  finds: 'happens',
   got: 'happens',
   height: 'happens',
   pointed: 'happens',
@@ -151,6 +152,7 @@ export const inPreview = {
   choose: 'press',
   commands: 'press',
   'new-work': 'press',
+  terminal: 'press',
   select: 'press',
   show: 'press',
   // What can't be taken back, or leaves Flab
@@ -230,6 +232,8 @@ interface Options {
   onCommands(): void
   /** The same for a new work item. */
   onNewWork(below?: Ref): void
+  /** Missing for a tool that may not ask for it, which is every one that isn't Flab's own. */
+  onTerminal?: (() => void) | undefined
   /** The tool wants to go to where Flab shows this. True if it did. */
   onShow(ref: Ref): Promise<boolean>
   /**
@@ -261,6 +265,8 @@ interface Options {
   ): Promise<CommandResult>
   /** The person chose a part of the tool, or changed their mind. */
   onPointed?(part: Part | null): void
+  /** It can find words in what it shows. */
+  onFinds?(): void
   /** Opens an address, or shows it to the person first. True if it was opened. */
   onOpen(address: string, link: Link): Promise<boolean>
 }
@@ -293,6 +299,10 @@ export interface Host {
   setSettings(values: Settings | undefined): void
   /** Lets the person choose a part of the tool. `onPointed` says which. */
   point(on: boolean): void
+  /** The person wants to find words in it. Only after `onFinds`. */
+  find(): void
+  /** The person wants to see this entry of the conversation that it shows. */
+  go(at: number): void
   /** `why` is what the person reads, if Flab stopped it. */
   close(why?: string): void
 }
@@ -427,6 +437,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     if (message.type === 'failed') return options.onFailed(message.message, message.stack)
     setStatus('ready')
     if (message.type === 'alive') return
+    if (message.type === 'finds') return options.onFinds?.()
     if (message.type === 'stop') return ongoing.get(message.id)?.end.abort()
     if (message.type === 'got') return took(message.id)
     if (message.type === 'pointed') {
@@ -436,6 +447,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       return
     }
     if (message.type === 'height') return options.onHeight?.(message.height)
+    if (message.type === 'terminal') return void showTerminal()
     if (message.type !== 'commands' && message.type !== 'new-work') return void answer(message)
     void openForm(message)
   }
@@ -452,6 +464,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     if (message.type === 'commands') options.onCommands()
     // The id is only looked up, and the person sees the title before they make anything.
     else options.onNewWork(message.below?.kind === 'flab/work' ? message.below : undefined)
+  }
+
+  async function showTerminal() {
+    if (!options.onTerminal || !(await mayGo('terminal')) || status === 'stopped') return
+    options.onTerminal()
   }
 
   function took(id: number) {
@@ -1025,6 +1042,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       isPointing = on
       send({ type: 'point', on })
     },
+    find: () => send({ type: 'find' }),
+    go: (at) => send({ type: 'go', at }),
     close: stop,
   }
 }

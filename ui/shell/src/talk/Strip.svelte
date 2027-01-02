@@ -39,6 +39,7 @@ import NewWhere from './NewWhere.svelte'
 import NextStep from './NextStep.svelte'
 import Now from './Now.svelte'
 import PicturesAlong from './PicturesAlong.svelte'
+import PrepareCard from './PrepareCard.svelte'
 import { takenBack } from './pictures.svelte.ts'
 import RenameForm from './RenameForm.svelte'
 import ShownTools from './ShownTools.svelte'
@@ -89,6 +90,8 @@ interface Props {
   onChoose(conversation: Ref | null, isBegun?: boolean): void
   /** Shows what it changed, beside it. Missing where there is no room for that. */
   onChange?: (() => void) | undefined
+  /** Goes to this entry of the conversation. */
+  onGo?: ((at: number) => void) | undefined
   /** What the bar of the panel says of it, and offers. */
   about?: TalkAbout | undefined
 }
@@ -103,6 +106,7 @@ let {
   making,
   onChoose,
   onChange,
+  onGo,
   about = $bindable(),
 }: Props = $props()
 const { talks, drafts } = untrack(() => services)
@@ -1649,6 +1653,17 @@ $effect(() => {
           onDropWorkOn={() => services.dropWorkOn()}
         />
       {:else}
+        {#if talk?.unprepared && talk.product}
+          {#key conversation.id}
+            <PrepareCard
+              id="{id}-prepare"
+              {talks}
+              conversation={conversation.id}
+              product={talk.product}
+              unprepared={talk.unprepared}
+            />
+          {/key}
+        {/if}
         {#if asking}
           <section class="asks" aria-label="Flab asks you">
             {#if open.length > 1}
@@ -1889,6 +1904,7 @@ $effect(() => {
             {removes}
             refuses={guard.refuses}
             onRemove={remove}
+            {onGo}
           />
           <PicturesAlong {pictures} {removes} refuses={guard.refuses} />
         </div>

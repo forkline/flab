@@ -35,6 +35,10 @@ The parts are in [Flab UI](../../ui/README.md#how-isolation-works).
 - **A tool can open it at most twice in three seconds,** unless you ran a command in between. So a tool that keeps asking leaves you time to close it.
 - When the palette closes, the keyboard goes back to the same place in the tool.
 
+### A tool can be searched
+
+`Ctrl+F` belongs to the browser until a tool says that it looks for words itself (`flab.onFind`). The tool hears the key itself while it has the keyboard. When it is pressed in the panel outside of the tool's frame, the shell passes it on as a message without any content. That gives the tool the keyboard, because the person asked for it.
+
 ### What you press in a tool happens
 
 **Changed on 29 December 2026.** Before, Flab's page asked again for nearly everything, in a dialog. You had just pressed the button, so the dialog said nothing new, and people stop reading those.
@@ -129,7 +133,7 @@ What the agent gets exactly is in [Extending Flab](../extensions.md#ask-an-agent
 - **In WebKit all tools share the process of the page,** in Safari and in Flab's window. A tool that loops freezes Flab, and one that also sends messages takes gigabytes within seconds. Flab's window ends such a page at a limit ([0108](0108-the-desktop-app.md#a-tool-that-takes-too-much-memory)). Because of that limit a tool in the window has no WebGL, and in a browser it does. In Safari nothing of ours can.
 - **The conversation stays an isolated tool like any other.** On a computer that is four times slower it doesn't keep the limit for late frames reliably (experiments [24](../experiments/0024-a-long-conversation-in-its-frame.md) and [40](../experiments/0040-the-conversation-tool-on-a-slow-computer.md)). [Measured again](../experiments/0077-the-real-conversation-tool-with-a-long-conversation.md), 500 messages keep it, and longer ones don't reliably.
 - Menus and pop-ups inside a tool are limited to its panel.
-- Flab keeps Ctrl+K for itself, and a tool can't use it. Another shortcut goes the same way, with its own message and the same check.
+- Flab keeps Ctrl+K for itself, and a tool can't use it. Another shortcut goes the same way, with its own message and the same check. Ctrl+I does, for a new work item, and ``Ctrl+` `` for the terminal, but only from Flab's own tools ([0110](0110-a-terminal-is-a-part-of-flab.md#on-the-page)).
 - A tool without the library doesn't pass the keys on, unless it sends the message itself. It also can't be pointed at. You can still describe the part in words.
 - An action that a tool adds says itself whether Flab asks before it ([0017](0017-tools-communicate-through-flab.md)).
 - Flab records which tool answered a question ([0027](0027-signing-in-a-page.md)).

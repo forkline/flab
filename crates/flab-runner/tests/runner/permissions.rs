@@ -494,6 +494,7 @@ fn no_can_come_with_what_to_do_instead() {
         text: "Only remove src/old".into(),
         along: Vec::new(),
         pictures: Vec::new(),
+        add: false,
     };
     let said = talk::say(&chat.dir(), &Asker::page(None), None, vec![no, instead]).unwrap();
     assert_eq!((said[0].id.as_str(), said[1].id.as_str()), ("a1", "m2"));

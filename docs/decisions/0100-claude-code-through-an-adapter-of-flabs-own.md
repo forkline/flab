@@ -39,7 +39,8 @@ The parts that it needs are [step 27](../plans/wave-4-the-working-day.md#step-27
 | Writing outside | Its shell doesn't ask | Asks, except in `bypassPermissions` | That a copy isn't protection, as before |
 | Mode at the start | Its own | The default in your settings | The same place |
 | "Reject" | Ends the turn | The agent goes on | For each engine what it does |
-| A message while it works | Flab waits | Flab waits too, although Claude Code could take it | Nothing |
+| A message that you add while it works | Gets it between two steps. Nobody hears when. | The same, and says when the model reads it. One that comes while it writes its answer gets the next answer. | In the message, [what became of it](0061-a-conversation.md#a-message-for-the-turn-that-works) |
+| The same after "Stop" | Keeps it, and the model gets it with your next message | Gives it back, if the model hadn't got it | The same |
 | "Stop" | May end the engine | Also stops subagents in the background | Nothing |
 | Model | What you chose | Plan mode can use a larger one | The model of each answer |
 | Cost | From the provider's price | A list price, also with a subscription | "at list price", never "you paid" |
@@ -77,6 +78,8 @@ From [part 1 of step 27](../plans/wave-4-the-working-day.md#step-27-claude-code)
 - **The adapter sends the list when that call succeeded,** as `plan`, and every entry with the priority `medium`, which ACP asks for and Claude Code doesn't have.
 - **The cost so far is kept in the folder of the run or conversation** (`FLAB_RUN_DIR`), in `claude-<session>.json`. Claude Code 2.1.358 takes it along when it resumes a session, against what [experiment 64](../experiments/0064-can-claude-code-be-an-engine.md) said. The adapter sees which of the two happened.
 - **What it can't read is skipped and counted** in the engine's log. A line that is longer than 16 MiB ends the turn only if it was the turn's result.
+
+- **A message can go into the turn that works,** since 2 January 2027, with the adapter's own method `_flab/steer` ([0061](0061-a-conversation.md#a-message-for-the-turn-that-works)). The adapter gives it a `uuid`, so Claude Code tells what becomes of it ([experiment 97](../experiments/0097-what-claude-code-can-do-beyond-a-turn.md#a-message-in-a-running-turn)), and passes that on as `flab/steered`. One that becomes the next turn has a `result` of its own, and the adapter answers the runner's prompt only after both. "Stop" interrupts with `cancel_queued`, or such a message would still run. It takes none for a command, after "Stop", or from a Claude Code that never said that it works, because then nobody would know when it is done. Those wait for the end of the turn.
 
 From part 2:
 

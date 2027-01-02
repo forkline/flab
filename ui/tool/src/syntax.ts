@@ -1,308 +1,377 @@
 /**
- * What the parts of a line of code are, for its colours. It knows comments, texts, numbers and the
- * words of a language, and not its grammar: wrong for a rare line, and fast enough for a long change.
+ * What has a colour in code, in an answer and in a change. It knows comments, texts, numbers, the
+ * words of a language and the names of what is called, and no grammar. So it is small, and never
+ * wrong by more than a colour. `@forkline/flab-tool/code` draws it.
+ *
+ * What an agent writes can say anything. Each pattern takes what it looked at, also without an end,
+ * so that the time grows with the length of the code and with nothing else.
  */
 
-export type Part = 'comment' | 'string' | 'number' | 'word' | 'call' | 'type'
+/** Comment, keyword, text, number or constant, name, and what a change adds and removes. */
+export type Kind = 'c' | 'k' | 's' | 'n' | 'f' | 'add' | 'del'
 
-/** From one character of the line to before another. What is between them is plain. */
+export interface Language {
+  /** One group for each of `kinds`. The next one is for a word, if it has any. */
+  find: RegExp
+  kinds: Kind[]
+  words?: ReadonlySet<string>
+  anyCase?: boolean
+}
+
+/** The end of everything. `$` is the end of a line here. */
+const end = String.raw`(?![\s\S])`
+const slashes = String.raw`\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|${end})`
+const hash = String.raw`(?<!\S)#[^\n]*`
+const double = String.raw`"(?:[^"\\\n]|\\.)*"?`
+const single = String.raw`'(?:[^'\\\n]|\\.)*'?`
+/** Where a quote without an end is an apostrophe. */
+const closed = String.raw`"[^"\n]*"|'[^'\n]*'`
+const backtick = '`(?:[^`\\\\]|\\\\[\\s\\S])*`?'
+const fence = '^[ \\t]*(?:```|~~~)'
+const triple = String.raw`"""[\s\S]*?(?:"""|${end})|'''[\s\S]*?(?:'''|${end})`
+const number = String.raw`(?<![\w$])\d[\w.]*`
+const word = String.raw`[\p{L}_$][\p{L}\p{N}_$]*`
+
+const constants = 'true false null undefined NaN Infinity None True False nil'
+const js =
+  'abstract any as async await boolean break case catch class const continue debugger declare default delete do else enum export extends finally for from function get if implements import in infer instanceof interface keyof let namespace never new number of override private protected public readonly return satisfies set static string super switch this throw try type typeof unknown var void while yield'
+const c =
+  'auto bool break case catch char class const constexpr continue default delete do double else enum explicit extern float for friend goto if inline int long namespace new operator private protected public return short signed sizeof static struct switch template this throw try typedef typename union unsigned using virtual void volatile while'
+const java =
+  'abstract as async await boolean break byte case catch char class companion const continue data default do double else enum extends final finally float for foreach fun func get guard if implements import in init inline instanceof int interface internal is let long namespace new object open operator out override package private protected public readonly record return sealed set short static string struct super suspend switch this throw throws try typealias using val var virtual void when where while yield'
+
+/** Languages that have much in common, by all of their names after a fence. */
+const languages: [names: string, make: () => Language][] = [
+  ['js jsx ts tsx javascript typescript mjs cjs mts cts', () => like(js, { texts: backtick })],
+  ['c h cpp cc cxx hpp c++ objc m mm glsl zig proto', () => like(c)],
+  [
+    'java kotlin kt kts cs csharp c# swift scala dart groovy gradle',
+    () => like(java, { texts: triple }),
+  ],
+  [
+    'rust rs',
+    () =>
+      like(
+        'as async await bool break char const continue crate dyn else enum extern f32 f64 fn for i8 i16 i32 i64 i128 if impl in isize let loop match mod move mut pub ref return self Self static str struct super trait type u8 u16 u32 u64 u128 unsafe use usize where while',
+        {
+          texts: [
+            String.raw`\br##"[\s\S]*?(?:"##|${end})`,
+            String.raw`\br#"[\s\S]*?(?:"#|${end})`,
+            String.raw`\br"[^"]*"?`,
+            String.raw`'(?:[^'\\\n]|\\[^\n'][^'\n]{0,10}|\\')'`,
+          ].join('|'),
+          // These go on over lines. A single quote can be a lifetime.
+          quotes: String.raw`"(?:[^"\\]|\\[\s\S])*"?`,
+        },
+      ),
+  ],
+  [
+    'go golang',
+    () =>
+      like(
+        'any bool break byte case chan const continue default defer else error fallthrough float64 for func go goto if import int int64 interface iota map package range return rune select string struct switch type uint uint64 var',
+        { texts: '`[^`]*`?' },
+      ),
+  ],
+  [
+    'php',
+    () =>
+      like(
+        'abstract and array as break case catch class clone const continue declare default do echo else elseif enum extends final finally fn for foreach function global if implements include instanceof interface match namespace new or print private protected public readonly require return static switch throw trait try use var while yield',
+        { comments: String.raw`${slashes}|(?<!\S)#(?!\[)[^\n]*` },
+      ),
+  ],
+  [
+    'python py python3 pyi',
+    () =>
+      like(
+        'and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return self try while with yield',
+        { comments: '#[^\\n]*', texts: triple },
+      ),
+  ],
+  [
+    'ruby rb rake gemspec gemfile rakefile elixir ex exs perl pl r julia jl',
+    () =>
+      like(
+        'alias and begin break case class cond def defmodule defp do else elsif end ensure fn for function if in module my next not or redo require rescue retry return self sub super then unless until use when while yield',
+        { comments: hash },
+      ),
+  ],
+  [
+    'sh bash zsh shell fish dockerfile containerfile docker makefile make mk just justfile',
+    () =>
+      like(
+        'if then else elif fi case esac for while until do done in function return local export readonly set unset source exit trap cd echo FROM RUN COPY ADD ENV ARG WORKDIR ENTRYPOINT CMD EXPOSE USER VOLUME AS',
+        { comments: hash, numbers: String.raw`\$(?:\w+|\{[^}\n]*\}?|[?#@*!$-])` },
+      ),
+  ],
+  [
+    'sql postgres postgresql mysql sqlite',
+    () => ({
+      ...like(
+        'add all alter and any as asc begin between by case check column commit constraint create cross default delete desc distinct drop else end exists explain false foreign from full group having if in index inner insert into is join key left like limit not null offset on or order outer over partition primary references returning right rollback select set table then true union unique update using values view when where with',
+        { comments: String.raw`--[^\n]*|\/\*[\s\S]*?(?:\*\/|${end})` },
+      ),
+      anyCase: true,
+    }),
+  ],
+  [
+    'lua',
+    () =>
+      like(
+        'and break do else elseif end for function goto if in local not or repeat return then until while',
+        {
+          comments: String.raw`--\[\[[\s\S]*?(?:\]\]|${end})|--[^\n]*`,
+          texts: String.raw`\[\[[\s\S]*?(?:\]\]|${end})`,
+        },
+      ),
+  ],
+  [
+    'haskell hs',
+    () =>
+      like(
+        'case class data deriving do else if import in instance let module newtype of then type where',
+        { comments: String.raw`--[^\n]*` },
+      ),
+  ],
+  [
+    'yaml yml',
+    () => ({
+      find: pattern(hash, String.raw`^[ \t]*(?:- +)*[\w./@$-]+(?=:(?:\s|$))`, closed, number),
+      kinds: ['c', 'f', 's', 'n'],
+    }),
+  ],
+  [
+    'toml ini conf cfg properties env editorconfig gitignore tf hcl nix',
+    () => ({
+      find: pattern(
+        String.raw`(?<!\S)[#;][^\n]*`,
+        String.raw`^[ \t]*\[[^\n]*`,
+        String.raw`^[ \t]*[\w."-]+(?=[ \t]*=)`,
+        `${triple}|${double}|${single}`,
+        number,
+      ),
+      kinds: ['c', 'k', 'f', 's', 'n'],
+    }),
+  ],
+  [
+    'json jsonc json5 jsonl webmanifest',
+    () => ({
+      find: pattern(
+        slashes,
+        String.raw`"(?:[^"\\\n]|\\.)*"(?=[ \t]*:)`,
+        double,
+        String.raw`-?\d[\d.eE+-]*`,
+      ),
+      kinds: ['c', 'f', 's', 'n'],
+    }),
+  ],
+  [
+    'css scss sass less',
+    () => ({
+      find: pattern(
+        slashes,
+        String.raw`@[\w-]+|![\w-]+`,
+        String.raw`(?<![\w-])[\w-]+(?=[ \t]*:[^:])`,
+        `${double}|${single}`,
+        String.raw`#[\da-fA-F]{3,8}\b|(?<![\w-])-?\d[\w.%]*`,
+      ),
+      kinds: ['c', 'k', 'f', 's', 'n'],
+    }),
+  ],
+  [
+    // With the code in it, which most of such a file is.
+    'svelte vue astro',
+    () => ({
+      find: pattern(
+        String.raw`<!--[\s\S]*?(?:-->|${end})|(?<!:)\/\/[^\n]*|\/\*[\s\S]*?(?:\*\/|${end})`,
+        String.raw`<\/?[\w:.-]+(?=[\s\/>])`,
+        `${closed}|${backtick}`,
+        number,
+        word,
+      ),
+      kinds: ['c', 'k', 's', 'n'],
+      words: new Set(js.split(' ')),
+    }),
+  ],
+  [
+    // Its headings and the code in it. The rest of it is words.
+    'markdown md mdx',
+    () => ({
+      find: pattern(
+        String.raw`^#{1,6}[ \t][^\n]*`,
+        `${fence}[\\s\\S]*?(?:${fence}|${end})|\`[^\`\\n]+\``,
+      ),
+      kinds: ['k', 's'],
+    }),
+  ],
+  [
+    'html htm xhtml xml svg plist',
+    () => ({
+      find: pattern(
+        String.raw`<!--[\s\S]*?(?:-->|${end})`,
+        String.raw`<[\/!?]?[\w:.-]+|[\/?]?>`,
+        String.raw`(?<=\s)[\w:@.|-]+(?==)`,
+        `(?<==)(?:"[^"]*"?|'[^']*'?)`,
+      ),
+      kinds: ['c', 'k', 'f', 's'],
+    }),
+  ],
+  [
+    'diff patch',
+    () => ({
+      find: pattern(
+        String.raw`^(?:diff |index |--- |\+\+\+ |@@)[^\n]*`,
+        String.raw`^\+[^\n]*`,
+        String.raw`^-[^\n]*`,
+      ),
+      kinds: ['c', 'add', 'del'],
+    }),
+  ],
+]
+
+function pattern(...groups: string[]) {
+  return new RegExp(groups.map((group) => `(${group})`).join('|'), 'gmu')
+}
+
+interface Differences {
+  comments?: string
+  /** Before the ones in quotes. */
+  texts?: string
+  quotes?: string
+  numbers?: string
+}
+
+/** One with words, where `name(` is a call and `Name` a type. */
+function like(
+  words: string,
+  { comments = slashes, texts, quotes = `${double}|${single}`, numbers }: Differences = {},
+): Language {
+  return {
+    find: pattern(
+      comments,
+      texts ? `${texts}|${quotes}` : quotes,
+      numbers ? `${numbers}|${number}` : number,
+      word,
+    ),
+    kinds: ['c', 's', 'n'],
+    words: new Set(words.split(' ')),
+  }
+}
+
+const isConstant = new Set(constants.split(' '))
+const made = new Map<string, Language | undefined>()
+
+/** Nothing for one that isn't known, which then has no colours. */
+export function languageOf(name: string): Language | undefined {
+  const known = name.toLowerCase()
+  if (!made.has(known)) {
+    const found = languages.find(([names]) => names.split(' ').includes(known))
+    // What somebody writes after a fence can be anything, and isn't kept.
+    if (!found) return
+    made.set(known, found[1]())
+  }
+  return made.get(known)
+}
+
+/** The same for a file with this path. */
+export function languageOfFile(path: string): Language | undefined {
+  const name = path.slice(path.lastIndexOf('/') + 1)
+  return languageOf(name.slice(name.lastIndexOf('.') + 1))
+}
+
 export interface Piece {
+  kind: Kind
   from: number
   to: number
-  part: Part
 }
 
-/** What began in an earlier line and goes on in the next one, such as a long comment. */
-export interface Open {
-  part: 'comment' | 'string'
-  end: string
-}
-
-export interface Syntax {
-  /** The pieces of a line, and what is still open at its end. */
-  read(line: string, open?: Open): { pieces: Piece[]; open: Open | undefined }
-}
-
-interface Language {
-  words?: string
-  /** What the rest of a line after it is a comment for. */
-  line?: string[]
-  /** Comments and texts that can go over several lines, with their ends. */
-  long?: [begin: string, end: string, part: Open['part']][]
-  quotes?: string
-  /** What else belongs to a word, such as `-` in CSS. */
-  letters?: string
-  /** SQL has its words in any case. */
-  anyCase?: boolean
-  /** A name with a capital letter is a type. */
-  types?: boolean
-}
-
-const cComments = { line: ['//'], long: [['/*', '*/', 'comment']] } satisfies Language
-const tags = { long: [['<!--', '-->', 'comment']], quotes: '"\'', letters: '-' } satisfies Language
-
-const script =
-  'abstract any as async await boolean break case catch class const continue debugger declare default delete do else enum export extends false finally for from function get if implements import in infer instanceof interface is keyof let namespace new null number object of override private protected public readonly return satisfies set static string super switch symbol this throw true try type typeof undefined unknown var void while with yield'
-
-const languages: Record<string, Language> = {
-  script: {
-    ...cComments,
-    long: [...cComments.long, ['`', '`', 'string']],
-    words: script,
-    quotes: '"\'',
-    letters: '$',
-    types: true,
-  },
-  rust: {
-    ...cComments,
-    words:
-      'as async await bool break char const continue crate dyn else enum extern f32 f64 false fn for i16 i32 i64 i8 if impl in isize let loop match mod move mut pub ref return self Self static str struct super trait true type u16 u32 u64 u8 unsafe use usize where while',
-    quotes: '"',
-    types: true,
-  },
-  go: {
-    ...cComments,
-    long: [...cComments.long, ['`', '`', 'string']],
-    words:
-      'any bool break byte case chan const continue default defer else error fallthrough false float64 for func go goto if import int int64 interface map nil package range return rune select string struct switch true type uint uint64 var',
-    quotes: '"\'',
-    types: true,
-  },
-  c: {
-    ...cComments,
-    words:
-      'abstract assert async auto await base bool boolean break byte case catch char class const constexpr continue data decimal default delegate delete do double else enum explicit extends extern false final finally float fn for foreach friend fun func goto guard if implements import in init inline int interface internal is let long mutable namespace native new nil null nullptr object open operator out override package params private protected protocol public readonly record ref return sealed short signed sizeof static string struct super switch synchronized template this throw throws true try typedef typename union unsigned using val var virtual void volatile when where while yield',
-    quotes: '"\'',
-    types: true,
-  },
-  php: {
-    ...cComments,
-    line: ['//', '#'],
-    words:
-      'abstract and array as bool break case catch class const continue declare default do echo else elseif enum extends false final finally fn for foreach function global if implements include instanceof int interface match namespace new null or print private protected public readonly require return static string switch throw trait true try use var void while yield',
-    quotes: '"\'',
-    letters: '$',
-    types: true,
-  },
-  python: {
-    line: ['#'],
-    long: [
-      ['"""', '"""', 'string'],
-      ["'''", "'''", 'string'],
-    ],
-    words:
-      'and as assert async await bool break case class continue def del dict elif else except False finally float for from global if import in int is lambda list match None nonlocal not or pass raise return self set str True try tuple type while with yield',
-    quotes: '"\'',
-    types: true,
-  },
-  ruby: {
-    line: ['#'],
-    words:
-      'alias and begin break case class def defined do else elsif end ensure false for if in module next nil not or redo require rescue retry return self super then true undef unless until when while yield',
-    quotes: '"\'`',
-    types: true,
-  },
-  shell: {
-    line: ['#'],
-    words:
-      'alias break case continue do done elif else esac eval exec exit export false fi for function if in local readonly return set shift source then trap true unset until while',
-    quotes: '"\'`',
-    letters: '-$',
-  },
-  // Also for TOML, INI files and the like, whose comments are the same.
-  settings: {
-    line: ['#'],
-    words: 'false no null off on true yes',
-    quotes: '"\'',
-    letters: '-.',
-  },
-  docker: {
-    line: ['#'],
-    words:
-      'ADD ARG AS CMD COPY ENTRYPOINT ENV EXPOSE FROM HEALTHCHECK LABEL ONBUILD RUN SHELL STOPSIGNAL USER VOLUME WORKDIR',
-    quotes: '"\'',
-    letters: '-',
-  },
-  json: { ...cComments, words: 'false null true', quotes: '"' },
-  css: {
-    long: [['/*', '*/', 'comment']],
-    line: [],
-    words:
-      '@container @font-face @import @keyframes @layer @media @property @supports @use !important and auto from inherit initial none not or to unset',
-    quotes: '"\'',
-    letters: '-@!',
-  },
-  sql: {
-    line: ['--'],
-    long: [['/*', '*/', 'comment']],
-    words:
-      'add all alter and as asc begin between by cascade case check column commit constraint create default delete desc distinct drop else end exists false foreign from full group having if in index inner insert into is join key left like limit not null offset on or order outer primary references returning right rollback select set table then transaction true union unique update using values view when where with',
-    quotes: '\'"',
-    anyCase: true,
-  },
-  lua: {
-    line: ['--'],
-    long: [
-      ['--[[', ']]', 'comment'],
-      ['[[', ']]', 'string'],
-    ],
-    words:
-      'and break do else elseif end false for function goto if in local nil not or repeat return then true until while',
-    quotes: '"\'',
-  },
-  // With the code in it, which most of such a file is.
-  page: {
-    ...tags,
-    ...cComments,
-    long: [...tags.long, ...cComments.long, ['`', '`', 'string']],
-    words: script,
-    quotes: '"\'',
-    letters: '$',
-    types: true,
-  },
-  tags,
-}
-
-const endings: Record<string, string> = {
-  script: 'js jsx mjs cjs ts tsx mts cts',
-  rust: 'rs',
-  go: 'go',
-  c: 'c h cc cpp cxx hpp cs java kt kts swift scala dart groovy gradle proto zig m mm',
-  php: 'php',
-  python: 'py pyi',
-  ruby: 'rb rake gemspec ex exs',
-  shell: 'sh bash zsh fish',
-  settings: 'yaml yml toml ini cfg conf env properties editorconfig gitignore tf hcl nix mk',
-  json: 'json jsonc json5 webmanifest',
-  css: 'css scss sass less',
-  sql: 'sql',
-  lua: 'lua',
-  page: 'svelte vue astro',
-  markdown: 'md mdx markdown',
-  tags: 'html htm xml svg xhtml plist',
-}
-const names: Record<string, string> = {
-  dockerfile: 'docker',
-  containerfile: 'docker',
-  makefile: 'settings',
-  justfile: 'shell',
-  gemfile: 'ruby',
-  rakefile: 'ruby',
-}
-const byEnding = new Map(
-  Object.entries(endings).flatMap(([language, all]) =>
-    all.split(' ').map((ending) => [ending, language] as const),
-  ),
-)
-/** Its headings and the code in it. The rest of Markdown is words. */
-const markdown: Syntax = {
-  read(text, before) {
-    const isFence = /^\s*(```|~~~)/.test(text)
-    const pieces: Piece[] = []
-    const all = (part: Part) => ({ from: 0, to: text.length, part })
-    if (before || isFence) {
-      const open = (before !== undefined) !== isFence
-      const fence = before ?? { part: 'string', end: '```' }
-      return { pieces: text ? [all('string')] : [], open: open ? fence : undefined }
+/** What has a colour, from the beginning of a piece or of a line on. */
+export function* pieces(source: string, language: Language, from = 0): Generator<Piece> {
+  const { find, kinds, words, anyCase } = language
+  find.lastIndex = from
+  for (let match = find.exec(source); match; match = find.exec(source)) {
+    const start = match.index
+    const stop = find.lastIndex
+    // None of them is empty. If one were, this would never end.
+    if (stop === start) {
+      find.lastIndex++
+      continue
     }
-    if (/^#{1,6}\s/.test(text)) return { pieces: [all('word')], open: undefined }
-    for (const { index, 0: code } of text.matchAll(/(`+)[^`]+\1/g))
-      pieces.push({ from: index, to: index + code.length, part: 'string' })
-    return { pieces, open: undefined }
-  },
-}
-const made = new Map([['markdown', markdown]])
-
-/** How to read the file with this path. Nothing for one that is no code, or that isn't known. */
-export function syntaxOf(path: string): Syntax | undefined {
-  const name = path.slice(path.lastIndexOf('/') + 1).toLowerCase()
-  const known = names[name] ?? byEnding.get(name.slice(name.lastIndexOf('.') + 1))
-  if (!known) return
-  let syntax = made.get(known)
-  if (!syntax) {
-    const language = languages[known]
-    if (!language) return
-    syntax = reader(language)
-    made.set(known, syntax)
+    const group = kinds.findIndex((_, index) => match?.[index + 1] !== undefined)
+    const kind = group >= 0 ? kinds[group] : kindOf(match[0], source[stop])
+    if (kind) yield { kind, from: start, to: stop }
+    find.lastIndex = stop
   }
-  return syntax
+
+  function kindOf(name: string, next: string | undefined): Kind | undefined {
+    if (isConstant.has(name)) return 'n'
+    if (words?.has(anyCase ? name.toLowerCase() : name)) return 'k'
+    if (next === '(' || (!anyCase && /^\p{Lu}[\p{L}\p{N}]*\p{Ll}/u.test(name))) return 'f'
+  }
 }
 
-const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\/-]/g, '\\$&')
-/** Longer than that, nobody reads it as code. */
+/** Longer than that, nobody reads a line of a file as code. */
 const longest = 2_000
 
-function reader(language: Language): Syntax {
-  const { words = '', line = [], long = [], quotes = '', letters = '', anyCase, types } = language
-  const known = new Set(words.split(' '))
-  const begins = new Map(long.map(([begin, end, part]) => [begin, { end, part }]))
-  const or = (all: string[]) => (all.length > 0 ? all.map(escaped).join('|') : '(?!)')
-  const extra = escaped(letters)
-  // A long one first, because in Lua its begin also begins with that of a line.
-  const next = new RegExp(
-    [
-      `(?<long>${or([...begins.keys()].sort((a, b) => b.length - a.length))})`,
-      `(?<line>${or(line)})`,
-      `(?<quote>[${escaped(quotes)}])`,
-      '(?<number>\\b(?:0[xXbBoO][\\da-fA-F_]+|\\d[\\d_]*(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)\\w*)',
-      `(?<word>[\\p{L}_${extra}][\\p{L}\\d_${extra}]*)`,
-    ].join('|'),
-    'gu',
-  )
+/** The pieces of each line, one line after the other, with their places in it. */
+function* byLine(lines: readonly string[], language: Language): Generator<Piece[], undefined> {
+  const texts = lines.map((line) => (line.length > longest ? '' : line))
+  const found = pieces(texts.join('\n'), language)
+  const next = () => found.next().value as Piece | undefined
+  let piece = next()
+  let from = 0
+  for (const { length } of texts) {
+    const to = from + length
+    const all: Piece[] = []
+    while (piece && piece.from < to) {
+      const start = Math.max(piece.from, from)
+      const stop = Math.min(piece.to, to)
+      if (stop > start) all.push({ kind: piece.kind, from: start - from, to: stop - from })
+      // It goes on in the next line, such as a long comment.
+      if (piece.to > to) break
+      piece = next()
+    }
+    yield all
+    from = to + 1
+  }
+}
 
-  return {
-    read(text, before) {
-      const pieces: Piece[] = []
-      const put = (from: number, to: number, part: Part) => {
-        if (to > from) pieces.push({ from, to, part })
-      }
-      if (text.length > longest) return { pieces, open: undefined }
-      let at = 0
-      let open = before
-      for (;;) {
-        if (open) {
-          const end = text.indexOf(open.end, at)
-          if (end < 0) {
-            put(at, text.length, open.part)
-            return { pieces, open }
-          }
-          put(at, end + open.end.length, open.part)
-          at = end + open.end.length
-          open = undefined
-        }
-        next.lastIndex = at
-        const found = next.exec(text)
-        if (!found?.groups) return { pieces, open }
-        const { index } = found
-        const [all] = found
-        const groups = found.groups
-        at = index + all.length
-        if (groups.long !== undefined) {
-          const { end, part } = begins.get(all) as Open
-          const to = text.indexOf(end, at)
-          if (to < 0) {
-            put(index, text.length, part)
-            return { pieces, open: { end, part } }
-          }
-          at = to + end.length
-          put(index, at, part)
-        } else if (groups.line !== undefined) {
-          // `#` in the middle of something is no comment, such as in a colour or an address.
-          const isOne = all !== '#' || index === 0 || /\s/.test(text[index - 1] as string)
-          if (isOne && text[index - 1] !== ':') {
-            put(index, text.length, 'comment')
-            return { pieces, open: undefined }
-          }
-        } else if (groups.quote !== undefined) {
-          while (at < text.length && text[at] !== all) at += text[at] === '\\' ? 2 : 1
-          // Without an end it is no text, such as an apostrophe in the words of a page.
-          if (at >= text.length) at = index + 1
-          else put(index, ++at, 'string')
-        } else if (groups.number !== undefined) put(index, at, 'number')
-        else if (known.has(anyCase ? all.toLowerCase() : all)) put(index, at, 'word')
-        else if (text[at] === '(') put(index, at, 'call')
-        else if (types && /^\p{Lu}.*\p{Ll}/u.test(all)) put(index, at, 'type')
-      }
-    },
+/** A line of a change, and on which side of it it is. */
+export interface ChangedLine {
+  kind: 'same' | 'added' | 'removed'
+  text: string
+}
+
+/**
+ * The pieces of each of these lines, which follow one another. What begins in a line goes on in the
+ * next one of the same side. Nothing is read before somebody asks for it, and nothing twice.
+ */
+export function colours(lines: readonly ChangedLine[], language: Language) {
+  const side = (other: ChangedLine['kind']) => {
+    const places = new Map<number, number>()
+    const texts: string[] = []
+    lines.forEach(({ kind, text }, index) => {
+      if (kind === other) return
+      places.set(index, texts.length)
+      texts.push(text)
+    })
+    const reader = byLine(texts, language)
+    const read: Piece[][] = []
+    return (index: number) => {
+      const place = places.get(index) ?? -1
+      while (read.length <= place) read.push(reader.next().value ?? [])
+      return read[place] ?? []
+    }
+  }
+  let before: ReturnType<typeof side> | undefined
+  let after: ReturnType<typeof side> | undefined
+  return (index: number): readonly Piece[] => {
+    if (lines[index]?.kind !== 'removed') {
+      after ??= side('removed')
+      return after(index)
+    }
+    before ??= side('added')
+    return before(index)
   }
 }

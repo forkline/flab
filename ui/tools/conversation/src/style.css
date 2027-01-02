@@ -96,7 +96,7 @@ main {
   flex: 1;
   min-height: 0;
   /* With the room of an entry itself, the first words are 14 px below the top. */
-  padding: 8px var(--side) 4px;
+  padding: calc(8px + var(--room, 0px)) var(--side) 4px;
   overflow-y: auto;
   overflow-wrap: anywhere;
   scrollbar-width: thin;
@@ -129,7 +129,7 @@ article {
   contain-intrinsic-height: auto 32px;
 }
 
-article[hidden] {
+article:is([hidden], .folded) {
   display: none;
 }
 
@@ -139,7 +139,7 @@ article:focus-visible {
 
 .box {
   content-visibility: auto;
-  contain-intrinsic-height: auto 1500px;
+  contain-intrinsic-height: auto var(--height, 1500px);
 }
 
 /*
@@ -148,8 +148,8 @@ article:focus-visible {
  * its real height, and at the end that takes the page far from where one reads.
  */
 .inside article,
-main > div > .box:nth-last-child(-n + 2),
-main > div > .box:nth-last-child(-n + 2) > article,
+main > div > .box:nth-last-child(-n + 2 of .box:not([hidden])),
+main > div > .box:nth-last-child(-n + 2 of .box:not([hidden])) > article,
 .keeps > div:last-child :is(.box, article),
 .keeps > div > .box:nth-last-child(-n + 23),
 .keeps > div > .box:nth-last-child(-n + 23) > article {
@@ -289,6 +289,51 @@ article + .message {
 
 .answer > div:first-child {
   max-width: 62ch;
+}
+
+/* The steps of a turn that has ended. The line under it is where the answer begins. */
+.fold {
+  margin-block: 2px 8px;
+  border-bottom: 1px solid var(--flab-line);
+}
+
+.fold > button {
+  display: inline-flex;
+  /* So that the line is in the middle where a finger needs more room. */
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 28px;
+  margin-left: -6px;
+  padding: 4px 6px;
+  background: none;
+  color: var(--flab-text-quiet);
+  font-size: 13.5px;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.45;
+}
+
+.fold > button:hover > span:first-child {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.fold > button::after {
+  content: "";
+  align-self: center;
+  width: 6px;
+  height: 6px;
+  margin-left: -1px;
+  border: solid currentcolor;
+  border-width: 1.5px 1.5px 0 0;
+  rotate: 45deg;
+}
+
+.fold > button[aria-expanded="true"]::after {
+  translate: 0 -2px;
+  rotate: 135deg;
 }
 
 :is(.message, .answer) > p:empty {
@@ -471,6 +516,22 @@ pre {
   white-space: pre-wrap;
 }
 
+/* One looks at it, and not past it, so it may be as long as most of the page. */
+pre.code {
+  max-height: max(300px, 75vh);
+}
+
+.code :is(code, .lines) {
+  display: block;
+}
+
+/* A short piece is laid out at once: a guess would be wrong by each line that is broken, and what
+ * comes after it would move. A long one scrolls by itself, so its height is known. */
+.code .lines:not(:only-child) {
+  content-visibility: auto;
+  contain-intrinsic-height: auto calc(var(--lines) * 1.6em);
+}
+
 .along pre {
   overflow-wrap: anywhere;
 }
@@ -501,7 +562,7 @@ pre {
 }
 
 /* Something between two parts: what the person decided, another model, a branch. */
-.request > p,
+.request:not(.answered) > p,
 .note:not(.wrong) > p {
   display: flex;
   align-items: center;
@@ -520,13 +581,44 @@ pre {
   white-space: nowrap;
 }
 
-:is(.request, .note:not(.wrong)) > p::before,
-:is(.request, .note:not(.wrong)) > p::after {
+:is(.request:not(.answered), .note:not(.wrong)) > p::before,
+:is(.request:not(.answered), .note:not(.wrong)) > p::after {
   content: "";
   flex: 1 1 12px;
   height: 1px;
   margin-inline: 5px;
   background: var(--flab-line);
+}
+
+/* What an agent asked, and behind it what was answered. */
+.answered > p {
+  position: relative;
+  max-width: 62ch;
+  padding-left: 28px;
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.answered > p + p {
+  margin-top: 4px;
+}
+
+.answered > p:first-child::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 1px;
+  width: 15px;
+  height: 15px;
+  background: var(--flab-text-quiet);
+  mask:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16v11H9l-5 4z'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+.reply {
+  margin-left: 4px;
+  font-weight: 500;
 }
 
 /* It is asked below, where it can be answered. */
@@ -611,6 +703,7 @@ pre {
   }
 
   #to-end,
+  .fold > button,
   .request > .keep {
     min-height: 44px;
   }
@@ -681,6 +774,219 @@ pre {
 #talk.there header .small {
   color: var(--flab-selected-text);
   font-weight: 600;
+}
+
+/* Finding words in it. The bar is over the messages, so that nothing moves when it comes. */
+#find {
+  position: relative;
+  z-index: 2;
+  flex: none;
+  height: 0;
+}
+
+#find[hidden] {
+  display: none;
+}
+
+#find > div {
+  position: absolute;
+  top: 8px;
+  right: 16px;
+  display: flex;
+  align-items: center;
+  width: min(380px, calc(100% - 32px));
+  padding: 3px 4px 3px 6px;
+  border: 1px solid var(--flab-line);
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-panel);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+}
+
+#find input {
+  flex: 1;
+  min-width: 0;
+  min-height: 30px;
+  padding: 0 6px;
+  border: 0;
+  background: none;
+  font-size: 14px;
+}
+
+/* The bar around it says that the keyboard is there. */
+#find input:focus-visible {
+  outline: none;
+}
+
+#find > div:has(input:focus-visible) {
+  outline: 2px solid var(--flab-accent-fill);
+  outline-offset: -1px;
+}
+
+#find output {
+  flex: none;
+  padding: 0 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+:is(#find, #quote, #comment) button {
+  flex: none;
+  min-height: 30px;
+  border-radius: calc(var(--flab-shape-item) * 0.8);
+  background: none;
+}
+
+#find button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  padding: 0;
+  color: var(--flab-text-quiet);
+}
+
+:is(#find, #quote, #comment) button:not(.primary):hover {
+  background: var(--flab-quiet);
+  color: var(--flab-text);
+}
+
+#find.none button:not(:last-child) {
+  opacity: 0.5;
+}
+
+::highlight(found) {
+  background-color: var(--flab-attention-fill);
+  color: var(--flab-attention-text);
+}
+
+::highlight(found-now) {
+  background-color: var(--flab-attention-text);
+  color: var(--flab-panel);
+}
+
+/* Beside what somebody selected. */
+#quote {
+  position: fixed;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  max-width: min(360px, calc(100% - 16px));
+  padding: 3px;
+  border: 1px solid var(--flab-line);
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-panel);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+}
+
+:is(#quote, #comment)[hidden],
+:is(#quote, #comment) [role="alert"]:empty {
+  display: none;
+}
+
+#quote button {
+  padding: 0 11px;
+  font-size: 13px;
+}
+
+:is(#quote, #comment) [role="alert"] {
+  flex: 1 1 100%;
+  padding: 4px 8px;
+  color: var(--flab-attention-text);
+}
+
+/* Where somebody writes about it: above Flab's field, where the card will be. */
+#comment {
+  position: absolute;
+  z-index: 2;
+  bottom: 8px;
+  left: 50%;
+  box-sizing: border-box;
+  width: min(560px, calc(100% - 32px));
+  padding: 10px 12px;
+  border: 1px solid var(--flab-line);
+  border-radius: var(--flab-shape-item);
+  background: var(--flab-panel);
+  box-shadow: 0 4px 16px rgb(0 0 0 / 0.14);
+  translate: -50%;
+}
+
+#comment blockquote {
+  display: -webkit-box;
+  overflow: hidden;
+  margin: 0 0 8px;
+  padding-left: 10px;
+  border-left: 2px solid var(--flab-accent-fill);
+  color: var(--flab-text-quiet);
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+#comment textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 30vh;
+  padding: 7px 10px;
+  border: 1px solid var(--flab-line);
+  border-radius: min(8px, var(--flab-shape-item));
+  background: var(--flab-panel);
+  color: var(--flab-text);
+  font: inherit;
+  font-size: 14px;
+  resize: none;
+}
+
+#comment .row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+#comment .row button {
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+#comment .row .from {
+  flex: 0 1 auto;
+  overflow: hidden;
+  min-width: 0;
+  margin-right: auto;
+  padding: 0 4px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#comment .primary {
+  background: var(--flab-accent-fill);
+  color: var(--flab-accent-text);
+}
+
+@media (pointer: coarse) {
+  #find input,
+  #comment textarea {
+    font-size: 16px;
+  }
+
+  :is(#find, #quote, #comment) button {
+    min-height: 44px;
+  }
+
+  #find button {
+    width: 40px;
+  }
+}
+
+@media (width < 480px) {
+  #find > div {
+    right: 8px;
+    width: calc(100% - 16px);
+  }
+
+  #comment {
+    width: calc(100% - 16px);
+  }
 }
 
 /* Where a search led. */

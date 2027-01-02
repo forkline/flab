@@ -12,6 +12,9 @@
 //! engine/<n>.log      what the engine wrote to stderr after its nth start
 //! repo.git/, worktree/  the private copy, or files/ if it works in an empty folder
 //! trees.git/          what that folder held before and after each turn
+//! outward.jsonl       what the person pressed to commit and push, one line when it begins and one
+//!                     when it ends, and checks.json what was read of the checks. The core writes
+//!                     them.
 //! ```
 //!
 //! Both `.jsonl` files only grow. Whoever has something to say calls [`say`], and starts a runner
@@ -64,7 +67,7 @@ pub use shows::{Named, Shows};
 pub use started::Started;
 pub use state::{
     Allowed, Allows, Asks, Became, Closing, ContextUse, Kind, Look, MAIN, Open, Report, RunsOn,
-    State, Usage, Watch, has_runner,
+    State, Unprepared, Usage, Watch, has_runner,
 };
 pub use tasks::{Task, Tasks};
 pub use turns::{ChangedFile, Changes, changes, repository_of};

@@ -807,6 +807,35 @@ impl Session<'_> {
         self.description.require(harness::TAKE_PICTURES)
     }
 
+    /// Adds a message to the turn that is going on, and waits only until the engine has it. What the
+    /// engine says of it later names `message`.
+    pub async fn steer(
+        &self,
+        message: &str,
+        text: &str,
+        typed: bool,
+        pictures: &[WithBytes],
+    ) -> Steered {
+        let Some(method) = self.harness.steering() else {
+            return Steered::NotTaken;
+        };
+        let prompt = PromptRequest::new(self.id.clone(), content(text, pictures));
+        let Ok(mut prompt) = serde_json::to_value(prompt) else {
+            return Steered::NotTaken;
+        };
+        prompt["_meta"] = json!({"flab/message": message});
+        if typed {
+            prompt["_meta"]["flab/typed"] = true.into();
+        }
+        match request(&self.engine, method, prompt).await {
+            Ok(answer) if answer["outcome"] == "injected" => Steered::Taken,
+            Ok(answer) if answer["outcome"] == "promptRequired" => Steered::NotTaken,
+            // It looked at what it got and refused, so it kept nothing.
+            Err(error) if matches!(i32::from(error.code), -32602 | -32601) => Steered::NotTaken,
+            _ => Steered::Unsure,
+        }
+    }
+
     /// Sends a prompt and waits for the end of the turn. Other agents may work on after it. `typed`
     /// is said to the engine, which must not take other words for a command.
     pub async fn prompt(
@@ -853,6 +882,16 @@ impl Session<'_> {
     fn record(&self, event: Event) -> acp::Result<()> {
         self.recorder.record(event).map_err(internal)
     }
+}
+
+/// What became of a message that was to be added to a turn, as far as the engine's answer says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Steered {
+    Taken,
+    /// The engine certainly doesn't have it.
+    NotTaken,
+    /// It may have it, so it must not be sent again.
+    Unsure,
 }
 
 /// The one turn of an attempt at a stage.

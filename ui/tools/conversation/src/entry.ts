@@ -23,11 +23,13 @@ import {
   type Lives,
 } from '@forkline/flab-tool/answer'
 import type { arrivals } from './arriving.ts'
+import { isCode, showCode } from './code.ts'
 import { button, make, setText } from './make.ts'
 import { picturesOf } from './pictures.ts'
 import type { replies } from './replies.ts'
 import {
   agentStates,
+  answersOf,
   marks,
   nameOf,
   noteOf,
@@ -73,6 +75,9 @@ export interface Drawn {
   replied?(reply: string): void
 }
 
+/** Draws what an entry only has when somebody opens it, for who searches in it. */
+export const fills = new WeakMap<Element, () => void>()
+
 /** Bytes of a long output that are read at once. */
 const mostOutput = 2_000_000
 
@@ -86,8 +91,9 @@ export function draw(first: Entry, uses: Uses): Drawn {
     case 'tool':
       return toolCall(first, uses)
     case 'permission':
-    case 'form':
       return request(first, uses)
+    case 'form':
+      return form(first, uses)
     case 'agent':
       return agent(first, uses)
     case 'report':
@@ -127,7 +133,9 @@ function said(first: Entry, { open, view, picture, signal, elsewhere, asking, li
   }
   // Only what an agent answers is ever drawn, not what a person wrote.
   if (first.type === 'answer') {
-    options.onCode = (code, shown) => answerCode(code, answer, shown)
+    options.onCode = (code, shown) =>
+      answerCode(code, answer, isCode(shown) ? undefined : shown) ?? showCode(code, shown)
+    options.drawCode = (source, language) => showCode({ source, language })
   }
 
   function write() {
@@ -292,11 +300,13 @@ function thought(_: Entry, { open }: Uses): Drawn {
     const first = source.trim().split('\n', 1)[0]?.replaceAll('**', '').slice(0, 200) ?? ''
     say({ mark: 'thought', state: 'Thought', title: first })
     // While it's folded, nobody needs its drawing with each new word.
-    if (details.open) {
-      block ??= text(details, { heading: 3, onLink: open })
-      block.show(source)
-    }
+    if (details.open || block) fill()
   }
+  function fill() {
+    block ??= text(details, { heading: 3, onLink: open })
+    block.show(source)
+  }
+  fills.set(element, fill)
   details.addEventListener('toggle', write)
   return {
     element,
@@ -476,6 +486,49 @@ function request(_: Entry, uses: Uses): Drawn {
   }
 }
 
+/**
+ * What an agent asked with its own words, and the answer behind it. One line for each question, at
+ * the place where it was asked. While it is open, Flab asks it below.
+ */
+function form(first: Entry, uses: Uses): Drawn {
+  const asked = request(first, uses)
+  const { element } = asked
+  const centred = [...element.childNodes]
+  return {
+    ...asked,
+    show(entry) {
+      if (entry.type !== 'form') return
+      const lines = answersOf(entry)
+      element.classList.toggle('answered', lines.length > 0)
+      if (lines.length === 0) {
+        element.replaceChildren(...centred)
+        asked.show(entry)
+        return
+      }
+      const by = nameOf(entry.by)
+      const state = `${requestState(entry)}:`
+      element.classList.remove('open')
+      element.setAttribute(
+        'aria-label',
+        [state, ...lines.map(({ question, answer }) => `${question} ${answer}`)].join(' '),
+      )
+      element.replaceChildren(
+        ...lines.map(({ question, answer, isNone }) => {
+          const line = make('p')
+          line.append(
+            make('span', 'quiet', question),
+            ' ',
+            make('bdi', isNone ? 'quiet' : 'reply', answer),
+          )
+          return line
+        }),
+      )
+      // Somebody else than the person can answer in their place.
+      if (by !== 'You') element.append(make('p', 'small quiet', `${by} answered this.`))
+    },
+  }
+}
+
 /** The files that a tool call changed, each as one line that opens to the change. */
 function changesIn(place: HTMLElement, { view }: Uses) {
   let shown = ''
@@ -534,6 +587,7 @@ function agent(first: Entry, uses: Uses): Drawn {
   const { details, say } = step(element)
   let latest = first
   const inside = make('div', 'inside')
+  if (first.type === 'agent') element.dataset.agent = first.id
   details.append(inside)
   let following: AbortController | undefined
   // Only while somebody looks at it, so that a busy one in the background costs nothing.

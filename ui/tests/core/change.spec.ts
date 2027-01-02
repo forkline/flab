@@ -1,10 +1,10 @@
 /** The change of a conversation beside it: one turn, all of it, and how one reads it. */
 import type { Page } from '@playwright/test'
-import { slot } from '../flab.ts'
+import { command, slot } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench } from './bench.ts'
 import { change, fill, large, talk as turns } from './changing.ts'
-import { choosePlace, ended, field, openTalk, strip, talk, write } from './talking.ts'
+import { choose, choosePlace, ended, field, openTalk, strip, talk, write } from './talking.ts'
 
 const opener = (page: Page) => strip(page).getByRole('button', { name: /^[\d,]+ files? changed$/ })
 const files = (page: Page) => change(page).getByRole('region')
@@ -268,6 +268,84 @@ test('a comment is on several lines, and is changed and removed on both sides', 
     .getByRole('button', { name: /^Remove the comment/ })
     .click()
   await expect(going(page).getByRole('listitem')).toHaveCount(0)
+})
+
+test('a line with the keyboard keeps it when a newer change comes', async ({ page, create }) => {
+  const more = {
+    run: "sed -i 's/once, at the end/twice/; s/Rounded once/Rounded twice/' src/cart.js",
+  }
+  const bench = await create({ talk: [turns[0] ?? [], [more, { say: 'Twice.' }]] })
+  await ready(page, bench, 1)
+  await opener(page).click()
+  await press(page, 'All')
+  const from = numberOf(page, 'src/cart.js', 'added line 27')
+  // A press would open a comment, and that would hold back what is newer.
+  await from.click()
+  await page.keyboard.press('Escape')
+  await expect(from).toBeFocused()
+  const other = await page.context().newPage()
+  await other.goto(page.url())
+  await write(other, 'Message 2')
+  await ended(bench, 2)
+  await expect(change(page).getByText(/Rounded twice/)).toBeVisible()
+  await page.bringToFront()
+  await expect(from).toBeFocused()
+  await page.keyboard.press('Shift+ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(change(page).getByText('cart.js, lines 27–28')).toBeVisible()
+})
+
+test('a comment that nobody added yet stays with its conversation', async ({ page, create }) => {
+  const again = { run: "sed -i 's/Rounded once/Rounded twice/' src/cart.js" }
+  const bench = await create({ talk: [turns[0] ?? [], [again, { say: 'Twice.' }]] })
+  await ready(page, bench, 1)
+  await opener(page).click()
+  await numberOf(page, 'src/cart.js', 'added line 27').click()
+  const form = change(page).getByRole('textbox', { name: /^Comment on/ })
+  await page.keyboard.type('Half')
+  // The change goes along to another conversation, and back.
+  await command(page, 'New conversation')
+  await expect(form).toHaveCount(0)
+  await choose(page, 'Message 1')
+  await expect(form).toHaveValue('Half')
+  await expect(form).not.toBeFocused()
+  await page.reload()
+  await choose(page, 'Message 1')
+  await expect(form).toHaveValue('Half')
+  await form.click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' of it')
+  await page.keyboard.press('Enter')
+  await expect(going(page).getByText('Half of it')).toBeVisible()
+  await expect(form).toHaveCount(0)
+  // Added, it isn't written here any more.
+  await page.reload()
+  await expect(change(page).getByRole('button', { name: 'Half of it' })).toBeVisible()
+  await expect(form).toHaveCount(0)
+
+  // Its lines can be gone meanwhile. Its words aren't.
+  await press(page, 'All')
+  // A press on the number of a line that has one changes it.
+  await numberOf(page, 'src/cart.js', 'added line 27').click()
+  await expect(form).toHaveValue('Half of it')
+  await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.type('Changed')
+  await command(page, 'New conversation')
+  await expect(form).toHaveCount(0)
+  await choose(page, 'Message 1')
+  await expect(form).toHaveValue('Changed')
+  const address = page.url()
+  await command(page, 'New conversation')
+  await expect(form).toHaveCount(0)
+  const other = await page.context().newPage()
+  await other.goto(address)
+  await write(other, 'Message 2')
+  await ended(bench, 2)
+  await choose(page, 'Message 1')
+  const lost = change(page).getByRole('region', { name: 'Comments that aren’t added' })
+  await expect(lost).toContainText('Changed')
+  await lost.getByRole('button', { name: /^Remove/ }).click()
+  await expect(lost).toBeHidden()
 })
 
 test('a newer change waits for a comment that somebody writes', async ({ page, create }) => {

@@ -39,6 +39,46 @@ export function requestState(entry: Of<'permission' | 'form'>) {
   return (requestStates[entry.state] ?? entry.state) + (name === 'You' ? '' : ` by ${name}`)
 }
 
+export interface AnswerLine {
+  question: string
+  answer: string
+  /** There is none, so these are words of Flab. */
+  isNone?: boolean
+}
+
+/** Each question of a form with what was answered. Nothing while it is open or if nobody did. */
+export function answersOf({ state, title, questions = [], values }: Of<'form'>): AnswerLine[] {
+  if (state !== 'answered' && state !== 'skipped') return []
+  const none = { answer: state === 'skipped' ? 'Skipped' : 'No answer', isNone: true }
+  if (questions.length === 0) {
+    return [
+      {
+        question: plain(title),
+        ...(state === 'skipped' ? none : { answer: 'Answered', isNone: true }),
+      },
+    ]
+  }
+  const lines = questions.map(({ name, question, own, choices = [] }) => {
+    const said = (value: unknown): string[] => {
+      if (Array.isArray(value)) return value.flatMap(said)
+      if (typeof value === 'boolean') return [value ? 'Yes' : 'No']
+      if (value === undefined || value === null || value === '') return []
+      return [choices.find((choice) => choice.value === value)?.title ?? String(value)]
+    }
+    const chosen = said(values?.[name])
+    const written = own === undefined ? [] : said(values?.[own])
+    // One’s own words take the place of a choice, and stand beside several.
+    const all = Array.isArray(values?.[name]) || written.length === 0 ? chosen : []
+    const answer = [...all, ...written].map(plain).join(', ')
+    return { question: plain(question), ...(answer && state === 'answered' ? { answer } : none) }
+  })
+  // What belongs to all of them, such as what a form is for.
+  const isSaid = questions.some(
+    ({ choices, own, question }) => choices || own || question === title,
+  )
+  return isSaid ? lines : [{ question: plain(title), answer: '' }, ...lines]
+}
+
 /** Whose message it is. */
 export function nameOf(by: Asker | undefined) {
   if (by?.who === 'agent') return 'An agent'
@@ -65,6 +105,9 @@ export function noteOf({ what, text, by }: Of<'note'>) {
       return `The branch ${text ? plain(text) : ''} was made`
     case 'branch_failed':
       return `No branch was made${more}`
+    case 'unprepared':
+      return 'The agent began without the commands that prepare the copy'
+
     case 'task':
       return `What it was given to do${more}`
   }

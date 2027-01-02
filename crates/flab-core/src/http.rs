@@ -25,6 +25,8 @@
 //! | `POST /api/tools/{name}/commands/{command}/run` | Runs a command that the tool names, with `{"values": {}}`, and with `preview` from an unsaved version. Closing the connection ends it. With `"follow": true`, the output comes as it is printed, in lines of JSON. The result can be `asks`: then a person has to allow it first |
 //! | `POST /api/tools/{name}/commands/{command}/allow` | Allows the `content` of such a question. Only for Flab's page |
 //! | `POST /api/tools/{name}/commands/{command}/withdraw` | Takes that back |
+//! | `POST /api/products/{name}/prepare/allow` | Allows the commands that prepare a private copy, as `{"repository", "content"}` names them. Only for Flab's page |
+//! | `POST /api/products/{name}/prepare/withdraw` | Takes that back |
 //! | `GET /api/connections` | The connections and what can be connected, for the form. Not for tools |
 //! | `POST /api/connections/look` | What each connection has, with `{"seen": stamp, "again": false}`. This is what makes Flab ask them. Not for tools |
 //! | `GET /api/repositories` | The repositories that products, work items and connections have shown. Asks no connection. Not for tools |
@@ -66,6 +68,7 @@
 //! | `POST /api/work/{id}/notes/allow` | Conversations on this goal may write its notes and add items below it |
 //! | `POST /api/work/{id}/notes/withdraw` | Takes that back. After the answer, nothing more is written |
 //! | `POST /api/work/{id}/reopen` | Opens it again |
+//! | `/api/conversations/{id}/repository...` | Commit, push, a pull request and its checks: see the module `outward` |
 //! | `POST /api/branches/look` | Gets a branch or a pull request from elsewhere with [`crate::NewLook`], and says whose it is, what it changes and which commands would run. Runs nothing of it. Only for Flab's page |
 //! | `GET /api/runs?product=&work=` | Runs, the newest first |
 //! | `POST /api/runs/notes` | The notes of the product that a run would get, from [`crate::NewNotesLook`] |
@@ -104,6 +107,7 @@ mod edits;
 mod end_of_day;
 mod factories;
 mod local_pages;
+mod outward;
 mod product_notes;
 mod ready;
 mod recovery;
@@ -349,6 +353,7 @@ fn router(
         .merge(end_of_day::routes())
         .merge(factories::routes())
         .merge(local_pages::routes())
+        .merge(outward::routes())
         .merge(product_notes::routes())
         .merge(ready::routes())
         .route("/api/work", get(list_work).post(create_work))

@@ -105,6 +105,10 @@ export type FromShell =
   | { type: 'parts'; id: number; parts: EntryPart[] }
   /** The person wants to choose a part of the page, or doesn't want to any more. */
   | { type: 'point'; on: boolean }
+  /** The person wants to find words in what the tool shows. Only if it said that it `finds`. */
+  | { type: 'find' }
+  /** The person wants to see this entry of the conversation that the tool shows. */
+  | { type: 'go'; at: number }
   | { type: 'reply'; id: number; value: unknown }
   | { type: 'error'; id: number; message: string }
 
@@ -207,12 +211,16 @@ export type Request =
 
 /**
  * `commands` asks for the command palette, and `new-work` for the field that makes a work item. Only
- * the tool that has the keyboard gets them.
+ * the tool that has the keyboard gets them. `terminal` asks to show or hide the terminal, and only
+ * one of Flab's own tools gets that.
  */
 export type FromTool =
   | { type: 'alive' }
   | { type: 'commands' }
   | { type: 'new-work'; below?: Ref }
+  /** It can find words in what it shows, when the person asks for that outside of it. */
+  | { type: 'finds' }
+  | { type: 'terminal' }
   /** How high the page is, in pixels. Only if the panel `flows`. */
   | { type: 'height'; height: number }
   /** An error in the tool's code that nothing caught. */
@@ -247,6 +255,20 @@ export const opensCommands = (event: KeyboardEvent) => isWithControl(event, 'k')
 
 /** Ctrl+I, or ⌘I on a Mac. It opens the field for a new work item, also from any tool. */
 export const opensNewWork = (event: KeyboardEvent) => isWithControl(event, 'i')
+
+/** Ctrl+F, or ⌘F on a Mac. It finds words in a tool that can do that, also from the shell. */
+export const opensFind = (event: KeyboardEvent) => isWithControl(event, 'f')
+
+/**
+ * Ctrl+`, which shows and hides the terminal: the key above Tab, or whatever types that character.
+ * Shells and browsers leave it alone. On a Mac it is Ctrl too, because ⌘` goes to another window.
+ */
+export const opensTerminal = (event: KeyboardEvent) =>
+  event.ctrlKey &&
+  !event.metaKey &&
+  !event.altKey &&
+  !event.shiftKey &&
+  (event.code === 'Backquote' || event.key === '`')
 
 const isWithControl = (event: KeyboardEvent, key: string) =>
   (event.ctrlKey || event.metaKey) &&

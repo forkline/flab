@@ -547,6 +547,7 @@ export function coreSource(access: Access): Source {
       post: (path, body) => post(path, body, null),
       give: async (path, body, signal) =>
         (await send(path, { method: 'POST', body, signal })).json(),
+      follow: (path, signal) => send(path, { signal }),
       picture,
       pathOf,
     }),
