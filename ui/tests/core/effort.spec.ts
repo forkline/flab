@@ -3,7 +3,7 @@ import type { Page } from '@playwright/test'
 import { expect, test } from './base.ts'
 import { Bench, type Turns } from './bench.ts'
 import { withModels } from './setup-states.ts'
-import { choice, menu, openChoice, openTalk, status, strip, talk, write } from './talking.ts'
+import { choice, chooseEngine, menu, modeButton, openChoice, openTalk, status, strip, talk, write } from './talking.ts'
 
 const levels = {
   'openai/middle': ['low', 'medium', 'high', 'xhigh'],
@@ -112,4 +112,30 @@ test('another model takes the same effort if it has it, and else its own', async
   await expect(talk(page).getByText('Three.')).toBeVisible()
   const now = await only(bench)
   expect([now.model, now.effort]).toEqual(['anthropic/large', 'high'])
+})
+
+test('a new conversation begins with the engine, the model and the effort of the last one', async ({
+  page,
+  create,
+}) => {
+  const bench = await create()
+  const mine = withModels(bench, 'mine', [[{ say: 'One.' }]], levels)
+  const opencode = withModels(bench, 'opencode', [], levels)
+  bench.changeSettings({ engines: { opencode, mine }, tool_maker: undefined })
+  await bench.serve()
+  await openTalk(page, bench)
+  await chooseEngine(page, 'mine')
+  await openChoice(page)
+  await menu(page)
+    .getByRole('button', { name: /^Ask .* for its models$/ })
+    .click()
+  await takeEffort(page, 'Extra high')
+  const last = await choice(page).textContent()
+  expect(last).toMatch(/mine.*Extra high/)
+  const mode = await modeButton(page).textContent()
+  await write(page, 'First')
+  await expect(talk(page).getByText('One.')).toBeVisible()
+  await openTalk(page, bench)
+  await expect(choice(page)).toHaveText(last ?? '')
+  await expect(modeButton(page)).toHaveText(mode ?? '')
 })

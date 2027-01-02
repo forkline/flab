@@ -382,7 +382,11 @@ export interface Begins {
 
 export interface Engines {
   engines: string[]
+  /** What a new conversation begins with: of the settings, or else of the one that was begun last. */
   default: string
+  /** Missing for the usual one of that engine. */
+  model?: string
+  effort?: string
   about?: Record<string, EngineAbout>
 }
 

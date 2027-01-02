@@ -291,7 +291,7 @@ const nextEffort = $derived(
 /** What is known of the models and the engines is read anew, when somebody is about to choose. */
 function learnAnew() {
   void models?.read()
-  wish.learn()
+  wish.learn(!conversation)
   for (const name of conversation ? [engine] : wish.engines)
     if (!wish.about[name]?.missing) wish.check(name)
 }
@@ -411,7 +411,7 @@ const isShown = $derived(
 const isKnown = $derived(conversation ? talk !== undefined && !choosing : isShown)
 // When Flab is back, it is asked again, and in a conversation until it is known.
 $effect(() => {
-  if (live && (!conversation || !wish.learned)) untrack(() => wish.learn())
+  if (live && (!conversation || !wish.learned)) untrack(() => wish.learn(!conversation))
 })
 
 // “Look at this repository with me”
@@ -2140,7 +2140,7 @@ $effect(() => {
                 onEffort={chooseEffort}
                 onOpen={learnAnew}
                 onAsk={models && !(conversation ? undefined : wish.missing)
-                  ? () => void models.ask(engine).then(() => wish.learn())
+                  ? () => void models.ask(engine).then(() => wish.learn(!conversation))
                   : undefined}
               />
               {#if !loading}

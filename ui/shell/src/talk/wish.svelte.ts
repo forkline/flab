@@ -33,7 +33,9 @@ export class Wish {
   gone = $state<string>()
   problem = $state<string>()
   engines = $state.raw<string[]>([])
-  engine = $state('')
+  #engine = $state('')
+  /** The next one begins with what Flab says, which can be another engine than here before. */
+  #begins = true
   /** The model of that engine, which nobody has to choose. */
   #model = $state.raw({ engine: '', name: '' })
   #effort = $state.raw({ engine: '', name: '' })
@@ -59,15 +61,22 @@ export class Wish {
     this.learn()
   }
 
-  /** What is known of the engines, which a conversation that opens changes. */
-  learn() {
-    void Promise.all([this.#talks.engines(), this.engine ? undefined : this.#usual?.()]).then(
+  /**
+   * What is known of the engines, which a conversation that opens changes. With `isNew`, a new one is on
+   * the screen, and begins with the engine, the model and the effort that Flab names.
+   */
+  learn(isNew = true) {
+    const begins = isNew && this.#begins
+    void Promise.all([this.#talks.engines(), begins ? this.#usual?.() : undefined]).then(
       ([known, usual]) => {
         this.engines = known.engines
         this.about = known.about ?? {}
-        if (!this.engine) {
-          this.engine = usual?.engine ?? known.default
-          this.model = usual?.model ?? ''
+        // Not over what somebody chose meanwhile.
+        if (begins && this.#begins) {
+          const { engine, model } = usual ?? { engine: known.default, model: known.model }
+          this.engine = engine
+          this.model = model ?? ''
+          this.effort = (!usual && known.effort) || ''
         }
         this.learned = true
         this.unlearned = undefined
@@ -89,6 +98,15 @@ export class Wish {
   /** What the engines that Flab can ask said about themselves, by their names. */
   get checks() {
     return this.#checks.all
+  }
+
+  get engine() {
+    return this.#engine
+  }
+
+  set engine(name: string) {
+    this.#begins = false
+    this.#engine = name
   }
 
   /** What the popup says of an engine. `harness` is what the session of a conversation says. */
@@ -129,6 +147,7 @@ export class Wish {
   }
 
   set model(name: string) {
+    this.#begins = false
     this.#model = { engine: this.engine, name }
   }
 
@@ -141,6 +160,7 @@ export class Wish {
   }
 
   set effort(name: string) {
+    this.#begins = false
     this.#effort = { engine: this.engine, name }
   }
 
@@ -337,5 +357,7 @@ export class Wish {
     this.#repository = undefined
     this.#from = undefined
     this.#refused = undefined
+    // Who makes tools with another engine goes on with it.
+    this.#begins = !this.#usual
   }
 }

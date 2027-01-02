@@ -17,6 +17,7 @@ The first release.
 - Conversations with OpenCode and Claude Code, factories that run stages and checks, work items and tools of your own.
 - Each engine has a usual model of its own, `models` in `settings.json`, and Flab keeps the list of models that each engine offers, so that it can be chosen from. A conversation, a request for a tool and a first run can name another one.
 - You choose the engine and the model of a conversation in the field where you write, and the model also later. It counts from your next message, and a model that the engine doesn't have holds the message until you choose another one.
+- A new conversation begins with the engine, the model and the effort of the one that you began last, unless “Settings” names them. The mode is always the engine's own until you choose one.
 - You choose how much effort a model takes in the same list, if it has levels to choose from. The field names the level if it isn't the usual one.
 - You choose the mode of an engine beside it, if it has any, with a button of its own that always says how much the engine asks. Its list says in one line what each mode does, and the mode counts from your next message.
 - A message that you write while the agent works goes into its turn: the agent reads it between two steps and goes on. With `Ctrl+Enter`, or “Let it wait”, it goes when the turn is over. The message says what became of it, also after “Stop”. Where an engine can't take one, it waits.

@@ -28,6 +28,7 @@ use crate::folder::{Limit, end_of_part};
 use crate::map::{self, MapAgent};
 use crate::model::{About, Content, Ref};
 use crate::pictures::about as about_pictures;
+use crate::ready::BeginsWith;
 use crate::removal::{self, CopyRemoved, LeftOver};
 use crate::tools::{self, ShownTool, TalkWorkspace, WorkspaceWish};
 use crate::work::WorkFilter;
@@ -593,6 +594,11 @@ pub struct Engines {
     pub engines: Vec<String>,
     /// The one unless somebody chooses another.
     pub default: String,
+    /// The model to begin with on that engine, if it isn't the usual one, and its effort.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub effort: Option<String>,
     /// What is known about each.
     pub about: BTreeMap<String, EngineAbout>,
 }
@@ -772,10 +778,12 @@ impl Core {
             }
         }
         self.add_harnesses(&settings.engines, &mut about)?;
-        let default = self.engine_for(&settings, &settings.conversation)?;
+        let begins = self.begins_with(&settings)?;
         Ok(Engines {
             engines: about.keys().cloned().collect(),
-            default,
+            default: begins.engine,
+            model: begins.model,
+            effort: begins.effort,
             about,
         })
     }
@@ -1277,13 +1285,26 @@ impl Core {
         by: &Asker,
     ) -> Result<talk::Conversation> {
         let settings = self.settings()?;
-        let chosen = if new.makes.is_some() || new.workspace.is_some() {
-            settings.tool_maker.clone()
+        let (chosen, begins) = if new.makes.is_some() || new.workspace.is_some() {
+            let chosen = settings.tool_maker.clone();
+            let begins = BeginsWith {
+                engine: self.engine_for(&settings, &chosen)?,
+                model: None,
+                effort: None,
+            };
+            (chosen, begins)
         } else {
-            settings.conversation.clone()
+            let begins = self.begins_with(&settings)?;
+            (settings.conversation.clone(), begins)
         };
-        let default = self.engine_for(&settings, &chosen)?;
-        let engine = new.engine.as_deref().unwrap_or(&default);
+        let engine = new.engine.as_deref().unwrap_or(&begins.engine);
+        // Who names one of them has chosen, and without a word the rest is as usual.
+        let names_none = new.engine.is_none() && new.model.is_none() && new.effort.is_none();
+        let (last_model, last_effort) = if names_none {
+            (begins.model, begins.effort)
+        } else {
+            (None, None)
+        };
         let command = settings.engines.get(engine).ok_or_else(|| {
             let known: Vec<_> = settings.engines.keys().map(String::as_str).collect();
             let known = known.join(", ");
@@ -1291,7 +1312,7 @@ impl Core {
         })?;
         let model = match &new.model {
             Some(model) => Some(checked_model(model)?),
-            None => settings.model_for(engine, &chosen),
+            None => last_model.or_else(|| settings.model_for(engine, &chosen)),
         };
         let place = self.place(&settings, new).await?;
         Ok(talk::Conversation {
@@ -1306,7 +1327,7 @@ impl Core {
                 name: engine.to_owned(),
                 command: command.clone(),
                 model,
-                effort: checked_effort(new.effort.as_deref())?,
+                effort: checked_effort(new.effort.as_deref())?.or(last_effort),
                 mode: new.mode.clone(),
                 shown_mode: new.shown_mode.clone(),
             },
@@ -2148,6 +2169,93 @@ mod tests {
         assert_eq!(starts[1].name, "Third");
         assert_eq!(starts[1].starts[0].file, "third.json");
         assert_eq!(starts[0].starts[0].file, ".mcp.json");
+    }
+
+    #[test]
+    fn a_new_conversation_begins_with_what_the_person_chose_last() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("data");
+        fs::DirBuilder::new().mode(0o700).create(&data).unwrap();
+        let settings = |more: Value| {
+            let engines = json!({"opencode": ["true"], "mine": ["true"], "gone": ["no-such-one"]});
+            let mut all = json!({"engines": engines});
+            for (name, value) in more.as_object().unwrap() {
+                all[name] = value.clone();
+            }
+            fs::write(data.join("settings.json"), all.to_string()).unwrap();
+        };
+        settings(json!({}));
+        let core = Core::open(&data, vec!["true".into()]).unwrap();
+        let mut second = 0;
+        let mut began = |by: Asker, engine: &str, model: Option<&str>, effort: Option<&str>| {
+            second += 1;
+            let id = format!("c{second}");
+            let about = talk::Conversation {
+                prepare: None,
+                id: id.clone(),
+                at: Timestamp::from_second(second).unwrap(),
+                by: Some(by),
+                product: None,
+                place: Place::Empty,
+                engine: talk::Engine {
+                    name: engine.to_owned(),
+                    command: vec!["true".to_owned()],
+                    model: model.map(str::to_owned),
+                    effort: effort.map(str::to_owned),
+                    mode: Some("free".to_owned()),
+                    shown_mode: None,
+                },
+                automation: None,
+                makes: None,
+                asked: None,
+            };
+            let dir = core.conversations_dir().join(&id);
+            talk::create(&dir, &about).unwrap();
+            dir
+        };
+        let begins = || {
+            let all = core.engines().unwrap();
+            // The mode isn't among what the page gets, so nobody goes on in it unseen.
+            let text = serde_json::to_value(&all).unwrap();
+            assert_eq!(text.get("mode"), None);
+            (all.default, all.model, all.effort)
+        };
+        let of = |engine: &str, model: Option<&str>, effort: Option<&str>| {
+            let own = |it: Option<&str>| it.map(str::to_owned);
+            (engine.to_owned(), own(model), own(effort))
+        };
+        let person = || Asker::page(None);
+
+        let nothing = begins();
+        assert_eq!((nothing.1, nothing.2), (None, None));
+        began(person(), "mine", None, None);
+        assert_eq!(begins(), of("mine", None, None));
+        let chosen = began(person(), "mine", Some("large"), Some("high"));
+        assert_eq!(begins(), of("mine", Some("large"), Some("high")));
+        // What others began, and what can't begin now, isn't what the person chose last.
+        began(Asker::conversation("c1"), "opencode", Some("small"), None);
+        began(
+            Asker::page(Some("a-tool".to_owned())),
+            "opencode",
+            None,
+            None,
+        );
+        began(person(), "gone", None, None);
+        assert_eq!(begins(), of("mine", Some("large"), Some("high")));
+        // Chosen later, in the same conversation. Another model takes the level back.
+        let model = What::Model {
+            model: Some("small".to_owned()),
+        };
+        talk::say(&chosen, &person(), None, vec![model]).unwrap();
+        assert_eq!(begins(), of("mine", Some("small"), None));
+
+        // What the settings say goes first.
+        settings(json!({"models": {"mine": "usual"}}));
+        assert_eq!(begins(), of("mine", None, None));
+        settings(json!({"conversation": {"engine": "opencode"}}));
+        assert_eq!(begins(), of("opencode", None, None));
+        settings(json!({"conversation": {"engine": "mine"}}));
+        assert_eq!(begins(), of("mine", Some("small"), None));
     }
 
     /// The conversation is there, and its message waits. It must not begin where nobody wants it now.
