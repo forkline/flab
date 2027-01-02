@@ -45,8 +45,25 @@ test('an answer and its pieces are copied, and long lines are broken from then o
   const isCut = () => pre.evaluate((one) => one.scrollWidth > one.clientWidth + 1)
   expect(await isCut()).toBe(true)
   await code.hover()
+  // Scrolled to its end, and broken, the code stays free of the buttons in the corner.
+  const isCovered = () =>
+    code.evaluate((piece) => {
+      const corner = piece.querySelector('.corner')?.getBoundingClientRect() as DOMRect
+      const block = piece.querySelector('pre') as HTMLElement
+      block.scrollLeft = block.scrollWidth
+      const words = document.createRange()
+      const all = document.createTreeWalker(block, NodeFilter.SHOW_TEXT)
+      for (let text = all.nextNode(); text; text = all.nextNode()) {
+        words.selectNodeContents(text)
+        for (const one of words.getClientRects())
+          if (one.right > corner.left && one.top < corner.bottom && one.width > 1) return true
+      }
+      return false
+    })
+  expect(await isCovered()).toBe(false)
   await code.getByRole('button', { name: 'Break lines' }).click()
   await expect.poll(isCut).toBe(false)
+  expect(await isCovered()).toBe(false)
   // Also in the next one, and after a reload.
   await page.reload()
   await expect(pre.first()).toBeVisible()

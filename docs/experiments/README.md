@@ -127,6 +127,8 @@ What we tried, what happened and how to repeat it. Failed and cancelled ones are
 | 167 | [Can Flab copy a history from before a message into another folder?](0167-going-on-from-a-copy-of-a-history.md) | Yes. OpenCode over one command that ends by itself, and Claude Code when it starts, kept once it got a prompt. |
 | 168 | [Does Claude Code give a title for a session?](0168-a-title-from-claude-code.md) | Yes, asked with the control request `generate_session_title`, and not by itself. It makes one request without tools, to the session's model. A refused one gives no title. |
 | 169 | [Do stopping one agent, titles, going back and added messages hold with real engines?](0169-one-batch-with-real-engines.md) | With Claude Code yes: the other agent finishes, the model knows nothing after the point that you go back to, and a message doesn't wait for the title. With OpenCode's free model only the title was seen, before its limit. |
+| 170 | [Can the title be asked for while the first turn runs?](0170-a-title-while-the-first-turn-runs.md) | Yes. It came within a second of the message, before or with the first words, the answer was no slower, and the history has nothing of it. |
+| 171 | [Is the change of 25 files as quick to open with lines that can be unfolded?](0171-opening-the-change-of-25-files.md) | Yes: 130 to 151 ms after, 130 to 162 ms before. Folded files had no lines on the page before either. |
 
 The prototypes from before this repository are in [The earlier design](../research/earlier-design.md).
 

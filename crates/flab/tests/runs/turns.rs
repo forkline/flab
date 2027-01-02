@@ -13,16 +13,24 @@ fn ready(server: &Server, conversation: &str) {
     });
 }
 
+/// The evidence behind a reference.
+fn evidence(server: &Server, reference: &Value) -> Value {
+    let (conversation, rest) = reference["id"].as_str().unwrap().split_once('/').unwrap();
+    server.get(&format!("/api/runs/{conversation}/evidence/{rest}"))
+}
+
 /// The patch behind a reference to evidence.
 fn read(server: &Server, reference: &Value) -> String {
-    let (conversation, rest) = reference["id"].as_str().unwrap().split_once('/').unwrap();
-    let evidence = server.get(&format!("/api/runs/{conversation}/evidence/{rest}"));
-    evidence["patch"].as_str().unwrap().to_owned()
+    evidence(server, reference)["patch"]
+        .as_str()
+        .unwrap()
+        .to_owned()
 }
 
 #[test]
 fn the_change_of_a_turn_is_evidence_and_goes_with_the_copy() {
-    let bench = Bench::talking(&json!([[{"run": "echo new > added.txt"}]]));
+    let change = "echo new > added.txt; echo more >> greeting.txt";
+    let bench = Bench::talking(&json!([[{"run": change}]]));
     let server = bench.serve();
     let new = json!({"text": "Change it", "key": "a", "product": "shop"});
     let own = id(&server.post("/api/conversations", &new));
@@ -37,6 +45,19 @@ fn the_change_of_a_turn_is_evidence_and_goes_with_the_copy() {
         assert_eq!(change["files"][0]["added"], 1, "{change}");
         assert_eq!(change["patch"]["kind"], "flab/evidence", "{change}");
         assert!(read(&server, &change["patch"]).contains("+new\n"));
+        // All lines of a file that was changed, and of no other.
+        let whole = change["whole"].as_object().unwrap();
+        assert_eq!(
+            whole.keys().collect::<Vec<_>>(),
+            ["greeting.txt"],
+            "{change}"
+        );
+        let lines = evidence(&server, &whole["greeting.txt"]);
+        assert_eq!(lines["name"], "greeting.txt", "{lines}");
+        assert!(
+            lines["text"].as_str().unwrap().ends_with("\nmore\n"),
+            "{lines}"
+        );
     }
     let none = server.get(&format!("{path}?turn=9"));
     assert_eq!(none["missing"], "there is no turn 9");
@@ -62,6 +83,7 @@ fn the_change_of_a_turn_is_evidence_and_goes_with_the_copy() {
     assert!(!folder.join("trees.git").exists());
     let all = server.get(&path);
     assert!(read(&server, &all["patch"]).contains("+new\n"), "{all}");
+    assert!(all["whole"].is_null(), "{all}");
     let turn = server.get(&format!("{path}?turn=1"));
     assert!(turn["patch"].is_null(), "{turn}");
     let missing = turn["missing"].as_str().unwrap();

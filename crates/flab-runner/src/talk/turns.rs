@@ -42,6 +42,10 @@ pub struct Changes {
     /// The patch ends early: it would be longer than 4 MB.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub cut: bool,
+    /// Of the whole conversation: no tree was kept at the end of its latest turn. While a turn
+    /// works there is none yet, and right after it one can still come.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub behind: bool,
     /// What the folder has at the end that isn't in the trees, apart from what Git ignores.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub left_out: Vec<LeftOut>,
@@ -75,6 +79,10 @@ pub struct ChangedFile {
     /// It changed also while no turn ran.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub between_turns: bool,
+    /// The end of the id of its lines, as evidence of the conversation: the file as the change
+    /// ends with it. Only for a file that was changed and whose lines the patch can have.
+    #[serde(skip)]
+    pub lines: Option<String>,
 }
 
 /// The top folder and the Git folder of the repository that a person's own folder belongs to. Both
@@ -490,6 +498,11 @@ async fn compare(
 
     let differing = store.differing(borrowed, &from.tree, &to.tree).await?;
     let mut files = listed(&differing, from, to);
+    let has_new: BTreeSet<_> = differing
+        .iter()
+        .filter(|one| one.new.is_some())
+        .map(|one| one.path.clone())
+        .collect();
     let gone = store.gone(borrowed, &differing).await?;
     let hidden = hidden(history, from, to, &differing);
     if let Some(note) = private_note(from, to, &differing) {
@@ -499,7 +512,7 @@ async fn compare(
     let shown = store
         .show(borrowed, &from.tree, &to.tree, &except, PATCH)
         .await?;
-    for (path, file) in &mut files {
+    for (number, (path, file)) in files.iter_mut().enumerate() {
         file.between_turns = turn.is_none() && outside.contains(path);
         file.not_shown |= hidden.contains(path);
         file.gone = !file.not_shown && gone.contains(path);
@@ -508,12 +521,17 @@ async fn compare(
             file.removed = lines.map(|(_, removed)| removed);
             file.binary = lines.is_none();
         }
+        let has_lines = file.change == "changed" && !file.binary && !file.not_shown && !file.gone;
+        if has_lines && number < FILES && has_new.contains(path) {
+            file.lines = Some(format!("changes/{}-{}-{number}.txt", from.tree, to.tree));
+        }
     }
     changes.more_files = files.len().saturating_sub(FILES);
     changes.files = files.into_values().take(FILES).collect();
     changes.left_out.clone_from(&to.left_out);
     changes.cut = shown.cut;
     changes.patch = Some(format!("changes/{}-{}.diff", from.tree, to.tree));
+    changes.behind = turn.is_none() && history.turns > 0 && history.end(history.turns).is_none();
     Ok(())
 }
 
@@ -600,7 +618,8 @@ fn of_all(
     let ended = history
         .end(history.turns)
         .or_else(|| history.restored(history.turns));
-    if history.turns > 0 && ended.is_none() {
+    // While it works, it has none yet.
+    if history.turns > 0 && ended.is_none() && !history.goes_on {
         notes.push(
             "No tree was kept at the end of the last turn, so what it changed may not be here"
                 .to_owned(),
@@ -620,6 +639,7 @@ fn listed(differing: &[Difference], from: &Point, to: &Point) -> BTreeMap<Vec<u8
         not_shown,
         gone: false,
         between_turns: false,
+        lines: None,
     };
     let differing = differing.iter().map(|one| {
         let change = match one.letter {
@@ -695,50 +715,134 @@ fn private_note(from: &Point, to: &Point, differing: &[Difference]) -> Option<St
     ))
 }
 
+/// Two trees that the record has, with what reading them needs.
+struct Between {
+    history: History,
+    store: Store,
+    borrowed: Option<PathBuf>,
+    from: Point,
+    to: Point,
+}
+
+impl Between {
+    /// None if the record has no such trees, or they aren't there any more.
+    async fn read(dir: &Path, from: &str, to: &str) -> Result<Option<Self>> {
+        let place = Conversation::load(dir)?.place;
+        let history = History::read(dir)?;
+        let start = history.start(&place);
+        let point = |tree: &str| {
+            let all = start.iter().chain(&history.points);
+            let mut points = all.chain(&history.restored).rev();
+            points.find(|point| point.tree == tree).cloned()
+        };
+        let Some((from, to)) = point(from).zip(point(to)) else {
+            return Ok(None);
+        };
+        let store = Store::new(dir);
+        if !store.exists() {
+            return Ok(None);
+        }
+        let borrowed = borrowed(&store, dir, &place).await;
+        Ok(Some(Self {
+            history,
+            store,
+            borrowed,
+            from,
+            to,
+        }))
+    }
+}
+
 /// The patch with this name, `<from>-<to>.diff`, between two trees that the record has.
-async fn patch(dir: &Path, name: &str) -> Result<String> {
+async fn patch(dir: &Path, name: String) -> Result<String> {
     let missing = || Error::Invalid(format!("there is no change {name:?}"));
     let trees = name
         .strip_suffix(".diff")
         .and_then(|name| name.split_once('-'));
     let (from, to) = trees.ok_or_else(missing)?;
-    let place = Conversation::load(dir)?.place;
-    let history = History::read(dir)?;
-    let start = history.start(&place);
-    let point = |tree: &str| {
-        let all = start.iter().chain(&history.points);
-        let mut points = all.chain(&history.restored).rev();
-        points.find(|point| point.tree == tree).ok_or_else(missing)
-    };
-    let (from, to) = (point(from)?, point(to)?);
-    let store = Store::new(dir);
-    if !store.exists() {
-        return Err(missing());
-    }
-    let borrowed = borrowed(&store, dir, &place).await;
+    let between = Between::read(dir, from, to).await?.ok_or_else(missing)?;
+    let Between {
+        history,
+        store,
+        borrowed,
+        from,
+        to,
+    } = &between;
     let borrowed = borrowed.as_deref();
     let differing = store.differing(borrowed, &from.tree, &to.tree).await?;
     let mut except = store.gone(borrowed, &differing).await?;
-    except.extend(hidden(&history, from, to, &differing));
+    except.extend(hidden(history, from, to, &differing));
     let shown = store.show(borrowed, &from.tree, &to.tree, &except, PATCH);
     Ok(shown.await?.patch)
 }
 
-/// The same, for whoever can't wait in an async way.
-pub(super) fn patch_now(dir: &Path, name: &str) -> Result<String> {
+/// A file of the change between two trees that the record has, as the second one has it, by the
+/// name `<from>-<to>-<number>.txt`, where the number is its place in the list of the change. Its
+/// path and its text. Only what the patch could show too.
+async fn text(dir: &Path, name: String) -> Result<(String, String)> {
+    let missing = || Error::Invalid(format!("there is no file {name:?}"));
+    let parts = name
+        .strip_suffix(".txt")
+        .and_then(|name| name.rsplit_once('-'))
+        .and_then(|(trees, number)| Some((trees.split_once('-')?, number.parse().ok()?)));
+    let ((from, to), number): (_, usize) = parts.ok_or_else(missing)?;
+    if number >= FILES {
+        return Err(missing());
+    }
+    let between = Between::read(dir, from, to).await?.ok_or_else(missing)?;
+    let Between {
+        history,
+        store,
+        borrowed,
+        from,
+        to,
+    } = &between;
+    let borrowed = borrowed.as_deref();
+    let differing = store.differing(borrowed, &from.tree, &to.tree).await?;
+    let files = listed(&differing, from, to);
+    let (path, file) = files.iter().nth(number).ok_or_else(missing)?;
+    // The same check of the path as for the patch.
+    if file.change != "changed"
+        || file.not_shown
+        || hidden(history, from, to, &differing).contains(path)
+        || store.gone(borrowed, &differing).await?.contains(path)
+    {
+        return Err(missing());
+    }
+    let new = differing.iter().find(|one| one.path == *path);
+    let new = new.and_then(|one| one.new.as_deref()).ok_or_else(missing)?;
+    let content = store.content(borrowed, new).await?.ok_or_else(missing)?;
+    // A binary file has no lines to show.
+    if content.contains(&0) {
+        return Err(missing());
+    }
+    let text = String::from_utf8_lossy(&content).into_owned();
+    Ok((file.path.clone(), text))
+}
+
+/// Runs one of them for whoever can't wait in an async way.
+fn now<T: Send, F: Future<Output = Result<T>>>(reading: impl FnOnce() -> F + Send) -> Result<T> {
     // A thread of its own, so that it doesn't matter where this is called from.
     std::thread::scope(|scope| {
         let reading = scope.spawn(|| {
             let mut runtime = tokio::runtime::Builder::new_current_thread();
             let runtime = runtime.enable_all().build();
             let runtime = runtime.map_err(|error| Error::Git(error.to_string()))?;
-            let read = runtime.block_on(async { timeout(LIMIT, patch(dir, name)).await });
+            let read = runtime.block_on(async { timeout(LIMIT, reading()).await });
             // What still reads on another thread ends by itself, and nobody waits for it.
             runtime.shutdown_background();
             read.unwrap_or_else(|_| Err(Error::Invalid(slow())))
         });
         reading.join().expect("reading doesn't panic")
     })
+}
+
+pub(super) fn patch_now(dir: &Path, name: &str) -> Result<String> {
+    now(|| patch(dir, name.to_owned()))
+}
+
+pub(super) fn text_now(dir: &Path, name: &str) -> Result<(String, String)> {
+    now(|| text(dir, name.to_owned()))
 }
 
 #[cfg(test)]

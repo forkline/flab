@@ -1,5 +1,5 @@
 /** The change of a conversation beside it: one turn, all of it, and how one reads it. */
-import type { Page } from '@playwright/test'
+import type { Page, Request } from '@playwright/test'
 import { command, slot } from '../flab.ts'
 import { expect, test } from './base.ts'
 import { Bench } from './bench.ts'
@@ -13,6 +13,9 @@ const press = (page: Page, name: string) =>
   change(page).getByRole('button', { name, exact: true }).click()
 const lines = (page: Page, kind: string) => change(page).locator(`.code.${kind}`)
 
+const pressed = (page: Page, name: string) =>
+  change(page).getByRole('button', { name, exact: true })
+
 /** A conversation that changed the shop in two turns. */
 async function ready(page: Page, bench: Bench, count = 2) {
   fill(bench)
@@ -24,24 +27,31 @@ async function ready(page: Page, bench: Bench, count = 2) {
   }
 }
 
-test('one press shows what this turn changed, one more everything, and it follows', async ({
+test('one press shows all that changed, one more only the newest turn, and it follows', async ({
   page,
   create,
 }) => {
   const bench = await create({ talk: turns })
   await ready(page, bench, 1)
   await opener(page).click()
-  // The first press: both files of the turn, open.
+  // The first press: what leads there counts all, so it is all, open.
+  await expect(pressed(page, 'All')).toHaveAttribute('aria-pressed', 'true')
   await expect(files(page)).toHaveCount(2)
   await expect(file(page, 'src/cart.js')).toContainText('Rounded once, at the end')
   await expect(file(page, 'src/cart.test.js')).toContainText('the total is rounded once')
   await expect(lines(page, 'removed')).toHaveCount(2)
-  // The newest turn takes its place, without a press.
+  // The second press. The newest turn takes its place, without another.
+  await press(page, 'This turn')
   await write(page, 'Message 2')
   await expect(file(page, 'README.md')).toContainText('A total is rounded once')
   await expect(file(page, 'src/old-total.js')).toContainText('nobody uses this')
   await expect(files(page)).toHaveCount(2)
-  // The second press.
+  // A changed file can be read to its end meanwhile, which the patch says nothing of. The test
+  // waits for that, or it can end while something is read.
+  const reading = new Set<Request>()
+  page.on('request', (one) => void (one.url().includes('/evidence/') && reading.add(one)))
+  page.on('requestfinished', (one) => void reading.delete(one))
+  page.on('requestfailed', (one) => void reading.delete(one))
   await press(page, 'All')
   await expect(files(page)).toHaveCount(4)
   await change(page).getByRole('combobox', { name: 'An earlier turn' }).selectOption('Turn 1')
@@ -50,6 +60,7 @@ test('one press shows what this turn changed, one more everything, and it follow
   // The same button again opens no second one.
   await opener(page).click()
   await expect(slot(page, 'Change')).toHaveCount(1)
+  await expect.poll(() => reading.size).toBe(0)
 })
 
 test('a turn that works leaves the last change there, and says so', async ({ page, create }) => {
@@ -63,23 +74,118 @@ test('a turn that works leaves the last change there, and says so', async ({ pag
   })
   await ready(page, bench, 1)
   await opener(page).click()
+  await press(page, 'This turn')
   await expect(files(page)).toHaveCount(2)
   await write(page, 'Message 2')
   await expect(change(page).getByText('This turn still works.')).toBeVisible()
   await expect(files(page)).toHaveCount(2)
+  // All of it is what the turns before changed, and says what is missing.
+  await press(page, 'All')
+  await expect(change(page).getByText('This turn still works.')).toBeVisible()
+  await expect(files(page)).toHaveCount(2)
+  await press(page, 'This turn')
   bench.let('go')
   await expect(file(page, 'README.md')).toContainText('more')
   await expect(files(page)).toHaveCount(1)
-  // A turn that changed nothing shows what there is of the conversation, and the next one itself.
+  // Somebody who pressed "This turn" is told that it changed nothing.
   await write(page, 'Message 3')
-  await expect(files(page)).toHaveCount(3)
-  await expect(change(page).getByRole('button', { name: 'All', exact: true })).toHaveAttribute(
-    'aria-pressed',
-    'true',
-  )
+  await expect(change(page).getByText('This turn changed no file.')).toBeVisible()
+  await expect(pressed(page, 'This turn')).toHaveAttribute('aria-pressed', 'true')
   await write(page, 'Message 4')
   await expect(files(page)).toHaveCount(1)
   await expect(file(page, 'README.md')).toContainText('again')
+})
+
+test('the name of a file in an answer shows what the newest turn did to it', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [
+      turns[0] ?? [],
+      [{ run: 'echo more >> README.md' }, { say: 'I wrote it in `README.md`.' }],
+      [{ say: 'Nothing to do.' }],
+    ],
+  })
+  await ready(page, bench, 2)
+  await talk(page).getByRole('link', { name: 'README.md' }).click()
+  await expect(pressed(page, 'This turn')).toHaveAttribute('aria-pressed', 'true')
+  await expect(files(page)).toHaveCount(1)
+  // After a turn that changed nothing it is all of it, and nobody is told so.
+  await write(page, 'Message 3')
+  await ended(bench, 3)
+  await page.reload()
+  await talk(page).getByRole('link', { name: 'README.md' }).click()
+  await expect(pressed(page, 'All')).toHaveAttribute('aria-pressed', 'true')
+  await expect(files(page)).toHaveCount(3)
+  await expect(change(page).getByText('This turn changed no file.')).toHaveCount(0)
+})
+
+test('the lines that are as before are shown in their place, from the tree of the change', async ({
+  page,
+  create,
+}) => {
+  const run = "sed -i -e 's/^row 100$/changed 100/' -e 's/^row 160$/changed 160/' src/long.txt"
+  const bench = await create({ talk: [[{ run }, { say: 'Done.' }]] })
+  const rows = Array.from({ length: 200 }, (_, index) => `row ${index + 1}\n`)
+  bench.write('shop/src/long.txt', rows.join(''))
+  bench.commit('shop')
+  await bench.serve()
+  await openTalk(page, bench)
+  await choosePlace(page, /^In my own folder/)
+  await write(page, 'Message 1')
+  await ended(bench, 1)
+  // The file is another one now than the change is about.
+  bench.write('shop/src/long.txt', 'something else\n'.repeat(200))
+  await opener(page).click()
+  const row = (words: string) =>
+    change(page)
+      .locator('.row')
+      .filter({ has: page.getByText(words, { exact: true }) })
+  const gap = (lines: number) => pressed(page, `${lines} lines as before`)
+  const topOf = async (words: string) => (await row(words).boundingBox())?.y
+
+  // In the middle, with the keyboard: twenty lines from each end, below what is above them.
+  const above = await topOf('row 103')
+  await gap(53).focus()
+  await page.keyboard.press('Enter')
+  await expect(row('row 123')).toBeVisible()
+  await expect(row('row 137')).toBeVisible()
+  await expect(row('row 124')).toHaveCount(0)
+  await expect(numberOf(page, 'src/long.txt', 'line 104')).toBeFocused()
+  expect(await topOf('row 103')).toBe(above)
+  await gap(13).focus()
+  await page.keyboard.press('Enter')
+  await expect(row('row 130')).toBeVisible()
+  await expect(gap(13)).toHaveCount(0)
+  await expect(numberOf(page, 'src/long.txt', 'line 124')).toBeFocused()
+
+  // At the beginning, where nothing is above, what is below stays.
+  await gap(96).scrollIntoViewIfNeeded()
+  await change(page)
+    .getByRole('main')
+    .evaluate((main) => (main.scrollTop = 0))
+  const below = await topOf('row 97')
+  await gap(96).click()
+  await expect(row('row 96')).toBeVisible()
+  await expect(gap(56)).toBeVisible()
+  expect(await topOf('row 97')).toBe(below)
+  await expect(row('row 1')).toHaveCount(1)
+
+  // After the last change, which the patch says nothing of.
+  await gap(37).click()
+  await expect(row('row 200')).toHaveCount(1)
+  await expect(gap(37)).toHaveCount(0)
+  await expect(change(page).getByText('something else')).toHaveCount(0)
+
+  // A comment on one of them brings its lines back.
+  await numberOf(page, 'src/long.txt', 'line 110').click()
+  await page.keyboard.type('Why this one?')
+  await page.keyboard.press('Enter')
+  await expect(going(page).getByText('Why this one?')).toBeVisible()
+  await page.reload()
+  await expect(change(page).getByRole('button', { name: 'Why this one?' })).toBeVisible()
+  await expect(row('row 110')).toBeVisible()
 })
 
 test('one reads it in two columns, without white space, and finds words', async ({
@@ -168,12 +274,15 @@ test('of many files one unfolds what one reads, and it stays so', async ({ page,
   // The same change is read again when something else about the conversation is new.
   await press(page, 'Leave out white space')
   await expect(change(page).locator('.file > .lines:visible')).toHaveCount(1)
-  // Long lines go on to the right in a narrow panel, until somebody wants them broken.
-  const breaks = change(page).getByRole('button', { name: 'Break long lines' })
-  await expect(breaks).toHaveAttribute('aria-pressed', 'false')
-  await breaks.click()
+  // Long lines are broken, also beside a wide window, until somebody wants them to go on.
+  const breaks = pressed(page, 'Break long lines')
   await expect(breaks).toHaveAttribute('aria-pressed', 'true')
+  await breaks.click()
+  await page.reload()
+  await opener(page).click()
+  await expect(breaks).toHaveAttribute('aria-pressed', 'false')
   // A turn with little in it is open.
+  await press(page, 'This turn')
   await write(page, 'Message 2')
   await expect(files(page)).toHaveCount(1)
   await expect(file(page, 'README.md')).toContainText('more')

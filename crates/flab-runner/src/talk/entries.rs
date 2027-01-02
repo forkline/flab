@@ -1180,6 +1180,10 @@ pub fn evidence(dir: &Path, place: &str, name: &str) -> Result<Long> {
         return Ok(Long::Change(String::from_utf8_lossy(&patch).into_owned()));
     }
     if place == "changes" {
+        if name.ends_with(".txt") {
+            let (name, text) = super::turns::text_now(dir, name)?;
+            return Ok(Long::Text { name, text });
+        }
         return super::turns::patch_now(dir, name).map(Long::Change);
     }
     if let Some(number) = number("along-", ".txt") {

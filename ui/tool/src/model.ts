@@ -1180,6 +1180,13 @@ export interface Changes {
   notes?: string[]
   /** The change as Git writes it. It can be large, and `view.read` gives it in parts. */
   patch?: Ref<'flab/evidence'>
+  /**
+   * All lines that a changed file has after the change, by its path. `view.read` gives them in parts,
+   * as `text`. Only for a file of this change, and not for a very large one.
+   */
+  whole?: Record<string, Ref<'flab/evidence'>>
+  /** Only for a whole conversation: its latest turn has no end yet, so its change isn't in it. */
+  behind?: boolean
 }
 
 export interface ChangedFile {
