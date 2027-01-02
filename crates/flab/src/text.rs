@@ -996,6 +996,15 @@ mod tests {
     }
 
     #[test]
+    fn a_limit_is_said_with_its_time_on_this_clock() {
+        let until = "2026-12-24T15:00:00Z";
+        let time: Timestamp = until.parse().expect("it is a time");
+        let time = time.to_zoned(TimeZone::system()).strftime("%H:%M");
+        assert_eq!(limit(Some(until)), format!("  Limit until {time}\n\n"));
+        assert_eq!(limit(None), "  The limit is reached\n\n");
+    }
+
+    #[test]
     fn test_context_text_returns_empty_for_no_entries() {
         let text = context_text(&[]);
         assert_eq!(text, "");

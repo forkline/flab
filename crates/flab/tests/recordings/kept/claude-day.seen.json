@@ -1,0 +1,251 @@
+{
+  "entries": [
+    {
+      "n": 1,
+      "agent": "main",
+      "type": "message",
+      "id": "m1",
+      "turn": 1,
+      "text": "What does hello.txt say?"
+    },
+    {
+      "n": 2,
+      "agent": "main",
+      "type": "tool",
+      "title": "Read hello.txt",
+      "state": "completed",
+      "path": "hello.txt",
+      "kind": "read",
+      "output": "1\thello from a file\n2\t"
+    },
+    {
+      "n": 3,
+      "agent": "main",
+      "type": "answer",
+      "text": "The file says hello."
+    },
+    {
+      "n": 4,
+      "agent": "main",
+      "type": "message",
+      "id": "m2",
+      "turn": 2,
+      "text": "Make a file."
+    },
+    {
+      "n": 5,
+      "agent": "main",
+      "type": "tool",
+      "title": "test",
+      "state": "completed",
+      "command": "echo made > made.txt",
+      "kind": "execute",
+      "output": "(Bash completed with no output)"
+    },
+    {
+      "n": 6,
+      "agent": "main",
+      "type": "permission",
+      "id": "r1",
+      "state": "allowed",
+      "title": "test",
+      "kind": "execute",
+      "command": "echo made > made.txt",
+      "answer": "once"
+    },
+    {
+      "n": 7,
+      "agent": "main",
+      "type": "answer",
+      "text": "I made the file."
+    },
+    {
+      "n": 8,
+      "agent": "main",
+      "type": "message",
+      "id": "m3",
+      "turn": 3,
+      "text": "Ask me which color."
+    },
+    {
+      "n": 9,
+      "agent": "main",
+      "type": "tool",
+      "title": "AskUserQuestion",
+      "state": "completed",
+      "kind": "other",
+      "output": "Your questions have been answered: \"Which color?\"=\"Red\". You can now continue with these answers in mind."
+    },
+    {
+      "n": 10,
+      "agent": "main",
+      "type": "form",
+      "id": "r2",
+      "state": "answered",
+      "title": "Which color?",
+      "values": {
+        "q0": "Red"
+      }
+    },
+    {
+      "n": 11,
+      "agent": "main",
+      "type": "answer",
+      "text": "Then it is red."
+    },
+    {
+      "n": 12,
+      "agent": "main",
+      "type": "message",
+      "id": "m4",
+      "turn": 4,
+      "text": "Keep a list of what you do."
+    },
+    {
+      "n": 13,
+      "agent": "main",
+      "type": "tool",
+      "title": "TodoWrite",
+      "state": "completed",
+      "kind": "other",
+      "output": "Todos have been modified successfully. Ensure that you continue to use the todo list to track your progress. Please proceed with the current tasks if applicable"
+    },
+    {
+      "n": 14,
+      "agent": "main",
+      "type": "tool",
+      "title": "TodoWrite",
+      "state": "completed",
+      "kind": "other",
+      "output": "Todos have been modified successfully. Ensure that you continue to use the todo list to track your progress. Please proceed with the current tasks if applicable"
+    },
+    {
+      "n": 15,
+      "agent": "main",
+      "type": "answer",
+      "text": "The list is on its way."
+    },
+    {
+      "n": 16,
+      "agent": "main",
+      "type": "message",
+      "id": "m5",
+      "turn": 5,
+      "text": "What is this?",
+      "pictures": [
+        {
+          "id": "shown1",
+          "mime": "image/png",
+          "bytes": 79,
+          "width": 16,
+          "height": 16,
+          "name": "square.png"
+        }
+      ]
+    },
+    {
+      "n": 17,
+      "agent": "main",
+      "type": "answer",
+      "text": "A red square."
+    },
+    {
+      "n": 18,
+      "agent": "main",
+      "type": "note",
+      "what": "model",
+      "text": "haiku"
+    },
+    {
+      "n": 19,
+      "agent": "main",
+      "type": "message",
+      "id": "m6",
+      "turn": 6,
+      "text": "Make another file."
+    },
+    {
+      "n": 20,
+      "agent": "main",
+      "type": "tool",
+      "title": "test",
+      "state": "completed",
+      "command": "echo free > free.txt",
+      "kind": "execute",
+      "output": "(Bash completed with no output)"
+    },
+    {
+      "n": 21,
+      "agent": "main",
+      "type": "answer",
+      "text": "I didn't have to ask."
+    },
+    {
+      "n": 22,
+      "agent": "main",
+      "type": "message",
+      "id": "m7",
+      "turn": 7,
+      "text": "/compact"
+    },
+    {
+      "n": 23,
+      "agent": "main",
+      "type": "note",
+      "what": "summary"
+    },
+    {
+      "n": 24,
+      "agent": "main",
+      "type": "message",
+      "id": "m8",
+      "turn": 8,
+      "text": "Wait a while."
+    },
+    {
+      "n": 25,
+      "agent": "main",
+      "type": "tool",
+      "title": "test",
+      "state": "failed",
+      "command": "sleep 30",
+      "kind": "execute",
+      "output": "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file). STOP wha…"
+    },
+    {
+      "n": 26,
+      "agent": "main",
+      "type": "note",
+      "what": "stopped"
+    }
+  ],
+  "title": "What does hello.txt say?",
+  "state": "ready",
+  "model": "haiku",
+  "mode": "acceptEdits",
+  "tasks": {
+    "entries": [
+      {
+        "text": "Read it",
+        "status": "completed"
+      },
+      {
+        "text": "Write it",
+        "status": "in_progress"
+      }
+    ]
+  },
+  "engine": "Claude Code",
+  "operations": {
+    "choose_mode": "can",
+    "choose_model": "can",
+    "continue_session": "can",
+    "delete_session": "cannot",
+    "list_tasks": "can",
+    "say_if_working": "cannot",
+    "show_agents": "can",
+    "take_pictures": "can",
+    "tell_limits": "can",
+    "tell_summaries": "can"
+  }
+}

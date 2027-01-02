@@ -99,6 +99,8 @@ It comes from the command, the answer to `initialize` and the answer that opens 
 
 Each thing that isn't as described is one line, with the engine, its version and the operation. The checks name no engine.
 
+**What both engines say in a whole conversation is kept as a recording,** in `crates/flab/tests/recordings/`, and the ordinary tests play it again without an engine. What is compared is what a person would see: the entries of the conversation and what Flab says about it. `just record-engines` makes them again with the installed programs, a scripted model and no account, so a change of an engine shows as a change of what is seen. Paths, ids and times are replaced, long texts are cut, and a test fails if a recording holds anything that looks private ([experiment 165](../experiments/0165-recordings-of-the-real-engines.md)).
+
 - **What each engine says about itself is asked of the real one too,** through `flab serve`, without a sign-in and with a made-up key, before and after a press: its version, what Flab says about the sign-in, that nothing it started still runs and that nothing was written beside the temporary home in the test's own folder.
 - **A new harness** needs its adapter, its file in `harness/` and its entry in `crates/flab/tests/harnesses/main.rs`: how to start it, its settings for a scripted model, and how that model calls its tools.
 - **Two places outside of `harness/` still know what an engine sends,** in `crates/flab-runner/src/`. A new harness that speaks plain ACP needs neither, but then this holds:

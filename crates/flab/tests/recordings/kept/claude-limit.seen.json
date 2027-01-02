@@ -1,0 +1,45 @@
+{
+  "entries": [
+    {
+      "n": 1,
+      "agent": "main",
+      "type": "message",
+      "id": "m1",
+      "turn": 1,
+      "text": "Say hello."
+    },
+    {
+      "n": 2,
+      "agent": "main",
+      "type": "answer",
+      "text": "You've hit your 5-hour limit · resets 1:58pm (Europe/Madrid)"
+    },
+    {
+      "n": 3,
+      "agent": "main",
+      "type": "note",
+      "what": "limit",
+      "until": "a time"
+    }
+  ],
+  "title": "Say hello.",
+  "state": "ready",
+  "model": "sonnet",
+  "mode": "default",
+  "tasks": {
+    "entries": []
+  },
+  "engine": "Claude Code",
+  "operations": {
+    "choose_mode": "can",
+    "choose_model": "can",
+    "continue_session": "can",
+    "delete_session": "cannot",
+    "list_tasks": "can",
+    "say_if_working": "cannot",
+    "show_agents": "can",
+    "take_pictures": "can",
+    "tell_limits": "can",
+    "tell_summaries": "can"
+  }
+}
