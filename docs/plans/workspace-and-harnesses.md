@@ -148,7 +148,7 @@ Sizes are changed lines with tests, and guesses. Each part can be built, reviewe
 | H2 | The core, the page and the terminal read the description | 400 | H1 | Merged |
 | H3 | One set of tests for all harnesses. What a description promises has to pass, and what it denies has to be refused. The checks on GitHub install OpenCode, and there a test that is skipped fails. The real `claude` takes part without an account, with a scripted model that speaks `/v1/messages`. That changes [0100](../decisions/0100-claude-code-through-an-adapter-of-flabs-own.md), whose tests never used the real one. | 500 | H1 | Merged |
 | H4 | Version and sign-in of every engine, and how well that version was tried. Setup tries every engine that it finds, and not only one. | 380 | H1 | Merged |
-| H15 | The mode is in view before the first message, also in the first conversation with an engine. "As in its settings" says what it means there. | 200 | H2 | Open |
+| H15 | The mode is in view before the first message, also in the first conversation with an engine. "As in its settings" says what it means there. | 200 | H2 | Merged |
 | H16 | An approval that reads easily: the path once and from the repository on, no words that only the engine uses, a limited height, and its buttons always in view. The number of the line is the real one, and a missing line break at the end is named only where it is missing. | 200 | 0b | Merged |
 
 **You can:** leave five agents working, look away, and be called to the right one.
@@ -167,7 +167,7 @@ W21 left these for later:
 
 | Part | What | Size | Needs | State |
 | --- | --- | --- | --- | --- |
-| W5 | The whole change of a conversation and of each turn, as evidence. The runner keeps a Git tree after each turn. | 400 | 0b | Open. [How](../decisions/0061-a-conversation.md#the-change-of-each-turn). |
+| W5 | The whole change of a conversation and of each turn, as evidence. The runner keeps a Git tree after each turn. | 400 | 0b | Merged. [How](../decisions/0061-a-conversation.md#the-change-of-each-turn). |
 | W6 | A tool that shows it: files, one or two columns, white space, find. It follows the conversation that is open. The files are open at first. "This turn" and "all" are in view, and "this turn" follows the newest one. In a narrow window the list gives way to it. | 600 | W5, W19 | Open |
 | W8 | Comments on lines. They collect as cards at the field, with file and line, go as one message together with text and pictures, and stay visible in it. Which files you have seen. | 500 | W6 | Open |
 | W22 | Reading an answer: the steps of a finished turn fold into one line, as [the conversation window](conversation-window.md#what-there-is-and-what-became-of-it) has decided, coloured code, and an answered question stands there with its answer, for both engines | 400 | 0b | Open |

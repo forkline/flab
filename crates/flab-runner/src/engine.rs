@@ -53,8 +53,19 @@ pub struct Engine<'a> {
     pub forms: bool,
     /// Flab's server tells it that it can write `flab` blocks. For the record.
     pub blocks: bool,
-    /// Flab's data folder, to keep there which models it offers. See [`crate::models`].
-    pub keeps: Option<&'a Path>,
+    pub keeps: Option<Keep<'a>>,
+}
+
+/// To keep which models an engine offers and in which mode it begins. See [`crate::models`].
+#[derive(Clone, Copy)]
+pub struct Keep<'a> {
+    /// Flab's data folder.
+    pub data: &'a Path,
+    /// Where the engine works, if that says something about later sessions.
+    pub spot: Option<&'a models::Spot>,
+    /// The mode in which a new session begins is kept by [`Session::keep_mode`], and not when it is
+    /// opened: another model can bring another mode.
+    pub mode_later: bool,
 }
 
 /// How the time with an engine ended.
@@ -127,8 +138,8 @@ impl Engine<'_> {
         self.recorder
             .record(Event::EngineStarted { pid: process.id() })?;
 
-        let keeps = self.keeps.map(|data| Keeps {
-            data,
+        let keeps = self.keeps.map(|keep| Keeps {
+            keep,
             command: self.command,
             path: program.or_else(|| models::program_path(&now[0])),
         });
@@ -337,7 +348,7 @@ pub struct Connected<'a> {
 
 /// Where to keep which models the engine offers, and what tells it apart.
 struct Keeps<'a> {
-    data: &'a Path,
+    keep: Keep<'a>,
     command: &'a [String],
     path: Option<PathBuf>,
 }
@@ -439,16 +450,21 @@ impl<'a> Connected<'a> {
             harness: Some(description.clone()),
         })?;
         self.live.open(&id);
+        let keeps = self.keeps.as_ref();
+        let later = keeps.filter(|one| is_new && one.keep.mode_later);
+        let later = later.map(|one| (one.keep, one.command));
         if let Some(keeps) = self.keeps {
             let info = about.agent_info.as_ref();
             let heard = models::Heard {
                 command: keeps.command,
+                spot: keeps.keep.spot,
                 path: keeps.path,
                 version: info.map(|info| format!("{} {}", info.name, info.version)),
                 options: options.as_deref(),
                 is_new,
+                mode_later: keeps.keep.mode_later,
             };
-            models::keep(keeps.data, heard);
+            models::keep(keeps.keep.data, heard);
         }
         let unlisted = access.filter(|access| !access.is_listed());
         if let Some((access, (limit, read))) = unlisted.zip(harness.waits_for_tools()) {
@@ -470,6 +486,7 @@ impl<'a> Connected<'a> {
             description,
             can_ask: false,
             opened: Mutex::default(),
+            keeps_mode: Mutex::new(later),
         })
     }
 }
@@ -541,6 +558,8 @@ pub struct Session<'a> {
     can_ask: bool,
     /// Sessions of subagents that this client opened, to ask about them.
     opened: Mutex<HashSet<String>>,
+    /// Where the mode in which it began is still to be kept, for this command.
+    keeps_mode: Mutex<Option<(Keep<'a>, &'a [String])>>,
 }
 
 /// The answer to a prompt.
@@ -705,6 +724,23 @@ impl Session<'_> {
         Err(internal(format!("asked for {name} {wanted}, got {got:?}")))
     }
 
+    /// Keeps the mode in which it is now as the one of the engine's settings, once. For a new session
+    /// that has its model, and in which nobody chose a mode.
+    pub fn keep_mode(&self) {
+        let later = self
+            .keeps_mode
+            .lock()
+            .expect("no panic while locked")
+            .take();
+        if let Some((keep, command)) = later {
+            let now = models::Begins {
+                mode: self.mode(),
+                modes: self.modes(),
+            };
+            models::keep_mode(keep.data, command, keep.spot, now);
+        }
+    }
+
     /// Finds out whether the engine can say who works. Only before the first prompt: nothing works
     /// yet, so an engine that says something else can't be asked.
     pub async fn learn_to_ask(&mut self) {
@@ -836,7 +872,12 @@ impl Turn<'_> {
             // Only for a run that Flab started, whose folder is in its data folder.
             keeps: self
                 .access
-                .and_then(|_| models::data_of(self.recorder.run_dir())),
+                .and_then(|_| models::data_of(self.recorder.run_dir()))
+                .map(|data| Keep {
+                    data,
+                    spot: None,
+                    mode_later: false,
+                }),
         };
         let live = Live::default();
         let refused = Mutex::new(None);
@@ -1109,7 +1150,7 @@ fn current_choice<'a>(
     choices.find(|choice| choice.value == select.current_value)
 }
 
-fn mode_of(options: Option<&[SessionConfigOption]>) -> Option<Mode> {
+pub(crate) fn mode_of(options: Option<&[SessionConfigOption]>) -> Option<Mode> {
     let select = select(options, "mode")?;
     Some(match current_choice(options, "mode") {
         Some(choice) => mode_from(choice),
@@ -1122,7 +1163,7 @@ fn mode_of(options: Option<&[SessionConfigOption]>) -> Option<Mode> {
     })
 }
 
-fn modes_of(options: Option<&[SessionConfigOption]>) -> Vec<Mode> {
+pub(crate) fn modes_of(options: Option<&[SessionConfigOption]>) -> Vec<Mode> {
     let choices = select(options, "mode").map(choices_of).unwrap_or_default();
     let modes = choices.into_iter().take(MOST_MODES).map(mode_from);
     modes.collect()
@@ -1132,7 +1173,7 @@ fn mode_from(choice: &SessionConfigSelectOption) -> Mode {
     let meta = |key| choice.meta.as_ref().and_then(|meta| meta.get(key));
     Mode {
         mode: short(&choice.value.0),
-        name: Some(short(&choice.name)),
+        name: models::shown(&choice.name, 100),
         asks: meta("flab/asks").and_then(Value::as_str).map(short),
         paid: meta("flab/paidByUse").and_then(Value::as_bool) == Some(true),
     }

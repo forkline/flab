@@ -15,7 +15,7 @@ use super::form;
 use super::pictures::{
     MOST_BYTES_IN_A_CONVERSATION, MOST_IN_A_CONVERSATION, MOST_IN_A_MESSAGE, Picture, megabytes,
 };
-use super::said::{Card, Choice, Conversation, Place, SAID, Said, Tail, What};
+use super::said::{Card, Choice, Conversation, Place, SAID, Said, ShownMode, Tail, What};
 use super::same::{Covers, Same};
 use super::shows::Shows;
 use super::started::{Started, Starts};
@@ -25,7 +25,7 @@ use crate::agents::{Agent, AgentState, Agents, Span, SpanState, Speaker};
 use crate::engine;
 use crate::harness::opencode::is_placeholder_title;
 use crate::harness::{self, Description};
-use crate::models::{LONGEST_DESCRIPTION, fits, shown};
+use crate::models::{self, LONGEST_DESCRIPTION, fits, shown};
 use crate::record::{self, Cost, Event, Mode, Moment, Opened, Tokens, TreeMoment};
 use crate::run::Branch;
 use crate::{Error, Result};
@@ -132,6 +132,9 @@ pub struct Report {
     /// The mode that was chosen for it, if it only counts from the next message on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub chosen_mode: Option<String>,
+    /// What the person read about its mode before the first message.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub shown_mode: Option<ShownMode>,
     /// What the engine of its latest session is, and what it can do.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub harness: Option<Description>,
@@ -1378,6 +1381,63 @@ impl Talk {
             .filter(|(from, _)| self.mode_from.as_deref() != Some(from))
     }
 
+    /// No message went out yet and nobody chose a mode, so the engine is to be in the one in which it
+    /// begins by itself.
+    pub fn takes_own_mode(&self) -> bool {
+        self.turn() == 0 && self.chosen_mode().is_none()
+    }
+
+    /// Why the first message waits, if the session is in this mode and the person read something else
+    /// before they sent it. Only a mode that they choose then lets it go, also if it is this one.
+    /// `offered` are all modes of the session.
+    pub fn unexpected(&self, now: Option<&Mode>, offered: &[Mode]) -> Option<String> {
+        let shown = self.about.engine.shown_mode.as_ref()?;
+        if !self.takes_own_mode() {
+            return None;
+        }
+        // Longer than a name, because the field can say one with words of its own around it.
+        let words = |text: &str| models::in_quotes(text, 200);
+        let Some(now) = now else {
+            let ShownMode::Mode { words: read, .. } = shown else {
+                return None;
+            };
+            let read = words(read);
+            return Some(format!(
+                "the engine has no modes now, and the field said “{read}”"
+            ));
+        };
+        let asks = now.asks.as_deref();
+        let field = match shown {
+            ShownMode::Mode { mode, asks, .. } if (mode, asks) == (&now.mode, &now.asks) => {
+                return None;
+            }
+            // Of an engine that says it about none of its modes, there is nothing more to learn.
+            ShownMode::Unknown {}
+                if asks == Some("changes") || offered.iter().all(|one| one.asks.is_none()) =>
+            {
+                return None;
+            }
+            ShownMode::Mode { words: read, .. } => format!("said “{}”", words(read)),
+            ShownMode::None {} => "said that it has none".to_owned(),
+            ShownMode::Unknown {} => "couldn't say it".to_owned(),
+        };
+        let does = match asks {
+            Some("changes") => "asks before changes",
+            Some("files") => "changes files without asking",
+            Some("never") => "asks nothing",
+            _ => "doesn't say how much it asks",
+        };
+        let name = words(now.name.as_deref().unwrap_or(&now.mode));
+        let does = match name.to_lowercase() == does {
+            true => String::new(),
+            false => format!(", which {does}"),
+        };
+        // The page knows these words, and offers to send it in this mode.
+        Some(format!(
+            "the engine began in the mode “{name}”{does}, and the field {field}"
+        ))
+    }
+
     /// The model that a person wants. The outer value is missing if nobody said anything about it.
     pub fn wanted_model(&self) -> Option<&str> {
         let mut lines = self.said().rev();
@@ -1988,6 +2048,7 @@ impl Talk {
             chosen_model: self.wanted_model().map(str::to_owned),
             mode: self.mode.clone(),
             chosen_mode: self.wanted_mode().map(|(_, mode)| mode.to_owned()),
+            shown_mode: self.about.engine.shown_mode.clone(),
             harness: self.harness.clone(),
             opened: self.opened.clone(),
             commands: self.commands.clone(),

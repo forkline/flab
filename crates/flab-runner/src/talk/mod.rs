@@ -55,7 +55,7 @@ pub use pictures::{
 pub use runner::{Context, LOOK, work};
 pub use said::{
     Automation, Card, Choice, Conversation, ELSEWHERE, Engine, Makes, NOTES, Place, Prompt,
-    READ_NOTES, Said, What, create, load as said, mark, prompt, say, say_unchanged,
+    READ_NOTES, Said, ShownMode, What, create, load as said, mark, prompt, say, say_unchanged,
     say_with_pictures,
 };
 pub use same::Covers;

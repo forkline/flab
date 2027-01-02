@@ -79,7 +79,7 @@ If nobody answers for a first message, the page sends it again by itself only wh
 
 The page also sends the folder that it shows. The core never works there because of that: the folder is always the one that your settings name. If that is another one than the page showed, the core says both and begins nothing, and the page looks again.
 
-It keeps its key, also after the page was opened again, so the core knows a message that had arrived. The core keeps what each conversation was asked for with: the place with its repository, folder, commit and files, the engine, the model, the mode and the workspace, as they came. It compares that, and not what became of it, because a default or the checkout can have moved on since.
+It keeps its key, also after the page was opened again, so the core knows a message that had arrived. The core keeps what each conversation was asked for with: the place with its repository, folder, commit and files, the engine, the model, the mode and the workspace, as they came. It compares that, and not what became of it, because a default or the checkout can have moved on since. What the field [said about a mode](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field) that you didn't choose isn't compared either, because Flab can learn it between two tries. What it said at the first one counts.
 
 | The same key comes with | What the core does |
 | --- | --- |

@@ -454,6 +454,57 @@ fn a_held_message_keeps_its_picture_until_it_goes() {
 }
 
 #[test]
+fn a_first_message_that_waits_for_its_mode_keeps_its_picture_and_what_the_field_said() {
+    let bench = Bench::talking(&takes_pictures(2));
+    let modes = json!({"current": "free", "choices": [
+        {"value": "ask", "name": "Ask", "_meta": {"flab/asks": "changes"}},
+        {"value": "free", "name": "Free", "_meta": {"flab/asks": "never"}},
+    ]});
+    fs::write(bench.path("modes"), modes.to_string()).unwrap();
+    bench.change_settings(|settings| {
+        let file = format!("modes={}", bench.path("modes").display());
+        let command = settings["engines"]["opencode"].as_array_mut().unwrap();
+        command.push(file.into());
+    });
+    let server = bench.serve();
+    let picture = add(&server, &gif(5, 5));
+    let shown =
+        json!({"type": "mode", "mode": "ask", "asks": "changes", "words": "Asks before changes"});
+    let new = json!({"text": "Look", "pictures": [picture], "shown_mode": shown, "key": "k1"});
+    let own = id(&server.post("/api/conversations", &new));
+    let path = format!("/api/conversations/{own}");
+    let mut about = Value::Null;
+    wait_until("the message to be held", || {
+        about = server.get(&path);
+        !about["held"].is_null()
+    });
+    let why = "the engine began in the mode “Free”, which asks nothing, and the field said “Asks \
+               before changes”";
+    assert_eq!(about["held"], why);
+    // Sent again, as after an answer that got lost: both are still there, and it still waits.
+    for about in [about, server.post("/api/conversations", &new)] {
+        assert_eq!((&about["held"], &about["turn"]), (&json!(why), &json!(0)));
+        assert_eq!(about["shown_mode"], shown);
+        assert_eq!(about["waiting"][0]["pictures"][0]["id"], picture.as_str());
+    }
+    assert_eq!(engine_got(&bench), Vec::<Value>::new());
+
+    // The mode that the person chooses lets it go, with its picture.
+    server.post(&format!("{path}/change"), &json!({"mode": "ask"}));
+    let mut about = Value::Null;
+    wait_until("the message to have gone", || {
+        about = server.get(&path);
+        about["turn"] == 1 && about["state"] == "ready"
+    });
+    assert_eq!(about["mode"]["mode"], "ask");
+    assert_eq!(engine_got(&bench).len(), 1);
+    assert_eq!(
+        messages(&server, &own)[0]["pictures"][0]["id"],
+        picture.as_str()
+    );
+}
+
+#[test]
 fn an_engine_that_takes_no_pictures_gets_none_and_the_person_is_told() {
     let bench = Bench::talking(&json!([[{"say": "done"}], [{"say": "done"}]]));
     let server = bench.serve();

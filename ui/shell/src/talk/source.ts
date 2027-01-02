@@ -40,6 +40,8 @@ export interface Where {
   in_folder: ConversationSummary[]
   /** One entry for each harness that would start or use something from it without asking. */
   starts?: RepositoryStarts[]
+  /** How the latest new session of each engine began here, by the name of the engine. */
+  begins?: Record<string, { copy?: Begins; folder?: Begins }>
 }
 
 export interface RepositoryStarts {
@@ -98,6 +100,8 @@ export interface NewTalk {
   model?: string | undefined
   /** As the engine calls it. By default, the one of the engine's own settings. */
   mode?: string | undefined
+  /** What the field said about it, if the person chose none. The message waits if that was wrong. */
+  shown_mode?: ShownMode | undefined
   /** By default the first words of the message. */
   title?: string | undefined
   /** The same one for the same wish, so that asking again can't start a second one. */
@@ -321,6 +325,17 @@ export type How = 'delete' | 'remove-copy'
 /** How much an engine does without a question, as it calls it. */
 export type Mode = NonNullable<Conversation['mode']>
 
+/** What the person reads about the mode in which a conversation will begin. */
+export type ShownMode = NonNullable<Conversation['shown_mode']>
+
+/** How a new session began, before anybody chose a mode. */
+export interface Begins {
+  /** Missing if the engine has no modes. */
+  mode?: Mode
+  /** Those to choose from. */
+  modes?: Mode[]
+}
+
 export interface Engines {
   engines: string[]
   default: string
@@ -338,6 +353,8 @@ export interface EngineAbout {
   last_mode?: Conversation['mode']
   /** What could be chosen then. */
   modes?: Mode[]
+  /** The mode in which it begins by its own settings. Missing if Flab never heard it. */
+  begins?: { last: Begins; empty?: Begins }
   /** The program that it needs, if that isn't on the computer of Flab. */
   missing?: string
   harness?: Described
@@ -424,11 +441,10 @@ export interface Talks {
   change(
     id: string,
     change:
-      | { take_back: string }
+      | { take_back: string; mode?: string; model?: string }
       | { forget: string }
       | { works_on: string | null }
-      | { model: string | null }
-      | { mode: string }
+      | { model?: string | null; mode?: string }
       | { title: string },
   ): Promise<Talked>
   /** The person doesn’t want this tool, as its agent shows it now. */

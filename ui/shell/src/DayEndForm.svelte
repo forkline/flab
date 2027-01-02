@@ -6,10 +6,10 @@
 import type { Product } from '@forkline/flab-tool'
 import { untrack } from 'svelte'
 import type { EndOfDay, FlabApi, OwnPlace, Weekday } from './api.ts'
+import { lastModeOf } from './talk/mode.ts'
 import Starts from './talk/Starts.svelte'
 import type { EngineAbout, Where } from './talk/source.ts'
 import { startsOf } from './talk/starts.ts'
-import { lastModeOf } from './talk/words.ts'
 import { visibly } from './visibly.ts'
 
 interface Props {

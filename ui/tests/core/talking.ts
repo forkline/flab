@@ -16,6 +16,10 @@ export const status = (page: Page) => strip(page).locator('.status')
 
 /** The engine and the model, in the field, and the list that opens there. */
 export const choice = (page: Page) => press(page, /^Engine and model: /)
+/** What the field says of a mode if the engine doesn't say how much it asks in it. */
+export const silent = (name: string) => `Unknown how much it asks (its mode “${name}”)`
+/** The button at the message that waits, which names the mode in which it goes. */
+export const sendsIn = /^Send (it|both|all \d+) in “/
 export const menu = (page: Page) => strip(page).getByRole('dialog', { name: 'Engine and model' })
 
 export async function openChoice(page: Page) {
@@ -187,6 +191,15 @@ export async function readAll(page: Page) {
     await page.mouse.wheel(0, 40)
     await expect(card.locator('.answers [aria-disabled="true"]')).toHaveCount(0, { timeout: 100 })
   }).toPass({ intervals: [50], timeout: 30_000 })
+}
+
+/** An engine that starts while `go` is there, and ends by itself if a test fails before that. */
+export function gated(bench: Bench, command: string[]) {
+  const wait = `for i in $(seq 3000); do test -e '${bench.path('go')}' && break; sleep 0.02; done; exec "$0" "$@"`
+  bench.changeSettings({
+    engines: { opencode: ['sh', '-c', wait, ...command] },
+  })
+  bench.let('go')
 }
 
 /**

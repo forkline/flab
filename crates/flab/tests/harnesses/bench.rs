@@ -461,6 +461,7 @@ impl<'a> Chat<'a> {
                 command: (harness.command)(chat.dir.path()),
                 model: harness.model.map(str::to_owned),
                 mode: None,
+                shown_mode: None,
             },
         };
         talk::create(&chat.run_dir(), &about).map_err(|error| error.to_string())?;

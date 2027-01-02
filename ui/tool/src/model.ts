@@ -1047,8 +1047,8 @@ export interface ConversationSummary {
 /**
  * Everything about a conversation but what was said and done: see `view.entries`. If its folder
  * can't be read, only what is in the summary is there. A tool that isn't Flab's own gets no
- * `chosen_model`, `chosen_mode`, `allowed`, `runs_on`, `commands`, `elsewhere`, `kept_diff` and
- * `lost`, and less of `opened`, `waiting`, `open` and `place`.
+ * `chosen_model`, `chosen_mode`, `shown_mode`, `allowed`, `runs_on`, `commands`, `elsewhere`,
+ * `kept_diff` and `lost`, and less of `opened`, `waiting`, `open` and `place`.
  */
 export interface Conversation extends ConversationSummary, Partial<ConversationDetails> {}
 
@@ -1091,6 +1091,11 @@ export interface ConversationDetails {
   chosen_model?: string
   /** The mode that was chosen for it, if its engine only gets it with the next message. */
   chosen_mode?: string
+  /** What the person read about its mode before the first message, if they chose none. */
+  shown_mode?:
+    | { type: 'unknown' }
+    | { type: 'none' }
+    | { type: 'mode'; mode: string; asks?: string; words: string }
   /**
    * The mode that its latest session was opened with, and what it can be changed to. `modes` is only
    * for Flab's own tools.

@@ -129,6 +129,28 @@ pub struct Engine {
     /// The mode to begin in. Without it, it is the one of the engine's own settings.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mode: Option<String>,
+    /// What the person read about the mode of the settings before they sent the first message. If
+    /// it is another one, that message waits. Nothing for who read nothing, such as a program.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_mode: Option<ShownMode>,
+}
+
+/// What the field says about the mode in which a session will begin.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ShownMode {
+    /// Flab doesn't know it.
+    Unknown {},
+    /// The engine has no modes.
+    None {},
+    Mode {
+        /// As in [`Mode`](crate::Mode).
+        mode: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        asks: Option<String>,
+        /// What the person read.
+        words: String,
+    },
 }
 
 /// A line in `said.jsonl`.

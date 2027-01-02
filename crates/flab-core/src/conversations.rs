@@ -13,8 +13,9 @@ use flab_runner::git;
 use flab_runner::harness::{self, Check, InRepository, RepositoryFiles, Starts};
 use flab_runner::talk::{
     self, Allowed, Asks, Card, Changed, Choice, Closing, Included, Long, Look, Makes, Open,
-    Picture, Place, Said, Started, State, Usage, What, WithBytes,
+    Picture, Place, Said, ShownMode, Started, State, Usage, What, WithBytes,
 };
+use flab_runner::{Begins, Spot, offered};
 use jiff::Timestamp;
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value, json};
@@ -173,6 +174,9 @@ pub struct Details {
     /// The mode that was chosen for it, if the engine only gets it with the next message.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub chosen_mode: Option<String>,
+    /// What the person read about its mode before the first message, if they chose none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shown_mode: Option<ShownMode>,
     /// The messages that weren't sent yet. They aren't entries before they are.
     pub waiting: Vec<Waiting<Named>>,
     pub open: Vec<Open>,
@@ -308,6 +312,9 @@ pub struct NewConversation {
     pub model: Option<String>,
     /// One that the engine offers, as it calls it. By default the engine's own.
     pub mode: Option<String>,
+    /// What the person read about the mode of the settings, if they chose none. If the engine then
+    /// begins in another one, the message waits.
+    pub shown_mode: Option<ShownMode>,
     /// One that counts as yours. Without one, the engine's title, or the beginning of the message.
     pub title: Option<String>,
     /// Any text that is new for each conversation a person wants. Asking twice with the same key
@@ -397,6 +404,30 @@ pub struct Where {
     /// has something.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub starts: Vec<RepositoryStarts>,
+    /// How the latest new session of each engine began here, by the name of the engine.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub begins: BTreeMap<String, BeginsHere>,
+}
+
+/// The mode of an engine's own settings in one repository, as its latest sessions there had it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct BeginsHere {
+    /// In a private copy.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub copy: Option<Begins>,
+    /// In the folder itself.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub folder: Option<Begins>,
+}
+
+/// The same for where no settings of a project count.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct BeginsElsewhere {
+    /// Its latest new session, wherever that was.
+    pub last: Begins,
+    /// The latest one in an empty folder.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub empty: Option<Begins>,
 }
 
 impl Where {
@@ -520,6 +551,9 @@ pub struct EngineAbout {
     /// What could be chosen then.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub modes: Vec<flab_runner::Mode>,
+    /// The mode in which it begins by its own settings, as far as Flab heard it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub begins: Option<BeginsElsewhere>,
     /// The program that it needs, if that isn't on this computer, so that the page can say it
     /// before anything is written. An engine that is here can still fail to start or to sign in.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -650,6 +684,12 @@ impl Core {
                     looks_in_repository: harness::by_command(command).repository().is_some(),
                     last_mode: None,
                     modes: Vec::new(),
+                    begins: offered(self.data(), command).and_then(|offered| {
+                        Some(BeginsElsewhere {
+                            empty: offered.begins_in(&Spot::Empty).cloned(),
+                            last: offered.begins?,
+                        })
+                    }),
                     missing: harness::by_command(command).missing(),
                     harness: harness::of_command(command),
                 };
@@ -951,6 +991,8 @@ impl Core {
         };
         let branch = git::branch_of(&folder).await;
         let in_folder = self.working_in(&folder)?;
+        let top = checkout.as_ref().map(|one| one.repository.clone());
+        let begins = self.begins_here(&settings, &folder, top);
         let (commit, changed, included) = match checkout {
             Some(checkout) => (Some(checkout.commit), checkout.changed, checkout.included),
             None => (None, Vec::new(), Vec::new()),
@@ -958,6 +1000,7 @@ impl Core {
         let starts = repository_starts(harness::repositories(), &folder, commit.as_deref()).await;
         Ok(Where {
             starts,
+            begins,
             repository: repository.to_owned(),
             repositories: product.repositories.clone(),
             folder,
@@ -968,6 +1011,30 @@ impl Core {
             no_copy,
             in_folder,
         })
+    }
+
+    /// How each engine began in this folder, and in private copies of the repository `top`.
+    fn begins_here(
+        &self,
+        settings: &Settings,
+        folder: &Path,
+        top: Option<PathBuf>,
+    ) -> BTreeMap<String, BeginsHere> {
+        let copy = top.map(|repository| Spot::Copy { repository });
+        let folder = folder.canonicalize().ok();
+        let folder = folder.map(|path| Spot::Folder { path });
+        let mut all = BTreeMap::new();
+        for (name, command) in &settings.engines {
+            let Some(offered) = offered(self.data(), command) else {
+                continue;
+            };
+            let begins = |spot: &Option<Spot>| offered.begins_in(spot.as_ref()?).cloned();
+            let (copy, folder) = (begins(&copy), begins(&folder));
+            if copy.is_some() || folder.is_some() {
+                all.insert(name.clone(), BeginsHere { copy, folder });
+            }
+        }
+        all
     }
 
     /// The conversations that work in this folder itself, or can at any moment.
@@ -984,12 +1051,15 @@ impl Core {
     /// Where a conversation in the person's Flab repository works, as [`Self::place_of`] says it for
     /// a product.
     pub async fn flab_place(&self) -> Result<Where> {
-        let folder = flab_folder_of(&self.settings()?)?;
+        let settings = self.settings()?;
+        let folder = flab_folder_of(&settings)?;
+        let begins = self.begins_here(&settings, &folder, None);
         let checkout = talk::checkout(&folder).await.ok();
         let (commit, changed) = checkout.map(|one| (one.commit, one.changed)).unzip();
         let starts = repository_starts(harness::repositories(), &folder, commit.as_deref()).await;
         Ok(Where {
             starts,
+            begins,
             repositories: Vec::new(),
             repository: String::new(),
             branch: git::branch_of(&folder).await,
@@ -1153,6 +1223,7 @@ impl Core {
                 command: command.clone(),
                 model,
                 mode: new.mode.clone(),
+                shown_mode: new.shown_mode.clone(),
             },
             makes: new.makes.clone(),
             asked: Some(asked(new)),
@@ -1530,7 +1601,8 @@ fn message(text: String, along: Vec<Card>, pictures: Vec<Picture>) -> What {
     }
 }
 
-/// The choices of a request. Files are the same ones in any order.
+/// The choices of a request. Files are the same ones in any order. What the field said about a mode
+/// that nobody chose isn't one: the page can have learned it between two tries.
 fn asked(new: &NewConversation) -> Value {
     let sorted = |paths: &[String]| paths.iter().cloned().collect::<BTreeSet<_>>();
     let place = new.place.as_ref().map(|place| match place {
@@ -1720,6 +1792,7 @@ pub(crate) fn read(
         turn: report.turn,
         chosen_model: report.chosen_model,
         chosen_mode: report.chosen_mode,
+        shown_mode: report.shown_mode,
         waiting: waiting.collect(),
         open: report.open,
         allowed: report.allowed,
