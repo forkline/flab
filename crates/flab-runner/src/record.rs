@@ -23,7 +23,7 @@ use crate::asker::{self, Asker};
 use crate::git::trees::LeftOut;
 use crate::harness::{self, Description};
 use crate::run::{Branch, Question, RunResult};
-use crate::talk::Wide;
+use crate::talk::{Shows, Wide};
 use crate::{Error, Result, at};
 
 pub const EVENTS: &str = "events.jsonl";
@@ -286,6 +286,9 @@ pub enum Event {
         /// What "Allow in this conversation" counts for, if it is more than the same request.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         wide: Option<Wide>,
+        /// Where its files were, and what its settings mean, for whoever shows it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        shows: Option<Shows>,
     },
     /// It wants to know something. As it came.
     #[serde(rename = "form.waiting")]

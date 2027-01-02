@@ -28,6 +28,7 @@ mod pictures;
 mod runner;
 mod said;
 mod same;
+mod shows;
 mod started;
 mod state;
 mod title;
@@ -58,6 +59,7 @@ pub use said::{
     say_with_pictures,
 };
 pub use same::Covers;
+pub use shows::{Named, Shows};
 pub use started::Started;
 pub use state::{
     Allowed, Allows, Asks, Became, Closing, ContextUse, Kind, Look, MAIN, Open, Report, RunsOn,

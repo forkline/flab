@@ -4,6 +4,7 @@ import type { Locator, Page } from '@playwright/test'
 import { command, resize } from '../flab.ts'
 import { expect, test } from './base.ts'
 import type { Bench, Step } from './bench.ts'
+import { askInShop, kinds } from './questions.ts'
 import { asked, asks, choose, field, openTalk, readAll, strip, talk, write } from './talking.ts'
 
 const lines = (count: number) =>
@@ -57,6 +58,7 @@ async function settled(page: Page, card: Locator) {
     return {
       counts: once?.ariaDisabled !== 'true',
       hidden,
+      isAll: (article.querySelector('.end') as HTMLElement).getBoundingClientRect().bottom <= floor,
       answers: bar.offsetHeight,
       text: Math.round(
         (article.querySelector('.end') as HTMLElement).getBoundingClientRect().top -
@@ -453,6 +455,130 @@ for (const [what, step] of [
     // Otherwise these heights would say nothing.
     expect([...answers].sort()).toEqual([false, true])
   })
+
+for (const [what, last, step] of kinds)
+  test(`at no height “Allow once” counts before all is in sight: ${what}`, async ({
+    page,
+    create,
+  }) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 390, height: 640 })
+    const { card } = await askInShop(page, create, step)
+    await expect(card).toContainText(last)
+    const wrong: object[] = []
+    const answers = new Set<boolean>()
+    for (let height = 360; height <= 1000; height += 20) {
+      await page.setViewportSize({ width: 390, height })
+      await page.reload()
+      await expect(card).toBeVisible()
+      const { counts, hidden, isAll } = await settled(page, card)
+      answers.add(counts)
+      // It counts as soon as all is there, too: the line about scrolling hides no end.
+      if (counts ? hidden.length > 0 : isAll) wrong.push({ height, counts, hidden })
+    }
+    expect(wrong).toEqual([])
+    // Otherwise these heights would say nothing.
+    expect([...answers].sort()).toEqual([false, true])
+  })
+
+/** Notes in each frame which lines of the text were in sight, until “Allow once” counts. */
+const watchLines = (card: Locator) =>
+  card.evaluate((article) => {
+    const bar = article.querySelector('.answers') as HTMLElement
+    const scroller = article.closest('.above') as HTMLElement
+    const button = [...article.querySelectorAll('button')].find(
+      ({ textContent }) => textContent?.trim() === 'Allow once',
+    )
+    const texts: Text[] = []
+    const walk = (parent: Node) => {
+      for (const node of parent.childNodes) {
+        if (node === bar) continue
+        if (node instanceof Element) walk(node.shadowRoot ?? node)
+        if (!(node instanceof Text) || !node.data.trim()) continue
+        texts.push(node)
+      }
+    }
+    walk(article)
+    const seen = new Map<Text, Set<number>>()
+    const kept = window as unknown as { unread?: string[] }
+    const look = () => {
+      const box = scroller.getBoundingClientRect()
+      const floor = Math.min(box.bottom, bar.getBoundingClientRect().top, innerHeight)
+      const unread: string[] = []
+      for (const text of texts) {
+        const range = document.createRange()
+        range.selectNodeContents(text)
+        const rows = [...range.getClientRects()]
+        const mine = seen.get(text) ?? new Set()
+        rows.forEach(({ top, bottom }, at) => {
+          if (top >= Math.max(box.top, 0) - 1 && bottom <= floor + 1) mine.add(at)
+        })
+        seen.set(text, mine)
+        const isDrawn =
+          (text.parentElement?.offsetWidth ?? 0) > 1 &&
+          rows.some(({ width, height }) => width > 1 && height > 1)
+        // The card says these in another way and doesn't draw them: the file, which stands above its
+        // change, the place by its numbers, and a label in the question. The list of files isn't there for
+        // a question, and where nobody knows the place in the file, it says so and has no numbers. If one
+        // of them is drawn, it has to be read as all others.
+        const isSaid = text.parentElement?.closest(
+          '.row.file, .row.hunk, .command > .quiet, nav[hidden], .unnumbered .flab-line-number',
+        )
+        if (!isDrawn && isSaid) continue
+        if (!isDrawn || mine.size < rows.length) unread.push(text.data.trim())
+      }
+      if (button?.ariaDisabled === 'true') requestAnimationFrame(look)
+      else kept.unread = unread
+    }
+    look()
+  })
+
+for (const width of [320, 390, 1280])
+  for (const [what, last, step] of kinds)
+    test(`every line was in sight once “Allow once” counts, and nothing is folded, at ${width} px: ${what}`, async ({
+      page,
+      create,
+    }) => {
+      await page.setViewportSize({ width, height: 640 })
+      const { card } = await askInShop(page, create, step)
+      await expect(card).toContainText(last)
+      // So low that it has to be scrolled.
+      await resize(page, { width, height: 380 })
+      const { counts, hidden } = await settled(page, card)
+      if (counts) expect(hidden).toEqual([])
+      // With a part of a pixel left to scroll, the wheel at its end doesn't get to the page.
+      expect(await card.evaluate((article) => article.getBoundingClientRect().height % 1)).toBe(0)
+      await watchLines(card)
+      await readAll(page)
+      const unread = await page.waitForFunction(
+        () => (window as unknown as { unread?: string[] }).unread,
+      )
+      expect(await unread.jsonValue()).toEqual([])
+      // Nothing is cut, scrolls on its own or opens with a press.
+      const cut = await card.evaluate((article) => {
+        const cut: string[] = []
+        const walk = (parent: Element | ShadowRoot) => {
+          for (const one of parent.children) {
+            const { overflowX, overflowY, textOverflow, webkitLineClamp } = getComputedStyle(one)
+            const isCut =
+              (overflowX !== 'visible' && one.scrollWidth > one.clientWidth + 1) ||
+              (overflowY !== 'visible' && one.scrollHeight > one.clientHeight + 1)
+            const isOnlyName = (one as HTMLElement).offsetWidth <= 1
+            if ((isCut && !isOnlyName) || one.matches('details, summary'))
+              cut.push(`${one.tagName}.${one.className}`)
+            if (textOverflow === 'ellipsis' && one.scrollWidth > one.clientWidth + 1)
+              cut.push(`… ${one.className}`)
+            if (!['none', ''].includes(webkitLineClamp)) cut.push(`lines ${one.className}`)
+            walk(one.shadowRoot ?? one)
+          }
+        }
+        walk(article)
+        return cut
+      })
+      expect(cut).toEqual([])
+      await once(card).click()
+      await expect(card).toHaveCount(0)
+    })
 
 for (const how of ['the mouse', 'the space bar'] as const)
   test(`a press with ${how} counts only if nothing changed while it was held`, async ({

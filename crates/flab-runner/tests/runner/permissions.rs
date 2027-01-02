@@ -249,6 +249,72 @@ fn edit(path: &Path) -> Value {
     }})
 }
 
+/// What is shown is beside the request, which stays as the engine sent it.
+#[test]
+fn a_request_comes_with_what_there_is_to_know_about_its_files() {
+    let (chat, runner) = start_in_a_folder(|work| {
+        symlink("/etc", work.join("link")).unwrap();
+        vec![
+            edit(&work.join("sub/a.rs")),
+            edit(&work.join("link/hosts")),
+            edit(Path::new("/other/a.rs")),
+            command("make", "x", work.to_str().unwrap()),
+        ]
+    });
+    let mut all = Vec::new();
+    for request in ["r1", "r2", "r3", "r4"] {
+        wait_for(&chat, request);
+        let mut open = chat.look().open.remove(0);
+        all.push((open.shows.take().unwrap(), open));
+        chat.answer(request, Choice::No).unwrap();
+    }
+    report(runner);
+    let files: Vec<_> = all[..3].iter().map(|(shows, _)| &shows.files[0]).collect();
+    assert_eq!(files[0].short.as_deref(), Some("sub/a.rs"));
+    assert!(!files[0].outside);
+    for file in &files[1..] {
+        assert!(file.outside && file.short.is_none(), "{file:?}");
+    }
+    let hosts = Path::new("/etc/hosts").canonicalize().unwrap();
+    assert_eq!(files[1].leads_to.as_deref(), hosts.to_str());
+    let folder = all[3].0.folder.as_ref().unwrap();
+    assert_eq!((folder.short.as_deref(), folder.outside), (Some(""), false));
+    // What decides goes by the whole path.
+    let call = &all[0].1.request["toolCall"];
+    assert_eq!(call["locations"][0]["path"], json!(files[0].path));
+    assert_eq!(call["rawInput"]["path"], json!(files[0].path));
+    assert!(Path::new(&files[0].path).is_absolute());
+    assert_eq!(all[0].1.covers, Some(Covers::Changes));
+    assert_eq!(all[1].1.covers, None);
+}
+
+/// A runner from before wrote nothing about how to show it.
+#[test]
+fn a_record_from_before_is_still_shown() {
+    let (chat, runner) = start(&[turn(&[command("make", "x", "/copy")])]);
+    wait_for(&chat, "r1");
+    let file = chat.dir().join("events.jsonl");
+    let written = fs::read_to_string(&file).unwrap();
+    // Each part begins with an empty line, so that a torn one ends.
+    let lines = written.lines().filter(|line| !line.is_empty());
+    let before = lines.map(|line| {
+        let mut event: Value = serde_json::from_str(line).unwrap();
+        if event["type"] == "permission.waiting" {
+            let shows = event.as_object_mut().unwrap().remove("shows");
+            assert!(shows.is_some_and(|shows| shows["folder"]["outside"] == true));
+        }
+        format!("{event}\n")
+    });
+    // The runner waits and writes nothing, so its record can be another one for a moment.
+    fs::write(&file, before.collect::<String>()).unwrap();
+    let open = chat.look().open.remove(0);
+    fs::write(&file, written).unwrap();
+    assert_eq!((open.id.as_str(), open.shows), ("r1", None));
+    assert_eq!(open.request["toolCall"]["rawInput"]["command"], "make");
+    chat.answer("r1", Choice::No).unwrap();
+    report(runner);
+}
+
 /// The text of a path can stay the same while it comes to lead somewhere else.
 #[test]
 fn what_was_allowed_does_not_follow_a_path_that_leads_elsewhere() {

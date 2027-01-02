@@ -17,6 +17,7 @@ use super::pictures::{
 };
 use super::said::{Card, Choice, Conversation, Place, SAID, Said, Tail, What};
 use super::same::{Covers, Same};
+use super::shows::Shows;
 use super::started::{Started, Starts};
 use super::title::{first_line, of_message, short};
 use super::wide::Wide;
@@ -214,6 +215,10 @@ pub struct Open {
     pub covers: Option<Covers>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub allows: Option<Allows>,
+    /// What there is to know about a request for permission beside its text, for showing it. A
+    /// runner from before that wrote none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shows: Option<Shows>,
     /// It is a form with a field that Flab doesn't know.
     pub only_skip: bool,
 }
@@ -335,6 +340,7 @@ struct Asked {
     same: Option<Same>,
     /// What the runner said that a yes would count for, if that is more than the same request.
     wide: Option<Wide>,
+    shows: Option<Shows>,
     end: AskedEnd,
     /// When it was answered.
     answered: Option<Timestamp>,
@@ -519,6 +525,7 @@ impl Asked {
             answers,
             covers: self.covers(),
             allows: self.allows(),
+            shows: self.shows.clone(),
             only_skip,
         }
     }
@@ -1008,6 +1015,7 @@ impl Talk {
                 request,
                 leads_away,
                 wide,
+                shows,
             } => {
                 // What was allowed before says nothing about where this one leads.
                 let same = Same::of(&request).filter(|_| !leads_away);
@@ -1016,6 +1024,7 @@ impl Talk {
                 self.add_asked(id, at, Kind::Permission, request, same);
                 if let Some(asked) = self.asked.last_mut() {
                     asked.wide = wide.filter(|_| asked.same.is_some());
+                    asked.shows = shows;
                 }
                 self.asks_the_person();
             }
@@ -1107,6 +1116,7 @@ impl Talk {
             request,
             same,
             wide: None,
+            shows: None,
             end: AskedEnd::Open,
             answered: None,
         });
