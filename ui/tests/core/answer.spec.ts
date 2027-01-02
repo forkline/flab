@@ -79,6 +79,29 @@ test('an answer and its pieces are copied, and long lines are broken from then o
   await expect.poll(() => pre.first().evaluate((one) => one.scrollWidth - one.clientWidth)).toBe(0)
 })
 
+test('code breaks its lines while the change is open beside it and leaves no room', async ({
+  page,
+  create,
+}) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const bench = await create({ talk: [[{ run: 'echo more > added.txt' }, { say: answer }]] })
+  await bench.serve()
+  await openTalk(page, bench)
+  await write(page, 'Why is it so?')
+  await ended(bench, 1)
+  const code = talk(page).locator('.piece').filter({ hasText: 'let cents' })
+  const isCut = () => code.locator('pre').evaluate((one) => one.scrollWidth > one.clientWidth + 1)
+  await expect.poll(isCut).toBe(true)
+  await strip(page).getByRole('button', { name: '1 file changed' }).click()
+  await expect.poll(isCut).toBe(false)
+  // The button is as ever, and what it says stays so.
+  await code.hover()
+  const button = code.getByRole('button', { name: 'Break lines' })
+  await expect(button).toHaveAttribute('aria-pressed', 'true')
+  await button.click()
+  await expect.poll(isCut).toBe(true)
+})
+
 test('a name leads to the change also if what the turn changed is kept after it ended', async ({
   page,
   create,
