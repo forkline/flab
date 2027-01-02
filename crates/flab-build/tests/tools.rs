@@ -1,5 +1,6 @@
 //! Real builds, each in its own process, with the library from `ui/tool`.
 
+use std::collections::BTreeSet;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
@@ -94,6 +95,17 @@ fn builder() -> Builder {
     Builder::new(vec![program.into(), library().into()])
 }
 
+/// Every file in a folder and below.
+fn files_in(folder: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).unwrap();
+    let paths = entries.map(|entry| entry.unwrap().path());
+    let files = paths.flat_map(|path| match path.is_dir() {
+        true => files_in(&path),
+        false => vec![path],
+    });
+    files.collect()
+}
+
 /// The real library, with a stand-in for its one package, so that no test needs `pnpm install`.
 fn library() -> &'static Path {
     static LIBRARY: std::sync::OnceLock<TempDir> = std::sync::OnceLock::new();
@@ -104,15 +116,10 @@ fn library() -> &'static Path {
         fs::create_dir_all(&marked).unwrap();
         fs::write(marked.join("marked.esm.js"), "export class Lexer {}\n").unwrap();
         fs::copy(real.join("base.css"), dir.path().join("base.css")).unwrap();
-        for part in ["src", "src/blocks"] {
-            fs::create_dir(dir.path().join(part)).unwrap();
-            for entry in fs::read_dir(real.join(part)).unwrap() {
-                let entry = entry.unwrap();
-                if entry.file_type().unwrap().is_file() {
-                    let target = dir.path().join(part).join(entry.file_name());
-                    fs::copy(entry.path(), target).unwrap();
-                }
-            }
+        for file in files_in(&real.join("src")) {
+            let target = dir.path().join(file.strip_prefix(&real).unwrap());
+            fs::create_dir_all(target.parent().unwrap()).unwrap();
+            fs::copy(&file, target).unwrap();
         }
         dir
     });
@@ -176,6 +183,36 @@ async fn two_files_and_the_library_become_one_page() {
         "@forkline/flab-tool/src/index.ts",
     ] {
         assert!(sources.contains(&&source.into()), "{sources:?}");
+    }
+}
+
+/// Otherwise nobody could build their own copy of that tool.
+#[tokio::test]
+async fn a_tool_can_import_all_that_flabs_own_tools_import() {
+    let tools = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../ui/tools");
+    let mut modules = BTreeSet::new();
+    for tool in fs::read_dir(tools).unwrap() {
+        let source = tool.unwrap().path().join("src");
+        for file in files_in(&source) {
+            // A font isn't text, and imports nothing.
+            let text = fs::read_to_string(file).unwrap_or_default();
+            let found = text.split("'@forkline/flab-tool/").skip(1);
+            modules.extend(found.map(|rest| rest.split('\'').next().unwrap().to_owned()));
+        }
+    }
+    assert!(modules.contains("answer"), "{modules:?}");
+    let imports = modules.iter().enumerate().map(|(n, module)| {
+        let module = format!("'@forkline/flab-tool/{module}'");
+        match module.ends_with(".css'") {
+            true => format!("import {module}\n"),
+            false => format!("import * as m{n} from {module}\nconsole.log(m{n})\n"),
+        }
+    });
+    let bench = Bench::new(&[("main.ts", &imports.collect::<String>())]);
+    if let Err(problems) = bench.build().await {
+        panic!(
+            "add it to `EXPORTS` in `bundle.rs`, and to the list in `docs/extensions.md`: {problems:?}"
+        );
     }
 }
 
