@@ -28,7 +28,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::Duration;
 
-use flab_local::app::{CHOOSE_FOLDER, ConversationId, Place, Reply, Wish};
+use flab_local::app::{CHOOSE_FOLDER, Place, Reply, Wish};
+use flab_local::is_id;
 use gtk::glib::{self, MainContext};
 use rustix::process::{Resource, Rlimit, getrlimit, setrlimit, setsid};
 use tauri::RunEvent;
@@ -47,7 +48,7 @@ struct Given {
     data: PathBuf,
     port: Option<u16>,
     folder: Option<String>,
-    conversation: Option<ConversationId>,
+    conversation: Option<String>,
     /// The user's cache folder, if a variable names it. This program has another one.
     cache: Option<OsString>,
 }
@@ -166,8 +167,7 @@ fn read(mut args: impl Iterator<Item = OsString>) -> Result<Given, String> {
             Some("--port") => port = value.to_str().and_then(|port| port.parse().ok()),
             Some("--folder") => folder = value.into_string().ok(),
             Some("--conversation") => {
-                let id = value.into_string().unwrap_or_default();
-                conversation = Some(id.try_into().map_err(str::to_owned)?);
+                conversation = value.into_string().ok().filter(|id| is_id(id))
             }
             Some("--cache") => cache = Some(value),
             _ => return Err("start it with `flab`".to_owned()),

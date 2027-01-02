@@ -9,7 +9,7 @@ use flab_core::interface::{BuiltIn, Interface};
 use flab_core::tools::Tools;
 use flab_extension::Host;
 use serde_json::json;
-use tokio::signal::unix::{Signal, SignalKind, signal};
+use tokio::signal::unix::{SignalKind, signal};
 use tokio::sync::oneshot;
 
 use crate::{eod, notify, start, tools};
@@ -136,8 +136,8 @@ pub async fn run(core: &Core, args: &Args, front: Front) -> anyhow::Result<()> {
     let port = listeners.port();
     let _serving = core.announce(port)?;
     // Before anything is printed, so that a Ctrl+C from then on is heard.
-    let interrupt = signal(SignalKind::interrupt())?;
-    let terminate = signal(SignalKind::terminate())?;
+    let mut interrupt = signal(SignalKind::interrupt())?;
+    let mut terminate = signal(SignalKind::terminate())?;
     match front {
         Front::Serve => say_where(port, &token_file, args, interface.has_page())?,
         Front::Person { browser, from_menu } => {
@@ -175,44 +175,36 @@ pub async fn run(core: &Core, args: &Args, front: Front) -> anyhow::Result<()> {
     let telling = tokio::spawn(notify::run(core.clone(), port, ended));
 
     let served = http::serve(core.clone(), listeners, token, interface, tools);
-    let stopped = until_stopped(core, args, served, interrupt, terminate).await;
-    drop(end);
-    // A desktop that doesn't answer doesn't hold up the end.
-    let _ = tokio::time::timeout(TO_CLEAN_UP, telling).await;
-    stopped
-}
-
-/// Serves until somebody stops it.
-async fn until_stopped(
-    core: &Core,
-    args: &Args,
-    served: impl Future<Output = io::Result<()>>,
-    mut interrupt: Signal,
-    mut terminate: Signal,
-) -> anyhow::Result<()> {
-    tokio::pin!(served);
-    let asks = !args.json && !args.until_stdin_closes;
-    tokio::select! {
-        served = &mut served => served?,
-        _ = terminate.recv() => {}
-        () = stdin_closed(), if args.until_stdin_closes => {}
-        _ = interrupt.recv() => {
-            if asks && eod::should_ask(core) {
-                // It goes on serving meanwhile, so that what it asks can be answered.
-                tokio::select! {
-                    served = &mut served => served?,
-                    _ = terminate.recv() => {}
-                    _ = interrupt.recv() => {}
-                    left = eod::before_leaving(core) => {
-                        if let Err(error) = left {
-                            eprintln!("flab: {error:#}");
+    let stopped: anyhow::Result<()> = async {
+        tokio::pin!(served);
+        let asks = !args.json && !args.until_stdin_closes;
+        tokio::select! {
+            served = &mut served => served?,
+            _ = terminate.recv() => {}
+            () = stdin_closed(), if args.until_stdin_closes => {}
+            _ = interrupt.recv() => {
+                if asks && eod::should_ask(core) {
+                    // It goes on serving meanwhile, so that what it asks can be answered.
+                    tokio::select! {
+                        served = &mut served => served?,
+                        _ = terminate.recv() => {}
+                        _ = interrupt.recv() => {}
+                        left = eod::before_leaving(core) => {
+                            if let Err(error) = left {
+                                eprintln!("flab: {error:#}");
+                            }
                         }
                     }
                 }
             }
         }
+        Ok(())
     }
-    Ok(())
+    .await;
+    drop(end);
+    // A desktop that doesn't answer doesn't hold up the end.
+    let _ = tokio::time::timeout(TO_CLEAN_UP, telling).await;
+    stopped
 }
 
 /// What `flab serve` says once it listens.

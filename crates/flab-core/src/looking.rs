@@ -29,46 +29,33 @@ pub struct NewLooking {
     pub conversations: BTreeSet<String>,
 }
 
-#[derive(Clone, Debug)]
-struct Page {
-    at: Instant,
-    on: BTreeSet<String>,
-}
-
-impl Page {
-    fn is_fresh(&self, now: Instant) -> bool {
-        now.saturating_duration_since(self.at) < FRESH
-    }
+fn is_fresh(at: Instant, now: Instant) -> bool {
+    now.saturating_duration_since(at) < FRESH
 }
 
 /// Who looks at what, from all pages.
 #[derive(Clone, Debug, Default)]
 pub struct Looking {
-    pages: HashMap<String, Page>,
+    /// When each page said what it looks at last.
+    pages: HashMap<String, (Instant, BTreeSet<String>)>,
     /// When each one was certainly looked at last.
     until: HashMap<String, Instant>,
 }
 
 impl Looking {
     fn heard(&mut self, new: NewLooking, now: Instant) {
-        self.pages.retain(|_, page| page.is_fresh(now));
-        let before = self.pages.remove(&new.page);
+        self.pages.retain(|_, (at, _)| is_fresh(*at, now));
         // A page that still says something was there all the time, so also what it looked at before
         // was seen until now.
-        let before = before.map(|page| page.on).unwrap_or_default();
+        let before = self.pages.remove(&new.page);
+        let before = before.map(|(_, on)| on).unwrap_or_default();
         for id in before.iter().chain(&new.conversations) {
             self.until.insert(id.clone(), now);
         }
-        self.until
-            .retain(|_, at| now.saturating_duration_since(*at) < FRESH);
-        if new.conversations.is_empty() {
-            return;
+        self.until.retain(|_, at| is_fresh(*at, now));
+        if !new.conversations.is_empty() {
+            self.pages.insert(new.page, (now, new.conversations));
         }
-        let page = Page {
-            at: now,
-            on: new.conversations,
-        };
-        self.pages.insert(new.page, page);
     }
 
     /// Whether somebody certainly looked at this one after `since`.
@@ -80,7 +67,7 @@ impl Looking {
     /// is none.
     pub(crate) fn may_see(&self, id: &str, now: Instant) -> bool {
         let mut pages = self.pages.values();
-        pages.any(|page| page.is_fresh(now) && page.on.contains(id))
+        pages.any(|(at, on)| is_fresh(*at, now) && on.contains(id))
     }
 }
 

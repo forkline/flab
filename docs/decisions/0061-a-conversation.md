@@ -1,6 +1,6 @@
 # 0061. A conversation is a thing of its own, and a runner holds its engine
 
-**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. It is built, and [how they get into the field](0057-the-field-is-flabs.md#pictures) is in 0057. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026, and [its address](#its-address) on 1 January 2027. [When it tells you](#when-it-tells-you) was proposed on 1 January 2027, and isn't built.
+**Accepted** on 24 December 2026. [Another engine in the middle](#another-engine-in-the-middle) was accepted on 28 December 2026, and isn't built. [What a list says of each one](#what-a-list-says-of-each-one) was agreed on 30 December 2026, with the queue, and is built. [Pictures in a message](#pictures-in-a-message) was decided on 31 December 2026. It is built, and [how they get into the field](0057-the-field-is-flabs.md#pictures) is in 0057. [The list beside the conversation](#the-list-beside-the-conversation) was decided and built on 31 December 2026, and [its address](#its-address) on 1 January 2027. [When it tells you](#when-it-tells-you) was decided and built on 2 January 2027.
 
 ## Context
 
@@ -264,7 +264,7 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 
 ### When it tells you
 
-**Proposed on 1 January 2027, and not built.** When a conversation asks something or comes back while you don't look at it, Flab shows a notification of your system. A press on it opens that conversation. Who shows it, and how the press gets there, is in [0108](0108-the-desktop-app.md#a-notification-besides-the-window).
+**Built with W4.** When a conversation asks something or comes back while you don't look at it, Flab shows a notification of your system. A press on it opens that conversation. Who shows it, and how the press gets there, is in [0108](0108-the-desktop-app.md#a-notification-besides-the-window).
 
 **What it tells** is what raises [`mark`](#what-a-list-says-of-each-one), so it agrees with the list:
 
@@ -274,7 +274,8 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 | Answered | "Claude Code has answered" |
 | Failed, was interrupted, or can't send your message | "Claude Code couldn't go on" |
 
-- **A conversation is told once,** until you look at it or deal with it in another way: you answer, write, stop it, or press "Done" or "Later". So there are never more notifications than conversations that wait, also if one asks without an end. If it asks or answers anew meanwhile, the notification that stands there changes its words, without a sound.
+- **A conversation is told once,** until you look at it or deal with it in another way: you answer, write, stop it, or press "Done" or "Later". So there are never more notifications than conversations that wait, also if one asks without an end. The notification keeps its words, also if the conversation asks or answers anew meanwhile.
+- **Flab asks the desktop for no sound.**
 - **What you stopped tells nothing,** and neither does a question that an earlier "allow" answers, what you put off when its time comes, a run, or a conversation that goes on elsewhere. The list shows them.
 - **What was there before this Flab started isn't told.** The list shows it as new.
 - **It goes away** once you looked at the conversation or dealt with it, when it is deleted, and when Flab ends.
@@ -293,7 +294,7 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 
 The name of the engine is Flab's own for it, and not what the engine calls itself. Signs that a desktop could read as markup are escaped.
 
-**You switch it off** in "Settings", under "Your day", or with `"notifications": false` in `settings.json`. It is on by default where there is a desktop. What your desktop has set for Flab's notifications counts as well. Where Flab can't show any, "Settings" says so.
+**You switch it off** in "Settings", under "Your day", or with `"notifications": false` in `settings.json`. It is on by default where there is a desktop. What your desktop has set for Flab's notifications counts as well.
 
 **Nobody else can cause one with words of their own, or keep one back:**
 

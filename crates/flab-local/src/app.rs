@@ -11,7 +11,8 @@ use std::path::{Path, PathBuf};
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-use serde::{Deserialize, Serialize};
+use serde::de::Error as _;
+use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::is_id;
 
@@ -30,58 +31,29 @@ const TO_ANSWER: Duration = Duration::from_secs(15);
 pub struct Wish {
     /// The full path of a folder. Without one, it is the window that has none.
     pub folder: Option<String>,
-    /// Whoever names a conversation gets that one, and the folder doesn't count. An app from before an
-    /// update doesn't know the word, so it is only there with a conversation.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub conversation: Option<ConversationId>,
+    /// The id of a conversation that the window goes to. Nothing else fits in here, such as an address
+    /// or a path. An app from before an update doesn't know the word, so it is only there with one.
+    #[serde(
+        default,
+        deserialize_with = "an_id",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub conversation: Option<String>,
     /// What the desktop gave to whoever asks, so that the window may come to the front.
     pub token: Option<String>,
 }
 
-/// The id of a conversation. Nothing else fits in here, such as an address or a path.
-#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct ConversationId(String);
-
-impl ConversationId {
-    /// Where the page shows it, as what follows `#` in its address.
-    pub fn place(&self) -> String {
-        format!("work/conversation/{}", self.0)
-    }
-
-    /// Whether the page shows it at this address. It can be in another workspace, or in Tools if it
-    /// makes a tool.
-    pub fn is_at(&self, place: &str) -> bool {
-        let mut parts = place.split('/');
-        match [parts.next(), parts.next(), parts.next()] {
-            [Some("tools"), Some("make"), Some(id)] | [Some(_), Some("conversation"), Some(id)] => {
-                id == self.0
-            }
-            _ => false,
-        }
-    }
-
-    /// Whether this data folder has it.
-    pub fn is_in(&self, data: &Path) -> bool {
-        data.join("conversations").join(&self.0).is_dir()
+fn an_id<'de, D: Deserializer<'de>>(from: D) -> Result<Option<String>, D::Error> {
+    let id = Option::<String>::deserialize(from)?;
+    match id.as_deref().is_none_or(is_id) {
+        true => Ok(id),
+        false => Err(D::Error::custom("this isn't the id of a conversation")),
     }
 }
 
-impl TryFrom<String> for ConversationId {
-    type Error = &'static str;
-
-    fn try_from(id: String) -> Result<Self, Self::Error> {
-        match is_id(&id) {
-            true => Ok(Self(id)),
-            false => Err("this isn't the id of a conversation"),
-        }
-    }
-}
-
-impl From<ConversationId> for String {
-    fn from(id: ConversationId) -> Self {
-        id.0
-    }
+/// Where Flab's page shows a conversation, as what follows `#` in its address.
+pub fn place_of_conversation(id: &str) -> String {
+    format!("work/conversation/{id}")
 }
 
 /// Where Flab's page is about a folder, as what follows `#` in its address. The page reads it with
@@ -416,10 +388,6 @@ mod tests {
         }
     }
 
-    fn conversation(id: &str) -> ConversationId {
-        id.to_owned().try_into().unwrap()
-    }
-
     #[test]
     fn a_folder_is_written_as_the_page_reads_it() {
         assert_eq!(
@@ -428,52 +396,13 @@ mod tests {
         );
     }
 
-    #[test]
-    fn only_an_id_names_a_conversation() {
-        for no in [
-            "",
-            "..",
-            "a/b",
-            "a b",
-            "a%2Fb",
-            "a#b",
-            "a.b",
-            "http://localhost:7373/",
-            "javascript:x",
-            "ü",
-            &"x".repeat(65),
-        ] {
-            assert!(ConversationId::try_from(no.to_owned()).is_err(), "{no}");
-        }
-        assert_eq!(conversation("c-1_A").place(), "work/conversation/c-1_A");
-    }
-
-    #[test]
-    fn a_page_that_has_the_conversation_open_is_known_by_its_address() {
-        let it = conversation("c-1");
-        for (place, is_there) in [
-            ("work/conversation/c-1", true),
-            ("mine/conversation/c-1", true),
-            ("work/conversation/c-1/turn/2", true),
-            ("tools/make/c-1", true),
-            ("work/conversation/c-10", false),
-            ("work/conversation", false),
-            // One of another Flab.
-            ("work/there/c-1", false),
-            ("runs/c-1", false),
-            ("", false),
-        ] {
-            assert_eq!(it.is_at(place), is_there, "{place}");
-        }
-    }
-
     /// An app from before an update goes on, and it refuses words that it doesn't know.
     #[test]
     fn a_wish_without_a_conversation_has_no_word_about_one() {
         let text = serde_json::to_string(&wish("/a")).unwrap();
         assert_eq!(text, r#"{"folder":"/a","token":null}"#);
         let wish = Wish {
-            conversation: Some(conversation("c-1")),
+            conversation: Some("c-1".to_owned()),
             ..Wish::default()
         };
         let text = serde_json::to_string(&wish).unwrap();
@@ -536,6 +465,7 @@ mod tests {
             "{\"folder\": \"/a\", \"run\": \"ls\"}\n",
             "{\"folder\": \"/a\"",
             "{\"conversation\": \"../c\"}\n",
+            "{\"conversation\": \"c%2Fd\"}\n",
             "{\"conversation\": \"c/../../runs\"}\n",
             "{\"conversation\": \"http://localhost:7373/#work\"}\n",
             "{\"conversation\": \"\"}\n",

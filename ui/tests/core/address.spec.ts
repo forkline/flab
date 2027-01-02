@@ -220,6 +220,29 @@ test('an address with the name of another draft takes none away', async ({ page,
   await expect(field(page)).toHaveValue('My long first message')
 })
 
+test('an address with the name of a new tool takes its draft away neither', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ maker: done(1) })
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  await openMaking(page)
+  await wish(page).fill('My long wish for a tool')
+  await saved(page)
+  // Each draft has a name in the browser, and one of a new tool has a space in it.
+  for (const place of ['tools/make/new', 'tools/make/new%20tool', 'work/conversation/new%20tool']) {
+    await to(page, place)
+    const said = page.getByText('This conversation isn’t there any more.')
+    await expect(said.filter({ visible: true })).toHaveCount(1)
+  }
+  await openMaking(page)
+  await expect(wish(page)).toHaveValue('My long wish for a tool')
+  await page.reload()
+  await openMaking(page)
+  await expect(wish(page)).toHaveValue('My long wish for a tool')
+})
+
 test('a first message makes no step of its own, and a closed panel opens for an address', async ({
   page,
   create,

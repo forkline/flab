@@ -279,12 +279,6 @@ fn looks_at(page: &Page, conversations: &[&str]) -> (u16, Value) {
     page.post("/api/looking", None, &body)
 }
 
-/// For "Settings".
-fn can_notify(page: &Page) -> bool {
-    let ready = page.get("/api/ready", None).1;
-    ready["can_notify"].as_bool().unwrap()
-}
-
 #[test]
 fn a_question_is_told_without_its_text_until_somebody_looks_or_flab_ends() {
     let bench = Bench::talking(&asking());
@@ -294,7 +288,6 @@ fn a_question_is_told_without_its_text_until_somebody_looks_or_flab_ends() {
     let desk = Desk::start(&bus, ALL, None);
     let server = serve(&bench, &bus);
     let page = Page::open(&bench, &server);
-    assert!(can_notify(&page));
     let own = start(&server, "shop");
 
     let shown = desk.waits_for("OpenCode asks you something");
@@ -309,10 +302,8 @@ fn a_question_is_told_without_its_text_until_somebody_looks_or_flab_ends() {
         ("Flab", "flab", "flab-app")
     );
     assert_eq!(shown.actions, ["default", "Open"]);
-    assert_eq!(
-        (shown.replaces, shown.is_quiet, shown.until),
-        (0, false, -1)
-    );
+    // Never with a sound.
+    assert_eq!((shown.replaces, shown.is_quiet, shown.until), (0, true, -1));
 
     // Another conversation is no reason to take it away.
     assert_eq!(looks_at(&page, &["another"]).0, 200);
@@ -482,7 +473,7 @@ fn a_name_that_somebody_gave_is_never_markup() {
 }
 
 #[test]
-fn flab_goes_on_where_nobody_shows_notifications() {
+fn flab_goes_on_where_nobody_answers_about_notifications() {
     for silent_at in [None, Some("GetCapabilities"), Some("Notify")] {
         let bench = Bench::talking(&answering());
         let Some(bus) = Bus::start(&bench) else {
@@ -490,21 +481,18 @@ fn flab_goes_on_where_nobody_shows_notifications() {
         };
         let desk = silent_at.map(|at| Desk::start(&bus, ALL, Some(at)));
         let server = serve(&bench, &bus);
-        let page = Page::open(&bench, &server);
-        assert_eq!(can_notify(&page), silent_at == Some("Notify"));
         let own = start(&server, "shop");
         wait_until("the answer", || {
             server.get(&format!("/api/conversations/{own}"))["state"] == "ready"
         });
         // Also while a call to the service waits for its answer.
-        let until = Instant::now() + Duration::from_secs(8);
+        let until = Instant::now() + Duration::from_secs(4);
         while Instant::now() < until {
             let before = Instant::now();
             server.get("/api/conversations");
             assert!(before.elapsed() < Duration::from_secs(3), "{silent_at:?}");
             sleep(Duration::from_millis(200));
         }
-        assert!(!can_notify(&page), "{silent_at:?}");
         let before = Instant::now();
         server.stop();
         assert!(before.elapsed() < Duration::from_secs(10), "{silent_at:?}");
@@ -512,21 +500,29 @@ fn flab_goes_on_where_nobody_shows_notifications() {
     }
 }
 
-/// Such as over SSH. There, the message bus isn't even looked for.
+/// Over SSH the message bus isn't even looked for. And without a name of a bus, Flab doesn't take the
+/// one in the folder of the session, where the test's own listens here.
 #[test]
-fn without_a_desktop_nothing_is_told() {
+fn without_a_desktop_or_a_named_bus_nothing_is_told() {
     let bench = Bench::talking(&answering());
     let Some(bus) = Bus::start(&bench) else {
         return;
     };
     let desk = Desk::start(&bus, ALL, None);
-    let mut command = command(&bench, &bus.address);
-    command.env("SSH_CONNECTION", "192.0.2.1 1 192.0.2.2 22");
-    let server = bench.serve_as(command);
-    let page = Page::open(&bench, &server);
-    start(&server, "shop");
-    sleep(Duration::from_secs(5));
-    assert!(desk.shown().is_empty() && !can_notify(&page));
+    let mut over_ssh = command(&bench, &bus.address);
+    over_ssh.env("SSH_CONNECTION", "192.0.2.1 1 192.0.2.2 22");
+    let mut unnamed = command(&bench, &bus.address);
+    unnamed
+        .env_remove("DBUS_SESSION_BUS_ADDRESS")
+        .env("XDG_RUNTIME_DIR", bench.path("."));
+    for (number, command) in [over_ssh, unnamed].into_iter().enumerate() {
+        let server = bench.serve_as(command);
+        sleep(Duration::from_secs(1));
+        start_as(&server, "shop", &number.to_string());
+        sleep(Duration::from_secs(5));
+        assert!(desk.shown().is_empty(), "{number}: {:?}", desk.shown());
+        server.stop();
+    }
 }
 
 #[test]

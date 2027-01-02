@@ -126,8 +126,6 @@ test('notifications are switched off in Settings', async ({ page, create }) => {
   await bench.openToday(page)
   await goTo(page, 'settings/day')
   const part = page.locator('#setting-notifications')
-  // The tests have no desktop.
-  await expect(part).toContainText('Flab can’t show any there now.')
   const box = part.getByRole('checkbox', { name: 'Notifications' })
   await expect(box).toBeChecked()
   const kept = () =>

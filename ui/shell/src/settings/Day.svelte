@@ -45,7 +45,6 @@ async function tell(box: HTMLInputElement) {
     <p id="notifications-help" class="help small quiet">
       When a conversation asks or comes back while you don’t look at it, on the computer that runs
       Flab. Without its text.
-      {#if !page.now.can_notify}Flab can’t show any there now.{/if}
     </p>
     <Saved saving={telling} title="the notifications" />
     {#if telling.problem}<p class="note" role="alert">{visibly(telling.problem)}</p>{/if}

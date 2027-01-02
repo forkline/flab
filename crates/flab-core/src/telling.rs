@@ -4,10 +4,9 @@
 //! [`Telling`] decides, and shows nothing itself. `notify.rs` in `flab` does what it returns.
 
 use std::collections::{BTreeMap, HashSet};
-use std::sync::atomic::Ordering::Relaxed;
+use std::mem;
 use std::time::Instant;
 
-use flab_factory::is_unseen;
 use flab_runner::harness;
 use flab_runner::talk::{self, State};
 use jiff::tz::TimeZone;
@@ -74,22 +73,14 @@ struct Known {
     mark: u64,
     /// Since when Flab knows this mark.
     since: Instant,
-    /// What the person was told, until they deal with it.
-    told: Option<Kind>,
+    /// There is a notification, or was, and the person hasn't dealt with it since.
+    told: bool,
     replies: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Action {
-    Tell {
-        id: String,
-        kind: Kind,
-    },
-    /// Other words in the one that still stands there, without a sound.
-    Change {
-        id: String,
-        kind: Kind,
-    },
+    Tell { id: String, kind: Kind },
     Close(String),
 }
 
@@ -116,7 +107,7 @@ impl Telling {
         let there: HashSet<_> = all.iter().map(|one| one.id.as_str()).collect();
         self.known.retain(|id, known| {
             let stays = there.contains(id.as_str());
-            if !stays && known.told.is_some() {
+            if !stays && known.told {
                 actions.push(Action::Close(id.clone()));
             }
             stays
@@ -138,7 +129,7 @@ impl Telling {
             seen: if was_before { mark } else { 0 },
             mark,
             since: now,
-            told: None,
+            told: false,
             replies: one.replies,
         });
         // While the same still waits, such as a question beside a new message, nobody dealt with it.
@@ -148,7 +139,7 @@ impl Telling {
         if replied || one.dealt >= known.mark || looking.has_seen(&one.id, known.since) {
             known.seen = known.mark;
             known.replies = one.replies;
-            if known.told.take().is_some() {
+            if mem::take(&mut known.told) {
                 actions.push(Action::Close(one.id.clone()));
             }
         }
@@ -156,20 +147,14 @@ impl Telling {
         if mark > known.mark {
             (known.mark, known.since) = (mark, now);
         }
-        let Some(kind) = one.kind else {
-            return actions;
-        };
-        let id = one.id.clone();
-        match known.told {
-            None if mark > known.seen && !looking.may_see(&id, now) => {
-                known.told = Some(kind);
-                actions.push(Action::Tell { id, kind });
-            }
-            Some(told) if told != kind => {
-                known.told = Some(kind);
-                actions.push(Action::Change { id, kind });
-            }
-            _ => {}
+        if let Some(kind) = one.kind
+            && !known.told
+            && mark > known.seen
+            && !looking.may_see(&one.id, now)
+        {
+            known.told = true;
+            let id = one.id.clone();
+            actions.push(Action::Tell { id, kind });
         }
         actions
     }
@@ -184,11 +169,7 @@ pub struct Words {
 
 impl Words {
     fn of(kind: Kind, engine: &str, below: String) -> Self {
-        // The name is from the person's settings. Nothing in a title can be escaped, and some
-        // desktops read markup there.
         let engine = harness::title_of(engine);
-        let is_plain = |c: &char| !matches!(c, '<' | '>' | '&') && !c.is_control() && !is_unseen(*c);
-        let engine: String = engine.chars().filter(is_plain).collect();
         let title = match kind {
             Kind::Asks => format!("{engine} asks you something"),
             Kind::Answered => format!("{engine} has answered"),
@@ -221,11 +202,6 @@ impl Core {
     /// Whether the person wants notifications.
     pub fn wants_to_be_told(&self) -> Result<bool> {
         Ok(self.settings()?.notifications.unwrap_or(true))
-    }
-
-    /// Whether Flab can show any here, for "Settings".
-    pub fn can_notify(&self, can: bool) {
-        self.shared.can_notify.store(can, Relaxed);
     }
 
     /// How all conversations stand.
@@ -366,16 +342,12 @@ mod tests {
     }
 
     #[test]
-    fn the_one_that_stands_there_changes_its_words() {
+    fn the_one_that_stands_there_stays_until_the_conversation_is_gone() {
         let mut bench = Bench::new(vec![working("a")]);
         bench.comes("a", Kind::Asks);
         assert_eq!(bench.step(), [tell("a", Kind::Asks)]);
         bench.comes("a", Kind::Answered);
-        let change = Action::Change {
-            id: "a".to_owned(),
-            kind: Kind::Answered,
-        };
-        assert_eq!(bench.step(), [change]);
+        assert_eq!(bench.step(), []);
         // Deleted.
         bench.all.clear();
         assert_eq!(bench.step(), [close("a")]);
@@ -431,7 +403,6 @@ mod tests {
             (Kind::Asks, "claude", "Claude Code asks you something"),
             (Kind::Answered, "claude", "Claude Code has answered"),
             (Kind::Stuck, "claude", "Claude Code couldn't go on"),
-            (Kind::Asks, "<b>my\u{202e}</b>\n&", "bmy/b asks you something"),
         ] {
             assert_eq!(Words::of(kind, engine, String::new()).title, title);
         }

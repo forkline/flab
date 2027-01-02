@@ -25,17 +25,6 @@ pub struct Link {
     pub expires: Timestamp,
 }
 
-impl Link {
-    /// The same link, and the page then goes to this address of its own. It doesn't need the code to
-    /// get there: whoever is signed in can open `#<place>` as well.
-    #[must_use]
-    pub fn at(mut self, place: &str) -> Self {
-        self.url.push('/');
-        self.url.push_str(place);
-        self
-    }
-}
-
 /// What a page keeps from then on, to ask for Flab and to make its passes.
 #[derive(Clone, Debug, Serialize)]
 pub struct Key {

@@ -107,7 +107,6 @@ use std::fs::{self, DirBuilder};
 use std::ops::{Deref, DerefMut};
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use flab_factory::Limits;
@@ -220,8 +219,6 @@ struct Shared {
     choosing: Arc<tokio::sync::Mutex<()>>,
     /// What the pages that are open here say that the person looks at.
     looking: Mutex<Looking>,
-    /// Flab reaches a program that shows notifications.
-    can_notify: AtomicBool,
 }
 
 /// Which runs to list. Without a filter, all of them.
@@ -373,7 +370,6 @@ impl Core {
                 checking: tokio::sync::Mutex::default(),
                 choosing: Arc::default(),
                 looking: Mutex::default(),
-                can_notify: AtomicBool::default(),
             }),
         })
     }

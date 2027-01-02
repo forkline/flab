@@ -338,7 +338,7 @@ impl Bench {
     /// Asks the running app for this conversation, as Flab does after a press on a notification.
     fn ask_for(&self, conversation: &str) -> Reply {
         let wish = Wish {
-            conversation: Some(conversation.to_owned().try_into().unwrap()),
+            conversation: Some(conversation.to_owned()),
             ..Wish::default()
         };
         let place = Place::new(&self.path("data")).unwrap();
@@ -570,7 +570,7 @@ fn each_folder_has_one_window_and_each_window_a_locked_process() {
 }
 
 #[test]
-fn a_conversation_is_shown_where_it_is_open_or_in_the_window_without_a_folder() {
+fn a_conversation_is_shown_in_the_window_without_a_folder() {
     let Some(bench) = Bench::new() else { return };
     let _serve = bench.serve();
     fs::create_dir_all(bench.path("home/a")).unwrap();
@@ -578,29 +578,12 @@ fn a_conversation_is_shown_where_it_is_open_or_in_the_window_without_a_folder() 
     let folder = bench.path("home/a");
     let folder = folder.to_str().unwrap().replace('/', "%2F");
     let folder = format!("1 at #folder/{folder}");
-    for id in ["c-1", "c-2"] {
-        fs::create_dir_all(bench.path("data/conversations").join(id)).unwrap();
-    }
-
-    // One that this Flab doesn't have opens the window, and that is all.
-    assert!(matches!(bench.ask_for("c-9"), Reply::Opened { .. }));
-    bench.until_titled(&[&folder, "1 at home"]);
-    // The page goes there without loading again.
-    assert!(matches!(bench.ask_for("c-1"), Reply::Focused { .. }));
-    bench.until_titled(&[&folder, "1 at #work/conversation/c-1"]);
-    assert!(matches!(bench.ask_for("c-9"), Reply::Focused { .. }));
-    sleep(Duration::from_secs(1));
-    bench.until_titled(&[&folder, "1 at #work/conversation/c-1"]);
 
     // A window that isn't there yet opens at it.
-    let windows = bench.windows();
-    let (plain, _) = windows
-        .iter()
-        .find(|(_, title)| title.contains("c-1"))
-        .unwrap();
-    bench.close(*plain);
-    bench.until_titled(&[&folder]);
-    assert!(matches!(bench.ask_for("c-2"), Reply::Opened { .. }));
+    assert!(matches!(bench.ask_for("c-1"), Reply::Opened { .. }));
+    bench.until_titled(&[&folder, "1 at #work/conversation/c-1"]);
+    // The page goes to the next one without loading again.
+    assert!(matches!(bench.ask_for("c-2"), Reply::Focused { .. }));
     bench.until_titled(&[&folder, "1 at #work/conversation/c-2"]);
     bench.close_all();
 }

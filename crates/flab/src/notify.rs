@@ -7,13 +7,14 @@
 //! call has a time limit, and nothing else of Flab waits for this.
 
 use std::collections::HashMap;
+use std::env;
 use std::thread;
 use std::time::{Duration, Instant};
 
 use flab_core::Core;
 use flab_core::desktop::has_desktop;
 use flab_core::telling::{Action, Kind, Telling};
-use flab_local::app::ConversationId;
+use flab_local::app::place_of_conversation;
 use futures_util::StreamExt;
 use jiff::Timestamp;
 use tokio::sync::oneshot;
@@ -40,7 +41,9 @@ const PRESS: &str = "default";
 /// Tells the person until `ended` says something or is dropped, and takes its notifications away
 /// then.
 pub async fn run(core: Core, port: u16, mut ended: oneshot::Receiver<()>) {
-    if !has_desktop() {
+    // Only on a message bus that is named. Without a name the library looks for the person's own,
+    // also where whoever started Flab took everything of the desktop away.
+    if !has_desktop() || env::var_os("DBUS_SESSION_BUS_ADDRESS").is_none() {
         return;
     }
     let mut telling = Telling::new(Timestamp::now());
@@ -50,13 +53,11 @@ pub async fn run(core: Core, port: u16, mut ended: oneshot::Receiver<()>) {
             desktop = timeout(TO_ANSWER, Desktop::reach()) => desktop,
         };
         if let Ok(Ok(mut desktop)) = desktop {
-            core.can_notify(true);
             tokio::select! {
                 _ = &mut ended => return desktop.close_all().await,
                 // What it couldn't show isn't told once more.
                 _ = desktop.keep_telling(&core, port, &mut telling) => {}
             }
-            core.can_notify(false);
         }
         tokio::select! {
             _ = &mut ended => return,
@@ -68,35 +69,13 @@ pub async fn run(core: Core, port: u16, mut ended: oneshot::Receiver<()>) {
 struct Desktop {
     bus: Connection,
     signals: MessageStream,
-    service: Service,
+    /// The program that shows notifications now, by its own name on the bus, which no other program
+    /// can take.
+    service: String,
     /// The number that the service gave the notification of each conversation.
     shown: HashMap<String, u32>,
     /// What the desktop allows whoever opens something for the press that comes next.
     token: Option<(u32, String)>,
-}
-
-/// The program that shows notifications now.
-struct Service {
-    /// Its own name on the bus, which no other program can take.
-    name: String,
-    /// What it says it can do.
-    can: Vec<String>,
-}
-
-impl Service {
-    /// The bus starts it if it knows how.
-    async fn find(bus: &Connection) -> zbus::Result<Self> {
-        let answer = call(bus, SERVICE, "GetCapabilities", &()).await?;
-        let name = answer.header().sender().map(ToString::to_string);
-        Ok(Self {
-            name: name.unwrap_or_default(),
-            can: answer.body().deserialize()?,
-        })
-    }
-
-    fn can(&self, what: &str) -> bool {
-        self.can.iter().any(|can| can == what)
-    }
 }
 
 impl Desktop {
@@ -110,7 +89,7 @@ impl Desktop {
             .build()?;
         Ok(Self {
             signals: MessageStream::for_match_rule(signals, &bus, None).await?,
-            service: Service::find(&bus).await?,
+            service: ask(&bus).await?.0,
             bus,
             shown: HashMap::new(),
             token: None,
@@ -133,7 +112,10 @@ impl Desktop {
             match read {
                 Ok((Ok(true), Ok(all), looking)) => {
                     for action in telling.step(&all, &looking, Instant::now()) {
-                        self.act(core, action).await?;
+                        match action {
+                            Action::Tell { id, kind } => self.show(core, id, kind).await?,
+                            Action::Close(id) => self.close(&id).await,
+                        }
                     }
                 }
                 Ok((Ok(false), ..)) => {
@@ -143,34 +125,22 @@ impl Desktop {
                 // What can't be read is as it was.
                 _ => {}
             }
-            self.heed(core, port).await?;
-        }
-    }
-
-    async fn act(&mut self, core: &Core, action: Action) -> zbus::Result<()> {
-        match action {
-            Action::Tell { id, kind } => self.show(core, id, kind, false).await,
-            Action::Change { id, kind } if self.shown.contains_key(&id) => {
-                self.show(core, id, kind, true).await
-            }
-            // The person closed it.
-            Action::Change { .. } => Ok(()),
-            Action::Close(id) => {
-                if let Some(number) = self.shown.remove(&id) {
-                    self.close(number).await;
+            let next = sleep(PACE);
+            tokio::pin!(next);
+            loop {
+                tokio::select! {
+                    biased;
+                    () = &mut next => break,
+                    said = self.signals.next() => {
+                        let gone = || zbus::Error::Failure("the message bus is gone".to_owned());
+                        self.hear(&said.ok_or_else(gone)??, core, port).await;
+                    }
                 }
-                Ok(())
             }
         }
     }
 
-    async fn show(
-        &mut self,
-        core: &Core,
-        id: String,
-        kind: Kind,
-        is_quiet: bool,
-    ) -> zbus::Result<()> {
+    async fn show(&mut self, core: &Core, id: String, kind: Kind) -> zbus::Result<()> {
         let words = {
             let (core, id) = (core.clone(), id.clone());
             spawn_blocking(move || core.words(&id, kind)).await
@@ -179,27 +149,28 @@ impl Desktop {
         let Ok(Ok(words)) = words else {
             return Ok(());
         };
-        let service = Service::find(&self.bus).await?;
-        if service.name != self.service.name {
+        let (service, can) = ask(&self.bus).await?;
+        if service != self.service {
             // A new one doesn't know these numbers.
             self.shown.clear();
+            self.service = service;
         }
-        self.service = service;
-        let words = match self.service.can("body-markup") {
+        let can = |what: &str| can.iter().any(|can| can == what);
+        let words = match can("body-markup") {
             true => words.escaped(),
             false => words,
         };
-        let presses = match self.service.can("actions") {
+        let presses = match can("actions") {
             true => vec![PRESS, "Open"],
             false => Vec::new(),
         };
-        let mut hints = HashMap::from([("desktop-entry", Variant::from("flab-app"))]);
-        if is_quiet {
-            hints.insert("suppress-sound", Variant::from(true));
-        }
+        let hints = HashMap::from([
+            ("desktop-entry", Variant::from("flab-app")),
+            ("suppress-sound", Variant::from(true)),
+        ]);
         let notification = (
             "Flab",
-            self.shown.get(&id).copied().unwrap_or(0),
+            0_u32,
             "flab",
             words.title.as_str(),
             words.body.as_str(),
@@ -208,72 +179,66 @@ impl Desktop {
             // It stays as long as the desktop has it set.
             -1_i32,
         );
-        let shown = call(&self.bus, &self.service.name, "Notify", &notification).await?;
+        let shown = call(&self.bus, &self.service, "Notify", &notification).await?;
         self.shown.insert(id, shown.body().deserialize()?);
         Ok(())
     }
 
-    /// One that is gone already is refused, which is fine.
-    async fn close(&self, number: u32) {
-        let _ = call(&self.bus, &self.service.name, "CloseNotification", &number).await;
-    }
-
-    async fn close_all(&mut self) {
-        for (_, number) in std::mem::take(&mut self.shown) {
-            self.close(number).await;
+    async fn close(&mut self, id: &str) {
+        if let Some(number) = self.shown.remove(id) {
+            // One that is gone already is refused, which is fine.
+            let _ = call(&self.bus, &self.service, "CloseNotification", &number).await;
         }
     }
 
-    /// Does what the service says, until it is time to look at the conversations again.
-    async fn heed(&mut self, core: &Core, port: u16) -> zbus::Result<()> {
-        let until = tokio::time::Instant::now() + PACE;
-        loop {
-            tokio::select! {
-                biased;
-                () = tokio::time::sleep_until(until) => return Ok(()),
-                said = self.signals.next() => {
-                    let gone = || zbus::Error::Failure("the message bus is gone".to_owned());
-                    self.hear(&said.ok_or_else(gone)??, core, port).await;
-                }
-            }
+    async fn close_all(&mut self) {
+        let all: Vec<String> = self.shown.keys().cloned().collect();
+        for id in all {
+            self.close(&id).await;
         }
     }
 
     async fn hear(&mut self, said: &Message, core: &Core, port: u16) {
         let header = said.header();
         // Any program of the bus can send this to Flab itself.
-        if header.sender().map(|from| from.as_str()) != Some(self.service.name.as_str()) {
+        if header.sender().map(|from| from.as_str()) != Some(self.service.as_str()) {
             return;
         }
         let body = said.body();
         match header.member().map(|member| member.as_str()) {
             Some("ActivationToken") => self.token = body.deserialize().ok(),
-            Some("NotificationClosed") => {
-                if let Ok((number, _why)) = body.deserialize::<(u32, u32)>() {
-                    self.take(number);
-                }
-            }
             Some("ActionInvoked") => {
+                let Ok((number, PRESS)) = body.deserialize::<(u32, &str)>() else {
+                    return;
+                };
                 // Any other number isn't one of Flab's, or was pressed already.
-                if let Ok((number, PRESS)) = body.deserialize::<(u32, &str)>()
-                    && let Some(id) = self.take(number)
-                {
-                    let token = self.token.take().filter(|(of, _)| *of == number);
-                    open_flab(core.clone(), port, id, token.map(|(_, token)| token));
-                    self.close(number).await;
-                }
+                let mut all = self.shown.iter();
+                let pressed = all.find(|(_, shown)| **shown == number);
+                let Some(id) = pressed.map(|(id, _)| id.clone()) else {
+                    return;
+                };
+                let token = self.token.take().filter(|(of, _)| *of == number);
+                let token = token.map(|(_, token)| token);
+                let (core, of) = (core.clone(), id.clone());
+                // Not with tokio, which would wait for this when the program ends.
+                thread::spawn(move || {
+                    if let Err(error) = open_flab(&core, port, of, token) {
+                        eprintln!("flab: a press on a notification opened nothing: {error:#}");
+                    }
+                });
+                self.close(&id).await;
             }
             _ => {}
         }
     }
+}
 
-    /// Forgets the notification of this number, and says which conversation it was about.
-    fn take(&mut self, number: u32) -> Option<String> {
-        let of = self.shown.iter().find(|(_, shown)| **shown == number);
-        let id = of.map(|(id, _)| id.clone())?;
-        self.shown.remove(&id);
-        Some(id)
-    }
+/// The name of the service that shows notifications, and what it says it can do. The bus starts it if
+/// it knows how.
+async fn ask(bus: &Connection) -> zbus::Result<(String, Vec<String>)> {
+    let answer = call(bus, SERVICE, "GetCapabilities", &()).await?;
+    let name = answer.header().sender().map(ToString::to_string);
+    Ok((name.unwrap_or_default(), answer.body().deserialize()?))
 }
 
 async fn call<B: serde::Serialize + zbus::DynamicType>(
@@ -286,21 +251,14 @@ async fn call<B: serde::Serialize + zbus::DynamicType>(
         .await
 }
 
-/// Opens Flab as `flab` does, at this conversation.
-fn open_flab(core: Core, port: u16, id: String, token: Option<String>) {
-    // Not with tokio, which would wait for this when the program ends.
-    thread::spawn(move || {
-        if let Err(error) = open_here(&core, port, id, token) {
-            eprintln!("flab: a press on a notification opened nothing: {error:#}");
-        }
-    });
-}
-
-fn open_here(core: &Core, port: u16, id: String, token: Option<String>) -> anyhow::Result<()> {
-    let id = ConversationId::try_from(id).map_err(anyhow::Error::msg)?;
-    let place = id.place();
-    if let Shown::Not(_) = window::show_conversation(core, port, id, token)? {
-        open::browser(core.data(), &core.new_link(port)?.at(&place))?.wait()?;
+/// Opens Flab as `flab` does, at this conversation: in its window, or in the browser with a link that
+/// leads there.
+fn open_flab(core: &Core, port: u16, id: String, token: Option<String>) -> anyhow::Result<()> {
+    let place = place_of_conversation(&id);
+    if let Shown::Not(_) = window::show_with(core, Some(port), None, Some(id), token)? {
+        let mut link = core.new_link(port)?;
+        link.url = format!("{}/{place}", link.url);
+        open::browser(core.data(), &link)?.wait()?;
     }
     Ok(())
 }
