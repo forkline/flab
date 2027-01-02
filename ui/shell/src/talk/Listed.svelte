@@ -388,6 +388,48 @@ $effect(() => {
     }),
   )
 })
+// The open one stays in sight, also when it goes elsewhere in the list, but nothing under the pointer.
+const openRow = () => openers().find(({ dataset }) => dataset.id === selected)?.closest('li')
+function isInSight() {
+  const row = openRow()?.getBoundingClientRect()
+  const all = list?.getBoundingClientRect()
+  return !!row && !!all && row.top >= all.top && row.bottom <= all.bottom
+}
+let followed: string | undefined
+let wasInSight = false
+let isOwed = false
+let isPointed = false
+function toOpen() {
+  if (!isPointed) openRow()?.scrollIntoView({ block: 'nearest' })
+}
+function follow() {
+  isOwed = !isInSight()
+  if (!isOwed || isPointed) return
+  isOwed = false
+  toOpen()
+  // Rows have their real height only once they are near what is seen, which can move it again.
+  requestAnimationFrame(() => requestAnimationFrame(toOpen))
+}
+$effect.pre(() => {
+  movers()
+  wasInSight = untrack(isInSight)
+})
+$effect(() => {
+  movers()
+  const id = selected
+  untrack(() => {
+    if (!openRow()) return
+    // Who scrolled away from it stays where they are.
+    if (id !== followed || wasInSight) follow()
+    followed = id
+  })
+})
+function left() {
+  isPointed = false
+  release()
+  if (isOwed) void tick().then(follow)
+}
+
 const isTooSoon = (event: MouseEvent, { one }: Listed) => {
   const since = moved.get(one.ref.id)?.since ?? -settle
   // The keyboard goes with its row.
@@ -726,7 +768,7 @@ const openOne = (id: string) => {
     </div>
   {/if}
   <!-- biome-ignore lint/a11y/noStaticElementInteractions: the arrows only go from button to button. -->
-  <div class="groups" id="{id}-groups" role="presentation" bind:this={list} {@attach rowPresses(openOne)} onkeydown={move} onpointermove={goesThrough} onpointerleave={release}>
+  <div class="groups" id="{id}-groups" role="presentation" bind:this={list} {@attach rowPresses(openOne)} onkeydown={move} onpointermove={goesThrough} onpointerleave={left} onpointerenter={(event) => { isPointed = event.pointerType === 'mouse' }}>
     {#if from.unread && !from.read}
       <p class="says" role="alert">
         The conversations can’t be read. {visibly(String(from.unread))}

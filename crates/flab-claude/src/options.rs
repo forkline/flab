@@ -116,9 +116,28 @@ impl Options {
             json!({"value": value, "name": name, "description": does(value), "_meta": about})
         });
         let mut all = vec![option("mode", "Mode", &self.mode, modes.collect())];
-        let model = self.model.as_deref().unwrap_or("default");
+        let mut model = self.model.as_deref().unwrap_or("default");
+        // `default` leads to a model that is listed by its own name too, as `claude` says with the
+        // model behind each. Both would be one model twice, unless `default` is what was chosen.
+        let resolved = |value: &str| {
+            let mut all = self.models.iter();
+            let one = all.find(|one| one["value"] == value)?;
+            one["resolvedModel"].as_str()
+        };
+        let twin = resolved("default").and_then(|behind| {
+            let mut others = self.models.iter();
+            let other =
+                others.find(|one| one["value"] != "default" && one["resolvedModel"] == behind)?;
+            other["value"].as_str()
+        });
+        if self.model.is_none() {
+            model = twin.unwrap_or(model);
+        }
         let models = self.models.iter().filter_map(|one| {
             let value = one["value"].as_str()?;
+            if value == "default" && twin.is_some() && model != value {
+                return None;
+            }
             let name = one["displayName"].as_str().unwrap_or(value);
             let description = one["description"].as_str().map(without_price);
             let mut about = json!({});
@@ -324,7 +343,11 @@ mod tests {
                 ..Options::default()
             };
             options.uses(Some(said.to_owned()));
-            let values: Vec<_> = models.iter().map(|one| one["value"].clone()).collect();
+            let mut values: Vec<_> = models.iter().map(|one| one["value"].clone()).collect();
+            // `default` and `opus` are one model, which is offered once.
+            if models.len() == 3 && current != "default" {
+                values.retain(|value| value != "default");
+            }
             let (now, choices, levels) = shown(&options);
             assert_eq!(
                 (now.as_str(), levels),
@@ -342,11 +365,26 @@ mod tests {
         options.uses(Some("claude-other".to_owned()));
         let (now, choices, _) = shown(&options);
         assert_eq!(now, "claude-other");
-        assert_eq!(choices, ["default", "opus", "sonnet", "claude-other"]);
+        assert_eq!(choices, ["opus", "sonnet", "claude-other"]);
 
         // What a person chose stays as it was sent, because Flab compares the two.
         options.set("model", "claude-opus-5-6".to_owned(), &Value::Null);
         assert_eq!(shown(&options).0, "claude-opus-5-6");
+    }
+
+    #[test]
+    fn a_model_that_is_listed_twice_is_offered_once() {
+        let default = model("default", "claude-opus-5-6", &[]);
+        let opus = model("opus", "claude-opus-5-6", &[]);
+        let mut options = Options {
+            models: vec![default.clone(), opus],
+            ..Options::default()
+        };
+        // Before anything says which one counts, it is the one that stays.
+        assert_eq!(shown(&options).0, "opus");
+        assert_eq!(shown(&options).1, ["opus"]);
+        options.models = vec![default, model("sonnet", "claude-sonnet-5-6", &[])];
+        assert_eq!(shown(&options).1, ["default", "sonnet"]);
     }
 
     /// The modes that can be chosen.
