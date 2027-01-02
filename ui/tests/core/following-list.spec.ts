@@ -1,7 +1,6 @@
 /** The list of conversations keeps the open one in sight, and never moves under the pointer. */
 import { slot } from '../flab.ts'
 import { expect, test } from './base.ts'
-import { Bench } from './bench.ts'
 import { openList, openTalk } from './talking.ts'
 
 test('the list follows the open row, but not under the pointer', async ({ page, create }) => {

@@ -67,7 +67,8 @@ export function codePiece(code: HTMLElement, source: () => string) {
     copyButton('Copy', () => ({ text: source() })),
   )
   // Only code that is wider than its room has lines to break. Nobody asks before they are at it.
-  const look = () => element.classList.toggle('wide', breaks() || code.scrollWidth > code.clientWidth)
+  const look = () =>
+    element.classList.toggle('wide', breaks() || code.scrollWidth > code.clientWidth)
   element.addEventListener('pointerenter', look)
   element.addEventListener('focusin', look)
   seen?.observe(element)
