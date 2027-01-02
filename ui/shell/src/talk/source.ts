@@ -535,7 +535,15 @@ export interface Talks {
   along(things: Ref[]): Promise<Carded>
   /** Files by the letters of their name or path. Changes nothing. */
   files(where: FilesIn, text: string): Promise<FoundFiles>
-  write(id: string, text: string, key: string, along?: Card[], pictures?: string[]): Promise<Talked>
+  /** With `add`, it goes into the turn that works, and the agent reads it between two steps. */
+  write(
+    id: string,
+    text: string,
+    key: string,
+    along?: Card[],
+    pictures?: string[],
+    add?: boolean,
+  ): Promise<Talked>
   /** Gives Flab a picture, so that a message can name it. */
   addPicture(name: string, picture: Blob, signal: AbortSignal): Promise<AddedPicture>
   /** Lets one go that no message names. If it doesn't arrive, Flab does that after a day. */
@@ -702,8 +710,8 @@ export function talksOf({ get, post, give, follow, picture, pathOf }: Core): Tal
     summarize: (id, key, note) => outcome(of(id, 'summary'), { key, note }),
     summary: (id, message) =>
       get(pathOf('conversations', id, 'summary', message)) as Promise<Summary>,
-    write: (id, text, key, along, pictures) =>
-      change(of(id, 'messages'), { text, key, along, pictures }),
+    write: (id, text, key, along, pictures, add) =>
+      change(of(id, 'messages'), { text, key, along, pictures, add }),
     async addPicture(name, bytes, signal) {
       try {
         const added = await give(`pictures?${new URLSearchParams({ name })}`, bytes, signal)

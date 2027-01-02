@@ -433,6 +433,37 @@ fn another_mode_counts_from_the_next_turn_on_and_so_does_the_message() {
     assert_eq!(chat.arrived().0, ["First", "Second"]);
 }
 
+/// The same with a level of effort, which is chosen alone.
+#[test]
+fn another_effort_counts_from_the_next_turn_on_and_so_does_the_message() {
+    let bench = Bench::new();
+    let (go, models) = (bench.path("go"), bench.path("models.json"));
+    let about = json!({
+        "current": "maker/large",
+        "choices": [{"value": "maker/large", "name": "Large"}],
+        "efforts": {"maker/large": ["low", "medium", "high"]},
+    });
+    fs::write(&models, about.to_string()).unwrap();
+    let mut command = bench.engine(&json!([
+        [{"busy": true}, {"say": "one"}, {"until_exists": go}],
+        [{"say": "two"}],
+    ]));
+    command.push(format!("models={}", models.display()));
+    let chat = Chat::with(bench, command, None, Place::Empty);
+    chat.say("First");
+    let runner = chat.runner("0.1");
+    chat.wait_for_event("engine.notified", 1);
+    let effort = "high".to_owned();
+    chat.try_say(What::Effort { effort }).unwrap();
+    add(&chat, "Second");
+    sleep(A_WHILE);
+    let why = look(&chat).why_they_wait;
+    assert!(why["m2"].contains("effort"), "{why:?}");
+    fs::write(go, "").unwrap();
+    report(runner);
+    assert_eq!(chat.arrived().0, ["First", "Second"]);
+}
+
 /// OpenCode says in the first moment of a turn that none is running.
 #[test]
 fn an_engine_that_refuses_before_it_works_is_asked_once_more() {

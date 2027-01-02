@@ -160,7 +160,18 @@ The same rule holds for the other places that start an engine. "Ask an agent" in
 - **What you typed goes where the field says.** Its hint names the conversation, "Write to “Rate limits”". After Flab went on, the keyboard is on the heading of the new one, not in its field, so what your fingers still type goes nowhere. `Enter` there goes into the field.
 - **Going on is only ever your press.** An answer that comes, a question or a failure moves nothing in the middle while something is there.
 - **[No button counts right after it appeared](#no-button-counts-right-after-it-appeared)** holds each time Flab goes on. The answers to a question are at the same place in each, so this matters more here than anywhere.
-- **Without leaving the keyboard, while staying:** write in between, which waits for the end of the turn or goes with "Stop and send", `Esc` out of the field, and "Stop", "Model", "Mode" and "Point" first in the commands (`Ctrl+K`) while the keyboard is in the field.
+- **`Ctrl+Enter` is taken [while the agent works](#while-it-works),** so sending and going on needs another key then.
+- **Without leaving the keyboard, while staying:** write in between, which [goes into the turn or waits for its end](#while-it-works), `Esc` out of the field, and "Stop", "Model", "Mode" and "Point" first in the commands (`Ctrl+K`) while the keyboard is in the field.
+
+### While it works
+
+Decided and built on 2 January 2027, for [a message that is added to the turn](0061-a-conversation.md#a-message-for-the-turn-that-works).
+
+- **`Enter` and "Send" add to the turn,** if the engine says that it can. The field says "Add something while it works".
+- **`Ctrl+Enter` lets the message wait until the turn is over,** and so does "Let it wait". That stands in the line below the field, at the end of the place, once something is written. The line is there anyway, so nothing moves, and a phone without `Ctrl` has it too.
+- **Where both would do the same, there is no choice:** with an engine that can't add, with a command, after you chose another mode, model or level of effort, and while another one that should have been added waits. The message then waits as it always did. Flab says the reason at it, unless it is the engine, whose page in "Settings" has it.
+- **What became of it stands quietly in the message,** in words that are true for each engine: "Added while it worked", and "and read" only if the engine says so. In the middle of an answer that it writes, it "answers this one next". After "Stop", it says whether the engine still has it.
+- One on its way into the turn is over in a moment, so it is said only after a second, as with the engine that starts.
 
 ### What goes along
 

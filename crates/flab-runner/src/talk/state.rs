@@ -1489,9 +1489,13 @@ impl Talk {
             return Some("a command begins a turn of its own".to_owned());
         }
         let model = self.wanted_model();
-        if self.wanted_mode().is_some() || (model.is_some() && model != self.model.as_deref()) {
+        let effort = self.wanted_effort();
+        if self.wanted_mode().is_some()
+            || (model.is_some() && model != self.model.as_deref())
+            || (effort.is_some() && effort != self.effort.as_deref())
+        {
             return Some(
-                "the mode or model that you chose counts from the next turn on".to_owned(),
+                "the mode, model or effort that you chose counts from the next turn on".to_owned(),
             );
         }
         let (now, last) = (self.turn(), self.turns.last()?);

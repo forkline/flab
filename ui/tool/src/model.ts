@@ -1192,6 +1192,10 @@ export interface ConversationDetails {
     text?: string
     along?: Pick<Card, 'about' | 'title' | 'comment'>[]
     pictures?: Picture[]
+    /** It is to go into the turn that works. */
+    add?: boolean
+    /** Why it waits although it is to be added. Without this, it goes in soon. */
+    why?: string
   }[]
   /**
    * What an agent asks for. Only the person can answer, in Flab's own part of the page. A tool that

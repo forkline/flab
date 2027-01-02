@@ -30,6 +30,7 @@ import type { replies } from './replies.ts'
 import {
   agentStates,
   answersOf,
+  joined,
   marks,
   nameOf,
   noteOf,
@@ -155,6 +156,7 @@ function said(first: Entry, { open, view, picture, signal, elsewhere, asking, li
         name === 'Flab' &&
           'Flab sent this at the time that you set. You wrote it earlier, for that.',
         entry.type === 'message' && name !== 'You' && name !== 'Flab' && `${name} wrote this.`,
+        entry.type === 'message' && entry.added && joined[entry.added],
         entry.type === 'answer' && entry.cut && 'It was very long, and the rest isn’t here.',
       ]
       setText(below, notes.filter(Boolean).join(' '))

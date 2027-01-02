@@ -23,7 +23,7 @@ import { isOldIn } from './context.ts'
 import { mostCards, mostComments, newOne } from './drafts.svelte.ts'
 import EngineModel from './EngineModel.svelte'
 import { effortFor, nameOfLevel } from './effort.ts'
-import { noPicturesWith } from './engines.ts'
+import { canAddTo, noPicturesWith } from './engines.ts'
 import FieldMenu from './FieldMenu.svelte'
 import Finder from './Finder.svelte'
 import { createFieldPictures } from './field-pictures.svelte.ts'
@@ -169,10 +169,12 @@ const isWorking = $derived(talk !== undefined && works(talk))
 const isRunning = $derived(talk !== undefined && hasTurn(talk))
 /** Only an engine that starts keeps a message then, which mostly takes no time. */
 const isStarting = $derived(waiting.length > 0 && !talk?.held && !isRunning)
+/** They go into the turn that works, which mostly takes no time either. */
+const goesIn = $derived(isRunning ? waiting.filter(({ add, why }) => add && !why) : [])
 let startsLong = $state(false)
 $effect(() => {
   void conversation?.id
-  if (!isStarting) return
+  if (!isStarting && goesIn.length === 0) return
   const timer = setTimeout(() => (startsLong = true), 1_000)
   return () => {
     clearTimeout(timer)
@@ -180,7 +182,9 @@ $effect(() => {
   }
 })
 /** What stands above the field as a message that waits. */
-const shownWaiting = $derived(isStarting && !startsLong ? [] : waiting)
+const shownWaiting = $derived(
+  startsLong ? waiting : isStarting ? [] : waiting.filter((one) => !goesIn.includes(one)),
+)
 const live = $derived(services.connection === 'live')
 const folder = $derived(talk?.place?.type === 'folder' ? talk.place.path : undefined)
 
@@ -306,6 +310,17 @@ const choiceSign = $derived(
 )
 /** The engine doesn’t take the model or the effort that would go with it. */
 const needsModel = $derived(refused && !pickedModel && !(pickedMode && picked?.effort))
+/** The engine takes a message into the turn that works. */
+const canAdd = $derived(isWorking && canAddTo(talk?.harness))
+/** Something was chosen that the engine only gets with its next turn. */
+const choosesAnew = $derived(
+  Boolean(
+    pickedBoth ||
+      talk?.chosen_mode ||
+      (talk?.chosen_model && talk.chosen_model !== talk.model) ||
+      (talk?.chosen_effort && talk.chosen_effort !== talk.effort),
+  ),
+)
 /** The one in which the button sends what waits: the chosen one, or the one in which it began. */
 const sendMode = $derived(
   pickedMode
@@ -1036,12 +1051,17 @@ const reasonFor = (result: Exclude<Talked, { result: 'done' }>) =>
       ? `${visibly(result.reason)} You can send it again. That can’t send it twice.`
       : 'Flab didn’t answer, so your message may have arrived or not. If you leave it as it is, this page asks again when Flab is back, and that can’t send it twice.'
 
-function send(event: Event) {
+/** How the latest press wanted it. It can go later, when its pictures are there. */
+let letsWait = false
+
+/** With `Ctrl+Enter` or the line below the field, it waits until the turn is over. */
+function send(event: Event, waits = false) {
   if (phase === 'sending' || adding || isAnswering || !sends.allows(event)) return
   // The one that nobody answered comes first.
   if (phase === 'unknown' && outgoing && isStill(outgoing) && !changedSince(outgoing))
     return void deliver()
   if (!hasWords && pictures.list.length === 0) return focusField()
+  letsWait = waits
   // The line about the field says why.
   if (!isKnown || pictures.keeps()) return
   go()
@@ -1062,6 +1082,7 @@ function go() {
     const { id } = conversation
     const both = pickedBoth
     const sign = choiceSign
+    const add = canAdd && !letsWait
     let isTold = !both
     // The field names them, and what waits goes before these words. Sent again after no answer, it
     // never puts them in the place of what was chosen since.
@@ -1071,7 +1092,7 @@ function go() {
         if (told.result !== 'done') return told
         isTold = true
       }
-      return talks.write(id, text, key, along, ids)
+      return talks.write(id, text, key, along, ids, add || undefined)
     }
     outgoing = { id, text, along, shown, key, send }
     return void deliver()
@@ -1290,6 +1311,15 @@ $effect(() => {
  */
 let instead = $state<string>()
 
+/** What “Enter” does with these words. A command and another choice are for the next turn. */
+const addsIt = $derived(
+  canAdd &&
+    !instead &&
+    !choosesAnew &&
+    !text.trimStart().startsWith('/') &&
+    !waiting.some(({ why }) => why),
+)
+
 /** Where there isn't room for a question and all of what writing needs. The same as in the styles. */
 const small = '(width < 760px), (height < 560px)'
 /** The person went to the field, so it is all there, also with a question open. */
@@ -1350,7 +1380,7 @@ function onkeydown(event: KeyboardEvent) {
     return
   }
   // Holding it down could send what appears next.
-  if (!event.repeat) send(event)
+  if (!event.repeat) send(event, event.ctrlKey || event.metaKey)
 }
 
 // The keyboard
@@ -1571,6 +1601,7 @@ function hintFor() {
   if (!conversation && pictures.list.length > 0) return making?.asks ?? 'Say what you want to do'
   if (!conversation) return making?.asks ?? 'Say what you want to know or change'
   if (instead) return ownForm ? 'Or say something else' : 'Or say what to do instead'
+  if (canAdd) return 'Add something while it works'
   if (isWorking) return 'Write, also while it works'
   return making?.asks ?? 'Say what to do next'
 }
@@ -1800,7 +1831,8 @@ $effect(() => {
               <li class="one">
                 <p>
                   {#if !talk?.held}
-                    <b>{isRunning ? 'Waits until it is done' : 'Waits for the engine'}</b>
+                    <b>{goesIn.includes(message) ? 'Goes into this turn' : isRunning ? 'Waits until it is done' : 'Waits for the engine'}</b>
+                    {#if isRunning && message.why}<span class="why">{visibly(message.why)}</span>{/if}
                   {:else if index > 0}
                     <b>Not sent either</b>
                   {:else}
@@ -2131,7 +2163,7 @@ $effect(() => {
           <button
             class={['round send', instead && text.trim() && 'says']}
             aria-label={instead && text.trim() ? undefined : 'Send'}
-            title={instead && text.trim() ? undefined : 'Send (Enter)'}
+            title={instead && text.trim() ? undefined : addsIt ? 'Add to this turn (Enter)' : 'Send (Enter)'}
             aria-disabled={phase === 'sending' || adding || isAnswering || !sends.ready || (!hasWords && pictures.list.length === 0) || pictures.waits || !isKnown}
             aria-describedby={cards.length + pictures.list.length > 0 ? `${id}-along-count` : undefined}
             onclick={send}
@@ -2155,6 +2187,8 @@ $effect(() => {
           It goes when the pictures are there.
         {:else if !conversation && !isShown && !unshown}
           Flab is loading the choices for this conversation. You can send it then.
+        {:else if addsIt}
+          Enter adds it to this turn. Ctrl+Enter lets it wait until the turn is over.
         {:else if isWorking && waiting.length === 0 && !talk?.runs_on?.commands.length}
           Enter sends. Your message waits until the engine has finished.
         {:else}
@@ -2188,10 +2222,20 @@ $effect(() => {
           onLook={look}
         />
       {:else if whereIs}
-        <p class="where" title={whereIs}>
+        <div class="where">
           <Icon path={isOwn ? 'M3 6h6l2 3h10v10H3z' : 'M7 11V8a5 5 0 0110 0v3M5 11h14v9H5z'} size={14} />
-          <span><span class="words">Where it works: </span>{whereIs}</span>
-        </p>
+          <span title={whereIs}><span class="words">Where it works: </span>{whereIs}</span>
+          {#if addsIt && (hasWords || pictures.list.length > 0)}
+            <button
+              class="later"
+              title="Send it when this turn is over (Ctrl+Enter)"
+              aria-disabled={phase === 'sending' || !sends.ready || !isKnown}
+              onclick={(event) => send(event, true)}
+            >
+              Let it wait
+            </button>
+          {/if}
+        </div>
       {/if}
     </div>
   {/if}
@@ -2685,6 +2729,34 @@ $effect(() => {
     > :global(svg) {
       flex: none;
       margin-left: -2px;
+    }
+  }
+
+  /* As high as the line that it is in, so that nothing moves when it comes. A finger has more. */
+  .later {
+    position: relative;
+    flex: none;
+    min-height: 0;
+    margin-left: auto;
+    padding: 0 2px;
+    border: 0;
+    background: none;
+    color: var(--flab-text);
+    font-size: inherit;
+    line-height: 22px;
+
+    &::after {
+      content: '';
+      position: absolute;
+      inset: -6px -8px;
+    }
+
+    &:hover {
+      text-decoration: underline;
+    }
+
+    &[aria-disabled='true'] {
+      color: var(--flab-text-quiet);
     }
   }
 

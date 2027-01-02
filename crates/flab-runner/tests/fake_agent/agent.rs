@@ -261,7 +261,7 @@ fn main() {
                 if takes_in.is_some() {
                     about["agentInfo"] = json!({"name": "OpenCode", "version": "0"});
                 }
-                if listed().is_some() {
+                if listed().is_some() && !args[2].contains(r#""busy""#) {
                     about["agentInfo"] = json!({"name": "Fake", "version": "1.0"});
                 }
                 reply(id, about);
