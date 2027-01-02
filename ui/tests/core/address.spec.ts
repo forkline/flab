@@ -159,8 +159,8 @@ for (const [width, height] of [
   })
 
 /**
- * What the page sends wherever somebody looks: questions that only need a body, and when they last had
- * a conversation or the finished runs on the screen.
+ * What the page sends wherever somebody looks: questions that only need a body, when they last had a
+ * conversation or the finished runs on the screen, and which conversation they look at now.
  */
 const looking = [
   'here',
@@ -168,6 +168,7 @@ const looking = [
   'connections/look',
   'stored/flab/opened',
   'stored/flab/finished',
+  'looking',
 ].map((path) => `/api/${path}`)
 
 test('opening an address only shows, and changes nothing', async ({ page, create }) => {
