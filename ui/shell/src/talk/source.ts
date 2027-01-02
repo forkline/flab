@@ -13,6 +13,7 @@ import type {
 } from '@forkline/flab-tool'
 import type { PictureData } from '@forkline/flab-tool/protocol'
 import { type DraftWorkspace, type KeptWorkspace, type NewNotes, Refusal } from '../api.ts'
+import { readEvents } from '../events.ts'
 
 export type { Card, Picture }
 
@@ -407,6 +408,8 @@ export interface Terminal {
   ended?: ShellEnded
 }
 
+export type TerminalSize = Pick<Terminal, 'columns' | 'rows'>
+
 export interface TerminalsHere {
   /** The oldest first. */
   terminals: Terminal[]
@@ -455,6 +458,24 @@ export interface Talks {
    * press on Flab's own button, and never for a tool that asks.
    */
   openInEditor(id: string, editor: string | undefined): Promise<Outcome<{ editor: string }>>
+  /** The terminals of a conversation. Only for Flab's own part of the page, never for a tool. */
+  terminals(id: string): Promise<TerminalsHere>
+  /** Starts a shell, so it is only for what a person pressed. */
+  openTerminal(id: string, size: TerminalSize): Promise<Outcome<Terminal>>
+  /** One at a time and in order, or the shell reads it in another one. */
+  typeInto(terminal: string, data: string): Promise<Outcome<unknown>>
+  sizeTerminal(terminal: string, size: TerminalSize): Promise<Outcome<unknown>>
+  closeTerminal(terminal: string): Promise<Outcome<{ running: StillRunning[] }>>
+  /**
+   * Gives every piece from that byte on to `onPiece`, and waits for it before the next one. Ends
+   * with the stream, and throws what went wrong.
+   */
+  followTerminal(
+    terminal: string,
+    from: number,
+    signal: AbortSignal,
+    onPiece: (piece: TerminalPiece) => Promise<void>,
+  ): Promise<void>
   /** Whether there is surely no conversation with this id. */
   isGone(id: string): Promise<boolean>
   /** How far removing its private copy is. It only looks. Nothing if Flab doesn't say it. */
@@ -529,11 +550,13 @@ interface Core {
   post(path: string, body: unknown): Promise<unknown>
   /** Sends bytes as they are. */
   give(path: string, body: Blob, signal: AbortSignal): Promise<unknown>
+  /** An answer that goes on. */
+  follow(path: string, signal: AbortSignal): Promise<Response>
   picture(conversation: string, id: string): Promise<PictureData>
   pathOf(...parts: string[]): string
 }
 
-export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
+export function talksOf({ get, post, give, follow, picture, pathOf }: Core): Talks {
   async function change(path: string, body: unknown): Promise<Talked> {
     try {
       const { taken_back, ...conversation } = (await post(path, body)) as Conversation & {
@@ -583,6 +606,18 @@ export function talksOf({ get, post, give, picture, pathOf }: Core): Talks {
     one: (id) => (get(pathOf('conversations', id)) as Promise<Conversation>).catch(() => undefined),
     editors: () => get('editors') as Promise<EditorsHere>,
     openInEditor: (id, editor) => outcome(of(id, 'open-in-editor'), { editor }),
+    terminals: (id) => get(of(id, 'terminals')) as Promise<TerminalsHere>,
+    openTerminal: (id, size) => outcome(of(id, 'terminals'), size),
+    typeInto: (terminal, data) => outcome(pathOf('terminals', terminal, 'input'), { data }),
+    sizeTerminal: (terminal, size) => outcome(pathOf('terminals', terminal, 'size'), size),
+    closeTerminal: (terminal) => outcome(pathOf('terminals', terminal, 'close'), {}),
+    async followTerminal(terminal, from, signal, onPiece) {
+      const attempt = new AbortController()
+      const path = `${pathOf('terminals', terminal, 'output')}?from=${from}`
+      const response = await follow(path, AbortSignal.any([signal, attempt.signal]))
+      if (!response.body) return
+      await readEvents(response.body, attempt, ({ data }) => data && onPiece(JSON.parse(data)))
+    },
     async isGone(id) {
       try {
         await get(pathOf('conversations', id))
@@ -721,6 +756,12 @@ export const noTalks: Talks = {
   one: async () => undefined,
   editors: async () => ({ editors: [], usual: null, problem: null }),
   openInEditor: async () => ({ result: 'refused', reason }),
+  terminals: async () => ({ terminals: [], most: 0 }),
+  openTerminal: async () => ({ result: 'refused', reason }),
+  typeInto: async () => ({ result: 'refused', reason }),
+  sizeTerminal: async () => ({ result: 'refused', reason }),
+  closeTerminal: async () => ({ result: 'refused', reason }),
+  followTerminal: async () => {},
   isGone: async () => false,
   copyRemoval: async () => undefined,
   remove: async () => ({ result: 'refused', reason }),

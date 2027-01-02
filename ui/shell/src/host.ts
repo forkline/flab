@@ -145,6 +145,7 @@ export const inPreview = {
   choose: 'press',
   commands: 'press',
   'new-work': 'press',
+  terminal: 'press',
   select: 'press',
   show: 'press',
   // What can't be taken back, or leaves Flab
@@ -224,6 +225,8 @@ interface Options {
   onCommands(): void
   /** The same for a new work item. */
   onNewWork(below?: Ref): void
+  /** Missing for a tool that may not ask for it, which is every one that isn't Flab's own. */
+  onTerminal?: (() => void) | undefined
   /** The tool wants to go to where Flab shows this. True if it did. */
   onShow(ref: Ref): Promise<boolean>
   /**
@@ -423,6 +426,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
       return
     }
     if (message.type === 'height') return options.onHeight?.(message.height)
+    if (message.type === 'terminal') return void showTerminal()
     if (message.type !== 'commands' && message.type !== 'new-work') return void answer(message)
     void openForm(message)
   }
@@ -439,6 +443,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     if (message.type === 'commands') options.onCommands()
     // The id is only looked up, and the person sees the title before they make anything.
     else options.onNewWork(message.below?.kind === 'flab/work' ? message.below : undefined)
+  }
+
+  async function showTerminal() {
+    if (!options.onTerminal || !(await mayGo('terminal')) || status === 'stopped') return
+    options.onTerminal()
   }
 
   function took(id: number) {

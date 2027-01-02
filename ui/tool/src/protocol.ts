@@ -203,12 +203,14 @@ export type Request =
 
 /**
  * `commands` asks for the command palette, and `new-work` for the field that makes a work item. Only
- * the tool that has the keyboard gets them.
+ * the tool that has the keyboard gets them. `terminal` asks to show or hide the terminal, and only
+ * one of Flab's own tools gets that.
  */
 export type FromTool =
   | { type: 'alive' }
   | { type: 'commands' }
   | { type: 'new-work'; below?: Ref }
+  | { type: 'terminal' }
   /** How high the page is, in pixels. Only if the panel `flows`. */
   | { type: 'height'; height: number }
   /** An error in the tool's code that nothing caught. */
@@ -243,6 +245,17 @@ export const opensCommands = (event: KeyboardEvent) => isWithControl(event, 'k')
 
 /** Ctrl+I, or ⌘I on a Mac. It opens the field for a new work item, also from any tool. */
 export const opensNewWork = (event: KeyboardEvent) => isWithControl(event, 'i')
+
+/**
+ * Ctrl+`, which shows and hides the terminal: the key above Tab, or whatever types that character.
+ * Shells and browsers leave it alone. On a Mac it is Ctrl too, because ⌘` goes to another window.
+ */
+export const opensTerminal = (event: KeyboardEvent) =>
+  event.ctrlKey &&
+  !event.metaKey &&
+  !event.altKey &&
+  !event.shiftKey &&
+  (event.code === 'Backquote' || event.key === '`')
 
 const isWithControl = (event: KeyboardEvent, key: string) =>
   (event.ctrlKey || event.metaKey) &&
