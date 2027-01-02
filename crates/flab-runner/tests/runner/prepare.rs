@@ -39,6 +39,7 @@ fn chat(prepare: Preparation) -> Chat {
         automation: None,
         makes: None,
         asked: None,
+        from: None,
         engine: Engine {
             name: "test".into(),
             command: bench.engine(&script),

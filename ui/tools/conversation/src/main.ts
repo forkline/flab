@@ -16,6 +16,7 @@ import {
   visibly,
 } from '@forkline/flab-tool'
 import { type Lives, lives, oldAfter } from '@forkline/flab-tool/answer'
+import { agoOf } from '@forkline/flab-tool/when'
 import { writing } from '@forkline/flab-tool/writing'
 import { arrivals } from './arriving.ts'
 import { inTheMiddle, neighbour, showAgent, showAll } from './entries.ts'
@@ -32,6 +33,8 @@ const flab = await connect<{
 }>()
 /** Where a list of them is beside it, there is none in here. */
 const hasList = flab.settings.list !== 'beside'
+/** Each one begins with what was wanted last, and what came of it. */
+const isShort = flab.settings.shows === 'last'
 
 // Without a conversation: the last ones
 
@@ -152,7 +155,21 @@ function showAgents(rows: readonly AgentRow[], behind?: string) {
   folded.hidden = words === ''
   setText(folded, words)
 }
-talk.append(keep, head, main, folded, hint, toEnd)
+/** What the page begins with, where it isn't all of it. */
+const pastLine = make('p')
+pastLine.id = 'past'
+pastLine.hidden = true
+const wantedAgo = make('span', 'quiet')
+const whole = make('button', '', 'Show all of it')
+whole.type = 'button'
+pastLine.append(wantedAgo, ' ', whole)
+whole.onclick = () => {
+  const place = [...inView()][0]
+  reading.hold(() => folding?.showAll(), place ? { place } : {})
+  // The button is gone.
+  main.focus({ preventScroll: true })
+}
+talk.append(keep, head, pastLine, main, folded, hint, toEnd)
 document.body.append(lastOnes, talk)
 
 /** A screen reader has no text of what the browser skips. */
@@ -530,7 +547,15 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
   setRoom(0)
   waited = undefined
   arriving = arrivals()
-  folding = foldings(reading)
+  pastLine.hidden = true
+  folding = foldings(reading, {
+    isShort,
+    onPast(isThere, at = '') {
+      pastLine.hidden = !isThere
+      const ago = agoOf(Date.parse(at) || 0, Date.now())
+      setText(wantedAgo, / (min|h)$/.test(ago) ? `You wanted this ${ago} ago.` : '')
+    },
+  })
   /** What the last press put into the field, which the next one may take the place of. */
   const putKey = `put ${ref.connection} ${ref.id}`
   let put: string | undefined
@@ -564,6 +589,10 @@ function begin(ref: Ref<'flab/conversation'>, view: View) {
     elsewhere: ref.connection !== 'local',
     keep: ref.connection === 'local' ? keepDecision : undefined,
     open: (address: string) => void flab.open(address),
+    stop:
+      ref.connection === 'local'
+        ? (agent: string) => flab.request('flab/conversation.stop_agent', ref, { agent })
+        : undefined,
     head(hear: (now: Conversation) => void) {
       hearHead.add(hear)
       if (lastHead) hear(lastHead)

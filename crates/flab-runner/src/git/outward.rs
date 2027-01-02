@@ -301,6 +301,8 @@ pub struct Remote {
     pub url: String,
     /// The same as the settings write it, before they put another one in its place.
     pub written: String,
+    /// Why a push wouldn't go where `url` says, by the settings. None if it would.
+    pub diverted: Option<&'static str>,
 }
 
 /// What a remote has.
@@ -643,6 +645,7 @@ impl Outward {
             written = written.or(self.asks(&["config", "--get", &key]).await?);
         }
         Ok(Some(Remote {
+            diverted: self.diverted(url).await?,
             url: url.to_owned(),
             name,
             written: written.unwrap_or_default(),
@@ -682,31 +685,49 @@ impl Outward {
 
     /// What a commit would start, of hooks and of programs that the repository's settings name.
     pub async fn commit_starts(&self) -> Result<Starts> {
-        self.starts(COMMIT_HOOKS, &self.work, |name, signs| {
+        self.starts(COMMIT_HOOKS, &self.work, |setting, signs| {
+            let name = setting.name.as_str();
             let of_signing = name.starts_with("gpg.") && ends_with(name, &["program", "command"]);
-            name == "core.fsmonitor"
-                || (name.starts_with("filter.") && ends_with(name, &["clean", "process"]))
-                || (signs && of_signing)
+            is_program(&setting.value)
+                && (name == "core.fsmonitor"
+                    || (name.starts_with("filter.") && ends_with(name, &["clean", "process"]))
+                    || (signs && of_signing))
         })
         .await
     }
 
-    /// What a push would start.
+    /// What a push would start, and what else the repository's settings say about where it goes,
+    /// how, and with whose credentials. The table is in
+    /// `docs/decisions/0055-where-a-conversation-works.md#what-the-settings-of-a-repository-can-do-to-a-push`.
     pub async fn push_starts(&self) -> Result<Starts> {
-        self.starts(PUSH_HOOKS, self.top(), |name, _| {
-            matches!(name, "core.sshcommand" | "core.askpass" | "core.gitproxy")
-                || (name.starts_with("credential.") && ends_with(name, &["helper"]))
+        let args = ["config", "--get", "push.gpgSign"];
+        let signs = self.asks(&args).await?;
+        let signs = signs.is_some_and(|value| !reads_as_false(&value));
+        self.starts(PUSH_HOOKS, self.top(), move |setting, _| {
+            let name = setting.name.as_str();
+            let of_signing = name.starts_with("gpg.") && ends_with(name, &["program", "command"]);
+            matches!(
+                name,
+                "core.sshcommand"
+                    | "core.askpass"
+                    | "core.gitproxy"
+                    | "ssh.variant"
+                    | "push.pushoption"
+            ) || name.starts_with("credential.")
+                || name.starts_with("protocol.") && name != "protocol.version"
+                || name.starts_with("http.") && !is_harmless(setting)
+                || signs && of_signing
         })
         .await
     }
 
-    /// Git runs them in `top`. `takes_part` says of a setting whether its program does, if commits
-    /// are signed or not.
+    /// Git runs them in `top`. `takes_part` says of a setting whether it does, if commits are
+    /// signed or not.
     async fn starts(
         &self,
         events: &[&'static str],
         top: &Path,
-        takes_part: impl Fn(&str, bool) -> bool,
+        takes_part: impl Fn(&Setting, bool) -> bool,
     ) -> Result<Starts> {
         use std::os::unix::fs::PermissionsExt;
         let set = self
@@ -720,7 +741,7 @@ impl Outward {
         let settings = self.settings().await?;
         let mut starts = Starts::default();
         for &name in events {
-            starts.hooks.extend(hooks_in(&settings, name));
+            starts.hooks.extend(hooks_in(&settings, name, top));
             let file = folder.join(name);
             let runs = fs::metadata(&file)
                 .is_ok_and(|about| about.is_file() && about.permissions().mode() & 0o111 != 0);
@@ -734,15 +755,58 @@ impl Outward {
             }
         }
         for setting in settings {
-            let is_off = matches!(setting.value.as_str(), "" | "true" | "false");
-            if setting.of_the_repository && !is_off && takes_part(&setting.name, signs) {
+            if setting.of_the_repository && takes_part(&setting, signs) {
                 starts.programs.push(Program {
-                    hash: hash(setting.value.as_bytes()),
-                    setting: setting.name,
+                    hash: hash_of_started(&setting.value, &setting.value, top),
+                    // A name can hold an address, and that can hold who signs in.
+                    setting: without_credentials(&setting.name),
                 });
             }
         }
         Ok(starts)
+    }
+
+    /// Why the settings would take a push to `url` somewhere else than it says. Git puts other
+    /// addresses in its place, and takes it for the name of a remote too: its settings
+    /// `remote.<url>.*` and, for one without a slash, a file of that name. And a repository can
+    /// say which machine stands behind a name, or ask a server for another site.
+    async fn diverted(&self, url: &str) -> Result<Option<&'static str>> {
+        let settings = self.settings().await?;
+        let named = format!("remote.{url}.");
+        let common = self.view.place().common_dir();
+        let file = !url.contains('/')
+            && ["remotes", "branches"]
+                .iter()
+                .any(|folder| common.join(folder).join(url).exists());
+        if file
+            || pushed_to(&settings, url) != url
+            || settings.iter().any(|one| one.name.starts_with(&named))
+        {
+            return Ok(Some(
+                "the settings of Git would send this push to another address than the one that \
+                 was shown",
+            ));
+        }
+        // Only what the repository sets: what the person set for themselves is theirs.
+        let of_http = |key: &'static str| {
+            settings
+                .iter()
+                .filter(move |one| one.of_the_repository && is_of_http(&one.name, key))
+        };
+        if of_http("curloptresolve").next().is_some() {
+            return Ok(Some(
+                "this repository sets `http.curloptResolve`, which connects to another machine \
+                 than the address says",
+            ));
+        }
+        let asks_for_another = of_http("extraheader").any(|one| {
+            let name = one.value.split([':', ';']).next().unwrap_or_default();
+            name.trim().eq_ignore_ascii_case("host")
+        });
+        Ok(asks_for_another.then_some(
+            "this repository sets a `Host` header with `http.extraHeader`, which asks the server \
+             for another site than the address says",
+        ))
     }
 
     /// All settings as the person's Git has them in this repository, in their order.
@@ -949,13 +1013,9 @@ impl Outward {
         limit: Duration,
     ) -> Result<Done> {
         Self::check_branch(branch)?;
-        // Git puts other addresses in the place of one that it is given, also of this one.
-        if pushed_to(&self.settings().await?, &remote.url) != remote.url {
-            return Err(Error::Refused(
-                "the settings of Git would send this push to another address than the one that \
-                 was shown. Push in a terminal"
-                    .to_owned(),
-            ));
+        // Again right before: what was looked at may be old.
+        if let Some(why) = self.diverted(&remote.url).await? {
+            return Err(Error::Refused(format!("{why}. Push in a terminal")));
         }
         let mut command = Command::from(self.theirs());
         command.args(["push", "--porcelain", "--no-follow-tags"]);
@@ -1021,6 +1081,47 @@ fn pushed_to(settings: &[Setting], url: &str) -> String {
     found.unwrap_or_else(|| url.to_owned())
 }
 
+/// Whether a setting is `http.<key>` or `http.<url>.<key>`, without regard to case.
+fn is_of_http(name: &str, key: &str) -> bool {
+    let (section, rest) = name.split_once('.').unwrap_or_default();
+    let last = rest.rsplit('.').next().unwrap_or_default();
+    section.eq_ignore_ascii_case("http") && last.eq_ignore_ascii_case(key)
+}
+
+/// As Git reads a setting that says yes or no, where an empty one says no.
+fn reads_as_false(value: &str) -> bool {
+    let value = value.to_ascii_lowercase();
+    matches!(value.as_str(), "" | "false" | "no" | "off" | "0")
+}
+
+/// The few settings under `http.` that change nothing of where a push goes or who gets what.
+fn is_harmless(setting: &Setting) -> bool {
+    let checks = matches!(
+        setting.value.to_ascii_lowercase().as_str(),
+        "true" | "yes" | "on" | "1"
+    );
+    is_of_http(&setting.name, "postbuffer") || is_of_http(&setting.name, "sslverify") && checks
+}
+
+/// Whether a value that can name a program does.
+fn is_program(value: &str) -> bool {
+    !matches!(value, "" | "true" | "false")
+}
+
+/// A hash of what is set, and of the file that the command begins with, if there is one in `top`
+/// or by its whole path. So a file that is rewritten counts as another one.
+fn hash_of_started(set: &str, command: &str, top: &Path) -> String {
+    let first = command.trim_start_matches('!').split_whitespace().next();
+    let file = first.map(|first| top.join(first));
+    let file = file.filter(|file| file.is_file());
+    let mut all = set.as_bytes().to_vec();
+    if let Some(bytes) = file.and_then(|file| fs::read(file).ok()) {
+        all.push(0);
+        all.extend(bytes);
+    }
+    hash(&all)
+}
+
 fn ends_with(name: &str, ends: &[&str]) -> bool {
     let end = name.rsplit('.').next().unwrap_or_default();
     ends.iter().any(|one| end.ends_with(one))
@@ -1028,7 +1129,7 @@ fn ends_with(name: &str, ends: &[&str]) -> bool {
 
 /// The hooks that settings name for `event`: `hook.<name>.event` and `hook.<name>.command`. Only a
 /// newer Git knows them.
-fn hooks_in(settings: &[Setting], event: &'static str) -> Vec<Hook> {
+fn hooks_in(settings: &[Setting], event: &'static str, top: &Path) -> Vec<Hook> {
     let mut all: Vec<Hook> = Vec::new();
     for setting in settings {
         let Some(name) = setting.name.strip_suffix(".event") else {
@@ -1058,7 +1159,11 @@ fn hooks_in(settings: &[Setting], event: &'static str) -> Vec<Hook> {
                 name: event,
                 setting: Some(name.to_owned()),
                 of_the_work: false,
-                hash: hash(format!("{its_own:?}").as_bytes()),
+                hash: {
+                    let command = its_own.iter().rfind(|(end, _)| *end == "command");
+                    let command = command.map_or("", |(_, value)| *value);
+                    hash_of_started(&format!("{its_own:?}"), command, top)
+                },
             });
         }
     }

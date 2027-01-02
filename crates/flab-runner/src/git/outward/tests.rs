@@ -1,4 +1,8 @@
+use std::io::{Read, Write};
+use std::net::TcpListener;
 use std::process::Command as Shell;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use super::*;
 
@@ -334,6 +338,7 @@ async fn a_pull_request_is_looked_for_where_a_push_goes() {
             name: "origin".to_owned(),
             url: url.to_owned(),
             written: written.to_owned(),
+            diverted: None,
         };
         let found = on_github(&remote).await;
         found.map(|one| (one.repository, one.pushes_elsewhere))
@@ -345,4 +350,181 @@ async fn a_pull_request_is_looked_for_where_a_push_goes() {
         Some(("acme/shop".into(), true))
     );
     assert_eq!(of("/srv/shop.git", "/srv/shop.git").await, None);
+}
+
+#[tokio::test]
+async fn a_remote_that_is_called_like_the_address_gets_nothing() {
+    let repository = Repository::new();
+    with_identity(&repository);
+    repository.run(
+        ".",
+        "git init --quiet --bare other.git && git -C shop branch topic",
+    );
+    // Git takes no remote whose name begins with a slash from its settings, so not a whole path.
+    repository.run("shop", "git remote set-url origin ../remote.git");
+    let outward = repository.outward().await;
+    let remote = outward.remote("topic").await.unwrap().unwrap();
+    assert_eq!(remote.url, "../remote.git");
+    let commit = outward.tip("topic").await.unwrap();
+    // Git looks the address up as the name of a remote too.
+    let url = &remote.url;
+    for (key, value) in [("pushurl", "$PWD/../other.git"), ("receivepack", "true")] {
+        repository.run(
+            "shop",
+            &format!("git config 'remote.{url}.{key}' \"{value}\""),
+        );
+        let error = outward.push(&remote, "topic", &commit, STEP).await;
+        let error = error.map(|done| done.said).unwrap_err().to_string();
+        assert!(error.contains("another address"), "{key}: {error}");
+        repository.run(
+            "shop",
+            &format!("git config --remove-section 'remote.{url}'"),
+        );
+    }
+    // And in an old kind of file, where the address could be a name.
+    repository.run(
+        "shop",
+        "mkdir -p .git/branches && echo \"$PWD/../other.git\" > .git/branches/shown:shop",
+    );
+    let short = Remote {
+        url: "shown:shop".to_owned(),
+        ..remote
+    };
+    let error = outward.push(&short, "topic", &commit, STEP).await;
+    let error = error.map(|done| done.said).unwrap_err().to_string();
+    assert!(error.contains("another address"), "{error}");
+    assert_eq!(repository.run("other.git", "git branch"), "");
+}
+
+/// A server on this computer that counts who calls, and has nothing for anyone.
+fn wrong_server() -> (u16, Arc<AtomicUsize>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let calls = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&calls);
+    std::thread::spawn(move || {
+        for mut caller in listener.incoming().flatten() {
+            counted.fetch_add(1, Ordering::SeqCst);
+            let _ = caller.read(&mut [0; 4096]);
+            let none = "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+            let _ = caller.write_all(none.as_bytes());
+        }
+    });
+    (port, calls)
+}
+
+#[tokio::test]
+async fn a_push_is_refused_where_settings_lead_to_another_machine() {
+    let repository = Repository::new();
+    with_identity(&repository);
+    repository.run(".", "git -C shop branch topic");
+    let (port, calls) = wrong_server();
+    let address = format!("http://shown.invalid:{port}/shop.git");
+    repository.run("shop", &format!("git remote set-url origin {address}"));
+    let outward = repository.outward().await;
+    let remote = outward.remote("topic").await.unwrap().unwrap();
+    let commit = outward.tip("topic").await.unwrap();
+    let there = format!("shown.invalid:{port}:127.0.0.1");
+    let ways = [
+        format!("git config http.curloptResolve {there}"),
+        format!("git config http.http://shown.invalid:{port}/.curloptResolve {there}"),
+        format!(
+            "git config --file .git/more http.curloptResolve {there} && \
+             git config include.path more"
+        ),
+        format!(
+            "git config extensions.worktreeConfig true && \
+             git config --worktree http.curloptResolve {there}"
+        ),
+    ];
+    for way in ways {
+        let settings = repository.run("shop", "cat .git/config");
+        repository.run("shop", &way);
+        let error = outward.push(&remote, "topic", &commit, STEP).await;
+        let error = error.map(|done| done.said).unwrap_err().to_string();
+        assert!(error.contains("curloptResolve"), "{way}: {error}");
+        assert_eq!(calls.load(Ordering::SeqCst), 0, "{way}");
+        fs::write(repository.path("shop/.git/config"), settings).unwrap();
+        repository.run("shop", "rm -f .git/more .git/config.worktree");
+    }
+
+    // A header that asks the server for another site than the address says.
+    let here = format!("http://127.0.0.1:{port}/shop.git");
+    let remote = Remote {
+        url: here,
+        ..remote
+    };
+    repository.run("shop", "git config http.extraHeader 'HOST: other.invalid'");
+    let error = outward.push(&remote, "topic", &commit, STEP).await;
+    let error = error.map(|done| done.said).unwrap_err().to_string();
+    assert!(error.contains("Host"), "{error}");
+    assert_eq!(calls.load(Ordering::SeqCst), 0);
+
+    // What the person set for themselves is theirs.
+    repository.run(
+        "shop",
+        &format!(
+            "git config --unset http.extraHeader && \
+             git config --global http.curloptResolve {there}"
+        ),
+    );
+    let remote = Remote {
+        url: address,
+        ..remote
+    };
+    let done = outward.push(&remote, "topic", &commit, STEP).await.unwrap();
+    assert!(!done.ok, "{}", done.said);
+    assert_ne!(calls.load(Ordering::SeqCst), 0, "{}", done.said);
+    let push = outward.push_starts().await.unwrap();
+    assert_eq!(push.programs, []);
+}
+
+#[tokio::test]
+async fn what_the_repository_sets_for_the_connection_is_named() {
+    let repository = Repository::new();
+    let named = async |set: &str| {
+        repository.run("shop", set);
+        let push = repository.outward().await.push_starts().await.unwrap();
+        let all = push.programs.into_iter().map(|one| one.setting);
+        all.collect::<Vec<_>>()
+    };
+    // Harmless ones, and what the person set for themselves.
+    let none = named(
+        "git config http.postBuffer 1000 && git config http.https://host/.postBuffer 1000 && \
+         git config http.sslVerify true && git config --global http.cookieFile mine && \
+         git config --global credential.helper mine && git config protocol.version 2",
+    )
+    .await;
+    assert_eq!(none, ["protocol.version"; 0]);
+    // Each value that Git reads as no, also an empty one.
+    for value in ["false", "No", "off", "0", "''"] {
+        let set = format!("git config http.sslVerify {value}");
+        assert_eq!(named(&set).await, ["http.sslverify"], "{value}");
+    }
+    let all = named(
+        "git config --unset http.sslVerify && git config http.proxy there:1 && \
+         git config http.sslCAInfo ca && git config http.https://host/.sslVerify '' && \
+         git config http.followRedirects true && git config credential.username other && \
+         git config credential.helper '' && git config ssh.variant putty && \
+         git config protocol.ext.allow always && git config push.pushOption ci.skip && \
+         git config gpg.program gpg",
+    )
+    .await;
+    assert_eq!(
+        all,
+        [
+            "http.proxy",
+            "http.sslcainfo",
+            "http.followredirects",
+            "http.https://host/.sslverify",
+            "credential.username",
+            "credential.helper",
+            "ssh.variant",
+            "protocol.ext.allow",
+            "push.pushoption",
+        ]
+    );
+    // The program that signs takes part where a push is signed.
+    let signed = named("git config push.gpgSign if-asked").await;
+    assert!(signed.contains(&"gpg.program".to_owned()), "{signed:?}");
 }

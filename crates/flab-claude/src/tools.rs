@@ -39,7 +39,7 @@ pub fn call(id: &str, tool: &str, input: &Value) -> Map<String, Value> {
             words.unwrap_or(command).to_owned()
         }
         (_, _, Some(path)) => format!("{tool} {path}"),
-        _ => tool.to_owned(),
+        _ => in_words(tool, input),
     };
     let mut call = Map::new();
     call.insert("toolCallId".into(), id.into());
@@ -51,6 +51,54 @@ pub fn call(id: &str, tool: &str, input: &Value) -> Map<String, Value> {
         call.insert("locations".into(), json!([{"path": path}]));
     }
     call
+}
+
+/// What a tool does that names no file and no command, in words for the person. A tool that isn't
+/// here, such as one of an MCP server, keeps its name.
+fn in_words(tool: &str, input: &Value) -> String {
+    let said = |field: &str| {
+        input[field]
+            .as_str()
+            .map(str::trim)
+            .filter(|it| !it.is_empty())
+    };
+    let words = match tool {
+        "Grep" | "Glob" => match said("pattern") {
+            Some(pattern) => return format!("Searches for {pattern}"),
+            None => "Searches the files",
+        },
+        "WebSearch" => match said("query") {
+            Some(query) => return format!("Searches the web for {query}"),
+            None => "Searches the web",
+        },
+        "WebFetch" => match said("url") {
+            Some(url) => return format!("Reads {url}"),
+            None => "Reads a web page",
+        },
+        // The model's words for what the agent is to do.
+        "Agent" | "Task" => said("description").unwrap_or("Starts an agent"),
+        "Skill" => match said("skill") {
+            Some(skill) => return format!("Uses the skill {skill}"),
+            None => "Uses a skill",
+        },
+        "ToolSearch" => "Looks for a tool",
+        "AskUserQuestion" => "Asks you something",
+        "TaskCreate" | "TaskUpdate" | "TodoWrite" => "Plans its tasks",
+        "TaskGet" | "TaskList" => "Looks at its tasks",
+        "TaskOutput" => "Looks at what runs in the background",
+        "TaskStop" | "KillShell" => "Stops what runs in the background",
+        "SendMessage" => "Sends an agent a message",
+        "Monitor" => "Watches for something",
+        "ScheduleWakeup" | "CronCreate" => "Plans something for later",
+        "CronList" => "Looks at what it planned",
+        "CronDelete" => "Takes back what it planned",
+        "EnterWorktree" => "Moves to a worktree",
+        "ExitWorktree" => "Leaves the worktree",
+        "EnterPlanMode" => "Starts to plan",
+        "ExitPlanMode" => "Proposes a plan",
+        other => other,
+    };
+    words.to_owned()
 }
 
 /// The list that `TodoWrite` sets, as the entries of ACP's `plan`. Each needs a priority there, which
@@ -265,6 +313,37 @@ mod tests {
             let input = json!({"command": "cargo test", "description": words});
             assert_eq!(call("1", "Bash", &input)["title"], "cargo test");
         }
+    }
+
+    #[test]
+    fn a_tool_that_names_no_file_says_what_it_does() {
+        for (tool, input, title) in [
+            (
+                "AskUserQuestion",
+                json!({"questions": []}),
+                "Asks you something",
+            ),
+            ("TaskCreate", json!({"subject": "Round"}), "Plans its tasks"),
+            ("TaskUpdate", json!({"taskId": "1"}), "Plans its tasks"),
+            ("TodoWrite", json!({"todos": []}), "Plans its tasks"),
+            ("Grep", json!({"pattern": "total"}), "Searches for total"),
+            ("Glob", json!({"pattern": " "}), "Searches the files"),
+            (
+                "WebFetch",
+                json!({"url": "https://example.com"}),
+                "Reads https://example.com",
+            ),
+            (
+                "Agent",
+                json!({"description": "Read the tests"}),
+                "Read the tests",
+            ),
+            ("mcp__one__two", json!({}), "mcp__one__two"),
+        ] {
+            assert_eq!(call("1", tool, &input)["title"], title, "{tool}");
+        }
+        let input = json!({"path": "/a", "file_path": "/a/b"});
+        assert_eq!(call("1", "Read", &input)["title"], "Read /a/b");
     }
 
     /// As the real one does it, see `docs/experiments/0132-an-approval-that-was-hard-to-read.md`.

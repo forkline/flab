@@ -52,7 +52,7 @@ The exact rules and limits are in [the daily file](../extensions.md#the-daily-fi
 
 ### The queue, one after the other
 
-**That it comes, after [making by talking](../plans/live-making.md#decided), was decided on 28 December 2026. How it works was agreed on 30 December 2026. The queue itself isn't built.** Built is [what it needs from the core](0061-a-conversation.md#what-a-list-says-of-each-one). [The plan](../plans/live-making.md#the-queue) has the parts, and [a prototype](../design/README.md#making-by-talking) shows it.
+**That it comes, after [making by talking](../plans/live-making.md#decided), was decided on 28 December 2026. How it works was agreed on 30 December 2026. Going through it is built** since 2 January 2027, and so is [what it needs from the core](0061-a-conversation.md#what-a-list-says-of-each-one). Times for "Later" in the strip, an empty queue that opens the first one that comes back, and the way between the queue and Work [come next](../plans/live-making.md#11-later-pin-and-an-empty-queue). [The plan](../plans/live-making.md#the-queue) has the parts, and [a prototype](../design/README.md#making-by-talking) shows it.
 
 There are two ways to work with agents. In one you stay: you plan, or change a workspace, and answer within seconds. In the other you ask, turn to the next thing, and come back when there is an answer. The second needs somebody who holds the place for you.
 
@@ -83,13 +83,14 @@ These are the reasons of [What needs you](#what-needs-you), in the same order, w
 **After you send, answer or press "Done", the next one is there.** Only then.
 
 - **Nothing moves by itself while something is in the middle.** What comes back gets its row at the edge and a word for screen readers. The rows don't change their order while the pointer or the keyboard is among them.
-- **After an answer to a question** Flab stays for a second, because engines often ask twice in a row. A second question in that time is shown instead of the next conversation.
+- **After an answer to a question** Flab stays for a second, because engines often ask twice in a row. A second question in that time is shown instead of the next conversation. It also stays if you press anything in that second.
+- **What you type on goes nowhere.** For half a second after going on, no key and no press counts, and each key in that time begins the half second again.
 - **"Skip" (`J`)** shows the next one, and this one comes again after the others. When you skipped all that are left, it says so, and doesn't begin anew by itself. **"Back" (`K`)** goes to the one before, with what you had typed.
 - **"Later" (`L`)** has a time, or "only when something new happens". It comes back at the time or when something new happens, whichever is first, to the place that its reason gives it.
-- **"Done" (`D`)** is for an answer that needs no reply. Having had it on the screen isn't enough, because you can look at one out of turn.
+- **"Done" (`D`)** is for an answer that needs no reply. Having had it on the screen isn't enough, because you can look at one out of turn. One that was in the middle stays in the queue until you dealt with it, or left the tab.
 - **"Pin" (`P`)** keeps one at the top, also while it works.
 - **A press on any row** shows that one, also one that works. The place where you were is the next one again.
-- **The keys count only while the keyboard is on the middle and not in a field,** so nobody who types a letter puts something off.
+- **The keys count only while the keyboard is on the middle and not in a field,** so nobody who types a letter puts something off. Nor do they count while you read in the conversation itself, where a tool has the keyboard.
 
 **An empty queue says what still works,** and for how long, and has the field for something new. If nothing is typed there, the first one that comes back opens by itself: nobody was reading anything.
 
@@ -120,7 +121,7 @@ These are the reasons of [What needs you](#what-needs-you), in the same order, w
 
 **What isn't in it, at first:** reviews, tickets, work items and failed checks. One can't finish them there, and "4 more need you on Today" leads to them. Questions of a run are in it, with what the run viewer shows of the stage that asks.
 
-**The edge is a tool, `flab/queue`,** and the order is the function `queue` of the library, so your own tool can have another one. Going on, "Later", "Done" and "Pin" are Flab's own buttons in the strip: no tool can put off a question or choose where your next press lands.
+**The edge is a tool, `flab/queue`,** and the order is the function `queue` of the library, so your own tool can have another one. Flab draws its own edge itself, as it does the list in Work, because no tool learns what you were done with or put off. A copy of the tool has the same order without that, and the buttons in the strip are only there beside Flab's own. Going on, "Later", "Done" and "Pin" are Flab's own buttons in the strip: no tool can put off a question or choose where your next press lands.
 
 ### Since you looked
 

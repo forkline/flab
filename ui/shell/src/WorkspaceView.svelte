@@ -22,6 +22,7 @@ import { openRecovery } from './recovery.ts'
 import Slot, { heightKeyOf, type Services } from './Slot.svelte'
 import type { Adds } from './shared.ts'
 import { bringTo } from './talk/keyboard.ts'
+import type { Queue } from './talk/queue.svelte.ts'
 import { settingsOf, valuesOf } from './tool-settings.ts'
 import { quoted } from './visibly.ts'
 import { isFlabs, type Workspace } from './workspaces.ts'
@@ -231,6 +232,12 @@ const panels = $derived(board.ordered())
 /** The list of conversations has a panel of its own here, and the one that is talked in none. */
 const list = $derived(panels.find(({ tool }) => tool.name === 'flab/conversations'))
 const talker = $derived(panels.find(({ tool }) => tool.talks))
+/** Flab's own queue, which the conversation here goes through. */
+const edge = $derived(
+  panels.find(({ tool }) => tool.name === 'flab/queue' && tool.from === 'flab'),
+)
+let queue = $state.raw<Queue>()
+const about = $derived(note ?? (edge ? queue?.words : undefined) ?? workspace.note)
 /** Without a conversation that is open, a phone begins at the list, if it's known to have some. */
 const first = $derived(
   phone && list?.panel?.hidden_when_empty && talker && !board.talk(talker) ? list : panels[0],
@@ -379,9 +386,11 @@ const givesWay = $derived.by(() => {
   )
   return sides.lists.some(({ id }) => id === last) ? [] : sides.lists
 })
-/** The one that has what stands beside the title elsewhere: the list, or the conversation without it. */
+/** The one that has what stands beside the title elsewhere: the list, or the conversation without one. */
 const headed = $derived(
-  list && !givesWay.includes(list) ? list : (talker ?? panels.find(({ web }) => web === undefined)),
+  [list, edge].find((slot) => slot && !givesWay.includes(slot)) ??
+    talker ??
+    panels.find(({ web }) => web === undefined),
 )
 
 // Whoever was in what gives way goes on in what came instead, or in the conversation.
@@ -435,7 +444,9 @@ const grid = $derived.by(() => {
     const { columns, column } = columnsOf(areListsSeen ? lists : [])
     const ids = sides.beside.filter((slot) => !givesWay.includes(slot)).map(({ id }) => id)
     if (sides.talks) columns.push(column(undefined, [{ height: 1, ids: [sides.talks.id] }]))
-    if (ids.length > 0) columns.push({ needs: 'beside', cells: [{ height: 1, ids }] })
+    // The queue is a list, and not something that one opened.
+    const needs = ids.every((id) => id === edge?.id) ? 'queue' : 'beside'
+    if (ids.length > 0) columns.push({ needs, cells: [{ height: 1, ids }] })
     return place(columns)
   }
   // One of Flab's own with its panels side by side needs no grid.
@@ -736,7 +747,7 @@ $effect(() => {
   {:else}
     <div class="named">
       <h1 class="page-title">{workspace.title}</h1>
-      {#if note ?? workspace.note}<p class="quiet">{note ?? workspace.note}</p>{/if}
+      {#if about}<p class="quiet">{about}</p>{/if}
     </div>
   {/if}
   {#if phone && !talksAmongOthers}
@@ -910,6 +921,7 @@ $effect(() => {
               api={services.api}
               {flows}
               onSettled={() => settle(slot.id)}
+              onGreedy={() => (slot.returns = false)}
               onClose={() => close(slot)}
             />
           {/key}
@@ -965,11 +977,15 @@ $effect(() => {
             onChange={() => void services.onChange(slot.id)}
             picked={slot.tool.talks ? board.picked() : []}
             onList={isTalking && slot === shown && list ? () => show(list.id) : undefined}
-            hasList={list !== undefined && !phone && !givesWay.includes(list)}
+            hasList={!phone && [list, edge].some((slot) => slot && !givesWay.includes(slot))}
+            queue={slot === talker ? queue : undefined}
+            stands={joined && slot === edge ? about : undefined}
+            onQueue={slot === edge ? (one) => (queue = one) : undefined}
             onOthers={list && givesWay.includes(list) ? () => void bringBack(list.id) : undefined}
-            isBare={slot === list &&
-              ((joined && slot === headed) ||
-                (isFlabs(workspace.id) && !workspace.file && talksAmongOthers))}
+            isBare={(joined && slot === headed && slot !== talker) ||
+              (isFlabs(workspace.id) &&
+                !workspace.file &&
+                (slot === list ? talksAmongOthers : slot === edge && talker !== undefined))}
             onMenu={() => onMenu(slot, acts)}
             {acts}
             head={joined && slot === headed ? controls : undefined}

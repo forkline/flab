@@ -76,10 +76,11 @@ export interface Opened {
   /** The id that it has in what is being kept. */
   keptAs?: string | undefined
   /**
-   * The address of a server on this computer whose page is here, and no tool. It is there until the
-   * page is loaded again, and never in a layout.
+   * The address of a server on this computer whose page is here, and no tool. It is never in a layout.
    */
   web?: string | undefined
+  /** Whether that page comes back when Flab's page is loaded again. `soon`: once it did no harm. */
+  returns?: boolean | 'soon'
 }
 
 /** What stands where in Flab's own Work. */
@@ -682,7 +683,8 @@ export class Board {
       stays.add(same)
       ids.set(next.id, same.id)
       if (next.web !== same.web) same.load++
-      Object.assign(same, { inputs: next.inputs, tool: next.tool, web: next.web })
+      const { inputs, tool, web, returns } = next
+      Object.assign(same, { inputs, tool, web, returns })
       same.from = opener(next)
     }
     for (const slot of open) if (!stays.has(slot)) this.#remove(slot.id)
@@ -796,17 +798,17 @@ export class Board {
    * The page of a server on this computer, directly after the panel that it was opened from. There is
    * one of it: another address takes its place.
    */
-  openWeb(address: string, by: number): number {
+  openWeb(address: string, by: number, returns: Opened['returns'] = true): number {
     const open = this.slots.find(({ web }) => web !== undefined)
     const tool = { ...nothing('flab/local-page', new URL(address).host), from: 'flab' } as Tool
     if (open) {
-      Object.assign(open, { web: address, tool, from: by })
+      Object.assign(open, { web: address, returns, tool, from: by })
       open.load++
       return open.id
     }
     const id = ++lastId
     const at = this.slots.findIndex((slot) => slot.id === by)
-    const added = { id, tool, gone: false, load: 0, inputs: {}, from: by, web: address }
+    const added = { id, tool, gone: false, load: 0, inputs: {}, from: by, web: address, returns }
     this.slots.splice(at < 0 ? this.slots.length : at + 1, 0, added)
     return id
   }

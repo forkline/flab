@@ -40,6 +40,7 @@ impl Chat {
             automation: None,
             makes: None,
             asked: None,
+            from: None,
             engine: Engine {
                 name: "test".into(),
                 command,

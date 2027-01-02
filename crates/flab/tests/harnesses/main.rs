@@ -6,6 +6,7 @@
 //! A new harness needs its entry in `ALL`, beside its adapter and its file in `harness/`.
 
 mod approval;
+mod back;
 mod bench;
 mod checks;
 mod engines;
@@ -160,6 +161,7 @@ const SCRIPTED: Harness = Harness {
     only_from_the_start: None,
     shell: |_| Reply::Text(String::new()),
     subagent: |_, _| Reply::Text(String::new()),
+    background: |_, _| Reply::Text(String::new()),
     tasks: |_| Reply::Text(String::new()),
     denies: &[],
     tried_in: "",

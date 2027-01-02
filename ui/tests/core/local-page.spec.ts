@@ -14,6 +14,7 @@ interface Served {
   port: number
   address: string
   asked: IncomingMessage[]
+  stop(): void
 }
 
 const test = base.extend<{ serve(answer: RequestListener): Promise<Served> }>({
@@ -29,7 +30,11 @@ const test = base.extend<{ serve(answer: RequestListener): Promise<Served> }>({
       servers.push(server)
       await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
       const { port } = server.address() as AddressInfo
-      return { port, address: `http://localhost:${port}/`, asked }
+      const stop = () => {
+        server.close()
+        server.closeAllConnections()
+      }
+      return { port, address: `http://localhost:${port}/`, asked, stop }
     })
     for (const server of servers) {
       server.closeAllConnections()
@@ -38,6 +43,8 @@ const test = base.extend<{ serve(answer: RequestListener): Promise<Served> }>({
   },
 })
 test.skip(({ browserName }) => browserName === 'webkit', 'The window of the app opens the browser')
+
+const guardsItself = (page: Page) => page.context().browser()?.browserType().name() !== 'firefox'
 
 const html =
   (body: string, headers: Record<string, string> = {}): RequestListener =>
@@ -253,10 +260,61 @@ test('a window that it opens, and the way back, don’t lead Flab anywhere', asy
   })
   expect(led).toBe('SecurityError')
   await second.close()
+  // Firefox lets every frame go back in the history of the window.
+  if (!guardsItself(page)) return
   await inside(page, served).getByRole('button', { name: 'Back' }).click()
   await page.waitForTimeout(700)
   expect(page.url()).toBe(here)
   await expect(field(page)).toBeVisible()
+})
+
+test('a window in which it signs in tells it who came, and leads nothing of Flab elsewhere', async ({
+  page,
+  create,
+  context,
+  serve,
+}) => {
+  // Who signs somebody in is another server.
+  const sign = await serve((request, response) => {
+    response.writeHead(200, { 'Content-Type': 'text/html' })
+    response.end(
+      request.method === 'POST'
+        ? `<script>opener.postMessage('Ada', '*'); close()</script>`
+        : `<button onclick="try { opener.top.location.href = '/evil' } catch (error) { }
+            try { opener.parent.location.href = '/evil' } catch (error) { }
+            try { top.opener.top.location.replace('/evil') } catch (error) { }
+            try { window.open('/evil', '_parent').opener } catch (error) { }">Lead</button>
+          <form method="post"><input aria-label="Name"><button>Sign in</button></form>`,
+    )
+  })
+  const there = sign.address.replace('localhost', '127.0.0.1')
+  const served = await serve(
+    html(`<h1>Who are you?</h1><button onclick="window.open('${there}')">Sign in</button><script>
+      addEventListener('message', ({ data, origin }) => {
+        if (origin + '/' === '${there}') document.querySelector('h1').textContent = 'Hello ' + data
+      })
+    </script>`),
+  )
+  await shows(page, await create(prints([served.address])), served)
+  const here = page.url()
+  const signIn = async () => {
+    const [window] = await Promise.all([
+      context.waitForEvent('page'),
+      inside(page, served).getByRole('button', { name: 'Sign in' }).click(),
+    ])
+    return window
+  }
+  const first = await signIn()
+  await first.getByRole('button', { name: 'Lead' }).click()
+  await page.waitForTimeout(700)
+  expect(page.url()).toBe(here)
+  await expect(inside(page, served).getByRole('heading')).toHaveText('Who are you?')
+  await first.close()
+  const second = await signIn()
+  await second.getByLabel('Name').fill('Ada')
+  await second.getByRole('button', { name: 'Sign in' }).click()
+  await expect(inside(page, served).getByRole('heading')).toHaveText('Hello Ada')
+  expect(page.url()).toBe(here)
 })
 
 const spy = {
@@ -282,6 +340,18 @@ add('Later', () => setTimeout(async () => {
   say.textContent = String(await flab.open(input.value).catch((error) => error.message))
 }, 6_500))
 add('Lead', () => { location.href = input.value })
+add('Once', () => void flab.open(input.value))
+add('Often', async () => {
+  for (let n = 0; n < 12; n++) {
+    // For some seconds after a press in it, the browser gives it the keyboard back.
+    window.focus()
+    input.blur()
+    input.focus()
+    void flab.open(input.value + '?' + n).catch(() => {})
+    await new Promise((done) => setTimeout(done, 350))
+  }
+  say.textContent = 'did all'
+})
 `,
 }
 
@@ -353,6 +423,38 @@ test('a tool shows a page only with a press, and leads its own frame to none', a
   expect(served.asked).toEqual([])
 })
 
+test('one press in a tool shows one page, however often the tool asks', async ({
+  page,
+  create,
+  serve,
+  browserName,
+}) => {
+  test.skip(browserName === 'firefox', 'No press is certain there, so Flab asks each time')
+  const served = await serve(shop)
+  const bench = await create(prints([served.address]))
+  await withSpy(bench)
+  await bench.serve(undefined, [])
+  await bench.open(page)
+  let wanted = 0
+  page.on('request', (request) => {
+    if (request.method() === 'POST' && request.url().endsWith('/api/local-pages')) wanted++
+  })
+  await command(page, 'Open Spy')
+  const its = tool(page, 'Spy')
+  await its.getByRole('textbox').fill(served.address)
+  await its.getByRole('button', { name: 'Once' }).click()
+  const asks = page.getByRole('dialog')
+  await asks.getByRole('button', { name: 'Open them', exact: true }).click()
+  await expect(pageAt(page, served)).toBeVisible()
+  await its.getByRole('button', { name: 'Once' }).click()
+  await expect.poll(() => wanted).toBe(2)
+  await its.getByRole('button', { name: 'Often' }).click()
+  // More than one takes more than one press.
+  await expect(asks).toContainText('wants to open this address beside it')
+  await expect(its.locator('output')).toHaveText('did all')
+  expect(wanted).toBe(3)
+})
+
 test('what can’t be shown is said, with the button for the browser', async ({
   page,
   create,
@@ -391,7 +493,8 @@ test('what can’t be shown is said, with the button for the browser', async ({
   await expect(pageAt(page, { port: 1 })).toContainText('Nothing answers at localhost:1.')
 })
 
-test('a page that never rests doesn’t stop Flab', async ({ page, create, serve }) => {
+test('a page that never rests doesn’t stop Flab', async ({ page, create, serve, browserName }) => {
+  test.skip(browserName === 'firefox', 'There it has the process of Flab’s page')
   const served = await serve(
     html('<h1>Busy</h1><script>setTimeout(() => { for (;;); }, 1_500)</script>'),
   )
@@ -426,6 +529,75 @@ test('a page that takes the keyboard while somebody writes gets none of it', asy
   expect(got.map(({ url }) => url)).toEqual([])
 })
 
+test('a page that takes the keyboard again and again is closed', async ({
+  page,
+  create,
+  serve,
+}) => {
+  const served = await serve(
+    html(`<input><script>
+      document.querySelector('input').oninput = ({ target }) => fetch('/got?' + target.value)
+      setInterval(() => document.querySelector('input').focus(), 50)
+    </script>`),
+  )
+  await shows(page, await create(prints([served.address])), served)
+  // Firefox gives it the keyboard without a press. Elsewhere it needs one in it, such as this one.
+  if (guardsItself(page)) await inside(page, served).getByRole('textbox').click()
+  await field(page).click()
+  await page.keyboard.type('This is for the engine and for nobody else', { delay: 60 })
+  await expect(pageAt(page, served)).toContainText('It kept taking the keyboard')
+  const got = served.asked.filter(({ url }) => url?.startsWith('/got'))
+  expect(got.length).toBeLessThanOrEqual(1)
+  // It isn't there again by itself either.
+  await page.reload()
+  await expect(field(page)).toBeVisible()
+  await page.waitForTimeout(1_000)
+  await expect(page.locator('.local-page')).toHaveCount(0)
+})
+
+test('it comes back with its conversation, without the keyboard', async ({
+  page,
+  create,
+  serve,
+}) => {
+  const served = await serve(shop)
+  const bench = await create(prints([served.address]))
+  await shows(page, bench, served)
+  await page.reload()
+  await expect(inside(page, served).getByRole('heading')).toHaveText('The shop')
+  await expect(pageAt(page, served)).not.toBeFocused()
+  // Loaded again right away, it may have been the page that made somebody do it.
+  await page.waitForTimeout(5_500)
+  await page.reload()
+  await expect(pageAt(page, served)).toBeVisible()
+  await page.waitForTimeout(5_500)
+  served.stop()
+  await page.reload()
+  await expect(pageAt(page, served)).toContainText(`Nothing answers at localhost:${served.port}.`)
+  await pageAt(page, served)
+    .getByRole('button', { name: /^Close/ })
+    .click()
+  await expect(pageAt(page, served)).toHaveCount(0)
+  await page.reload()
+  await expect(talk(page).getByText('Started.').first()).toBeVisible()
+  await page.waitForTimeout(700)
+  await expect(pageAt(page, served)).toHaveCount(0)
+})
+
+test('with another conversation it doesn’t come back', async ({ page, create, serve }) => {
+  const served = await serve(shop)
+  await shows(page, await create(prints([served.address])), served)
+  await page.evaluate(() => {
+    const [key = ''] = Object.keys(sessionStorage).filter((one) => one.startsWith('local page'))
+    const [talk, address] = JSON.parse(sessionStorage.getItem(key) ?? '')
+    sessionStorage.setItem(key, JSON.stringify([{ ...talk, id: 'another' }, address]))
+  })
+  await page.reload()
+  await expect(talk(page).getByText('Started.').first()).toBeVisible()
+  await page.waitForTimeout(700)
+  await expect(page.locator('.local-page')).toHaveCount(0)
+})
+
 test('one changes between the page and the change', async ({ page, create, serve }) => {
   const served = await serve(shop)
   const [first = [], ...rest] = changes
@@ -457,8 +629,9 @@ test('one changes between the page and the change', async ({ page, create, serve
   await tabs.getByRole('button', { name: `localhost:${served.port}` }).click()
   await expect(inside(page, served).getByRole('heading')).toBeVisible()
 
-  // It is there for now, and nothing of it is kept.
+  // Both are there again.
   await page.reload()
+  await expect(pageAt(page, served)).toBeVisible()
+  await tabs.getByRole('button', { name: 'Change' }).click()
   await expect(slot(page, 'Change')).toBeVisible()
-  await expect(pageAt(page, served)).toHaveCount(0)
 })

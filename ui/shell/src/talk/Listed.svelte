@@ -10,10 +10,9 @@ import { onDestroy, type Snippet, tick, untrack } from 'svelte'
 import { SvelteSet } from 'svelte/reactivity'
 import type { Attended, Attending, Fact, FlabApi } from '../api.ts'
 import Icon from '../Icon.svelte'
-import type { Looked } from '../opened.ts'
 import { untitled, visibly } from '../visibly.ts'
-import { watched } from '../watched.svelte.ts'
 import { isSameAddress, partsOf } from '../where.ts'
+import { attending, most } from './attending.svelte.ts'
 import Copies from './Copies.svelte'
 import Finder from './Finder.svelte'
 import {
@@ -28,7 +27,6 @@ import {
   lineOf,
   listed,
   markOf,
-  nextBack,
   waits,
   works,
 } from './listed.ts'
@@ -79,42 +77,11 @@ const { talks, drafts } = untrack(() => services)
 
 // What there is
 
-/** The core gives no more at once. The newest are those that began last. */
-const most = 500
 /** Of those that nothing is to be done with, so many are there at first. */
 const mostEarlier = 50
 
-const local = (kind: string, id: string): Ref => ({ connection: 'local', kind, id })
-const read = untrack(() =>
-  watched(
-    api,
-    (reader) =>
-      reader.list('flab/conversation', local('flab/limit', String(most))) as Promise<
-        ConversationSummary[]
-      >,
-  ),
-)
-onDestroy(() => read.close())
-
-let known = $state.raw<Record<string, Attended>>()
-let looked = $state.raw<Looked>()
-/** Why what the person did can't be read. The conversations are there all the same. */
-let problem = $state('')
-let reads = 0
-async function readAttention() {
-  const mine = ++reads
-  const [did, saw] = await Promise.allSettled([
-    untrack(() => attention).read(),
-    untrack(() => attention).looked(),
-  ])
-  if (mine !== reads) return
-  looked = saw.status === 'fulfilled' ? saw.value : { opened: {}, on: {} }
-  if (did.status === 'fulfilled') known = did.value
-  else known ??= {}
-  problem = did.status === 'fulfilled' ? '' : String(did.reason)
-}
-void readAttention()
-onDestroy(untrack(() => attention).onChange(() => void readAttention()))
+const from = untrack(() => attending(api, attention, services))
+const { known, looked, now, all, problem } = $derived(from)
 
 let titles = $state.raw<Record<string, string>>({})
 void untrack(() => talks)
@@ -125,42 +92,6 @@ void untrack(() => talks)
   // Then its row has the name from the settings.
   .catch(() => {})
 
-/** Pinned ones and those put off that began before all of these. "Later" is a promise. */
-const far = $derived.by(() => {
-  if (!read.value || !known) return ''
-  const there = new Set(read.value.map(({ ref }) => ref.id))
-  const missing = Object.entries(known).filter(
-    ([id, { pinned, later }]) => (pinned || later) && !there.has(id),
-  )
-  return missing.map(([id]) => id).join(' ')
-})
-let fetched = $state.raw<ConversationSummary[]>([])
-$effect(() => {
-  const ids = far.split(' ').filter(Boolean)
-  if (ids.length === 0) return
-  const one = untrack(() =>
-    watched(api, async (reader) => {
-      const all = await Promise.allSettled(
-        ids.map((id) => reader.read(local('flab/conversation', id)) as Promise<ConversationSummary>),
-      )
-      return all.flatMap((answer) => (answer.status === 'fulfilled' ? [answer.value] : []))
-    }),
-  )
-  $effect(() => {
-    fetched = one.value ?? []
-  })
-  return () => {
-    one.close()
-    fetched = []
-  }
-})
-
-const all = $derived.by(() => {
-  const byId = new Map((read.value ?? []).map((one) => [one.ref.id, one]))
-  for (const one of [...services.asking, ...fetched])
-    if (!byId.has(one.ref.id)) byId.set(one.ref.id, one)
-  return [...byId.values()]
-})
 /** Nobody overlooks one that asks, whatever the list is narrowed to. */
 const asks = ({ state }: ConversationSummary) => state === 'asking'
 const ofProduct = $derived(
@@ -191,30 +122,8 @@ function narrow(to: string) {
 
 // Where each stands
 
-let now = $state(Date.now())
-$effect(() => {
-  const look = () => {
-    if (document.visibilityState === 'visible') now = Date.now()
-  }
-  const timer = setInterval(look, 20_000)
-  document.addEventListener('visibilitychange', look)
-  return () => {
-    clearInterval(timer)
-    document.removeEventListener('visibilitychange', look)
-  }
-})
-$effect(() => {
-  const next = nextBack(known ?? {}, now)
-  // The timer above is enough for one that is far away.
-  if (next === undefined || next - now > 60_000) return
-  const timer = setTimeout(() => {
-    now = Date.now()
-  }, next - now)
-  return () => clearTimeout(timer)
-})
-
 const placed = $derived.by(() => {
-  if (!read.value || !known || !looked) return
+  if (!from.read || !known || !looked) return
   const shown = ofProduct.filter(
     (one) =>
       !repository || asks(one) || one.repository?.some((other) => isSameAddress(other, repository)),
@@ -222,7 +131,7 @@ const placed = $derived.by(() => {
   return listed(shown, known, looked, now)
 })
 $effect(() => {
-  if (placed || read.problem) untrack(onRead)
+  if (placed || from.unread) untrack(onRead)
 })
 
 /**
@@ -400,14 +309,9 @@ async function attend(row: Listed, fact: Fact, words: string, undo: Fact) {
 
 async function write(id: string, title: string, fact: Fact) {
   try {
-    const did = await attention.attend(id, fact)
-    // A look that is on its way may not have this yet. The event brings another one.
-    reads++
-    known = { ...known, [id]: did }
+    const did = await from.write(id, fact)
     release()
-    now = Date.now()
     quiet = performance.now() + settle
-    void readAttention()
     return did
   } catch (error) {
     say({ id, title, words: `That didn’t work. ${String(error)}` })
@@ -657,9 +561,9 @@ function open(one: ConversationSummary) {
   {/if}
   <!-- biome-ignore lint/a11y/noStaticElementInteractions: the arrows only go from button to button. -->
   <div class="groups" role="presentation" bind:this={list} onkeydown={move} onpointermove={goesThrough} onpointerleave={release}>
-    {#if read.problem && !read.value}
+    {#if from.unread && !from.read}
       <p class="says" role="alert">
-        The conversations can’t be read. {visibly(String(read.problem))}
+        The conversations can’t be read. {visibly(String(from.unread))}
       </p>
     {:else if problem}
       <p class="says" role="alert">
@@ -716,7 +620,7 @@ function open(one: ConversationSummary) {
     {#if placed && parts.length === 0}
       <p class="says quiet">What you talk about is listed here.</p>
     {/if}
-    {#if read.value && read.value.length >= most}
+    {#if from.read && from.read.length >= most}
       <button type="button" class="rest" onclick={() => (finding = {})}>Find older ones</button>
     {/if}
   </div>

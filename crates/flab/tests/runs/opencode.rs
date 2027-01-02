@@ -14,12 +14,12 @@ use crate::agents::files_with;
 use crate::bench::{Bench, wait_until};
 
 /// One test at a time has a real OpenCode. Each takes a lot of the computer.
-fn turn() -> MutexGuard<'static, ()> {
+pub fn turn() -> MutexGuard<'static, ()> {
     static TURN: Mutex<()> = Mutex::new(());
     TURN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-fn is_installed(bench: &Bench) -> bool {
+pub fn is_installed(bench: &Bench) -> bool {
     let version = bench.command("opencode").arg("--version").output();
     let installed = version.is_ok_and(|output| output.status.success());
     if !installed {
@@ -28,7 +28,7 @@ fn is_installed(bench: &Bench) -> bool {
     installed
 }
 
-fn shell(command: &str) -> Reply {
+pub fn shell(command: &str) -> Reply {
     Reply::Tool {
         name: "shell".into(),
         arguments: json!({"command": command, "description": "test"}),

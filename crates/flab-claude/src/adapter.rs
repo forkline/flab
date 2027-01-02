@@ -42,6 +42,10 @@ pub const LIMIT: &str = "flab/limit";
 /// with Flab's id of the message in `flab/message`, and answers at once with `outcome`: `injected`,
 /// or `promptRequired` if there is no turn that could take it, and then nothing was passed on.
 pub const STEER: &str = "_flab/steer";
+/// Stops one subagent, and not the turn. It isn't part of ACP. It takes the session and `agentId`,
+/// and is answered when `claude` answers. That isn't yet the end of the agent: a
+/// `subagent_update` says that, as for every end.
+pub const STOP_AGENT: &str = "_flab/stop_agent";
 /// Under this in `_meta`, the adapter says what became of such a message: its id as `message`, and
 /// `state`, which is `read` if the model got it in the turn that ran, `next` if Claude Code began a
 /// turn of its own with it, and `taken_back` if it never read it. All come before the answer to the
@@ -55,6 +59,10 @@ const SAYS_IT: Duration = Duration::from_secs(5);
 /// The code of the answer to a prompt when `claude` can't be used any more. The runner sends
 /// nothing more to an adapter that says so.
 const ENDED: i32 = -32050;
+/// A title that takes longer than this to come is left unsaid.
+const TITLE_WITHIN: Duration = Duration::from_secs(20);
+/// As many characters of the first message say what a title is asked for.
+const ABOUT: usize = 2000;
 
 /// `/clear` moves `claude` on to another session, and the next start would resume the one before,
 /// with all that was cleared. So Flab doesn't pass it on, under any of its names.
@@ -71,7 +79,22 @@ pub struct Start {
     pub folder: PathBuf,
     pub session: String,
     pub resume: bool,
+    /// The new session begins as a copy of this one.
+    pub copy: Option<CopyOf>,
 }
+
+/// A session to copy, and the last message of it that the copy has. Without one, it has all.
+#[derive(Debug, PartialEq)]
+pub struct CopyOf {
+    pub session: String,
+    pub at: Option<String>,
+}
+
+/// Under this in `_meta`, a new session names the [`CopyOf`] to begin as.
+pub const FORK: &str = "flab/fork";
+/// Under this in `_meta` of an update, the adapter names the last message of the session, up to
+/// which a copy can be taken later.
+pub const POINT: &str = "flab/point";
 
 /// What became of a line.
 #[derive(Default)]
@@ -155,6 +178,18 @@ struct Setting {
     asked_context: bool,
 }
 
+/// The title of a new session, which `claude` is asked for once. It asks a model, without tools. See
+/// `docs/experiments/0168-a-title-from-claude-code.md`.
+#[derive(Default)]
+enum Naming {
+    /// None is asked for: the session was resumed, there is no person who reads it, or it was asked.
+    #[default]
+    Nothing,
+    /// With the beginning of what was said first, once there are words.
+    Waits(Option<String>),
+    Asked(Instant),
+}
+
 #[derive(Default)]
 pub struct Adapter {
     pub to_client: Vec<Value>,
@@ -200,11 +235,17 @@ pub struct Adapter {
     /// How often it was asked.
     asked: u64,
     setting: Option<Setting>,
+    /// What the client waits for an answer to, by the id of the `stop_task` that `claude` got.
+    stopping: BTreeMap<String, Value>,
+    stops: u64,
+    naming: Naming,
     /// When the limit that `claude` said is reached counts until, if it said a time. `None` while
     /// it said of none that it is reached.
     limit: Option<Option<u64>>,
     /// The model of the latest answer. Plan mode can use another than the one that was set.
     answering: String,
+    /// The latest message of the main agent, until a turn's end says it.
+    point: Option<String>,
     /// What the session cost so far, as of the latest turn.
     cost: f64,
     /// The question about the context whose answer still counts.
@@ -247,11 +288,14 @@ const HELLO: &str = "flab-initialize";
 const SETTINGS: &str = "flab-settings";
 /// The id of the request that sets something.
 const SET: &str = "flab-set";
+/// Of `stop_task`, with a number after it.
+const STOP_TASK: &str = "flab-stop";
 /// What the ids of the requests that ask how full the context is begin with.
 const CONTEXT: &str = "flab-context";
 /// The ids of the requests about MCP servers.
 const SERVERS: &str = "flab-servers";
 const STATUS: &str = "flab-status";
+const TITLE: &str = "flab-title";
 
 impl Adapter {
     pub fn new(writing: Writing) -> Self {
@@ -302,6 +346,7 @@ impl Adapter {
             }
             Some("session/prompt") => self.prompt(id, params),
             Some(STEER) => self.steer(&id, params),
+            Some(STOP_AGENT) => self.stop_agent(id, params),
             Some("session/set_config_option") => self.set(id, params),
             Some("session/cancel") => self.cancel(),
             Some(_) if !id.is_null() => self.refuse(&id, -32601, "this adapter doesn't do that"),
@@ -318,24 +363,46 @@ impl Adapter {
         let folder = params["cwd"].as_str().map(PathBuf::from);
         let folder = folder.filter(|folder| folder.is_absolute());
         let folder = folder.ok_or("the folder is missing")?;
+        // Each becomes an argument of `claude`, and a session's id also the name of a file.
+        let uuid = |value: &Value| {
+            let id = value.as_str().filter(|id| is_uuid(id));
+            id.map(str::to_owned)
+                .ok_or("Claude Code has no session or message with such an id")
+        };
         let session = if resume {
-            // It becomes an argument of `claude` and the name of a file.
-            let id = params["sessionId"].as_str().filter(|id| is_uuid(id));
-            id.ok_or("Claude Code has no session with such an id")?
-                .to_owned()
+            uuid(&params["sessionId"])?
         } else {
             new_uuid()?
         };
+        let wanted = &params["_meta"][FORK];
+        let copy = if resume || wanted.is_null() {
+            None
+        } else {
+            let at = &wanted["at"];
+            Some(CopyOf {
+                session: uuid(&wanted["from"])?,
+                at: (!at.is_null()).then(|| uuid(at)).transpose()?,
+            })
+        };
+        let resumed = resume || copy.is_some();
         // Flab's own folder of the run or conversation.
         let kept = std::env::var_os("FLAB_RUN_DIR").map(PathBuf::from);
-        let kept = kept.map(|dir| dir.join(tally::file_of(&session)));
+        let file = |session: &str| kept.as_ref().map(|dir| dir.join(tally::file_of(session)));
+        let tally = match &copy {
+            Some(copy) => Tally::of_copy(file(&session), file(&copy.session)),
+            None => Tally::new(file(&session), resume),
+        };
+        // Only a client that shows forms has a person before it. A run has none.
+        if !resumed && self.forms {
+            self.naming = Naming::Waits(None);
+        }
         self.session = Some(Session {
             id: session.clone(),
-            tally: Tally::new(kept, resume),
+            tally,
             opening: None,
             place: folder.clone(),
             folder: None,
-            options: Options::of(resume || params["_meta"]["flab/hadMode"] == true),
+            options: Options::of(resumed || params["_meta"]["flab/hadMode"] == true),
             // The same for each process of a session, or its history would name other tools and
             // none of it would still be cached.
             servers: Servers::given(&params["mcpServers"], &session[..8], self.writing),
@@ -344,6 +411,7 @@ impl Adapter {
             folder,
             session,
             resume,
+            copy,
         })
     }
 
@@ -378,6 +446,7 @@ impl Adapter {
                 self.cancelled = false;
                 self.interrupted = false;
                 self.held = None;
+                self.keep_for_title(&prompt);
                 if prompt.typed && clears(&prompt.text) {
                     self.words("agent_message_chunk", None, NO_CLEAR);
                     self.end_turn(Ok(json!({"stopReason": "end_turn"})));
@@ -392,6 +461,23 @@ impl Adapter {
             }
             _ => self.refuse(&id, -32602, "there is no such session, or it is busy"),
         }
+    }
+
+    /// See [`STOP_AGENT`]. `claude` says yes also to a task that it doesn't have, so only one that
+    /// is known to work is passed on.
+    fn stop_agent(&mut self, id: Value, params: &Value) {
+        let session = self.session.as_ref();
+        if session.is_none_or(|session| params["sessionId"] != session.id.as_str()) {
+            return self.refuse(&id, -32602, "there is no such session");
+        }
+        let agent = params["agentId"].as_str().unwrap_or_default();
+        if !self.agents.works(agent) {
+            return self.refuse(&id, -32602, "no agent with this id is at work");
+        }
+        self.stops += 1;
+        let ours = format!("{STOP_TASK}-{}", self.stops);
+        self.stopping.insert(ours.clone(), id);
+        self.control(&ours, json!({"subtype": "stop_task", "task_id": agent}));
     }
 
     /// See [`STEER`]. Claude Code passes it on between two steps of the model. One that comes while
@@ -627,8 +713,14 @@ impl Adapter {
             "stream_event" if message["parent_tool_use_id"].is_null() => {
                 self.stream(&message["event"]);
             }
-            "assistant" => self.assistant(&message["message"]),
-            "user" => self.tool_results(&message),
+            "assistant" => {
+                self.is_at(&message);
+                self.assistant(&message["message"]);
+            }
+            "user" => {
+                self.is_at(&message);
+                self.tool_results(&message);
+            }
             "result" => self.result(&message, &mut outcome),
             "control_request" => self.asked(&message),
             "control_response" => self.response(&message["response"], &mut outcome),
@@ -640,6 +732,13 @@ impl Adapter {
             other => self.skip(&format!("a message of the kind {other:?}")),
         }
         outcome
+    }
+
+    /// Keeps the name of the latest message of the main agent.
+    fn is_at(&mut self, message: &Value) {
+        if let Some(id) = message["uuid"].as_str().filter(|id| is_uuid(id)) {
+            self.point = Some(id.to_owned());
+        }
     }
 
     /// What a subagent says and does, under its own session.
@@ -1088,7 +1187,19 @@ impl Adapter {
                 }
             }
             Some(SET) if self.setting.is_some() => self.was_set(response),
+            Some(id) if id.starts_with(STOP_TASK) => {
+                let Some(request) = self.stopping.remove(id) else {
+                    return self.skip("an answer to a question that nobody asked");
+                };
+                if response["subtype"] == "success" {
+                    self.reply(&request, json!({}));
+                } else {
+                    let why = response["error"].as_str().unwrap_or("no reason");
+                    self.refuse(&request, -32603, &tools::cut(why, 500));
+                }
+            }
             Some(id) if id.starts_with(CONTEXT) => self.said_context(id, response),
+            Some(TITLE) => self.said_title(response),
             Some(HELLO) if self.is_opening() => self.said_hello(response, outcome),
             Some(SETTINGS) if self.is_opening() => self.said_settings(response),
             Some(SERVERS) if self.is_opening() => self.servers_added(response),
@@ -1249,6 +1360,11 @@ impl Adapter {
             outcome.broken = Some(format!("Claude Code didn't start: {}", why()));
             return;
         }
+        if self.session.is_some()
+            && let Some(point) = self.point.take()
+        {
+            self.update(json!({"sessionUpdate": "session_info_update", "_meta": {POINT: point}}));
+        }
         let Some(session) = &mut self.session else {
             return;
         };
@@ -1309,6 +1425,9 @@ impl Adapter {
         if !failed {
             self.limit = None;
         }
+        if matches!(reason, Ok(reason) if reason != "cancelled") {
+            self.ask_title();
+        }
         let ends_now = matches!(reason, Ok("cancelled")) && !adds;
         let mut held = Held { reason, tokens };
         if let Some(earlier) = self.held.take() {
@@ -1321,6 +1440,46 @@ impl Adapter {
             self.held = Some(held);
         } else {
             self.finish(held);
+        }
+    }
+
+    /// What the title is asked for is what was said first. A command says nothing of that.
+    fn keep_for_title(&mut self, prompt: &Prompt) {
+        let words = prompt.text.trim();
+        let command = prompt.typed && words.starts_with('/');
+        if let Naming::Waits(about @ None) = &mut self.naming
+            && !words.is_empty()
+            && !command
+        {
+            *about = Some(beginning(words, ABOUT));
+        }
+    }
+
+    /// Once for a session, after its first answer. Nothing waits for it, and `claude` keeps it in
+    /// its own record of the session too.
+    fn ask_title(&mut self) {
+        let Naming::Waits(Some(about)) = &self.naming else {
+            return;
+        };
+        let request = json!({
+            "subtype": "generate_session_title", "description": about, "persist": true,
+        });
+        self.control(TITLE, request);
+        self.naming = Naming::Asked(Instant::now());
+    }
+
+    /// The answer to `generate_session_title`. It has no title if the model failed or a limit of the
+    /// account is reached, and then nothing is said. A title that the person gave wins in the runner.
+    fn said_title(&mut self, response: &Value) {
+        let Naming::Asked(at) = std::mem::take(&mut self.naming) else {
+            return;
+        };
+        let title = response["response"]["title"].as_str().map(str::trim);
+        let title = title.filter(|title| !title.is_empty());
+        let in_time = at.elapsed() <= TITLE_WITHIN;
+        if let Some(title) = title.filter(|_| in_time && response["subtype"] == "success") {
+            self.speaker = None;
+            self.update(json!({"sessionUpdate": "session_info_update", "title": title}));
         }
     }
 
@@ -1832,6 +1991,134 @@ mod tests {
         limit(a, "rejected", json!({}));
         limit(a, "allowed_warning", json!({}));
         assert_eq!(fails(a, 10), Value::Null);
+    }
+
+    /// A new session of a client that shows forms, as a conversation of Flab is.
+    fn conversation() -> Adapter {
+        let mut adapter = Adapter::default();
+        let forms = json!({"elicitation": {"form": {}}});
+        client(
+            &mut adapter,
+            &json!({"id": 0, "method": "initialize", "params": {"clientCapabilities": forms}}),
+        );
+        client(
+            &mut adapter,
+            &json!({"id": 1, "method": "session/new", "params": {"cwd": "/"}}),
+        );
+        for id in [HELLO, SETTINGS] {
+            answers(&mut adapter, id, "success", json!({}));
+        }
+        adapter.to_client.clear();
+        adapter.to_claude.clear();
+        adapter
+    }
+
+    fn asked_for_a_title(adapter: &Adapter) -> Vec<Value> {
+        let requests = adapter.to_claude.iter().map(|one| one["request"].clone());
+        requests
+            .filter(|one| one["subtype"] == "generate_session_title")
+            .collect()
+    }
+
+    fn titles(adapter: &Adapter) -> Vec<Value> {
+        let updates = adapter.to_client.iter().map(|one| &one["params"]["update"]);
+        let titles = updates.filter(|one| one["sessionUpdate"] == "session_info_update");
+        titles.filter_map(|one| one.get("title").cloned()).collect()
+    }
+
+    fn says(adapter: &mut Adapter, id: u32, text: &str, typed: bool) {
+        let session = adapter.session.as_ref().expect("open").id.clone();
+        client(
+            adapter,
+            &json!({"id": id, "method": "session/prompt", "params": {"sessionId": session,
+                "prompt": [{"type": "text", "text": text}], "_meta": {"flab/typed": typed}}}),
+        );
+    }
+
+    #[test]
+    fn a_title_is_asked_for_once_after_the_first_answer() {
+        let mut adapter = conversation();
+        let a = &mut adapter;
+        // A command says nothing of what the session is about, and neither does a failed turn.
+        says(a, 2, "/init", true);
+        result(a);
+        assert!(asked_for_a_title(a).is_empty());
+        says(a, 3, "  The total is off by a cent. ", true);
+        claude(
+            a,
+            &json!({"type": "result", "subtype": "success", "is_error": true, "result": "No"}),
+        );
+        assert!(asked_for_a_title(a).is_empty());
+        says(a, 4, "Again", true);
+        result(a);
+        let asked = asked_for_a_title(a);
+        assert_eq!(asked.len(), 1);
+        assert_eq!(asked[0]["description"], "The total is off by a cent.");
+        assert_eq!(asked[0]["persist"], true);
+        // The turn didn't wait for it, and the next one begins meanwhile.
+        assert!(a.to_client.iter().any(|one| one["id"] == 4));
+        says(a, 5, "More", true);
+        result(a);
+        assert_eq!(asked_for_a_title(a).len(), 1);
+        a.to_client.clear();
+        answers(a, TITLE, "success", json!({"title": " Receipt rounding "}));
+        assert_eq!(titles(a), [json!("Receipt rounding")]);
+        let session = a.session.as_ref().expect("open").id.clone();
+        assert_eq!(a.to_client[0]["params"]["sessionId"], session.as_str());
+    }
+
+    #[test]
+    fn a_title_that_fails_or_comes_late_is_not_said() {
+        let asked = || {
+            let mut adapter = conversation();
+            says(&mut adapter, 2, "Round the total", true);
+            result(&mut adapter);
+            assert_eq!(asked_for_a_title(&adapter).len(), 1);
+            adapter.to_client.clear();
+            adapter
+        };
+        // A failed model or a reached limit gives no title.
+        for (subtype, response) in [
+            ("success", json!({"title": null})),
+            ("success", json!({"title": " "})),
+            ("error", json!({"title": "Rounding"})),
+        ] {
+            let mut adapter = asked();
+            answers(&mut adapter, TITLE, subtype, response);
+            assert!(adapter.to_client.is_empty(), "{:?}", adapter.to_client);
+        }
+        let mut adapter = asked();
+        let long_ago = Instant::now().checked_sub(TITLE_WITHIN + Duration::from_secs(1));
+        adapter.naming = Naming::Asked(long_ago.expect("the machine is up that long"));
+        answers(&mut adapter, TITLE, "success", json!({"title": "Rounding"}));
+        assert!(adapter.to_client.is_empty(), "{:?}", adapter.to_client);
+    }
+
+    #[test]
+    fn a_run_and_a_resumed_session_ask_for_no_title() {
+        let mut run = open();
+        says(&mut run, 2, "Round the total", true);
+        result(&mut run);
+        assert!(asked_for_a_title(&run).is_empty());
+
+        let mut resumed = Adapter::default();
+        let forms = json!({"elicitation": {"form": {}}});
+        client(
+            &mut resumed,
+            &json!({"id": 0, "method": "initialize", "params": {"clientCapabilities": forms}}),
+        );
+        let session = "00000000-0000-4000-8000-000000000001";
+        client(
+            &mut resumed,
+            &json!({"id": 1, "method": "session/load",
+                "params": {"cwd": "/", "sessionId": session}}),
+        );
+        for id in [HELLO, SETTINGS] {
+            answers(&mut resumed, id, "success", json!({}));
+        }
+        says(&mut resumed, 2, "Round the total", true);
+        result(&mut resumed);
+        assert!(asked_for_a_title(&resumed).is_empty());
     }
 
     /// The longest description of Claude Code 2.1.358 had 1,436 characters. See

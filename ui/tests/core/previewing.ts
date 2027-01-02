@@ -57,10 +57,20 @@ export async function done(page: Page, bench: Bench, turns: number) {
   await expect(strip(page)).toContainText('No engine is running')
 }
 
-/** Opens one that is there already. This workspace has no list beside, so the tool shows it. */
-export async function choose(page: Page, title: RegExp) {
-  await said(page).getByRole('button', { name: title }).click()
-  await expect(said(page).getByRole('main')).toBeVisible()
+/** The address names the conversation, and with that it is shown. Nobody has to choose it. */
+export async function isBack(page: Page) {
+  await expect(page).toHaveURL(/#mine\/conversation\/\w+$/)
+  await expect(
+    said(page).getByRole('heading', { name: 'Show my runs as a factory floor', level: 1 }),
+  ).toBeVisible()
+}
+
+/** Loads the page anew, which shows the same conversation again. */
+export async function again(page: Page) {
+  const address = page.url()
+  await page.reload()
+  await isBack(page)
+  expect(page.url()).toBe(address)
 }
 
 /** Where Flab asks first with which data. */

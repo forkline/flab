@@ -13,6 +13,7 @@
     "./panel": "./src/panel.ts",
     "./printed": "./src/printed.ts",
     "./query": "./src/query.ts",
+    "./queue": "./src/queue.ts",
     "./when": "./src/when.ts",
     "./visibly": "./src/visibly.ts",
     "./protocol": "./src/protocol.ts",

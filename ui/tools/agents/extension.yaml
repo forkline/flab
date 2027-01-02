@@ -7,3 +7,4 @@ inputs:
   thing: flab/ticket
   work: flab/work
 reads: [flab/connection, flab/conversation, flab/run, flab/ticket, flab/work]
+requests: [flab/conversation.stop_agent]

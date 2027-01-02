@@ -5,6 +5,9 @@
  * Each step stays an entry at its place, and is only not drawn. What still works, asks, failed or was
  * decided by the person stays in view, and so does the last thing that the agent said. A message that
  * the person added while it worked belongs to the turn, and stays at its place too.
+ *
+ * Where a workspace asks for the last turn only, those before it aren't drawn until somebody wants
+ * them. A turn that was the last one on the page stays, whatever comes after it.
  */
 import type { Entry } from '@forkline/flab-tool'
 import { button, make, setText } from './make.ts'
@@ -23,6 +26,8 @@ interface Turn {
   items: Item[]
   /** Somebody opened the line, or reads the steps. */
   isOpen: boolean
+  /** It is there only for who asks for all of them. */
+  isPast: boolean
   folded: Set<Item>
   line?: { element: HTMLElement; say(words: string, more: string, isOpen: boolean): void }
 }
@@ -46,6 +51,8 @@ export interface Folding {
   hear(): void
   /** Opens the line that this entry is folded into. Gives back how to close it again. */
   reveal(element: Element): (() => void) | undefined
+  /** Draws the turns before the last one too. */
+  showAll(): void
   /** The last turn, if it has ended: its first entry in view and the last answer. */
   last(): { first: HTMLElement; answer?: HTMLElement | undefined } | undefined
 }
@@ -73,12 +80,47 @@ const count = (number: number, what: string) => `${number} ${what}${number === 1
 /** About how high an entry is, so that the page is about right before it was laid out. */
 const heights: Partial<Record<Entry['type'], number>> = { message: 76, answer: 200 }
 
-export function foldings({ goesOn, hold, isReading }: Reading): Folding {
+export interface Short {
+  /** The page begins with the last turn only. */
+  isShort: boolean
+  /** Whether there are others that aren't drawn, and when the last one began. */
+  onPast(isThere: boolean, at?: string): void
+}
+
+export function foldings({ goesOn, hold, isReading }: Reading, short?: Short): Folding {
+  let isShort = short?.isShort === true
   const turns: Turn[] = []
   const of = new Map<number, { turn: Turn; item: Item }>()
   const changed = new Set<Turn>()
 
-  const begin = (): Turn => ({ items: [], isOpen: false, folded: new Set() })
+  /** Nothing of it was on the page yet. */
+  let isFirst = true
+
+  const begin = (): Turn => ({ items: [], isOpen: false, isPast: false, folded: new Set() })
+
+  /** Those that were there before the one that the page begins with. */
+  function leaveOut() {
+    const past = isFirst ? turns.slice(0, -1) : []
+    isFirst = false
+    for (const turn of past) {
+      turn.isPast = true
+      changed.add(turn)
+    }
+    short?.onPast(
+      turns.some(({ isPast }) => isPast),
+      turns.at(-1)?.items[0]?.entry.at,
+    )
+  }
+
+  function showPast() {
+    isShort = false
+    const past = turns.filter(({ isPast }) => isPast)
+    for (const turn of past) {
+      turn.isPast = false
+      show(turn)
+    }
+    short?.onPast(false)
+  }
 
   function hasEnded(turn: Turn) {
     if (turn !== turns.at(-1)) return true
@@ -183,11 +225,12 @@ export function foldings({ goesOn, hold, isReading }: Reading): Folding {
       if (element.parentElement) boxes.add(element.parentElement)
     }
     for (const item of turn.items) {
-      const isAway = turn.folded.has(item) && !turn.isOpen
+      const isAway = turn.isPast || (turn.folded.has(item) && !turn.isOpen)
       if (item.element.classList.contains('folded') !== isAway) {
         item.element.classList.toggle('folded', isAway)
       }
     }
+    turn.line?.element.classList.toggle('folded', turn.isPast)
     for (const box of boxes) measure(box)
   }
 
@@ -234,6 +277,7 @@ export function foldings({ goesOn, hold, isReading }: Reading): Folding {
         if (!next || begins(next.entry)) turns.unshift(begin())
       }
       const turn = (where === 'after' ? turns.at(-1) : turns[0]) as Turn
+      if (where === 'before' && isShort && turn !== turns.at(-1)) turn.isPast = true
       if (where === 'after') turn.items.push(item)
       else turn.items.unshift(item)
       of.set(entry.n, { turn, item })
@@ -251,11 +295,12 @@ export function foldings({ goesOn, hold, isReading }: Reading): Folding {
       folding.settle()
     },
     settle(isQuiet = false) {
+      if (isQuiet && isShort) leaveOut()
       if (changed.size === 0) return
       const plans = [...changed].map(plan)
       changed.clear()
       // One that is open only says another number.
-      const news = plans.filter(isNew)
+      const news = plans.filter((one) => isNew(one) || one.turn.isPast)
       for (const one of plans) {
         if (!news.includes(one)) one.turn.line?.say(one.words, one.more, one.turn.isOpen)
       }
@@ -281,6 +326,10 @@ export function foldings({ goesOn, hold, isReading }: Reading): Folding {
     reveal(element) {
       if (!element.classList.contains('folded')) return
       const turn = turns.find(({ items }) => items.some((item) => item.element === element))
+      if (turn?.isPast) {
+        showPast()
+        if (!element.classList.contains('folded')) return
+      }
       if (!turn?.line) return
       turn.isOpen = true
       apply(plan(turn))
@@ -289,6 +338,7 @@ export function foldings({ goesOn, hold, isReading }: Reading): Folding {
         apply(plan(turn))
       }
     },
+    showAll: showPast,
     last() {
       const turn = turns.at(-1)
       if (!turn || !hasEnded(turn)) return

@@ -9,8 +9,10 @@ import Framed from './Framed.svelte'
 import { withKeyboard } from './frames.ts'
 import Icon from './Icon.svelte'
 import { widths } from './local-page.ts'
+import { guardsKeyboard } from './offline.ts'
 import Panel from './Panel.svelte'
 import { openWindow } from './press.ts'
+import { guardAgainst } from './preview-keyboard.ts'
 import { mayStop, pressedIn } from './talk/keyboard.ts'
 
 interface Props {
@@ -19,10 +21,12 @@ interface Props {
   api: FlabApi
   flows: boolean
   onSettled(): void
+  /** It took the keyboard again and again. */
+  onGreedy(): void
   onClose(): void
 }
 
-const { id, address, api, flows, onSettled, onClose }: Props = $props()
+const { id, address, api, flows, onSettled, onGreedy, onClose }: Props = $props()
 
 const server = $derived(new URL(address).host)
 /** What is in the place of the page. */
@@ -54,7 +58,7 @@ const words = $derived.by((): { text: string; again?: string } => {
       }
     case 'greedy':
       return {
-        text: 'Flab closed this page. It took the keyboard while you wrote.',
+        text: 'Flab closed this page. It kept taking the keyboard.',
         again: 'Show it again',
       }
     default:
@@ -95,22 +99,28 @@ function hold(frame: HTMLIFrameElement) {
     inner.src = shown
   }
   frame.addEventListener('load', fill, { once: true })
-  mayStop(frame, () => stop('greedy'))
+  mayStop(frame, () => {
+    stop('greedy')
+    onGreedy()
+  })
   /*
    * No script of Flab's is in there that tells of a press. But who went there with the pointer after
-   * their last key means to press something there.
+   * their last key means to press something there. Where the page can take the keyboard without a press,
+   * that says nothing, and `guardAgainst` looks who has it.
    */
   let isOver = false
   const enter = () => (isOver = true)
   const leave = () => (isOver = false)
   const went = (event: Event) => {
-    if (isOver && withKeyboard() === frame) pressedIn(frame, event.timeStamp)
+    if (guardsKeyboard && isOver && withKeyboard() === frame) pressedIn(frame, event.timeStamp)
   }
   frame.addEventListener('pointerenter', enter)
   frame.addEventListener('pointerleave', leave)
   addEventListener('keydown', leave, true)
   addEventListener('blur', went, true)
+  const end = guardAgainst(frame, () => document.getElementById(`slot-${id}`) ?? undefined)
   return () => {
+    end()
     removeEventListener('keydown', leave, true)
     removeEventListener('blur', went, true)
   }
