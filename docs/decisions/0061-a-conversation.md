@@ -94,7 +94,7 @@ One title, worked out from the two files each time, so that the list, the bar ab
 
 - **Each is one line,** cut at a word, without characters that can't be seen or that turn text around. A title is text from outside. Yours and the engine's can have 200 characters, and the field for yours holds no more.
 - **A message can give nothing,** such as one of only an attached file. The list and the bar then say "Without a title".
-- **What is named after a conversation takes no more of your message than its first line.** "Next step" and a branch without a name of its own propose the title, but the first line where the title would be made of your message.
+- **What is named after a conversation gets a short name.** "Next step" and a branch without a name of its own propose the title. Where that would be made of your message, they take its first sentence, without the point at the end. One of more than 60 characters ends at its last comma before that, else at a word with "…". A sentence of under 20 characters says too little, and the next one comes along, if it is in the same line. So "The total on a receipt is off by a cent. Find out why, and fix it." gives "The total on a receipt is off by a cent".
 - **A list that looks for words in titles,** such as `flab conversations --text`, also looks in the beginning of the first message, so that a title of the engine or yours takes nothing away.
 - **A title that Flab gives when it begins a conversation counts as yours,** such as "End of the day" or "A look at shop". Flab's words are the first message there, so the engine would name its own instructions. Only a person, their program or an automation that they set can begin one. No tool and no agent can name a conversation.
 - **A title moves no row.** The list stays in the order in which the conversations began.
@@ -233,7 +233,32 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 
 **They go with the conversation,** and with its private copy, which they borrow from. "Remove the copy" keeps the patch of all changes, and no longer the one of each turn.
 
-**Who reads it:** the patch is `flab/evidence` of the conversation, so a tool needs both `flab/evidence` and `flab/conversation`, as for [other evidence of it](../extensions.md#following-something-that-grows). `GET /api/conversations/{id}/changes`, with `turn` or without, lists the files and names the patch. A file whose content is gone has `gone`, and no numbers of lines. It is refused to a page that names a tool. A patch is at most 4 MB and a list 1,000 files, and both say when there is more.
+**Who reads it:** the patch is `flab/evidence` of the conversation, so a tool needs both `flab/evidence` and `flab/conversation`, as for [other evidence of it](../extensions.md#following-something-that-grows). `GET /api/conversations/{id}/changes`, with `turn` or without, lists the files and names the patch. A file whose content is gone has `gone`, and no numbers of lines. It is refused to a page that names a tool: a tool gets it with `view.changes`. A patch is at most 4 MB and a list 1,000 files, and both say when there is more.
+
+### The change beside it
+
+**Built with W6.** The words "2 files changed" at the field are a button. It opens the tool **Change** directly after the conversation, and a second press leads to the one that is open. It is a tool like any other, in `ui/tools/change`: it reads `flab/conversation` and `flab/evidence`, and has nothing that a tool of yours can't have.
+
+- **The files are open at first.** What one came for are the lines. A press on a file folds it, and its head stays in view while one reads it.
+- **"This turn" follows the newest one.** While that one works, the change of the turn before stays there, with a sentence that says so. An earlier turn is in a list beside "All".
+- **One or two columns, broken lines and white space** are buttons, and stay as somebody chose them. In two columns, a line stands beside the one that replaced it, which is the one that has most words in common, and the words that differ are marked.
+- **Without white space** the tool itself compares the lines. So it holds for the change that is there, and nothing is read again.
+- **What was added has a solid edge and what was removed a broken one,** so nobody has to tell the two by their colour.
+- **Code has the colours of the theme's groups,** mixed with that of its text, so they can be read in each theme. A small reader in `@forkline/flab-tool/syntax` knows comments, texts, numbers and the words of about twenty languages, and no grammar. It can be wrong in a rare line, such as a regular expression with a quote in it.
+- **Lines that are as before are left out,** with how many. They can't be unfolded: the patch has three of them around each change, and the tool gets no whole files.
+
+**Only the lines near the ones in view are on the page.** The rest has its place and no content, so 10,000 lines can be read 0.15 to 0.18 s after the press, and 100 after 0.10 s ([measured](../experiments/0164-a-change-of-10000-lines.md)).
+
+### Comments on lines, and what you have seen
+
+**Built with W8.** A press on the number of a line opens a field under it. `Enter` adds the comment, `Shift+Enter` begins a line, and `Esc` leaves. Drag over the numbers, or press the second one with `Shift`, for more than one line.
+
+- **A comment goes to the field of the conversation, and not to an agent.** There it is a card with file and line, together with your text and your pictures ([0057](0057-the-field-is-flabs.md#what-goes-along)). So three comments are one message, and the agent sees them together.
+- **It stays at its lines too, until it is sent.** A press there changes it. Removed at one place, it is gone at the other. If a newer turn changed the lines, the card at the field still has them as you saw them, and the tool shows the comment no more.
+- **The agent gets the lines as well as their numbers,** with `+` and `-`, because the numbers can be others by the time it reads them.
+- **The message in the conversation shows each comment,** under its file and line. The lines open with a press.
+- **While you write, the change stays as it is.** One sentence says that there is a newer one, and it comes when the comment is done.
+- **"Seen" folds a file,** and the line above says how many you have seen. It is remembered in this browser for what the file holds: once an agent changes it again, it is unfolded and not seen. So is a file that "All" shows with other changes than "This turn".
 
 ### Its address
 

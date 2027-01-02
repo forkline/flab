@@ -1,0 +1,310 @@
+/** The change of a conversation beside it: one turn, all of it, and how one reads it. */
+import type { Page } from '@playwright/test'
+import { slot } from '../flab.ts'
+import { expect, test } from './base.ts'
+import { Bench } from './bench.ts'
+import { change, fill, large, talk as turns } from './changing.ts'
+import { choosePlace, ended, field, openTalk, strip, talk, write } from './talking.ts'
+
+const opener = (page: Page) => strip(page).getByRole('button', { name: /^[\d,]+ files? changed$/ })
+const files = (page: Page) => change(page).getByRole('region')
+const file = (page: Page, name: string) => change(page).getByRole('region', { name })
+const press = (page: Page, name: string) =>
+  change(page).getByRole('button', { name, exact: true }).click()
+const lines = (page: Page, kind: string) => change(page).locator(`.code.${kind}`)
+
+/** A conversation that changed the shop in two turns. */
+async function ready(page: Page, bench: Bench, count = 2) {
+  fill(bench)
+  await bench.serve()
+  await openTalk(page, bench)
+  for (let turn = 1; turn <= count; turn++) {
+    await write(page, `Message ${turn}`)
+    await ended(bench, turn)
+  }
+}
+
+test('one press shows what this turn changed, one more everything, and it follows', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: turns })
+  await ready(page, bench, 1)
+  await opener(page).click()
+  // The first press: both files of the turn, open.
+  await expect(files(page)).toHaveCount(2)
+  await expect(file(page, 'src/cart.js')).toContainText('Rounded once, at the end')
+  await expect(file(page, 'src/cart.test.js')).toContainText('the total is rounded once')
+  await expect(lines(page, 'removed')).toHaveCount(2)
+  // The newest turn takes its place, without a press.
+  await write(page, 'Message 2')
+  await expect(file(page, 'README.md')).toContainText('A total is rounded once')
+  await expect(file(page, 'src/old-total.js')).toContainText('nobody uses this')
+  await expect(files(page)).toHaveCount(2)
+  // The second press.
+  await press(page, 'All')
+  await expect(files(page)).toHaveCount(4)
+  await change(page).getByRole('combobox', { name: 'An earlier turn' }).selectOption('Turn 1')
+  await expect(files(page)).toHaveCount(2)
+  await expect(file(page, 'src/cart.js')).toBeVisible()
+  // The same button again opens no second one.
+  await opener(page).click()
+  await expect(slot(page, 'Change')).toHaveCount(1)
+})
+
+test('a turn that works leaves the last change there, and says so', async ({ page, create }) => {
+  const bench = await create({
+    talk: [
+      turns[0] ?? [],
+      [Bench.until('go'), { run: 'echo more >> README.md' }, { say: 'More.' }],
+      [{ say: 'Nothing to do.' }],
+    ],
+  })
+  await ready(page, bench, 1)
+  await opener(page).click()
+  await expect(files(page)).toHaveCount(2)
+  await write(page, 'Message 2')
+  await expect(change(page).getByText('This turn still works.')).toBeVisible()
+  await expect(files(page)).toHaveCount(2)
+  bench.let('go')
+  await expect(file(page, 'README.md')).toContainText('more')
+  await expect(files(page)).toHaveCount(1)
+  await write(page, 'Message 3')
+  await expect(change(page).getByText('This turn changed no file.')).toBeVisible()
+  await press(page, 'See all changes')
+  await expect(files(page)).toHaveCount(3)
+})
+
+test('one reads it in two columns, without white space, and finds words', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({
+    talk: [
+      [
+        {
+          run: "sed -i 's/^    this/        this/; s/return money(/return  money(/; s/one.product/line.product/' src/cart.js",
+        },
+        { say: 'Done.' },
+      ],
+    ],
+  })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await ready(page, bench, 1)
+  await opener(page).click()
+  await expect(lines(page, 'added').first()).toBeVisible()
+  const all = await lines(page, 'added').count()
+  await press(page, 'Leave out white space')
+  // Three lines have other words: two that look for a product, and none that only moved.
+  await expect(lines(page, 'added')).toHaveCount(2)
+  expect(all).toBeGreaterThan(2)
+
+  await press(page, 'Two columns')
+  const row = change(page).locator('.row').filter({ hasText: 'find(' })
+  await expect(row.locator('.code.removed')).toContainText('one.product')
+  await expect(row.locator('.code.added')).toContainText('line.product')
+  // How somebody reads stays for the next time.
+  await page.reload()
+  await opener(page).click()
+  await expect(change(page).getByRole('button', { name: 'Two columns' })).toHaveAttribute(
+    'aria-pressed',
+    'true',
+  )
+
+  await change(page).getByRole('main').press('Control+f')
+  const find = change(page).getByRole('searchbox', { name: 'Find in the change' })
+  await expect(find).toBeFocused()
+  await find.fill('PRODUCT.ID')
+  await expect(change(page).getByRole('status')).toHaveText('1 of 8')
+  await find.press('Enter')
+  await expect(change(page).getByRole('status')).toHaveText('2 of 8')
+  await find.press('Shift+Enter')
+  await expect(change(page).locator('mark.current')).toHaveText('product.id')
+  await find.press('Escape')
+  await expect(change(page).locator('mark')).toHaveCount(0)
+})
+
+test('files fold, and the list leads to one', async ({ page, create }) => {
+  const bench = await create({ talk: turns })
+  await ready(page, bench)
+  await opener(page).click()
+  await press(page, 'All')
+  await press(page, 'Fold all files')
+  await expect(change(page).locator('.row:visible')).toHaveCount(0)
+  await change(page)
+    .getByRole('button', { name: /^4 files/ })
+    .click()
+  const list = change(page).getByRole('navigation', { name: 'Changed files' })
+  await list.getByRole('button', { name: /cart\.test\.js/ }).click()
+  await expect(file(page, 'src/cart.test.js').locator('.row').first()).toBeInViewport()
+  await expect(change(page).locator('.file > .lines:visible')).toHaveCount(1)
+})
+
+test('in a narrow window the list gives way to it, and comes back', async ({ page, create }) => {
+  const bench = await create({ talk: turns })
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await ready(page, bench, 1)
+  await expect(slot(page, 'Conversations')).toBeVisible()
+  await opener(page).click()
+  await expect(slot(page, 'Change')).toBeVisible()
+  await expect(slot(page, 'Conversations')).toBeVisible()
+  await page.setViewportSize({ width: 1024, height: 768 })
+  await expect(slot(page, 'Conversations')).toBeHidden()
+  await expect(talk(page).getByRole('main')).toBeVisible()
+  await expect(file(page, 'src/cart.js')).toBeVisible()
+  await slot(page, 'Change').getByRole('button', { name: 'Close' }).click()
+  await expect(slot(page, 'Conversations')).toBeVisible()
+})
+
+test('work in the folder itself has its change too', async ({ page, create }) => {
+  const bench = await create({ talk: turns })
+  fill(bench)
+  await bench.serve()
+  await openTalk(page, bench)
+  await choosePlace(page, /^In my own folder/)
+  await write(page, 'Message 1')
+  await ended(bench, 1)
+  await expect(opener(page)).toHaveText('2 files changed')
+  await opener(page).click()
+  await expect(files(page)).toHaveCount(2)
+})
+
+test('a change of 10,000 lines opens at once', async ({ page, create }) => {
+  const bench = await create({ talk: [[large(10_000), { say: 'Done.' }]] })
+  await ready(page, bench, 1)
+  await opener(page).click()
+  await expect(files(page)).toHaveCount(10)
+  // Only what is near is there, and the last line is where it belongs.
+  expect(await change(page).locator('.row').count()).toBeLessThan(1_000)
+  await change(page).getByRole('main').press('End')
+  await expect(change(page).getByText('rate10_1000')).toBeInViewport()
+})
+
+/** The number of a line, which is the button for a comment on it. */
+const numberOf = (page: Page, where: string, line: string) =>
+  file(page, where).getByRole('button', { name: `Comment on ${line}`, exact: true })
+const going = (page: Page) => strip(page).getByRole('region', { name: 'What goes along' })
+
+test('comments on three lines go as one message, with two presses each', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: turns })
+  await ready(page, bench, 1)
+  await opener(page).click()
+  const wanted = [
+    ['src/cart.js', 'added line 27', 'Say cents'],
+    ['src/cart.js', 'line 26', 'No default'],
+    ['src/cart.test.js', 'added line 5', 'Name the cent'],
+  ] as const
+  for (const [where, line, comment] of wanted) {
+    await numberOf(page, where, line).click()
+    await page.keyboard.type(comment)
+    await page.keyboard.press('Enter')
+    await expect(file(page, where).getByRole('button', { name: comment })).toBeVisible()
+    // The keyboard is where the message goes from.
+    await expect(field(page)).toBeFocused()
+  }
+  for (const [, , comment] of wanted) await expect(going(page).getByText(comment)).toBeVisible()
+  await expect(going(page).getByText('cart.js, line 27', { exact: true })).toBeVisible()
+  await expect(strip(page).getByRole('button', { name: 'Send', exact: true })).not.toHaveAttribute(
+    'aria-disabled',
+    'true',
+  )
+  await page.keyboard.press('Enter')
+  const message = talk(page).getByRole('article', { name: /^You/ }).last()
+  for (const [, , comment] of wanted) await expect(message.getByText(comment)).toBeVisible()
+  await expect(message.getByText('src/cart.js, line 27')).toBeVisible()
+  await expect(going(page).getByRole('listitem')).toHaveCount(0)
+  await expect(change(page).locator('.comment-box')).toHaveCount(0)
+  await ended(bench, 2)
+  // What it is on is one press away.
+  await message.getByText('src/cart.js, line 27').click()
+  await expect(message.locator('pre').first()).toContainText('+    // Rounded once')
+})
+
+test('a comment is on several lines, and is changed and removed on both sides', async ({
+  page,
+  create,
+}) => {
+  const bench = await create({ talk: turns })
+  await ready(page, bench, 1)
+  await opener(page).click()
+  const from = numberOf(page, 'src/cart.js', 'added line 27')
+  const to = numberOf(page, 'src/cart.js', 'added line 29')
+  await from.hover()
+  await page.mouse.down()
+  await to.hover()
+  await page.mouse.up()
+  await expect(change(page).getByText('cart.js, lines 27–29')).toBeVisible()
+  await page.keyboard.type('One line')
+  await change(page).getByRole('button', { name: 'Comment', exact: true }).click()
+  await expect(going(page).getByText('cart.js, lines 27–29')).toBeVisible()
+  // Changed where it stands.
+  await change(page).getByRole('button', { name: 'One line' }).click()
+  await page.keyboard.press('ControlOrMeta+A')
+  await page.keyboard.type('Two lines')
+  await page.keyboard.press('Enter')
+  await expect(going(page).getByText('Two lines')).toBeVisible()
+  await expect(going(page).getByRole('listitem')).toHaveCount(1)
+  // It survives a reload, and is at its lines again.
+  await page.reload()
+  await expect(change(page).getByRole('button', { name: 'Two lines' })).toBeVisible()
+  await going(page)
+    .getByRole('button', { name: /^Remove/ })
+    .click()
+  await expect(change(page).getByRole('button', { name: 'Two lines' })).toHaveCount(0)
+  // With the keyboard alone, once it is in the tool. Leaving the field brings it back to the line.
+  await from.click()
+  await page.keyboard.press('Escape')
+  await expect(from).toBeFocused()
+  await page.keyboard.press('Shift+ArrowDown')
+  await page.keyboard.press('Enter')
+  await expect(change(page).getByText('cart.js, lines 27–28')).toBeVisible()
+  await page.keyboard.type('From the keyboard')
+  await page.keyboard.press('Enter')
+  await expect(going(page).getByText('From the keyboard')).toBeVisible()
+  await change(page)
+    .getByRole('button', { name: /^Remove the comment/ })
+    .click()
+  await expect(going(page).getByRole('listitem')).toHaveCount(0)
+})
+
+test('a newer change waits for a comment that somebody writes', async ({ page, create }) => {
+  const bench = await create({
+    talk: [turns[0] ?? [], [Bench.until('go'), ...(turns[1] ?? [])]],
+  })
+  await ready(page, bench, 1)
+  await opener(page).click()
+  await write(page, 'Message 2')
+  await numberOf(page, 'src/cart.js', 'added line 27').click()
+  await page.keyboard.type('Half')
+  bench.let('go')
+  await ended(bench, 2)
+  await expect(change(page).getByText('There is a newer change.')).toBeVisible()
+  await page.keyboard.type(' of it')
+  await page.keyboard.press('Enter')
+  await expect(going(page).getByText('Half of it')).toBeVisible()
+  await expect(file(page, 'README.md')).toBeVisible()
+})
+
+test('what one has seen is folded, until it is changed again', async ({ page, create }) => {
+  const again = turns[1] ?? []
+  const bench = await create({
+    talk: [turns[0] ?? [], [{ run: 'echo "// more" >> src/cart.js' }, ...again]],
+  })
+  await ready(page, bench, 1)
+  await opener(page).click()
+  const seen = (name: string) => change(page).getByRole('checkbox', { name: `Seen: ${name}` })
+  await press(page, 'All')
+  for (const name of ['src/cart.js', 'src/cart.test.js']) await seen(name).check()
+  await expect(change(page).getByText('2 of 2 files seen')).toBeVisible()
+  await expect(change(page).locator('.code').first()).toBeHidden()
+  await page.reload()
+  await press(page, 'All')
+  await expect(seen('src/cart.js')).toBeChecked()
+  await write(page, 'Message 2')
+  await expect(seen('src/cart.js')).not.toBeChecked()
+  await expect(seen('src/cart.test.js')).toBeChecked()
+  await expect(change(page).getByText('1 of 4 files seen')).toBeVisible()
+})

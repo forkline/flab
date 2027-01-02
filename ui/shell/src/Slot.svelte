@@ -17,6 +17,8 @@ export interface Services {
   isBusy(): boolean
   /** `by` is the panel whose tool asks. */
   onShow(ref: Ref, by?: number): Promise<boolean>
+  /** Shows what the conversation of this panel changed, beside it. */
+  onChange(by: number): Promise<boolean>
   /** Gives back why it doesn't happen, or how it can go on. */
   onConfirm(
     tool: Tool,
@@ -108,6 +110,8 @@ interface Props {
   /** The user selected it. A tool can also select something by itself, such as when it opens. */
   onSelectByUser(name: string): void
   onTogglePin(name: string): void
+  /** Shows what the conversation of this panel changed, beside it. */
+  onChange?: () => void
   /** The person wants to talk in this conversation, or in a new one. `isBegun`: they just began it. */
   onTalk?: (conversation: Ref | null, isBegun?: boolean) => void
   /** On a phone: to the list that this panel came from. */
@@ -170,6 +174,7 @@ const {
   onSelectByUser,
   onTogglePin,
   onTalk,
+  onChange,
   onList,
   isBare = false,
   hasList = false,
@@ -524,6 +529,14 @@ $effect(() => {
 $effect(() => {
   for (const { name, ref } of inputs) host?.setInput(name, ref)
 })
+/** What somebody wrote in this tool, and which waits at the field. A preview gets nobody's words. */
+$effect(() => {
+  if (preview || !tool.requests.includes('flab/conversation.comment')) return
+  for (const { name, ref } of inputs) {
+    if (ref !== null && ref.kind !== 'flab/conversation') continue
+    host?.setComments(name, ref ? services.talk.drafts.commentsOf(ref.id, tool.name) : [])
+  }
+})
 $effect(() => {
   for (const [name, ref] of Object.entries(selections)) {
     if (sameRef(known[name] ?? null, ref)) continue
@@ -846,6 +859,7 @@ function togglePins() {
       asksBelowTool={idsAsked}
       {making}
       onChoose={onTalk}
+      {onChange}
       bind:about
     />
   {/if}
