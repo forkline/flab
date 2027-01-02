@@ -205,6 +205,8 @@ Flab also asks the engine to delete its session, if it offers that, and only the
 
 **They are of one folder in one repository.** A conversation in your own folder notes the top folder and the Git folder when it begins. If that folder belongs to another repository later, or the repository reads the objects of others than before, there is no tree, and it says why. Git goes by your settings there and not by those of the folder, [as everywhere](0008-one-runner-per-run.md#the-settings-of-a-folder-start-nothing).
 
+**Your home folder gets none.** If the folder that the trees would cover is your home folder or contains it, as when your home folder is itself a Git repository, Flab keeps no tree, and the change of the conversation says why. Git ignores little there, so private files would be copied into Flab's data folder. The folders are compared as what they are, so a link or another spelling of the path changes nothing.
+
 **Nothing that is in the folder runs, and nothing outside of it is read.** The agent wrote there, so there is no `git add` and no index of it. Git lists the files with an empty index, for its ignore rules, with `trees.git` and its own configuration, so no filter, attribute, hook, `core.fsmonitor` or other setting of the folder counts.
 
 Flab copies each file into a folder in `trees.git`, and Git hashes the copies as their bytes are. Each part of a path is opened from the one before it and never through a link, so a folder or a file that is swapped for a link in the meantime counts as gone. A name with `..`, `.git` or an empty part, which only a commit made by hand has, is left out and named.
@@ -215,6 +217,7 @@ Flab copies each file into a folder in `trees.git`, and Git hashes the copies as
 
 | Not in a tree | What is said |
 | --- | --- |
+| A file with a name that is usually private: `.env` and `.env.*` (not `.env.example` and `.env.sample`), a private key, `.netrc`, `.npmrc`, `.pgpass`, a file with credentials. Also one that the commit has | Its name, and that it was added, changed or removed, as far as its size and time tell. Flab doesn't read it |
 | What Git ignores, such as `.env` and built files | Nothing. What it ignored when the first tree was taken stays out, also if the agent changes the rules, and so do the ignored files that went into a private copy. What is ignored stays out also when it is committed later. Only what the first commit had counts in spite of a rule |
 | A file over 5 MB, and one that can't be read | Its path, and that it was added, changed or removed, as far as its size and time tell. More than 1,000 of them, and there is no tree |
 | A repository inside the folder, and what is in a linked one | The path of one that isn't linked |
@@ -222,6 +225,8 @@ Flab copies each file into a folder in `trees.git`, and Git hashes the copies as
 | Empty folders, owners, times and other rights than "executable" | Nothing |
 
 The ignore rules are the `.gitignore` files, `.git/info/exclude`, and the list that `core.excludesFile` names: the one of the repository as it was at the first tree, or else yours. A file that wasn't ignored at the first tree and is by a rule from later stays out from then on. If the first try at a tree fails, what it saw of this still counts.
+
+**A secret that was copied to another name** is one that no rule of Git covers, such as `.env.local` beside an ignored `.env`. So the files above are left out by their names, of what is kept and of what is shown, by the same list as the search before [sharing](0072-what-an-extension-is-made-of.md#sharing), without its ends for data and logs. It can't help if the copy has a name of its own, such as `notes.txt`. The patch that "Remove the copy" keeps is made from the copy, not from the trees, and has every file that Git doesn't ignore.
 
 So a tree can be written back whole, with modes and links, for what is in it. [Going back to a message](../plans/workspace-and-harnesses.md) has to leave the rest as it is.
 
