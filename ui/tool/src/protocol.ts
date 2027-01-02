@@ -1,4 +1,4 @@
-import type { EntryPart, Published, Ref } from './model.ts'
+import type { EntryPart, Published, Ref, WaitingComment } from './model.ts'
 
 /** What a tool may do, from its `extension.yaml`. Its name and where it's from are Flab's words. */
 export interface Manifest {
@@ -94,6 +94,8 @@ export type FromShell =
   | { type: 'theme'; theme: Theme }
   /** The person or the file changed what is set. */
   | { type: 'settings'; settings: Settings }
+  /** What the person wrote in this tool on the conversation of an input, and didn't send yet. */
+  | { type: 'comments'; name: string; comments: WaitingComment[] }
   /** Something that a tool published. Only what is in `listens`. */
   | { type: 'event'; event: Published }
   | { type: 'ping' }

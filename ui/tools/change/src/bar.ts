@@ -52,6 +52,7 @@ interface Shown {
   turns: number
   look: Look
   files: number
+  seen: number
   lines: { added: number; removed: number }
   isListOpen: boolean
   isFolded: boolean
@@ -135,7 +136,8 @@ export function bar(hear: {
 
     list.hidden = files === 0
     list.setAttribute('aria-expanded', String(shown.isListOpen))
-    setText(howMany, files === 1 ? '1 file' : `${count(files)} files`)
+    const inAll = files === 1 ? '1 file' : `${count(files)} files`
+    setText(howMany, shown.seen > 0 ? `${count(shown.seen)} of ${inAll} seen` : inAll)
     setCounts(total, shown.lines)
     looks.hidden = turns === 0
     if (shown.isFolded) name(fold, 'Unfold all files', mark.unfold)

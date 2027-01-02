@@ -65,7 +65,7 @@ Press Ctrl+K and choose "Open Run title". It follows the run that you select in 
 | `talks` | The input with the conversation that it shows, such as `talks: conversation`. Then Flab puts the field, the questions of the agents and "Stop" below it. A panel can't have it. Another tool's input for a `flab/conversation` can follow the conversation that a person talks in there, as **Agents** does. See [0057](decisions/0057-the-field-is-flabs.md). |
 | `reads` | The kinds it may read, besides those in `inputs` and `writes`: `flab/run`, `flab/evidence`, `flab/product`, `flab/work`, `flab/conversation`, `flab/ticket`, `flab/day` ([the daily file](#the-daily-file)), `flab/factory`, `flab/note` ([notes of products](#notes-of-products)), `flab/stage` (only to point at, not to read), and those that tools add. Evidence of a conversation needs both `flab/evidence` and `flab/conversation`. |
 | `writes` | The kinds it may create, change and remove. Never Flab's own. |
-| `requests` | What it may ask for: `flab/run.answer`, `flab/run.cancel`, `flab/run.resume`, `flab/run.start`, `flab/branch.check` (opens Flab’s form to [check a pull request here](decisions/0032-work-items-in-files.md#a-check-of-a-branch-has-no-work-item); only you can start it there), `flab/work.create`, `flab/work.change`, `flab/work.close`, `flab/work.reopen`, `flab/work.link`, `flab/work.attach` (which [notes of products](#notes-of-products) are put on it), `flab/work.notes` and `flab/conversation.start` (each opens a form of Flab’s for a work item), `flab/factory.draft`, `flab/factory.save`, `flab/note.edit` (opens Flab's form for a [note of a product](#notes-of-products), with the id `+<product>` for a new one, which `values` can begin with a `title`, `text`, `question`, `options`, `answer` and `from`; only you can commit there), `flab/note.confirm` (says that a note is still right, and commits that), `flab/panel.make` (opens the form for a new panel with a `query` and a `show` in JSON, of runs, work items or products), `flab/conversation.draft`, and the actions that tools add. The last of Flab’s own puts a text into the empty field of an open conversation, or takes the place of the text that the tool put there before, if nobody changed it. Flab says which tool it is from until it is sent or emptied, and nothing sends it: only you can. |
+| `requests` | What it may ask for: `flab/run.answer`, `flab/run.cancel`, `flab/run.resume`, `flab/run.start`, `flab/branch.check` (opens Flab’s form to [check a pull request here](decisions/0032-work-items-in-files.md#a-check-of-a-branch-has-no-work-item); only you can start it there), `flab/work.create`, `flab/work.change`, `flab/work.close`, `flab/work.reopen`, `flab/work.link`, `flab/work.attach` (which [notes of products](#notes-of-products) are put on it), `flab/work.notes` and `flab/conversation.start` (each opens a form of Flab’s for a work item), `flab/factory.draft`, `flab/factory.save`, `flab/note.edit` (opens Flab's form for a [note of a product](#notes-of-products), with the id `+<product>` for a new one, which `values` can begin with a `title`, `text`, `question`, `options`, `answer` and `from`; only you can commit there), `flab/note.confirm` (says that a note is still right, and commits that), `flab/panel.make` (opens the form for a new panel with a `query` and a `show` in JSON, of runs, work items or products), `flab/conversation.comment` (puts a comment that the person wrote in your tool at the field, [see below](#comments-at-the-field)), `flab/conversation.draft`, and the actions that tools add. The last of Flab’s own puts a text into the empty field of an open conversation, or takes the place of the text that the tool put there before, if nobody changed it. Flab says which tool it is from until it is sent or emptied, and nothing sends it: only you can. |
 | `kinds`, `actions` | What it adds to Flab. See [New kinds](#new-kinds). |
 | `events`, `listens` | What it may publish, and what it wants to hear |
 | `commands` | What it may run on your computer. See [below](#a-tool-that-runs-commands). |
@@ -1223,11 +1223,31 @@ This is all that a tool that isn't Flab's own gets, also in a list. A field that
 - **What a message says is in `entries`** as soon as it is sent.
 - **In the types, `text` of a message that waits and `request` and `only_skip` of an open request can be missing,** because only Flab's own tools get them. So a strict type check wants you to handle that.
 - **To point at a conversation elsewhere, a tool needs `flab/connection` in `reads`,** and a look at that connection has to have listed it, or you opened it. That counts for `flab.show`, `flab.select`, `flab.choose` and every request about it. For what it shows as one of its inputs, a tool needs no `flab/connection`, for as long as it shows it. It still has to be listed, or opened lately. `flab/work.create` on a ticket needs `flab/ticket` in the same way. Whether the right or the look is missing, the answer is the same: `show` and `choose` give `false`, and the others one sentence that names both. If Flab needs a press for it and there was none, it says that first.
-- **`flab/conversation.draft` needs `flab/conversation` in `reads`,** which an input of that kind puts there. Without it, the request is refused for every conversation in the same words.
+- **`flab/conversation.draft` and `flab/conversation.comment` need `flab/conversation` in `reads`,** which an input of that kind puts there. Without it, the request is refused for every conversation in the same words.
 - **`flab/branch.check` needs `flab/ticket` in `reads`.** Without it, the answer is the same as for something that isn't an open pull request.
 - `there` is only in a conversation elsewhere, and has `service`, `container`, `seen`, `word` and `can`.
 - **`folder` and `place` have whole paths** on this computer. Neither names a file: which ones went along into the copy or weren't committed is only for Flab's own tools, and `files` is how many there are.
 - **Who did something** (`started_by`, and `by` of a message that waits) has `who`, `through`, `claimed_name`, `run`, `stage`, `visit`, `attempt` and `conversation`, as far as they are known.
+
+### Comments at the field
+
+A tool that shows something which an agent made can let the person comment on it. The comment waits as a card at the field of the conversation, and goes with the next message:
+
+```ts
+await flab.request('flab/conversation.comment', conversation, {
+  key: 'notes.md 12',
+  title: 'notes.md, line 12',
+  text: '+Round each line',
+  comment: 'Only the total',
+})
+flab.watchComments('conversation', (comments) => draw(comments))
+```
+
+- **`key` is yours,** of at most 500 signs. The same key again changes that comment, and an empty `comment` removes it.
+- **`title` says what it is on, `text` is exactly that,** and the agent gets all three. A `title` has at most 200 signs, and `text` and `comment` at most 20 KB each.
+- **It needs a press in the tool,** such as on a button or `Enter`, and the conversation has to be open at the field. Otherwise it is `refused`, with a `reason`.
+- **`watchComments` has those of your tool that still wait,** each with its `key` and `comment`. Not those of other tools, and nothing else of the field. Once the message is sent, they are gone.
+- At most 50 wait at one field. Nothing sends them but the person.
 
 ## Themes
 

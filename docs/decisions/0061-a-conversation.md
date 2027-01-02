@@ -249,6 +249,17 @@ So a tree can be written back whole, with modes and links, for what is in it. [G
 
 **Only the lines near the ones in view are on the page.** The rest has its place and no content, so 10,000 lines can be read 0.15 to 0.18 s after the press, and 100 after 0.10 s ([measured](../experiments/0164-a-change-of-10000-lines.md)).
 
+### Comments on lines, and what you have seen
+
+**Built with W8.** A press on the number of a line opens a field under it. `Enter` adds the comment, `Shift+Enter` begins a line, and `Esc` leaves. Drag over the numbers, or press the second one with `Shift`, for more than one line.
+
+- **A comment goes to the field of the conversation, and not to an agent.** There it is a card with file and line, together with your text and your pictures ([0057](0057-the-field-is-flabs.md#what-goes-along)). So three comments are one message, and the agent sees them together.
+- **It stays at its lines too, until it is sent.** A press there changes it. Removed at one place, it is gone at the other. If a newer turn changed the lines, the card at the field still has them as you saw them, and the tool shows the comment no more.
+- **The agent gets the lines as well as their numbers,** with `+` and `-`, because the numbers can be others by the time it reads them.
+- **The message in the conversation shows each comment,** under its file and line. The lines open with a press.
+- **While you write, the change stays as it is.** One sentence says that there is a newer one, and it comes when the comment is done.
+- **"Seen" folds a file,** and the line above says how many you have seen. It is remembered in this browser for what the file holds: once an agent changes it again, it is unfolded and not seen. So is a file that "All" shows with other changes than "This turn".
+
 ### How full the context is
 
 **You see it on a press, in the list of [the engine and the model](0057-the-field-is-flabs.md#the-engine-and-the-model-are-in-the-field),** because the room depends on the model:

@@ -197,11 +197,15 @@ impl Entries {
                             entry.insert("pictures".into(), json!(pictures));
                         }
                         let cards = along.iter().enumerate().map(|(number, card)| {
-                            json!({
+                            let mut one = json!({
                                 "title": card.title,
                                 "about": card.about,
                                 "evidence": self.evidence(&message, &format!("along-{number}.txt")),
-                            })
+                            });
+                            if let Some(comment) = &card.comment {
+                                one["comment"] = comment.as_str().into();
+                            }
+                            one
                         });
                         let cards: Vec<_> = cards.collect();
                         if !cards.is_empty() {

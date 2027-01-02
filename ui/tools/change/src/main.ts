@@ -10,11 +10,24 @@ import {
 } from '@forkline/flab-tool'
 import { visibly } from '@forkline/flab-tool/visibly'
 import { bar, icon, mark } from './bar.ts'
+import { belowOf, type Comment, CommentForm } from './comments.ts'
 import { count, FileView, type Hit, type Look, parts, setCounts } from './draw.ts'
 import { type File, filesOf, isLine, type Line } from './files.ts'
 import { make, setText } from './make.ts'
+import {
+  keyOf,
+  lastOf,
+  textOf as linesOf,
+  type Side,
+  type Spot,
+  spotAt,
+  spotOf,
+  titleOf,
+} from './spots.ts'
 
 const flab = await connect<{ inputs: { conversation: 'flab/conversation' } }>()
+/** There is a newer change, and it waits for a comment that somebody writes on this one. */
+let isLate = false
 
 // What is shown
 
@@ -54,6 +67,7 @@ list.setAttribute('aria-label', 'Changed files')
 list.hidden = true
 const top = bar({
   onScope(next) {
+    if (isWriting()) return form?.focus()
     scope = next
     void load()
   },
@@ -69,6 +83,10 @@ const top = bar({
     showBar()
   },
   onLook(change) {
+    if ('ignoresSpace' in change) {
+      if (isWriting()) return form?.focus()
+      closeForm()
+    }
     const place = placeNow()
     Object.assign(look, change)
     void flab.store.set('look', look)
@@ -98,6 +116,8 @@ async function load(tries = 0) {
   const reader = view
   const ref = conversation?.ref
   if (!reader || !ref || !conversation) return
+  if (isWriting()) return waitForComment()
+  isLate = false
   const mine = ++asked
   const { turns } = conversation
   showBar()
@@ -123,10 +143,14 @@ async function load(tries = 0) {
       )
     const patch = changes.patch ? await textOf(reader, changes.patch) : ''
     if (mine !== asked) return
+    // They can have begun meanwhile.
+    if (isWriting()) return waitForComment()
     const isSame = shown?.turn === turn
     const place = isSame ? placeNow() : undefined
     shown = { changes, turn, patch }
+    closeForm()
     setFiles()
+    foldSeen()
     drawAgain()
     if (place) goBackTo(place)
     else main.scrollTop = 0
@@ -137,6 +161,11 @@ async function load(tries = 0) {
     clearTimeout(slow)
     if (mine === asked) showBar()
   }
+}
+
+function waitForComment() {
+  isLate = true
+  sayWhatIsMissing()
 }
 
 /** A patch never changes, so the last one is kept. */
@@ -166,6 +195,7 @@ function sayWhatIsMissing() {
   const { changes, turn } = shown
   const sentence = (words: string) => `${words.charAt(0).toUpperCase()}${words.slice(1)}.`
   const more = [
+    isLate ? 'There is a newer change. It comes here when your comment is done.' : '',
     scope === 'newest' && turn !== undefined && turn < (conversation?.turns ?? 0)
       ? `This turn still works. Until it ends, this is what turn ${turn} changed.`
       : '',
@@ -203,6 +233,7 @@ function sayWhatIsMissing() {
 
 function setFiles() {
   files = shown ? filesOf(shown.changes.files, shown.patch, look.ignoresSpace) : []
+  placeComments()
   search()
 }
 
@@ -212,6 +243,7 @@ function showBar() {
     turns: conversation?.turns ?? 0,
     look,
     files: files.length,
+    seen: files.filter(isSeen).length,
     lines: {
       added: files.reduce((sum, { added }) => sum + added, 0),
       removed: files.reduce((sum, { removed }) => sum + removed, 0),
@@ -268,6 +300,8 @@ function drawAgain() {
     ) {
       // The lines are the same ones, and what was found in them names these.
       file.items = old.file.items
+      old.isSeen = isSeen(file)
+      old.isFolded = folded.has(path)
       next.set(path, old)
       continue
     }
@@ -280,11 +314,15 @@ function drawAgain() {
       if (view.isFolded && main.scrollTop > top) main.scrollTop = top
       showBar()
     }
-    const view = new FileView(file, { ...now }, { near, fits: wide, hitsIn, onFold })
+    const onSeen = () => setSeen(file, !isSeen(file))
+    const given = { near, fits: wide, hitsIn, below, isMarked, onFold, onSeen }
+    const view = new FileView(file, { ...now }, given)
     view.isFolded = folded.has(path)
+    view.isSeen = isSeen(file)
     next.set(path, view)
   }
   drawnFor = wanted
+  placeComments()
   views.clear()
   for (const [path, view] of next) views.set(path, view)
   const elements = [...views.values()].map(({ element }) => element)
@@ -329,6 +367,55 @@ function goBackTo(place: Place | undefined) {
   const element = line && !view.isFolded ? view.rowOf(line, true) : view.element
   const { top } = main.getBoundingClientRect()
   main.scrollTop += element.getBoundingClientRect().top - top - place.offset
+}
+
+// Which files one has seen
+
+/** For each conversation, the newest one last: the signs of what was seen of a file. */
+type Seen = Record<string, Record<string, string[]>>
+const seen: Seen = (await flab.store.get<Seen>('seen').catch(() => undefined)) ?? {}
+const mostSeen = 100
+/** Such as of one turn and of all of them. */
+const mostSigns = 8
+const seenHere = () => seen[conversation?.ref.id ?? ''] ?? {}
+const isSeen = ({ path, sign }: File) => seenHere()[path]?.includes(sign) ?? false
+/** Folded because it was seen, and not by hand. */
+const foldedBySeen = new Set<string>()
+
+function setSeen(file: File, is: boolean) {
+  const id = conversation?.ref.id
+  if (!id) return
+  const { path, sign } = file
+  const { [id]: here = {}, ...others } = seen
+  const signs = (here[path] ?? []).filter((one) => one !== sign)
+  const now = { ...here, [path]: is ? [...signs, sign].slice(-mostSigns) : signs }
+  for (const old of Object.keys(others).slice(0, -mostSeen)) delete seen[old]
+  delete seen[id]
+  seen[id] = now
+  void flab.store.set('seen', seen)
+  const view = views.get(path)
+  if (!view) return
+  view.isSeen = is
+  const top = view.element.offsetTop - main.offsetTop
+  if (is) {
+    folded.add(path)
+    foldedBySeen.add(path)
+  } else folded.delete(path)
+  view.isFolded = is
+  if (is && main.scrollTop > top) main.scrollTop = top
+  showBar()
+}
+
+/** What was seen is folded, until it is another change. */
+function foldSeen() {
+  for (const file of files) {
+    const { path } = file
+    const is = isSeen(file)
+    if (is && !foldedBySeen.has(path)) {
+      foldedBySeen.add(path)
+      folded.add(path)
+    } else if (!is && foldedBySeen.delete(path)) folded.delete(path)
+  }
 }
 
 let width = 0
@@ -482,6 +569,226 @@ function closeFind() {
   main.focus({ preventScroll: true })
 }
 
+// Comments on lines
+
+/** Those that wait at the field, as Flab says. */
+let comments: readonly Comment[] = []
+/** Where they are, for those whose lines are in this change. */
+let placed: { comment: Comment; spot: Spot }[] = []
+let form: CommentForm | undefined
+/** Somebody wrote something there that they didn't add yet. */
+const isWriting = () => form?.isTouched === true
+/** The lines that somebody goes over with the pointer or the keyboard. */
+let chosen: Spot | undefined
+const marked = new Set<Line>()
+
+const below = (line: Line) => belowOf(line, placed, form, { onChange: openForm, onRemove: unsay })
+const isMarked = (line: Line) => marked.has(line)
+
+function placeComments() {
+  // After they were read anew, it's on the same lines.
+  if (form) form.spot = spotAt(files, keyOf(form.spot)) ?? form.spot
+  placed = comments.flatMap((comment) => {
+    const spot = spotAt(files, comment.key)
+    return spot ? [{ comment, spot }] : []
+  })
+  marked.clear()
+  const spots = [...placed.map(({ spot }) => spot), ...(form ? [form.spot] : []), chosen]
+  for (const spot of spots) for (const line of spot?.lines ?? []) marked.add(line)
+}
+
+/** Draws those lines again that look different now. */
+function markAgain(before: ReadonlySet<Line>, ...more: (Line | undefined)[]) {
+  const again = new Set<Line>(more.filter((line) => line !== undefined))
+  for (const line of marked) if (!before.has(line)) again.add(line)
+  for (const line of before) if (!marked.has(line)) again.add(line)
+  if (again.size === 0) return
+  for (const { path, items } of files) {
+    const view = views.get(path)
+    if (view) for (const item of items) if (isLine(item) && again.has(item)) view.again(item)
+  }
+}
+
+function change(work: () => void, ...more: (Line | undefined)[]) {
+  const before = new Set(marked)
+  const ends = placed.map(({ spot }) => lastOf(spot))
+  work()
+  placeComments()
+  markAgain(before, ...more, ...ends, ...placed.map(({ spot }) => lastOf(spot)))
+}
+
+flab.watchComments('conversation', (now) => {
+  change(() => {
+    comments = now
+  })
+})
+
+function openForm(spot: Spot, comment?: Comment) {
+  const ref = conversation?.ref
+  if (!ref || spot.lines.length === 0) return
+  if (isWriting()) return form?.focus()
+  const old = comment ?? placed.find((one) => one.comment.key === keyOf(spot))?.comment
+  const next = new CommentForm(spot, old?.comment ?? '', {
+    async onAdd(comment) {
+      const values = { key: keyOf(spot), title: titleOf(spot), text: linesOf(spot), comment }
+      const answer = await flab.request('flab/conversation.comment', ref, values)
+      if (answer.result !== 'done')
+        return ('reason' in answer && answer.reason) || 'It didn’t work.'
+      const isHere = document.hasFocus()
+      closeForm()
+      // Flab may have taken the keyboard to the field already.
+      if (isHere) goToLine(spot)
+    },
+    onCancel() {
+      closeForm()
+      goToLine(spot)
+    },
+  })
+  const before = form && lastOf(form.spot)
+  change(
+    () => {
+      form = next
+      chosen = undefined
+    },
+    before,
+    lastOf(spot),
+  )
+  next.focus()
+}
+
+function closeForm() {
+  if (!form) return
+  const last = lastOf(form.spot)
+  change(() => {
+    form = undefined
+  }, last)
+  if (isLate) void load()
+}
+
+async function unsay(spot: Spot) {
+  const ref = conversation?.ref
+  if (!ref) return
+  const values = { key: keyOf(spot), title: titleOf(spot), text: linesOf(spot), comment: '' }
+  await flab.request('flab/conversation.comment', ref, values)
+  if (document.hasFocus()) goToLine(spot)
+}
+
+const sideOf = (number: Element): Side =>
+  lookNow().columns === 1 ? 'both' : ((number as HTMLElement).dataset.side as Side)
+
+/** The line of a number, with its file. */
+function lineOf(number: Element) {
+  const row = number.closest('.row')
+  const part = number.closest('.part')
+  const view = part && parts.get(part)
+  const line = row && view?.lineAt(row, (number as HTMLElement).dataset.side as 'before' | 'after')
+  return view && line ? { view, line } : undefined
+}
+
+function goToLine(spot: Spot) {
+  const row = views.get(spot.path)?.rowOf(lastOf(spot), true)
+  const side = spot.side === 'before' ? 'before' : 'after'
+  const numbers = row?.querySelectorAll<HTMLElement>('button.number') ?? []
+  const number = [...numbers].find(({ dataset }) => dataset.side === side) ?? numbers[0]
+  number?.focus({ preventScroll: true })
+}
+
+/** Where a choice of lines began, until it ends. */
+let begun: { view: FileView; line: Line; side: Side } | undefined
+/** With `Shift`, a choice goes on from the last one. */
+let last: typeof begun
+
+function choose(number: Element | null) {
+  const at = number && lineOf(number)
+  if (!begun || !at || at.view !== begun.view) return
+  const spot = spotOf(at.view.file, begun.line, at.line, begun.side)
+  if (spot.lines.length === 0) return
+  change(() => {
+    chosen = spot
+  })
+}
+
+function endChoice() {
+  const spot = chosen
+  last = begun
+  begun = undefined
+  chosen = undefined
+  if (spot) openForm(spot)
+}
+
+const numberAt = (target: EventTarget | null) =>
+  target instanceof Element ? target.closest<HTMLElement>('button.number') : null
+/** Going over the code chooses its line, too. */
+const numberBeside = (target: EventTarget | null) => {
+  const code = target instanceof Element ? target.closest('.row > .code') : null
+  return numberAt(target) ?? numberAt(code?.previousElementSibling ?? null)
+}
+
+main.addEventListener('pointerdown', (event) => {
+  const number = numberAt(event.target)
+  // A finger goes over the lines to scroll.
+  if (!number || event.button !== 0 || event.pointerType === 'touch') return
+  event.preventDefault()
+  const at = lineOf(number)
+  if (!at) return
+  const goesOn = event.shiftKey && last?.view === at.view
+  begun = goesOn ? last : { ...at, side: sideOf(number) }
+  choose(number)
+})
+main.addEventListener('pointerover', (event) => {
+  if (begun) choose(numberBeside(event.target))
+})
+addEventListener('pointerup', () => {
+  if (begun) endChoice()
+})
+addEventListener('pointercancel', () => {
+  if (!begun) return
+  begun = undefined
+  change(() => {
+    chosen = undefined
+  })
+})
+// From the keyboard and from a finger. The pointer was dealt with above.
+main.addEventListener('click', (event) => {
+  const number = numberAt(event.target)
+  const isPointer = event.detail > 0 && (event as PointerEvent).pointerType !== 'touch'
+  const at = number && !isPointer && lineOf(number)
+  if (!at) return
+  // What was chosen with `Shift` and the arrows.
+  if (!begun || begun.view !== at.view) begun = { ...at, side: sideOf(number) }
+  choose(number)
+  endChoice()
+})
+main.addEventListener('focusin', ({ target }) => {
+  const number = numberAt(target)
+  const at = number && lineOf(number)
+  if (at) at.view.stop = at.line
+})
+
+function goByLines(event: KeyboardEvent, number: HTMLElement) {
+  const at = lineOf(number)
+  const row = number.closest('.row')
+  if (!at || !row) return
+  const next = at.view.rowNextTo(row, event.key === 'ArrowDown' ? 1 : -1)
+  const { side } = number.dataset
+  const numbers = [...(next?.querySelectorAll<HTMLElement>('button.number') ?? [])]
+  const to = numbers.find(({ dataset }) => dataset.side === side) ?? numbers[0]
+  if (!to) return
+  if (event.shiftKey) begun ??= { ...at, side: sideOf(number) }
+  else if (begun) {
+    begun = undefined
+    change(() => {
+      chosen = undefined
+    })
+  }
+  const line = lineOf(to)?.line
+  if (event.shiftKey) choose(to)
+  // Drawing it again replaced its number.
+  const row2 = line && at.view.rowOf(line)
+  const again = [...(row2?.querySelectorAll<HTMLElement>('button.number') ?? [])]
+  ;(again.find(({ dataset }) => dataset.side === to.dataset.side) ?? again[0])?.focus()
+}
+
 // The keyboard
 
 function nextFile(by: number) {
@@ -507,6 +814,11 @@ addEventListener('keydown', (event) => {
     return step(event.shiftKey ? -1 : 1)
   }
   if (event.ctrlKey || event.metaKey || event.altKey) return
+  const number = numberAt(event.target)
+  if (number && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+    event.preventDefault()
+    return goByLines(event, number)
+  }
   if (event.target instanceof HTMLInputElement || event.target instanceof HTMLTextAreaElement)
     return
   if (event.key === 'n' || event.key === 'p') {
@@ -525,6 +837,9 @@ flab.watch('conversation', async (ref, next) => {
     shown = undefined
     scope = 'newest'
     folded.clear()
+    foldedBySeen.clear()
+    form = undefined
+    chosen = undefined
     setFiles()
     drawAgain()
     main.scrollTop = 0

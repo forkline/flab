@@ -7,7 +7,7 @@ import { join } from 'node:path'
 import { chromium, expect, type Page } from '@playwright/test'
 import { Bench } from './bench.ts'
 import { change, fill, large, talk } from './changing.ts'
-import { ended, openTalk, strip, write } from './talking.ts'
+import { ended, field, openTalk, strip, write } from './talking.ts'
 
 const folder = process.env.SCREENSHOTS ?? join(import.meta.dirname, '../../screenshots/change')
 mkdirSync(folder, { recursive: true })
@@ -27,6 +27,21 @@ const open = async (page: Page) => {
 const press = (page: Page, name: string) =>
   change(page).getByRole('button', { name, exact: true }).click()
 
+async function comment(page: Page, where: string, line: string, words: string) {
+  const file = change(page).getByRole('region', { name: where, exact: true })
+  await file.getByRole('button', { name: `Comment on ${line}`, exact: true }).click()
+  await page.keyboard.type(words)
+}
+async function comments(page: Page) {
+  await open(page)
+  await press(page, 'All')
+  await change(page).getByRole('checkbox', { name: 'Seen: README.md' }).check()
+  await comment(page, 'src/cart.js', 'added line 27', 'Say “cents” here, not “once”.')
+  await page.keyboard.press('Enter')
+  await comment(page, 'src/cart.test.js', 'added line 5', 'Name the cent that was lost.')
+  await page.keyboard.press('Enter')
+}
+
 const scenes: Record<string, { talk: typeof talk; show(page: Page): Promise<void> }> = {
   turn: { talk, show: open },
   all: {
@@ -43,6 +58,32 @@ const scenes: Record<string, { talk: typeof talk; show(page: Page): Promise<void
       await open(page)
       await press(page, 'All')
       await press(page, 'Two columns')
+    },
+  },
+  comments: {
+    talk,
+    async show(page) {
+      await comments(page)
+      await comment(page, 'src/cart.js', 'added line 29', 'Is this needed?')
+    },
+  },
+  field: {
+    talk,
+    async show(page) {
+      await comments(page)
+      await field(page).focus()
+      await field(page).fill('Two small things, and then it can go.')
+    },
+  },
+  sent: {
+    talk: [...talk, [{ say: 'Both are done.' }]],
+    async show(page) {
+      await comments(page)
+      await field(page).focus()
+      await field(page).fill('Two small things, and then it can go.')
+      await strip(page).getByRole('button', { name: 'Send', exact: true }).click()
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await page.waitForTimeout(1_500)
     },
   },
   large: {

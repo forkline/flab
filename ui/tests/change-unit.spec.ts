@@ -2,6 +2,7 @@
 import { type Syntax, syntaxOf } from '@forkline/flab-tool/syntax'
 import { expect, test } from '@playwright/test'
 import { filesOf, isLine, pairsOf } from '../tools/change/src/files.ts'
+import { keyOf, spotAt, spotOf, textOf, titleOf } from '../tools/change/src/spots.ts'
 
 const patch = (...lines: string[]) =>
   [
@@ -125,4 +126,24 @@ test('code has its parts, also over several lines', () => {
     '',
   ])
   expect(syntaxOf('notes.txt')).toBeUndefined()
+})
+
+test('a comment is on lines of one side, and found again only while they are the same', () => {
+  const text = patch('@@ -1,3 +1,3 @@', ' one', '-two', '+2', ' three', '@@ -9 +9 @@', '-x', '+y')
+  const file = read(text)
+  const all = file.items.filter(isLine)
+  const [one, two, three] = [all[0], all[2], all[3]]
+  if (!one || !two || !three) throw new Error('There are no lines')
+  const both = spotOf(file, three, one, 'both')
+  expect(textOf(both)).toBe(' one\n-two\n+2\n three')
+  expect(titleOf(both)).toBe('a.js, lines 1–3')
+  expect(textOf(spotOf(file, one, three, 'after'))).toBe(' one\n+2\n three')
+  const gone = spotOf(file, all[1] ?? one, all[1] ?? one, 'before')
+  expect(titleOf(gone)).toBe('a.js, removed line 2')
+  // Not over the lines that are left out.
+  expect(spotOf(file, one, all[5] ?? one, 'both').lines).toHaveLength(4)
+  const key = keyOf(spotOf(file, two, two, 'both'))
+  expect(spotAt([read(text)], key)?.lines).toHaveLength(1)
+  expect(spotAt([read(text.replace('+2', '+22'))], key)).toBeUndefined()
+  expect(spotAt([file], 'nonsense')).toBeUndefined()
 })

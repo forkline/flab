@@ -529,6 +529,14 @@ $effect(() => {
 $effect(() => {
   for (const { name, ref } of inputs) host?.setInput(name, ref)
 })
+/** What somebody wrote in this tool, and which waits at the field. A preview gets nobody's words. */
+$effect(() => {
+  if (preview || !tool.requests.includes('flab/conversation.comment')) return
+  for (const { name, ref } of inputs) {
+    if (ref !== null && ref.kind !== 'flab/conversation') continue
+    host?.setComments(name, ref ? services.talk.drafts.commentsOf(ref.id, tool.name) : [])
+  }
+})
 $effect(() => {
   for (const [name, ref] of Object.entries(selections)) {
     if (sameRef(known[name] ?? null, ref)) continue

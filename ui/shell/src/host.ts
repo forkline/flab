@@ -12,6 +12,7 @@ import type {
   Query,
   QueryAnswer,
   Ref,
+  WaitingComment,
 } from '@forkline/flab-tool'
 import {
   type ActionValues,
@@ -84,6 +85,7 @@ const ofWork = [
  */
 const goesThroughPage = [
   'flab/branch.check',
+  'flab/conversation.comment',
   'flab/conversation.draft',
   'flab/conversation.start',
   'flab/factory.save',
@@ -97,6 +99,8 @@ const goesThroughPage = [
   'flab/work.link',
   'flab/work.notes',
 ]
+/** These put something at the field of a conversation. */
+const ofField = ['flab/conversation.comment', 'flab/conversation.draft']
 /** The one thing that Flab asks about, for every tool: nothing brings back the work that ends. */
 export const asksFirst = 'flab/run.cancel'
 
@@ -279,6 +283,8 @@ export interface Host {
   setInput(name: string, ref: Ref | null): void
   /** Tells the tool about a selection that it didn't make itself. */
   setSelection(name: string, ref: Ref | null): void
+  /** Tells the tool which of its comments on this conversation wait at the field. */
+  setComments(name: string, comments: WaitingComment[]): void
   setTheme(theme: Theme): void
   /** Tells the tool if a value is another one. It gets only those that it declares. */
   setSettings(values: Settings | undefined): void
@@ -306,6 +312,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
   const ongoing = new Map<number, Ongoing>()
   /** They can change before the frame has loaded, and then it starts with the last ones. */
   const selections = { ...options.selections }
+  const comments: Record<string, WaitingComment[]> = {}
   let isPointing = false
   let theme = options.theme
   const own = (values: Settings | undefined): Settings =>
@@ -387,6 +394,8 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     const flows = options.onHeight !== undefined
     const message: Start = { theme, inputs, selections, flows, settings }
     frame.contentWindow?.postMessage(message, '*', [channel.port2])
+    for (const [name, waiting] of Object.entries(comments))
+      send({ type: 'comments', name, comments: waiting })
   }
 
   /**
@@ -636,7 +645,7 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     if (action === 'flab/branch.check' && !reads('flab/ticket')) return notCheckedHere
     if (action === 'flab/work.create' && ref?.kind === 'flab/ticket' && !reads(ref.kind))
       return outOfReach(ref.kind)
-    if (action === 'flab/conversation.draft' && !reads('flab/conversation'))
+    if (ofField.includes(action ?? '') && !reads('flab/conversation'))
       return '“reads” in extension.yaml doesn’t have flab/conversation.'
     if (ref?.kind !== 'flab/conversation' || !isThere(ref)) return
     const may = isShown(ref) || reads('flab/connection')
@@ -991,6 +1000,11 @@ export function hostTool(frame: HTMLIFrameElement, options: Options): Host {
     setSelection(name, ref) {
       selections[name] = ref
       send({ type: 'selected', name, ref })
+    },
+    setComments(name, next) {
+      if (JSON.stringify(next) === JSON.stringify(comments[name] ?? [])) return
+      comments[name] = next
+      send({ type: 'comments', name, comments: next })
     },
     setSettings(values) {
       const next = own(values)

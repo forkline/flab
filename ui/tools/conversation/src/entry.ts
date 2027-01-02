@@ -157,6 +157,8 @@ function said(first: Entry, { open, view, picture, signal, elsewhere, asking, li
       if (entry.type === 'message' && entry.along && !isAlong) {
         isAlong = true
         along.append(...entry.along.map((card) => wentAlong(card, view)))
+        // It can be only comments.
+        if (entry.along.some(({ comment }) => comment)) words.hidden = entry.text === ''
       }
       if (entry.type === 'message' && entry.pictures?.length && !pictures) {
         pictures = picturesOf(entry.pictures, picture, signal)
@@ -187,11 +189,16 @@ function said(first: Entry, { open, view, picture, signal, elsewhere, asking, li
 
 /** Something that went with a message. Its text is read when somebody opens it, word for word. */
 function wentAlong(
-  { title, evidence }: { title: string; evidence: Ref<'flab/evidence'> },
+  { title, evidence, comment }: { title: string; evidence: Ref<'flab/evidence'>; comment?: string },
   view: Uses['view'],
 ) {
   const details = make('details', 'along small')
-  details.append(make('summary', 'quiet', `With it: ${visibly(title)}`))
+  const named = visibly(title)
+  // A comment is what the person says, so it's in view. What it is on opens with a press.
+  const summary = make('summary', 'quiet', comment ? named : `With it: ${named}`)
+  details.append(summary)
+  const whole = comment ? make('div', 'comment') : details
+  if (comment) whole.append(details, make('p', '', visibly(comment)))
   const exact = make('pre')
   let isThere = false
   details.addEventListener('toggle', async () => {
@@ -206,7 +213,7 @@ function wentAlong(
       exact.textContent = `It can’t be read. ${(error as Error).message}`
     }
   })
-  return details
+  return whole
 }
 
 /** A picture before a line, which `style.css` draws. */

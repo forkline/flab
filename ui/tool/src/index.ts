@@ -13,6 +13,7 @@ import type {
   Published,
   Read,
   Ref,
+  WaitingComment,
   WorkChange,
   WriteResult,
 } from './model.ts'
@@ -208,6 +209,15 @@ export interface Flab<C extends Contract> {
   ): void
   /** The same for a tool that follows nothing, or for what doesn't depend on an input. */
   watch(show: (ref: null, view: View) => void): void
+  /**
+   * Calls `show` now, and whenever they change, with the comments that your tool put at the field of
+   * this conversation with `flab/conversation.comment`, and that are still there. The person can
+   * remove one there, and sending the message takes all of them.
+   */
+  watchComments<N extends keyof C['inputs'] & string>(
+    input: N,
+    show: (comments: readonly WaitingComment[]) => void,
+  ): void
   /** Publishes a selection that other tools can follow. */
   select<N extends keyof C['selects'] & string>(
     selection: N,
@@ -422,6 +432,8 @@ function reportFromCallbacks() {
 export async function connect<C extends Contract>(): Promise<Flab<C>> {
   const { start, port } = await started
   const inputs = new Map(Object.entries(start.inputs))
+  const comments = new Map<string, WaitingComment[]>()
+  const watchingComments = new Map<string, (comments: readonly WaitingComment[]) => void>()
   const watchers = new Map<string, (bound: Bound, before?: Ref | null) => void>()
   const selected = new Map<string, (ref: Ref | null) => void>()
   /** What Flab selected last. It can do that before the tool listens. */
@@ -524,6 +536,9 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
         inputs.set(data.name, data.bound)
         return watchers.get(data.name)?.(data.bound, before?.ref)
       }
+      case 'comments':
+        comments.set(data.name, data.comments)
+        return watchingComments.get(data.name)?.(data.comments)
       case 'selected':
         selections.set(data.name, data.ref)
         return selected.get(data.name)?.(data.ref)
@@ -594,6 +609,10 @@ export async function connect<C extends Contract>(): Promise<Flab<C>> {
   return {
     settings,
     onSettings: (hear) => void hearingSettings.push(hear),
+    watchComments(input, show) {
+      watchingComments.set(input, show)
+      show(comments.get(input) ?? [])
+    },
     // Without a name, the first one is what to call.
     watch(...given: unknown[]) {
       const [name, show] = (given.length === 1 ? [noInput, given[0]] : given) as [

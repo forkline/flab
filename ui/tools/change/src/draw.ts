@@ -57,13 +57,21 @@ interface Given {
   /** How many characters fit in a line. */
   fits: number
   hitsIn(line: Line): { from: number; to: number; isCurrent: boolean }[]
+  /** What stands below a line, such as a comment. */
+  below(line: Line): Iterable<HTMLElement>
+  /** Whether a comment is on the line, or is about to be. */
+  isMarked(line: Line): boolean
   onFold(): void
+  onSeen(): void
 }
+
+const added = { same: '', added: 'added ', removed: 'removed ' } as const
 
 /** One file: its head, which stays in view, and its lines, which are drawn when they come near. */
 export class FileView {
   readonly element = make('section', 'file')
   readonly #fold = make('button', 'fold')
+  readonly #seen = make('input')
   readonly #body = make('div', 'lines')
   readonly #rows: Row[]
   readonly #chunks: HTMLElement[] = []
@@ -98,7 +106,12 @@ export class FileView {
     if (changes[file.change]) head.append(make('span', 'small quiet', changes[file.change]))
     const counts = make('span', 'counts small')
     setCounts(counts, file)
-    head.append(counts)
+    const seen = make('label', 'seen small')
+    this.#seen.type = 'checkbox'
+    this.#seen.setAttribute('aria-label', `Seen: ${visibly(file.path)}`)
+    this.#seen.onchange = given.onSeen
+    seen.append(this.#seen, 'Seen')
+    head.append(counts, seen)
     this.element.append(head, this.#body)
     this.element.setAttribute('aria-label', visibly(file.path))
     this.#body.classList.toggle('two', look.columns === 2)
@@ -122,6 +135,11 @@ export class FileView {
   set isFolded(folded: boolean) {
     this.#body.hidden = folded
     this.#fold.setAttribute('aria-expanded', String(!folded))
+  }
+
+  set isSeen(seen: boolean) {
+    this.#seen.checked = seen
+    this.element.classList.toggle('is-seen', seen)
   }
 
   get head() {
@@ -175,11 +193,38 @@ export class FileView {
   }
 
   /** The line that is at a row, and for two of them the one that is there now. */
-  lineAt(row: Element): Line | undefined {
+  lineAt(row: Element, side: 'before' | 'after' = 'after'): Line | undefined {
     const one = this.#rows[Number((row as HTMLElement).dataset.row)]
     if (!one) return
-    if (one.kind === 'pair') return one.right ?? one.left
+    if (one.kind === 'pair') return side === 'after' ? (one.right ?? one.left) : one.left
     return isLine(one) ? one : undefined
+  }
+
+  /** The line that the keyboard goes to first. */
+  #stop: Line | undefined
+
+  /** The keyboard goes on from here. */
+  set stop(line: Line) {
+    const before = this.#stop
+    this.#stop = line
+    for (const one of [before, line])
+      for (const number of (one && this.rowOf(one)?.querySelectorAll('button.number')) ?? [])
+        (number as HTMLElement).tabIndex = one === line ? 0 : -1
+  }
+
+  /** The next row with a line, which is drawn if it isn't yet. */
+  rowNextTo(row: Element, by: 1 | -1): HTMLElement | undefined {
+    for (
+      let index = Number((row as HTMLElement).dataset.row) + by;
+      index >= 0 && index < this.#rows.length;
+      index += by
+    ) {
+      const one = this.#rows[index] as Row
+      if (one.kind === 'gap' || one.kind === 'note') continue
+      const chunk = this.#chunks[Math.floor(index / together)] as HTMLElement
+      this.draw(chunk)
+      return chunk.children[index % together] as HTMLElement
+    }
   }
 
   /** The line with this number, or the next one that is there. */
@@ -204,6 +249,8 @@ export class FileView {
 
   #row(row: Row, index: number) {
     const element = this.#draw(row)
+    const lines = row.kind === 'pair' ? [row.left, row.right] : isLine(row) ? [row] : []
+    for (const line of new Set(lines)) if (line) element.append(...this.#given.below(line))
     element.dataset.row = String(index)
     return element
   }
@@ -228,8 +275,16 @@ export class FileView {
 
   #cells(line: Line | undefined, side: 'before' | 'after') {
     if (!line) return [make('span', 'number none'), make('span', 'code none')]
-    const number = make('span', `number ${line.kind}`, String(line[side] ?? numberOf(line)))
-    return [number, this.#code(line)]
+    const at = String(line[side] ?? numberOf(line))
+    const number = make('button', `number ${line.kind}`, at)
+    number.type = 'button'
+    number.dataset.side = side
+    number.setAttribute('aria-label', `Comment on ${added[line.kind]}line ${at}`)
+    this.#stop ??= line
+    number.tabIndex = this.#stop === line ? 0 : -1
+    const code = this.#code(line)
+    if (this.#given.isMarked(line)) for (const one of [number, code]) one.classList.add('marked')
+    return [number, code]
   }
 
   #code(line: Line) {

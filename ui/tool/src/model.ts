@@ -180,6 +180,18 @@ export interface Actions {
     values: { text: string; instead?: string }
   }
   /**
+   * Puts what the person wrote about something at the field of this conversation, such as on some
+   * lines of a change. They see it there, and it goes with their next message. Nothing is sent. Call it
+   * right after they pressed something for it. Another one with the same `key` takes its place, and an
+   * empty `comment` takes it away. `title` is one line that says what it is about, such as a file and
+   * its line, and `text` has what it is on. `flab.watchComments` says which ones are still there.
+   * Needs `flab/conversation` in `reads`, or an input of that kind.
+   */
+  'flab/conversation.comment': {
+    target: 'flab/conversation'
+    values: { key: string; title: string; text: string; comment: string }
+  }
+  /**
    * Opens Flab's form for a new panel, with this `query` and `show` as JSON. Only runs, work items and
    * products. Only the person can save there.
    */
@@ -1099,6 +1111,15 @@ export interface Card {
   whole?: string
   /** How many bytes of the thing are in neither, because it is too long. */
   lost?: number
+  /** What the person says about it. It is a part of their message. */
+  comment?: string
+}
+
+/** What the person wrote on something in a tool, and hasn't sent yet. */
+export interface WaitingComment {
+  /** The one that the tool gave it. */
+  key: string
+  comment: string
 }
 
 /** A picture that a person sent with a message. `view.picture` gives it to Flab's own tool. */
@@ -1140,7 +1161,7 @@ export interface ConversationDetails {
     at: string
     by?: Asker
     text?: string
-    along?: Pick<Card, 'about' | 'title'>[]
+    along?: Pick<Card, 'about' | 'title' | 'comment'>[]
     pictures?: Picture[]
   }[]
   /**
@@ -1355,7 +1376,14 @@ export type Entry = {
       said?: string
       by?: Asker
       text: string
-      along?: { title: string; about: Ref | null; evidence: Ref<'flab/evidence'> }[]
+      along?: {
+        title: string
+        about: Ref | null
+        /** What it is, word for word. */
+        evidence: Ref<'flab/evidence'>
+        /** What the person says about it. */
+        comment?: string
+      }[]
       pictures?: Picture[]
       /**
        * Only elsewhere: the service lists no turn of it yet, or nobody knows whether it arrived.
