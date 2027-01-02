@@ -9,6 +9,7 @@ mod count;
 pub mod elsewhere;
 mod folder;
 mod inside;
+pub mod outward;
 mod own;
 mod start;
 pub mod strange;
