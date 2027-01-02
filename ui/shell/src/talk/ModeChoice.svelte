@@ -128,7 +128,7 @@ function onkeydown(event: KeyboardEvent & { currentTarget: HTMLElement }) {
 }
 </script>
 
-<div class={['mode', briefly.length > 16 && (briefly.length > 20 ? 'longest' : 'long')]}>
+<div class={['mode', briefly.length > 16 && (briefly.length > 18 ? 'longest' : 'long')]}>
   <Popped
     id="{id}-list"
     label="Mode"
