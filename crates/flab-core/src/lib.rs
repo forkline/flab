@@ -44,6 +44,7 @@ mod attention;
 pub mod automations;
 pub mod blocks;
 mod branches;
+mod changes;
 mod conversations;
 mod day;
 mod definition_guide;
@@ -116,6 +117,7 @@ pub use agent::{Agent, Part, TalkAgent};
 pub use along::{Along, LeftOut, NewAlong, cards};
 pub use attention::{Attended, Attention, Done, Fact, Later};
 pub use branches::{Look, NewLook, NewOf, TicketOf};
+pub use changes::Change;
 pub use conversations::{
     ChangeConversation, Conversation, ConversationFilter, ConversationSummary, Conversations,
     Details, EngineAbout, Engines, Named, NewBranch, NewConversation, NewMessage, NewPlace, Reply,

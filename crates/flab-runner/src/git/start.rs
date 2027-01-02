@@ -467,6 +467,7 @@ mod tests {
                 "flab-runner/src/git/start.rs git( 2",
                 "flab-runner/src/git/strange.rs in_a_new( 1",
                 "flab-runner/src/git/strange.rs outside( 5",
+                "flab-runner/src/git/trees.rs git( 1",
                 "flab-runner/src/git/view.rs git( 1",
                 "flab-runner/src/git/view.rs outside( 1",
             ]
